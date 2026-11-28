@@ -42,6 +42,11 @@ describe("counting in packs", () => {
     expect(countLineView(sacks, "", 0, null).units).toEqual(["lb", "packs"]);
     expect(countLineView({ ...cans, packSize: 1, packName: null }, "", 0, null).units).toEqual(["each"]);
   });
+  it("names a material counted in each by the word it is sold by", () => {
+    const bottled = { id: "kief", name: "Hop kief", uom: "each", packSize: 1, packName: "bottle" as const };
+    expect(countLineView(bottled, "3", 3, null).units).toEqual(["bottles"]);
+    expect(countLines([bottled], { kief: "3" })).toEqual([{ materialId: "kief", qty: 3 }]);
+  });
   it("sends a count typed in packs as base units", () => {
     expect(countLines([kief, cans], { kief: "3", cans: "3" }, { kief: true })).toEqual([{ materialId: "kief", qty: 780 }, { materialId: "cans", qty: 3 }]);
     expect(countLines([kief], { kief: "0.5" }, { kief: true })).toEqual([{ materialId: "kief", qty: 130 }]);

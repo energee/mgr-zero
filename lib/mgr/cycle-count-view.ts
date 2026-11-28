@@ -100,7 +100,8 @@ export function countLines(materials: { id: string; packSize?: number }[], count
  *  previewed, else `onHandQty` (the bin's balance); the variance appears once
  *  a count is typed. A material with a pack size offers its pack as a second
  *  unit; `inPacks` says the count is typed in it, and the line then leads with
- *  what those packs come to ("3 bottles = 780 ml"). System and variance stay in base units. */
+ *  what those packs come to ("3 bottles = 780 ml"). System and variance stay in base units.
+ *  A material counted in "each" and sold by a word reads that word as its one unit. */
 export function countLineView(material: CountMaterial, qty: string, onHandQty: number, plan: MaterialCountPreview | null, inPacks = false): CycleCountLineView {
   const planned = qty === "" ? undefined : plan?.lines.find((line) => line.material_id === material.id);
   const system = planned?.qty_expected ?? onHandQty;
@@ -109,9 +110,11 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
   const status = qty === "" ? "not counted"
     : `variance ${figure(counted - system, "exceptZero")} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
   const noun = packNoun(material.packName ?? null);
+  // Counted one by one and sold by a word (a bottle of hop kief): the word is the unit, "bottles" for "each".
+  const baseUnit = material.uom === "each" && material.packName ? noun : material.uom;
   const comesTo = packed && qty !== "" ? `${plural(Number(qty), material.packName ?? "pack", noun)} = ${figure(counted)} ${material.uom} · ` : "";
   return {
-    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [material.uom], unitIndex: packed ? 1 : 0,
+    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [baseUnit], unitIndex: packed ? 1 : 0,
     preview: `${comesTo}system ${figure(system)} · ${status}`,
     adjustments: planned?.adjustments.map((row) => ({ key: row.lot_id ?? "untracked", lot: row.lot_code ?? "Untracked stock", expected: row.qty_expected, counted: row.qty_counted, delta: row.delta, unit: planned.base_uom })),
   };
