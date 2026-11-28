@@ -40,7 +40,7 @@ user's changes. Hosted writes and deploys wait for the user.
 
 ## Deferred
 
-D8 defers live water-salt suggestions. D9 defers purchase-unit count conversion.
+D8 defers live water-salt suggestions.
 D11 defers historical brand trends. D12 defers recent receiving-lot suggestions.
 D14 defers imported QuickBooks invoice-email delivery status. These are not
 active v1 gates.
