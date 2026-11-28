@@ -7,6 +7,8 @@ import { countLines, countLineView, materialsHeldAt, type MaterialCountPreview }
 const cans = { id: "cans", name: "Cans · 16 oz", uom: "each" };
 const lids = { id: "lids", name: "Lids · 202", uom: "each" };
 const salt = { id: "salt", name: "Gypsum", uom: "g" };
+const kief = { id: "kief", name: "Hop kief", uom: "ml", packSize: 260, packName: "bottle" as const };
+const sacks = { id: "malt", name: "Pilsner malt", uom: "lb", packSize: 55, packName: null };
 
 describe("materialsHeldAt", () => {
   const onHand = [
@@ -31,6 +33,25 @@ describe("countLines", () => {
     expect(countLines([cans], {})).toBeNull();
     expect(countLines([cans, lids], { cans: "3", lids: "-1" })).toBeNull();
     expect(countLines([cans, lids], { cans: "3", lids: "x" })).toBeNull();
+  });
+});
+
+describe("counting in packs", () => {
+  it("offers the pack beside the base unit only for a material with a pack size", () => {
+    expect(countLineView(kief, "", 0, null).units).toEqual(["ml", "bottles"]);
+    expect(countLineView(sacks, "", 0, null).units).toEqual(["lb", "packs"]);
+    expect(countLineView({ ...cans, packSize: 1, packName: null }, "", 0, null).units).toEqual(["each"]);
+  });
+  it("sends a count typed in packs as base units", () => {
+    expect(countLines([kief, cans], { kief: "3", cans: "3" }, { kief: true })).toEqual([{ materialId: "kief", qty: 780 }, { materialId: "cans", qty: 3 }]);
+    expect(countLines([kief], { kief: "0.5" }, { kief: true })).toEqual([{ materialId: "kief", qty: 130 }]);
+  });
+  it("says what the packs come to and takes the variance in base units", () => {
+    const line = countLineView(kief, "3", 520, null, true);
+    expect(line.unitIndex).toBe(1);
+    expect(line.preview).toBe("3 bottles = 780 ml · system 520 · variance +260 · preview before recording");
+    expect(countLineView(kief, "1", 0, null, true).preview).toBe("1 bottle = 260 ml · system 0 · variance +260 · preview before recording");
+    expect(countLineView(kief, "", 520, null, true).preview).toBe("system 520 · not counted");
   });
 });
 

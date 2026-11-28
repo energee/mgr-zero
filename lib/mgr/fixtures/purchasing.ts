@@ -163,12 +163,13 @@ export const cycleCountCans: CycleCountViewModel = {
   bins: [{ id: "shelf", name: "Shelf" }],
 };
 
-/** Count sheet at the warehouse shelf: two lines counted and previewed, one left blank (#1583). */
+/** Count sheet at the warehouse shelf: two lines counted and previewed, one left blank (#1583), one counted in bottles. */
 export const countSheetShelf: CycleCountViewModel = {
   ...cycleCountCans,
   lines: [
     cansLine,
     { key: "gypsum", material: "Gypsum", qty: "", unitIndex: 0, units: ["g"], preview: "system 2,000 · not counted" },
+    { key: "extract", material: "Hop extract · Fictional Hop Supply", qty: "3", unitIndex: 1, units: ["ml", "bottles"], preview: "3 bottles = 780 ml · system 520 · variance +260 · preview before recording" },
     { key: "lids", material: "Lids · 202", qty: "1200", unitIndex: 0, units: ["each"], preview: "system 1,200 · variance 0 · reviewed against current stock", adjustments: [] },
   ],
 };
