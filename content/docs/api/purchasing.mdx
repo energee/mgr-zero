@@ -30,6 +30,10 @@ the sent PO or an original receipt. Correction still requires a reason and must
 preserve nonnegative stock and lot provenance; post the latest priced receipt's
 Bill after a missing cost is fixed.
 
+On a lot-tracked line counted above zero, `receive_purchase_order` also accepts an
+optional `cropYear`: a whole year from 1900 to 2100, recorded on the lot. Omit it to
+leave the lot's crop year as it is.
+
 An order that will not arrive in full is closed with a reason. A draft or sent
 order with no receipts is cancelled (`cancel_purchase_order`); one with at
 least one receipt is closed short (`close_purchase_order_short`), which keeps
