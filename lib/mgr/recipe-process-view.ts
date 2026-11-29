@@ -2,8 +2,8 @@
 // it and the recipe page reads it: ordered mash steps, fermentation stages and
 // water additions on the unsaved sheet (recipe-builder spec D2: repetition earns
 // a surface), pure list helpers, the summary lines the schedule screens print,
-// and an ingredient typed as a count of packs for the recipe's batch
-// (packsToPerBbl, packsFieldText, packsLabel).
+// and an ingredient typed as a count of packs or as a total for the recipe's
+// batch (packsToPerBbl, packsFieldText, packsLabel, totalEntry, totalLabel).
 import type { PackName } from "./enums";
 import { sentenceCase } from "./labels";
 import { batchQty, packNoun, perBblForPacks, type Pack } from "./pack-qty";
@@ -83,6 +83,11 @@ export function packsFieldText(perBblQty: string, typed: string, e: PackEntry): 
   if (packsToPerBbl(typed, e) === perBblQty) return typed;
   return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl) / e.factor))) : "";
 }
+/** A line typed as its total for the batch is a pack of one base unit: "100 lb for 22 bbl" is 100 packs of 1 lb,
+ *  so packsToPerBbl and packsFieldText keep the total and the per-bbl amount in step. */
+export const totalEntry = (unit: string, batchBbl: number): PackEntry => ({ factor: 1, unit, packName: null, batchBbl });
+/** The total field's label: "Total for 22 bbl (lb)". */
+export const totalLabel = (e: PackEntry) => `Total for ${e.batchBbl} bbl (${e.unit})`;
 /** A per-bbl quantity to three significant digits: 40.909091 reads "40.9", 0.011364 reads "0.0114".
  *  Two fixed fraction digits would round small hop rates by 10-12%, so callers format with this before ingredientDetail. */
 export const perBblDisplay = (n: number): string => n.toLocaleString("en-US", { maximumSignificantDigits: 3 });

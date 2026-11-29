@@ -3,6 +3,9 @@
 // bin, #1583). Both send one get_material_count_preview and one
 // record_material_count over all their counted lines.
 import { canRetireCommandFailure } from "@/lib/commands/failure";
+import type { PackName } from "./enums";
+import { fromPacks, packNoun } from "./pack-qty";
+import { plural } from "./plural";
 
 // The count RPC replays a completed request before checking its revision.
 // This exact refusal therefore proves even an uncertain earlier send did not
@@ -60,7 +63,13 @@ export function countDefaultBin(
   return { locationId, binId: bins.find((b) => b.location_id === locationId)?.id ?? "" };
 }
 
-type CountMaterial = { id: string; name: string; uom: string };
+/** `packSize` is base units per purchase pack (materials.purchase_uom_factor) and `packName` the word it is sold by. */
+type CountMaterial = { id: string; name: string; uom: string; packSize?: number; packName?: PackName | null };
+/** A material can be counted in packs when one pack is more than one base unit: 260 mL bottles, 44 lb boxes. */
+const countsInPacks = (material: Pick<CountMaterial, "packSize">) => material.packSize !== undefined && material.packSize !== 1;
+/** A typed count in base units: packs times the pack size when the line is counted in packs (`inPacks`). */
+const baseQty = (material: Pick<CountMaterial, "packSize">, qty: string, inPacks: boolean | undefined) =>
+  inPacks && countsInPacks(material) ? fromPacks(Number(qty), 0, material.packSize!) : Number(qty);
 const figure = (value: number, sign: "auto" | "exceptZero" = "auto") =>
   value.toLocaleString("en-US", { maximumFractionDigits: 4, signDisplay: sign });
 
@@ -77,26 +86,36 @@ export function materialsHeldAt<M extends { id: string }>(
 }
 
 /** The lines a count sends: each listed material with a quantity typed in
- *  `counts` (keyed by material id). Null when none is typed or a typed one is
+ *  `counts` (keyed by material id), in base units. `inPacks` marks the materials
+ *  whose count was typed in packs. Null when none is typed or a typed one is
  *  not a number of zero or more, so the form withholds Preview count. */
-export function countLines(materials: { id: string }[], counts: Record<string, string>): { materialId: string; qty: number }[] | null {
+export function countLines(materials: { id: string; packSize?: number }[], counts: Record<string, string>, inPacks: Record<string, boolean> = {}): { materialId: string; qty: number }[] | null {
   const typed = materials.filter((material) => (counts[material.id] ?? "") !== "");
-  const lines = typed.map((material) => ({ materialId: material.id, qty: Number(counts[material.id]) }));
+  const lines = typed.map((material) => ({ materialId: material.id, qty: baseQty(material, counts[material.id], inPacks[material.id]) }));
   const valid = lines.every((line) => Number.isFinite(line.qty) && line.qty >= 0);
   return lines.length > 0 && valid ? lines : null;
 }
 
 /** One material's line on a count. The system quantity is the preview's once
  *  previewed, else `onHandQty` (the bin's balance); the variance appears once
- *  a count is typed. */
-export function countLineView(material: CountMaterial, qty: string, onHandQty: number, plan: MaterialCountPreview | null): CycleCountLineView {
+ *  a count is typed. A material with a pack size offers its pack as a second
+ *  unit; `inPacks` says the count is typed in it, and the line then leads with
+ *  what those packs come to ("3 bottles = 780 ml"). System and variance stay in base units.
+ *  A material counted in "each" and sold by a word reads that word as its one unit. */
+export function countLineView(material: CountMaterial, qty: string, onHandQty: number, plan: MaterialCountPreview | null, inPacks = false): CycleCountLineView {
   const planned = qty === "" ? undefined : plan?.lines.find((line) => line.material_id === material.id);
   const system = planned?.qty_expected ?? onHandQty;
+  const packed = inPacks && countsInPacks(material);
+  const counted = baseQty(material, qty, packed);
   const status = qty === "" ? "not counted"
-    : `variance ${figure(Number(qty) - system, "exceptZero")} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
+    : `variance ${figure(counted - system, "exceptZero")} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
+  const noun = packNoun(material.packName ?? null);
+  // Counted one by one and sold by a word (a bottle of hop kief): the word is the unit, "bottles" for "each".
+  const baseUnit = material.uom === "each" && material.packName ? noun : material.uom;
+  const comesTo = packed && qty !== "" ? `${plural(Number(qty), material.packName ?? "pack", noun)} = ${figure(counted)} ${material.uom} · ` : "";
   return {
-    key: material.id, material: material.name, qty, units: [material.uom], unitIndex: 0,
-    preview: `system ${figure(system)} · ${status}`,
+    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [baseUnit], unitIndex: packed ? 1 : 0,
+    preview: `${comesTo}system ${figure(system)} · ${status}`,
     adjustments: planned?.adjustments.map((row) => ({ key: row.lot_id ?? "untracked", lot: row.lot_code ?? "Untracked stock", expected: row.qty_expected, counted: row.qty_counted, delta: row.delta, unit: planned.base_uom })),
   };
 }

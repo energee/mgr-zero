@@ -125,6 +125,18 @@ describe("Recipe creation", () => {
       expect(html.match(/step="any"/g)).toHaveLength(2);
     });
 
+    it("takes the batch total first and shows the per-barrel amount it works out to, when the recipe has a batch size", () => {
+      const hop = { id: "hop", name: "Fictional hop", unit: "lb", category: "hop" };
+      const sheet = (batchBbl: number | undefined, perBblQty = "4.545455") => renderToStaticMarkup(createElement(IngredientView, { fields: { materialId: "hop", stage: "dry_hop", perBblQty, timing: "" }, materials: [hop], batchBbl }));
+      const html = sheet(22);
+      // 4.545455 lb/bbl at 22 bbl is 100 lb to the 4 decimals a material quantity keeps.
+      expect(html).toMatch(/<input[^>]*aria-label="Total for 22 bbl \(lb\)"[^>]*value="100"/);
+      expect(html).toMatch(/<input[^>]*aria-label="Quantity per bbl \(lb\)"[^>]*value="4.545455"/);
+      expect(html.indexOf("Total for 22 bbl")).toBeLessThan(html.indexOf("Quantity per bbl"));
+      expect(sheet(22, "")).toMatch(/<input[^>]*aria-label="Total for 22 bbl \(lb\)"[^>]*value=""/);
+      expect(sheet(undefined)).not.toContain("Total for");
+    });
+
     it("takes a count of packs beside the per-barrel amount, when the recipe has a batch size and the material a pack size", () => {
       const pils = { id: "pils", name: "Pilsner malt", unit: "lb", category: "malt", packSize: 55, packName: "bag" as const };
       const sheet = (batchBbl: number | undefined, material: Omit<typeof pils, "packName"> & { packName?: "bag" } = pils) => renderToStaticMarkup(createElement(IngredientView, { fields: { materialId: "pils", stage: "mash", perBblQty: "57.5", timing: "" }, materials: [material], batchBbl }));
@@ -136,8 +148,10 @@ describe("Recipe creation", () => {
       expect(html.indexOf("for 22 bbl")).toBeLessThan(html.indexOf("Quantity per bbl"));
       // No pack word: the count is of packs.
       expect(sheet(22, { ...pils, packSize: 50, packName: null as never })).toContain("Packs (50 lb) for 22 bbl");
-      // No batch size, or a material with no pack size: per barrel only.
-      for (const without of [sheet(undefined), sheet(0), sheet(22, { ...pils, packSize: 1, packName: undefined })]) expect(without).not.toMatch(/bbl<\/label>[^]*bbl<\/label>|Bags \(|Packs \(/);
+      // A material with no pack size has no count of packs.
+      expect(sheet(22, { ...pils, packSize: 1, packName: undefined })).not.toMatch(/Bags \(|Packs \(/);
+      // No batch size: per barrel only.
+      for (const without of [sheet(undefined), sheet(0)]) expect(without).not.toMatch(/bbl<\/label>[^]*bbl<\/label>|Bags \(|Packs \(|Total for/);
     });
 
     it("the material trigger acts in place on the Ingredient record", () => {

@@ -15,6 +15,8 @@ export type ReceivePoLineView = {
   lot?: string;
   lotOptions?: string[];
   bestBy?: string;
+  /** The lot's crop year as typed, "2026"; blank records none. */
+  cropYear?: string;
   note?: string;
 };
 
@@ -61,6 +63,17 @@ export function receiveMode(state: string | undefined): "draft" | "receive" | "c
   return state === undefined || state === "sent" || state === "partially_received" ? "receive" : "view";
 }
 
+/** The crop year a hop lot code carries, as the Crop year field's starting text: two or three capital letters,
+ *  then the year's last two digits, then a dash ("NL26-M123-RWA" is 2026). Any other code gives "", so a malt
+ *  lot such as "CM-26-4288" is never read as a year. */
+export function cropYearFromLotCode(code: string): string {
+  const yy = /^[A-Z]{2,3}(\d{2})-/.exec(code)?.[1];
+  return yy ? `20${yy}` : "";
+}
+
+/** A crop year receive_purchase_order takes: four digits from 1900 to 2100. */
+export const isCropYear = (year: string) => /^\d{4}$/.test(year.trim()) && Number(year) >= 1900 && Number(year) <= 2100;
+
 /** A typed count posts when it is a plain number of zero or more. */
 export const isCount = (qty: string) => isNumber(qty) && Number(qty) >= 0;
 
@@ -88,6 +101,7 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
       if (mode === "correct") missing.push(`a count for ${line.title}`);
     } else if (!isCount(qty)) missing.push(`a count of zero or more for ${line.title}`);
     else if (line.lot !== undefined && Number(qty) > 0 && !line.lot.trim()) missing.push(`a lot code for ${line.title}`);
+    if (line.cropYear?.trim() && !isCropYear(line.cropYear)) missing.push(`a crop year from 1900 to 2100 for ${line.title}`);
     if ((mode === "correct" || isCount(qty)) && line.cost && (numberNotationError(line.cost) || poLineErrors({ qty: 1, cost: line.cost }).cost)) {
       missing.push(`a unit cost from $0 to $21,474,836.47 for ${line.title}`);
     }

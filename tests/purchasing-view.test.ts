@@ -34,7 +34,8 @@ import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, 
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
 import { expectedFromLeadTime, newPoReason } from "../lib/mgr/new-po-view";
-import { CLOSURE_FORM_ID, receiveReason } from "../lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
+import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
@@ -959,5 +960,24 @@ describe("past PO Expected date (#1489)", () => {
     expect(html("2026-10-03")).toContain("This expected date is in the past for your brewery. You can still save the PO.");
     expect(html("2026-10-24")).not.toContain("in the past");
     expect(html("")).not.toContain("in the past");
+  });
+});
+
+describe("a lot's crop year", () => {
+  it("is read off a hop lot code that carries a two-digit year after its prefix", () => {
+    expect(cropYearFromLotCode("NL26-M123-RWA")).toBe("2026");
+    expect(cropYearFromLotCode("NL25-15HK-NSN")).toBe("2025");
+    expect(cropYearFromLotCode("EH26-115T-ESXy")).toBe("2026");
+    expect(cropYearFromLotCode("MTE26-259-0520")).toBe("2026");
+  });
+  it("is left blank for a code without one, so nothing is guessed", () => {
+    expect(cropYearFromLotCode("AUGA-1402")).toBe("");
+    expect(cropYearFromLotCode("CM-26-4288")).toBe("");
+    expect(cropYearFromLotCode("L-0790")).toBe("");
+    expect(cropYearFromLotCode("")).toBe("");
+  });
+  it("is named beside the lot code in the lot picker when known", () => {
+    expect(lotOptionLabel({ lot_code: "AUGA-1402", crop_year: 2025, qty: 44 }, "lb")).toBe("AUGA-1402 · 2025 crop · 44 lb");
+    expect(lotOptionLabel({ lot_code: "L-0790", crop_year: null, qty: 22 }, "lb")).toBe("L-0790 · 22 lb");
   });
 });

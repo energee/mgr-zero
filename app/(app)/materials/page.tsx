@@ -41,7 +41,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
   ])) as [Material[], OnHand[], Vendor[], Location[], Bin[]];
   const onHandBy = Map.groupBy(onHand, (o) => o.material_id);
   const total = (id: string) => (onHandBy.get(id) ?? []).reduce((a, o) => a + Number(o.qty), 0);
-  const countable = (m: Material) => ({ id: m.id, name: m.name, uom: m.base_uom });
+  const countable = (m: Material) => ({ id: m.id, name: m.name, uom: m.base_uom, packSize: Number(m.purchase_uom_factor), packName: m.pack_name });
 
   return (
     <MaterialsOnHandView

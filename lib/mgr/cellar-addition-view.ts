@@ -7,7 +7,11 @@ import { isNumber, MATERIAL_QTY_MAX } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type AdditionMaterial = { id: string; name: string; category: string; base_uom: string; lot_tracked: boolean };
-export type AdditionLot = { lot_id: string; lot_code: string; qty: number; received_on: string | null };
+export type AdditionLot = { lot_id: string; lot_code: string; crop_year?: number | null; qty: number; received_on: string | null };
+
+/** A lot in the Lot pick: its code, its crop year when recorded, and what is on hand ("AUGA-1402 · 2025 crop · 44 lb"). */
+export const lotOptionLabel = (lot: Pick<AdditionLot, "lot_code" | "crop_year" | "qty">, unit: string) =>
+  [lot.lot_code, lot.crop_year ? `${lot.crop_year} crop` : "", `${lot.qty} ${unit}`].filter(Boolean).join(" · ");
 /** Post-knockout stages only: mash, boil and whirlpool happen on brew day. Values are the visible Stage toggle labels, so they are sentence case. */
 export const ADDITION_STAGES = { dry_hop: "Dry hop", fermentation: "Fermentation", other: "Other" } as const;
 export type AdditionStage = keyof typeof ADDITION_STAGES;

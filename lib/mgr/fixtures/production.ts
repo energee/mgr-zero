@@ -395,5 +395,5 @@ export const cellarAdditionCitra = {
     { id: "citra", name: "Citra", category: "hop", base_uom: "lb", lot_tracked: true },
     { id: "raspberry", name: "Raspberry purée", category: "other", base_uom: "lb", lot_tracked: false },
   ],
-  lotsByMaterial: { citra: [{ lot_id: "l-0790", lot_code: "L-0790", qty: 40, received_on: "2026-08-20" }] },
+  lotsByMaterial: { citra: [{ lot_id: "l-0790", lot_code: "L-0790", crop_year: 2025, qty: 40, received_on: "2026-08-20" }] },
 };

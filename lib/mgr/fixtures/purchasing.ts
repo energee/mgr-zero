@@ -50,12 +50,12 @@ export const receivePoSent: ReceivePoViewModel = {
     {
       key: "malt", title: "2-row · 55 lb bags", detail: "expected 40 · lot from the PO", qty: 42, warning: true,
       cost: "28.50",
-      lot: "CM-26-4410", lotOptions: ["CM-26-4410", "CM-26-4288", "CM-25-9910"], bestBy: "2027-03-31",
+      lot: "CM-26-4410", lotOptions: ["CM-26-4410", "CM-26-4288", "CM-25-9910"], bestBy: "2027-03-31", cropYear: "",
     },
     {
       key: "citra", title: "Citra · 44 lb boxes", detail: "expected 4 · lot from the PO", qty: 3, warning: true,
       cost: "",
-      lot: "2026-CIT-91", lotOptions: ["2026-CIT-77", "2026-CIT-91", "2025-CIT-40"], bestBy: "2027-08-31",
+      lot: "2026-CIT-91", lotOptions: ["2026-CIT-77", "2026-CIT-91", "2025-CIT-40"], bestBy: "2027-08-31", cropYear: "2026",
       note: "Substituted: the PO named 2026-CIT-77. The box decides; the receipt records both.",
     },
     { key: "hulls", title: "Rice hulls · 50 lb", detail: "expected 6 · not lot-tracked", qty: 6, cost: "0.62", ok: true },
@@ -163,12 +163,13 @@ export const cycleCountCans: CycleCountViewModel = {
   bins: [{ id: "shelf", name: "Shelf" }],
 };
 
-/** Count sheet at the warehouse shelf: two lines counted and previewed, one left blank (#1583). */
+/** Count sheet at the warehouse shelf: two lines counted and previewed, one left blank (#1583), one counted in bottles. */
 export const countSheetShelf: CycleCountViewModel = {
   ...cycleCountCans,
   lines: [
     cansLine,
     { key: "gypsum", material: "Gypsum", qty: "", unitIndex: 0, units: ["g"], preview: "system 2,000 · not counted" },
+    { key: "extract", material: "Hop extract · Fictional Hop Supply", qty: "3", unitIndex: 1, units: ["ml", "bottles"], preview: "3 bottles = 780 ml · system 520 · variance +260 · preview before recording" },
     { key: "lids", material: "Lids · 202", qty: "1200", unitIndex: 0, units: ["each"], preview: "system 1,200 · variance 0 · reviewed against current stock", adjustments: [] },
   ],
 };
