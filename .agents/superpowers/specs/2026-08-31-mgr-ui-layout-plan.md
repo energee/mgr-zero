@@ -480,7 +480,8 @@ path (or one dedicated alternate frame), never a grid of state chips inside the 
 - `ProposalCard`: full `Card` composition with canonical effects, stale/version marker,
   **Open as form**, and exact command verb.
 - `CommandForm`: titled `Drawer` on phone and titled `Dialog`/`Sheet` on desk, always
-  `FieldGroup` + `Field`.
+  `FieldGroup` + `Field`. The desk dialog dims the page without blurring it and is dragged by
+  its title bar within the window; it stays modal and opens centered each time.
 - `QtyPad`: `Button` grid + `ToggleGroup` units + monospaced conversion; 56px keys on
   coarse pointers.
 - `EntityPicker`: recents + grouped `Command` search in titled Drawer/Dialog.
