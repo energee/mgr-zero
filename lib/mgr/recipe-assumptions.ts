@@ -80,7 +80,7 @@ export function suggestAssumptions(
     { matches: every, says: (n) => `${n} across the brewery finished at` },
   ], history, (b) => b.apparentAttenuation);
 
-  return { ...(efficiency && { efficiency }), ...(attenuation && { attenuation }) };
+  return { efficiency, attenuation };
 }
 
 /** A suggestion as the Recipe numbers sheet draws it: its sentence, and the whole percent Use puts in the field. */
@@ -97,10 +97,10 @@ export function assumptionSuggestions(
   const measured = suggestAssumptions(sheet, history);
   const offer = (key: "efficiency" | "attenuation") => {
     const suggestion = measured[key];
-    if (!suggestion || suggestion.percent < 1 || suggestion.percent > 100) return {};
+    if (!suggestion || suggestion.percent < 1 || suggestion.percent > 100) return undefined;
     // A blank field holds no number, so it always differs.
     const differs = fields[key] === "" || Number(fields[key]) !== suggestion.percent;
-    return differs ? { [key]: { text: suggestion.text, use: String(suggestion.percent) } } : {};
+    return differs ? { text: suggestion.text, use: String(suggestion.percent) } : undefined;
   };
-  return { ...offer("efficiency"), ...offer("attenuation") };
+  return { efficiency: offer("efficiency"), attenuation: offer("attenuation") };
 }

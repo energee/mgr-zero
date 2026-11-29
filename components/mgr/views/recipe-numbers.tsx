@@ -38,13 +38,13 @@ export function RecipeNumbersView({ values, onChange, suggestions = {} }: {
         return (
           <div key={key}>
             {field(key, label, bounds)}
-            {offer ? (
+            {offer && (
               <div className="mt-1 text-muted-foreground text-xs">
                 <p>{offer.text}</p>
                 <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 text-primary" aria-label={`Use ${offer.use}% for ${label}`}
                   onClick={onChange && (() => onChange(key, offer.use))}>Use {offer.use}%</Button>
               </div>
-            ) : null}
+            )}
           </div>
         );
       })}
