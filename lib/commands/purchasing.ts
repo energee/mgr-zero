@@ -367,12 +367,14 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    lines: z.array(receiptCountLine).min(1),
+    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
+    lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
   }),
   roles: [...PO_ROLES],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("receive_purchase_order", {
     p_brewery: ctx.breweryId, p_po: i.poId, p_location: i.locationId, p_bin: i.binId, p_received_on: i.receivedOn ?? null,
-    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null })),
+    // crop_year is sent only when given, so a request recorded before it existed still replays as the same request.
+    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }) })),
     p_request_id: execution.requestId,
   })),
 });

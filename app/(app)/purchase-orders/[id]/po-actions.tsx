@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
-import { CLOSURE_FORM_ID, CORRECTION_INFO, isCount, poLineDetail, poLineQty, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineQty, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { receiptBillRequest, receiptHref, type ReceiptViewModel } from "@/lib/mgr/receipt-view";
 import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -33,6 +33,9 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const [counts, setCounts] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, String(line.qty_counted ?? line.qty_open)])));
   const [lots, setLots] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, line.expected_lot_code ?? ""])));
   const [bestBy, setBestBy] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, line.recorded_best_by ?? ""])));
+  // A crop year as typed; until one is, the field shows the year the lot code carries (cropYearFromLotCode).
+  const [cropYears, setCropYears] = useState<Record<string, string>>({});
+  const cropYear = (id: string) => cropYears[id] ?? cropYearFromLotCode(lots[id]?.trim() ?? "");
   const [costs, setCosts] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, dollarsInput(line.unit_cost_cents)])));
   const [reason, setReason] = useState("");
   const [closureReason, setClosureReason] = useState("");
@@ -52,6 +55,8 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       qty: receiving ? counts[line.id] ?? "" : poLineQty(line.qty_ordered, line.material),
       cost: costs[line.id] ?? "",
       lot: line.material?.lot_tracked ? lots[line.id] ?? "" : undefined, bestBy: bestBy[line.id],
+      // A correction keeps the lot's recorded facts, so only a new receipt asks for a crop year.
+      cropYear: line.material?.lot_tracked && !correcting ? cropYear(line.id) : undefined,
       warning: receiving && counts[line.id] !== "" && Number(counts[line.id]) !== line.qty_open,
     })),
     tape: counted.map(line => {
@@ -67,7 +72,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     if (busy) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
-    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? ""), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined }));
+    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? ""), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
     void run(correcting ? "correct_purchase_receipt" : "receive_purchase_order", correcting
       ? { receiptId: correctionReceiptId, reason, locationId, binId, lines: countedLines }
       : { poId, locationId, binId, receivedOn, lines: countedLines }, data => {
@@ -80,6 +85,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       cost: (id, value) => setCosts(prev => ({ ...prev, [id]: value })),
       lot: (id, value) => setLots(prev => ({ ...prev, [id]: value })),
       bestBy: (id, value) => setBestBy(prev => ({ ...prev, [id]: value })),
+      cropYear: (id, value) => setCropYears(prev => ({ ...prev, [id]: value })),
       location: value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); },
       bin: setBinId, receivedOn: setReceivedOn, sentVia: setVia, reason: setReason,
       closureReason: setClosureReason,

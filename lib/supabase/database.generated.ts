@@ -1575,14 +1575,14 @@ isOneToOne: false
                   ]
                 },"material_lots": {
                   Row: {
-                    "best_by": string | null,"brewery_id": string,"created_at": string,"id": string,"lot_code": string,"material_id": string,"received_on": string | null,"vendor_id": string | null
+                    "best_by": string | null,"brewery_id": string,"created_at": string,"crop_year": number | null,"id": string,"lot_code": string,"material_id": string,"received_on": string | null,"vendor_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "best_by"?: string | null,"brewery_id": string,"created_at"?: string,"id"?: string,"lot_code": string,"material_id": string,"received_on"?: string | null,"vendor_id"?: string | null
+                    "best_by"?: string | null,"brewery_id": string,"created_at"?: string,"crop_year"?: number | null,"id"?: string,"lot_code": string,"material_id": string,"received_on"?: string | null,"vendor_id"?: string | null
                   }
                   Update: {
-                    "best_by"?: string | null,"brewery_id"?: string,"created_at"?: string,"id"?: string,"lot_code"?: string,"material_id"?: string,"received_on"?: string | null,"vendor_id"?: string | null
+                    "best_by"?: string | null,"brewery_id"?: string,"created_at"?: string,"crop_year"?: number | null,"id"?: string,"lot_code"?: string,"material_id"?: string,"received_on"?: string | null,"vendor_id"?: string | null
                   }
                   Relationships: [
                     {

@@ -285,7 +285,7 @@ describe("purchase orders: draft, mark sent, receive", () => {
     const receipt = (await runCommand("receive_purchase_order", {
       poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2026-09-11",
       lines: [
-        { poLineId: maltLine.id, qtyCounted: 3, lotCode: "CM-26-4288", bestBy: "2027-03-31" },
+        { poLineId: maltLine.id, qtyCounted: 3, lotCode: "CM-26-4288", bestBy: "2027-03-31", cropYear: 2026 },
         { poLineId: hullsLine.id, qtyCounted: 6 },
       ],
     }, ctx)) as { status: string; receipt_id: string };
@@ -301,8 +301,10 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(moves.data).toHaveLength(2);
     expect(moves.data!.find((m) => m.material_id === malt.id)).toMatchObject({ qty: 165, type: "receipt", bin_id: wh.binId });
     expect(moves.data!.find((m) => m.material_id === hulls.id)).toMatchObject({ qty: 300, lot_id: null });
-    const lot = await admin.from("material_lots").select("lot_code, vendor_id, best_by").eq("material_id", malt.id);
-    expect(lot.data).toEqual([{ lot_code: "CM-26-4288", vendor_id: vendor.id, best_by: "2027-03-31" }]);
+    const lot = await admin.from("material_lots").select("lot_code, vendor_id, best_by, crop_year").eq("material_id", malt.id);
+    expect(lot.data).toEqual([{ lot_code: "CM-26-4288", vendor_id: vendor.id, best_by: "2027-03-31", crop_year: 2026 }]);
+    // The lot picker names the crop year beside the code.
+    expect(await runCommand("list_material_lots", { materialId: malt.id }, ctx)).toEqual([expect.objectContaining({ lot_code: "CM-26-4288", crop_year: 2026 })]);
 
     // Replaying the same request does not double-receive.
     const requestId = crypto.randomUUID();
@@ -310,6 +312,8 @@ describe("purchase orders: draft, mark sent, receive", () => {
     const replay = await runCommand("receive_purchase_order", { poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2026-09-18", lines: [{ poLineId: maltLine.id, qtyCounted: 1, lotCode: "CM-26-4288" }] }, ctx, { requestId, correlationId: requestId });
     expect(replay).toEqual(first);
     expect((await admin.from("receipts").select("id").eq("po_id", po.id)).data).toHaveLength(2);
+    // A later receipt of the same lot without a year keeps the year already recorded.
+    expect((await admin.from("material_lots").select("crop_year").eq("material_id", malt.id).single()).data).toEqual({ crop_year: 2026 });
 
     const done = (await runCommand("get_purchase_order", { poId: po.id }, ctx)) as { status: string };
     expect(done.status).toBe("received");
