@@ -268,7 +268,7 @@ export function noMashText(stages: string[]): string | null {
 }
 
 /** The editor's IBU preview, from each material's current alpha acid, which saving freezes. Undefined with no lines, since
- *  draftBlocker already asks for one. A line whose material the picker hides (an inactive one) reads as a hop with neither
+ *  draftBlocker already asks for one. A line whose material the page cannot find reads as a hop with neither
  *  alpha acid nor a unit, so the preview shows the gap instead of silently dropping the line. */
 export function draftIbu(lines: IngredientLine[], ogPlato: number | null, materials: RecipeMaterial[]): RecipeIbu | undefined {
   if (lines.length === 0) return undefined;
@@ -305,8 +305,8 @@ const figureKey = (f: RecipeFigures, unit: GravityUnit) =>
 
 /** The line that offers Refresh from Materials on an unchanged sheet: what the saved recipe would predict from current
  *  Materials (`now`), when that differs from what the saved copy froze (`saved`). Undefined when the numbers match, so
- *  a refresh would change nothing, and when `now` is null: the page cannot see one of the lines' materials (an
- *  inactive one), so it cannot tell what a refresh would give. */
+ *  a refresh would change nothing, and when `now` is null: the page cannot find one of the lines' materials,
+ *  so it cannot tell what a refresh would give. */
 export function materialsNowGive(saved: RecipeFigures, now: RecipeFigures | null, unit: GravityUnit): string | undefined {
   if (!now || figureKey(saved, unit) === figureKey(now, unit)) return undefined;
   const { figures } = figureStrip(now, unit, { saved: false });
@@ -326,7 +326,7 @@ export const batchTotalText = (p: RecipePack, bbl: number): string => packText(b
  *  lines' pounds. Shares are the same at any batch size, so they are worked from the per-bbl amounts. A line that is
  *  not a mash line, or is stocked by volume or count, has no share and adds nothing to the bill. */
 export function gristShares(lines: readonly { stage: string; perBbl: number; unit?: string }[]): (number | undefined)[] {
-  // A mash line whose unit is unknown (its material is not in the page's list, an inactive one) has an unknown weight.
+  // A mash line whose unit is unknown (its material is not in the page's list) has an unknown weight.
   // Counting it as nothing would read every other malt too high, so then no share is given.
   if (lines.some((l) => l.stage === "mash" && l.perBbl > 0 && l.unit === undefined)) return lines.map(() => undefined);
   const pounds = lines.map((l) => (l.stage === "mash" && l.perBbl > 0 ? l.perBbl * (LB_PER[l.unit ?? ""] ?? 0) : 0));
