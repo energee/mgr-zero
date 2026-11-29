@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FermentationScheduleView } from "../components/mgr/views/fermentation-schedule";
-import { fermentationStageDetail, fermentationSummary, fromIngredientFields, ingredientDetail, ingredientTiming, packsFieldText, packsLabel, packsToPerBbl, ingredientReason, mashStepReason, stageReason, toIngredientFields, ionReadout, mashStepDetail, mashSummary, moveItem, perBblDisplay, profileIons, splitByStage, suggestAdditions, upsertAt, waterAdditionDetail, type FermentationStage, type MashStep, type SaltMaterial, type WaterDraft } from "@/lib/mgr/recipe-process-view";
+import { fermentationStageDetail, fermentationSummary, fromIngredientFields, ingredientDetail, ingredientTiming, packsFieldText, packsLabel, packsToPerBbl, ingredientReason, mashStepReason, stageReason, toIngredientFields, totalEntry, totalLabel, ionReadout, mashStepDetail, mashSummary, moveItem, perBblDisplay, profileIons, splitByStage, suggestAdditions, upsertAt, waterAdditionDetail, type FermentationStage, type MashStep, type SaltMaterial, type WaterDraft } from "@/lib/mgr/recipe-process-view";
 
 const mash: MashStep[] = [
   { name: "Mash-in", kind: "infusion", tempF: 104, minutes: 15 },
@@ -144,6 +144,17 @@ describe("ingredient timing and schedule rows (#1478)", () => {
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "68", days: "1e1" })).toBe("Still needed: a duration above zero.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "-10", days: "7" })).toBe("Still needed: a temperature from 25 to 212 °F.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "68", days: "7" })).toBeNull();
+  });
+});
+
+describe("an ingredient typed as a batch total", () => {
+  const lb = totalEntry("lb", 22);
+  it("is a pack of one base unit, so the total and the per-bbl amount stay in step the way packs do", () => {
+    expect(totalLabel(lb)).toBe("Total for 22 bbl (lb)");
+    expect(packsToPerBbl("100", lb)).toBe("4.545455");
+    expect(packsFieldText("4.545455", "", lb)).toBe("100");
+    // Mid-typing "100.5": the dot stands while the per-bbl amount is still the one it gave.
+    expect(packsFieldText("4.545455", "100.", lb)).toBe("100.");
   });
 });
 

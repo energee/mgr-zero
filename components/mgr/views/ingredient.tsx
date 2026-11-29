@@ -1,11 +1,11 @@
 // components/mgr/views/ingredient.tsx — Ingredient (one line of a recipe
 // version): the material, the stage it enters at, its quantity per barrel in
 // the material's own unit (a line never invents one), and an optional timing.
-// When the recipe has a batch size and the picked material a pack size, a
-// count of packs sits above the per-barrel quantity ("Bags (55 lb) for 22
-// bbl"): typing it works the per-barrel amount out, and typing the
-// per-barrel amount moves the count, so the two stay in step. Only the
-// per-barrel amount is kept.
+// When the recipe has a batch size, the line's total for the batch comes first
+// ("Total for 22 bbl (lb)"), and when the picked material also has a pack size
+// a count of packs follows it ("Bags (55 lb) for 22 bbl"). Typing either works
+// the per-barrel amount out, and typing the per-barrel amount moves them, so
+// all three stay in step. Only the per-barrel amount is kept.
 // Inventory draws a fixture with no onChange; the live sheet
 // (recipes/[id]/schedule-sheets.tsx) edits a draft version. Material and
 // stage are picked by id and enum value; the labels are display. Material is
@@ -22,7 +22,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { hasPack } from "@/lib/mgr/pack-qty";
 import type { PackName } from "@/lib/mgr/enums";
-import { ingredientReason, INGREDIENT_STAGES, packsFieldText, packsLabel, packsToPerBbl, timedInDays, type IngredientFields, type TimingLimits } from "@/lib/mgr/recipe-process-view";
+import { ingredientReason, INGREDIENT_STAGES, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, type IngredientFields, type TimingLimits } from "@/lib/mgr/recipe-process-view";
 
 export type { IngredientFields };
 /** `unit` is the material's base unit as the command returns it; absent until a material is picked.
@@ -53,9 +53,16 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
   const packs = batchBbl && pack && hasPack(pack) ? { ...pack, batchBbl } : undefined;
   // The count as last typed; packsFieldText shows it only while the per-barrel amount is still the one it gave.
   const [typedPacks, setTypedPacks] = useState("");
+  // The same for the batch total, which any material with a unit takes once the recipe has a batch size.
+  const total = batchBbl && unit ? totalEntry(unit, batchBbl) : undefined;
+  const [typedTotal, setTypedTotal] = useState("");
   return <>
     {E.searchPick("Material", fields.materialId, materials.map((m) => ({ value: m.id, label: m.category ? `${m.name} · ${m.category}` : m.name })), { id: `${id}-material`, placeholder: "Choose a material", empty: onChange ? { ...noMaterialsPick("/materials"), label: "Add a material (opens in a new tab)", target: "_blank" } : noMaterialsPick(), ...bind("materialId") })}
     {E.pick("Stage", fields.stage, INGREDIENT_STAGE_OPTIONS, bind("stage"))}
+    {total ? E.edit(totalLabel(total), packsFieldText(fields.perBblQty, typedTotal, total), "number", undefined, {
+      id: `${id}-total`, min: 0,
+      ...(onChange && { onChange: (value: string) => { setTypedTotal(value); onChange({ perBblQty: packsToPerBbl(value, total) }); } }),
+    }) : null}
     {packs ? E.edit(packsLabel(packs), packsFieldText(fields.perBblQty, typedPacks, packs), "number", undefined, {
       id: `${id}-packs`, min: 0,
       ...(onChange && { onChange: (value: string) => { setTypedPacks(value); onChange({ perBblQty: packsToPerBbl(value, packs) }); } }),
