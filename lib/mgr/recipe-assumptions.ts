@@ -87,7 +87,8 @@ export function suggestAssumptions(
 export type AssumptionOffer = { text: string; use: string };
 
 /** The suggestions the sheet offers for the sheet as typed: one per assumption, and only when the measured number
- *  differs from what the field holds, so a recipe already on it stays quiet. */
+ *  differs from what the field holds, so a recipe already on it stays quiet. A number the save would refuse
+ *  (outside 1 to 100) is not offered: batches that measured it were logged wrong. */
 export function assumptionSuggestions(
   sheet: Parameters<typeof suggestAssumptions>[0],
   history: readonly BatchMeasurement[],
@@ -96,9 +97,10 @@ export function assumptionSuggestions(
   const measured = suggestAssumptions(sheet, history);
   const offer = (key: "efficiency" | "attenuation") => {
     const suggestion = measured[key];
+    if (!suggestion || suggestion.percent < 1 || suggestion.percent > 100) return {};
     // A blank field holds no number, so it always differs.
-    const differs = fields[key] === "" || Number(fields[key]) !== suggestion?.percent;
-    return suggestion && differs ? { [key]: { text: suggestion.text, use: String(suggestion.percent) } } : {};
+    const differs = fields[key] === "" || Number(fields[key]) !== suggestion.percent;
+    return differs ? { [key]: { text: suggestion.text, use: String(suggestion.percent) } } : {};
   };
   return { ...offer("efficiency"), ...offer("attenuation") };
 }

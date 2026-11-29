@@ -167,6 +167,11 @@ describe("assumptionSuggestions", () => {
     });
     expect(assumptionSuggestions(sheet, [], { efficiency: "75", attenuation: "75" })).toEqual({});
   });
+
+  it("offers nothing above 100%, because the save refuses it", () => {
+    const over = [batch({ brewhouseEfficiency: 1.03, apparentAttenuation: 0.8 }), batch({ brewhouseEfficiency: 1.05, apparentAttenuation: 0.8 })];
+    expect(assumptionSuggestions(sheet, over, { efficiency: "75", attenuation: "80" })).toEqual({});
+  });
 });
 
 describe("the Recipe numbers sheet", () => {

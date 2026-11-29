@@ -26,7 +26,7 @@ A batch counts when all of these hold:
 
 - It is brewed and closed.
 - It was not started from a transfer (a split has no brew of its own).
-- Its copy's mash lines all have an extract potential, so its efficiency can be measured.
+- Its copy has mash lines, each with an extract potential and a weight unit, so its efficiency can be measured.
 
 Its efficiency counts when it has a first gravity reading and a knockout volume.
 
@@ -54,7 +54,8 @@ value is the median, shown as a whole percent.
 
 A suggestion is shown only when it differs from the number in the field. So an
 imported recipe at 75% gets one without 75 being treated as special, and a
-recipe already on the suggested number stays quiet.
+recipe already on the suggested number stays quiet. A number outside 1 to 100 is
+not offered, because the save refuses it.
 
 ## What the screen says
 
