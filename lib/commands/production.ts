@@ -165,15 +165,15 @@ defineCommand({
 // material_id); pass materialId to narrow. material_lot_on_hand carries
 // staff_read via its base tables, so PostgREST scopes it to the brewery.
 defineQuery({
-  name: "list_material_lots", description: "Lots with quantity on hand, oldest received first, for one material or all of them",
+  name: "list_material_lots", description: "Lots with quantity on hand and crop year when recorded, oldest received first, for one material or all of them",
   input: z.object({ materialId: z.string().uuid().optional() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     let onHandQ = ctx.db.from("material_lot_on_hand").select("material_id, lot_id, received_on, qty").eq("brewery_id", ctx.breweryId).gt("qty", 0).order("received_on", { nullsFirst: false });
-    let lotsQ = ctx.db.from("material_lots").select("id, lot_code").eq("brewery_id", ctx.breweryId);
+    let lotsQ = ctx.db.from("material_lots").select("id, lot_code, crop_year").eq("brewery_id", ctx.breweryId);
     if (i.materialId) { onHandQ = onHandQ.eq("material_id", i.materialId); lotsQ = lotsQ.eq("material_id", i.materialId); }
     const [onHand, lots] = await Promise.all([unwrap(onHandQ), unwrap(lotsQ)]);
-    const code = new Map((lots ?? []).map((x) => [x.id as string, x.lot_code as string]));
-    return (onHand ?? []).map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: code.get(l.lot_id as string) ?? "", qty: Number(l.qty), received_on: l.received_on as string | null }));
+    const lot = new Map((lots ?? []).map((x) => [x.id as string, x]));
+    return (onHand ?? []).map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: lot.get(l.lot_id as string)?.lot_code ?? "", crop_year: lot.get(l.lot_id as string)?.crop_year ?? null, qty: Number(l.qty), received_on: l.received_on as string | null }));
   },
 });
 

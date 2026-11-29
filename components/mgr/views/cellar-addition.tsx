@@ -9,7 +9,7 @@ import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { Qty } from "@/components/mgr/qty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { ADDITION_STAGES, additionPreview, additionReason, type AdditionStage, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
+import { ADDITION_STAGES, additionPreview, additionReason, lotOptionLabel, type AdditionStage, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
 
 export function CellarAdditionFooter(props: { formId?: string; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
@@ -31,7 +31,7 @@ export function CellarAdditionView({ model, onChange, messages, footer, submitti
     <fieldset disabled={submitting} className="flex flex-col gap-3">
       {E.pick("Occupancy", model.occupancyId, [{ value: "", label: "Tank with beer in it" }, ...(model.occupancies.map((o) => ({ value: o.occupancy_id, label: (o.vessel_name ?? "Unnamed vessel") + " · " + (occupancyIdentity(o)) })))], { onChange: onChange ? (nextValue: string) => onChange?.({ occupancyId: nextValue }) : undefined, required: true })}
       {E.pick("Material", model.materialId, [{ value: "", label: "Choose a material" }, ...(model.materials.map((m) => ({ value: m.id, label: m.name + " · " + m.category })))], { onChange: onChange ? (nextValue: string) => onChange?.({ materialId: nextValue, lotId: "" }) : undefined, required: true })}
-      {material?.lot_tracked && E.pick("Lot", model.lotId, [{ value: "", label: "Choose a lot" }, ...lots.map(l => ({ value: l.lot_id, label: `${l.lot_code} · ${l.qty} ${material.base_uom}` }))], { onChange: onChange ? value => onChange({ lotId: value }) : undefined, required: true })}
+      {material?.lot_tracked && E.pick("Lot", model.lotId, [{ value: "", label: "Choose a lot" }, ...lots.map(l => ({ value: l.lot_id, label: lotOptionLabel(l, material.base_uom) }))], { onChange: onChange ? value => onChange({ lotId: value }) : undefined, required: true })}
       {/* The visible heading is the chip group's name (#1115). */}
       <Field>
         <FieldLabel id={stageId}>Stage</FieldLabel>
