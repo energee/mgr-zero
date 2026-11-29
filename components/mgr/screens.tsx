@@ -10,7 +10,7 @@ import { toAgentSessionViewProps } from "@/lib/mgr/agent-activity-view";
 import { toProposalViewProps } from "@/lib/mgr/proposal-view";
 import { RouteErrorView } from "@/components/mgr/views/route-error";
 import { CommandRecoveryView } from "@/components/mgr/views/command-recovery";
-import { PackagingSourcePicker, PlanActions } from "@/components/mgr/views/plan-actions";
+import { BatchBrandPick, PackagingSourcePicker, PlanActions } from "@/components/mgr/views/plan-actions";
 import { RefusedReturnFormView, RefusedReturnStatusView } from "@/components/mgr/views/refused-return";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
 import { INVENTORY_DETAIL } from "@/lib/mgr/fixtures/inventory-detail";
@@ -416,6 +416,8 @@ export const INV = {
 const DEFAULT_STATES: NonNullable<Screen["states"]> = [["empty", "Nothing here yet"], ["offline", "cached · retry when you are back", 1], ["permission", "you cannot open this", 1], ["already done", "this write already landed"], ["error", "Did not load · Retry", 1]];
 /** DEFAULT_STATES with the permission note swapped for who may open the screen. */
 /** One open occupancy's cellar verbs as Vessel detail and a recorded batch draw them (live: app/(app)/cellar/occupancy-actions.tsx). */
+/** A batch frame's brand pick: Hazy IPA chosen among two fictional brands. */
+const batchBrandPick = <BatchBrandPick brandId="hazy-ipa" options={[{ value: "hazy-ipa", label: "Hazy IPA" }, { value: "west-coast", label: "West Coast Pils" }]} />;
 const occupancyActions = (reading: boolean) => <div className="flex flex-wrap gap-2">{reading && E.btn("Reading", "g")}{E.btn("Transfer", "g")}{E.btn("Addition", "g")}<BatchCompletionFixture /></div>;
 const permitted = (who: string): NonNullable<Screen["states"]> => [["permission", who, 1], ...DEFAULT_STATES.filter(([st]) => st !== "permission")];
 /** Settings and its no-warehouse variant draw the same page, so they read and write the same. */
@@ -1989,10 +1991,10 @@ export const SCREENS: Screen[] = [
     to: { "2-row": "Entity picker", "Citra \u00b7 boil": "Entity picker", "Yeast": "Entity picker", "Brew sheet · Hazy IPA v4": "Mash schedule", "Record brew turn": "Brew day" },
     job: "Consume actual lots and set knockout baseline",
     reads: "get_brew_day · get_brew_day_plan · get_brew_record · list_vessels",
-    writes: "record_brew_day [another turn: confirmed actual sources + frozen sheet + knockout into the open vessel], correct_brew_record [linked material compensation; later cellar work does not prevent ingredient or process correction]",
+    writes: "record_brew_day [another turn: confirmed actual sources + frozen sheet + knockout into the open vessel], correct_brew_record [linked material compensation; later cellar work does not prevent ingredient or process correction], set_batch_brand [the Brand pick saves on its own until the batch is completed or packaged]",
     states: [...permitted("brewer or admin required"), ["multiple turns", "Add brew turn and correct each current turn"]],
     spec: "A brewed batch's page, drawn recorded and then with Add brew turn open; a planned batch opens Brew prep and the Brew day timeline instead, and a cancelled one shows only that it is cancelled. Add brew turn records another same-batch knockout into its existing open vessel. Each turn owns its frozen actuals and correction chain; the batch keeps its first brew date. Transfers, started packaging, closure, filed reports and capacity bounds prevent another turn. Each turn's folded plan reads boil, whirlpool and knockout targets, then Later, in cellar, totalled for that turn's own knockout. The brew sheet row is a read-out of the version’s process spec, opened frozen; brew day captures actuals, and fermentation reality arrives through Fermentation reading, so there is no mash-actuals form here. Brew-day mode: actual lots and knockout vessel. Planned recipe/date/barrels live on the New batch sheet so this page has one primary. Record brew day posts immutable material consumption for mash/boil/whirlpool stages only; the 18 lb Citra dry hop is posted later from Cellar addition. Yeast is consumed as a material lot, not a culture generation (plan §8).",
-    body: <><BrewDayView model={brewDayTurnsHazy} actions={occupancyActions(true)} /><BrewDayView model={brewTurnModel(brewDayTurnsHazy)} /></>,
+    body: <><BrewDayView model={brewDayTurnsHazy} actions={<>{batchBrandPick}{occupancyActions(true)}</>} /><BrewDayView model={brewTurnModel(brewDayTurnsHazy)} /></>,
   },
   {
     step: 7,
@@ -2002,10 +2004,10 @@ export const SCREENS: Screen[] = [
     to: { "Malted Oats": "Edit material", "Fieldstone Pilsen": "Edit material", "Chit Malt": "Edit material", "Rolled Oats": "Edit material", "Fieldstone White Wheat": "Edit material", "Brewer’s Crystals": "Edit material", "Valley Hops Nelson Sauvin 2026": "Edit material", "Choose lot": "Entity picker", "Done pulling": "Brew day timeline" },
     job: "Pull a batch's brew-day ingredients before the brew, touching only exceptions",
     reads: "get_brew_day · get_brew_day_plan · list_vessels",
-    writes: "save_batch_pulls [one RPC: replaces the batch's pulls and planned tank; moves no stock], reschedule_batch, cancel_batch",
+    writes: "save_batch_pulls [one RPC: replaces the batch's pulls and planned tank; moves no stock], set_batch_brand [the Brand pick saves on its own], reschedule_batch, cancel_batch",
     states: [...permitted("brewer or admin required"), ["at plan", "each line starts at plan in whole packs plus loose pounds"], ["short", "a line pulled below plan turns amber and offers Short", 1], ["no source", "Choose lot picks the bin and lot to pull from", 1]],
     spec: "The Prep tab of a batch, drawn like the order Pick sheet. Lines group under the brew-day stages that consume them: Mash, Boil, Whirlpool. Each line starts at the recipe plan scaled to the batch, shown in whole packs of the material's purchase unit plus loose pounds, so 220 lb of a 50 lb sack reads 4 × 50 lb + 20 lb. A pack count accepts decimals (4.4 sacks). An opened bag is not tracked as inventory: a partial pull is just pounds. Later, in cellar lists the fermentation stages and each later addition with its day, rate and total for the planned barrels; those additions are not pulled here. Done pulling saves each line's pulled quantity, source bin and lot, plus the planned vessel, as a draft that moves no stock, then opens the Brew day tab, which starts from those pulls. The tabs sit under the title, then the planned barrels, date and note on one line. A line under one pack shows only its pounds field. On desk each line is one row with its fields at the right; on a phone Print pull list and Done pulling stay at the foot of the screen. Change plan (Reschedule, Cancel plan) is folded at the bottom, outside the pull form. A planned tank retired since Prep starts unchosen. The live batch page mounts this view on a planned batch's Prep tab.",
-    body: <BrewPrepView model={brewPrepQuarry} planActions={<PlanActions plannedOn="2026-10-22" />} />,
+    body: <BrewPrepView model={brewPrepQuarry} brand={batchBrandPick} planActions={<PlanActions plannedOn="2026-10-22" />} />,
   },
   {
     step: 7,
@@ -2015,10 +2017,10 @@ export const SCREENS: Screen[] = [
     to: { "Confirm all": "Brew day timeline", "Malted Oats": "Edit material", "Fieldstone Pilsen": "Edit material", "Chit Malt": "Edit material", "Rolled Oats": "Edit material", "Fieldstone White Wheat": "Edit material", "Brewer’s Crystals": "Edit material", "Valley Hops Nelson Sauvin 2026": "Edit material", Gypsum: "Edit material" },
     job: "Brew in process order, confirming each pulled ingredient and recording knockout once",
     reads: "get_brew_day · get_brew_day_plan · list_vessels",
-    writes: "record_brew_day [existing command: confirmed actual sources + frozen sheet + knockout occupancy]",
+    writes: "record_brew_day [existing command: confirmed actual sources + frozen sheet + knockout occupancy], set_batch_brand [the Brand pick saves on its own]",
     states: [...permitted("brewer or admin required"), ["in progress", "the first stage with an unconfirmed ingredient is the open one on a phone"], ["unconfirmed", "Record brew day stays disabled until every ingredient is confirmed; Prep's pulls start confirmed", 1], ["knockout", "vessel, barrels and brew date set the loss baseline"]],
     spec: "The Brew day tab of a batch, redesigned as a timeline: Mash, Lauter, Boil, Whirlpool, Knockout. Each stage heads with its recipe target and holds its own ingredients and process readings. A row confirms as pulled in one tap, and a row Prep already pulled starts confirmed; Edit opens the same packs and loose pounds field Prep uses. The recipe's water additions are rows too, converted to the material's stock unit, so record_brew_day writes them with the rest. The recipe owns each ingredient's stage, so there is no stage pick. Vessel, knockout barrels and brew date close the timeline in Knockout. Later, in cellar follows the stages for reading, the same list as Prep. On a phone the stages fold so one is open at a time. Record brew day stays the one irreversible verb. A line with no exact source (its material sits in several bins) picks one in Edit. With nothing pulled, Confirm no ingredients used appears and Record needs it. Confirm all confirms every row at once. Each stage heading counts its confirmed ingredients, so a folded stage says what is left. On a phone Edit and Confirm take their own full-width line, and Record brew day stays at the foot of the screen; on desk the readings keep a readable width and Knockout is one row. The planned facts sit under the tabs; Change plan is folded at the bottom, outside the record form. The live batch page mounts this view for a planned batch; a recorded or cancelled batch keeps the Brew day screen (history, corrections, brew turns).",
-    body: <BrewTimelineView model={brewTimelineQuarry} planActions={<PlanActions plannedOn="2026-10-22" />} />,
+    body: <BrewTimelineView model={brewTimelineQuarry} brand={batchBrandPick} planActions={<PlanActions plannedOn="2026-10-22" />} />,
   },
   {
     step: 7,

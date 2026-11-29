@@ -734,6 +734,17 @@ defineCommand({
   })),
 });
 
+// A batch's brand after scheduling, until it is cancelled, completed, packaged or released.
+defineCommand({
+  name: "set_batch_brand", description: "Set the brand of a batch that is not cancelled, completed, packaged or released",
+  compensation: "Reverse with set_batch_brand and the previous brand; a batch that had none cannot be cleared.",
+  input: z.object({ batchId: z.string().uuid(), brandId: z.string().uuid() }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_batch_brand", {
+    p_brewery: ctx.breweryId, p_batch: i.batchId, p_brand: i.brandId, p_request_id: execution.requestId,
+  })),
+});
+
 // Optional many-to-one embeds preserve batch plans without a brand or recipe.
 type BatchRow = {
   id: string; batch_no: number | null; intended_brand_id: string | null; recipe_version_id: string | null;
