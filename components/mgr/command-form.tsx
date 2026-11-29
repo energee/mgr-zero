@@ -6,14 +6,16 @@
 // titled. Submit feedback goes through CommandFormMessage below so every form
 // announces errors and warnings to assistive tech the same way. Content is
 // closed on first paint, so the SSR "not mobile" snapshot never renders the
-// wrong primitive.
+// wrong primitive. The desk dialog dims the page without blurring it and is
+// dragged by its title bar, so a form that changes the page as it is typed
+// (Recipe numbers) can be moved off what it changes. It stays modal.
 "use client";
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { isValidElement, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Icon } from "@/components/mgr/icon";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -51,6 +53,35 @@ export function returnToOpener(opener: { current: HTMLElement | null }, open: bo
   if (!control?.isConnected || control === document.body) return false;
   control.focus();
   return true;
+}
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** How far a drag may move the dialog: the pointer's travel, stopped where an edge of the dialog (`grabbed`, where it
+ *  was when the drag began) would leave the window. So the title bar, the only handle, can always be reached again. */
+export function dragWithin(grabbed: Box, moved: { x: number; y: number }, viewport: { width: number; height: number }) {
+  const within = (by: number, low: number, high: number) => Math.min(Math.max(by, -low), high);
+  return { x: within(moved.x, grabbed.left, viewport.width - grabbed.right), y: within(moved.y, grabbed.top, viewport.height - grabbed.bottom) };
+}
+
+/** Drags the desk dialog by its title bar. The dialog is centered with a translate, so the drag is a margin on top of
+ *  that. Nothing is kept in React: Radix unmounts the dialog on close, so it opens centered again. */
+function dragDialog(down: React.PointerEvent<HTMLElement>) {
+  const bar = down.currentTarget;
+  const dialog = bar.closest<HTMLElement>('[data-slot="dialog-content"]');
+  if (down.button !== 0 || !dialog) return;
+  const grabbed = dialog.getBoundingClientRect();
+  const from = { x: parseFloat(dialog.style.marginLeft) || 0, y: parseFloat(dialog.style.marginTop) || 0 };
+  const move = (e: PointerEvent) => {
+    const by = dragWithin(grabbed, { x: e.clientX - down.clientX, y: e.clientY - down.clientY }, { width: window.innerWidth, height: window.innerHeight });
+    dialog.style.marginLeft = `${from.x + by.x}px`;
+    dialog.style.marginTop = `${from.y + by.y}px`;
+  };
+  const drop = () => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", drop); bar.removeEventListener("pointercancel", drop); };
+  bar.setPointerCapture(down.pointerId);
+  bar.addEventListener("pointermove", move);
+  bar.addEventListener("pointerup", drop);
+  bar.addEventListener("pointercancel", drop);
 }
 
 export function CommandForm({
@@ -129,14 +160,24 @@ export function CommandForm({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent {...returnFocus} showCloseButton={false} className={cn("flex max-h-[90svh] flex-col overflow-hidden", wide ? "sm:max-w-3xl" : "sm:max-w-md")} data-preview-action={previewAction || undefined}>
-        <DialogHeader className="shrink-0">
-          <DialogTitle className="min-w-0 pr-8 [overflow-wrap:anywhere]">{title}</DialogTitle>
-        </DialogHeader>
-        {body("-mx-4")}
-        {foot("-mx-4")}
-        <FormClose className="absolute top-2 right-2" onClose={onOpenChange} previewAction={previewAction} />
-      </DialogContent>
+      {/* Composed from the primitive, as the explorer branch above is: shadcn's DialogContent brings a blurring overlay. */}
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 isolate z-50 bg-black/10 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+        <DialogPrimitive.Content
+          {...returnFocus}
+          data-slot="dialog-content"
+          data-preview-action={previewAction || undefined}
+          className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[90svh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
+        >
+          {/* The handle is the whole top band, out to the dialog's edges: the title line alone is 16px tall. */}
+          <DialogHeader className="-mx-4 -mt-4 -mb-2 shrink-0 cursor-grab touch-none px-4 pt-4 pb-2 select-none active:cursor-grabbing" onPointerDown={dragDialog}>
+            <DialogTitle className="min-w-0 pr-8 [overflow-wrap:anywhere]">{title}</DialogTitle>
+          </DialogHeader>
+          {body("-mx-4")}
+          {foot("-mx-4")}
+          <FormClose className="absolute top-2 right-2" onClose={onOpenChange} previewAction={previewAction} />
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
     </Dialog>
   );
 }
