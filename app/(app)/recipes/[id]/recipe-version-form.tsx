@@ -60,7 +60,7 @@ import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
 import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, RECIPE_NUMBERS, storedRecipeNote, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
-import { EMPTY_WATER, lineReady, materialLookup, optionalNumber as num, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
+import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, optionalNumber as num, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { FermentationScheduleSheet, IngredientSheet, MashScheduleSheet, RecipeNameSheet, RecipeNumbersSheet, WaterSheet } from "./schedule-sheets";
 
@@ -233,13 +233,15 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const dirty = creating || shouldKeepDraft(start, draft);
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.
   const frozen = !dirty && savedFigures !== undefined;
-  // Refresh is offered only on a sheet that can be saved as it stands. A line whose material the page cannot see
-  // (an inactive one) makes the live preview a guess, so the offer waits (materialsNowGive takes null).
+  // Refresh is offered only on a sheet that can be saved as it stands. A line whose material the page cannot find
+  // makes the live preview a guess, so the offer waits (materialsNowGive takes null).
   const refreshText = frozen && !blockedReason
     ? materialsNowGive(savedFigures, lines.every((l) => material.get(l.materialId)) ? live : null, unit)
     : undefined;
   const parentLocked = creating && createdId !== "";
-  const sheetMaterials = materials.map((m) => ({ id: m.id, name: m.name, unit: m.base_uom, category: m.category, packSize: Number(m.purchase_uom_factor), packName: m.pack_name }));
+  // The page loads inactive materials so every line reads its name; a picker offers one only while the sheet uses it.
+  const offered = offeredMaterials(materials, [...lines.map((l) => l.materialId), ...water.additions.map((a) => a.materialId)]);
+  const sheetMaterials = offered.map((m) => ({ id: m.id, name: m.name, unit: m.base_uom, category: m.category, packSize: Number(m.purchase_uom_factor), packName: m.pack_name }));
   // What both Ingredient sheets take: the materials with their packs, the timing limits, and the batch size a line
   // can be typed in packs for (0 while the recipe has no usable one).
   const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl) };
@@ -291,7 +293,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
           if (sheet === "numbers") return <RecipeNumbersSheet open={sheetOpen === "numbers"} onOpenChange={toggle("numbers")} values={{ batchBbl, ...numbers }} onChange={(field, value) => change(field === "batchBbl" ? { batchBbl: value } : { numbers: { ...draft.numbers, [field]: value } })} trigger={trigger} />;
           if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={(mashSchedule) => change({ mashSchedule })} trigger={trigger} />;
           if (sheet === "fermentation") return <FermentationScheduleSheet stages={fermentationSchedule} onChange={(fermentationSchedule) => change({ fermentationSchedule })} trigger={trigger} />;
-          return <WaterSheet open={sheetOpen === "water"} onOpenChange={toggle("water")} water={water} profiles={profiles} materials={materials} onChange={(water) => change({ water })} trigger={trigger} />;
+          return <WaterSheet open={sheetOpen === "water"} onOpenChange={toggle("water")} water={water} profiles={profiles} materials={offered} onChange={(water) => change({ water })} trigger={trigger} />;
         },
       }}
     />

@@ -101,9 +101,14 @@ export function materialLookup<M extends { id: string; name: string; base_uom: s
 /** The material fields the recipe editor reads; both recipe pages project list_materials to this.
  *  Lives here, not in the "use client" editor, because the server pages call it (#440).
  *  purchase_uom_factor is base units per purchase pack (1 with no pack word = no pack, see hasPack); the page reads each line's batch amount in packs
- *  with it. pack_name is the word that pack is sold by ("bag"), or null when the material has none. */
-export type RecipeMaterial = { id: string; name: string; category: string; base_uom: string; extract_potential: number | null; alpha_acid: number | null; purchase_uom_factor: number; pack_name: PackName | null };
-export const toRecipeMaterial = ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name }: RecipeMaterial): RecipeMaterial => ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name });
+ *  with it. pack_name is the word that pack is sold by ("bag"), or null when the material has none. The recipe page
+ *  loads inactive materials too, so a line on one still reads its name; `active` keeps them out of the pickers. */
+export type RecipeMaterial = { id: string; name: string; category: string; base_uom: string; extract_potential: number | null; alpha_acid: number | null; purchase_uom_factor: number; pack_name: PackName | null; active: boolean };
+export const toRecipeMaterial = ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name, active }: RecipeMaterial): RecipeMaterial => ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name, active });
+/** The materials a picker offers: the active ones, and an inactive one only while the sheet still uses it, so its line can be opened. */
+export function offeredMaterials<M extends { id: string; active: boolean }>(materials: readonly M[], usedIds: readonly string[]): M[] {
+  return materials.filter((m) => m.active || usedIds.includes(m.id));
+}
 export type FermentationStage = { name: string; kind: string; tempF: number; days: number };
 export type WaterAddition = { materialId: string; qty: number; unit: string; stage: string };
 export type WaterDraft = { targetProfileId: string; sourceProfileId: string; mashGal: string; spargeGal: string; targetMashPh: string; additions: WaterAddition[] };
