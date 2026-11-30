@@ -211,7 +211,7 @@ defineQuery({
 // a null one contributes no gravity; alpha_acid: a null one leaves a gap in the
 // IBU preview; pack_name: a null one reads the pack as its size), PO/count line pickers and the vendor
 // page's default materials (#1586). Inactive materials are hidden unless asked
-// for: history keeps them, pickers do not.
+// for. The recipe page asks, so a line on one still reads its name; its pickers offer one only while the sheet uses it.
 defineQuery({
   name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid and the typed price of one purchase unit; optionally only one kind, one default vendor, or those whose name contains q",
   input: z.object({
