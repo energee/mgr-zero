@@ -64,24 +64,31 @@ export function dragWithin(grabbed: Box, moved: { x: number; y: number }, viewpo
   return { x: within(moved.x, grabbed.left, viewport.width - grabbed.right), y: within(moved.y, grabbed.top, viewport.height - grabbed.bottom) };
 }
 
-/** Drags the desk dialog by its title bar. The dialog is centered with a translate, so the drag is a margin on top of
- *  that. Nothing is kept in React: Radix unmounts the dialog on close, so it opens centered again. */
+/** Where a dragged dialog is held: by its top left corner, in place of the centering translate. So a form that grows
+ *  (a step added, a hint shown) goes down and its title bar stays put. Each edge is capped so a window made smaller
+ *  keeps the bar in reach: 3rem is the bar's height, and 6rem of its width is enough to grab. The height is capped at
+ *  the room under the top edge, so the footer stays in the window. */
+export function pinnedAt(left: number, top: number) {
+  const heldTop = `min(${top}px, calc(100dvh - 3rem))`;
+  return { translate: "none", left: `min(${left}px, calc(100vw - 6rem))`, top: heldTop, maxHeight: `min(90svh, calc(100dvh - ${heldTop}))` };
+}
+
+/** Drags the desk dialog by its title bar. Nothing is kept in React: Radix unmounts the dialog on close, so it opens
+ *  centered again. A press while the dialog is still zooming open is ignored, because its box is not yet its own. */
 function dragDialog(down: React.PointerEvent<HTMLElement>) {
   const bar = down.currentTarget;
   const dialog = bar.closest<HTMLElement>('[data-slot="dialog-content"]');
-  if (down.button !== 0 || !dialog) return;
+  if (down.button !== 0 || !dialog || dialog.getAnimations().length) return;
   const grabbed = dialog.getBoundingClientRect();
-  const from = { x: parseFloat(dialog.style.marginLeft) || 0, y: parseFloat(dialog.style.marginTop) || 0 };
   const move = (e: PointerEvent) => {
+    if (e.pointerId !== down.pointerId) return;
     const by = dragWithin(grabbed, { x: e.clientX - down.clientX, y: e.clientY - down.clientY }, { width: window.innerWidth, height: window.innerHeight });
-    dialog.style.marginLeft = `${from.x + by.x}px`;
-    dialog.style.marginTop = `${from.y + by.y}px`;
+    Object.assign(dialog.style, pinnedAt(grabbed.left + by.x, grabbed.top + by.y));
   };
-  const drop = () => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", drop); bar.removeEventListener("pointercancel", drop); };
   bar.setPointerCapture(down.pointerId);
   bar.addEventListener("pointermove", move);
-  bar.addEventListener("pointerup", drop);
-  bar.addEventListener("pointercancel", drop);
+  // Losing the capture ends every drag: a release, a cancel, and a press the browser took for a menu.
+  bar.addEventListener("lostpointercapture", () => bar.removeEventListener("pointermove", move), { once: true });
 }
 
 export function CommandForm({
@@ -169,8 +176,9 @@ export function CommandForm({
           data-preview-action={previewAction || undefined}
           className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[90svh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
         >
-          {/* The handle is the whole top band, out to the dialog's edges: the title line alone is 16px tall. */}
-          <DialogHeader className="-mx-4 -mt-4 -mb-2 shrink-0 cursor-grab touch-none px-4 pt-4 pb-2 select-none active:cursor-grabbing" onPointerDown={dragDialog}>
+          {/* The handle is the whole top band, out to the dialog's edges: the title line alone is 16px tall.
+              Its press is kept from moving focus, so a drag leaves the cursor in the field being typed in. */}
+          <DialogHeader className="-mx-4 -mt-4 -mb-2 shrink-0 cursor-grab touch-none px-4 pt-4 pb-2 select-none active:cursor-grabbing" onPointerDown={dragDialog} onMouseDown={(e) => e.preventDefault()}>
             <DialogTitle className="min-w-0 pr-8 [overflow-wrap:anywhere]">{title}</DialogTitle>
           </DialogHeader>
           {body("-mx-4")}

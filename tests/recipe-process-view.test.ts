@@ -1,4 +1,5 @@
 // tests/recipe-process-view.test.ts — draft helpers for the schedule sheets (issue #278).
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -201,7 +202,8 @@ describe("an inactive material on a recipe", () => {
     { id: "c", name: "Dropped hop", base_uom: "lb", active: false },
   ];
 
-  it("is named from the whole list", () => {
+  it("is loaded by the recipe page, which names every line from the whole list", () => {
+    expect(readFileSync("app/(app)/recipes/[id]/page.tsx", "utf8")).toContain('runCommand("list_materials", { includeInactive: true }');
     expect(materialLookup(all).name("b")).toBe("Rakau 2026 (lot)");
   });
 

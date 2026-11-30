@@ -286,9 +286,9 @@ describe("draftIbu", () => {
   it("draws nothing before there is a line, because draftBlocker already asks for one", () => {
     expect(text([], og, [hop])).toBeUndefined();
   });
-  it("shows a gap for a line whose material is hidden from the picker, instead of dropping it", () => {
-    const inactive = { ...line, materialId: "aaaaaaaa-gone" };
-    expect(text([line, inactive], og, [hop])).toBe("IBU ≥ 89 · no alpha acid: aaaaaaaa · not by weight: aaaaaaaa");
+  it("shows a gap for a line whose material the page cannot find, instead of dropping it", () => {
+    const missing = { ...line, materialId: "aaaaaaaa-gone" };
+    expect(text([line, missing], og, [hop])).toBe("IBU ≥ 89 · no alpha acid: aaaaaaaa · not by weight: aaaaaaaa");
   });
 });
 
@@ -783,7 +783,7 @@ describe("gristShares", () => {
   it("has no share to give without a weighed mash line", () => {
     expect(gristShares([{ stage: "boil", perBbl: 1, unit: "lb" }, { stage: "mash", perBbl: 1, unit: undefined }])).toEqual([undefined, undefined]);
   });
-  // A mash line whose unit the page cannot see (an inactive material) has an unknown weight, so no line's share is
+  // A mash line whose unit the page cannot see (a material it cannot find) has an unknown weight, so no line's share is
   // known. Counting it as nothing would read the other malts too high.
   it("gives no shares at all when a mash line's unit is unknown", () => {
     expect(gristShares([{ stage: "mash", perBbl: 10, unit: "lb" }, { stage: "mash", perBbl: 10, unit: undefined }])).toEqual([undefined, undefined]);

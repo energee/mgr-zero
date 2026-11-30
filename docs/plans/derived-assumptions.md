@@ -122,8 +122,6 @@ No database change: everything is read from existing tables.
 - No mash-temperature formula.
 - The seven days are counted on the brewery's calendar, as brew day is.
 - A batch split across tanks is read as one batch: its last reading in any tank. Batch actuals reads each tank.
-- A recipe on a yeast that has been set inactive loses the yeast rules in the editor, because the editor's
-  material list leaves inactive materials out. It falls back to the brewery-wide number.
 - A measurement keeps its batch number and brew day, though the sheet does not draw them: an API caller can
   say which batches a number came from.
 - A new recipe is not pre-filled. It shows the suggestion like any other sheet.
