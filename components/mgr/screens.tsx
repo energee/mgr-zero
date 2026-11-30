@@ -3561,7 +3561,7 @@ export const SCREENS: Screen[] = [
     step: 8, slice: "chat", group: "Chat", surface: "entry", venue: { name: "Slack", shell: "msg", ctx: "# mgr-operations", who: "private · 6 members", at: "7:00 AM" },
     name: "Team digest",
     job: "Summarize unresolved work without leaking personal or customer detail",
-    reads: "get_chat_operations_digest [design; current unresolved counts]",
+    reads: "get_chat_operations_digest [view; design; current unresolved counts]",
     writes: "none",
     states: [["morning", "one message for the local morning window"], ["midday", "the same window message updates"], ["channel invalid", "shared delivery disabled; personal delivery continues", 1]],
     spec: "The destination must stay private, bot-member and non-external. Counts and safe operational labels only; details remain personal.",
