@@ -1,14 +1,15 @@
 // tests/recipe-assumptions.test.ts — pins suggestAssumptions against the rule
 // table in docs/plans/derived-assumptions.md ("How a suggestion is chosen" and
 // "What the screen says"): which batches each rule compares, the median, and the
-// sentence the Recipe numbers sheet shows. Then which of those the sheet offers
+// sentence the Recipe numbers sheet shows; attenuation is read at the sheet's
+// mash rest (docs/plans/mash-temp-attenuation.md). Then which of those the sheet offers
 // (assumptionSuggestions: only a number that differs from the field) and that
 // the sheet draws the line with its Use button. Pure; no DB.
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
-import { assumptionSuggestions, type BatchMeasurement, suggestAssumptions } from "../lib/mgr/recipe-assumptions";
+import { assumptionSuggestions, attenuationAfterMashChange, type BatchMeasurement, suggestAssumptions } from "../lib/mgr/recipe-assumptions";
 
 let next = 0;
 /** A batch on grain bill "g1", yeast "y1", mashed at 152 °F, that measured 74% efficiency and 80% attenuation. */
@@ -55,31 +56,33 @@ describe("suggestAssumptions efficiency", () => {
 });
 
 describe("suggestAssumptions attenuation", () => {
-  it("rule 1: same grain bill and yeast, mashed within 2 °F", () => {
+  it("shifts each batch to the sheet's mash rest: 1 point lower per °F warmer", () => {
+    const history = [batch({ apparentAttenuation: 0.73 }), batch({ apparentAttenuation: 0.73 })];
+    expect(suggestAssumptions({ ...sheet, mashRestF: 154 }, history).attenuation).toEqual({
+      percent: 71, batches: 2, text: "2 batches on this grain bill and yeast, adjusted to 154 °F, finished at 71%.",
+    });
+    expect(suggestAssumptions({ ...sheet, mashRestF: 150 }, history).attenuation?.percent).toBe(75);
+  });
+
+  it("rule 1: same grain bill and yeast, at any mash rest", () => {
+    // At 152 °F these read 78, 82 and 80.
     const history = [batch({ apparentAttenuation: 0.78 }), batch({ mashRestF: 154, apparentAttenuation: 0.8 }), batch({ mashRestF: 150, apparentAttenuation: 0.82 })];
     expect(suggestAssumptions(sheet, history).attenuation).toEqual({
-      percent: 80, batches: 3, text: "3 batches on this grain bill and yeast, mashed near 152 °F, finished at 80%.",
+      percent: 80, batches: 3, text: "3 batches on this grain bill and yeast, adjusted to 152 °F, finished at 80%.",
     });
   });
 
-  it("rule 2: same yeast and mash rest on another grain bill", () => {
+  it("rule 2: same yeast on another grain bill", () => {
     const history = [batch({ apparentAttenuation: 0.7 }), batch({ gristKey: "g2", apparentAttenuation: 0.8 })];
     expect(suggestAssumptions(sheet, history).attenuation).toEqual({
-      percent: 75, batches: 2, text: "2 batches on this yeast, mashed near 152 °F, finished at 75%.",
+      percent: 75, batches: 2, text: "2 batches on this yeast, adjusted to 152 °F, finished at 75%.",
     });
   });
 
-  it("rule 3: same yeast at any mash rest", () => {
-    const history = [batch({ mashRestF: 160, apparentAttenuation: 0.7 }), batch({ mashRestF: 145, apparentAttenuation: 0.76 })];
-    expect(suggestAssumptions(sheet, history).attenuation).toEqual({
-      percent: 73, batches: 2, text: "2 batches on this yeast finished at 73%.",
-    });
-  });
-
-  it("rule 4: every batch, when only one shares the yeast", () => {
+  it("rule 3: every batch, when only one shares the yeast", () => {
     const history = [batch(), batch({ yeastIds: ["y2"], apparentAttenuation: 0.7 }), batch({ yeastIds: ["y3"], apparentAttenuation: 0.9 })];
     expect(suggestAssumptions(sheet, history).attenuation).toEqual({
-      percent: 80, batches: 3, text: "3 batches across the brewery finished at 80%.",
+      percent: 80, batches: 3, text: "3 batches across the brewery, adjusted to 152 °F, finished at 80%.",
     });
   });
 
@@ -89,38 +92,50 @@ describe("suggestAssumptions attenuation", () => {
     expect(suggestAssumptions({ ...sheet, yeastIds: ["y1", "y2"] }, history).attenuation?.text).toMatch(/^2 batches on this grain bill and yeast/);
   });
 
-  it("mash rests exactly 2 °F apart match; 2.5 °F apart do not", () => {
-    const within = [batch({ mashRestF: 154 }), batch({ mashRestF: 150 })];
-    expect(suggestAssumptions(sheet, within).attenuation?.text).toMatch(/^2 batches on this grain bill and yeast/);
-    const outside = [batch({ mashRestF: 154.5 }), batch({ mashRestF: 149.5 })];
-    expect(suggestAssumptions(sheet, outside).attenuation?.text).toBe("2 batches on this yeast finished at 80%.");
-  });
-
-  it("a batch with no mash rest never matches the mash-rest rules", () => {
+  it("a batch with no mash rest counts as measured", () => {
     const history = [batch({ mashRestF: null }), batch({ mashRestF: null })];
-    expect(suggestAssumptions(sheet, history).attenuation?.text).toBe("2 batches on this yeast finished at 80%.");
+    expect(suggestAssumptions({ ...sheet, mashRestF: 156 }, history).attenuation?.percent).toBe(80);
   });
 
-  it("a sheet with no mash rest skips the mash-rest rules", () => {
-    const history = [batch(), batch()];
-    expect(suggestAssumptions({ ...sheet, mashRestF: null }, history).attenuation?.text).toBe("2 batches on this yeast finished at 80%.");
+  it("a sheet with no mash rest shifts nothing and does not say adjusted", () => {
+    const history = [batch({ mashRestF: 158 }), batch({ mashRestF: 158 })];
+    expect(suggestAssumptions({ ...sheet, mashRestF: null }, history).attenuation?.text).toBe("2 batches on this grain bill and yeast finished at 80%.");
   });
 
   it("a sheet with no yeast falls to the brewery rule", () => {
     const history = [batch(), batch()];
-    expect(suggestAssumptions({ ...sheet, yeastIds: [] }, history).attenuation?.text).toBe("2 batches across the brewery finished at 80%.");
+    expect(suggestAssumptions({ ...sheet, yeastIds: [] }, history).attenuation?.text).toBe("2 batches across the brewery, adjusted to 152 °F, finished at 80%.");
   });
 
   it("an empty grain bill never matches rule 1", () => {
     const history = [batch({ gristKey: "" }), batch({ gristKey: "" })];
-    expect(suggestAssumptions({ ...sheet, gristKey: "" }, history).attenuation?.text).toBe("2 batches on this yeast, mashed near 152 °F, finished at 80%.");
+    expect(suggestAssumptions({ ...sheet, gristKey: "" }, history).attenuation?.text).toBe("2 batches on this yeast, adjusted to 152 °F, finished at 80%.");
   });
 
   it("a batch with no attenuation is not counted and does not count toward N", () => {
     const history = [batch({ apparentAttenuation: 0.7 }), batch({ apparentAttenuation: null }), batch({ apparentAttenuation: 0.8 })];
     expect(suggestAssumptions(sheet, history).attenuation).toEqual({
-      percent: 75, batches: 2, text: "2 batches on this grain bill and yeast, mashed near 152 °F, finished at 75%.",
+      percent: 75, batches: 2, text: "2 batches on this grain bill and yeast, adjusted to 152 °F, finished at 75%.",
     });
+  });
+});
+
+describe("attenuationAfterMashChange", () => {
+  it("moves the typed attenuation 1 point per °F, down when the mash rest goes up", () => {
+    expect(attenuationAfterMashChange("71", 154, 156)).toBe("69");
+    expect(attenuationAfterMashChange("71.5", 154, 152)).toBe("73.5");
+  });
+
+  it("leaves the field alone when the rest did not move, either rest is missing, or the field holds no number", () => {
+    expect(attenuationAfterMashChange("71", 154, 154)).toBe("71");
+    expect(attenuationAfterMashChange("71", null, 154)).toBe("71");
+    expect(attenuationAfterMashChange("71", 154, null)).toBe("71");
+    expect(attenuationAfterMashChange("", 152, 154)).toBe("");
+  });
+
+  it("stays inside what the save accepts", () => {
+    expect(attenuationAfterMashChange("99", 160, 148)).toBe("100");
+    expect(attenuationAfterMashChange("5", 148, 160)).toBe("1");
   });
 });
 
@@ -157,13 +172,13 @@ describe("assumptionSuggestions", () => {
   it("offers each measured number that differs from the field, with the percent Use fills in", () => {
     expect(assumptionSuggestions(sheet, history, { efficiency: "75", attenuation: "75" })).toEqual({
       efficiency: { text: "2 batches on this grain bill measured 71%.", use: "71" },
-      attenuation: { text: "2 batches on this grain bill and yeast, mashed near 152 °F, finished at 80%.", use: "80" },
+      attenuation: { text: "2 batches on this grain bill and yeast, adjusted to 152 °F, finished at 80%.", use: "80" },
     });
   });
 
   it("stays quiet for a field already on the measured number, and offers one for a blank field", () => {
     expect(assumptionSuggestions(sheet, history, { efficiency: "71", attenuation: "" })).toEqual({
-      attenuation: { text: "2 batches on this grain bill and yeast, mashed near 152 °F, finished at 80%.", use: "80" },
+      attenuation: { text: "2 batches on this grain bill and yeast, adjusted to 152 °F, finished at 80%.", use: "80" },
     });
     expect(assumptionSuggestions(sheet, [], { efficiency: "75", attenuation: "75" })).toEqual({});
   });

@@ -3,6 +3,8 @@
 // batches (docs/plans/derived-assumptions.md). list_batch_measurements returns
 // each counted batch as a BatchMeasurement; suggestAssumptions picks, for the
 // sheet as typed, the batches it should be compared with and takes their median.
+// Attenuation is read at the sheet's mash rest (docs/plans/mash-temp-attenuation.md):
+// a warmer mash leaves less for the yeast, so each batch is shifted to that rest first.
 // Nothing here changes a recipe: the Recipe numbers sheet offers the number and
 // the brewer uses it or not.
 import { plural } from "./plural";
@@ -25,10 +27,22 @@ export type BatchMeasurement = {
   apparentAttenuation: number | null;
 };
 
+/** Points of apparent attenuation lost per °F of warmer saccharification rest. A brewing rule of thumb for the
+ *  148 to 158 °F range, not measured from this brewery: its imported batches nearly all record one mash rest. */
+const ATTENUATION_POINTS_PER_F = 1;
+
+/** The typed attenuation percent after the mash rest moves from one temperature to another: 1 point down per °F up,
+ *  kept inside what the save accepts (1 to 100). Unchanged when either rest is missing or the field holds no number. */
+export function attenuationAfterMashChange(percent: string, fromF: number | null, toF: number | null): string {
+  if (fromF === null || toF === null || fromF === toF || percent.trim() === "" || Number.isNaN(Number(percent))) return percent;
+  const moved = Number(percent) - ATTENUATION_POINTS_PER_F * (toF - fromF);
+  return String(Math.min(100, Math.max(1, Math.round(moved * 10) / 10)));
+}
+
 /** A suggested assumption: the number to use, how many batches it comes from, and the sentence the sheet shows. */
 export type AssumptionSuggestion = { percent: number; batches: number; text: string };
 
-/** One row of the rule table: which batches it compares, and the start of its sentence ("on this yeast"). */
+/** One row of the rule table: which batches it compares, and the start of its sentence ("3 batches on this yeast"). */
 type Rule = { matches: (batch: BatchMeasurement) => boolean; says: (batches: string) => string };
 
 /** The middle value, or the mean of the middle two for an even count. */
@@ -56,17 +70,20 @@ function firstRuleWithTwo(
 
 /** Suggests the sheet's brewhouse efficiency and yeast attenuation from the brewery's own batches, per the rule table in
  *  docs/plans/derived-assumptions.md: the closest batches with at least two measurements win, falling back to every batch.
- *  An empty gristKey (no mash lines) matches nothing; a sheet with no yeast or no mash rest skips the rules that need it. */
+ *  An empty gristKey (no mash lines) matches nothing; a sheet with no yeast skips the yeast rules. */
 export function suggestAssumptions(
   sheet: { gristKey: string; yeastIds: readonly string[]; mashRestF: number | null },
   history: readonly BatchMeasurement[],
 ): { efficiency?: AssumptionSuggestion; attenuation?: AssumptionSuggestion } {
   const sameGrist = (b: BatchMeasurement) => sheet.gristKey !== "" && b.gristKey === sheet.gristKey;
   const sameYeast = (b: BatchMeasurement) => b.yeastIds.some((id) => sheet.yeastIds.includes(id));
-  const nearMash = (b: BatchMeasurement) =>
-    sheet.mashRestF !== null && b.mashRestF !== null && Math.abs(b.mashRestF - sheet.mashRestF) <= 2;
   const every = () => true;
-  const mashed = `mashed near ${sheet.mashRestF} °F`;
+  // What a batch would have finished at had it been mashed at the sheet's rest. A batch or a sheet with no rest is not shifted.
+  const atSheetRest = (b: BatchMeasurement) =>
+    b.apparentAttenuation === null || b.mashRestF === null || sheet.mashRestF === null
+      ? b.apparentAttenuation
+      : b.apparentAttenuation - (ATTENUATION_POINTS_PER_F / 100) * (sheet.mashRestF - b.mashRestF);
+  const finished = sheet.mashRestF === null ? " finished at" : `, adjusted to ${sheet.mashRestF} °F, finished at`;
 
   const efficiency = firstRuleWithTwo([
     { matches: sameGrist, says: (n) => `${n} on this grain bill measured` },
@@ -74,11 +91,10 @@ export function suggestAssumptions(
   ], history, (b) => b.brewhouseEfficiency);
 
   const attenuation = firstRuleWithTwo([
-    { matches: (b) => sameGrist(b) && sameYeast(b) && nearMash(b), says: (n) => `${n} on this grain bill and yeast, ${mashed}, finished at` },
-    { matches: (b) => sameYeast(b) && nearMash(b), says: (n) => `${n} on this yeast, ${mashed}, finished at` },
-    { matches: sameYeast, says: (n) => `${n} on this yeast finished at` },
-    { matches: every, says: (n) => `${n} across the brewery finished at` },
-  ], history, (b) => b.apparentAttenuation);
+    { matches: (b) => sameGrist(b) && sameYeast(b), says: (n) => `${n} on this grain bill and yeast${finished}` },
+    { matches: sameYeast, says: (n) => `${n} on this yeast${finished}` },
+    { matches: every, says: (n) => `${n} across the brewery${finished}` },
+  ], history, atSheetRest);
 
   return { efficiency, attenuation };
 }
