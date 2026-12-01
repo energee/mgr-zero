@@ -252,14 +252,15 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl) };
   const shares = gristShares(lines.map((l) => ({ stage: l.stage, perBbl: Number(l.perBblQty), unit: material.unit(l.materialId) })));
   const liveStrip = figureStrip(live, unit, { saved: false, why: gravityWhy });
-  // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill, its yeast
-  // and its mash rest pick the batches it is compared with.
+  // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill and its yeast
+  // pick the batches it is compared with, and each batch's attenuation is shifted to its mash rest.
   const suggestions = assumptionSuggestions({
     gristKey: gristKey(validLines.filter((l) => l.stage === "mash").map((l) => ({ materialId: l.materialId, perBbl: Number(l.perBblQty) }))),
     yeastIds: validLines.filter((l) => material.get(l.materialId)?.category === "yeast").map((l) => l.materialId),
     mashRestF: mashRestF(mashSchedule),
   }, measurements, numbers);
-  // A warmer or cooler mash rest moves the typed attenuation with it, as part of the same unsaved change.
+  // A warmer or cooler mash rest moves the typed attenuation with it, as part of the same unsaved change. Every
+  // schedule change comes through here (a step saved, deleted or moved), so any of them can move the rest.
   const changeMash = (steps: MashStep[]) => change({
     mashSchedule: steps,
     numbers: { ...numbers, attenuation: attenuationAfterMashChange(numbers.attenuation, mashRestF(mashSchedule), mashRestF(steps)) },

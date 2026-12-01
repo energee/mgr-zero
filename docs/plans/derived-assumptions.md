@@ -15,7 +15,8 @@ and gives no number to use.
 ## Decision
 
 Suggest each assumption from the brewery's own finished batches. The brewer
-accepts a suggestion with **Use**; nothing changes an assumption on its own.
+accepts a suggestion with **Use**. Since `mash-temp-attenuation.md`, one thing moves an
+assumption without **Use**: a mash rest change moves the typed attenuation on the unsaved sheet.
 
 Mash temperature was first only a key for which past batches a recipe is
 compared with. `mash-temp-attenuation.md` (2026-11-30) replaces that: batches
@@ -71,6 +72,7 @@ yeast or the grain bill and it is worked out again.
 Batch actuals keeps its summary line. Its spec sentence "gives no advice, and
 nothing changes an assumption for the brewer" becomes "the Recipe numbers sheet
 offers the measured number; nothing changes an assumption until the brewer uses it".
+(`mash-temp-attenuation.md` later replaced that sentence: a mash rest change moves the typed attenuation.)
 
 ## Tasks
 

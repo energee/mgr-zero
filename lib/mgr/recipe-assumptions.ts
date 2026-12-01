@@ -5,9 +5,11 @@
 // sheet as typed, the batches it should be compared with and takes their median.
 // Attenuation is read at the sheet's mash rest (docs/plans/mash-temp-attenuation.md):
 // a warmer mash leaves less for the yeast, so each batch is shifted to that rest first.
-// Nothing here changes a recipe: the Recipe numbers sheet offers the number and
-// the brewer uses it or not.
+// Nothing here changes a saved recipe: the Recipe numbers sheet offers the number and
+// the brewer uses it or not. attenuationAfterMashChange is the one automatic move, and
+// only on the unsaved sheet.
 import { plural } from "./plural";
+import { validPercent } from "./recipe-view";
 
 /** One brewed, closed batch as list_batch_measurements returns it: the keys it is matched on, and what it measured. */
 export type BatchMeasurement = {
@@ -32,11 +34,14 @@ export type BatchMeasurement = {
 const ATTENUATION_POINTS_PER_F = 1;
 
 /** The typed attenuation percent after the mash rest moves from one temperature to another: 1 point down per °F up,
- *  kept inside what the save accepts (1 to 100). Unchanged when either rest is missing or the field holds no number. */
+ *  rounded to a tenth and kept between 0.1 and 100, which the save accepts. Unchanged when either rest is missing. Also
+ *  unchanged when the field holds nothing the save accepts, so a mash change never turns a refused entry into a savable one.
+ *  It shifts from the rest before to the rest after, one change at a time. So a change that passes through no rest
+ *  (the rest step deleted, then a new one added) moves nothing, and a number stopped at 100 does not come back. */
 export function attenuationAfterMashChange(percent: string, fromF: number | null, toF: number | null): string {
-  if (fromF === null || toF === null || fromF === toF || percent.trim() === "" || Number.isNaN(Number(percent))) return percent;
+  if (fromF === null || toF === null || fromF === toF || !validPercent(percent)) return percent;
   const moved = Number(percent) - ATTENUATION_POINTS_PER_F * (toF - fromF);
-  return String(Math.min(100, Math.max(1, Math.round(moved * 10) / 10)));
+  return String(Math.min(100, Math.max(0.1, Math.round(moved * 10) / 10)));
 }
 
 /** A suggested assumption: the number to use, how many batches it comes from, and the sentence the sheet shows. */
@@ -78,7 +83,8 @@ export function suggestAssumptions(
   const sameGrist = (b: BatchMeasurement) => sheet.gristKey !== "" && b.gristKey === sheet.gristKey;
   const sameYeast = (b: BatchMeasurement) => b.yeastIds.some((id) => sheet.yeastIds.includes(id));
   const every = () => true;
-  // What a batch would have finished at had it been mashed at the sheet's rest. A batch or a sheet with no rest is not shifted.
+  // What a batch would have finished at had it been mashed at the sheet's rest. A batch or a sheet with no rest is not
+  // shifted: such a batch counts as it measured, though the sentence says "adjusted" for the group.
   const atSheetRest = (b: BatchMeasurement) =>
     b.apparentAttenuation === null || b.mashRestF === null || sheet.mashRestF === null
       ? b.apparentAttenuation
@@ -104,7 +110,7 @@ export type AssumptionOffer = { text: string; use: string };
 
 /** The suggestions the sheet offers for the sheet as typed: one per assumption, and only when the measured number
  *  differs from what the field holds, so a recipe already on it stays quiet. A number the save would refuse
- *  (outside 1 to 100) is not offered: batches that measured it were logged wrong. */
+ *  (outside 1 to 100) is not offered. Over 100 means batches logged wrong, or a shift from a much warmer mash. */
 export function assumptionSuggestions(
   sheet: Parameters<typeof suggestAssumptions>[0],
   history: readonly BatchMeasurement[],

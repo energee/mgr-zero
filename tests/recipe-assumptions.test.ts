@@ -133,9 +133,17 @@ describe("attenuationAfterMashChange", () => {
     expect(attenuationAfterMashChange("", 152, 154)).toBe("");
   });
 
-  it("stays inside what the save accepts", () => {
+  it("stays inside what the save accepts: above 0, at most 100", () => {
     expect(attenuationAfterMashChange("99", 160, 148)).toBe("100");
-    expect(attenuationAfterMashChange("5", 148, 160)).toBe("1");
+    expect(attenuationAfterMashChange("5", 148, 160)).toBe("0.1");
+    expect(attenuationAfterMashChange("0.5", 152, 154)).toBe("0.1");
+  });
+
+  it("leaves a number the save refuses as typed, so a mash change never makes it savable", () => {
+    expect(attenuationAfterMashChange("250", 152, 154)).toBe("250");
+    expect(attenuationAfterMashChange("0", 152, 154)).toBe("0");
+    expect(attenuationAfterMashChange("-3", 152, 154)).toBe("-3");
+    expect(attenuationAfterMashChange("abc", 152, 154)).toBe("abc");
   });
 });
 
