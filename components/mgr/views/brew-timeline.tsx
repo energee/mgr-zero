@@ -38,9 +38,10 @@ const ROW_ACTIONS = "max-md:[&_[data-slot=item-actions]]:basis-full";
 const ACTION = "max-md:h-11 max-md:flex-1";
 
 /** planActions (reschedule / cancel) is folded at the foot (ChangePlanFold), outside the record form, so its own fields
- *  never submit Record brew day. tabHrefs are the live page's tab links (see BrewTabs). */
-export function BrewTimelineView({ model, busy = false, error, onChange, onRecord, planActions, tabHrefs }: {
-  model: BrewTimelineViewModel; busy?: boolean; error?: string | null; planActions?: ReactNode; tabHrefs?: Record<string, string>;
+ *  never submit Record brew day. tabHrefs are the live page's tab links (see BrewTabs). brand is the batch's brand pick
+ *  (BatchBrandPick), under the planned line and outside the record form. */
+export function BrewTimelineView({ model, busy = false, error, onChange, onRecord, planActions, brand, tabHrefs }: {
+  model: BrewTimelineViewModel; busy?: boolean; error?: string | null; planActions?: ReactNode; brand?: ReactNode; tabHrefs?: Record<string, string>;
   onChange?: (patch: Partial<BrewTimelineViewModel>) => void;
   onRecord?: () => void;
 }) {
@@ -71,6 +72,7 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={1} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {brand}
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onRecord?.(); }}>
       {value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients) }), busy)}</div>}
       {timelineStages(value).map(stage => <details key={stage.stage} name={id + "-stage"} open={stage.stage === open || undefined} className={STAGE}>
