@@ -203,6 +203,7 @@ const AUTHENTICATED_RPCS = [
   "reverse_inventory_movement(uuid,uuid,text,uuid)",
   "cancel_batch(uuid,uuid,uuid)",
   "reschedule_batch(uuid,uuid,date,uuid)",
+  "set_batch_brand(uuid,uuid,uuid,uuid)",
   "cancel_packaging_run(uuid,uuid,uuid)",
   "reschedule_packaging_run(uuid,uuid,date,uuid)",
   "schedule_batch(uuid,uuid,uuid,date,numeric,text,uuid)",
