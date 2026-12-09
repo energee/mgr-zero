@@ -481,7 +481,9 @@ path (or one dedicated alternate frame), never a grid of state chips inside the 
   **Open as form**, and exact command verb.
 - `CommandForm`: titled `Drawer` on phone and titled `Dialog`/`Sheet` on desk, always
   `FieldGroup` + `Field`. The desk dialog dims the page without blurring it and is dragged by
-  its title bar within the window; it stays modal and opens centered each time.
+  its title bar within the window; it stays modal and opens centered each time. Once dragged it is held by its
+  top left corner, so a form that grows goes down and its title bar stays in reach; the drag does not move focus.
+  It carries a drop shadow, since the page behind is no longer blurred.
 - `QtyPad`: `Button` grid + `ToggleGroup` units + monospaced conversion; 56px keys on
   coarse pointers.
 - `EntityPicker`: recents + grouped `Command` search in titled Drawer/Dialog.

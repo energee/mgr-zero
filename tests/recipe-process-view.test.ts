@@ -1,9 +1,10 @@
 // tests/recipe-process-view.test.ts — draft helpers for the schedule sheets (issue #278).
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FermentationScheduleView } from "../components/mgr/views/fermentation-schedule";
-import { fermentationStageDetail, fermentationSummary, fromIngredientFields, ingredientDetail, ingredientTiming, packsFieldText, packsLabel, packsToPerBbl, ingredientReason, mashStepReason, stageReason, toIngredientFields, totalEntry, totalLabel, ionReadout, mashStepDetail, mashSummary, moveItem, perBblDisplay, profileIons, splitByStage, suggestAdditions, upsertAt, waterAdditionDetail, type FermentationStage, type MashStep, type SaltMaterial, type WaterDraft } from "@/lib/mgr/recipe-process-view";
+import { fermentationStageDetail, fermentationSummary, fromIngredientFields, ingredientDetail, ingredientTiming, packsFieldText, packsLabel, packsToPerBbl, ingredientReason, mashStepReason, stageReason, toIngredientFields, totalEntry, totalLabel, ionReadout, mashStepDetail, materialLookup, offeredMaterials, mashSummary, moveItem, perBblDisplay, profileIons, splitByStage, suggestAdditions, upsertAt, waterAdditionDetail, type FermentationStage, type MashStep, type SaltMaterial, type WaterDraft } from "@/lib/mgr/recipe-process-view";
 
 const mash: MashStep[] = [
   { name: "Mash-in", kind: "infusion", tempF: 104, minutes: 15 },
@@ -189,5 +190,25 @@ describe("an ingredient typed in packs", () => {
     expect(packsLabel(bags)).toBe("Bags (55 lb) for 22 bbl");
     expect(packsLabel({ ...bags, factor: 44, packName: "box" })).toBe("Boxes (44 lb) for 22 bbl");
     expect(packsLabel(sacks)).toBe("Packs (50 lb) for 22 bbl");
+  });
+});
+
+// A material set inactive after a recipe named it (a per-lot hop merged into one) still reads its name on that recipe.
+// The page used to load active materials only, so such a line fell back to the first 8 characters of its id.
+describe("an inactive material on a recipe", () => {
+  const all = [
+    { id: "a", name: "Citra", base_uom: "lb", active: true },
+    { id: "b", name: "Rakau 2026 (lot)", base_uom: "lb", active: false },
+    { id: "c", name: "Dropped hop", base_uom: "lb", active: false },
+  ];
+
+  it("is loaded by the recipe page, which names every line from the whole list", () => {
+    expect(readFileSync("app/(app)/recipes/[id]/page.tsx", "utf8")).toContain('runCommand("list_materials", { includeInactive: true }');
+    expect(materialLookup(all).name("b")).toBe("Rakau 2026 (lot)");
+  });
+
+  it("is offered in a picker only while the sheet uses it", () => {
+    expect(offeredMaterials(all, ["b"]).map((m) => m.id)).toEqual(["a", "b"]);
+    expect(offeredMaterials(all, []).map((m) => m.id)).toEqual(["a"]);
   });
 });

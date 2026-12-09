@@ -51,7 +51,8 @@ export default async function RecipePage({ params, searchParams }: Props) {
   const [{ id }, { v, from }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, snapshot } = await getRecipePageData(id, copyNumber(v));
   const [materials, gravityUnit, profiles, brands, outcomes, costs, measurements] = (await Promise.all([
-    runCommand("list_materials", {}, ctx),
+    // Inactive ones too: a line on a material set inactive since still reads its name, not its id.
+    runCommand("list_materials", { includeInactive: true }, ctx),
     runCommand("get_gravity_unit", {}, ctx),
     runCommand("list_water_profiles", {}, ctx),
     runCommand("list_brands", {}, ctx),
