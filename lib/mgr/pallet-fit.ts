@@ -97,9 +97,14 @@ export const BEER_LB_PER_BBL = 261.3;
  *  screen's many counts of nearly the same order (room left, Fill the pallet) each solve only what is new. */
 const layerMemos = new WeakMap<Record<string, number>[], Map<string, Map<string, number>>>();
 
+/** The most kegs tableKegLayers solves exactly; past it, whole layers are set first. */
+const EXACT_KEGS = 60;
+
 /** Fewest keg layers for the kegs, where a layer holds what one row of the
  *  table allows. Each size's own pallet fit is also a row, so a size the
- *  table leaves out still loads. */
+ *  table leaves out still loads. Past EXACT_KEGS kegs, full layers are taken
+ *  first, each the row that fills the most of a layer with what is left, so
+ *  the exact search (and its stack) stays as small as a few layers. */
 function tableKegLayers(kegs: PalletLine[], table: Record<string, number>[]): number {
   const count = new Map<string, number>();
   const rows = [...table];
@@ -129,7 +134,18 @@ function tableKegLayers(kegs: PalletLine[], table: Record<string, number>[]): nu
     memo.set(key, best);
     return best;
   };
-  return need(sizes.map((s) => count.get(s)!));
+  // A row's share of a layer: each size it takes over the most of that size any row takes.
+  const most = sizes.map((s) => Math.max(...rows.map((row) => row[s] ?? 0)));
+  const share = (row: Record<string, number>, left: number[]) => sizes.reduce((n, s, i) => n + Math.min(row[s] ?? 0, left[i]) / most[i], 0);
+  let left = sizes.map((s) => count.get(s)!);
+  let peeled = 0;
+  // ponytail: greedy whole layers can miss the best mix by a layer on a huge order; the advice is advisory.
+  while (left.reduce((a, b) => a + b, 0) > EXACT_KEGS) {
+    const row = rows.reduce((best, r) => (share(r, left) > share(best, left) ? r : best));
+    left = left.map((n, i) => Math.max(0, n - (row[sizes[i]] ?? 0)));
+    peeled++;
+  }
+  return peeled + need(left);
 }
 
 /** Keg layers without a table: full layers of each size, and the part-full
@@ -159,11 +175,17 @@ function layersFit(layers: number[], room: number[]): boolean {
   return true;
 }
 
-/** Fewest pallets that carry the lines; 0 when nothing with a pallet fit is ordered. */
+/** The most units with a pallet fit palletCount counts: about 25 pallets of cases, more than any one order ships.
+ *  Packing cases is checked pallet by pallet, so a larger order would take seconds on every keystroke. */
+export const PALLET_UNIT_STOP = 2000;
+
+/** Fewest pallets that carry the lines; 0 when nothing with a pallet fit is
+ *  ordered, Infinity (not counted) past PALLET_UNIT_STOP units. */
 export function palletCount(lines: PalletLine[], rules: PalletRules = DEFAULT_PALLET_RULES): number {
   const ordered = lines.filter((l) => l.qty > 0);
   const fitted = ordered.filter((l) => l.palletFit);
   if (!fitted.length) return 0;
+  if (fitted.reduce((n, l) => n + l.qty, 0) > PALLET_UNIT_STOP) return Infinity;
   const kegs = fitted.filter((l) => l.packageType === "keg");
   const kegLayers = rules.kegLayers.length ? tableKegLayers(kegs, rules.kegLayers) : fitKegLayers(kegs);
   const usable = rules.maxHeightIn - rules.palletHeightIn;
@@ -204,10 +226,10 @@ export type PalletLoad = {
 
 /** The pallets an order's lines need and the room left on them. `kinds` are
  *  the packages to report room for (their qty is ignored); absent, the lines'
- *  own. Undefined when nothing with a pallet fit is ordered. */
+ *  own. Undefined when nothing with a pallet fit is ordered, or too much to count (PALLET_UNIT_STOP). */
 export function palletLoad(lines: PalletLine[], kinds: PalletLine[] = lines, rules: PalletRules = DEFAULT_PALLET_RULES): PalletLoad | undefined {
   const pallets = palletCount(lines, rules);
-  if (!pallets) return undefined;
+  if (!pallets || pallets === Infinity) return undefined;
   const seen = new Set<string>();
   let unmeasured = false;
   const room = kinds.flatMap((kind) => {

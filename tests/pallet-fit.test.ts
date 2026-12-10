@@ -2,7 +2,7 @@
 // and says how full each pallet unit is; palletHint is the phone bar's nudge.
 import { describe, expect, it } from "vitest";
 import { palletRulesCommand, toPalletRulesValues } from "../lib/mgr/pallet-rules-view";
-import { DEFAULT_PALLET_RULES, palletCount, palletFit, palletHint, palletLoad, type PalletLine } from "../lib/mgr/pallet-fit";
+import { DEFAULT_PALLET_RULES, PALLET_UNIT_STOP, palletCount, palletFit, palletHint, palletLoad, type PalletLine } from "../lib/mgr/pallet-fit";
 
 const sixtel = (qty: number, palletFit: number | null = 20): PalletLine => ({ qty, packageType: "keg", kegSize: "sixth_bbl", unitsPerCase: null, palletFit, unitLb: 58, heightIn: 23.5 });
 const half = (qty: number): PalletLine => ({ qty, packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, palletFitMixed: 6, unitLb: 160, heightIn: 23.5 });
@@ -132,4 +132,23 @@ describe("pallet advice on a large order", () => {
     // Counting up one unit at a time re-solved the layers dozens of times; the cart froze on every keystroke.
     expect(withRoom).toBeLessThan(15 * oneSolve + 100);
   });
+});
+
+describe("pallet advice past any real order", () => {
+  const table = () => [[8, 0], [6, 6], [6, 0], [5, 2], [4, 6], [3, 10], [2, 12], [1, 14], [0, 20]].map(([h, s]) => ({ half_bbl: h, sixth_bbl: s }));
+  it("counts two keg sizes by the table in time, without a stack as deep as the order", () => {
+    const start = performance.now();
+    // 6 + 6 a layer is the table's fullest row: 150 layers, two a pallet, but 196,200 lb needs 79 pallets.
+    expect(palletCount([half(900), sixtel(900)], { ...DEFAULT_PALLET_RULES, kegLayers: table() })).toBe(79);
+    expect(palletCount([half(901), sixtel(899)], { ...DEFAULT_PALLET_RULES, kegLayers: table() })).toBe(79);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+  it("does not count pallets for an order past PALLET_UNIT_STOP units", () => {
+    const start = performance.now();
+    // 40,000 sixtels overflowed the browser's stack; 99,999 cases froze the tab.
+    expect(palletCount([sixtel(40_000)], { ...DEFAULT_PALLET_RULES, kegLayers: table() })).toBe(Infinity);
+    expect(palletLoad([caseOf24(99_999)])).toBeUndefined();
+    expect(palletLoad([sixtel(PALLET_UNIT_STOP)], [sixtel(0)], { ...DEFAULT_PALLET_RULES, kegLayers: table() })?.text).toBe(`${PALLET_UNIT_STOP / 40} full pallets ✓`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  }, 5000);
 });

@@ -21,15 +21,34 @@ export function cartMissingInput(s: { shipToId: string; lineCount: number }): st
   return missing ? `Before saving or reviewing this order, ${missing}.` : null;
 }
 
-/** Both buttons need a ship-to and at least one positive line and are locked
- *  while a call is in flight. An existing draft does not relax the line rule:
- *  syncing zero lines would be rejected by the database anyway. */
-export function cartActionsDisabled(s: { shipToId: string; lineCount: number; busy: boolean; hasSource?: boolean }) {
-  return cartMissingInput(s) !== null || s.busy || s.hasSource === false;
+/** Both buttons need a ship-to, at least one positive line and no past
+ *  requested date, and are locked while a call is in flight. An existing draft
+ *  does not relax the line rule: syncing zero lines would be rejected by the
+ *  database anyway. */
+export function cartActionsDisabled(s: { shipToId: string; lineCount: number; busy: boolean; hasSource?: boolean; pastDate?: boolean }) {
+  return cartMissingInput(s) !== null || s.busy || s.hasSource === false || s.pastDate === true;
+}
+
+/** The most of one package a portal line orders. Larger orders go through the brewery; the cap also keeps the pallet math quick. */
+export const MAX_LINE_QTY = 999;
+
+/** Why a typed quantity cannot be ordered, shown under its field; undefined when it can (blank reads as zero). */
+export function cartQtyError(raw: string): string | undefined {
+  if (!raw.trim()) return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) return "Enter a whole number of zero or more.";
+  if (value > MAX_LINE_QTY) return `Enter at most ${MAX_LINE_QTY}. For more, contact the brewery.`;
+  return undefined;
+}
+
+/** Why the buyer's requested date is refused: it is before the brewery's today. Submit refuses it too (assert_portal_offers). */
+export function requestedDateError(date: string | null, today: string): string | undefined {
+  return isPastDay(date ?? "", today) ? "Choose a requested date of today or later." : undefined;
 }
 
 import { z } from "zod";
 import { defaultShipToId } from "@/lib/order-form-rules";
+import { isPastDay } from "@/lib/date-format";
 
 const scopeSchema = z.object({ actorId: z.string().uuid(), customerId: z.string().uuid(), breweryId: z.string().uuid() }).strict();
 const fieldsSchema = z.object({ shipToId: z.string().uuid(), poNumber: z.string(), note: z.string(), requestedShipDate: isoDate.nullable(), lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().int().positive(), releaseId: z.string().uuid().optional() }).strict()).min(1) }).strict();
@@ -123,9 +142,8 @@ export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, ite
 export function cartLines(qty: Record<string, string>) {
   const lines = [];
   for (const [skuId, raw] of Object.entries(qty)) {
-    if (!raw.trim()) continue;
+    if (cartQtyError(raw)) return null;
     const value = Number(raw);
-    if (!Number.isSafeInteger(value) || value < 0) return null;
     if (value > 0) lines.push({ skuId, qty: value });
   }
   return lines;

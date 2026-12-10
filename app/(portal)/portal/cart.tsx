@@ -15,7 +15,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { cartActionsDisabled, cartLines, cartMissingInput, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
@@ -37,6 +37,8 @@ type CartProps = {
   share?: ShopSnapshot["share"]; suggested?: ShopSnapshot["suggested"]; /** get_portal_account palletRules, for the pallet line and Fill the pallet. */ palletRules?: ShopSnapshot["palletRules"];
   /** The digest's "Review and submit" link: open with the suggested quantities filled in. */
   autoSuggest?: boolean; shipTos: ShipToOption[]; scope: PortalScope; fulfillmentSource: { id: string; name: string } | null;
+  /** The brewery's today (get_portal_account): a requested date before it is refused. */
+  today: string;
   /** A saved draft or reorder (reconcilePortalOrder); releasesClosed names lines whose release closed since. */
   initial?: { fields: PortalFields; draftId: string | null; removed: string[]; releasesClosed?: string[] };
 };
@@ -48,7 +50,7 @@ export function Cart(props: CartProps) {
 /** One order of a split cart, quoted for Review. */
 type QuotedOrder = { shipsFrom: string; requestedShipDate: string | null; lines: { skuId: string; qty: number; releaseId?: string }[]; quote: PortalQuote };
 
-function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false }: CartProps) {
+function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false }: CartProps) {
   const router = useRouter();
   const [recovery] = useState(() => {
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
@@ -97,7 +99,9 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, brands, 
   // One quote per order the cart becomes (shipGroups), in ship order.
   const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
-  const catalog = items.map(item => ({ ...item, qty: Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
+  // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
+  const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
+  const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
   // Each line names the release it orders from; a stock line names none.
   const lines = cartLines(qty)?.map(line => {
     const item = catalog.find(i => i.skuId === line.skuId);
@@ -107,12 +111,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, brands, 
   // A release line moves the requested date to its ships-from date at the earliest.
   const requestedShipDate = effectiveRequestedDate(fields.requestedShipDate ?? "", catalog) || null;
   const locked = !ready || busy || attempt !== null;
-  const disabled = cartActionsDisabled({ hasSource: fulfillmentSource !== null, busy: locked, shipToId: fields.shipToId, lineCount: lines?.length ?? 0 });
+  const dateError = requestedDateError(fields.requestedShipDate, today);
+  const disabled = cartActionsDisabled({ hasSource: fulfillmentSource !== null, busy: locked, shipToId: fields.shipToId, lineCount: lines?.length ?? 0, pastDate: dateError !== undefined });
   // Shown only when missing input is the whole reason; a missing source, a
   // pending request, or bad quantities already have their own messages.
   const missingInput = lines && fulfillmentSource && !attempt ? cartMissingInput({ shipToId: fields.shipToId, lineCount: lines.length }) : null;
   const unavailable = (lines ?? []).filter(l => !items.some(i => i.skuId === l.skuId));
-  const subtotal = (lines ?? []).reduce((n, l) => n + (items.find(i => i.skuId === l.skuId)?.unitPriceCents ?? 0) * l.qty, 0);
+  const subtotal = catalog.reduce((n, i) => n + i.unitPriceCents * i.qty, 0);
 
   // The cart as the orders it becomes: stock ships now on the buyer's date and each
   // pre-order ship date is its own order on that date, unless the buyer chose to
@@ -236,9 +241,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, brands, 
     catalog, brands, planned, share, suggested, palletRules, shipWith,
   });
   shopModel.subtotal = unavailable.length ? "Unavailable for the pending request" : money(subtotal);
+  shopModel.requestedDateError = dateError;
   return <>
     <ShopView model={shopModel} section={section}
-      brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} locked={locked} disabled={disabled} preparing={busy}
+      brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),
         offer: (id, value) => setOffers(prev => ({ ...prev, [id]: value })),
@@ -259,7 +265,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, brands, 
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact the brewery before starting or submitting a new order. An existing uncertain request can still be retried.")}
         {removed.length ? E.info(`Removed unavailable or unpriced items: ${removed.join(", ")}. Review the remaining quantities.`, "alert") : null}
         {initial?.releasesClosed?.length ? E.info(`The release you chose has closed for ${initial.releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
-        {!lines && E.info("Enter whole quantities of zero or more.", "alert")}
+        {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
+        {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
         {/* An empty cart is where every buyer starts, so it is a hint; a cart with lines and no ship-to is an alert. */}
         {missingInput && (lines?.length ? E.info(missingInput, "alert") : E.note(missingInput))}
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
