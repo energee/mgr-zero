@@ -98,13 +98,13 @@ export const BEER_LB_PER_BBL = 261.3;
 const layerMemos = new WeakMap<Record<string, number>[], Map<string, Map<string, number>>>();
 
 /** The most kegs tableKegLayers solves exactly; past it, whole layers are set first. */
-const EXACT_KEGS = 60;
+const EXACT_KEGS = 200;
 
 /** Fewest keg layers for the kegs, where a layer holds what one row of the
  *  table allows. Each size's own pallet fit is also a row, so a size the
- *  table leaves out still loads. Past EXACT_KEGS kegs, full layers are taken
- *  first, each the row that fills the most of a layer with what is left, so
- *  the exact search (and its stack) stays as small as a few layers. */
+ *  table leaves out still loads. Past EXACT_KEGS kegs, whole layers are set
+ *  first, two ways (the fullest mix, or the size with the most kegs alone),
+ *  and the fewer wins, so the exact search (and its stack) stays small. */
 function tableKegLayers(kegs: PalletLine[], table: Record<string, number>[]): number {
   const count = new Map<string, number>();
   const rows = [...table];
@@ -137,15 +137,23 @@ function tableKegLayers(kegs: PalletLine[], table: Record<string, number>[]): nu
   // A row's share of a layer: each size it takes over the most of that size any row takes.
   const most = sizes.map((s) => Math.max(...rows.map((row) => row[s] ?? 0)));
   const share = (row: Record<string, number>, left: number[]) => sizes.reduce((n, s, i) => n + Math.min(row[s] ?? 0, left[i]) / most[i], 0);
-  let left = sizes.map((s) => count.get(s)!);
-  let peeled = 0;
-  // ponytail: greedy whole layers can miss the best mix by a layer on a huge order; the advice is advisory.
-  while (left.reduce((a, b) => a + b, 0) > EXACT_KEGS) {
-    const row = rows.reduce((best, r) => (share(r, left) > share(best, left) ? r : best));
-    left = left.map((n, i) => Math.max(0, n - (row[sizes[i]] ?? 0)));
-    peeled++;
-  }
-  return peeled + need(left);
+  /** The fullest layer for what is left: the best mix when every size is plentiful. */
+  const fullest = (left: number[]) => rows.reduce((best, r) => (share(r, left) > share(best, left) ? r : best));
+  /** The most of the size with the most kegs left: best when one size dwarfs the others. */
+  const plainest = (left: number[]) => { const i = left.indexOf(Math.max(...left)); return rows.reduce((best, r) => ((r[sizes[i]] ?? 0) > (best[sizes[i]] ?? 0) ? r : best)); };
+  /** Whole layers by `pick` until EXACT_KEGS are left, then the exact search on the rest. */
+  const peel = (pick: (left: number[]) => Record<string, number>) => {
+    let left = sizes.map((s) => count.get(s)!);
+    let layers = 0;
+    while (left.reduce((a, b) => a + b, 0) > EXACT_KEGS) {
+      const row = pick(left);
+      left = left.map((n, i) => Math.max(0, n - (row[sizes[i]] ?? 0)));
+      layers++;
+    }
+    return layers + need(left);
+  };
+  // ponytail: each way of setting whole layers first can miss the best mix by a layer on a huge order; the advice is advisory.
+  return Math.min(peel(fullest), peel(plainest));
 }
 
 /** Keg layers without a table: full layers of each size, and the part-full

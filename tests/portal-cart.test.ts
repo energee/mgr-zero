@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useSyncExternalStore: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { Cart, submissionFailureMessage } from "@/app/(portal)/portal/cart";
-import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, unsentQty, workingCartKey } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentQty, workingCartKey } from "@/lib/portal-cart";
 
 describe("portal cart recovery", () => {
   it("does not claim an order is still a draft when submission may have committed", () => {
@@ -88,6 +88,12 @@ describe("portal cart quantities and requested date", () => {
     expect(requestedDateError("2026-12-10", "2026-12-10")).toBeUndefined();
     expect(requestedDateError(null, "2026-12-10")).toBeUndefined();
     expect(cartActionsDisabled({ shipToId: "s", lineCount: 1, busy: false, pastDate: true })).toBe(true);
+  });
+
+  it("sends today in place of a release's ships-from that has already passed, which the buyer never picked", () => {
+    expect(sentRequestedDate("2026-12-04", "2026-12-10")).toBe("2026-12-10");
+    expect(sentRequestedDate("2026-12-12", "2026-12-10")).toBe("2026-12-12");
+    expect(sentRequestedDate("", "2026-12-10")).toBeNull();
   });
 });
 

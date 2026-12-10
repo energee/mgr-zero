@@ -143,6 +143,12 @@ describe("pallet advice past any real order", () => {
     expect(palletCount([half(901), sixtel(899)], { ...DEFAULT_PALLET_RULES, kegLayers: table() })).toBe(79);
     expect(performance.now() - start).toBeLessThan(500);
   });
+  it("still finds the fewest keg layers once whole layers are set first", () => {
+    // Kegs too tall to stack and no weight limit: one pallet per keg layer. One layer of 8 halves and
+    // 13 of sixtels is best; taking 6 + 6 layers first (the table's fullest row) would cost a 15th.
+    const tall = { ...DEFAULT_PALLET_RULES, maxLb: 1e9, kegLayers: table() };
+    expect(palletCount([{ ...half(8), heightIn: 40 }, { ...sixtel(259), heightIn: 40 }], tall)).toBe(14);
+  });
   it("does not count pallets for an order past PALLET_UNIT_STOP units", () => {
     const start = performance.now();
     // 40,000 sixtels overflowed the browser's stack; 99,999 cases froze the tab.

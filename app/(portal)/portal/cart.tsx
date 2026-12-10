@@ -15,7 +15,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
@@ -109,7 +109,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     return releaseId ? { ...line, releaseId } : line;
   });
   // A release line moves the requested date to its ships-from date at the earliest.
-  const requestedShipDate = effectiveRequestedDate(fields.requestedShipDate ?? "", catalog) || null;
+  const requestedShipDate = sentRequestedDate(effectiveRequestedDate(fields.requestedShipDate ?? "", catalog), today);
   const locked = !ready || busy || attempt !== null;
   const dateError = requestedDateError(fields.requestedShipDate, today);
   const disabled = cartActionsDisabled({ hasSource: fulfillmentSource !== null, busy: locked, shipToId: fields.shipToId, lineCount: lines?.length ?? 0, pastDate: dateError !== undefined });
@@ -128,7 +128,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const groups = shipGroups(catalog, shipWith);
   const orders = groups.map(group => ({
     shipsFrom: group.shipsFrom,
-    requestedShipDate: orderRequestedDate(group, groups.length === 1, fields.requestedShipDate ?? "") || null,
+    requestedShipDate: sentRequestedDate(orderRequestedDate(group, groups.length === 1, fields.requestedShipDate ?? ""), today),
     lines: group.items.map(item => { const releaseId = chosenOffer(item); return { skuId: item.skuId, qty: item.qty, ...(releaseId ? { releaseId } : {}) }; }),
   }));
 

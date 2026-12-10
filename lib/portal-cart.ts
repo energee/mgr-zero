@@ -41,6 +41,13 @@ export function cartQtyError(raw: string): string | undefined {
   return undefined;
 }
 
+/** The date the cart sends for an order. A release's ships-from that has already passed becomes today:
+ *  the buyer never picked it, and submit refuses a past date. Empty (no date) sends null. */
+export function sentRequestedDate(date: string, today: string): string | null {
+  if (!date) return null;
+  return date < today ? today : date;
+}
+
 /** Why the buyer's requested date is refused: it is before the brewery's today. Submit refuses it too (assert_portal_offers). */
 export function requestedDateError(date: string | null, today: string): string | undefined {
   return isPastDay(date ?? "", today) ? "Choose a requested date of today or later." : undefined;
