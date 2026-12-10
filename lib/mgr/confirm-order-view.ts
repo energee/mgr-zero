@@ -17,6 +17,10 @@ export type ConfirmOrderLineView = {
   /** Stock at the source and brewery ATP for this line. */
   detail: string;
   tone?: "" | "w" | "ok";
+  /** Over stock, in words beside the line: "Short at {source}" when the source
+   *  holds less, else "More than available" when it oversells ATP. Only a
+   *  warning: confirming over stock stays staff's call. */
+  warning?: string;
   /** Portal release problems to settle before confirming: "Release withdrawn",
    *  "Release closed: batch cancelled", "Slipped: …" when the batch is now
    *  ready after the requested date, "Over release: …" when the release was
@@ -99,6 +103,7 @@ export function toConfirmOrderViewProps({ order, lines, atp, sourceOnHand, locat
         qty: Number(l.qty_ordered),
         detail: [sourceQty === undefined ? "" : `${sourceQty} at ${sourceName}`, qtyAtp === undefined ? "" : `${qtyAtp} available`, oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "", ...flags].filter(Boolean).join(" · "),
         tone: short || oversold || flags.length ? "w" : "",
+        ...(short ? { warning: `Short at ${sourceName}` } : oversold ? { warning: "More than available" } : {}),
         flags,
       };
     }),

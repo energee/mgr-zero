@@ -117,10 +117,10 @@ it.each(["now", "on_delivery"] as const)("shows durable confirmation after route
   query.mockImplementation(async name => {
     if (name === "get_order") return {
       order: { ...order, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
-      shipment: { id: "shipment", invoice_timing: invoiceTiming, deliveries: [] }, events: [{ event: "shipped", payload: { invoice_id: invoiceTiming === "now" ? "invoice" : null, warnings: [{ pool: "Owned", keg_size: "half_bbl", location: "Warehouse", short: 2 }] } }],
+      shipment: { id: "shipment", invoice_timing: invoiceTiming, deliveries: [], invoices: invoiceTiming === "now" ? [{ id: "invoice", invoice_no: 83 }] : [] },
+      events: [{ event: "shipped", payload: { invoice_id: invoiceTiming === "now" ? "invoice" : null, warnings: [{ pool: "Owned", keg_size: "half_bbl", location: "Warehouse", short: 2 }] } }],
     };
     if (name === "list_locations") return [];
-    if (name === "get_invoice") return { invoice: { invoice_no: 83 } };
     throw new Error(name);
   });
   const page = await ShipPage({ params });
@@ -133,6 +133,21 @@ it.each(["now", "on_delivery"] as const)("shows durable confirmation after route
   expect(query.mock.calls.some(call => call[0] === "get_order_ship_sources")).toBe(false);
 });
 
+it("finds the invoice of a shipment recorded without a shipped event, as an imported historical order is", async () => {
+  query.mockImplementation(async name => {
+    if (name === "get_order") return {
+      order: { ...order, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
+      shipment: { id: "shipment", invoice_timing: "now", deliveries: [], invoices: [{ id: "invoice", invoice_no: 207 }] },
+      events: [{ event: "recorded_historical", payload: { invoice_id: "invoice" } }],
+    };
+    if (name === "list_locations") return [];
+    throw new Error(name);
+  });
+  const page = await ShipPage({ params });
+  expect(page.props.model.invoice).toBe("INV-0207 · assigned");
+  expect(page.props.model.returnHref).toBe("/invoices/invoice/return");
+});
+
 it.each([
   ["already on a route", { pickup: false }, [{ outcome: null }]],
   ["a pickup", { pickup: true }, []],
@@ -140,7 +155,7 @@ it.each([
   query.mockImplementation(async name => {
     if (name === "get_order") return {
       order: { ...order, ...flags, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
-      shipment: { id: "shipment", invoice_timing: "now", deliveries }, events: [{ event: "shipped", payload: { invoice_id: null } }],
+      shipment: { id: "shipment", invoice_timing: "now", deliveries, invoices: [] }, events: [{ event: "shipped", payload: { invoice_id: null } }],
     };
     if (name === "list_locations") return [];
     throw new Error(name);
