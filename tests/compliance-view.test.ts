@@ -434,6 +434,18 @@ describe("Lot trace", () => {
     expect(shipTo({ label: "main", country: "US", address1: "1 Sample St", city: "Sample", state: "PA", zip: "19100" })).toBe("main · 1 Sample St · Sample, PA 19100");
   });
 
+  it("rounds each movement's barrels like the balance and names the brand when the lot holds several SKUs", () => {
+    const model = toLotTraceViewProps({
+      ...lotTraceHazy,
+      movements: [
+        { ...lotTraceHazy.movements[0], id: "sixtel", qty: 12, bbl: 2.00000004, sku: "Hazy IPA · Sixtel" },
+        { ...lotTraceHazy.movements[0], id: "case", qty: -93, bbl: -8.99999967, sku: "Hazy IPA · Case" },
+      ],
+    }, DEMO_TIME_ZONE);
+    expect(model.movements?.map(movement => movement.trailing)).toEqual(["2.00 bbl recorded", "-9.00 bbl recorded"]);
+    expect(model.sku).toBe("Hazy IPA");
+  });
+
   it("preserves live movement provenance and links", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,
@@ -514,6 +526,10 @@ describe("Material lot trace (#817)", () => {
     expect(model.detail).toBe("Citra hops · Fictional Hop Supply · received Aug 1, 2026");
     expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026 · No current vessel");
     expect(model.lots[0].detail).toBe("packaged Aug 31, 2026");
+  });
+  it("omits the received day when the lot has none instead of crashing", () => {
+    const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, lot: { ...materialLotTraceCitra.lot, received_on: null } }, DEMO_TIME_ZONE);
+    expect(model.detail).toBe("Citra hops · Fictional Hop Supply");
   });
   it("does not offer an Open action for untracked ingredient facts", () => {
     const snapshot = { ...lotTraceHazy, ingredients: [{ ...lotTraceHazy.ingredients[0], lot_id: null, code: null }] };
