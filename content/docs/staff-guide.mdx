@@ -1296,7 +1296,7 @@ Knock out into a vessel that can hold the recorded volume, then use **Cellar tra
 <Screen name="Vessel detail" />
 <Screen name="Cellar transfer" />
 
-The transfer sheet previews the destination volume and the source remainder. Under **What happens to the remainder**, **Leave in** (it names the source tank) keeps the remainder in the source; **Record as loss** explicitly records the whole remainder as loss. For a partial loss, enter **Loss (bbl) · optional** instead. Changing the source or moving volume clears the loss choice so it can be reviewed again. **Record transfer** stays pinned below the fields; quantities cannot exceed the source volume, a transfer cannot take the destination above its **Capacity (bbl)** (what it already holds plus the barrels moving), and a vessel cannot transfer into itself.
+The transfer sheet previews the destination volume and the source remainder. When the barrels moving plus any loss are more than the source holds, the remainder reads *More than FV5 holds (0.016 bbl)*, naming the tank and what it holds, instead of a negative figure. Under **What happens to the remainder**, **Leave in** (it names the source tank) keeps the remainder in the source; **Record as loss** explicitly records the whole remainder as loss. For a partial loss, enter **Loss (bbl) · optional** instead. Changing the source or moving volume clears the loss choice so it can be reviewed again. **Record transfer** stays pinned below the fields; quantities cannot exceed the source volume, a transfer cannot take the destination above its **Capacity (bbl)** (what it already holds plus the barrels moving), and a vessel cannot transfer into itself.
 
 The **To** list excludes the source vessel. When the source is the only vessel, the list says **No other vessel.** and the line beside **Record transfer** says *Still needed: another vessel to transfer into.* An admin gets an **Add a vessel** link; anyone else is told to ask Admin to add one. **Barrels moving** must be above zero, and moving barrels plus any loss cannot exceed what the source holds. Until those values and both tanks are ready, the line beside **Record transfer** names what is still needed, including the source's maximum barrels and the room left in the destination, such as *at most 3 bbl into BT1*. Enter ordinary decimal numbers, not exponent notation.
 
@@ -1540,7 +1540,7 @@ After filing, **Correct reporting basis** is another independently saved form. *
 | **Tallest loaded pallet (in)** | How tall a loaded pallet may stand, measured from the floor with the pallet included. | 60 |
 | **Empty pallet height (in)** | The pallet itself. It is taken off the tallest loaded pallet to get the room for kegs and cases. | 5.5 |
 
-**Keg layers** lists the ways one layer of kegs loads. Each row has a count for each keg size you package, such as 6 half kegs and 6 sixtels, or 8 half kegs alone. **Add keg layer** adds a row and **Remove** takes one out. A blank or zero count means none of that size. A pallet takes at most two keg layers. The portal picks the rows that carry an order's kegs in the fewest layers. A keg size that no row names loads by its format's pallet fit. With no rows at all, each keg format's pallet fit is a layer and its fit when mixed decides how two sizes share one.
+**Keg layers** lists the ways one layer of kegs can load. Each **Option** has a count for each keg size you package, such as 6 half kegs and 6 sixtels, or 8 half kegs alone. List as many options as you use; they are choices, not positions on the pallet. **Add keg layer** adds an option and **Remove** takes one out. A blank or zero count means none of that size. A pallet stacks at most two keg layers, each loaded one of these ways. The portal picks the rows that carry an order's kegs in the fewest layers. A keg size that no row names loads by its format's pallet fit. With no rows at all, each keg format's pallet fit is a layer and its fit when mixed decides how two sizes share one.
 
 A layer of cases holds the case format's **Pallet fit**. Each layer is as tall as its format's **Height**: a keg layer as tall as its tallest keg, a case layer as tall as one case. Layers stack on a pallet until the height runs out, so cases ride on one keg layer, or on two when there is still room, and a pallet is full when either height or weight is used up. A format with no height adds none. A unit's weight is its beer plus its format's **Packaging weight**.
 
@@ -1806,7 +1806,7 @@ Check the page before you choose **Connect**:
 
 **Deny** sends you back to the agent without connecting it. If none of your breweries allow agents, the page says so and only **Deny** is offered. If you wait too long, the page says the request has expired, so start again from your agent.
 
-To see your connected agents, open **Me → Agents**. **Remove** stops an agent at once. To use it again, connect it again.
+To see your connected agents, open **Me → Agents**. **Remove** stops an agent at once. To use it again, connect it again. If agent access is turned off for your MGR, **Agents** and **Changes to approve** say so instead; ask MGR support to turn it on.
 
 <Screen name="Agents" />
 
