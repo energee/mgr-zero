@@ -9,9 +9,9 @@ import { createServerClient } from "@/lib/supabase/server";
 export async function agentGrants(): Promise<OAuthGrant[] | null> {
   const db = await createServerClient();
   const { data, error } = await db.auth.oauth.listGrants();
-  // Auth answers 404 feature_disabled while the OAuth server is off. No agent can hold
-  // a grant then, so null (agent access not available) is the whole truth, not a guess.
-  // Every other error still reaches the page's error boundary.
+  // Auth answers 404 feature_disabled while the OAuth server is off. Then no agent can
+  // connect and no grant can be listed or revoked, so the pages say agent access is not
+  // available rather than showing an empty list. Every other error still throws.
   if (error?.code === "feature_disabled") return null;
   if (error) throw error;
   return data;
