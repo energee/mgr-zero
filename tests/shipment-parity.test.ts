@@ -148,6 +148,22 @@ it("finds the invoice of a shipment recorded without a shipped event, as an impo
   expect(page.props.model.returnHref).toBe("/invoices/invoice/return");
 });
 
+it("links the invoice delivery raised on an on-delivery shipment, and says it was raised at delivery", async () => {
+  query.mockImplementation(async name => {
+    if (name === "get_order") return {
+      order: { ...order, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
+      shipment: { id: "shipment", invoice_timing: "on_delivery", deliveries: [{ outcome: "delivered" }], invoices: [{ id: "invoice", invoice_no: 91 }] },
+      events: [{ event: "shipped", payload: { invoice_id: null } }],
+    };
+    if (name === "list_locations") return [];
+    throw new Error(name);
+  });
+  const page = await ShipPage({ params });
+  expect(page.props.model.invoice).toBe("INV-0091 · assigned");
+  expect(page.props.model.returnHref).toBe("/invoices/invoice/return");
+  expect(page.props.model.tape.at(-1)).toEqual(["INV-0091", "invoiced at delivery"]);
+});
+
 it.each([
   ["already on a route", { pickup: false }, [{ outcome: null }]],
   ["a pickup", { pickup: true }, []],
