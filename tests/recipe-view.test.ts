@@ -250,6 +250,11 @@ describe("draftBlocker", () => {
     expect(draftBlocker({ ...ready, numbers: { knockoutTemp: "-300" } })).toBe("Still needed: a knockout temperature from 25 to 212 °F.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolMin: "1e1" } })).toBe("Still needed: a whirlpool time of zero or more whole minutes.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolRest: "-1" } })).toBe("Still needed: a whirlpool rest of zero or more whole minutes.");
+    // The water sheet's numbers, which the command refuses: a zero mash, a negative sparge, a pH off the scale.
+    expect(draftBlocker({ ...ready, water: { mashGal: "0", spargeGal: "0", targetMashPh: "" } })).toBe("Still needed: mash water above zero.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "", spargeGal: "-1", targetMashPh: "" } })).toBe("Still needed: sparge water of zero or more.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "351.35", targetMashPh: "8" } })).toBe("Still needed: a target mash pH from 4 to 7.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "0", targetMashPh: "5.4" } })).toBeNull();
     expect(draftBlocker({ ...ready, numbers: { preBoil: "7", boilMin: "60", whirlpoolTemp: "180", knockoutTemp: "66", whirlpoolMin: "" } })).toBeNull();
   });
   it("takes no batch size, or one above zero that the copy can store", () => {

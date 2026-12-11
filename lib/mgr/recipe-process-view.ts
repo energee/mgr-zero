@@ -11,6 +11,7 @@ import { plural } from "./plural";
 import { fromTicks, isNumber, isPositive, numberNotationError, toTicks } from "./quantity-input";
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { MINUTES_PER_DAY } from "@/lib/time-window";
+import { LITERS_PER_GALLON } from "@/lib/volume";
 import { saccharificationRest, totalMinutes, type MashStep } from "./recipe-schedule";
 import { gramsOf, IONS, ION_LABELS, suggestSalts, waterChemistry, type Ions, type Salt } from "@/lib/water-chemistry";
 import { submitReason } from "./submit-reason";
@@ -119,6 +120,17 @@ export type WaterAddition = { materialId: string; qty: number; unit: string; sta
 export type WaterDraft = { targetProfileId: string; sourceProfileId: string; mashGal: string; spargeGal: string; targetMashPh: string; additions: WaterAddition[] };
 
 export const EMPTY_WATER: WaterDraft = { targetProfileId: "", sourceProfileId: "", mashGal: "", spargeGal: "", targetMashPh: "", additions: [] };
+
+/** The units the Water sheet takes its two volumes in. The draft and the saved recipe stay in gallons. */
+export const WATER_VOLUME_UNITS = ["gal", "L"] as const;
+/** A typed volume times `factor`, rounded to `digits` places. Empty or unreadable text comes back as typed, so the
+ *  field's own check names the problem. */
+const scaledVolume = (text: string, factor: number, digits: number) =>
+  text.trim() === "" || !Number.isFinite(Number(text)) ? text : String(Number((Number(text) * factor).toFixed(digits)));
+/** Typed liters as the gallons a recipe stores: two places, the column's scale. */
+export const waterGallons = (liters: string) => scaledVolume(liters, 1 / LITERS_PER_GALLON, 2);
+/** Stored gallons as liters to one place. A hundredth of a gallon is 0.04 L, so liters typed to a tenth read back unchanged. */
+export const waterLiters = (gallons: string) => scaledVolume(gallons, LITERS_PER_GALLON, 1);
 
 /** An optional numeric field: empty means not given. */
 export const optionalNumber = (s: string) => (s === "" ? undefined : Number(s));
