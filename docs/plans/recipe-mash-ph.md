@@ -92,8 +92,10 @@ parallel, then 6.
    - Files: `lib/commands/purchasing.ts` (`upsert_material`, `list_materials`).
    - Types: `salt: z.enum(SALTS).optional()`, `acid: z.enum(ACIDS).optional()`,
      `acidStrengthPct: z.number().gt(0).max(100).optional()`,
-     `maltType: z.enum(MALT_TYPES).optional()`, with the lists in
-     `lib/mgr/enums.ts`.
+     `maltType: z.enum(MALT_TYPES).optional()`. `SALTS` comes from the
+     existing `Salt` type and `SALT_PPM_PER_G_PER_L` in
+     `lib/water-chemistry.ts`, so there is no second list. `ACIDS` and
+     `MALT_TYPES` go in `lib/mgr/enums.ts`.
    - Accept: vitest on `mgr_test`, tsc, `bun run docs:api`.
 
 3. **`mashPh`.** Test first: `tests/mash-ph.test.ts` (both worked examples;
