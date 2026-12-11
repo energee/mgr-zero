@@ -1,6 +1,10 @@
 // Production builds must migrate the hosted database before compiling the app.
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 describe("Vercel deployment", () => {
   it("pushes migrations before the production build only", () => {
@@ -28,6 +32,21 @@ describe("Vercel deployment", () => {
     const setups = [...ci.matchAll(/supabase\/setup-cli@[^\n]*\n\s*with:\n\s*version: ([^\n]+)/g)].map(match => match[1].trim());
     expect(setups.length).toBeGreaterThan(0);
     expect(new Set(setups)).toEqual(new Set(["${{ steps.supabase-cli.outputs.version }}"]));
-    expect(ci).toContain(`echo "version=$(node -p 'require("./package.json").devDependencies.supabase.replace(/^\\^/, "")')" >> "$GITHUB_OUTPUT"`);
+  });
+
+  it("refuses a Supabase CLI range it cannot turn into one version, rather than installing the default", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const step = (parse(ci).jobs.test_shard.steps as { id?: string; run?: string }[]).find((s) => s.id === "supabase-cli")!.run!;
+    const run = (devDependencies: object) => {
+      const dir = mkdtempSync(join(tmpdir(), "supabase-cli-"));
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies }));
+      const output = join(dir, "output");
+      const result = spawnSync("bash", ["-e", "-c", step], { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output } });
+      return { status: result.status, output: result.status === 0 ? readFileSync(output, "utf8") : "" };
+    };
+    expect(run({ supabase: "^3.2.0" })).toEqual({ status: 0, output: "version=3.2.0\n" });
+    expect(run({ supabase: "3.2.0" })).toEqual({ status: 0, output: "version=3.2.0\n" });
+    expect(run({ supabase: "~3.2.0" }).status).not.toBe(0);
+    expect(run({}).status).not.toBe(0);
   });
 });
