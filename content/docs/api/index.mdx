@@ -964,8 +964,10 @@ signed-in session, within 24 hours. An agent's token cannot approve.
 
 To follow a proposal, call `get_proposal_status` with `run_query`. Its `status` is
 `pending`, `approved`, `declined`, `committed`, `failed` or `expired`. A `failed`
-proposal also gives the reason in `failure`. `approved` that stays `approved`
-means the result is unknown, so check the record before proposing it again.
+proposal also gives the reason in `failure`. `edits` holds the values the person
+changed before approving, or `null` when they approved it as proposed.
+`approved` that stays `approved` means the result is unknown, so check the
+record before proposing it again.
 
 ## Operations [#operations]
 
