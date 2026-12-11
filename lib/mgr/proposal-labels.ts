@@ -6,6 +6,7 @@
 // ID_KINDS_BY_COMMAND covers the names that mean different things in different commands.
 // A command that edits a record by `id` also gets each top-level field's current value
 // (`before`), read from the record's column of the same name, so the card shows what changes.
+// A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
 import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
@@ -100,6 +101,22 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
   }
 }
 
+/** The optional fields each edit-by-`id` command clears when its input leaves them out, because its handler or
+ * SQL replaces the column. A field a command keeps when left out is not listed. Remove an entry when its
+ * command learns to keep it. A command's own basis rules (a keg has no case count) are not modelled:
+ * a field that is already empty gets no row. */
+export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
+  upsert_brand: ["style", "abv", "description", "category", "priceGroupId", "hops", "alias"],
+  upsert_format: ["packageType", "kegSize", "unitsPerCase", "bblPerUnit"],
+  upsert_price_group: ["costCeilingCents"],
+  upsert_customer: ["alias", "licenseNumber", "taxTreatment"],
+  upsert_ship_to: ["address1", "address2", "city", "zip"],
+  upsert_vendor: ["email", "phone", "leadTimeDays"],
+  upsert_material: ["defaultVendorId"],
+  upsert_material_contract: ["unitCostCents", "startsOn", "endsOn", "contractNo"],
+  save_route: ["name", "driverUserId", "vehicle", "note"],
+};
+
 const column = (field: string) => field.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
 
 /** The record an edit's top-level `id` names, as it is now; null for a new record or one this person cannot read.
@@ -126,35 +143,50 @@ export async function labelProposal(ctx: Ctx, commandName: string, input: unknow
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
   // `id` stays null for a null id: that means "no record", not an unrecognised one.
-  const entries = [...new Map(leafFields(definition.input).flatMap(field =>
+  const leaves = leafFields(definition.input);
+  const entries = [...new Map(leaves.flatMap(field =>
     valuesAt(input, field.path).map(({ at, value }) => [at, {
       at, value, field, id: isIdField(field.name) && typeof value === "string" ? value : null,
     }] as const))).values()];
 
-  // A top-level field (its place is its name) has a before when the edited record has its column.
+  // A top-level field (its place is its name) has a before when the edited record has its column. A value the
+  // record keeps as another record (a brand's style, in style_id) reads from `<column>_id`, named by that kind.
   const record = before ? await recordNow(ctx, commandName, input) : null;
-  const beforeOf = (at: string) => at !== "id" && record && column(at) in record ? { before: record[column(at)] } : {};
+  // `kinds` says which records can name the before, when it is an id.
+  const beforeOf = (at: string): { before?: unknown; kinds: string[] } => {
+    if (at === "id" || !record) return { kinds: [] };
+    if (column(at) in record) return { before: record[column(at)], kinds: isIdField(at) ? idFieldKinds(commandName, at) : [] };
+    const viaId = `${column(at)}_id`;
+    return viaId in record && at in LABELS ? { before: record[viaId], kinds: [at] } : { kinds: [] };
+  };
+
+  // A filled field the edit leaves out, which its command then clears, is a row too: nothing else shows the loss.
+  if (record) for (const name of CLEARED_WHEN_OMITTED[commandName] ?? []) {
+    const field = leaves.find(leaf => leaf.path.length === 1 && leaf.name === name);
+    const held = beforeOf(name).before;
+    if (field && !Object.hasOwn(input as object, name) && held !== null && held !== undefined) entries.push({ at: name, value: null, field, id: null });
+  }
 
   const idsByKind = new Map<string, Set<string>>();
-  const want = (fieldName: string, id: unknown) => {
-    if (typeof id !== "string") return;
-    for (const kind of idFieldKinds(commandName, fieldName)) idsByKind.set(kind, (idsByKind.get(kind) ?? new Set()).add(id));
+  const want = (kinds: string[], id: unknown) => {
+    if (typeof id === "string") for (const kind of kinds) idsByKind.set(kind, (idsByKind.get(kind) ?? new Set()).add(id));
   };
   for (const { at, field, id } of entries) {
-    want(field.name, id);
-    if (isIdField(field.name)) want(field.name, beforeOf(at).before);
+    const held = beforeOf(at);
+    want(idFieldKinds(commandName, field.name), id);
+    want(held.kinds, held.before);
   }
   const names = new Map(await Promise.all([...idsByKind].map(async ([kind, ids]) =>
     [kind, await namesForCard(ctx, kind, [...ids], input)] as const)));
 
-  const nameOf = (fieldName: string, id: string) => idFieldKinds(commandName, fieldName).map(kind => names.get(kind)?.get(id)).find(Boolean);
+  const nameIn = (kinds: string[], id: string) => kinds.map(kind => names.get(kind)?.get(id)).find(Boolean);
   return entries.map(({ at, value, field, id }) => {
-    const before = beforeOf(at);
-    const row = { field: at, ...fieldMeaning(field), ...before };
-    // Before the null check: clearing a record field must still show the record it had.
-    if (isIdField(field.name) && typeof before.before === "string") row.before = nameOf(field.name, before.before) ?? `Unrecognised record ${before.before}`;
-    if (id === null) return { ...row, value };
-    const name = nameOf(field.name, id);
+    const { before: held, kinds } = beforeOf(at);
+    const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
+    // Whatever the new value is: clearing a record field must still show the record it had.
+    if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
+    if (id === null) return row;
+    const name = nameIn(idFieldKinds(commandName, field.name), id);
     return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
   });
 }

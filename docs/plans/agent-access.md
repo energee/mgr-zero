@@ -295,6 +295,10 @@ field in every command's schema has a label, or the test fails.
   proposal's request id. `pending` to `approved` is one atomic step, so two
   approvals cannot both run it. The command's own checks are the staleness check;
   a refusal marks the proposal `failed` and shows why.
+- The card lists a filled field an edit-by-`id` leaves out when its command
+  clears it (`CLEARED_WHEN_OMITTED` in `lib/mgr/proposal-labels.ts`,
+  2026-12-11). Making those commands keep an omitted field is a separate change;
+  remove a command's entry when it does.
 - A person may edit a proposal before approving (2026-12-11). Approve takes
   optional `edits`, top-level text or number fields the agent sent, never a
   record id; their form is checked against the command's schema before the

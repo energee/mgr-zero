@@ -7,7 +7,7 @@ import { listTools, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { leafFields } from "@/lib/mgr/api-schema";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { idFieldKinds, labelProposal, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
+import { CLEARED_WHEN_OMITTED, idFieldKinds, labelProposal, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
 let adminCtx: Ctx;
@@ -101,7 +101,8 @@ describe("labelProposal", () => {
     expect(rows.find(r => r.field === "name")).toMatchObject({ value: "Renamed", before: "Hazy IPA" });
     expect(rows.find(r => r.field === "hops")).toMatchObject({ value: "Citra", before: null });
     expect(rows.find(r => r.field === "id")).not.toHaveProperty("before");
-    expect(rows.find(r => r.field === "style")).not.toHaveProperty("before");
+    // A style is stored as a record, so its before is read through the brand's style column.
+    expect(rows.find(r => r.field === "style")).toHaveProperty("before");
   });
 
   it("names a record field's before, even when the edit clears it", async () => {
@@ -109,6 +110,30 @@ describe("labelProposal", () => {
     const brand = (await runCommand("upsert_brand", { name: "Grouped brand", priceGroupId: groupId }, adminCtx)) as { id: string };
     const rows = await labelProposal(adminCtx, "upsert_brand", { id: brand.id, name: "Grouped brand", priceGroupId: null });
     expect(rows.find(r => r.field === "priceGroupId")).toMatchObject({ value: null, before: "Before group" });
+  });
+
+  it("shows a filled field an edit leaves out and so clears, and names a style by its name", async () => {
+    const brand = (await runCommand("upsert_brand", { name: "Cleared brand", style: "Pale Ale", hops: "Citra" }, adminCtx)) as { id: string };
+    const rows = await labelProposal(adminCtx, "upsert_brand", { id: brand.id, name: "Cleared brand" });
+    expect(rows.find(r => r.field === "hops")).toMatchObject({ value: null, before: "Citra" });
+    expect(rows.find(r => r.field === "style")).toMatchObject({ value: null, before: "Pale Ale" });
+    // An empty field has nothing to lose, so it gets no row.
+    expect(rows.find(r => r.field === "abv")).toBeUndefined();
+    const restyled = await labelProposal(adminCtx, "upsert_brand", { id: brand.id, name: "Cleared brand", style: "IPA", hops: "Citra" });
+    expect(restyled.find(r => r.field === "style")).toMatchObject({ value: "IPA", before: "Pale Ale" });
+  });
+
+  it("adds no row for a field an edit keeps when it is left out", async () => {
+    const materialId = (await runCommand("upsert_material", { name: "Kept hops", category: "hop", baseUom: "lb", purchaseUom: "lb", reorderPoint: 5 }, adminCtx) as { id: string }).id;
+    const rows = await labelProposal(adminCtx, "upsert_material", { id: materialId, name: "Kept hops", category: "hop", baseUom: "lb", purchaseUom: "lb" });
+    expect(rows.find(r => r.field === "reorderPoint")).toBeUndefined();
+  });
+
+  it("lists only real input fields as cleared when left out", () => {
+    for (const [command, fields] of Object.entries(CLEARED_WHEN_OMITTED)) {
+      const known = leafFields(listTools().find(tool => tool.name === command)!.inputSchema).filter(leaf => leaf.path.length === 1).map(leaf => leaf.name);
+      expect(fields.filter(field => !known.includes(field)), command).toEqual([]);
+    }
   });
 
   it("reads no before once the change is decided, because the record may already hold it", async () => {
