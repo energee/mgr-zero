@@ -116,17 +116,19 @@ jobs:
           # run (package.json, lint config) is code it can rewrite while holding
           # a push token. For the same reason it cannot edit .git (hooks, config
           # run by its own git commit) or .github. The push re-runs ci.yml,
-          # which land-pr.sh waits on. AGENTS.md is restored from main on feature
-          # PRs, so an edit there is left uncommitted and fails the guard below (#1930).
-          claude_args: '--model opus --allowedTools "Skill,Task,Read,Edit,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)" --disallowedTools "Edit(.git/**),Edit(.github/**),Edit(AGENTS.md)"'
+          # which land-pr.sh waits on.
+          claude_args: '--model opus --allowedTools "Skill,Task,Read,Edit,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)" --disallowedTools "Edit(.git/**),Edit(.github/**)"'
       # The agent's run succeeds even when its push fails; fail the job instead,
-      # since land-pr.sh reads this job's success as "simplify applied".
+      # since land-pr.sh reads this job's success as "simplify applied". The action
+      # restores its SENSITIVE_PATHS (restore-config.ts) from main before the agent
+      # runs, so a PR whose AGENTS.md differs from main's looks dirty (#1930); the
+      # status check skips exactly those paths.
       - name: Simplify edits reached the PR branch
         id: simplify-guard
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          [ -z "$(git status --porcelain)" ] || { echo "::error::uncommitted simplify edits"; git status --short; exit 1; }
+          [ -z "$(git status --porcelain -- . ':!.claude' ':!.mcp.json' ':!.claude.json' ':!.gitmodules' ':!.ripgreprc' ':!CLAUDE.md' ':!CLAUDE.local.md' ':!AGENTS.md' ':!.husky')" ] || { echo "::error::uncommitted simplify edits"; git status --short; exit 1; }
           [ "$(git rev-parse HEAD)" = "$(git ls-remote origin "refs/heads/$HEAD_REF" | cut -f1)" ] || { echo "::error::simplify commit was not pushed"; exit 1; }
       # Preserve only tracked jobs.ts status/diff; README documents privacy and
       # retention. Collection/upload errors must leave the original failure fatal.

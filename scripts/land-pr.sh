@@ -13,8 +13,9 @@
 # builds it (reset when the migrations changed), under one exclusive lock held
 # from the reset through the vitest run, so the identity guard in
 # tests/test-db-lock.setup.ts sees this PR's migrations and no reset intervenes.
-# Inside that lock it regenerates lib/supabase/database.generated.ts from the reset
-# database and commits any change, so a Supabase CLI bump lands without a hand fix.
+# Inside that lock it regenerates lib/supabase/database.generated.ts from the
+# database test-db.sh just reset (its DATABASE_URL), then type-checks and commits
+# any change, so a Supabase CLI bump lands without a hand fix.
 #
 # Exit codes: 2 merge conflict (resolve by hand, commit, rerun), 3 local proof
 # failed (including an added migration that sorts before main's newest, which
@@ -24,7 +25,7 @@
 # claude-review jobs (read that run; the `review` label reruns it), 8 no CI run
 # appeared for the pushed commit (GitHub missed the push; push again).
 # Env: CLAUDE_SESSION_URL
-# (added as a Claude-Session trailer to the regeneration commit when set).
+# (added as a Claude-Session trailer to both regeneration commits when set).
 set -uo pipefail
 n=${1:?usage: scripts/land-pr.sh <pr> [--merge|--sync-only]}; do_merge=${2:-}
 ROOT=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
@@ -105,14 +106,20 @@ tests=$(echo $tests | tr ' ' '\n' | sort -u | tr '\n' ' ')
 log=$(mktemp)
 # bunx drops the inherited lock descriptor; the direct vitest binary keeps it.
 bunx tsc --noEmit && bun run lint >/dev/null 2>&1 \
-  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && bun run types:database && node_modules/.bin/vitest run "$@"' \
+  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io bun run types:database "$(sed -n "s/^DATABASE_URL=//p" .env.test.local)?sslmode=disable" && node_modules/.bin/vitest run "$@"' \
     land-pr $tests tests/migrations-applied.test.ts tests/docs.test.ts tests/api-docs.test.ts >"$log" 2>&1
 status=$?
 grep -E "Test Files|Tests |FAIL|×" "$log"
 [ $status = 0 ] || { echo "local proof failed (full log: $log)"; exit 3; }
 # Types regenerated on the reset test database: a Supabase CLI bump or a synced migration changes them.
-git diff --quiet -- lib/supabase/database.generated.ts || { git add lib/supabase/database.generated.ts && git commit -q -m "chore: regenerate database types" \
-  && bunx tsc --noEmit; } || { echo "regenerated database types fail tsc"; exit 3; }
+# Check, then commit, as separate steps (AGENTS.md Negative 17).
+if ! git diff --quiet -- lib/supabase/database.generated.ts; then
+  bunx tsc --noEmit || { echo "regenerated database types fail tsc"; exit 3; }
+  git add lib/supabase/database.generated.ts || exit 3
+  git commit -q -m "chore: regenerate database types${CLAUDE_SESSION_URL:+
+
+Claude-Session: $CLAUDE_SESSION_URL}" || { echo "could not commit regenerated database types"; exit 3; }
+fi
 
 git fetch -q origin
 if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$b")" ]; then
