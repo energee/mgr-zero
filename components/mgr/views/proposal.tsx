@@ -34,11 +34,15 @@ function fieldInput(row: Row, edit: NonNullable<Row["edit"]>, { values, change }
   })}</div>;
 }
 
+/** Who proposed the change and when: "From Claude · Dec 11, 2026, 3:14 PM". `lead` is "From" or "Proposed by". */
+export const proposalSource = (lead: string, { agentName, proposed }: ProposalViewModel) =>
+  proposed ? `${lead} ${agentName} · ${proposed}` : `${lead} ${agentName}`;
+
 /** `title` replaces the description row, so the list can link it to the change's own page. With `editing`,
  *  each field the person may change is an input in its row's place; the rest still read as proposed. */
 export function ProposalCard({ model, actions, title, editing }: { model: ProposalViewModel; actions?: ReactNode; title?: ReactNode; editing?: ProposalEditing }) {
   return <>
-    {title ?? E.row(model.description, `Proposed by ${model.agentName}`)}
+    {title ?? E.row(model.description, proposalSource("Proposed by", model))}
     {model.note && E.note(model.note.text, model.note.role)}
     {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
