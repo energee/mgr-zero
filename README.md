@@ -191,6 +191,9 @@ committed migrations. After applying migrations to the disposable test stack,
 run `bun run types:database`. Pass a local disposable database URL as the first
 argument when using a separate stack. Do not generate from a hosted or stale
 application database. CI checks the generated file against its fresh stack.
+`scripts/land-pr.sh` regenerates and commits it on the reset test database, so
+a Supabase CLI bump (whose output can differ) lands without a hand fix; the CI
+TDD gate does not count the generated file as logic needing a test.
 Generation removes disposable readiness RPC signatures and normalizes space/tab-only
 lines to empty lines; the rest of the generated file is emitted unchanged.
 Do not hand-edit the generated file. CI requires an exact regeneration match.

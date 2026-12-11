@@ -7,7 +7,9 @@
 # run of any watched workflow that did not succeed, or no `dream:` commit on
 # main for 3 days while main moved. Doc agent failures comment on the open issue.
 # Hosted jobs deduplicate by failed job name, so repeated five-minute failures
-# stay quiet but a different failing worker opens its own issue.
+# stay quiet but a different failing worker opens its own issue. A hosted job's
+# issue closes on its next success, so an open one always means still failing.
+# order-email is labeled high severity: its 401s ran 19 days behind an issue (#1700).
 name: doc agent watch
 
 on:
@@ -59,9 +61,34 @@ jobs:
             if [ "$NAME" = "hosted jobs" ]; then title="Hosted job failing: $job"; else title="Doc agent failing: $NAME"; fi
             body="The **$NAME / $job** workflow job ended \`$CONCLUSION\`: $URL"
             open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
-            if [ -z "$open" ]; then gh issue create --title "$title" --body "$body"
+            labels=()
+            [ "$job" != order-email ] || labels=(--label "severity: high")
+            if [ -z "$open" ]; then gh issue create --title "$title" --body "$body" "${labels[@]}"
             elif [ "$NAME" = "hosted jobs" ]; then echo "hosted job $job issue #$open already open; not commenting"
             else gh issue comment "$open" --body "$body"; fi
+          done <<< "$jobs"
+
+  recovered:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'hosted jobs' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - name: Close the failure issue of each hosted job that succeeded
+        env:
+          URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "success") | .name')
+          while IFS= read -r job; do
+            [ -n "$job" ] || continue
+            title="Hosted job failing: $job"
+            open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+            [ -z "$open" ] || gh issue close "$open" --comment "**$job** succeeded again: $URL"
           done <<< "$jobs"
 
   stale-dream:

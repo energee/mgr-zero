@@ -26,15 +26,16 @@ describe("doc agent watch", () => {
     expect(watch.on).toHaveProperty("schedule");
     expect(source).toContain("--grep='^dream:'");
     // One open issue per problem: a daily failure must not file thirteen.
-    expect(source.match(/gh issue list --state open/g)).toHaveLength(2);
+    // The third lookup is the recovery close below.
+    expect(source.match(/gh issue list --state open/g)).toHaveLength(3);
     expect(watch.jobs["failed-run"].permissions).toEqual({ issues: "write", actions: "read" });
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
   });
 
   // Runs the failed-run step under bash with a fake gh. The job lookup prints
   // FAILED_JOBS only from call number JOBS_READY_ON (default 1), counted in COUNT_FILE.
-  const runFailedRun = (env: Record<string, string>) => {
-    const script = watch.jobs["failed-run"].steps![0].run!;
+  const runFailedRun = (env: Record<string, string>, job = "failed-run") => {
+    const script = watch.jobs[job].steps![0].run!;
     const fakeGh = `
       sleep() { :; }
       gh() {
@@ -45,6 +46,7 @@ describe("doc agent watch", () => {
           "issue list") if [[ "$*" == *"$EXISTING_TITLE"* ]]; then echo 1598; fi ;;
           "issue create") echo "CREATE $*" ;;
           "issue comment") echo "COMMENT $*" ;;
+          "issue close") echo "CLOSE $*" ;;
           *) return 2 ;;
         esac
       }
@@ -81,6 +83,26 @@ describe("doc agent watch", () => {
     const result = runFailedRun({ CONCLUSION: "startup_failure" });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("CREATE issue create --title Hosted job failing: workflow startup");
+  });
+
+  it("labels an order-email failure high severity, since customers wait on it", () => {
+    // order-email returned 401 for 19 days (#1700) behind an unlabeled issue.
+    const email = runFailedRun({ FAILED_JOBS: "order-email" });
+    expect(email.stdout).toContain("CREATE issue create --title Hosted job failing: order-email --body");
+    expect(email.stdout).toMatch(/--label severity: high\n/);
+    const retention = runFailedRun({ FAILED_JOBS: "retention" });
+    expect(retention.stdout).not.toContain("--label");
+  });
+
+  it("closes a hosted job's failure issue when that job succeeds again", () => {
+    // #1895 and #1915 stayed open weeks after their one failure.
+    expect(watch.jobs.recovered.if).toContain("github.event.workflow_run.name == 'hosted jobs'");
+    expect(watch.jobs.recovered.if).toContain("github.event.workflow_run.conclusion == 'success'");
+    expect(watch.jobs.recovered.permissions).toEqual({ issues: "write", actions: "read" });
+    const result = runFailedRun({ FAILED_JOBS: "order-email\nretention", EXISTING_TITLE: "Hosted job failing: retention" }, "recovered");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("CLOSE issue close 1598 --comment");
+    expect(result.stdout.match(/CLOSE/g)).toHaveLength(1);
   });
 
   it("re-audits the guides and the API reference weekly, skipping an unchanged main", () => {

@@ -160,6 +160,27 @@ describe("production-readiness workflow contract", () => {
     expect(ci).toMatch(/for attempt in 1 2 3; do\s+supabase start --workdir tests\/supabase [^\n]*&& exit 0\s+\[ "\$attempt" = 3 \] && exit 1/);
   });
 
+  // 2026-11-28 (main) and 2026-12-10: all three tries failed "failed to bind host port
+  // 0.0.0.0:54352/tcp: address already in use"; 5435x sits in Linux's ephemeral range.
+  it("keeps outbound connections off the test-stack ports before anything connects", () => {
+    const shard = parse(ci).jobs.test_shard.steps;
+    expect(shard[0].run).toContain('sudo sysctl -w net.ipv4.ip_local_port_range="60000 65000"');
+    expect(ci).toMatch(/stack start failed \(attempt \$attempt\)[^\n]*\n\s*sudo ss -tanp 'sport = :54352' \|\| true/);
+  });
+
+  it("does not ask for a test when only the generated database types changed", () => {
+    const gate = parse(ci).jobs.quality.steps.find((step: { name?: string }) => step.name?.startsWith("TDD gate")).run;
+    const run = (files: string) => spawnSync("bash", ["-e", "-c", `git() { printf '%s\\n' ${files}; }\n${gate}`], { encoding: "utf8", env: { ...process.env, BASE_REF: "main" } });
+    expect(run("lib/supabase/database.generated.ts package.json bun.lock").status).toBe(0);
+    expect(run("lib/supabase/database.generated.ts lib/mgr/orders.ts").status).toBe(1);
+  });
+
+  it("land-pr regenerates the database types on the freshly reset test database and commits them", () => {
+    const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
+    expect(landPr).toContain("bash scripts/test-db.sh --locked-reset && bun run types:database && node_modules/.bin/vitest run");
+    expect(landPr).toMatch(/git diff --quiet -- lib\/supabase\/database\.generated\.ts \|\|[^\n]*\n[^\n]*bunx tsc --noEmit/);
+  });
+
   // supabase db push refuses a migration older than hosted's newest (vercel-build.sh).
   it("rejects a pull request, or a push to main, that adds a migration older than the base's newest", () => {
     // Runs on push too: two green PRs can merge out of order without re-running CI.
@@ -284,7 +305,8 @@ describe("production-readiness workflow contract", () => {
     const jobs = parse(review).jobs;
     const simplify = jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
     expect(simplify.with.prompt).toMatch(/^\/simplify /);
-    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**)"');
+    // AGENTS.md is restored from main on feature PRs; an edit there left the tree dirty (#1930).
+    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**),Edit(AGENTS.md)"');
     expect(jobs.simplify.permissions.contents).toBe("write");
     expect(jobs["claude-review"].needs).toBe("simplify");
     expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
