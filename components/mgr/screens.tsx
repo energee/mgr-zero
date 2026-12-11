@@ -673,7 +673,7 @@ export const SCREENS: Screen[] = [
     to: { Today: "Today", "Add a bin to a location": "Review change" },
     job: "See what your agents proposed", states: DEFAULT_STATES,
     reads: "list_agent_proposals", writes: "",
-    spec: "Opened from Today and from Me, Agents. Lists only your own agents' waiting changes. An expired one drops off.",
+    spec: "Opened from Today and from Me, Agents. Lists only your own agents' waiting changes. An expired one drops off. While agent access is off for this MGR, a note says so above the list.",
     body: <ProposalsView rows={[{ id: "example", title: "Add a bin to a location", detail: "From Claude" }]} />,
   },
   {
@@ -707,7 +707,7 @@ export const SCREENS: Screen[] = [
     to: { Today: "Today", "Changes to approve": "Changes to approve" },
     job: "See and remove the agents connected to your account", states: DEFAULT_STATES,
     reads: "supabase_auth_oauth_grants [platform]", writes: "supabase_auth_oauth_revoke [platform]",
-    spec: "Opened from the Me sheet. Removing an agent revokes its grant and stops it at once.",
+    spec: "Opened from the Me sheet. Removing an agent revokes its grant and stops it at once. While agent access is off for this MGR, a note says so instead of the list.",
     body: <ConnectedAgentsView agents={[{ clientId: "example", name: "Claude", connectedOn: "Nov 5, 2026" }]} />,
   },
   {
@@ -1081,7 +1081,7 @@ export const SCREENS: Screen[] = [
     reads: "get_order · get_atp · list_releases [lines ordering from a portal release]",
     writes: "confirm_order · adjust_order_lines [submitted: replaces lines; allocations wait for confirm] · cancel_order",
     states: [["loading", "order-shaped skeleton"], ["slipped", "a release line whose batch is now ready after the requested date · Slipped: batch ready …", 1], ["over release", "a pre-order above a release lowered since · Over release: N ordered of M", 1], ["stale", "line changed · refresh", 1], ["permission", "sales or admin required", 1], ["cancelled", "staged quantities become restock work · Put back clears it"], ["Available below zero", "confirmed anyway: Order confirmed · Available is below zero for … · quantities read-only · Back to order"]],
-    spec: "2 taps from Today: Confirm → Confirm order, only when no blocking review exists. Lines sit under their brand, each named by its format, with the quantity as a number field: editing one asks for a Reason and swaps the verbs for Save lines and Discard changes. Confirm order stays at the bottom of the phone screen; Cancel order is the order page's quiet trigger below it. The registration warning is the same one the Order screen shows; it links to the brand’s compliance rows and never blocks. A line ordered from a portal release is flagged Slipped when its batch is now ready after the requested date, and Over release when staff lowered the release below what is confirmed and pre-ordered on it; staff trim the line or confirm knowingly.",
+    spec: "2 taps from Today: Confirm → Confirm order, only when no blocking review exists. Lines sit under their brand, each named by its format, with the quantity as a number field: editing one asks for a Reason and swaps the verbs for Save lines and Discard changes. A zero, negative or blank quantity shows its correction under the field and holds Save lines; a line short at the source or over available carries a warning badge (Short at …, More than available) and never blocks. Confirm order stays at the bottom of the phone screen; Cancel order is the order page's quiet trigger below it. The registration warning is the same one the Order screen shows; it links to the brand’s compliance rows and never blocks. A line ordered from a portal release is flagged Slipped when its batch is now ready after the requested date, and Over release when staff lowered the release below what is confirmed and pre-ordered on it; staff trim the line or confirm knowingly.",
     to: { "16 oz case": "SKU detail" },
     body: <ConfirmOrderView model={toConfirmOrderViewProps(orderSubmittedRidgeline)} fulfillmentOptions={[LOC_WAREHOUSE.name, LOC_TAPROOM.name]} complianceNote={OHIO_STOUT_NOTE} />,
   },
