@@ -53,13 +53,13 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
   return (
     <>
       {brands ? (
-        <div className="flex w-full flex-col gap-2 @md:w-64">
-          {/* The pick and its + Add share a row, the button level with the select; the pair takes a field's width plus the button's. */}
+        <div className="flex w-full flex-col gap-2 @md:w-auto">
+          {/* The pick and its + Add share a row, the button level with the select; the select keeps the other fields' width (w-52) on the desk. */}
           <div className="flex items-end gap-1">
-            <div className="min-w-0 flex-1">{E.pick("Brand · optional", v.brandId || NONE, brandOptions, { onChange: (x) => set({ brandId: x === NONE ? "" : x }), disabled: busy })}</div>
+            <div className="min-w-0 flex-1 @md:w-52 @md:flex-none">{E.pick("Brand · optional", v.brandId || NONE, brandOptions, { onChange: (x) => set({ brandId: x === NONE ? "" : x }), disabled: busy })}</div>
             {onNewBrand ? <AddBrandButton onClick={onNewBrand} disabled={busy} /> : null}
           </div>
-          <FieldDescription>The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.</FieldDescription>
+          <FieldDescription className="@md:w-52">The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.</FieldDescription>
         </div>
       ) : null}
       {E.edit(nameLabel(hasBrand), v.name, "text", undefined, { onChange: (nextValue: string) => set({ name: nextValue }), id: `${id}-name`, disabled: busy, required: !hasBrand })}
@@ -68,10 +68,10 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
   );
 }
 
-/** "+ Add" beside a recipe's Brand pick: opens the New brand sheet. A quiet (ghost) button, so it does not compete
- *  with the page's own save. */
+/** "+ Add" beside a recipe's Brand pick: opens the New brand sheet. A quiet (ghost) button at the field's height, so it
+ *  lines up with the select and does not compete with the page's own save. */
 export function AddBrandButton({ onClick, disabled = false, className }: { onClick: () => void; disabled?: boolean; className?: string }) {
-  return <Button type="button" variant="ghost" size="sm" onClick={onClick} disabled={disabled} aria-label="New brand" className={cn("w-fit", className)}><Icon icon={PlusSignIcon} />Add</Button>;
+  return <Button type="button" variant="ghost" onClick={onClick} disabled={disabled} aria-label="New brand" className={cn("w-fit", className)}><Icon icon={PlusSignIcon} />Add</Button>;
 }
 
 /** The Recipe name sheet's body: a saved recipe's name (its Description when it brews a brand) and note, and the Save
