@@ -1,6 +1,6 @@
 -- A recipe linked to a brand is titled by the brand (owner decision,
--- 2026-12-10): "Amphibian #7" is the alias of the brand "Dart Frog #7", not a
--- second name. The title is worked out on read (recipeTitle in
+-- 2026-12-10): a series name like "Pond Series #7" is the alias of its brand,
+-- not a second name. The title is worked out on read (recipeTitle in
 -- lib/mgr/labels.ts); the recipe's own name becomes optional, an extra
 -- description, once it has a brand. Existing names are kept as they are.
 
