@@ -1,7 +1,7 @@
 // tests/recipe-gravity.test.ts — pins the one golden example for
 // recipeGravity by hand, per lib/recipe-gravity.ts's module comment. No DB.
 import { describe, expect, it } from "vitest";
-import { gravityBlockers, measuredGravity, platoToSg, potentialPointsPerBbl, recipeGravity, sgToPlato } from "../lib/recipe-gravity";
+import { gravityBlockers, kettlePointsPerBbl, measuredGravity, platoToSg, potentialPointsPerBbl, recipeGravity, sgToPlato } from "../lib/recipe-gravity";
 
 describe("recipeGravity", () => {
   it("computes OG/FG/ABV for a single mash-stage ingredient (hand-derived golden example)", () => {
@@ -24,13 +24,13 @@ describe("recipeGravity", () => {
     expect(result?.abv).toBeCloseTo(0.84, 2);
   });
 
-  it("ignores non-mash-stage ingredients (e.g. boil hops carry no extract here)", () => {
-    const withBoilAddition = recipeGravity({
+  it("ignores a boil line with no extract potential (hops, finings)", () => {
+    const withHops = recipeGravity({
       brewhouseEfficiency: 0.75,
       yeastAttenuation: 0.75,
       ingredients: [
         { perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" },
-        { perBblQty: 1, extractPotential: 1.05, stage: "boil", unit: "lb" },
+        { perBblQty: 1, extractPotential: null, stage: "boil", unit: "lb" },
       ],
     });
     const mashOnly = recipeGravity({
@@ -38,13 +38,55 @@ describe("recipeGravity", () => {
       yeastAttenuation: 0.75,
       ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }],
     });
-    expect(withBoilAddition).toEqual(mashOnly);
+    expect(withHops).toEqual(mashOnly);
+  });
+
+  it("adds a kettle sugar's full extract, outside brewhouse efficiency (hand-derived golden example)", () => {
+    // 10 lb/bbl malt @ 1.037, 75% efficiency, plus 2 lb/bbl kettle sugar @ 1.044 at boil:
+    //   mash  = 10 * 37 / 31 = 11.935 pts * 0.75 = 8.952
+    //   sugar =  2 * 44 / 31 =  2.839 pts, all of it: it dissolves in the kettle
+    //   OG(SG) = 1 + (8.952 + 2.839) / 1000 = 1.011790
+    const result = recipeGravity({
+      brewhouseEfficiency: 0.75,
+      yeastAttenuation: 0.75,
+      ingredients: [
+        { perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" },
+        { perBblQty: 2, extractPotential: 1.044, stage: "boil", unit: "lb" },
+      ],
+    })!;
+    expect(platoToSg(result.ogPlato)).toBeCloseTo(1.01179, 4);
+    expect(result.ogPlato).toBeCloseTo(sgToPlato(1 + (10 * 37 / 31 * 0.75 + 2 * 44 / 31) / 1000), 9);
+  });
+
+  it("converts a kettle sugar's unit to pounds, as for mash lines", () => {
+    const gravity = (perBblQty: number, unit: string) => recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
+      ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }, { perBblQty, extractPotential: 1.044, stage: "boil", unit }] })!;
+    expect(gravity(32, "oz").ogPlato).toBeCloseTo(gravity(2, "lb").ogPlato, 9);
+  });
+
+  it("predicts nothing when a kettle sugar is not stocked by mass (#540)", () => {
+    for (const unit of ["gal", "each"]) {
+      expect(recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
+        ingredients: [
+          { perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" },
+          { perBblQty: 1, extractPotential: 1.044, stage: "boil", unit },
+        ] })).toBeNull();
+    }
+  });
+
+  it("ignores extract added at stages other than mash and boil", () => {
+    const mashOnly = recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
+      ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }] });
+    for (const stage of ["whirlpool", "fermentation"]) {
+      expect(recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
+        ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }, { perBblQty: 2, extractPotential: 1.044, stage, unit: "gal" }] })).toEqual(mashOnly);
+    }
   });
 
   // #430: nothing wrote materials.extract_potential, so every recipe printed
   // "Predicted: OG 0.0 °P" — a prediction built on missing data. No answer
   // (null) is what the caller hides; a partial or empty bill never predicts.
-  it("predicts nothing (null, not 0) when no mash ingredient carries extract", () => {
+  it("predicts nothing (null, not 0) without a mash line, even with a kettle sugar", () => {
     expect(recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75, ingredients: [] })).toBeNull();
     expect(recipeGravity({
       brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
@@ -118,10 +160,29 @@ describe("gravityBlockers", () => {
     expect(gravity(ingredients)).toBeNull();
   });
 
-  it("is empty when every mash line is predictable, and ignores other stages", () => {
+  it("is empty when every mash line is predictable, and ignores boil lines with no extract", () => {
     const ingredients = [malt, boil];
     expect(gravityBlockers(ingredients)).toEqual([]);
     expect(gravity(ingredients)).not.toBeNull();
+  });
+
+  it("names a kettle sugar stocked by volume", () => {
+    const ingredients = [malt, { ...boil, extractPotential: 1.044 }];
+    expect(gravityBlockers(ingredients)).toEqual([{ index: 1, reason: "no_weight" }]);
+    expect(gravity(ingredients)).toBeNull();
+  });
+});
+
+describe("kettlePointsPerBbl", () => {
+  it("is the boil lines' full points per barrel, ignoring lines with no extract and other stages", () => {
+    // 2 lb at 1.044 is 2 * 44 / 31 points; hops and mash lines add none here.
+    expect(kettlePointsPerBbl([
+      { perBblQty: 62, extractPotential: 1.037, stage: "mash", unit: "lb" },
+      { perBblQty: 2, extractPotential: 1.044, stage: "boil", unit: "lb" },
+      { perBblQty: 1, extractPotential: null, stage: "boil", unit: "lb" },
+      { perBblQty: 2, extractPotential: 1.044, stage: "whirlpool", unit: "lb" },
+    ])).toBeCloseTo((2 * 44) / 31, 9);
+    expect(kettlePointsPerBbl([])).toBe(0);
   });
 });
 
@@ -148,20 +209,28 @@ describe("measuredGravity", () => {
   it("reads a short knockout at its true efficiency: 28.5 of 30 bbl at 72%", () => {
     // The grain for 30 bbl at 72% lands in 28.5 bbl of wort, so the OG runs high.
     const ogSg = 1 + (potential * 30 * 0.72) / 28.5 / 1000;
-    const measured = measuredGravity({ ogPlato: sgToPlato(ogSg), fgPlato: null, potentialPointsPerBbl: potential, plannedBbl: 30, knockoutBbl: 28.5 });
+    const measured = measuredGravity({ ogPlato: sgToPlato(ogSg), fgPlato: null, potentialPointsPerBbl: potential, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: 28.5 });
     // sgToPlato and platoToSg are approximations of each other, so the round trip costs a little.
     expect(measured.brewhouseEfficiency).toBeCloseTo(0.72, 2);
   });
 
+  it("reads the grain's efficiency with a kettle sugar in the OG: 72%, not the sugar's share", () => {
+    // 74 grain points at 72% plus 5 sugar points, all of them, over 30 planned and 30 knocked out.
+    const sugar = 5;
+    const ogSg = 1 + (potential * 0.72 + sugar) / 1000;
+    const measured = measuredGravity({ ogPlato: sgToPlato(ogSg), fgPlato: null, potentialPointsPerBbl: potential, kettlePointsPerBbl: sugar, plannedBbl: 30, knockoutBbl: 30 });
+    expect(measured.brewhouseEfficiency).toBeCloseTo(0.72, 2);
+  });
+
   it("computes ABV and apparent attenuation in SG", () => {
-    const measured = measuredGravity({ ogPlato: 14.8, fgPlato: 3.5, potentialPointsPerBbl: null, plannedBbl: 30, knockoutBbl: null });
+    const measured = measuredGravity({ ogPlato: 14.8, fgPlato: 3.5, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: null });
     const [og, fg] = [platoToSg(14.8), platoToSg(3.5)];
     expect(measured.abv).toBeCloseTo(76.08 * (og - fg) / (1.775 - og) * (fg / 0.794), 6);
     expect(measured.apparentAttenuation).toBeCloseTo((og - fg) / (og - 1), 6);
   });
 
   it("uses the high-gravity ABV formula, which the short (OG - FG) * 131.25 form understates as beer gets stronger", () => {
-    const abv = (ogPlato: number, fgPlato: number) => measuredGravity({ ogPlato, fgPlato, potentialPointsPerBbl: null, plannedBbl: 22, knockoutBbl: null }).abv;
+    const abv = (ogPlato: number, fgPlato: number) => measuredGravity({ ogPlato, fgPlato, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 22, knockoutBbl: null }).abv;
     // A double IPA from 20.3 °P finishing at 5.5 °P is about 8.9%, where the short form says 8.2%.
     expect(abv(20.3, 5.5)).toBeCloseTo(8.88, 1);
     // An IPA from 15.7 °P finishing at 3.3 °P is about 7.0%, where the short form says 6.7%.
@@ -169,23 +238,23 @@ describe("measuredGravity", () => {
   });
 
   it("keeps ABV under 20 from Plato inputs (v1 read Plato as SG and printed about 1508)", () => {
-    expect(measuredGravity({ ogPlato: 14.8, fgPlato: 3.3, potentialPointsPerBbl: null, plannedBbl: 30, knockoutBbl: null }).abv).toBeLessThan(20);
+    expect(measuredGravity({ ogPlato: 14.8, fgPlato: 3.3, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: null }).abv).toBeLessThan(20);
   });
 
   it("a null FG nulls ABV and attenuation and keeps efficiency", () => {
-    expect(measuredGravity({ ogPlato: 14.8, fgPlato: null, potentialPointsPerBbl: potential, plannedBbl: 30, knockoutBbl: 30 })).toEqual({
+    expect(measuredGravity({ ogPlato: 14.8, fgPlato: null, potentialPointsPerBbl: potential, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: 30 })).toEqual({
       abv: null, apparentAttenuation: null, brewhouseEfficiency: expect.any(Number),
     });
   });
 
   it("a null OG nulls every metric, never 0", () => {
-    expect(measuredGravity({ ogPlato: null, fgPlato: null, potentialPointsPerBbl: potential, plannedBbl: 30, knockoutBbl: 30 })).toEqual({
+    expect(measuredGravity({ ogPlato: null, fgPlato: null, potentialPointsPerBbl: potential, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: 30 })).toEqual({
       abv: null, apparentAttenuation: null, brewhouseEfficiency: null,
     });
   });
 
   it("a null knockout or a null or zero potential nulls efficiency", () => {
-    const input = { ogPlato: 14.8, fgPlato: 3.5, plannedBbl: 30 };
+    const input = { ogPlato: 14.8, fgPlato: 3.5, kettlePointsPerBbl: 0, plannedBbl: 30 };
     expect(measuredGravity({ ...input, potentialPointsPerBbl: potential, knockoutBbl: null }).brewhouseEfficiency).toBeNull();
     expect(measuredGravity({ ...input, potentialPointsPerBbl: null, knockoutBbl: 30 }).brewhouseEfficiency).toBeNull();
     // A rice-hull-only bill bears no extract: dividing by it would print Infinity.
@@ -193,6 +262,6 @@ describe("measuredGravity", () => {
   });
 
   it("an OG of water has no attenuation rather than a division by zero", () => {
-    expect(measuredGravity({ ogPlato: 0, fgPlato: 0, potentialPointsPerBbl: null, plannedBbl: 30, knockoutBbl: null }).apparentAttenuation).toBeNull();
+    expect(measuredGravity({ ogPlato: 0, fgPlato: 0, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 30, knockoutBbl: null }).apparentAttenuation).toBeNull();
   });
 });

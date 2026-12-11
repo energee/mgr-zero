@@ -394,6 +394,12 @@ describe("toRecipePageModel", () => {
     expect(model.figures).toEqual([]);
     expect(model.figureNotes?.[0]).toBe("No mash ingredient, so nothing is predicted.");
   });
+  it("names a kettle sugar stocked by volume as why nothing is predicted, and leaves it out of the grain bill", () => {
+    const syrup = { id: "i3", material_id: "m-malt", per_bbl_qty: 1, stage: "boil", timing_minutes: 15, sort: 2, extract_snapshot: 1.044, materials: { base_uom: "gal" } };
+    const model = toRecipePageModel({ ...snapshot, ingredients: [...snapshot.ingredients, syrup] }, ctx);
+    expect(model.figureNotes?.[0]).toBe("Fieldstone White Wheat is stocked in gal, which has no weight, so nothing is predicted.");
+    expect(model.ingredients?.map((i) => i.share)).toEqual([1, undefined, undefined]);
+  });
   it("lists every copy's batches, marks an earlier copy's, and leaves a copy with another grain bill out of the summary", () => {
     const outcomes = [batch, { ...batch, batchId: "b2", batchNo: 8, brewhouseEfficiency: 0.71 }, { ...batch, batchId: "b3", batchNo: 7, version: 2, sameGrainBill: false }];
     const model = toRecipePageModel(predicted, { ...ctx, unit: "sg", outcomes });
