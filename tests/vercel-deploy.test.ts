@@ -22,11 +22,12 @@ describe("Vercel deployment", () => {
 
   // CI starts the test stack with the CLI that setup-cli installs, and the scripts call `bunx supabase`.
   // Two versions once hid a CLI major's type changes: the stack ran on one, the types on the other.
+  // CI reads the version from package.json, so a Dependabot CLI bump cannot leave ci.yml behind.
   it("installs in CI the Supabase CLI version the scripts run", () => {
-    const wanted = JSON.parse(readFileSync("package.json", "utf8")).devDependencies.supabase.replace(/^\^/, "");
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-    const pinned = [...ci.matchAll(/supabase\/setup-cli@[^\n]*\n\s*with: \{ version: ([\d.]+) \}/g)].map(match => match[1]);
-    expect(pinned.length).toBeGreaterThan(0);
-    expect(new Set(pinned)).toEqual(new Set([wanted]));
+    const setups = [...ci.matchAll(/supabase\/setup-cli@[^\n]*\n\s*with:\n\s*version: ([^\n]+)/g)].map(match => match[1].trim());
+    expect(setups.length).toBeGreaterThan(0);
+    expect(new Set(setups)).toEqual(new Set(["${{ steps.supabase-cli.outputs.version }}"]));
+    expect(ci).toContain(`echo "version=$(node -p 'require("./package.json").devDependencies.supabase.replace(/^\\^/, "")')" >> "$GITHUB_OUTPUT"`);
   });
 });

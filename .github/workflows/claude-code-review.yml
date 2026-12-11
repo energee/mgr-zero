@@ -116,8 +116,9 @@ jobs:
           # run (package.json, lint config) is code it can rewrite while holding
           # a push token. For the same reason it cannot edit .git (hooks, config
           # run by its own git commit) or .github. The push re-runs ci.yml,
-          # which land-pr.sh waits on.
-          claude_args: '--model opus --allowedTools "Skill,Task,Read,Edit,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)" --disallowedTools "Edit(.git/**),Edit(.github/**)"'
+          # which land-pr.sh waits on. AGENTS.md is restored from main on feature
+          # PRs, so an edit there is left uncommitted and fails the guard below (#1930).
+          claude_args: '--model opus --allowedTools "Skill,Task,Read,Edit,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)" --disallowedTools "Edit(.git/**),Edit(.github/**),Edit(AGENTS.md)"'
       # The agent's run succeeds even when its push fails; fail the job instead,
       # since land-pr.sh reads this job's success as "simplify applied".
       - name: Simplify edits reached the PR branch

@@ -13,6 +13,8 @@
 # builds it (reset when the migrations changed), under one exclusive lock held
 # from the reset through the vitest run, so the identity guard in
 # tests/test-db-lock.setup.ts sees this PR's migrations and no reset intervenes.
+# Inside that lock it regenerates lib/supabase/database.generated.ts from the reset
+# database and commits any change, so a Supabase CLI bump lands without a hand fix.
 #
 # Exit codes: 2 merge conflict (resolve by hand, commit, rerun), 3 local proof
 # failed (including an added migration that sorts before main's newest, which
@@ -103,11 +105,14 @@ tests=$(echo $tests | tr ' ' '\n' | sort -u | tr '\n' ' ')
 log=$(mktemp)
 # bunx drops the inherited lock descriptor; the direct vitest binary keeps it.
 bunx tsc --noEmit && bun run lint >/dev/null 2>&1 \
-  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && node_modules/.bin/vitest run "$@"' \
+  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && bun run types:database && node_modules/.bin/vitest run "$@"' \
     land-pr $tests tests/migrations-applied.test.ts tests/docs.test.ts tests/api-docs.test.ts >"$log" 2>&1
 status=$?
 grep -E "Test Files|Tests |FAIL|×" "$log"
 [ $status = 0 ] || { echo "local proof failed (full log: $log)"; exit 3; }
+# Types regenerated on the reset test database: a Supabase CLI bump or a synced migration changes them.
+git diff --quiet -- lib/supabase/database.generated.ts || { git add lib/supabase/database.generated.ts && git commit -q -m "chore: regenerate database types" \
+  && bunx tsc --noEmit; } || { echo "regenerated database types fail tsc"; exit 3; }
 
 git fetch -q origin
 if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$b")" ]; then
