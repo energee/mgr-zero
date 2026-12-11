@@ -42,7 +42,7 @@ defineCommand({
 
 defineCommand({
   name: "upsert_material",
-  description: "Create or edit a material definition: kind, base and purchase units with the factor between them, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid. A base unit change is refused once movements, recipe ingredients, format BOM lines, PO lines, contracts, transfer lines or brew pulls use the material; a purchase unit or factor change is refused only once PO lines or contracts do",
+  description: "Create or edit a material definition: kind, base and purchase units with the factor between them, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid, and the typed price of one purchase unit. A base unit change is refused once movements, recipe ingredients, format BOM lines, PO lines, contracts, transfer lines or brew pulls use the material; a purchase unit or factor change is refused only once PO lines or contracts do",
   compensation: "Reverse an edit with upsert_material and the previous values; a new material cannot be deleted, only set inactive.",
   input: z.object({
     id: z.string().uuid().optional().describe("The material to edit; omit to create one"),
@@ -68,6 +68,8 @@ defineCommand({
     alphaAcid: z.number().gt(0).max(30).optional(),
     // Omitted on an edit keeps the word the material had, so an edit cannot clear one.
     packName: z.enum(PACK_NAMES).optional().describe("The word one purchase unit is sold by, so a recipe line of whole packs reads in them (23 bags)"),
+    // Omitted on an edit keeps the price the material had. Recipe cost reads it only until the material is received.
+    purchaseUnitCostCents: cents.optional().describe("The price of one purchase unit; a recipe costs the material at it until a purchase order receipt gives a cost"),
   }),
   roles: [...PURCHASING],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_material", {
@@ -75,6 +77,7 @@ defineCommand({
     p_purchase_uom: i.purchaseUom, p_purchase_uom_factor: i.purchaseUomFactor ?? null, p_lot_tracked: i.lotTracked ?? null,
     p_default_vendor: i.defaultVendorId ?? null, p_reorder_point: i.reorderPoint ?? null, p_active: i.active ?? null,
     p_extract_potential: i.extractPotential ?? null, p_alpha_acid: i.alphaAcid ?? null, p_pack_name: i.packName ?? null,
+    p_purchase_unit_cost_cents: i.purchaseUnitCostCents ?? null,
     p_request_id: execution.requestId,
   })),
 });
@@ -208,9 +211,9 @@ defineQuery({
 // a null one contributes no gravity; alpha_acid: a null one leaves a gap in the
 // IBU preview; pack_name: a null one reads the pack as its size), PO/count line pickers and the vendor
 // page's default materials (#1586). Inactive materials are hidden unless asked
-// for: history keeps them, pickers do not.
+// for. The recipe page asks, so a line on one still reads its name; its pickers offer one only while the sheet uses it.
 defineQuery({
-  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential and alpha acid; optionally only one kind, one default vendor, or those whose name contains q",
+  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid and the typed price of one purchase unit; optionally only one kind, one default vendor, or those whose name contains q",
   input: z.object({
     includeInactive: z.boolean().optional(),
     q: z.string().trim().max(100).optional().describe("Only materials whose name contains this text"),
@@ -219,13 +222,36 @@ defineQuery({
   }), roles: [...PURCHASING],
   handler: (ctx, i) => {
     let q = ctx.db.from("materials")
-      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, active")
+      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active")
       .eq("brewery_id", ctx.breweryId).order("name");
     if (!i.includeInactive) q = q.eq("active", true);
     if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
     if (i.category) q = q.eq("category", i.category);
     if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
     return unwrap(q);
+  },
+});
+
+// What each material costs per base unit, for the recipe editor's live cost
+// preview. material_unit_costs owns the rule (last receipt cost, else the typed
+// price over the purchase-unit factor); material_on_hand says whether any is in
+// stock. Recipe roles read it: the editor is theirs.
+defineQuery({
+  name: "list_material_costs", description: "Every material's cost per base unit in cents (its last purchase order receipt cost, else its typed price; null when it has neither), whether that cost is a receipt's, and whether any is in stock",
+  input: z.object({}), roles: ["admin", "brewer"],
+  handler: async (ctx) => {
+    const [costs, stock] = await Promise.all([
+      completeRows("Material costs", start => ctx.db.from("material_unit_costs").select("material_id, unit_cost_cents, from_receipt", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).order("material_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Material stock", start => ctx.db.from("material_on_hand").select("material_id", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).gt("qty", 0).order("material_id").range(start, start + PAGE_SIZE - 1)),
+    ]);
+    const stocked = new Set(stock.map((row) => row.material_id));
+    // A numeric can arrive as text; the editor multiplies it.
+    return costs.map((row) => ({
+      material_id: row.material_id, unit_cost_cents: row.unit_cost_cents == null ? null : Number(row.unit_cost_cents),
+      from_receipt: row.from_receipt, in_stock: stocked.has(row.material_id),
+    }));
   },
 });
 
@@ -341,12 +367,14 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    lines: z.array(receiptCountLine).min(1),
+    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
+    lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
   }),
   roles: [...PO_ROLES],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("receive_purchase_order", {
     p_brewery: ctx.breweryId, p_po: i.poId, p_location: i.locationId, p_bin: i.binId, p_received_on: i.receivedOn ?? null,
-    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null })),
+    // crop_year is sent only when given, so a request recorded before it existed still replays as the same request.
+    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }) })),
     p_request_id: execution.requestId,
   })),
 });

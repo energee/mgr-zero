@@ -4,8 +4,10 @@ import type { BatchesSnapshot } from "@/lib/mgr/batches-view";
 import type { BrewDayViewModel } from "@/lib/mgr/brew-day-view";
 import { cellarPlanRows, startAtPlan, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import type { ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
+import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { figureStrip, gristShares, ingredientCells, ingredientPack, outcomeSummary, outcomeTable, recipeHistory, waterFacts, type RecipeOutcome, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import type { RecipesSnapshot } from "@/lib/mgr/recipes-view";
+import { NEW_BRAND_OPTION, nameWithAlias } from "@/lib/mgr/labels";
 import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { DEMO_TIME_ZONE } from "@/lib/mgr/fixtures/settings";
 import type { ScheduleBatchViewModel } from "@/lib/mgr/schedule-batch-view";
@@ -232,14 +234,15 @@ export const runClosedHazy: RunClosedViewModel = {
 };
 
 /** The brands a recipe can be brewed toward: what the Brand pick in Recipe's sentence offers. */
-const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils" }, { id: "stout", name: "Stout" }];
+const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils", alias: "Lager Series #3" }, { id: "stout", name: "Stout" }];
 
-/** list_recipes rows, drawn by the live adapter: two written recipes, and one saved by name with no sheet yet. */
+/** list_recipes rows, drawn by the live adapter: two written recipes titled by their brands (one with an alias, one
+ *  whose own name adds a description), and one saved by name with no brand and no sheet yet. */
 export const recipesList: RecipesSnapshot = {
   recipes: [
-    { id: "saison", name: "Farmhouse saison", brand: null, latest_version: null, added: "Nov 12, 2026" },
-    { id: "hazy", name: "Hazy IPA", brand: "Hazy IPA", latest_version: 4, added: "Oct 2, 2026" },
-    { id: "pils", name: "Pils", brand: "Pils", latest_version: 3, added: "Aug 18, 2026" },
+    { id: "saison", title: "Farmhouse saison", description: null, brand_id: null, latest_version: null, added: "Nov 12, 2026" },
+    { id: "hazy", title: "Hazy IPA", description: "Soft hazy", brand_id: "hazy", latest_version: 4, added: "Oct 2, 2026" },
+    { id: "pils", title: "Pils · Lager Series #3", description: null, brand_id: "pils", latest_version: 3, added: "Aug 18, 2026" },
   ],
 };
 
@@ -325,14 +328,29 @@ const HAZY_IBU = recipeIbu({
   lines: HAZY_LINES.flatMap((l) => (l.material.alphaAcid === undefined ? [] : [{ name: l.title, category: "hop", unit: l.material.base_uom, alphaAcid: l.material.alphaAcid, stage: l.stage, perBblQty: l.perBbl, timingMinutes: l.timing }])),
 });
 
+// What each Hazy material costs a base unit, keyed by its name (the fixture has no material ids).
+const HAZY_COSTS: Record<string, MaterialCost> = {
+  "2-row": { unitCostCents: 80, fromReceipt: true, inStock: true },
+  "Flaked oats": { unitCostCents: 95, fromReceipt: true, inStock: true },
+  Magnum: { unitCostCents: 1400, fromReceipt: true, inStock: true },
+  Citra: { unitCostCents: 1500, fromReceipt: false, inStock: true },
+  Mosaic: { unitCostCents: 1650, fromReceipt: true, inStock: false },
+  "House ale yeast": { unitCostCents: null, fromReceipt: false, inStock: true },
+  Biofine: { unitCostCents: 2200, fromReceipt: true, inStock: true },
+};
+const HAZY_COST_LINES = HAZY_LINES.map((l) => ({ materialId: l.title, perBblQty: String(l.perBbl) }));
+const HAZY_COST_MATERIAL = { name: (title: string) => title, unit: (title: string) => HAZY_LINES.find((l) => l.title === title)?.material.base_uom };
+
 /** Hazy IPA as saved (its fourth copy underneath, which the page never names), with no unsaved change. */
 export const recipeHazyV4: RecipeViewModel = {
   title: "Hazy IPA",
+  // The recipe's own name, which adds to its brand title.
+  description: "Soft hazy",
   // The saved date, and that save's change note for the Last change line.
   saved: "Aug 28, 2026",
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
-  brand: { value: "hazy", options: [{ value: "", label: "No brand yet" }, ...recipeBrandOptions.map((b) => ({ value: b.id, label: b.name }))] },
+  brand: { value: "hazy", options: [{ value: "", label: "No brand yet" }, ...recipeBrandOptions.map((b) => ({ value: b.id, label: nameWithAlias(b) })), NEW_BRAND_OPTION] },
   priceGroup: "3",
   priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
@@ -354,6 +372,8 @@ export const recipeHazyV4: RecipeViewModel = {
   fermentationSchedule: FERM_STAGES,
   water: waterFacts(WATER_HAZY, waterProfiles, (id) => WATER_HAZY_NAMES[id]),
   ...(({ figures, notes }) => ({ figures, figureNotes: notes }))(figureStrip({ ...HAZY_V4.predicted, ibu: HAZY_IBU }, "plato", { saved: true })),
+  // Ingredient cost as the editor works it out from the lines: Citra rests on a typed price, and the yeast has none yet.
+  cost: recipeCostTable(HAZY_COST_LINES, HAZY_COSTS, HAZY_COST_MATERIAL, 22),
   actuals: outcomeTable(HAZY_OUTCOMES, "plato", HAZY_V4),
   actualsNote: outcomeSummary(HAZY_OUTCOMES, HAZY_V4),
   // The inventory's rows open nothing by address; the Recipe record's `to` says where a tap goes.
@@ -379,5 +399,5 @@ export const cellarAdditionCitra = {
     { id: "citra", name: "Citra", category: "hop", base_uom: "lb", lot_tracked: true },
     { id: "raspberry", name: "Raspberry purée", category: "other", base_uom: "lb", lot_tracked: false },
   ],
-  lotsByMaterial: { citra: [{ lot_id: "l-0790", lot_code: "L-0790", qty: 40, received_on: "2026-08-20" }] },
+  lotsByMaterial: { citra: [{ lot_id: "l-0790", lot_code: "L-0790", crop_year: 2025, qty: 40, received_on: "2026-08-20" }] },
 };

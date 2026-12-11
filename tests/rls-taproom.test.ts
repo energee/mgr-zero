@@ -243,7 +243,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     record_batch_addition: [B,f.occupancy.id,MAT,"dry_hop",null,1,null,R()],
     record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
     record_repack: [B,W,BIN,parentSku.id,1,SKU,6,R(),null], record_stock_transfer_pick: [submitted.id,[{line_id:transferLine.id,qty:1}],R()], record_submitted_order_occurrence: [f.order.id],
-    cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()],
+    cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
     cancel_packaging_run: [B,readyRun.id,R()], reschedule_packaging_run: [B,readyRun.id,day,R()],
     schedule_batch: [B,BRAND,f.version.id,day,2,null,R()], schedule_packaging_run: [B,BRAND,day,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],R()], send_purchase_order: [B,draftPo.id,"external",R()], update_purchase_order: [B,draftPo.id,VENDOR,day,[{material_id:MAT,qty_ordered:1}],R()],
     similar_names: [B,"vendor","Fixture vendor",null],
@@ -259,7 +259,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     generate_compliance_report: [B,"TTB",day,day], get_chat_integration_health: [B], list_chat_user_links: [B],
     get_square_connected: [B], list_compliance_active_months: [B,day,day],
     update_bin: [B,emptyBin,name,R()], update_location: [B,W,name,["warehouse"],R()], update_sku: [B,SKU,true,null,R(),null,false,0.5,false,null], release_sku: [B,null,null,null,[{sku_id:SKU,qty:1}],R(),null], update_release: [B,R(),1,null,R(),null], withdraw_release: [B,R(),R()], raise_invoice_question: [B,f.invoice.id,"Fixture question",R()],
-    update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R()], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null],
+    update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R()], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null,null],
     upsert_material_contract: [B,contract,VENDOR,MAT,100,100,day,null,name,R()], upsert_vendor: [B,VENDOR,"Vendor",null,null,1,"net30",true,R()], upsert_vessel: [B,emptyVessel.id,name,"fermenter",10,R()], delete_vessel: [B,emptyVessel.id,R()],
     upsert_water_profile: [B,null,name,1,1,1,1,1,1,null,null,null,R()],
   };

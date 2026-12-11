@@ -579,15 +579,15 @@ describe("Recipes view", () => {
     expect(body.props.model).toEqual(toRecipesViewProps(recipesList));
   });
 
-  it("maps live list_recipes onto Recipe and Brand columns, without inventing a style or naming a version", () => {
+  it("maps live list_recipes onto the title with its description, without inventing a style or naming a version", () => {
     const model = toRecipesViewProps({
       recipes: [
-        { id: "r1", name: "Hazy IPA", brand: null, latest_version: 1, added: "Oct 1, 2026" },
-        { id: "r2", name: "Stout", brand: "Stout", latest_version: null, added: "Oct 2, 2026" },
+        { id: "r1", title: "Hazy IPA", description: null, brand_id: null, latest_version: 1, added: "Oct 1, 2026" },
+        { id: "r2", title: "Stout · Night Series #2", description: "Oat stout", brand_id: "b2", latest_version: null, added: "Oct 2, 2026" },
       ],
     });
-    expect(model.rows[0]).toEqual({ key: "r1", name: "Hazy IPA", written: true, brand: null, added: "Oct 1, 2026", href: "/recipes/r1" });
-    expect(model.rows[1]).toEqual({ key: "r2", name: "Stout", written: false, brand: "Stout", added: "Oct 2, 2026", href: "/recipes/r2" });
+    expect(model.rows[0]).toEqual({ key: "r1", title: "Hazy IPA", description: null, branded: false, written: true, added: "Oct 1, 2026", href: "/recipes/r1" });
+    expect(model.rows[1]).toEqual({ key: "r2", title: "Stout · Night Series #2", description: "Oat stout", branded: true, written: false, added: "Oct 2, 2026", href: "/recipes/r2" });
     const html = htmlOf(createElement(RecipesView, { model, linkRows: true }));
     expect(html).toContain('href="/recipes/r1"');
     expect(html).toContain('href="/recipes/r2"');
@@ -598,7 +598,11 @@ describe("Recipes view", () => {
   it("draws the recipes through RecordTable, a recipe not written yet in the warning style", () => {
     const html = htmlOf(createElement(RecipesView, { model: toRecipesViewProps(recipesList) }));
     expect(html).toContain("<table");
-    for (const header of ["Recipe", "Brand", "Added"]) expect(html).toMatch(new RegExp(`<th[^>]*>[\\s\\S]*?${header}[\\s\\S]*?</th>`));
+    for (const header of ["Recipe", "Added"]) expect(html).toMatch(new RegExp(`<th[^>]*>[\\s\\S]*?${header}[\\s\\S]*?</th>`));
+    // The title is the brand, so the brand has no column of its own.
+    expect(html).not.toMatch(/<th[^>]*>[^]*?Brand[^]*?<\/th>/);
+    // A description sits under its title; an unbranded recipe says it has no brand yet.
+    expect(html).toContain("Soft hazy");
     // The list names no version: a written recipe says nothing more, and one with no saved sheet says so under its name.
     expect(html).not.toMatch(/version|>v\d+</i);
     expect(html).toMatch(/class="text-warning-foreground"[^>]*>Not written yet</);
@@ -608,7 +612,7 @@ describe("Recipes view", () => {
   });
 
   it("shows the day each recipe was added, so the Added header sorts by it", () => {
-    const model = toRecipesViewProps({ recipes: [{ id: "r1", name: "Pils", brand: null, latest_version: 1, added: "Nov 3, 2026" }] });
+    const model = toRecipesViewProps({ recipes: [{ id: "r1", title: "Pils", description: null, brand_id: null, latest_version: 1, added: "Nov 3, 2026" }] });
     expect(model.rows[0].added).toBe("Nov 3, 2026");
     expect(htmlOf(createElement(RecipesView, { model }))).toContain("Nov 3, 2026");
     // Newest first is the list's order, so the Added header says so before any click.
@@ -629,8 +633,8 @@ describe("Recipes view", () => {
 
   it("draws the inventory list through the live adapter, a recipe not written yet included", () => {
     const { rows } = toRecipesViewProps(recipesList);
-    expect(rows.map((r) => r.brand)).toEqual([null, "Hazy IPA", "Pils"]); // newest first, as the live page lists them
-    expect(rows[0]).toMatchObject({ name: "Farmhouse saison", written: false });
+    expect(rows.map((r) => r.title)).toEqual(["Farmhouse saison", "Hazy IPA", "Pils · Lager Series #3"]); // newest first, as the live page lists them
+    expect(rows[0]).toMatchObject({ branded: false, written: false });
     expect(htmlOf(screen("Recipes").body)).not.toMatch(/15 bbl · updated/);
   });
 

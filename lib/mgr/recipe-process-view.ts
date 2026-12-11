@@ -2,8 +2,8 @@
 // it and the recipe page reads it: ordered mash steps, fermentation stages and
 // water additions on the unsaved sheet (recipe-builder spec D2: repetition earns
 // a surface), pure list helpers, the summary lines the schedule screens print,
-// and an ingredient typed as a count of packs for the recipe's batch
-// (packsToPerBbl, packsFieldText, packsLabel).
+// and an ingredient typed as a count of packs or as a total for the recipe's
+// batch (packsToPerBbl, packsFieldText, packsLabel, totalEntry, totalLabel).
 import type { PackName } from "./enums";
 import { sentenceCase } from "./labels";
 import { batchQty, packNoun, perBblForPacks, type Pack } from "./pack-qty";
@@ -83,6 +83,11 @@ export function packsFieldText(perBblQty: string, typed: string, e: PackEntry): 
   if (packsToPerBbl(typed, e) === perBblQty) return typed;
   return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl) / e.factor))) : "";
 }
+/** A line typed as its total for the batch is a pack of one base unit: "100 lb for 22 bbl" is 100 packs of 1 lb,
+ *  so packsToPerBbl and packsFieldText keep the total and the per-bbl amount in step. */
+export const totalEntry = (unit: string, batchBbl: number): PackEntry => ({ factor: 1, unit, packName: null, batchBbl });
+/** The total field's label: "Total for 22 bbl (lb)". */
+export const totalLabel = (e: PackEntry) => `Total for ${e.batchBbl} bbl (${e.unit})`;
 /** A per-bbl quantity to three significant digits: 40.909091 reads "40.9", 0.011364 reads "0.0114".
  *  Two fixed fraction digits would round small hop rates by 10-12%, so callers format with this before ingredientDetail. */
 export const perBblDisplay = (n: number): string => n.toLocaleString("en-US", { maximumSignificantDigits: 3 });
@@ -101,9 +106,14 @@ export function materialLookup<M extends { id: string; name: string; base_uom: s
 /** The material fields the recipe editor reads; both recipe pages project list_materials to this.
  *  Lives here, not in the "use client" editor, because the server pages call it (#440).
  *  purchase_uom_factor is base units per purchase pack (1 with no pack word = no pack, see hasPack); the page reads each line's batch amount in packs
- *  with it. pack_name is the word that pack is sold by ("bag"), or null when the material has none. */
-export type RecipeMaterial = { id: string; name: string; category: string; base_uom: string; extract_potential: number | null; alpha_acid: number | null; purchase_uom_factor: number; pack_name: PackName | null };
-export const toRecipeMaterial = ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name }: RecipeMaterial): RecipeMaterial => ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name });
+ *  with it. pack_name is the word that pack is sold by ("bag"), or null when the material has none. The recipe page
+ *  loads inactive materials too, so a line on one still reads its name; `active` keeps them out of the pickers. */
+export type RecipeMaterial = { id: string; name: string; category: string; base_uom: string; extract_potential: number | null; alpha_acid: number | null; purchase_uom_factor: number; pack_name: PackName | null; active: boolean };
+export const toRecipeMaterial = ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name, active }: RecipeMaterial): RecipeMaterial => ({ id, name, category, base_uom, extract_potential, alpha_acid, purchase_uom_factor, pack_name, active });
+/** The materials a picker offers: the active ones, and an inactive one only while the sheet still uses it, so its line can be opened. */
+export function offeredMaterials<M extends { id: string; active: boolean }>(materials: readonly M[], usedIds: readonly string[]): M[] {
+  return materials.filter((m) => m.active || usedIds.includes(m.id));
+}
 export type FermentationStage = { name: string; kind: string; tempF: number; days: number };
 export type WaterAddition = { materialId: string; qty: number; unit: string; stage: string };
 export type WaterDraft = { targetProfileId: string; sourceProfileId: string; mashGal: string; spargeGal: string; targetMashPh: string; additions: WaterAddition[] };

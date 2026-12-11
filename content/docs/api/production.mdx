@@ -99,11 +99,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Create a recipe: a name, optionally the brand it brews, and a note; its brewing facts live on versions
+Create a recipe: the brand it brews and an optional name, or a name alone, and a note; a recipe with a brand is titled by the brand, and its name is an extra description. Its brewing facts live on versions
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `name` | string | yes |
+| `name` | string | no |
 | `brandId` | uuid | no |
 | `note` | string | no |
 
@@ -111,7 +111,7 @@ Create a recipe: a name, optionally the brand it brews, and a note; its brewing 
 curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
-  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "create_recipe", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "name": "string" } }'
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "create_recipe", "requestId": "11111111-1111-1111-1111-111111111111", "input": {} }'
 ```
 
 ## create_recipe_version [#create_recipe_version]
@@ -230,7 +230,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One recipe with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none
+One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -282,6 +282,21 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_history", "input": { "status": "completed" } }'
 ```
 
+## list_batch_measurements [#list_batch_measurements]
+
+`query` · admin, brewer
+
+Each brewed, closed batch not started from a transfer whose copy's mash lines all have an extract potential, with the grain bill (gristKey), yeast materials and saccharification rest of that copy, and the brewhouse efficiency and apparent attenuation it measured (attenuation only from a last gravity reading taken at least 7 days after brew day, on the brewery's calendar, and below the first)
+
+Takes no input.
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_measurements", "input": {} }'
+```
+
 ## list_batches [#list_batches]
 
 `query` · admin, brewer
@@ -321,7 +336,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Recipes, alphabetical unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name contains q
+Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -535,11 +550,29 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "schedule_batch", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "plannedOn": "2026-01-31", "plannedBbl": 1 } }'
 ```
 
+## set_batch_brand [#set_batch_brand]
+
+`command` · admin, brewer
+
+Set the brand of a batch that is not cancelled, completed, packaged or released
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+| `brandId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_batch_brand", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "batchId": "00000000-0000-0000-0000-000000000000", "brandId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## set_recipe_brand [#set_recipe_brand]
 
 `command` · admin, brewer
 
-Set or clear the brand a recipe brews (a pre-fill for new batches); batches already scheduled keep their brand
+Set or clear the brand a recipe brews (a pre-fill for new batches, and the recipe's title); a recipe without a name cannot clear it. Batches already scheduled keep their brand
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -557,7 +590,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Change a recipe's name and note; a null note clears it. Its brand, saved versions and batches are not changed
+Change a recipe's name and note; a null note clears it. A recipe with a brand may have no name (blank); one without needs a name. Its brand, saved versions and batches are not changed
 
 | Field | Type | Required |
 | --- | --- | --- |

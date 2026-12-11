@@ -1,9 +1,14 @@
 // app/(app)/recipes/[id]/page.tsx — the one recipe page. It opens the current
 // saved copy in the editor (recipe-version-form.tsx), with the recipe's brand
-// and the brands to pick from, its note as stored (for Edit name and note) and, from toRecipePageModel, the saved date,
+// and the brands to pick from (with New brand… when the person may create one), its name and note as stored (for Edit
+// name and note) and, from toRecipePageModel, its title and description, the saved date,
 // Schedule batch, the figures the saved copy froze, Batch actuals
 // (get_recipe_outcomes, asked for the copy being shown, whose grain bill decides
-// which other recipes' batches it adds) and As brewed around the sheet. A
+// which other recipes' batches it adds) and As brewed around the sheet. The
+// editor also takes each material's cost now (list_material_costs) and works
+// the sheet's ingredient cost out as the lines change, and what the brewery's
+// finished batches measured (list_batch_measurements), from which Recipe
+// numbers suggests the two assumptions. A
 // recipe not saved yet opens the blank sheet. ?v=N naming an earlier copy reads
 // that copy out read only (RecipeView), and ignores ?from. ?from=N is Use this
 // again: the editor opens on the current copy with copy N loaded as an unsaved
@@ -15,6 +20,7 @@
 // (schedule_batch).
 import { redirect } from "next/navigation";
 import { RecipeView } from "@/components/mgr/views/recipe";
+import { canRun } from "@/lib/commands/registry";
 import { RecipeEditor } from "./recipe-version-form";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
@@ -22,6 +28,8 @@ import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { shouldKeepDraft } from "@/lib/mgr/recipe-draft";
 import { toRecipeMaterial, toWaterProfileOption, type RecipeMaterial, type WaterProfileRow } from "@/lib/mgr/recipe-process-view";
 import { loadedNotice, recipePageTitle, toRecipePageModel, versionToDraft, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { toMaterialCosts } from "@/lib/mgr/recipe-cost-view";
+import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { getRecipePageData } from "../recipe-data";
 
 type Copy = string | string[] | undefined;
@@ -44,13 +52,16 @@ export async function generateMetadata({ params, searchParams }: Props) {
 export default async function RecipePage({ params, searchParams }: Props) {
   const [{ id }, { v, from }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, snapshot } = await getRecipePageData(id, copyNumber(v));
-  const [materials, gravityUnit, profiles, brands, outcomes] = (await Promise.all([
-    runCommand("list_materials", {}, ctx),
+  const [materials, gravityUnit, profiles, brands, outcomes, costs, measurements] = (await Promise.all([
+    // Inactive ones too: a line on a material set inactive since still reads its name, not its id.
+    runCommand("list_materials", { includeInactive: true }, ctx),
     runCommand("get_gravity_unit", {}, ctx),
     runCommand("list_water_profiles", {}, ctx),
     runCommand("list_brands", {}, ctx),
     runCommand("get_recipe_outcomes", { recipeId: id, version: snapshot.version?.version }, ctx),
-  ])) as [RecipeMaterial[], { effective: GravityUnit }, WaterProfileRow[], { id: string; name: string; alias: string | null }[], { batches: RecipeOutcome[] }];
+    runCommand("list_material_costs", {}, ctx),
+    runCommand("list_batch_measurements", {}, ctx),
+  ])) as [RecipeMaterial[], { effective: GravityUnit }, WaterProfileRow[], { id: string; name: string; alias: string | null }[], { batches: RecipeOutcome[] }, Parameters<typeof toMaterialCosts>[0], BatchMeasurement[]];
   const { recipe, version } = snapshot;
   const latest = snapshot.versions[0];
   if (v !== undefined && version?.version === latest) redirect(`/recipes/${id}`);
@@ -66,18 +77,19 @@ export default async function RecipePage({ params, searchParams }: Props) {
     ? { draft, notice: loadedNotice(outcomes.batches, earlier.version.version, latest) }
     : undefined;
   if (from !== undefined && !loaded) redirect(`/recipes/${id}`);
-  const { saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes } = model;
+  const { description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes } = model;
   return (
     <RecipeEditor
       // A save makes a new current copy, so the editor remounts on it with nothing unsaved.
       key={version?.id ?? "unsaved"}
       recipeId={recipe.id} title={model.title} backHref="/recipes"
-      brandId={recipe.brand_id} brands={brands} storedNote={recipe.note}
-      page={{ saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes }}
+      brandId={recipe.brand_id} brands={brands} canCreateBrand={canRun(ctx, "upsert_brand")} storedName={recipe.name} storedNote={recipe.note}
+      page={{ description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes }}
       // What get_recipe predicted for the saved copy; the editor compares its live preview against these.
       savedFigures={version ? { ogPlato: snapshot.ogPlato, fgPlato: snapshot.fgPlato, abv: snapshot.abv, ibu: snapshot.ibu } : undefined}
       initial={initial} baseVersionId={version?.id ?? null} loaded={loaded}
       materials={materials.map(toRecipeMaterial)} profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
+      costs={toMaterialCosts(costs)} measurements={measurements}
     />
   );
 }

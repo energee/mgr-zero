@@ -39,6 +39,7 @@ import { isNumber, numberNotationError, percent } from "./quantity-input";
 import { sentenceCase } from "./labels";
 import { plannedBarrelsError } from "./schedule-batch-view";
 import { submitReason } from "./submit-reason";
+import type { RecipeCostTable } from "./recipe-cost-view";
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
   ingredientTiming, lineReady, materialLookup, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
@@ -103,7 +104,10 @@ export type RecipeViewModel = {
   backLabel?: string;
   /** Where Schedule batch goes: Batches, with New batch open on this recipe as saved. Only a saved recipe has one. */
   scheduleHref?: string;
+  /** The recipe's title: the brand it brews with alias, else its own name (recipeTitle). */
   title: string;
+  /** The recipe's own name, muted under the title, when it adds to a brand title (recipeDescription); absent otherwise. */
+  description?: string;
   /** When the shown copy was saved, as a date in the brewery's zone. Absent until the recipe is first saved. */
   saved?: string;
   /** The change note the shown copy was saved with, drawn on its own "Last change" line; absent when it has none. */
@@ -144,13 +148,17 @@ export type RecipeViewModel = {
   /** Batch actuals: the table (outcomeTable) and its summary line (outcomeSummary). */
   actuals?: RecipeActuals;
   actualsNote?: string;
+  /** Ingredient cost: the sheet's cost broken out by ingredient, with its total and summary line (recipeCostTable).
+   *  Only the editable sheet has it. */
+  cost?: RecipeCostTable;
 };
 
 /** What get_recipe returns: the recipe, its selected version (null before the
  * first), all version numbers, that version's ingredients in brewing order, its water additions, the prediction and the IBU.
  * Postgres numerics may arrive as strings, so readers coerce with Number. */
 export type RecipeSnapshot = {
-  recipe: { id: string; name: string; brand_id: string | null; note: string | null };
+  /** name is the stored name (null on a branded recipe without one); title and description are get_recipe's (recipeTitle). */
+  recipe: { id: string; name: string | null; title: string; description: string | null; brand_id: string | null; note: string | null };
   versions: number[];
   version: (ProcessColumns & {
     id: string; version: number; created_at: string; mash_temp_f: number | null; brewhouse_efficiency: number; yeast_attenuation: number;
@@ -264,7 +272,7 @@ export function noMashText(stages: string[]): string | null {
 }
 
 /** The editor's IBU preview, from each material's current alpha acid, which saving freezes. Undefined with no lines, since
- *  draftBlocker already asks for one. A line whose material the picker hides (an inactive one) reads as a hop with neither
+ *  draftBlocker already asks for one. A line whose material the page cannot find reads as a hop with neither
  *  alpha acid nor a unit, so the preview shows the gap instead of silently dropping the line. */
 export function draftIbu(lines: IngredientLine[], ogPlato: number | null, materials: RecipeMaterial[]): RecipeIbu | undefined {
   if (lines.length === 0) return undefined;
@@ -301,8 +309,8 @@ const figureKey = (f: RecipeFigures, unit: GravityUnit) =>
 
 /** The line that offers Refresh from Materials on an unchanged sheet: what the saved recipe would predict from current
  *  Materials (`now`), when that differs from what the saved copy froze (`saved`). Undefined when the numbers match, so
- *  a refresh would change nothing, and when `now` is null: the page cannot see one of the lines' materials (an
- *  inactive one), so it cannot tell what a refresh would give. */
+ *  a refresh would change nothing, and when `now` is null: the page cannot find one of the lines' materials,
+ *  so it cannot tell what a refresh would give. */
 export function materialsNowGive(saved: RecipeFigures, now: RecipeFigures | null, unit: GravityUnit): string | undefined {
   if (!now || figureKey(saved, unit) === figureKey(now, unit)) return undefined;
   const { figures } = figureStrip(now, unit, { saved: false });
@@ -322,7 +330,7 @@ export const batchTotalText = (p: RecipePack, bbl: number): string => packText(b
  *  lines' pounds. Shares are the same at any batch size, so they are worked from the per-bbl amounts. A line that is
  *  not a mash line, or is stocked by volume or count, has no share and adds nothing to the bill. */
 export function gristShares(lines: readonly { stage: string; perBbl: number; unit?: string }[]): (number | undefined)[] {
-  // A mash line whose unit is unknown (its material is not in the page's list, an inactive one) has an unknown weight.
+  // A mash line whose unit is unknown (its material is not in the page's list) has an unknown weight.
   // Counting it as nothing would read every other malt too high, so then no share is given.
   if (lines.some((l) => l.stage === "mash" && l.perBbl > 0 && l.unit === undefined)) return lines.map(() => undefined);
   const pounds = lines.map((l) => (l.stage === "mash" && l.perBbl > 0 ? l.perBbl * (LB_PER[l.unit ?? ""] ?? 0) : 0));
@@ -497,9 +505,9 @@ export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): 
     + (attenuation && ` This recipe, ${plural(batchCount(fermented), "batch", "batches")}: ${attenuation}.`);
 }
 
-/** The same heading for the screen and its browser tab: the recipe's name, whichever copy is shown. */
+/** The same heading for the screen and its browser tab: the recipe's title, whichever copy is shown. */
 export function recipePageTitle({ recipe }: Pick<RecipeSnapshot, "recipe">): string {
-  return recipe.name;
+  return recipe.title;
 }
 
 /** A source system's record id (a 24-hex Mongo id, as in "Imported from Example Brewing recipe 6720f0…") ending a recipe note; the read page hides it, the stored note keeps it. */
@@ -523,7 +531,7 @@ export function toRecipePageModel(
 ): RecipeViewModel {
   const { recipe, version: v, ingredients } = s;
   const material = materialLookup(ctx.materials);
-  const base = { title: recipePageTitle(s), backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined };
+  const base = { title: recipePageTitle(s), description: recipe.description ?? undefined, backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined };
   const draft = versionToDraft(s);
   if (!v || !draft) return base;
   const latest = s.versions[0];

@@ -419,6 +419,12 @@ isOneToOne: false
       foreignKeyName: "brew_pulls_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "brew_pulls_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -923,6 +929,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "formats"
       referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "format_bom_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "format_bom_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -1457,6 +1469,12 @@ isOneToOne: false
       foreignKeyName: "material_contracts_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_contracts_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -1497,6 +1515,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "material_lots"
       referencedColumns: ["id","material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_count_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "material_count_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -1551,14 +1575,14 @@ isOneToOne: false
                   ]
                 },"material_lots": {
                   Row: {
-                    "best_by": string | null,"brewery_id": string,"created_at": string,"id": string,"lot_code": string,"material_id": string,"received_on": string | null,"vendor_id": string | null
+                    "best_by": string | null,"brewery_id": string,"created_at": string,"crop_year": number | null,"id": string,"lot_code": string,"material_id": string,"received_on": string | null,"vendor_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "best_by"?: string | null,"brewery_id": string,"created_at"?: string,"id"?: string,"lot_code": string,"material_id": string,"received_on"?: string | null,"vendor_id"?: string | null
+                    "best_by"?: string | null,"brewery_id": string,"created_at"?: string,"crop_year"?: number | null,"id"?: string,"lot_code": string,"material_id": string,"received_on"?: string | null,"vendor_id"?: string | null
                   }
                   Update: {
-                    "best_by"?: string | null,"brewery_id"?: string,"created_at"?: string,"id"?: string,"lot_code"?: string,"material_id"?: string,"received_on"?: string | null,"vendor_id"?: string | null
+                    "best_by"?: string | null,"brewery_id"?: string,"created_at"?: string,"crop_year"?: number | null,"id"?: string,"lot_code"?: string,"material_id"?: string,"received_on"?: string | null,"vendor_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -1567,6 +1591,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "breweries"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "material_lots_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "material_lots_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -1633,20 +1663,26 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
                   ]
                 },"materials": {
                   Row: {
-                    "active": boolean,"alpha_acid": number | null,"base_uom": Database["public"]['Enums']["uom"],"brewery_id": string,"category": Database["public"]['Enums']["material_category"],"created_at": string,"default_vendor_id": string | null,"extract_potential": number | null,"id": string,"lot_tracked": boolean,"name": string,"pack_name": string | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"reorder_point": number | null
+                    "active": boolean,"alpha_acid": number | null,"base_uom": Database["public"]['Enums']["uom"],"brewery_id": string,"category": Database["public"]['Enums']["material_category"],"created_at": string,"default_vendor_id": string | null,"extract_potential": number | null,"id": string,"lot_tracked": boolean,"name": string,"pack_name": string | null,"purchase_unit_cost_cents": number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"reorder_point": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"alpha_acid"?: number | null,"base_uom": Database["public"]['Enums']["uom"],"brewery_id": string,"category": Database["public"]['Enums']["material_category"],"created_at"?: string,"default_vendor_id"?: string | null,"extract_potential"?: number | null,"id"?: string,"lot_tracked"?: boolean,"name": string,"pack_name"?: string | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor"?: number,"reorder_point"?: number | null
+                    "active"?: boolean,"alpha_acid"?: number | null,"base_uom": Database["public"]['Enums']["uom"],"brewery_id": string,"category": Database["public"]['Enums']["material_category"],"created_at"?: string,"default_vendor_id"?: string | null,"extract_potential"?: number | null,"id"?: string,"lot_tracked"?: boolean,"name": string,"pack_name"?: string | null,"purchase_unit_cost_cents"?: number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor"?: number,"reorder_point"?: number | null
                   }
                   Update: {
-                    "active"?: boolean,"alpha_acid"?: number | null,"base_uom"?: Database["public"]['Enums']["uom"],"brewery_id"?: string,"category"?: Database["public"]['Enums']["material_category"],"created_at"?: string,"default_vendor_id"?: string | null,"extract_potential"?: number | null,"id"?: string,"lot_tracked"?: boolean,"name"?: string,"pack_name"?: string | null,"purchase_uom"?: Database["public"]['Enums']["uom"],"purchase_uom_factor"?: number,"reorder_point"?: number | null
+                    "active"?: boolean,"alpha_acid"?: number | null,"base_uom"?: Database["public"]['Enums']["uom"],"brewery_id"?: string,"category"?: Database["public"]['Enums']["material_category"],"created_at"?: string,"default_vendor_id"?: string | null,"extract_potential"?: number | null,"id"?: string,"lot_tracked"?: boolean,"name"?: string,"pack_name"?: string | null,"purchase_unit_cost_cents"?: number | null,"purchase_uom"?: Database["public"]['Enums']["uom"],"purchase_uom_factor"?: number,"reorder_point"?: number | null
                   }
                   Relationships: [
                     {
@@ -1979,6 +2015,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "material_lots"
       referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "packaging_material_actuals_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "packaging_material_actuals_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -2821,6 +2863,12 @@ isOneToOne: false
       foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -2995,6 +3043,12 @@ isOneToOne: false
       foreignKeyName: "receipt_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "receipt_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -3095,6 +3149,12 @@ isOneToOne: false
       foreignKeyName: "recipe_ingredients_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "recipe_ingredients_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -3165,6 +3225,12 @@ isOneToOne: false
       foreignKeyName: "recipe_water_additions_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "recipe_water_additions_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -3177,14 +3243,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string,"note": string | null
+                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name": string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {
@@ -3539,6 +3605,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "keg_pools"
       referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "stock_transfer_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -4090,6 +4162,12 @@ isOneToOne: false
       foreignKeyName: "material_contracts_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_contracts_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -4354,6 +4432,12 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
@@ -4370,6 +4454,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "breweries"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -4412,6 +4502,12 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
@@ -4438,6 +4534,12 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
@@ -4458,6 +4560,12 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
@@ -4474,6 +4582,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "breweries"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
     },{
       foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
@@ -4504,6 +4618,12 @@ isOneToOne: false
       foreignKeyName: "material_movements_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "material_movements_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     }
@@ -4515,6 +4635,20 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
 
+                  ]
+                },"material_unit_costs": {
+                  Row: {
+                    "brewery_id": string,"from_receipt": boolean | null,"material_id": string,"unit_cost_cents": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "materials_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"occupancy_volumes": {
                   Row: {
@@ -4656,6 +4790,12 @@ isOneToOne: false
       foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
       columns: ["material_id","brewery_id"]
 isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "purchase_order_lines_material_id_brewery_id_fkey"
+      columns: ["material_id","brewery_id"]
+isOneToOne: false
       referencedRelation: "materials"
       referencedColumns: ["id","brewery_id"]
     },{
@@ -4788,7 +4928,7 @@ isOneToOne: false
                   ]
                 },"recipe_version_costs": {
                   Row: {
-                    "brewery_id": string,"cost_cents_per_bbl": number | null,"recipe_version_id": string,"uncosted_material_ids": (string)[] | null
+                    "brewery_id": string,"cost_cents_per_bbl": number | null,"recipe_version_id": string,"uncosted_material_ids": (string)[] | null,"unreceived_material_ids": (string)[] | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5986,6 +6126,9 @@ isOneToOne: false
 "send_purchase_order":
 { Args: { "p_brewery": string,"p_po": string,"p_request_id": string,"p_sent_via": string }; Returns: Json
                            },
+"set_batch_brand":
+{ Args: { "p_batch": string,"p_brand": string,"p_brewery": string,"p_request_id": string }; Returns: Json
+                           },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
                            },
@@ -6217,7 +6360,7 @@ isOneToOne: false
 { Args: { "p_basis": Database["public"]['Enums']["format_basis"],"p_bbl_per_unit": number,"p_brewery": string,"p_clear_pallet_fit"?: boolean,"p_height_in"?: number,"p_id": string,"p_keg_size": Database["public"]['Enums']["keg_size"],"p_name": string,"p_ounces"?: number,"p_package_type": Database["public"]['Enums']["package_type"],"p_packaging_lb"?: number,"p_pallet_fit"?: number,"p_pallet_fit_mixed"?: number,"p_price_group"?: string,"p_request_id": string,"p_units_per_case": number }; Returns: Json
                            },
 "upsert_material":
-{ Args: { "p_active": boolean,"p_alpha_acid": number,"p_base_uom": Database["public"]['Enums']["uom"],"p_brewery": string,"p_category": Database["public"]['Enums']["material_category"],"p_default_vendor": string,"p_extract_potential": number,"p_lot_tracked": boolean,"p_material": string,"p_name": string,"p_pack_name"?: string,"p_purchase_uom": Database["public"]['Enums']["uom"],"p_purchase_uom_factor": number,"p_reorder_point": number,"p_request_id": string }; Returns: Json
+{ Args: { "p_active": boolean,"p_alpha_acid": number,"p_base_uom": Database["public"]['Enums']["uom"],"p_brewery": string,"p_category": Database["public"]['Enums']["material_category"],"p_default_vendor": string,"p_extract_potential": number,"p_lot_tracked": boolean,"p_material": string,"p_name": string,"p_pack_name"?: string,"p_purchase_unit_cost_cents"?: number,"p_purchase_uom": Database["public"]['Enums']["uom"],"p_purchase_uom_factor": number,"p_reorder_point": number,"p_request_id": string }; Returns: Json
                            },
 "upsert_material_contract":
 { Args: { "p_brewery": string,"p_contract": string,"p_contract_no": string,"p_ends_on": string,"p_material": string,"p_qty_committed": number,"p_request_id": string,"p_starts_on": string,"p_unit_cost_cents": number,"p_vendor": string }; Returns: Json

@@ -19,10 +19,10 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   />;
 }
 
-export function RecordBrewTimelineForm({ batchId, model, planActions, tabHrefs }: { batchId: string; model: BrewTimelineViewModel; planActions?: ReactNode; tabHrefs: Record<string, string> }) {
+export function RecordBrewTimelineForm({ batchId, model, planActions, brand, tabHrefs }: { batchId: string; model: BrewTimelineViewModel; planActions?: ReactNode; brand?: ReactNode; tabHrefs: Record<string, string> }) {
   const [values, setValues] = useState(model);
   const { busy, error, run } = useCommandAction();
-  return <BrewTimelineView model={values} busy={busy} error={error} planActions={planActions} tabHrefs={tabHrefs}
+  return <BrewTimelineView model={values} busy={busy} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
     onChange={patch => setValues(current => ({ ...current, ...patch }))}
     onRecord={() => { void run(...timelineRecordPayload(values, batchId)); }}
   />;
