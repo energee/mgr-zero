@@ -14,8 +14,8 @@
 // which freezes them. The brand is apart from
 // that: the pick in the page's sentence saves on its own (set_recipe_brand),
 // says "Brand saved", and its refresh leaves the unsaved sheet alone. With
-// canCreateBrand the pick (here or in the new recipe's fields) also offers
-// New brand…, whose sheet creates the brand from a name and alias with the
+// canCreateBrand a "+ Add" button sits beside the pick (here or in the new
+// recipe's fields) and opens New brand, whose sheet creates the brand from a name and alias with the
 // sheet's predicted ABV (upsert_brand); here it is then linked, on a new
 // recipe it is picked. It
 // stays enabled while that save runs, so focus never drops; a pick made
@@ -60,7 +60,7 @@ import { RecipeView } from "@/components/mgr/views/recipe";
 import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand } from "@/components/mgr/views/new-recipe";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
-import { NEW_BRAND, NEW_BRAND_OPTION, nameWithAlias } from "@/lib/mgr/labels";
+import { brandPickOptions } from "@/lib/mgr/labels";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
@@ -87,7 +87,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   brandId?: string | null;
   /** The brands to pick from: in the sentence of a saved recipe, and in the Brand field of one being created. */
   brands?: NewRecipeBrand[];
-  /** The person may create a brand (upsert_brand), so the Brand pick offers New brand…. */
+  /** The person may create a brand (upsert_brand), so a "+ Add" button sits beside the Brand pick. */
   canCreateBrand?: boolean;
   /** The saved recipe's own name as stored, null when it has none; the Recipe name sheet edits it. */
   storedName?: string | null;
@@ -181,7 +181,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   // The brand saves when it is picked ("" clears it). A pick made while one is saving is ignored, and so is a pick of
   // the brand the recipe already has, which would save nothing and still say "Brand saved".
   function pickBrand(value: string) {
-    if (value === NEW_BRAND) { setNewBrandOpen(true); return; }
     if (brandAction.busy || value === (brandId ?? "")) return;
     void brandAction.run("set_recipe_brand", { recipeId, brandId: value || null }, () => toast.success("Brand saved"));
   }
@@ -212,9 +211,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   });
 
   // Recomputed every render: a handful of numbers. No gravity is predicted
-  // until there is a mash ingredient and every mash ingredient's material
-  // has an extract_potential and a weight unit; until then the preview names the
-  // first line that blocks it, or says there is no mash ingredient.
+  // until there is a mash ingredient, every mash ingredient's material
+  // has an extract_potential, and every mash ingredient and kettle sugar (a boil
+  // line with an extract_potential) has a weight unit; until then the preview
+  // names the first line that blocks it, or says there is no mash ingredient.
   const gravityLines = validLines.map((l) => ({ perBblQty: Number(l.perBblQty), extractPotential: material.get(l.materialId)?.extract_potential ?? null, stage: l.stage, unit: material.unit(l.materialId) }));
   const preview = eff > 0 && eff <= 1 && att > 0 && att <= 1 && validLines.length > 0
     ? recipeGravity({ brewhouseEfficiency: eff, yeastAttenuation: att, ingredients: gravityLines })
@@ -249,7 +249,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   }
   // What the sheet still lacks, named for the brewer; Save stays disabled until it is null.
   // A new recipe with a brand is titled by it, so only one without needs a name.
-  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, efficiency: numbers.efficiency, attenuation: numbers.attenuation });
+  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, water, efficiency: numbers.efficiency, attenuation: numbers.attenuation });
   // A recipe being created has nothing saved to differ from: its bar is always up.
   const dirty = creating || shouldKeepDraft(start, draft);
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.
@@ -283,7 +283,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       model={{
         ...page, title, backHref, batchBbl, ...numbers, notes,
         // A recipe being created picks its brand in the parent fields; a saved one in its sentence.
-        brand: creating ? undefined : { value: brandId ?? "", options: [{ value: "", label: "No brand yet" }, ...brands.map((b) => ({ value: b.id, label: nameWithAlias(b) })), ...(canCreateBrand ? [NEW_BRAND_OPTION] : [])] },
+        brand: creating ? undefined : { value: brandId ?? "", options: brandPickOptions(brands, { value: "", label: "No brand yet" }) },
         ingredients: lines.map((l, i) => ({
           key: `${i}-${l.materialId}`, title: material.name(l.materialId), ...ingredientCells(l.stage, l.timingMinutes, l.perBblQty, material.unit(l.materialId)),
           edit: (trigger) => <IngredientSheet line={l} {...ingredientSheet} onSave={(f) => change({ lines: upsertAt(draft.lines, i, f) })} onDelete={() => change({ lines: removeAt(draft.lines, i) })} trigger={trigger} />,
@@ -314,7 +314,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         refresh: refreshText ? { text: refreshText, onRefresh: () => void submit() } : undefined,
         submitLabel: creating && !parentLocked ? "Create recipe" : undefined,
         onOpen: setSheetOpen,
-        brand: creating ? undefined : { onChange: pickBrand, error: brandAction.error },
+        brand: creating ? undefined : { onChange: pickBrand, error: brandAction.error, ...(canCreateBrand && { onNew: () => setNewBrandOpen(true) }) },
       }}
       slots={{
         rename: (trigger) => <RecipeNameSheet name={storedName ?? ""} branded={Boolean(brandId)} note={page?.recipeNote ?? ""} onSave={saveName} busy={nameAction.busy} error={nameAction.error} trigger={trigger} />,

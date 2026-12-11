@@ -55,9 +55,9 @@ export const COLA_NOT_ON_FILE = "None on file";
  *  ("Copper Kite · Field Notes #14", "Cedar Trading · Evergreen Beer"). Brands and customers. */
 export const nameWithAlias = (r: { name: string; alias?: string | null }) => (r.alias ? `${r.name} · ${r.alias}` : r.name);
 
-/** A recipe's Brand pick's New brand… option: picking it opens the New brand sheet and leaves the pick as it was. */
-export const NEW_BRAND = "new-brand";
-export const NEW_BRAND_OPTION = { value: NEW_BRAND, label: "New brand…" };
+/** A recipe's Brand pick: the "none" choice, then each brand as nameWithAlias. New brand is a button beside the pick. */
+export const brandPickOptions = (brands: { id: string; name: string; alias?: string | null }[], none: { value: string; label: string }) =>
+  [none, ...brands.map((b) => ({ value: b.id, label: nameWithAlias(b) }))];
 
 /** A recipe as its title reads it: its own name (optional once it brews a brand) and the brand it brews. */
 export type TitledRecipe = { name: string | null; brand: { name: string; alias?: string | null } | null };

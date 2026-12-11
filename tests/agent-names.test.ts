@@ -10,7 +10,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { agentGrants, agentNames } from "@/lib/agent/agent-names";
 import { ConnectedAgentsView } from "@/components/mgr/views/connected-agents";
+import { ProposalView } from "@/components/mgr/views/proposal";
 import { ProposalsView } from "@/components/mgr/views/proposals";
+import { toProposalViewProps } from "@/lib/mgr/proposal-view";
 
 describe("agent grants", () => {
   beforeEach(() => listGrants.mockReset());
@@ -38,9 +40,14 @@ describe("agent grants", () => {
     const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: null }));
     expect(agents).toContain("Agent access isn&#x27;t available");
     expect(agents).not.toContain("No agents connected.");
-    const proposals = renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", title: "Add a bin", detail: "From Your agent" }], agentAccessOff: true }));
+    const proposals = renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", model: toProposalViewProps({ agentName: "Your agent", description: "Add a bin", undo: "", status: "pending", failure: null, rows: [] }) }], agentAccessOff: true }));
     expect(proposals).toContain("Agent access isn&#x27;t available");
     expect(proposals).toContain("Add a bin");
     expect(renderToStaticMarkup(createElement(ProposalsView, { rows: [] }))).not.toContain("Agent access");
+  });
+
+  it("shows a decided change's card when its page offers no decision", () => {
+    const model = toProposalViewProps({ agentName: "Your agent", description: "Add a bin", undo: "", status: "failed", failure: "That bin exists.", rows: [] });
+    expect(renderToStaticMarkup(createElement(ProposalView, { model, decide: model.canDecide && "live card" }))).toContain("That bin exists.");
   });
 });

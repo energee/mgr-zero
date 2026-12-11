@@ -61,6 +61,7 @@ import type { RecipeCostTable } from "@/lib/mgr/recipe-cost-view";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { andList } from "@/lib/mgr/submit-reason";
 import { cn } from "@/lib/utils";
+import { AddBrandButton } from "./new-recipe";
 import { StepLine } from "./step-line";
 
 /** The fold line of Batch actuals when only other recipes have brewed this grain bill: the table then lists their
@@ -228,7 +229,7 @@ export type RecipeControls = {
   /** Opens the sheet that holds a fact drawn in a sentence or a row: the recipe's numbers, or its water. */
   onOpen?: (sheet: "numbers" | "water") => void;
   /** The brand pick, which saves on its own apart from the sheet; `error` is why that save failed. */
-  brand?: { onChange: (value: string) => void; error?: string | null };
+  brand?: { onChange: (value: string) => void; error?: string | null; /** Draws "+ Add" after the pick; opens the New brand sheet. */ onNew?: () => void };
 };
 /** The live editor's sheets. Each takes the action the view drew and returns the sheet that action opens:
  *  addIngredient for Add ingredient (with the stage a new line starts on), sheet for the action named by its key. */
@@ -294,7 +295,7 @@ export function RecipeView({
   const brewed = Boolean(brand?.value);
   const batch = model.batchBbl?.trim() ? `${model.batchBbl} bbl` : "";
   // With no brand the pick reads its own "" option, "No brand yet", and starts the sentence.
-  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}</Fragment>] : [];
+  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}{controls?.brand?.onNew ? <> <AddBrandButton onClick={controls.brand.onNew} className="h-auto items-baseline px-1 py-0 align-baseline [&_svg]:self-center" /></> : null}</Fragment>] : [];
   // The batch size keeps one key, so its sheet stays open while the words around it change.
   if (batch) lead.push(brand ? (brewed ? " at " : ", written for ") : "Written for ", fact(batch, "numbers", "batch"), ".");
   else if (!readOnly) lead.push(brand ? ", " : "", fact(brand ? "no batch size yet" : "No batch size yet", "numbers", "batch"), ".");
