@@ -211,9 +211,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   });
 
   // Recomputed every render: a handful of numbers. No gravity is predicted
-  // until there is a mash ingredient and every mash ingredient's material
-  // has an extract_potential and a weight unit; until then the preview names the
-  // first line that blocks it, or says there is no mash ingredient.
+  // until there is a mash ingredient, every mash ingredient's material
+  // has an extract_potential, and every mash ingredient and kettle sugar (a boil
+  // line with an extract_potential) has a weight unit; until then the preview
+  // names the first line that blocks it, or says there is no mash ingredient.
   const gravityLines = validLines.map((l) => ({ perBblQty: Number(l.perBblQty), extractPotential: material.get(l.materialId)?.extract_potential ?? null, stage: l.stage, unit: material.unit(l.materialId) }));
   const preview = eff > 0 && eff <= 1 && att > 0 && att <= 1 && validLines.length > 0
     ? recipeGravity({ brewhouseEfficiency: eff, yeastAttenuation: att, ingredients: gravityLines })

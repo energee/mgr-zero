@@ -105,7 +105,7 @@ export function fermentationState(recent: RecentGravity[] = []): FermentationSta
  *  `latest` is the OG itself or has no gravity. */
 export function currentFigures(og: BatchListRow["og_reading"], latest: { id: string; gravity_plato: number | null } | null | undefined): { abv?: string; attenuation?: string } {
   if (!og || !latest || latest.gravity_plato === null || latest.id === og.id) return {};
-  const { abv, apparentAttenuation } = measuredGravity({ ogPlato: og.gravity_plato, fgPlato: latest.gravity_plato, potentialPointsPerBbl: null, plannedBbl: 0, knockoutBbl: null });
+  const { abv, apparentAttenuation } = measuredGravity({ ogPlato: og.gravity_plato, fgPlato: latest.gravity_plato, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 0, knockoutBbl: null });
   return { ...(abv !== null && { abv: `${abv.toFixed(1)}%` }), ...(apparentAttenuation !== null && { attenuation: wholePercent(apparentAttenuation) }) };
 }
 
