@@ -1,7 +1,8 @@
 // tests/workflow-contract.test.ts — preserves the production-readiness workflow fixes merged in PRs #21 and #22.
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
-import { matchesGlob, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, matchesGlob, resolve } from "node:path";
 import { configDefaults } from "vitest/config";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -177,8 +178,11 @@ describe("production-readiness workflow contract", () => {
 
   it("land-pr regenerates the database types on the freshly reset test database and commits them", () => {
     const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
-    expect(landPr).toContain("bash scripts/test-db.sh --locked-reset && bun run types:database && node_modules/.bin/vitest run");
-    expect(landPr).toMatch(/git diff --quiet -- lib\/supabase\/database\.generated\.ts \|\|[^\n]*\n[^\n]*bunx tsc --noEmit/);
+    // The database test-db.sh just reset, isolated 5436x stacks included; Docker Hub as in CI.
+    expect(landPr).toContain('bash scripts/test-db.sh --locked-reset && SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io bun run types:database "$(sed -n "s/^DATABASE_URL=//p" .env.test.local)?sslmode=disable" && node_modules/.bin/vitest run');
+    // Check, then commit, as separate steps (AGENTS.md Negative 17).
+    expect(landPr).toMatch(/if ! git diff --quiet -- lib\/supabase\/database\.generated\.ts; then\n\s+bunx tsc --noEmit \|\| \{ echo "regenerated database types fail tsc"; exit 3; \}\n\s+git add lib\/supabase\/database\.generated\.ts \|\| exit 3\n\s+git commit -q -m "chore: regenerate database types\$\{CLAUDE_SESSION_URL:\+/);
+    expect(landPr.split("\n").filter((line) => line.includes("git commit") && line.includes("tsc"))).toEqual([]);
   });
 
   // supabase db push refuses a migration older than hosted's newest (vercel-build.sh).
@@ -305,13 +309,31 @@ describe("production-readiness workflow contract", () => {
     const jobs = parse(review).jobs;
     const simplify = jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
     expect(simplify.with.prompt).toMatch(/^\/simplify /);
-    // AGENTS.md is restored from main on feature PRs; an edit there left the tree dirty (#1930).
-    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**),Edit(AGENTS.md)"');
+    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**)"');
     expect(jobs.simplify.permissions.contents).toBe("write");
     expect(jobs["claude-review"].needs).toBe("simplify");
     expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
     expect(landPr).toContain("= claude-review,simplify ]");
     expect(landPr).toContain("gh pr ready");
+  });
+
+  // #1930: claude-code-action restored main's AGENTS.md over the PR's own edit
+  // before the agent ran, and the guard read that as an uncommitted simplify edit.
+  it("the simplify guard ignores the config files the action restores from main, and nothing else", () => {
+    const guard = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Simplify edits reached the PR branch").run.split("\n")[0];
+    const dir = mkdtempSync(join(tmpdir(), "simplify-guard-"));
+    // A hook-run test inherits GIT_DIR; strip it so git acts on the temp repo.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))) as NodeJS.ProcessEnv;
+    const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: dir, env });
+    const files = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".mcp.json", "lib/a.ts"];
+    mkdirSync(join(dir, ".claude")); mkdirSync(join(dir, "lib"));
+    for (const file of files) writeFileSync(join(dir, file), "base\n");
+    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+    const runGuard = () => spawnSync("bash", ["-e", "-c", guard], { cwd: dir, env, encoding: "utf8" });
+    for (const file of files.slice(0, -1)) writeFileSync(join(dir, file), "restored from main\n");
+    expect(runGuard().status).toBe(0);
+    writeFileSync(join(dir, "lib/a.ts"), "simplified\n");
+    expect(runGuard().status).toBe(1);
   });
 
   it("treats GitHub Actions as trusted workflow context for dreaming", () => {
