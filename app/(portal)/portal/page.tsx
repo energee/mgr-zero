@@ -33,7 +33,7 @@ export default async function ShopPage({ searchParams, section }: { searchParams
   const { customer, ctx } = await getPortalContext();
   const [items, account, brands, planned, share, suggested] = await Promise.all([
     runCommand("portal_catalog", {}, ctx) as Promise<CatalogItem[]>,
-    runCommand("get_portal_account", {}, ctx) as Promise<{ shipTos: ShipToRow[]; membership: { userId: string }; fulfillmentSource: { id: string; name: string } | null; palletRules: ShopSnapshot["palletRules"] }>,
+    runCommand("get_portal_account", {}, ctx) as Promise<{ shipTos: ShipToRow[]; membership: { userId: string }; fulfillmentSource: { id: string; name: string } | null; palletRules: ShopSnapshot["palletRules"]; today: string }>,
     runCommand("portal_brands", {}, ctx) as Promise<PortalBrand[]>,
     runCommand("portal_schedule", {}, ctx) as Promise<NonNullable<ShopSnapshot["planned"]>>,
     runCommand("portal_release_share", {}, ctx) as Promise<ShopSnapshot["share"]>,
@@ -45,6 +45,6 @@ export default async function ShopPage({ searchParams, section }: { searchParams
   if (saved && query.draft && saved.order.status !== "draft") redirect(`/portal/orders/${saved.order.id}`);
   const initial = saved ? reconcilePortalOrder(saved, items, shipToOptions, !query.draft) : undefined;
   return (
-    <Cart key={`${account.membership.userId}:${customer.customerId}:${customer.breweryId}:${sourceId ?? "new"}`} items={items} brands={brands} planned={planned} section={section} share={share} suggested={suggested} palletRules={account.palletRules} autoSuggest={section === "pre-order" && query.suggested === "1"} fulfillmentSource={account.fulfillmentSource} shipTos={shipToOptions} initial={initial} scope={{ actorId: account.membership.userId, customerId: customer.customerId, breweryId: customer.breweryId }} />
+    <Cart key={`${account.membership.userId}:${customer.customerId}:${customer.breweryId}:${sourceId ?? "new"}`} items={items} brands={brands} planned={planned} section={section} share={share} suggested={suggested} palletRules={account.palletRules} autoSuggest={section === "pre-order" && query.suggested === "1"} fulfillmentSource={account.fulfillmentSource} today={account.today} shipTos={shipToOptions} initial={initial} scope={{ actorId: account.membership.userId, customerId: customer.customerId, breweryId: customer.breweryId }} />
   );
 }

@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, asUser, ins, sql, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { breweryDate } from "../lib/date-format";
 import "../lib/commands/all";
 
 type StaffCtx = Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -69,6 +70,18 @@ describe("portal offers", () => {
     const r = await release({ lines: [{ skuId: hidden.skuId, qty: 10 }] });
     const items = await runCommand("portal_catalog", {}, buyer) as { skuId: string; badge: string | null; releases: { releaseId: string }[] }[];
     expect(items.find((i) => i.skuId === hidden.skuId)).toMatchObject({ badge: null, releases: [{ releaseId: r.id }] });
+  });
+
+  it("orders a release whose ships-from has passed for today, never for that past day", async () => {
+    const sku = await pricedSku("Late Lager", 30);
+    const r = await release({ lines: [{ skuId: sku.skuId, qty: 5 }] });
+    const today = breweryDate((await admin.from("breweries").select("timezone").eq("id", breweryId).single()).data!.timezone);
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    sql(`update public.releases set ships_from = '${yesterday}' where id = '${r.id}'`, true);
+    const lines = [{ skuId: sku.skuId, qty: 1, releaseId: r.id }];
+    await expect(runCommand("portal_quote_order", { shipToId, requestedShipDate: yesterday, lines }, buyer)).rejects.toThrow(/today or later/);
+    // The cart sends today in its place (sentRequestedDate), which is on or after the release's ships-from.
+    expect(await runCommand("portal_quote_order", { shipToId, requestedShipDate: today, lines }, buyer)).toHaveProperty("quoteId");
   });
 
   it("keeps a stock quote line's shape: releaseId appears only on a release line", async () => {

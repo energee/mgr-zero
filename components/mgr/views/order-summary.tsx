@@ -11,7 +11,6 @@ import { E } from "@/components/mgr/e";
 import { Icon } from "@/components/mgr/icon";
 import { Button } from "@/components/ui/button";
 import { CommandForm } from "@/components/mgr/command-form";
-import { DatePicker } from "@/components/mgr/date-picker";
 import { PalletFitBlock } from "./pallet-fit";
 import { BrandedName } from "./branded-name";
 import type { ShopViewModel } from "@/lib/mgr/shop-view";
@@ -31,7 +30,7 @@ function DeliveryDetails({ model, controls, locked }: Omit<SummaryProps, "disabl
       trigger={<Button type="button" variant="ghost" disabled={locked} aria-label="Change delivery details">Change</Button>}>
       <fieldset disabled={locked} className="flex flex-col gap-2">
         {E.pick("Ship to", model.shipToId, [{ value: "", label: "Select a ship-to", disabled: true }, ...(model.shipTos.map(shipTo => ({ value: shipTo.id, label: shipTo.label })))], { onChange: controls.shipTo })}
-        <DatePicker label="Requested date (optional)" value={controls.requestedDate ? model.requestedDate : undefined} defaultValue={model.requestedDate} onChange={controls.requestedDate} />
+        {E.edit("Requested date (optional)", model.requestedDate, "date", undefined, { onChange: controls.requestedDate, id: "requested-date", error: model.requestedDateError })}
         {E.edit("PO number", model.po, "text", undefined, { onChange: controls.po })}
         {E.edit("Note", model.note, "text", undefined, { onChange: controls.note })}
         <Button type="button" onClick={() => setOpen(false)}>Done</Button>
