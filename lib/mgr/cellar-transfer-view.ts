@@ -21,6 +21,13 @@ export function transferPreview(available: number | undefined, volume: string, l
   return { moving, loss, remainder, valid: available !== undefined && Number.isFinite(available) && isNumber(volume) && moving > 0 && (lossValue.trim() === "" || isNumber(lossValue)) && loss >= 0 && remainder !== undefined && remainder >= 0 };
 }
 
+/** The Remainder read-out. Moving and loss above what the tank holds would leave a negative figure,
+ *  so it names what the tank holds instead; Save is already withheld by transferReason. */
+export function remainderText(source: Pick<TransferOccupancy, "bbl" | "vessel_name">, remainder: number | undefined): string {
+  if (remainder === undefined || !Number.isFinite(remainder)) return "—";
+  return remainder < 0 ? `More than ${source.vessel_name ?? "the tank"} holds (${source.bbl} bbl)` : `${remainder} bbl`;
+}
+
 /** `plannedBatches` are the unstarted plans this transfer may start; `toBatchId` is the one chosen, "" for none:
  *  the beer then stays in its batch. A planned batch can only start in an empty destination.
  *  `addVesselHref` is New vessel for an admin; null for anyone else (vessels are

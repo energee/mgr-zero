@@ -673,7 +673,7 @@ export const SCREENS: Screen[] = [
     to: { Today: "Today", "Add a bin to a location": "Review change" },
     job: "See what your agents proposed", states: DEFAULT_STATES,
     reads: "list_agent_proposals", writes: "",
-    spec: "Opened from Today and from Me, Agents. Lists only your own agents' waiting changes. An expired one drops off.",
+    spec: "Opened from Today and from Me, Agents. Lists only your own agents' waiting changes. An expired one drops off. While agent access is off for this MGR, a note says so above the list.",
     body: <ProposalsView rows={[{ id: "example", title: "Add a bin to a location", detail: "From Claude" }]} />,
   },
   {
@@ -707,7 +707,7 @@ export const SCREENS: Screen[] = [
     to: { Today: "Today", "Changes to approve": "Changes to approve" },
     job: "See and remove the agents connected to your account", states: DEFAULT_STATES,
     reads: "supabase_auth_oauth_grants [platform]", writes: "supabase_auth_oauth_revoke [platform]",
-    spec: "Opened from the Me sheet. Removing an agent revokes its grant and stops it at once.",
+    spec: "Opened from the Me sheet. Removing an agent revokes its grant and stops it at once. While agent access is off for this MGR, a note says so instead of the list.",
     body: <ConnectedAgentsView agents={[{ clientId: "example", name: "Claude", connectedOn: "Nov 5, 2026" }]} />,
   },
   {

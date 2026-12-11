@@ -42,6 +42,13 @@ describe("cellar transfer preview", () => {
     expect(transferReason({ ...cellarTransferPils, loss: "-1" })).toContain("loss of zero or more");
     expect(transferReason({ ...cellarTransferPils, occupancies: [] })).toContain("source tank");
   });
+  it("says the barrels exceed the tank instead of showing a negative remainder", () => {
+    const source = cellarTransferPils.occupancies.find(o => o.occupancy_id === cellarTransferPils.fromId)!;
+    const html = renderToStaticMarkup(createElement(CellarTransferView, { model: { ...cellarTransferPils, volume: "13" }, footer: null }));
+    expect(html).toContain(`More than ${source.vessel_name} holds (12.8 bbl)`);
+    expect(html).not.toContain("-0.2 bbl");
+    expect(renderToStaticMarkup(createElement(CellarTransferView, { model: { ...cellarTransferPils, volume: "3", loss: "10" }, footer: null }))).toContain(`More than ${source.vessel_name} holds (12.8 bbl)`);
+  });
   it("#1479 holds the volume to the room left in the destination", () => {
     // BT1 holds 7 of 10 bbl; BT2 is empty at 10 bbl.
     expect(transferReason({ ...cellarTransferPils, volume: "3.5" })).toBe("Still needed: at most 3 bbl into BT1.");

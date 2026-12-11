@@ -1,7 +1,7 @@
 // app/(app)/proposals/page.tsx — the changes this person's agents proposed that are
 // still waiting. Reached from Today and from Me → Agents.
 import { ProposalsView } from "@/components/mgr/views/proposals";
-import { agentNames } from "@/lib/agent/agent-names";
+import { agentGrants, agentNames } from "@/lib/agent/agent-names";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { getCommandDefinition } from "@/lib/commands/registry";
@@ -14,11 +14,12 @@ export const metadata = { title: navTitle("/proposals") };
 
 export default async function ProposalsPage() {
   const brewery = await getActiveBrewery();
-  const [proposals, nameOf] = await Promise.all([
+  const [proposals, grants] = await Promise.all([
     buildContext(brewery.id).then(ctx => runCommand("list_agent_proposals", {}, ctx) as Promise<{ id: string; client_id: string; command: string }[]>),
-    agentNames(),
+    agentGrants(),
   ]);
-  return <ProposalsView backHref="/" rows={toProposalListRows(proposals.map(({ id, client_id, command }) => ({
+  const nameOf = agentNames(grants);
+  return <ProposalsView backHref="/" agentAccessOff={grants === null} rows={toProposalListRows(proposals.map(({ id, client_id, command }) => ({
     id, agentName: nameOf(client_id), description: getCommandDefinition(command)?.description ?? command,
   })))} />;
 }
