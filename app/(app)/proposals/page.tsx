@@ -1,25 +1,30 @@
 // app/(app)/proposals/page.tsx — the changes this person's agents proposed that are
-// still waiting. Reached from Today and from Me → Agents.
+// still waiting, each in full with Approve, Edit and Decline. Reached from Today and from Me → Agents.
 import { ProposalsView } from "@/components/mgr/views/proposals";
 import { agentGrants, agentNames } from "@/lib/agent/agent-names";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import { toProposalListRows } from "@/lib/mgr/proposal-view";
+import { ProposalDecision } from "./[id]/proposal-actions";
+import { proposalModel } from "./proposal-model";
 
 export const metadata = { title: navTitle("/proposals") };
 
 export default async function ProposalsPage() {
   const brewery = await getActiveBrewery();
+  const ctx = await buildContext(brewery.id);
   const [proposals, grants] = await Promise.all([
-    buildContext(brewery.id).then(ctx => runCommand("list_agent_proposals", {}, ctx) as Promise<{ id: string; client_id: string; command: string }[]>),
+    runCommand("list_agent_proposals", {}, ctx) as Promise<{ id: string; client_id: string; command: string; input: unknown }[]>,
     agentGrants(),
   ]);
   const nameOf = agentNames(grants);
-  return <ProposalsView backHref="/" agentAccessOff={grants === null} rows={toProposalListRows(proposals.map(({ id, client_id, command }) => ({
-    id, agentName: nameOf(client_id), description: getCommandDefinition(command)?.description ?? command,
-  })))} />;
+  // ponytail: each card reads its own names and record, a few queries per waiting change; batch them if the list grows long.
+  const rows = await Promise.all(proposals.map(async ({ id, client_id, command, input }) => ({
+    id, href: `/proposals/${id}`,
+    model: await proposalModel(ctx, { command, input, clientId: client_id, status: "pending", failure: null }, nameOf),
+  })));
+  return <ProposalsView backHref="/" agentAccessOff={grants === null} rows={rows}
+    decide={(id, model, title) => <ProposalDecision proposalId={id} model={model} title={title} />} />;
 }

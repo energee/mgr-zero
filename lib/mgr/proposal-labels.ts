@@ -4,13 +4,16 @@
 // An id with no name shows as an unrecognised record with a warning, never hidden.
 // Which kind an id field points to comes from `entity` in the field vocabulary.
 // ID_KINDS_BY_COMMAND covers the names that mean different things in different commands.
+// A command that edits a record by `id` also gets each top-level field's current value
+// (`before`), read from the record's column of the same name, so the card shows what changes.
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
 import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
 
-export type ProposalRow = { field: string; meaning?: string; value: unknown; unit?: string; warning?: true };
+/** `before` is the field's value now, present only when the change edits a record that has that column. */
+export type ProposalRow = { field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown };
 
 type Names = Map<string, string>;
 
@@ -97,8 +100,28 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
   }
 }
 
-/** A proposal's input as rows for its approval card, one per value the input holds. */
-export async function labelProposal(ctx: Ctx, commandName: string, input: unknown): Promise<ProposalRow[]> {
+const column = (field: string) => field.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+
+/** The record an edit's top-level `id` names, as it is now; null for a new record or one this person cannot read.
+ * ponytail: only commands that take the record as `id` (the upserts); add others when their cards need a before. */
+async function recordNow(ctx: Ctx, commandName: string, input: unknown): Promise<Row | null> {
+  const id = (input as { id?: unknown } | null)?.id;
+  const kind = idFieldKinds(commandName, "id").find(k => k in LABELS);
+  if (typeof id !== "string" || !kind) return null;
+  const { table, key = "id" } = LABELS[kind];
+  try {
+    // See readNames: the table varies by kind, so naming one satisfies the compiler.
+    return (await rows<Row>(ctx.db.from(table as "skus").select("*").eq("brewery_id", ctx.breweryId).eq(key as "id", id)))[0] ?? null;
+  } catch (error) {
+    // Safe like namesForCard: the card then shows no befores, and approving runs the command's own checks.
+    console.error(`proposal labels: ${kind} record read failed:`, error);
+    return null;
+  }
+}
+
+/** A proposal's input as rows for its approval card, one per value the input holds. Pass `before: false` once
+ *  the change is decided: an approved edit's record already holds the new values, so every field would read unchanged. */
+export async function labelProposal(ctx: Ctx, commandName: string, input: unknown, { before = true } = {}): Promise<ProposalRow[]> {
   const definition = getCommandDefinition(commandName);
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
@@ -108,20 +131,30 @@ export async function labelProposal(ctx: Ctx, commandName: string, input: unknow
       at, value, field, id: isIdField(field.name) && typeof value === "string" ? value : null,
     }] as const))).values()];
 
+  // A top-level field (its place is its name) has a before when the edited record has its column.
+  const record = before ? await recordNow(ctx, commandName, input) : null;
+  const beforeOf = (at: string) => at !== "id" && record && column(at) in record ? { before: record[column(at)] } : {};
+
   const idsByKind = new Map<string, Set<string>>();
-  for (const { field, id } of entries) {
-    if (id === null) continue;
-    for (const kind of idFieldKinds(commandName, field.name)) {
-      idsByKind.set(kind, (idsByKind.get(kind) ?? new Set()).add(id));
-    }
+  const want = (fieldName: string, id: unknown) => {
+    if (typeof id !== "string") return;
+    for (const kind of idFieldKinds(commandName, fieldName)) idsByKind.set(kind, (idsByKind.get(kind) ?? new Set()).add(id));
+  };
+  for (const { at, field, id } of entries) {
+    want(field.name, id);
+    if (isIdField(field.name)) want(field.name, beforeOf(at).before);
   }
   const names = new Map(await Promise.all([...idsByKind].map(async ([kind, ids]) =>
     [kind, await namesForCard(ctx, kind, [...ids], input)] as const)));
 
+  const nameOf = (fieldName: string, id: string) => idFieldKinds(commandName, fieldName).map(kind => names.get(kind)?.get(id)).find(Boolean);
   return entries.map(({ at, value, field, id }) => {
-    const row = { field: at, ...fieldMeaning(field) };
+    const before = beforeOf(at);
+    const row = { field: at, ...fieldMeaning(field), ...before };
+    // Before the null check: clearing a record field must still show the record it had.
+    if (isIdField(field.name) && typeof before.before === "string") row.before = nameOf(field.name, before.before) ?? `Unrecognised record ${before.before}`;
     if (id === null) return { ...row, value };
-    const name = idFieldKinds(commandName, field.name).map(kind => names.get(kind)?.get(id)).find(Boolean);
+    const name = nameOf(field.name, id);
     return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
   });
 }

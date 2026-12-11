@@ -1,6 +1,6 @@
 // tests/proposal-view.test.ts — what a person sees when approving an agent's change.
 import { describe, expect, it } from "vitest";
-import { toProposalListRows, toProposalViewProps } from "@/lib/mgr/proposal-view";
+import { proposalEdits, toProposalViewProps } from "@/lib/mgr/proposal-view";
 
 const proposal = {
   agentName: "Claude", description: "Add a bin to a location", undo: "Reverse with delete_bin while it is empty.",
@@ -22,15 +22,42 @@ describe("toProposalViewProps", () => {
     expect(rows.map(row => row.value)).toEqual(["12 bbl", "Yes", "No", "None"]);
   });
 
+  it("shows money in dollars, and names the field without its cents suffix", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "unitPriceCents", value: 4500, unit: "cents" }, { field: "costCeilingCents", value: 123456, unit: "cents per bbl" },
+    ] });
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Unit price", "$45.00"], ["Cost ceiling", "$1,234.56 per bbl"]]);
+  });
+
+  it("on an edit, says what a changed field was, marks an unchanged one, and warns of one it could not compare", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "id", value: "Cooler A", before: undefined },
+      { field: "unitPriceCents", value: 4500, unit: "cents", before: 4000 },
+      { field: "name", value: "Cooler A", before: "Cooler A" },
+      { field: "style", value: "IPA" },
+      { field: "alias", value: "Dart Frog #7", before: null },
+    ] });
+    expect(model.rows.map(({ was, unchanged }) => [was, unchanged])).toEqual([
+      [undefined, undefined], ["$40.00", undefined], [undefined, true], [undefined, undefined], ["None", undefined],
+    ]);
+    expect(model.note).toEqual({ text: "MGR could not read what Style is now. Check it before you approve.", role: "note" });
+  });
+
+  it("marks nothing on a new record, which has no before", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [{ field: "name", value: "Cooler A" }, { field: "style", value: "IPA" }] });
+    expect(model.rows.every(row => row.was === undefined && row.unchanged === undefined)).toBe(true);
+    expect(model.note).toBeNull();
+  });
+
   it("names a nested field by its place in the list", () => {
     expect(toProposalViewProps({ ...proposal, rows: [{ field: "lines[1].qty", value: 2 }] }).rows[0].label).toBe("Lines 2 qty");
   });
 
   it("names a record field without its id suffix, because the value is the record's name", () => {
     const labels = toProposalViewProps({ ...proposal, rows: [
-      { field: "locationId", value: "Main warehouse" }, { field: "lines[0].batch_id", value: "B-12" },
+      { field: "locationId", value: "Main warehouse" }, { field: "lines[0].batch_id", value: "B-12" }, { field: "id", value: "Hazy IPA" },
     ] }).rows.map(row => row.label);
-    expect(labels).toEqual(["Location", "Lines 1 batch"]);
+    expect(labels).toEqual(["Location", "Lines 1 batch", "Editing"]);
   });
 
   it("writes command names in the undo line as words, because a person reads it", () => {
@@ -55,16 +82,45 @@ describe("toProposalViewProps", () => {
     expect(model.note?.text).toBe(text);
   });
 
+  it("says an approval ran the person's edited version", () => {
+    expect(toProposalViewProps({ ...proposal, status: "committed", edited: true }).note).toEqual({ text: "Approved with your changes and saved.", role: "note" });
+  });
+
   it("says why it failed", () => {
     expect(toProposalViewProps({ ...proposal, status: "failed", failure: "That bin exists." }).note)
       .toEqual({ text: "This change was not saved. That bin exists.", role: "alert" });
   });
+
+  it("lets a person edit a top-level text, number or money field, but not a record, a nested field or an empty one", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "id", value: "Akis" }, { field: "name", value: "Akis" }, { field: "abv", value: 5.2, unit: "percent" },
+      { field: "unitPriceCents", value: 4500, unit: "cents" }, { field: "priceGroupId", value: "Wholesale" },
+      { field: "lines[0].qty", value: 2 }, { field: "alias", value: null }, { field: "rush", value: true },
+    ] });
+    expect(rows.map(row => row.edit)).toEqual([
+      undefined, { field: "name", kind: "text", text: "Akis" }, { field: "abv", kind: "number", text: "5.2" },
+      { field: "unitPriceCents", kind: "money", text: "45.00" }, undefined, undefined, undefined, undefined,
+    ]);
+  });
 });
 
-describe("toProposalListRows", () => {
-  it("links each waiting change, oldest first as given", () => {
-    expect(toProposalListRows([{ id: "a", agentName: "Claude", description: "Add a bin" }])).toEqual([
-      { id: "a", title: "Add a bin", detail: "From Claude", href: "/proposals/a" },
-    ]);
+describe("proposalEdits", () => {
+  const { rows } = toProposalViewProps({ ...proposal, rows: [
+    { field: "name", value: "Akis" }, { field: "abv", value: 5.2, unit: "percent" }, { field: "unitPriceCents", value: 4500, unit: "cents" },
+  ] });
+
+  it("sends only what the person changed, with dollars back in cents", () => {
+    expect(proposalEdits(rows, { name: "Akis", abv: "5.4", unitPriceCents: "47.50" })).toEqual({ edits: { abv: 5.4, unitPriceCents: 4750 } });
+  });
+
+  it("does not send a value typed differently but equal, and trims text", () => {
+    expect(proposalEdits(rows, { name: " Akis ", abv: "5.20", unitPriceCents: "45" })).toEqual({ edits: {} });
+    expect(proposalEdits(rows, { name: "Akis IPA " })).toEqual({ edits: { name: "Akis IPA" } });
+  });
+
+  it("refuses a blank field, a word in a number and too many cents", () => {
+    expect(proposalEdits(rows, { name: " " })).toEqual({ error: "Enter Name, or decline the change." });
+    expect(proposalEdits(rows, { abv: "five" })).toEqual({ error: "Enter a number for Abv." });
+    expect(proposalEdits(rows, { unitPriceCents: "1.234" })).toEqual({ error: "Enter dollars and cents, with at most two decimal places." });
   });
 });

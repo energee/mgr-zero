@@ -46,7 +46,7 @@ const AUTHENTICATED_RPCS = [
   "begin_csv_import(uuid,text,jsonb,uuid)",
   "import_csv_row(uuid,uuid,integer)",
   "accept_account_invitation(uuid,uuid)",
-  "begin_agent_proposal(uuid,uuid)",
+  "begin_agent_proposal(uuid,uuid,jsonb)",
   "create_agent_proposal(uuid,text,jsonb)",
   "decline_agent_proposal(uuid)",
   "finish_agent_proposal(uuid,text,text)",

@@ -96,6 +96,31 @@ describe("labelProposal", () => {
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 
+  it("reads what an edited record's fields hold now, so the card can show what changes", async () => {
+    const rows = await labelProposal(adminCtx, "upsert_brand", { id: brandId, name: "Renamed", hops: "Citra", style: "IPA" });
+    expect(rows.find(r => r.field === "name")).toMatchObject({ value: "Renamed", before: "Hazy IPA" });
+    expect(rows.find(r => r.field === "hops")).toMatchObject({ value: "Citra", before: null });
+    expect(rows.find(r => r.field === "id")).not.toHaveProperty("before");
+    expect(rows.find(r => r.field === "style")).not.toHaveProperty("before");
+  });
+
+  it("names a record field's before, even when the edit clears it", async () => {
+    const groupId = (await runCommand("upsert_price_group", { name: "Before group", position: 9 }, adminCtx) as { id: string }).id;
+    const brand = (await runCommand("upsert_brand", { name: "Grouped brand", priceGroupId: groupId }, adminCtx)) as { id: string };
+    const rows = await labelProposal(adminCtx, "upsert_brand", { id: brand.id, name: "Grouped brand", priceGroupId: null });
+    expect(rows.find(r => r.field === "priceGroupId")).toMatchObject({ value: null, before: "Before group" });
+  });
+
+  it("reads no before once the change is decided, because the record may already hold it", async () => {
+    const rows = await labelProposal(adminCtx, "upsert_brand", { id: brandId, name: "Renamed" }, { before: false });
+    expect(rows.find(r => r.field === "name")).not.toHaveProperty("before");
+  });
+
+  it("reads no before for a new record", async () => {
+    const rows = await labelProposal(adminCtx, "upsert_brand", { name: "Brand new" });
+    expect(rows.find(r => r.field === "name")).not.toHaveProperty("before");
+  });
+
   it("tries each kind when a field can hold either: receive_stock_transfer takes a lot of either type", async () => {
     const rows = await labelProposal(adminCtx, "receive_stock_transfer", {
       transferId: orderId,
