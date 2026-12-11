@@ -1,12 +1,14 @@
 // app/(app)/recipes/new/page.tsx — a recipe that does not exist yet: the
 // Recipe editor (../[id]/recipe-version-form.tsx) with the parent fields on
-// top. One save runs create_recipe then create_recipe_version and lands on
-// the recipe.
+// top: the brand (New brand… when the person may create one), then the name,
+// which a brand makes an optional description. One save runs create_recipe
+// then create_recipe_version and lands on the recipe.
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { toRecipeMaterial, toWaterProfileOption, type RecipeMaterial, type WaterProfileRow } from "@/lib/mgr/recipe-process-view";
 import "@/lib/commands/all";
+import { canRun } from "@/lib/commands/registry";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { toMaterialCosts } from "@/lib/mgr/recipe-cost-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
@@ -27,7 +29,7 @@ export default async function NewRecipePage() {
   return (
     <RecipeEditor
       title="New recipe" backHref="/recipes"
-      brands={brands.map(({ id, name, alias }) => ({ id, name, alias }))}
+      brands={brands.map(({ id, name, alias }) => ({ id, name, alias }))} canCreateBrand={canRun(ctx, "upsert_brand")}
       materials={materials.map(toRecipeMaterial)}
       profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}

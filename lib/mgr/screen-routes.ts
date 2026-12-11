@@ -154,6 +154,7 @@ export const SCREEN_ROUTES: { name: string; file: string; additionalFiles?: stri
   { name: "Ingredient", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
   { name: "Recipe numbers", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
   { name: "Recipe name", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
+  { name: "New brand", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
   { name: "Mash step", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
   { name: "Fermentation schedule", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },
   { name: "Fermentation stage", file: "app/(app)/recipes/[id]/schedule-sheets.tsx" },

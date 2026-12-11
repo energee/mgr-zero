@@ -24,11 +24,12 @@ import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx, latestOf } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { brandNames } from "./packaging";
 import { measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
-import { escapeRegex } from "@/lib/escape-regex";
+import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
+import { recipeDescription, recipeTitle, type TitledRecipe } from "@/lib/mgr/labels";
 import { breweryDate } from "@/lib/date-format";
 import { MASH_STEP_KINDS, FERMENTATION_STAGE_KINDS, WATER_ADDITION_STAGES, WATER_ADDITION_UNITS } from "@/lib/mgr/enums";
 
@@ -61,12 +62,15 @@ const waterInput = z.object({
 const fraction = z.number().gt(0).lte(1);
 
 defineCommand({
-  name: "create_recipe", description: "Create a recipe: a name, optionally the brand it brews, and a note; its brewing facts live on versions",
+  name: "create_recipe", description: "Create a recipe: the brand it brews and an optional name, or a name alone, and a note; a recipe with a brand is titled by the brand, and its name is an extra description. Its brewing facts live on versions",
   compensation: "Cannot be undone; no command deletes a recipe.",
-  input: z.object({ name: z.string().trim().min(1).describe("The recipe's name"), brandId: z.string().uuid().optional(), note: z.string().optional() }),
+  input: z.object({
+    name: z.string().trim().optional().describe("The recipe's name; required without brandId, an optional description with it"),
+    brandId: z.string().uuid().optional(), note: z.string().optional(),
+  }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_recipe", {
-    p_brewery: ctx.breweryId, p_brand: i.brandId ?? null, p_name: i.name, p_note: i.note ?? null,
+    p_brewery: ctx.breweryId, p_brand: i.brandId ?? null, p_name: i.name ?? null, p_note: i.note ?? null,
     p_request_id: execution.requestId,
   })),
 });
@@ -74,7 +78,7 @@ defineCommand({
 // A recipe's brand after creation; null clears it. Batches already scheduled
 // keep the brand they copied, so nothing downstream is rewritten.
 defineCommand({
-  name: "set_recipe_brand", description: "Set or clear the brand a recipe brews (a pre-fill for new batches); batches already scheduled keep their brand",
+  name: "set_recipe_brand", description: "Set or clear the brand a recipe brews (a pre-fill for new batches, and the recipe's title); a recipe without a name cannot clear it. Batches already scheduled keep their brand",
   compensation: "Reverse with set_recipe_brand and the previous brand, or null if there was none.",
   input: z.object({ recipeId: z.string().uuid(), brandId: z.string().uuid().nullable() }),
   roles: ["admin", "brewer"],
@@ -83,12 +87,15 @@ defineCommand({
   })),
 });
 
-// A recipe's name and note after creation; a null note clears it. Batches and saved copies point at the recipe by id,
-// so nothing downstream is rewritten.
+// A recipe's name and note after creation; a null note clears it, and a blank name clears a branded recipe's name.
+// Batches and saved copies point at the recipe by id, so nothing downstream is rewritten.
 defineCommand({
-  name: "update_recipe", description: "Change a recipe's name and note; a null note clears it. Its brand, saved versions and batches are not changed",
+  name: "update_recipe", description: "Change a recipe's name and note; a null note clears it. A recipe with a brand may have no name (blank); one without needs a name. Its brand, saved versions and batches are not changed",
   compensation: "Reverse with update_recipe and the previous name and note.",
-  input: z.object({ recipeId: z.string().uuid(), name: z.string().trim().min(1).describe("The recipe's name"), note: z.string().nullable().describe("The recipe's note; null for none") }),
+  input: z.object({
+    recipeId: z.string().uuid(), name: z.string().trim().describe("The recipe's name; blank for none, allowed only with a brand"),
+    note: z.string().nullable().describe("The recipe's note; null for none"),
+  }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_recipe", {
     p_brewery: ctx.breweryId, p_recipe: i.recipeId, p_name: i.name, p_note: i.note, p_request_id: execution.requestId,
@@ -213,26 +220,46 @@ defineCommand({
   })),
 });
 
+// What a recipe is called: recipeTitle (lib/mgr/labels.ts) reads its name and
+// brand, so each recipe read embeds the brand's name and alias and returns the
+// title and description beside the stored name.
+const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, brand:brands(name, alias)";
+type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string };
+const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r), description: recipeDescription(r) });
+
+/** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive), at most `limit` of each:
+ *  what the title and description show. Postgres filters both reads; the brand one embeds the brand !inner, so only
+ *  recipes whose brand matched come back. A recipe found by both is returned once. */
+export async function recipesMatching(ctx: Ctx, regex: string, limit: number): Promise<RecipeRow[]> {
+  const pattern = quotedRegex(regex);
+  const [byName, byBrand] = await Promise.all([
+    rows<RecipeRow>(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId).regexIMatch("name", regex).limit(limit)),
+    rows<RecipeRow>(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
+      .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" }).limit(limit)),
+  ]);
+  return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
+}
+
 // Each recipe carries its latest version (id and number): schedule_batch names
 // a *version*, so the batch picker needs it without a get_recipe per recipe.
 defineQuery({
-  name: "list_recipes", description: "Recipes, alphabetical unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name contains q",
+  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q",
   input: z.object({
-    q: z.string().trim().max(100).optional().describe("Only recipes whose name contains this text"),
-    sort: z.enum(["name", "newest"]).optional().describe("newest: most recently added first; default name"),
+    q: z.string().trim().max(100).optional().describe("Only recipes whose name, or whose brand's name or alias, contains this text"),
+    sort: z.enum(["name", "newest"]).optional().describe("newest: most recently added first; default name, which is the title"),
   }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
-    let query = ctx.db.from("recipes").select("id, name, brand_id, note, created_at").eq("brewery_id", ctx.breweryId);
-    if (i.q) query = query.regexIMatch("name", escapeRegex(i.q));
-    if (i.sort === "newest") query = query.order("created_at", { ascending: false });
-    const recipes = (await unwrap(query.order("name"))) ?? []; // name orders the list, or breaks ties in newest
-    if (recipes.length === 0) return [];
+    const found = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000) : await rows<RecipeRow>(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId));
+    if (found.length === 0) return [];
+    // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
+    const recipes = found.map(titled).sort((a, b) =>
+      (i.sort === "newest" ? b.created_at.localeCompare(a.created_at) : 0) || a.title.localeCompare(b.title));
     const versions = (await unwrap(ctx.db.from("recipe_versions").select("id, recipe_id, version")
-      .in("recipe_id", recipes.map((r) => r.id as string)).order("version", { ascending: false }))) ?? [];
+      .in("recipe_id", recipes.map((r) => r.id)).order("version", { ascending: false }))) ?? [];
     const latest = new Map<string, { id: string; version: number }>();
     for (const v of versions) if (!latest.has(v.recipe_id as string)) latest.set(v.recipe_id as string, { id: v.id as string, version: v.version as number });
     return recipes.map((r) => ({
-      ...r, latest_version_id: latest.get(r.id as string)?.id ?? null, latest_version: latest.get(r.id as string)?.version ?? null,
+      ...r, latest_version_id: latest.get(r.id)?.id ?? null, latest_version: latest.get(r.id)?.version ?? null,
     }));
   },
 });
@@ -268,13 +295,13 @@ function byBrewingOrder(a: { stage: string; timing_minutes: number | null }, b: 
 
 defineQuery({
   name: "get_recipe",
-  description: "One recipe with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none",
+  description: "One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none",
   input: z.object({ recipeId: z.string().uuid(), version: z.number().int().positive().optional() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const versionQuery = ctx.db.from("recipe_versions").select("*").eq("recipe_id", i.recipeId);
     const [recipe, version, versionRows] = await Promise.all([
-      unwrap(ctx.db.from("recipes").select("id, name, brand_id, note, created_at")
-        .eq("brewery_id", ctx.breweryId).eq("id", i.recipeId).maybeSingle()),
+      unwrap(ctx.db.from("recipes").select(RECIPE_COLUMNS)
+        .eq("brewery_id", ctx.breweryId).eq("id", i.recipeId).maybeSingle()).then((r) => r && titled(r as unknown as RecipeRow)),
       i.version === undefined
         ? latestOf<{ id: string; version: number; brewhouse_efficiency: number | null; yeast_attenuation: number | null }>(versionQuery, "version")
         : unwrap(versionQuery.eq("version", i.version).maybeSingle()),
@@ -330,7 +357,7 @@ defineQuery({
 // brewed batch in the brewery on each call, a page per 500 batches. If it
 // measures slow, store the key on recipe_versions when a copy is saved and
 // filter by it in the query.
-const OUTCOME_BATCH = "id, batch_no, planned_bbl, brewed_on, closed_at, recipe_version_id, recipe_version:recipe_versions!inner(recipe_id, version, brewhouse_efficiency, yeast_attenuation, recipe:recipes!inner(name))";
+const OUTCOME_BATCH = "id, batch_no, planned_bbl, brewed_on, closed_at, recipe_version_id, recipe_version:recipe_versions!inner(recipe_id, version, brewhouse_efficiency, yeast_attenuation, recipe:recipes!inner(name, brand:brands(name, alias)))";
 /** A batch brewed as another recipe, with the gravity readings it is measured from: the read keeps only its first. */
 const POOLED_BATCH = `${OUTCOME_BATCH}, fermentation_readings(batch_id, occupancy_id, gravity_plato, at)` as const;
 
@@ -491,7 +518,7 @@ defineQuery({
         const batch = measure(plato(taken));
         // Brewed as another recipe: its first reading, the only one read, gives the OG and efficiency. The rest follows
         // that recipe's yeast and fermentation, so it is not measured here.
-        if (copy.recipe_id !== i.recipeId) return [{ ...basis, ...batch, recipeName: copy.recipe.name }];
+        if (copy.recipe_id !== i.recipeId) return [{ ...basis, ...batch, recipeName: recipeTitle(copy.recipe) }];
         if (!split.has(b.id)) return [{ ...basis, ...batch }];
         const tanks = Map.groupBy(taken.filter((r) => r.occupancy_id !== null), (r) => vesselOf.get(r.occupancy_id!)!.id);
         // Each tank's own readings; the mash was one, so the efficiency is the batch's.
@@ -750,10 +777,10 @@ type BatchRow = {
   id: string; batch_no: number | null; intended_brand_id: string | null; recipe_version_id: string | null;
   planned_on: string; planned_bbl: number; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null;
   completion_adjustment_id: string | null; note: string | null;
-  brand: { name: string } | null; recipe_version: { recipe: { name: string } | null } | null;
+  brand: { name: string } | null; recipe_version: { recipe: TitledRecipe | null } | null;
 };
 
-const BATCH_COLUMNS = "id, batch_no, intended_brand_id, recipe_version_id, planned_on, planned_bbl, brewed_on, closed_at, cancelled_at, completion_adjustment_id, note, brand:brands(name), recipe_version:recipe_versions(recipe:recipes(name))";
+const BATCH_COLUMNS = "id, batch_no, intended_brand_id, recipe_version_id, planned_on, planned_bbl, brewed_on, closed_at, cancelled_at, completion_adjustment_id, note, brand:brands(name), recipe_version:recipe_versions(recipe:recipes(name, brand:brands(name, alias)))";
 
 /** Each batch's first gravity reading, its OG, by batch id; with `last`, its last one instead, the gravity it
  *  finished at. A batch with no gravity reading has no entry. */
@@ -775,7 +802,7 @@ async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], reading
     ...batch,
     ...(ogs && activeIds.includes(batch.id) && { og_reading: ogs.get(batch.id) ?? null }),
     brand_name: brand?.name ?? null,
-    recipe_name: recipe_version?.recipe?.name ?? null,
+    recipe_name: recipe_version?.recipe ? recipeTitle(recipe_version.recipe) : null,
     vessel_name: vessels.get(batch.id)?.map(v => v.vessel_name).join(", ") || null,
     active_occupancies: vessels.get(batch.id) ?? [],
   }));

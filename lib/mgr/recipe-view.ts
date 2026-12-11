@@ -104,7 +104,10 @@ export type RecipeViewModel = {
   backLabel?: string;
   /** Where Schedule batch goes: Batches, with New batch open on this recipe as saved. Only a saved recipe has one. */
   scheduleHref?: string;
+  /** The recipe's title: the brand it brews with alias, else its own name (recipeTitle). */
   title: string;
+  /** The recipe's own name, muted under the title, when it adds to a brand title (recipeDescription); absent otherwise. */
+  description?: string;
   /** When the shown copy was saved, as a date in the brewery's zone. Absent until the recipe is first saved. */
   saved?: string;
   /** The change note the shown copy was saved with, drawn on its own "Last change" line; absent when it has none. */
@@ -154,7 +157,8 @@ export type RecipeViewModel = {
  * first), all version numbers, that version's ingredients in brewing order, its water additions, the prediction and the IBU.
  * Postgres numerics may arrive as strings, so readers coerce with Number. */
 export type RecipeSnapshot = {
-  recipe: { id: string; name: string; brand_id: string | null; note: string | null };
+  /** name is the stored name (null on a branded recipe without one); title and description are get_recipe's (recipeTitle). */
+  recipe: { id: string; name: string | null; title: string; description: string | null; brand_id: string | null; note: string | null };
   versions: number[];
   version: (ProcessColumns & {
     id: string; version: number; created_at: string; mash_temp_f: number | null; brewhouse_efficiency: number; yeast_attenuation: number;
@@ -501,9 +505,9 @@ export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): 
     + (attenuation && ` This recipe, ${plural(batchCount(fermented), "batch", "batches")}: ${attenuation}.`);
 }
 
-/** The same heading for the screen and its browser tab: the recipe's name, whichever copy is shown. */
+/** The same heading for the screen and its browser tab: the recipe's title, whichever copy is shown. */
 export function recipePageTitle({ recipe }: Pick<RecipeSnapshot, "recipe">): string {
-  return recipe.name;
+  return recipe.title;
 }
 
 /** A source system's record id (a 24-hex Mongo id, as in "Imported from Example Brewing recipe 6720f0…") ending a recipe note; the read page hides it, the stored note keeps it. */
@@ -527,7 +531,7 @@ export function toRecipePageModel(
 ): RecipeViewModel {
   const { recipe, version: v, ingredients } = s;
   const material = materialLookup(ctx.materials);
-  const base = { title: recipePageTitle(s), backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined };
+  const base = { title: recipePageTitle(s), description: recipe.description ?? undefined, backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined };
   const draft = versionToDraft(s);
   if (!v || !draft) return base;
   const latest = s.versions[0];

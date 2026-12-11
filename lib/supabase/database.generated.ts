@@ -3243,14 +3243,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string,"note": string | null
+                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name": string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {

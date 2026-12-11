@@ -55,6 +55,26 @@ export const COLA_NOT_ON_FILE = "None on file";
  *  ("Copper Kite · Field Notes #14", "Cedar Trading · Evergreen Beer"). Brands and customers. */
 export const nameWithAlias = (r: { name: string; alias?: string | null }) => (r.alias ? `${r.name} · ${r.alias}` : r.name);
 
+/** A recipe's Brand pick's New brand… option: picking it opens the New brand sheet and leaves the pick as it was. */
+export const NEW_BRAND = "new-brand";
+export const NEW_BRAND_OPTION = { value: NEW_BRAND, label: "New brand…" };
+
+/** A recipe as its title reads it: its own name (optional once it brews a brand) and the brand it brews. */
+export type TitledRecipe = { name: string | null; brand: { name: string; alias?: string | null } | null };
+
+/** What a recipe is called everywhere it is shown: the brand it brews, with alias ("Tree Newt #7 · Pond Series #7"),
+ *  or its own name when it has no brand. The database requires a recipe to have one or the other. */
+export const recipeTitle = (r: TitledRecipe) => (r.brand ? nameWithAlias(r.brand) : r.name ?? "");
+
+/** A branded recipe's own name, shown muted beside its title, or null when it has none or it only repeats the
+ *  brand's name or alias (case and outer spaces ignored). An unbranded recipe's name is its title, so it has none. */
+export function recipeDescription(r: TitledRecipe): string | null {
+  const name = r.name?.trim();
+  if (!name || !r.brand) return null;
+  const same = (other?: string | null) => other?.trim().toLowerCase() === name.toLowerCase();
+  return same(r.brand.name) || same(r.brand.alias) ? null : name;
+}
+
 /** A stored country code as staff read it ("JP" → "Japan"); an unknown code prints as stored. */
 export const countryName = (code: string) => COUNTRY_NAMES[code as CountryCode] ?? code;
 
