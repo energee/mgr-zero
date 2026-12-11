@@ -172,6 +172,7 @@ describe("agent proposals", () => {
   it.each([
     ["a field the agent did not send", { other: "x" }], ["the record it edits", { id: randomUUID() }],
     ["a record it points to", { skuId: randomUUID() }], ["a list", { tags: ["b"] }],
+    ["nothing, which would clear it", { note: null }], ["a name every object has", { constructor: "x" }],
   ])("refuses an edit to %s", async (_, edits) => {
     const input = { id: randomUUID(), skuId: randomUUID(), tags: ["a"], note: "x" };
     const { proposalId } = (await tool(agent.token, "propose_command", { name: "proposal_record_probe", input })).body;

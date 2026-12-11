@@ -14,8 +14,11 @@ export async function proposalModel(ctx: Ctx, proposal: StoredProposal, agentNam
   const definition = getCommandDefinition(proposal.command);
   return toProposalViewProps({
     agentName: agentName(proposal.clientId), status: proposal.status, failure: proposal.failure, edited: Boolean(proposal.edits),
+    // A token can store any command name, and a command can be renamed while a change waits. Such a card
+    // has no fields to name, says it cannot run, and can still be declined; it must not break the list.
+    unrecognised: !definition,
     // An approved card shows what ran: the agent's input with the person's edits over it.
-    rows: await labelProposal(ctx, proposal.command, { ...(proposal.input as object), ...proposal.edits }, { before: proposal.status === "pending" }),
+    rows: definition ? await labelProposal(ctx, proposal.command, { ...(proposal.input as object), ...proposal.edits }, { before: proposal.status === "pending" }) : [],
     description: definition?.description ?? proposal.command, undo: definition?.compensation ?? "This agent did not say how to undo it.",
   });
 }

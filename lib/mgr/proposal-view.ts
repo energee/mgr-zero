@@ -30,13 +30,16 @@ function fieldValue(value: unknown, unit?: string) {
   return unit ? `${String(value)} ${unit}` : String(value);
 }
 
+/** A top-level field is one of the input's own keys; a nested one sits inside a list or object. */
+const isTopLevel = (field: string) => !field.includes(".") && !field.includes("[");
+
 /** How a person may change a field before approving: a top-level text, number or dollars value. A record
  *  (its value is a name), a nested field, an empty one or a yes/no is approved as proposed or declined. */
 function fieldEdit({ field, value, unit }: ProposalRow): FieldEdit | undefined {
-  if (field.includes(".") || field.includes("[") || isIdField(field)) return undefined;
-  if (typeof value === "string") return { field, kind: "text", text: value };
+  if (!isTopLevel(field) || isIdField(field)) return undefined;
+  if (typeof value === "string") return value === "" ? undefined : { kind: "text", text: value };
   if (typeof value !== "number") return undefined;
-  return unit?.startsWith("cents") ? { field, kind: "money", text: dollarsInput(value) } : { field, kind: "number", text: String(value) };
+  return unit?.startsWith("cents") ? { kind: "money", text: dollarsInput(value) } : { kind: "number", text: String(value) };
 }
 
 /** On an edit (`editing`), a field the change sets to something else says what it was, and one it leaves as it is is
@@ -45,43 +48,47 @@ function fieldRow(row: ProposalRow) {
   const { field, value, unit, before } = row;
   const now = fieldValue(value, unit);
   const edit = fieldEdit(row);
-  const base = { label: fieldLabel(field), value: now, ...(edit && { edit }) };
+  const base = { field, label: fieldLabel(field), value: now, ...(edit && { edit }) };
   if (before === undefined) return base;
   const was = fieldValue(before, unit);
   return { ...base, ...(was === now ? { unchanged: true as const } : { was }) };
 }
 
-/** An edit's fields whose current value MGR could not read, so the card cannot say whether they change. */
+/** An edit's fields whose current value MGR could not read, so the card cannot say whether they change.
+ *  Only top-level fields: a nested one has no column of its own to read. */
 function uncompared(rows: ProposalRow[]) {
   if (!rows.some(row => "before" in row)) return [];
-  return rows.filter(row => row.field !== "id" && !("before" in row)).map(row => fieldLabel(row.field));
+  return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field));
 }
 
 /** `text` is what the field's input starts with; a money field is typed in dollars. */
-export type FieldEdit = { field: string; kind: "text" | "number" | "money"; text: string };
+export type FieldEdit = { kind: "text" | "number" | "money"; text: string };
 
 export type ProposalViewModel = {
   agentName: string;
   description: string;
   undo: string;
-  rows: { label: string; value: string; was?: string; unchanged?: true; edit?: FieldEdit }[];
+  /** `field` is the row's place in the input, which also keys it: two fields can share a label. */
+  rows: { field: string; label: string; value: string; was?: string; unchanged?: true; edit?: FieldEdit }[];
   canDecide: boolean;
   /** Some field can be changed before approving. */
   canEdit: boolean;
   note: { text: string; role: "note" | "alert" } | null;
 };
 
-function noteFor(status: string, failure: string | null, hasWarning: boolean, unread: string[], edited: boolean): ProposalViewModel["note"] {
-  if (status === "failed") return { text: `This change was not saved. ${failure}`, role: "alert" };
+function noteFor(status: string, failure: string | null, hasWarning: boolean, unread: string[], edited: boolean, unrecognised: boolean): ProposalViewModel["note"] {
+  if (status === "failed") return { text: `This change was not saved. ${failure}${edited ? " It ran with your changes." : ""}`, role: "alert" };
   if (status === "committed" && edited) return { text: "Approved with your changes and saved.", role: "note" };
   if (status !== "pending") return { text: CLOSED_NOTES[status], role: "note" };
+  if (unrecognised) return { text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" };
   if (hasWarning) return { text: "Some records could not be named. Check them before you approve.", role: "alert" };
   return unread.length ? { text: `MGR could not read what ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} now. Check ${unread.length === 1 ? "it" : "them"} before you approve.`, role: "note" } : null;
 }
 
-/** `edited` says the person changed values before approving, so `rows` hold their version. */
-export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false }: {
-  agentName: string; description: string; undo: string; status: string; failure: string | null; rows: ProposalRow[]; edited?: boolean;
+/** `edited` says the person changed values before approving, so `rows` hold their version.
+ *  `unrecognised` says the change names a command MGR no longer has, so it has no rows and cannot run. */
+export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false }: {
+  agentName: string; description: string; undo: string; status: string; failure: string | null; rows: ProposalRow[]; edited?: boolean; unrecognised?: boolean;
 }): ProposalViewModel {
   const viewRows = rows.map(fieldRow);
   return {
@@ -91,31 +98,28 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     rows: viewRows,
     canDecide: status === "pending",
     canEdit: viewRows.some(row => row.edit),
-    note: noteFor(status, failure, rows.some(row => row.warning), uncompared(rows), edited),
+    note: noteFor(status, failure, rows.some(row => row.warning), uncompared(rows), edited, unrecognised),
   };
 }
 
 /** What a person typed into an edited card, as approve_agent_proposal's `edits`: only the fields whose value
  *  they changed, with dollars back in cents. A blank field is refused, because clearing a value means something
  *  different to each command. `typed` holds the input's text by field. */
-export function proposalEdits(rows: ProposalViewModel["rows"], typed: Record<string, string>): { edits: Record<string, unknown> } | { error: string } {
-  const edits: Record<string, unknown> = {};
-  for (const { label, edit } of rows) {
-    const text = edit && typed[edit.field]?.trim();
-    if (!edit || text === undefined) continue;
+export function proposalEdits(rows: ProposalViewModel["rows"], typed: Record<string, string>): { edits: Record<string, string | number> } | { error: string } {
+  const edits: Record<string, string | number> = {};
+  for (const { field, label, edit } of rows) {
+    const text = edit && typed[field]?.trim();
+    // Left as the agent wrote it, whatever stray spaces or part cents that value holds.
+    if (!edit || text === undefined || text === edit.text.trim()) continue;
     if (text === "") return { error: `Enter ${label}, or decline the change.` };
-    let value: string | number = text;
-    if (edit.kind === "money") {
+    if (edit.kind === "text") edits[field] = text;
+    else if (edit.kind === "money") {
       const error = optionalMoneyError(text);
       if (error) return { error };
-      value = toCents(text)!;
-    } else if (edit.kind === "number") {
-      if (!isNumber(text)) return { error: `Enter a number for ${label}.` };
-      value = Number(text);
-    }
-    // "5.20" over 5.2 is the same value, so it is not an edit.
-    const proposed = edit.kind === "money" ? toCents(edit.text) : edit.kind === "number" ? Number(edit.text) : edit.text;
-    if (value !== proposed) edits[edit.field] = value;
+      // "45" over "45.00" is the same value, so it is not an edit.
+      if (toCents(text) !== toCents(edit.text)) edits[field] = toCents(text)!;
+    } else if (!isNumber(text)) return { error: `Enter a number for ${label}.` };
+    else if (Number(text) !== Number(edit.text)) edits[field] = Number(text);
   }
   return { edits };
 }

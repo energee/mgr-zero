@@ -138,7 +138,7 @@ Approve a change your agent proposed, which runs it now as you
 | Field | Type | Required |
 | --- | --- | --- |
 | `proposalId` | string | yes |
-| `edits` | record of lazy or null | no |
+| `edits` | record of string or number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

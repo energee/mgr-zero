@@ -98,9 +98,33 @@ describe("toProposalViewProps", () => {
       { field: "lines[0].qty", value: 2 }, { field: "alias", value: null }, { field: "rush", value: true },
     ] });
     expect(rows.map(row => row.edit)).toEqual([
-      undefined, { field: "name", kind: "text", text: "Akis" }, { field: "abv", kind: "number", text: "5.2" },
-      { field: "unitPriceCents", kind: "money", text: "45.00" }, undefined, undefined, undefined, undefined,
+      undefined, { kind: "text", text: "Akis" }, { kind: "number", text: "5.2" },
+      { kind: "money", text: "45.00" }, undefined, undefined, undefined, undefined,
     ]);
+    expect(toProposalViewProps({ ...proposal, rows: [{ field: "alias", value: "" }] }).rows[0].edit).toBeUndefined();
+  });
+
+  it("keys two fields that read alike by their own field", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [{ field: "price", value: 4 }, { field: "priceCents", value: 400, unit: "cents" }] });
+    expect(rows.map(row => [row.field, row.label])).toEqual([["price", "Price"], ["priceCents", "Price"]]);
+  });
+
+  it("names only a top-level field as unread, because a nested one has no column to read", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "name", value: "Route A", before: "Route A" }, { field: "stops[0].note", value: "Back door" }, { field: "style", value: "IPA" },
+    ] });
+    expect(model.note?.text).toBe("MGR could not read what Style is now. Check it before you approve.");
+  });
+
+  it("says a change MGR does not recognise cannot run, and still lets it be declined", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [], unrecognised: true });
+    expect(model.note).toEqual({ text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" });
+    expect(model.canDecide).toBe(true);
+  });
+
+  it("says a failed change ran with the person's edits", () => {
+    expect(toProposalViewProps({ ...proposal, status: "failed", failure: "That name is taken.", edited: true }).note?.text)
+      .toBe("This change was not saved. That name is taken. It ran with your changes.");
   });
 });
 
@@ -111,6 +135,11 @@ describe("proposalEdits", () => {
 
   it("sends only what the person changed, with dollars back in cents", () => {
     expect(proposalEdits(rows, { name: "Akis", abv: "5.4", unitPriceCents: "47.50" })).toEqual({ edits: { abv: 5.4, unitPriceCents: 4750 } });
+  });
+
+  it("does not send a field left as the agent wrote it, even one with stray spaces or part cents", () => {
+    const odd = toProposalViewProps({ ...proposal, rows: [{ field: "name", value: "Cooler A " }, { field: "unitPriceCents", value: 1234.5, unit: "cents" }] }).rows;
+    expect(proposalEdits(odd, { name: "Cooler A", unitPriceCents: odd[1].edit!.text })).toEqual({ edits: {} });
   });
 
   it("does not send a value typed differently but equal, and trims text", () => {

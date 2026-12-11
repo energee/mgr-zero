@@ -44,12 +44,13 @@ defineQuery({
 
 /** A person's edits are checked before the proposal is begun, because once begun a refusal fails it for good.
  *  An edit may change only a plain value the agent sent, as the card allows: never a record (so "Editing" stays
- *  true and every record stays named as approved), a list or a nested object. */
-async function checkEdits(ctx: Ctx, id: string, edits: Record<string, unknown>) {
+ *  true and every record stays named as approved), a list or a nested object. This checks the value's form
+ *  only: a value the command itself refuses, such as a name already taken, still fails the proposal. */
+async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | number>) {
   const row = await unwrap(ctx.db.from("agent_proposals").select("command, input").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
   if (!row) throw new CommandError("No such proposal.", 404, "not_found");
   const input = row.input as Record<string, unknown>;
-  const stray = Object.keys(edits).find(field => isIdField(field) || !(field in input) || typeof input[field] === "object");
+  const stray = Object.keys(edits).find(field => isIdField(field) || !Object.hasOwn(input, field) || typeof input[field] === "object");
   if (stray) throw new CommandError(`You can only change a value the agent proposed, not ${stray}.`, 400, "invalid_input");
   // An unknown command is refused by isProposable once begun, so there is no schema to check here.
   const definition = getCommandDefinition(row.command);
@@ -61,7 +62,7 @@ defineCommand({
   description: "Approve a change your agent proposed, which runs it now as you",
   input: z.object({
     proposalId,
-    edits: z.record(z.string(), z.json()).optional()
+    edits: z.record(z.string(), z.union([z.string(), z.number()])).optional()
       .describe("Values the person changed before approving; each must be a top-level text or number field the agent sent, not a record id, list or object"),
   }),
   roles: STAFF_ROLES,

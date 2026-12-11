@@ -296,9 +296,11 @@ field in every command's schema has a label, or the test fails.
   approvals cannot both run it. The command's own checks are the staleness check;
   a refusal marks the proposal `failed` and shows why.
 - A person may edit a proposal before approving (2026-12-11). Approve takes
-  optional `edits`, top-level fields the agent sent other than `id`; they are
-  checked against the command before the proposal is begun, so a bad edit leaves
-  it `pending`. `agent_proposals.edits` keeps them beside the agent's `input`,
+  optional `edits`, top-level text or number fields the agent sent, never a
+  record id; their form is checked against the command's schema before the
+  proposal is begun, so a malformed edit leaves it `pending`. A refusal by the
+  command itself still fails the proposal. `get_proposal_status` returns the
+  edits, so the agent can see what ran. `agent_proposals.edits` keeps them beside the agent's `input`,
   and the command runs with `input || edits`. Only text, number and dollars
   values are editable on the card.
 - Attribution needs no ledger change. The person's session commits, so `ui` is

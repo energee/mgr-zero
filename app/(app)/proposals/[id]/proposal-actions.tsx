@@ -27,7 +27,7 @@ export function ProposalDecision({ proposalId, model, title }: { proposalId: str
     const typed = values ? proposalEdits(model.rows, values) : { edits: {} };
     if ("error" in typed) return setError(typed.error);
     const { edits } = typed;
-    void run("approve_agent_proposal", { proposalId, ...(Object.keys(edits).length && { edits }) }, approved, { refresh: false, target: proposalId });
+    void run("approve_agent_proposal", { proposalId, edits }, approved, { refresh: false, target: proposalId });
   };
   const cancel = () => { setValues(null); setError(null); };
   const editing = values && { values, change: (field: string, text: string) => setValues({ ...values, [field]: text }) };

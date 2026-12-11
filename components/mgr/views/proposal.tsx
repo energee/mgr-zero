@@ -10,12 +10,14 @@ import type { ProposalViewModel } from "@/lib/mgr/proposal-view";
 /** A changed field reads "old, arrow, new", the old one struck through; a screen reader hears "was … now …".
  *  A field an edit leaves as it is says so. */
 function fieldDisplay({ value, was, unchanged }: ProposalViewModel["rows"][number]) {
-  if (unchanged) return <span>{value} <span className="text-muted-foreground">· unchanged</span></span>;
-  if (was === undefined) return value;
+  const changed = was !== undefined;
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
-    <span className="text-muted-foreground line-through"><span className="sr-only">was </span>{was}</span>
-    <DirectionIcon label={null} />
-    <span className="font-medium text-foreground"><span className="sr-only">now </span>{value}</span>
+    {changed && <>
+      <span className="text-muted-foreground line-through"><span className="sr-only">was </span>{was}</span>
+      <DirectionIcon label={null} />
+    </>}
+    <span className={changed ? "font-medium text-foreground" : undefined}>{changed && <span className="sr-only">now </span>}{value}</span>
+    {unchanged && <span className="text-muted-foreground">· unchanged</span>}
   </span>;
 }
 
@@ -23,8 +25,8 @@ function fieldDisplay({ value, was, unchanged }: ProposalViewModel["rows"][numbe
 export type ProposalEditing = { values: Record<string, string>; change: (field: string, text: string) => void };
 
 function fieldInput(row: ProposalViewModel["rows"][number], { values, change }: ProposalEditing, edit: NonNullable<ProposalViewModel["rows"][number]["edit"]>) {
-  return <div className="py-2">{E.edit(edit.kind === "money" ? `${row.label} ($)` : row.label, values[edit.field] ?? edit.text, "text", undefined, {
-    onChange: text => change(edit.field, text), inputMode: edit.kind === "text" ? undefined : "decimal",
+  return <div className="py-2">{E.edit(edit.kind === "money" ? `${row.label} ($)` : row.label, values[row.field] ?? edit.text, "text", undefined, {
+    onChange: text => change(row.field, text), inputMode: edit.kind === "text" ? undefined : "decimal",
     // The struck-through old value would vanish with the row, so it stays under the field.
     note: row.was === undefined ? undefined : <span className="text-sm text-muted-foreground">Was {row.was}</span>,
   })}</div>;
@@ -36,7 +38,7 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
   return <>
     {title ?? E.row(model.description, `Proposed by ${model.agentName}`)}
     {model.note && E.note(model.note.text, model.note.role)}
-    {model.rows.map(row => <div key={row.label}>{editing && row.edit ? fieldInput(row, editing, row.edit) : E.row(row.label, fieldDisplay(row))}</div>)}
+    {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, editing, row.edit) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
     {model.canDecide && (actions ?? E.btns(model.canEdit
       ? [["Approve", "p"], ["Edit", "g"], ["Decline", "g"]]
@@ -44,10 +46,11 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
   </>;
 }
 
-/** `decide` is the live card, with its decision and editing; the inventory frame leaves it out. */
+/** `decide` is the live card, with its decision and editing. The inventory frame leaves it out, and so does
+ *  the page of a change that is already decided, which passes false. */
 export function ProposalView({ model, decide, backHref }: { model: ProposalViewModel; decide?: ReactNode; backHref?: string }) {
   return <>
     {E.back("Changes to approve", "Review change", undefined, backHref)}
-    {decide ?? <ProposalCard model={model} />}
+    {decide || <ProposalCard model={model} />}
   </>;
 }
