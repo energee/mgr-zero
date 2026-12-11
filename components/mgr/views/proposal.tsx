@@ -7,9 +7,11 @@ import { E } from "@/components/mgr/e";
 import { DirectionIcon } from "@/components/mgr/icon";
 import type { ProposalViewModel } from "@/lib/mgr/proposal-view";
 
+type Row = ProposalViewModel["rows"][number];
+
 /** A changed field reads "old, arrow, new", the old one struck through; a screen reader hears "was … now …".
  *  A field an edit leaves as it is says so. */
-function fieldDisplay({ value, was, unchanged }: ProposalViewModel["rows"][number]) {
+function fieldDisplay({ value, was, unchanged }: Row) {
   const changed = was !== undefined;
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {changed && <>
@@ -24,7 +26,7 @@ function fieldDisplay({ value, was, unchanged }: ProposalViewModel["rows"][numbe
 /** While a person edits the card, `values` holds each editable field's text, keyed by field. */
 export type ProposalEditing = { values: Record<string, string>; change: (field: string, text: string) => void };
 
-function fieldInput(row: ProposalViewModel["rows"][number], { values, change }: ProposalEditing, edit: NonNullable<ProposalViewModel["rows"][number]["edit"]>) {
+function fieldInput(row: Row, edit: NonNullable<Row["edit"]>, { values, change }: ProposalEditing) {
   return <div className="py-2">{E.edit(edit.kind === "money" ? `${row.label} ($)` : row.label, values[row.field] ?? edit.text, "text", undefined, {
     onChange: text => change(row.field, text), inputMode: edit.kind === "text" ? undefined : "decimal",
     // The struck-through old value would vanish with the row, so it stays under the field.
@@ -38,7 +40,7 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
   return <>
     {title ?? E.row(model.description, `Proposed by ${model.agentName}`)}
     {model.note && E.note(model.note.text, model.note.role)}
-    {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, editing, row.edit) : E.row(row.label, fieldDisplay(row))}</div>)}
+    {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
     {model.canDecide && (actions ?? E.btns(model.canEdit
       ? [["Approve", "p"], ["Edit", "g"], ["Decline", "g"]]

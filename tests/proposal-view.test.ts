@@ -142,6 +142,11 @@ describe("proposalEdits", () => {
     expect(proposalEdits(odd, { name: "Cooler A", unitPriceCents: odd[1].edit!.text })).toEqual({ edits: {} });
   });
 
+  it("does not send a tiny number retyped in full", () => {
+    const tiny = toProposalViewProps({ ...proposal, rows: [{ field: "rate", value: 1e-7 }] }).rows;
+    expect(proposalEdits(tiny, { rate: "0.0000001" })).toEqual({ edits: {} });
+  });
+
   it("does not send a value typed differently but equal, and trims text", () => {
     expect(proposalEdits(rows, { name: " Akis ", abv: "5.20", unitPriceCents: "45" })).toEqual({ edits: {} });
     expect(proposalEdits(rows, { name: "Akis IPA " })).toEqual({ edits: { name: "Akis IPA" } });

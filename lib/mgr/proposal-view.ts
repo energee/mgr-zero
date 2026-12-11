@@ -76,7 +76,9 @@ export type ProposalViewModel = {
   note: { text: string; role: "note" | "alert" } | null;
 };
 
-function noteFor(status: string, failure: string | null, hasWarning: boolean, unread: string[], edited: boolean, unrecognised: boolean): ProposalViewModel["note"] {
+function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: {
+  status: string; failure: string | null; hasWarning: boolean; unread: string[]; edited: boolean; unrecognised: boolean;
+}): ProposalViewModel["note"] {
   if (status === "failed") return { text: `This change was not saved. ${failure}${edited ? " It ran with your changes." : ""}`, role: "alert" };
   if (status === "committed" && edited) return { text: "Approved with your changes and saved.", role: "note" };
   if (status !== "pending") return { text: CLOSED_NOTES[status], role: "note" };
@@ -98,28 +100,40 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     rows: viewRows,
     canDecide: status === "pending",
     canEdit: viewRows.some(row => row.edit),
-    note: noteFor(status, failure, rows.some(row => row.warning), uncompared(rows), edited, unrecognised),
+    note: noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
   };
 }
 
+/** One typed field as the value its command takes (dollars back in cents), or the message refusing it. */
+function typedValue(kind: FieldEdit["kind"], text: string, label: string): string | number | { error: string } {
+  if (kind === "text") return text;
+  if (kind === "number") return isNumber(text) ? Number(text) : { error: `Enter a number for ${label}.` };
+  const error = optionalMoneyError(text);
+  return error ? { error } : toCents(text)!;
+}
+
+/** The value an input's starting text stands for. It is MGR's own text, so it needs no checking, and a very
+ *  small or large number reads here though typedValue would refuse its exponent form ("1e-7"). */
+function proposedValue(kind: FieldEdit["kind"], text: string): string | number | undefined {
+  if (kind === "text") return text;
+  return kind === "number" ? Number(text) : toCents(text);
+}
+
 /** What a person typed into an edited card, as approve_agent_proposal's `edits`: only the fields whose value
- *  they changed, with dollars back in cents. A blank field is refused, because clearing a value means something
- *  different to each command. `typed` holds the input's text by field. */
+ *  they changed. A blank field is refused, because clearing a value means something different to each command.
+ *  `typed` holds the input's text by field. */
 export function proposalEdits(rows: ProposalViewModel["rows"], typed: Record<string, string>): { edits: Record<string, string | number> } | { error: string } {
   const edits: Record<string, string | number> = {};
   for (const { field, label, edit } of rows) {
     const text = edit && typed[field]?.trim();
+    const proposed = edit?.text.trim();
     // Left as the agent wrote it, whatever stray spaces or part cents that value holds.
-    if (!edit || text === undefined || text === edit.text.trim()) continue;
+    if (!edit || text === undefined || text === proposed) continue;
     if (text === "") return { error: `Enter ${label}, or decline the change.` };
-    if (edit.kind === "text") edits[field] = text;
-    else if (edit.kind === "money") {
-      const error = optionalMoneyError(text);
-      if (error) return { error };
-      // "45" over "45.00" is the same value, so it is not an edit.
-      if (toCents(text) !== toCents(edit.text)) edits[field] = toCents(text)!;
-    } else if (!isNumber(text)) return { error: `Enter a number for ${label}.` };
-    else if (Number(text) !== Number(edit.text)) edits[field] = Number(text);
+    const value = typedValue(edit.kind, text, label);
+    if (typeof value === "object") return value;
+    // "45" over "45.00" is the same value, so it is not an edit.
+    if (value !== proposedValue(edit.kind, proposed!)) edits[field] = value;
   }
   return { edits };
 }

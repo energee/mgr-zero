@@ -30,8 +30,8 @@ export function ProposalDecision({ proposalId, model, title }: { proposalId: str
     void run("approve_agent_proposal", { proposalId, edits }, approved, { refresh: false, target: proposalId });
   };
   const cancel = () => { setValues(null); setError(null); };
-  const editing = values && { values, change: (field: string, text: string) => setValues({ ...values, [field]: text }) };
-  return <ProposalCard model={model} title={title} editing={editing ?? undefined} actions={<>
+  const editing = values ? { values, change: (field: string, text: string) => setValues({ ...values, [field]: text }) } : undefined;
+  return <ProposalCard model={model} title={title} editing={editing} actions={<>
     <CommandFormFooter>
       {E.btn(values ? "Approve my version" : "Approve", kind("p"), undefined, approve)}
       {values
