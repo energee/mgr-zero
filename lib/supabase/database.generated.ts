@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agent_proposals": {
                   Row: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Update: {
-                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -5151,7 +5151,7 @@ isOneToOne: false
 { Args: { "b": string }; Returns: undefined
                            },
 "begin_agent_proposal":
-{ Args: { "p_brewery": string,"p_proposal": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_edits"?: Json,"p_proposal": string }; Returns: Json
                            },
 "begin_chat_installation":
 { Args: { "p_brewery": string,"p_provider": string,"p_redirect_uri": string,"p_request_id": string,"p_state_hash": string }; Returns: Json

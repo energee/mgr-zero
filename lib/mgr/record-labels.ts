@@ -62,6 +62,7 @@ export const RECORD_LABELS = {
   // Catalog, places and settings.
   location: { table: "locations", select: "id, name", label: named },
   brand: { table: "brands", select: "id, name", label: named },
+  style: { table: "styles", select: "id, name", label: named },
   format: { table: "formats", select: "id, name", label: named },
   price_group: { table: "price_groups", select: "id, name", label: named },
   sale_channel: { table: "sale_channels", select: "id, name", label: named },
