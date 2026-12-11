@@ -5,6 +5,7 @@ import { assert } from "vitest";
 import { describe, it, expect, beforeAll } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, pgSession, priceSku, sql } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { breweryDate } from "../lib/date-format";
 import "../lib/commands/all";
 
 let b: { id: string }, adminCtx: Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -31,6 +32,9 @@ beforeAll(async () => {
   const db = await asUser(custUser.email);
   custCtx = { db, userId: custUser.id, breweryId: b.id, roles: ["customer"], customerId };
 });
+
+/** The test brewery's today, in its own time zone. */
+const breweryToday = async () => breweryDate((await admin.from("breweries").select("timezone").eq("id", b.id).single()).data!.timezone);
 
 describe("portal commands", () => {
   it("rejects fractional packaged quantities at the command and direct RPC boundaries", async () => {
@@ -232,7 +236,7 @@ describe("portal commands", () => {
       shipToId: alternate.id,
       poNumber: "AFTER",
       note: "edited after definitive failure",
-      requestedShipDate: "2026-10-03",
+      requestedShipDate: "2099-10-03",
       lines: [{ skuId, qty: 4 }],
     };
     await runCommand("portal_update_draft_order", { orderId: made.order_id, ...reviewed }, custCtx);
@@ -247,7 +251,7 @@ describe("portal commands", () => {
         ship_to_id: alternate.id,
         po_number: "AFTER",
         note: "edited after definitive failure",
-        requested_ship_date: "2026-10-03",
+        requested_ship_date: "2099-10-03",
       });
     expect((await admin.from("order_lines").select("sku_id,qty_ordered").eq("order_id", made.order_id)).data)
       .toEqual([{ sku_id: skuId, qty_ordered: 4 }]);
@@ -611,6 +615,25 @@ describe("account and invoice reads", () => {
     expect(acct.shipTos.map((s) => s.id)).toContain(shipToId);
     expect(acct.membership.userId).toBe(custCtx.userId);
     expect(acct.deposits).toEqual([]);
+    expect((acct as { today?: string }).today).toBe(await breweryToday());
+  });
+
+  it("refuses a requested date before the brewery's today, at quote and at submit", async () => {
+    const configured = await seedLocation(b.id, { name: "Past date WH" });
+    await runCommand("set_portal_fulfillment_source", { locationId: configured.id }, adminCtx);
+    const today = await breweryToday();
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    await expect(runCommand("portal_quote_order", { shipToId, requestedShipDate: yesterday, lines: [{ skuId, qty: 1 }] }, custCtx))
+      .rejects.toThrow(/today or later/);
+    // A draft may keep a date that has since passed, but it cannot be submitted with it.
+    const draft = await runCommand("portal_create_order", { shipToId, requestedShipDate: yesterday, lines: [{ skuId, qty: 1 }] }, custCtx) as { order_id: string };
+    await expect(runCommand("portal_submit_order", { orderId: draft.order_id }, custCtx)).rejects.toThrow(/today or later/);
+    expect((await admin.from("orders").select("status").eq("id", draft.order_id).single()).data?.status).toBe("draft");
+    const quote = await runCommand("portal_quote_order", { shipToId, requestedShipDate: today, lines: [{ skuId, qty: 1 }] }, custCtx) as { quoteId: string };
+    expect(quote.quoteId).toBeTruthy();
+    // Staff may still date an order in the past.
+    const staffOrder = await runCommand("create_order", { kind: "wholesale", customerId, shipToId, fromLocationId: configured.id, requestedShipDate: yesterday, lines: [{ skuId, qty: 1 }] }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId: staffOrder.order_id }, adminCtx);
   });
 
   it("portal_invoice returns the caller's own invoice with lines, and not_found for another customer's", async () => {

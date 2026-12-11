@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialOrderChoices, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOption } from "@/lib/order-form-rules";
+import { initialOrderChoices, isUnavailableSku, orderFormReadiness, orderQtyError, skuPickerChannel, toSkuOption } from "@/lib/order-form-rules";
 
 const catalog = { customers: 1, locations: 1, skus: 1 };
 const line = { skuId: "sku-1", qty: "12" };
@@ -130,5 +130,17 @@ describe("initialOrderChoices (#1506)", () => {
     expect(initialOrderChoices(customers, [warehouse, { id: "l2" }], undefined, "gone").fromLocationId).toBe("");
     expect(initialOrderChoices(customers, [warehouse, { id: "l2" }], undefined, null).fromLocationId).toBe("");
     expect(initialOrderChoices(customers, [warehouse], undefined, "l2").fromLocationId).toBe("l1");
+  });
+});
+
+describe("orderQtyError", () => {
+  it("refuses a blank, zero, negative or too large quantity under the field, with no line number", () => {
+    for (const qty of ["", "0", "-3", "abc"]) expect(orderQtyError(qty)).toBe("Enter a quantity above zero.");
+    expect(orderQtyError("10000000000")).toBe("Enter at most 9,999,999,999.99.");
+    expect(orderQtyError("1e3")).toMatch(/exponent notation/);
+  });
+
+  it("accepts a positive quantity, however far it is over stock", () => {
+    for (const qty of ["1", "0.5", "999"]) expect(orderQtyError(qty)).toBeUndefined();
   });
 });

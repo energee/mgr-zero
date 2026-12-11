@@ -2,7 +2,7 @@
 // here. Only the person the agent acts for can read it, by RLS.
 import { cache } from "react";
 import { ProposalView } from "@/components/mgr/views/proposal";
-import { agentNames } from "@/lib/agent/agent-names";
+import { agentGrants, agentNames } from "@/lib/agent/agent-names";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { getCommandDefinition } from "@/lib/commands/registry";
@@ -31,10 +31,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, proposal } = await getProposalPageData(id);
-  const [rows, nameOf] = await Promise.all([labelProposal(ctx, proposal.command, proposal.input), agentNames()]);
+  const [rows, grants] = await Promise.all([labelProposal(ctx, proposal.command, proposal.input), agentGrants()]);
   const definition = getCommandDefinition(proposal.command);
   const model = toProposalViewProps({
-    agentName: nameOf(proposal.clientId), status: proposal.status, failure: proposal.failure, rows,
+    agentName: agentNames(grants)(proposal.clientId), status: proposal.status, failure: proposal.failure, rows,
     description: definition?.description ?? proposal.command, undo: definition?.compensation ?? "This agent did not say how to undo it.",
   });
   return <ProposalView model={model} backHref="/proposals" actions={<ProposalActions proposalId={id} />} />;
