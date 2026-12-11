@@ -5,7 +5,7 @@ import { toRecipientViews, type LotTraceRecipientView, type LotTraceSnapshot } f
 import { sentenceCase } from "./labels";
 
 export type MaterialLotTraceSnapshot = {
-  lot: { id: string; code: string; material: string; unit: string; vendor: string | null; received_on: string; best_by: string | null };
+  lot: { id: string; code: string; material: string; unit: string; vendor: string | null; received_on: string | null; best_by: string | null };
   on_hand: number;
   used: { id: string; qty: number; at: string; stage: string; batch_id: string | null; run_id: string | null }[];
   batches: { id: string; batch_no: number; brewed_on: string | null; closed_at: string | null; in_vessel?: string | null }[];
@@ -28,7 +28,7 @@ export function toMaterialLotTraceViewProps(snapshot: MaterialLotTraceSnapshot, 
   const runs = new Map(snapshot.runs.map(run => [run.id, run]));
   return {
     title: snapshot.lot.code, backHref,
-    detail: [snapshot.lot.material, snapshot.lot.vendor, `received ${formatDate(snapshot.lot.received_on)}`].filter(Boolean).join(" · "),
+    detail: [snapshot.lot.material, snapshot.lot.vendor, snapshot.lot.received_on && `received ${formatDate(snapshot.lot.received_on)}`].filter(Boolean).join(" · "),
     balance: `${Number(snapshot.on_hand)} ${snapshot.lot.unit} recorded on hand`,
     uses: snapshot.used.map(use => ({
       id: use.id,
