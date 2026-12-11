@@ -576,3 +576,13 @@ describe("ordered line names", () => {
     expect(toOrderViewProps(orderConfirmedWholesale).lines.find(l => l.key === first.id)?.name).toBe(first.skus?.name);
   });
 });
+
+describe("Order page quantity correction", () => {
+  it("draws an edited Ordered quantity's correction under its field, on desk and phone", () => {
+    const model = toOrderViewProps(orderConfirmedWholesale);
+    const key = model.lines[0]!.key;
+    const html = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "-3" }, quantityErrors: { [key]: "Enter a quantity above zero." }, onQuantity: () => {} }));
+    // The table (desk) and the list (phone) each draw the field.
+    expect(html.match(/Enter a quantity above zero\./g)).toHaveLength(2);
+  });
+});
