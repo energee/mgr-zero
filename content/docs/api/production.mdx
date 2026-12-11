@@ -248,7 +248,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Each brewed batch of a recipe, newest first: OG, FG, ABV, apparent attenuation and brewhouse efficiency from its gravity readings and knockout, beside what its own version predicted and assumed. A batch split across tanks that held beer at the same time comes once per tank, with that tank's vessel name and figures and the batch's efficiency. Also each brewed batch of another recipe whose own version has the same mash lines as the requested version (latest by default), with its recipeName, OG and efficiency and no FG, ABV or attenuation; sameGrainBill marks every batch on that grain bill. A batch started from a transfer (record_cellar_transfer with toBatchId) is not listed: it has no brew record and its first reading is beer already fermenting. A figure is null when an input is missing, and efficiency is null until the batch closes. Computed on read, never stored
+Each brewed batch of a recipe, newest first: OG, FG, ABV, apparent attenuation and brewhouse efficiency (the grain's: a kettle sugar's points come out of the OG first) from its gravity readings and knockout, beside what its own version predicted and assumed. A batch split across tanks that held beer at the same time comes once per tank, with that tank's vessel name and figures and the batch's efficiency. Also each brewed batch of another recipe whose own version has the same mash lines as the requested version (latest by default), with its recipeName, OG and efficiency and no FG, ABV or attenuation; sameGrainBill marks every batch on that grain bill. A batch started from a transfer (record_cellar_transfer with toBatchId) is not listed: it has no brew record and its first reading is beer already fermenting. A figure is null when an input is missing, and efficiency is null until the batch closes. Computed on read, never stored
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -286,7 +286,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Each brewed, closed batch not started from a transfer whose copy's mash lines all have an extract potential, with the grain bill (gristKey), yeast materials and saccharification rest of that copy, and the brewhouse efficiency and apparent attenuation it measured (attenuation only from a last gravity reading taken at least 7 days after brew day, on the brewery's calendar, and below the first)
+Each brewed, closed batch not started from a transfer whose copy predicts gravity (every mash line has an extract potential and every mash line and kettle sugar is stocked by weight), with the grain bill (gristKey, from the mash lines alone), yeast materials and saccharification rest of that copy, and the brewhouse efficiency (the grain's, with any kettle sugar's points taken out of the OG first) and apparent attenuation it measured (attenuation only from a last gravity reading taken at least 7 days after brew day, on the brewery's calendar, and below the first)
 
 Takes no input.
 
