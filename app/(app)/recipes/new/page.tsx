@@ -1,6 +1,6 @@
 // app/(app)/recipes/new/page.tsx — a recipe that does not exist yet: the
 // Recipe editor (../[id]/recipe-version-form.tsx) with the parent fields on
-// top: the brand (New brand… when the person may create one), then the name,
+// top: the brand ("+ Add" for a new brand when the person may create one), then the name,
 // which a brand makes an optional description. One save runs create_recipe
 // then create_recipe_version and lands on the recipe.
 import { getActiveBrewery } from "@/lib/brewery";

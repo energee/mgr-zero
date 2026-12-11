@@ -128,7 +128,7 @@ export function RecipeNameSheet({ name, branded, note, onSave, busy, error, trig
   </CommandForm>;
 }
 
-/** New brand, opened from the Brand pick's New brand… option: Create brand runs upsert_brand with the name, the alias
+/** New brand, opened from the "+ Add" button beside the Brand pick: Create brand runs upsert_brand with the name, the alias
  *  and the recipe's predicted ABV (`abv`, a percent; absent without a prediction), then hands the new brand's id to
  *  `onCreated`, which picks or links it, and closes. A failed save keeps the sheet open with its message. */
 export function NewBrandSheet({ open, onOpenChange, abv, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; abv?: number; onCreated: (brandId: string) => void }) {

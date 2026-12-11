@@ -2,8 +2,8 @@
 // recipe is before its sheet is saved. The brand it brews, then its name and a
 // note. A recipe with a brand is titled by it (recipeTitle), so its name is
 // then an optional Description; without a brand the Name is required. The
-// brand's hint sits under its picker, which also offers New brand… when the
-// caller can create one (onNewBrand opens the New brand sheet). Fields only,
+// brand's hint sits under its picker, with a "+ Add" button beside it when the
+// caller can create a brand (AddBrandButton; onNewBrand opens the New brand sheet). Fields only,
 // no form or layout of their own (RecipeView's parentForm row lays them out
 // side by side): the live editor (app/(app)/recipes/[id]/recipe-version-form.tsx)
 // draws them there, above the blank sheet, so one save creates both. A saved
@@ -15,7 +15,11 @@
 // optional alias, over Create brand (upsert_brand, live in schedule-sheets.tsx).
 "use client";
 
-import { NEW_BRAND, brandPickOptions } from "@/lib/mgr/labels";
+import { brandPickOptions } from "@/lib/mgr/labels";
+import { PlusSignIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/mgr/icon";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useId, useState } from "react";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
@@ -36,7 +40,7 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
   branded?: boolean;
   values?: NewRecipeValues;
   onChange?: (values: NewRecipeValues) => void;
-  /** Offers New brand… in the Brand pick; picking it calls this. Omitted when the person cannot create a brand. */
+  /** Draws "+ Add" beside the Brand pick; pressing it calls this. Omitted when the person cannot create a brand. */
   onNewBrand?: () => void;
   busy?: boolean;
 }) {
@@ -45,17 +49,29 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
   const v = onChange ? (values ?? draft) : draft;
   const set = (patch: Partial<NewRecipeValues>) => { const next = { ...v, ...patch }; setDraft(next); onChange?.(next); };
   const hasBrand = brands ? v.brandId !== "" : Boolean(branded);
-  const brandOptions = brandPickOptions(brands ?? [], { value: NONE, label: "Not decided" }, Boolean(onNewBrand));
+  const brandOptions = brandPickOptions(brands ?? [], { value: NONE, label: "Not decided" });
   return (
     <>
-      {brands ? E.pick("Brand · optional", v.brandId || NONE, brandOptions, {
-        onChange: (x) => (x === NEW_BRAND ? onNewBrand?.() : set({ brandId: x === NONE ? "" : x })), disabled: busy,
-        description: <FieldDescription>The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.</FieldDescription>,
-      }) : null}
+      {brands ? (
+        <div className="flex w-full flex-col gap-2 @md:w-64">
+          {/* The pick and its + Add share a row, the button level with the select; the pair takes a field's width plus the button's. */}
+          <div className="flex items-end gap-1">
+            <div className="min-w-0 flex-1">{E.pick("Brand · optional", v.brandId || NONE, brandOptions, { onChange: (x) => set({ brandId: x === NONE ? "" : x }), disabled: busy })}</div>
+            {onNewBrand ? <AddBrandButton onClick={onNewBrand} disabled={busy} /> : null}
+          </div>
+          <FieldDescription>The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.</FieldDescription>
+        </div>
+      ) : null}
       {E.edit(nameLabel(hasBrand), v.name, "text", undefined, { onChange: (nextValue: string) => set({ name: nextValue }), id: `${id}-name`, disabled: busy, required: !hasBrand })}
       {E.edit("Note · optional", v.note, "text", undefined, { onChange: (nextValue: string) => set({ note: nextValue }), id: `${id}-note`, disabled: busy })}
     </>
   );
+}
+
+/** "+ Add" beside a recipe's Brand pick: opens the New brand sheet. A quiet (ghost) button, so it does not compete
+ *  with the page's own save. */
+export function AddBrandButton({ onClick, disabled = false, className }: { onClick: () => void; disabled?: boolean; className?: string }) {
+  return <Button type="button" variant="ghost" size="sm" onClick={onClick} disabled={disabled} aria-label="New brand" className={cn("w-fit", className)}><Icon icon={PlusSignIcon} />Add</Button>;
 }
 
 /** The Recipe name sheet's body: a saved recipe's name (its Description when it brews a brand) and note, and the Save

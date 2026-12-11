@@ -350,7 +350,7 @@ export const recipeHazyV4: RecipeViewModel = {
   saved: "Aug 28, 2026",
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
-  brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }, true) },
+  brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }) },
   priceGroup: "3",
   priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
