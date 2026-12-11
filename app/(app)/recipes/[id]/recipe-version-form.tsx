@@ -248,7 +248,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   }
   // What the sheet still lacks, named for the brewer; Save stays disabled until it is null.
   // A new recipe with a brand is titled by it, so only one without needs a name.
-  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, efficiency: numbers.efficiency, attenuation: numbers.attenuation });
+  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, water, efficiency: numbers.efficiency, attenuation: numbers.attenuation });
   // A recipe being created has nothing saved to differ from: its bar is always up.
   const dirty = creating || shouldKeepDraft(start, draft);
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.

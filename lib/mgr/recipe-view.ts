@@ -40,7 +40,7 @@ import { sentenceCase } from "./labels";
 import { plannedBarrelsError } from "./schedule-batch-view";
 import { submitReason } from "./submit-reason";
 import type { RecipeCostTable } from "./recipe-cost-view";
-import { READING_BOUNDS } from "@/lib/composer/offline-policy";
+import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
   ingredientTiming, lineReady, materialLookup, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
@@ -227,8 +227,10 @@ const wholeAtLeast = (min: number) => (n: number) => Number.isInteger(n) && n >=
 export function draftBlocker(input: {
   name?: string; lines: IngredientLine[]; mashSchedule: MashStep[]; efficiency: string; attenuation: string;
   numbers?: Partial<Record<RecipeNumberKey, string>>; fermentationSchedule?: FermentationStage[]; batchBbl?: string;
+  /** The Water sheet's numbers, in gallons whichever unit they were typed in. */
+  water?: Pick<WaterDraft, "mashGal" | "spargeGal" | "targetMashPh">;
 }): string | null {
-  const n = input.numbers ?? {};
+  const n = input.numbers ?? {}, w = input.water;
   const limits = { boilMinutes: n.boilMin?.trim() ? Number(n.boilMin) : undefined, fermentationDays: scheduleDays(input.fermentationSchedule ?? []) };
   const timings = input.lines.filter((l) => l.materialId).flatMap((line) => {
     const range = timingOutOfRange(line.stage, toIngredientFields(line).timing, limits);
@@ -248,6 +250,9 @@ export function draftBlocker(input: {
     [!optionalOk(n.whirlpoolRest, wholeAtLeast(0)), "a whirlpool rest of zero or more whole minutes"],
     [!optionalOk(n.whirlpoolTemp, inTempRange), "a whirlpool temperature from 25 to 212 °F"],
     [!optionalOk(n.knockoutTemp, inTempRange), "a knockout temperature from 25 to 212 °F"],
+    [!optionalOk(w?.mashGal, (v) => v > 0), "mash water above zero"],
+    [!optionalOk(w?.spargeGal, (v) => v >= 0), "sparge water of zero or more"],
+    [!optionalOk(w?.targetMashPh, (v) => v >= MASH_PH_BOUNDS.min && v <= MASH_PH_BOUNDS.max), `a target mash pH from ${MASH_PH_BOUNDS.min} to ${MASH_PH_BOUNDS.max}`],
   ];
   return submitReason([...needs.filter(([missing]) => missing).map(([, need]) => need), ...timings]);
 }
