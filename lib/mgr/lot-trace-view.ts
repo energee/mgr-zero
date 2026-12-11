@@ -80,7 +80,9 @@ export function toRecipientViews(recipients: LotTraceSnapshot["recipients"], bac
 
 /** `timeZone` is breweries.timezone: a transfer or movement is dated by the brewery's day, not its UTC prefix (#442). */
 export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backHref?: string): LotTraceViewModel {
-  const sku = ownedSku(s.lot.brand, s.movements[0]?.sku ?? "");
+  // A lot is one brand; when its movements name several SKUs, the header names only the brand.
+  const skus = new Set(s.movements.map(movement => movement.sku));
+  const sku = skus.size === 1 ? ownedSku(s.lot.brand, s.movements[0].sku) : s.lot.brand;
   return {
     backHref,
     title: s.lot.code,
@@ -104,7 +106,7 @@ export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backH
       id: movement.id,
       title: `${movement.qty > 0 ? "+" : ""}${movement.qty} · ${sentenceCase(movement.type)} · ${ownedSku(s.lot.brand, movement.sku)}`,
       detail: `${movement.location} · ${movement.bin} · ${formatDate(movement.created_at, timeZone)}`,
-      trailing: `${movement.bbl} bbl recorded`,
+      trailing: `${bblFixed(movement.bbl)} recorded`,
       sourceHref: movement.source_movement_id ? `#movement-${movement.source_movement_id}` : undefined,
       reference: movement.ref_label ?? undefined,
       referenceHref: backHref && movement.ref && movement.ref_kind === "invoice" ? `/invoices/${movement.ref}` : undefined,

@@ -187,7 +187,7 @@ describe("successful record metadata", () => {
       runPageQuery: async (name: string, input: { recipeId: string; version?: number }) => {
         expect(name).toBe("get_recipe");
         expect(input.recipeId).toBe(MISSING);
-        return { recipe: { name: "Cedar pale" }, version: { version: input.version ?? 3 } };
+        return { recipe: { name: "Cedar pale", title: "Cedar pale" }, version: { version: input.version ?? 3 } };
       },
     });
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", { ...bindings, ...data });
@@ -239,14 +239,14 @@ describe("the recipe page picks the editor or the read-out", () => {
       runPageQuery: async (_name: string, input: { version?: number }) => {
         if (input.version !== undefined && !copies.includes(input.version)) throw new CommandError("recipe version not found", 404, "not_found");
         const number = input.version ?? copies[0];
-        return { recipe: { id: MISSING, name: "Cedar pale", brand_id: null }, versions: copies, version: number === undefined ? null : { id: `copy-${number}`, version: number } };
+        return { recipe: { id: MISSING, name: "Cedar pale", title: "Cedar pale", description: null, brand_id: null }, versions: copies, version: number === undefined ? null : { id: `copy-${number}`, version: number } };
       },
     });
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", {
       ...bindings, ...data, RecipeEditor, RecipeView,
       runCommand: async (name: string) => (name === "get_recipe_outcomes" ? { batches: [] } : name === "get_gravity_unit" ? { effective: "plato" } : []),
       toRecipeMaterial: (m: unknown) => m, toWaterProfileOption: (p: unknown) => p, toMaterialCosts: (rows: unknown) => rows,
-      toRecipePageModel: (s: { recipe: { name: string } }) => ({ title: s.recipe.name, saved: "Nov 3, 2026" }),
+      toRecipePageModel: (s: { recipe: { name: string } }) => ({ title: s.recipe.name, description: "Pale test 2", saved: "Nov 3, 2026" }),
       versionToDraft: (s: { version: { version: number } | null }) => (s.version ? { copy: s.version.version } : null),
       shouldKeepDraft: (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b),
       loadedNotice: (_outcomes: unknown, version: number) => `loaded ${version}`,
@@ -258,7 +258,7 @@ describe("the recipe page picks the editor or the read-out", () => {
     const drawn = await open({});
     expect(drawn.type).toBe(RecipeEditor);
     expect(drawn.key).toBe("copy-3");
-    expect(drawn.props).toMatchObject({ recipeId: MISSING, title: "Cedar pale", backHref: "/recipes", initial: { copy: 3 }, baseVersionId: "copy-3", page: { saved: "Nov 3, 2026" } });
+    expect(drawn.props).toMatchObject({ recipeId: MISSING, title: "Cedar pale", backHref: "/recipes", initial: { copy: 3 }, baseVersionId: "copy-3", page: { description: "Pale test 2", saved: "Nov 3, 2026" } });
     expect(drawn.props.loaded).toBeUndefined();
   });
 

@@ -37,8 +37,20 @@ export type OrderFormReadiness = {
 /** Only a wholly empty spare row may be omitted from the order. */
 export const isBlankLine = (l: { skuId: string; qty: string }) => !l.skuId && !l.qty.trim();
 
+/** A typed quantity an order line takes: a finite number above zero, at most 9,999,999,999.99. */
+const isOrderQty = (qty: string) => isNumber(qty) && Number(qty) > 0 && Number(qty) <= 9_999_999_999.99;
+
 /** Every entered row needs a SKU and a finite, positive quantity. */
-export const isCompleteLine = (l: { skuId: string; qty: string }) => Boolean(l.skuId) && isNumber(l.qty) && Number(l.qty) > 0 && Number(l.qty) <= 9_999_999_999.99;
+export const isCompleteLine = (l: { skuId: string; qty: string }) => Boolean(l.skuId) && isOrderQty(l.qty);
+
+/** A line's quantity correction, short and naming no line, as it sits under
+ *  the field in a narrow column: Confirm order and the Order page's line edit.
+ *  Over stock is not an error here; those pages warn of it and leave it to staff. */
+export function orderQtyError(qty: string): string | undefined {
+  if (isOrderQty(qty)) return undefined;
+  if (isNumber(qty) && Number(qty) > 0) return "Enter at most 9,999,999,999.99.";
+  return numberNotationError(qty) ?? "Enter a quantity above zero.";
+}
 
 /** A line's corrections, one per field that is wrong, so each marks its own
  *  control. `sku` and `qty` are its SKU picker's and quantity's messages. */
@@ -49,10 +61,9 @@ export type LineErrors = { sku?: string; qty?: string };
 export function orderLineError(line: { skuId: string; qty: string }, index: number, count: number): LineErrors {
   if (isBlankLine(line)) return {};
   const remove = count > 1 ? ", or remove the line" : "";
-  const qty = Number(line.qty);
   return {
     ...(line.skuId ? {} : { sku: `Line ${index + 1}: select a SKU${remove}.` }),
-    ...(isNumber(line.qty) && qty > 0 && qty <= 9_999_999_999.99 ? {} : { qty: numberNotationError(line.qty) ?? `Line ${index + 1}: enter a quantity greater than zero and at most 9,999,999,999.99${remove}.` }),
+    ...(isOrderQty(line.qty) ? {} : { qty: numberNotationError(line.qty) ?? `Line ${index + 1}: enter a quantity greater than zero and at most 9,999,999,999.99${remove}.` }),
   };
 }
 

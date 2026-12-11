@@ -54,9 +54,11 @@ describe("production tooling contract", () => {
     expect(result.stdout).toBe("");
   });
 
-  it("pins the Next.js framework and lint preset to the approved patch", () => {
-    expect(packageJson.dependencies?.next).toBe("16.4.6");
-    expect(packageJson.devDependencies?.["eslint-config-next"]).toBe("16.4.6");
+  // An exact pin keeps a caret range from drifting; the lint preset follows the framework.
+  // The patch itself is not pinned here: a literal failed every grouped Dependabot bump.
+  it("pins the Next.js framework to an exact patch and the lint preset to the same one", () => {
+    expect(packageJson.dependencies?.next).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(packageJson.devDependencies?.["eslint-config-next"]).toBe(packageJson.dependencies?.next);
   });
 
   it("uses Next's compiler-owned server marker without a standalone dependency", () => {

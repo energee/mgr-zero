@@ -1,6 +1,8 @@
 // app/(app)/orders/[id]/confirm/confirm-buttons.tsx — the live half of the
 // Confirm order review. Each line's quantity is the shared number field, and
-// the stock and ATP judgments follow the edited quantities. While a quantity
+// the stock and ATP judgments follow the edited quantities: over stock is a
+// warning beside the line, while a zero, negative or blank quantity shows its
+// correction under the field and holds Save lines. While a quantity
 // differs from the order, the verbs are a required Reason and Save lines
 // (adjust_order_lines, which leaves a submitted order unallocated), or Discard
 // changes; otherwise they are confirm_order, in the footer that sticks to the
@@ -62,7 +64,7 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
   );
   // The form submits only Save lines; Reason is required while it shows.
   return <form className="contents" onSubmit={edit.onSubmit}>
-    <ConfirmOrderView model={model} readOnly={Boolean(warnings)} quantities={qtys} onQuantity={warnings ? undefined : edit.setQty}
+    <ConfirmOrderView model={model} readOnly={Boolean(warnings)} quantities={qtys} quantityErrors={edit.qtyErrors} onQuantity={warnings ? undefined : edit.setQty}
       reason={edit.reason} onReason={changed && !warnings ? edit.setReason : undefined} footer={footer} />
   </form>;
 }
