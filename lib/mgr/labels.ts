@@ -59,6 +59,11 @@ export const nameWithAlias = (r: { name: string; alias?: string | null }) => (r.
 export const NEW_BRAND = "new-brand";
 export const NEW_BRAND_OPTION = { value: NEW_BRAND, label: "New brand…" };
 
+/** A recipe's Brand pick: the "none" choice, then New brand… (when the person may create one) so it is
+ *  reachable without scrolling past every brand, then each brand as nameWithAlias. */
+export const brandPickOptions = (brands: { id: string; name: string; alias?: string | null }[], none: { value: string; label: string }, canCreate: boolean) =>
+  [none, ...(canCreate ? [NEW_BRAND_OPTION] : []), ...brands.map((b) => ({ value: b.id, label: nameWithAlias(b) }))];
+
 /** A recipe as its title reads it: its own name (optional once it brews a brand) and the brand it brews. */
 export type TitledRecipe = { name: string | null; brand: { name: string; alias?: string | null } | null };
 

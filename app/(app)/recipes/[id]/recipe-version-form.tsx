@@ -60,7 +60,7 @@ import { RecipeView } from "@/components/mgr/views/recipe";
 import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand } from "@/components/mgr/views/new-recipe";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
-import { NEW_BRAND, NEW_BRAND_OPTION, nameWithAlias } from "@/lib/mgr/labels";
+import { NEW_BRAND, brandPickOptions } from "@/lib/mgr/labels";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
@@ -283,7 +283,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       model={{
         ...page, title, backHref, batchBbl, ...numbers, notes,
         // A recipe being created picks its brand in the parent fields; a saved one in its sentence.
-        brand: creating ? undefined : { value: brandId ?? "", options: [{ value: "", label: "No brand yet" }, ...brands.map((b) => ({ value: b.id, label: nameWithAlias(b) })), ...(canCreateBrand ? [NEW_BRAND_OPTION] : [])] },
+        brand: creating ? undefined : { value: brandId ?? "", options: brandPickOptions(brands, { value: "", label: "No brand yet" }, canCreateBrand) },
         ingredients: lines.map((l, i) => ({
           key: `${i}-${l.materialId}`, title: material.name(l.materialId), ...ingredientCells(l.stage, l.timingMinutes, l.perBblQty, material.unit(l.materialId)),
           edit: (trigger) => <IngredientSheet line={l} {...ingredientSheet} onSave={(f) => change({ lines: upsertAt(draft.lines, i, f) })} onDelete={() => change({ lines: removeAt(draft.lines, i) })} trigger={trigger} />,

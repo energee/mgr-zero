@@ -15,7 +15,7 @@
 // optional alias, over Create brand (upsert_brand, live in schedule-sheets.tsx).
 "use client";
 
-import { NEW_BRAND, NEW_BRAND_OPTION, nameWithAlias } from "@/lib/mgr/labels";
+import { NEW_BRAND, brandPickOptions } from "@/lib/mgr/labels";
 import { useId, useState } from "react";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
@@ -45,7 +45,7 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
   const v = onChange ? (values ?? draft) : draft;
   const set = (patch: Partial<NewRecipeValues>) => { const next = { ...v, ...patch }; setDraft(next); onChange?.(next); };
   const hasBrand = brands ? v.brandId !== "" : Boolean(branded);
-  const brandOptions = [{ value: NONE, label: "Not decided" }, ...(brands ?? []).map((b) => ({ value: b.id, label: nameWithAlias(b) })), ...(onNewBrand ? [NEW_BRAND_OPTION] : [])];
+  const brandOptions = brandPickOptions(brands ?? [], { value: NONE, label: "Not decided" }, Boolean(onNewBrand));
   return (
     <>
       {brands ? E.pick("Brand · optional", v.brandId || NONE, brandOptions, {
