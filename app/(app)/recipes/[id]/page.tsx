@@ -1,6 +1,6 @@
 // app/(app)/recipes/[id]/page.tsx — the one recipe page. It opens the current
 // saved copy in the editor (recipe-version-form.tsx), with the recipe's brand
-// and the brands to pick from (with New brand… when the person may create one), its name and note as stored (for Edit
+// and the brands to pick from (with "+ Add" for a new brand when the person may create one), its name and note as stored (for Edit
 // name and note) and, from toRecipePageModel, its title and description, the saved date,
 // Schedule batch, the figures the saved copy froze, Batch actuals
 // (get_recipe_outcomes, asked for the copy being shown, whose grain bill decides
