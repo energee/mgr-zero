@@ -18,6 +18,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS as L, type Row } from "@/lib/mgr/record-labels";
 import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/mgr/search-view";
 import { stateOrCountry } from "@/lib/mgr/ship-to-view";
+import { recipesMatching } from "./production";
 
 export const SEARCH_KINDS = [
   "sku", "order", "invoice", "lot", "customer", "po", "batch", "material_lot", "packaging_run", "transfer", "route",
@@ -132,8 +133,9 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string): Promise<SearchHit[
       return rows.map((r) => hit(r.id as string, L.route.label(r), `Route · ${formatDate(r.delivery_date as string)}`, `/routes/${r.id}`));
     }
     case "recipe": {
-      const rows = await unwrap(ctx.db.from(L.recipe.table).select(L.recipe.select).eq("brewery_id", b).regexIMatch("name", prefix).limit(LIMIT)) as Row[];
-      return rows.map((r) => hit(r.id as string, L.recipe.label(r), "Recipe", `/recipes/${r.id}`));
+      // By its own name or its brand's name or alias: what its title shows.
+      const rows = await recipesMatching(ctx, prefix, LIMIT);
+      return rows.map((r) => hit(r.id, L.recipe.label(r), "Recipe", `/recipes/${r.id}`));
     }
     case "vessel": {
       const rows = await unwrap(ctx.db.from(L.vessel.table).select(L.vessel.select).eq("brewery_id", b).regexIMatch("name", prefix).limit(LIMIT)) as Row[];

@@ -35,7 +35,7 @@ const version: NonNullable<RecipeSnapshot["version"]> = {
   fermentation_schedule: [{ name: "Primary", kind: "primary", tempF: 68, days: 7 }],
 };
 const snapshot: RecipeSnapshot = {
-  recipe: { id: "r1", name: "Pale", brand_id: null, note: null },
+  recipe: { id: "r1", name: "Pale", title: "Pale", description: null, brand_id: null, note: null },
   version,
   versions: [3, 2, 1],
   ingredients: [
