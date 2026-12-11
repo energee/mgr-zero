@@ -55,7 +55,8 @@ export function toShipmentDoneViewProps({ order, invoice, lines, backHref, invoi
     const short = l.short_reason ? ` · short: ${l.short_reason}` : "";
     tape.push([`−${qty} ${name} · removed for sale${dest ? ` · ships to ${dest}` : ""}${short}`, saleVolume(qty, l.bbl_per_unit)]);
   }
-  if (invoice) tape.push([inv, "invoiced now"]);
+  // An on-delivery invoice exists only once its delivery raised it.
+  if (invoice) tape.push([inv, invoiceTiming === "on_delivery" ? "invoiced at delivery" : "invoiced now"]);
   const href = invoice ? invoiceHref : undefined;
   return {
     backTo: docNo("ORD", order.order_no, "Order"),

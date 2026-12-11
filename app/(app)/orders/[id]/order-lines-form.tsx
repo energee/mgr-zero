@@ -3,7 +3,9 @@
 // line, and Add line appends one that picks its SKU. Once anything differs from
 // the order, a required Reason (one of ORDER_CHANGE_REASONS: the order is
 // confirmed or picked) with its Note, Save lines (adjust_order_lines with every
-// kept and added line) and Discard changes appear under the lines. A save remounts
+// kept and added line) and Discard changes appear under the lines. A zero,
+// negative or blank quantity shows its correction under the field and holds
+// Save lines (orderQtyError); over stock only warns. A save remounts
 // OrderLinesEditor (keyed on the saved lines) with fresh state, while
 // OrderLinesForm keeps that save's ATP warnings under the lines, after
 // "Lines saved." (#1088). useLineQuantities and SaveLinesActions are shared
@@ -17,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { OrderView } from "@/components/mgr/views/order";
 import { useCommandAction } from "@/lib/commands/use-command-form";
+import { orderQtyError } from "@/lib/order-form-rules";
 import { AtpWarnings, atpWarnings, type AtpWarning } from "./atp-warnings";
 
 type Line = { id: string; sku_id: string; qty_ordered: number };
@@ -38,8 +41,12 @@ export function useLineQuantities(orderId: string, lines: Line[], onSaved?: (dat
   const [reasonCode, setReasonCode] = useState("");
   const kept = lines.filter((l) => !removed.includes(l.id));
   const changed = added.length > 0 || removed.length > 0 || kept.some((l) => qtys[l.id] !== String(Number(l.qty_ordered)));
+  // Each kept or added line's quantity correction by line key; any one holds Save lines.
+  const qtyErrors = Object.fromEntries([...kept.map((l) => l.id), ...added.map((l) => l.key)]
+    .flatMap((key) => { const error = orderQtyError(qtys[key] ?? ""); return error ? [[key, error]] : []; }));
+  const qtyInvalid = Object.keys(qtyErrors).length > 0;
   return {
-    action, qtys, reason, setReason, reasonCode, setReasonCode, changed, added, removed,
+    action, qtys, qtyErrors, qtyInvalid, reason, setReason, reasonCode, setReasonCode, changed, added, removed,
     setQty: (key: string, value: string) => setQtys((prev) => ({ ...prev, [key]: value })),
     addLine: () => setAdded((prev) => [...prev, { key: crypto.randomUUID(), skuId: "" }]),
     setSku: (key: string, skuId: string) => setAdded((prev) => prev.map((l) => (l.key === key ? { ...l, skuId } : l))),
@@ -53,14 +60,14 @@ export function useLineQuantities(orderId: string, lines: Line[], onSaved?: (dat
       // through the React tree; only this form's own submit saves lines.
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
-      if (!changed || action.busy) return;
+      if (!changed || action.busy || qtyInvalid) return;
       const trimmedReason = reason.trim();
       if (coded && !reasonCode) { action.setError("Choose a reason"); return; }
       if (coded && reasonCode === "other" && !trimmedReason) { action.setError("Add a note for Other"); return; }
       if (!coded && !trimmedReason) { action.setError("Reason required"); return; }
       if (added.some((l) => !l.skuId)) { action.setError("Choose a SKU for each added line, or remove it."); return; }
-      // A blank quantity is sent and refused, never dropped: adjust_order_lines
-      // replaces every line, so dropping it would remove the SKU (#433).
+      // A blank quantity is held above with its line's correction, never dropped:
+      // adjust_order_lines replaces every line, so dropping it would remove the SKU (#433).
       void action.run("adjust_order_lines", { orderId, ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
         ...kept.map((l) => ({ skuId: l.sku_id, qty: Number(qtys[l.id]) })),
         ...added.map((l) => ({ skuId: l.skuId, qty: Number(qtys[l.key]) })),
@@ -69,12 +76,12 @@ export function useLineQuantities(orderId: string, lines: Line[], onSaved?: (dat
   };
 }
 
-/** The save error, then Save lines (the form's submit) and Discard changes. */
+/** The save error, then Save lines (the form's submit; held while a quantity is wrong) and Discard changes. */
 export function SaveLinesActions({ edit }: { edit: ReturnType<typeof useLineQuantities> }) {
   return <>
     <CommandFormMessage error={edit.action.error} />
     <div className="grid grid-cols-2 gap-2 md:flex md:justify-end">
-      <Button type="submit" disabled={edit.action.busy}>{edit.action.busy ? "Saving…" : "Save lines"}</Button>
+      <Button type="submit" disabled={edit.action.busy || edit.qtyInvalid}>{edit.action.busy ? "Saving…" : "Save lines"}</Button>
       <Button type="button" variant="outline" disabled={edit.action.busy} onClick={edit.discard}>Discard changes</Button>
     </div>
   </>;
@@ -108,7 +115,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
     : warnings.length > 0 ? <AtpWarnings warnings={warnings} skuNames={new Map(skus.map((sku) => [sku.id, sku.label]))} saved="Lines saved." />
     : undefined;
   return <form className="contents" onSubmit={edit.onSubmit}>
-    <OrderView {...view} model={shown} quantities={edit.qtys} onQuantity={editable ? edit.setQty : undefined}
+    <OrderView {...view} model={shown} quantities={edit.qtys} quantityErrors={edit.qtyErrors} onQuantity={editable ? edit.setQty : undefined}
       pickup={pickup ? { value: pickupOn, busy: pickupAction.busy, error: pickupAction.error,
         onChange: (value) => { void pickupAction.run("set_order_pickup", { orderId, pickup: value }, () => setPickupOn(value)); } } : undefined}
       reordering={reorder.busy} onReorderRefused={() => void reorder.run("reorder_refused_delivery", { orderId }, data => {
