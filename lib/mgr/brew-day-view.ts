@@ -165,3 +165,16 @@ export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordV
     plan: record.plan_snapshot, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
     actuals: record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: record.additions.length === 0 };
 }
+
+/** The brands the batch page's Brand pick offers, by set_batch_brand's rule; null offers no pick. A cancelled batch
+ *  has none. An unpackaged batch that is not completed offers every brand. A packaged or completed batch offers
+ *  only while it has no brand, and then only the one brand its packaging runs packaged (get_brew_day's packagingBrandIds). */
+export function batchBrandOptions<T extends { id: string }>(
+  batch: { cancelled_at: string | null; closed_at: string | null; intended_brand_id: string | null },
+  packagingBrandIds: string[], brands: T[],
+): T[] | null {
+  if (batch.cancelled_at) return null;
+  if (!batch.closed_at && packagingBrandIds.length === 0) return brands;
+  if (batch.intended_brand_id || packagingBrandIds.length !== 1) return null;
+  return brands.filter(brand => brand.id === packagingBrandIds[0]);
+}

@@ -32,7 +32,8 @@ export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCa
   </section>;
 }
 
-/** A batch's brand, which saves when picked (set_batch_brand) while the batch is not cancelled, completed or packaged. */
+/** A batch's brand, which saves when picked (set_batch_brand). Once the batch is packaged or completed the caller
+ *  offers it only while the brand is empty, with the packaged brand as the one option (batchBrandOptions). */
 export function BatchBrandPick({ brandId, options, busy = false, error, onChange }: {
   brandId: string; options: { value: string; label: string }[]; busy?: boolean; error?: string | null;
   onChange?: (brandId: string) => void;

@@ -11,15 +11,16 @@ import { isUuid } from "@/lib/uuid";
 // batch started from a transfer names the batch it came from there; the
 // timeline does not model corrections or turns. Every state is titled with the
 // batch number and brand (batchLabel), as the vessel page names the batch.
-// Until the batch is cancelled or completed, Admin and Brewer can pick its brand
-// (BatchBrand → set_batch_brand) under the planned line, or first on a recorded batch.
+// Admin and Brewer can pick its brand (BatchBrand → set_batch_brand) under the
+// planned line, or first on a recorded batch: any brand until the batch is
+// packaged or completed, then only an empty brand, as its packaged brand (batchBrandOptions).
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
 // retired ones, and the database refuses beer into them).
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
+import { batchBrandOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
@@ -57,15 +58,15 @@ const getBatchPageData = cache(async function getBatchPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // Confirm the batch exists before its dependent RPCs can fail independently.
-  const { batch, occupancy, startedFrom, writeOffBbl, packagedBbl } = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as { batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null; packagedBbl: number | null };
-  return { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl };
+  const { batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds } = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as { batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null; packagedBbl: number | null; packagingBrandIds: string[] };
+  return { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds };
 });
 
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
-  const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl } = await getBatchPageData(id);
-  // set_batch_brand refuses a cancelled or completed batch, so neither offers the pick; a packaged one is refused on save.
-  const brandable = !batch.cancelled_at && !batch.closed_at && canRun(ctx, "set_batch_brand");
+  const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds } = await getBatchPageData(id);
+  // set_batch_brand refuses a cancelled batch, so it offers no pick; batchBrandOptions narrows the rest.
+  const brandable = !batch.cancelled_at && canRun(ctx, "set_batch_brand");
   const [vessels, today, plan, history, brands] = (await Promise.all([
     runCommand("list_vessels", {}, ctx),
     breweryToday(ctx),
@@ -73,7 +74,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     runCommand("get_brew_record", { batchId: id }, ctx),
     brandable ? runCommand("list_brands", {}, ctx) : null,
   ])) as [Vessel[], string, Plan, { records: BrewRecordView[] }, Brand[] | null];
-  const brand = brands && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brands} />;
+  const brandOptions = brands && batchBrandOptions(batch, packagingBrandIds, brands);
+  const brand = brandOptions && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brandOptions} />;
 
   const recorded = Boolean(batch.brewed_on || occupancy);
   const plannedBbl = Number(batch.planned_bbl), planned = plannedBbl + " bbl · " + formatDate(batch.planned_on);

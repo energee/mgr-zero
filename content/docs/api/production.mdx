@@ -179,7 +179,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion)
+One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion); packagingBrandIds lists the distinct brands of its packaging runs that are not cancelled (empty while unpackaged)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -554,7 +554,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Set the brand of a batch that is not cancelled, completed, packaged or released
+Set the brand of a batch that is not cancelled, completed, packaged or released. A packaged or completed batch with no brand may be given the one brand its packaging runs packaged (get_brew_day's packagingBrandIds)
 
 | Field | Type | Required |
 | --- | --- | --- |

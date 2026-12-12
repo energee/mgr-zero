@@ -771,9 +771,10 @@ defineCommand({
   })),
 });
 
-// A batch's brand after scheduling, until it is cancelled, completed, packaged or released.
+// A batch's brand after scheduling, until it is cancelled, completed, packaged or released; after
+// packaging or completion only an empty brand, filled with the one brand its packaging runs packaged.
 defineCommand({
-  name: "set_batch_brand", description: "Set the brand of a batch that is not cancelled, completed, packaged or released",
+  name: "set_batch_brand", description: "Set the brand of a batch that is not cancelled, completed, packaged or released. A packaged or completed batch with no brand may be given the one brand its packaging runs packaged (get_brew_day's packagingBrandIds)",
   compensation: "Reverse with set_batch_brand and the previous brand; a batch that had none cannot be cleared.",
   input: z.object({ batchId: z.string().uuid(), brandId: z.string().uuid() }),
   roles: ["admin", "brewer"],
@@ -911,15 +912,25 @@ async function startedFrom(ctx: Ctx, batchId: string) {
   return { batch_id: source.id, batch_no: source.batch_no, brand_name: source.intended_brand_id ? brands.get(source.intended_brand_id) ?? null : null, bbl: start.bbl, at: start.at };
 }
 
+/** The distinct brands of a batch's packaging runs that are not cancelled: the runs private.batch_packaged counts,
+ *  drawn from one of its tanks or (history) naming the batch. Empty while the batch is unpackaged. */
+async function packagingBrandIds(ctx: Ctx, batchId: string) {
+  const tanks = (await unwrap(ctx.db.from("vessel_occupancies").select("id").eq("brewery_id", ctx.breweryId).eq("batch_id", batchId))) ?? [];
+  const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
+  const runs = (await unwrap(ctx.db.from("packaging_runs").select("brand_id").eq("brewery_id", ctx.breweryId).is("cancelled_at", null)
+    .or(`batch_id.eq.${batchId}${drawnFrom}`))) ?? [];
+  return [...new Set(runs.map(run => run.brand_id))];
+}
+
 defineQuery({
-  name: "get_brew_day", description: "One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion)",
+  name: "get_brew_day", description: "One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion); packagingBrandIds lists the distinct brands of its packaging runs that are not cancelled (empty while unpackaged)",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const batch = await unwrap(ctx.db.from("batches")
       .select("id, batch_no, intended_brand_id, recipe_version_id, planned_on, planned_bbl, brewed_on, closed_at, cancelled_at, completion_adjustment_id, note")
       .eq("brewery_id", ctx.breweryId).eq("id", i.batchId).maybeSingle());
     if (!batch) throw new CommandError("batch not found", 404, "not_found");
-    const [vessels, brands, from, writeOff, balance] = await Promise.all([
+    const [vessels, brands, from, writeOff, balance, packagingBrands] = await Promise.all([
       openVessels(ctx, [i.batchId]),
       brandNames(ctx, [batch.intended_brand_id]),
       // An unbrewed plan has no tank, so nothing was transferred in.
@@ -929,10 +940,11 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("id", batch.completion_adjustment_id).single()) : null,
       // The packaged figure is the database's batch balance; the completion preview refuses a completed batch (#1480).
       batch.closed_at ? unwrap(ctx.db.rpc("get_batch_volume_balance", { p_brewery: ctx.breweryId, p_batch: i.batchId })) : null,
+      packagingBrandIds(ctx, i.batchId),
     ]);
     const brand_name = batch.intended_brand_id ? brands.get(batch.intended_brand_id) ?? null : null;
     return { batch: { ...batch, brand_name }, occupancy: vessels.get(i.batchId)?.[0] ?? null, startedFrom: from, writeOffBbl: writeOff ? -Number(writeOff.bbl) : null,
-      packagedBbl: balance ? Number((balance as { packagedBbl: number }).packagedBbl) : null };
+      packagedBbl: balance ? Number((balance as { packagedBbl: number }).packagedBbl) : null, packagingBrandIds: packagingBrands };
   },
 });
 
