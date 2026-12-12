@@ -104,15 +104,17 @@ function LocationMappingRow({ row, locations, onSave, onRetire, busy }: {
   </div>;
 }
 
-export function SquareLocationsView({ rows, locations, busy, error, onSave, onRetire }: {
+export function SquareLocationsView({ rows, locations, busy, error, onSave, onRetire, posHref }: {
   rows: PosLocationRow[]; locations: { id: string; name: string }[]; busy?: boolean; error?: string | null;
+  /** Point of sale, where Square is connected and synced; the empty state links there. */
+  posHref?: string;
   /** Resolves false when the save failed. */
   onSave?: (row: PosLocationRow, locationId: string) => Promise<boolean>;
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
 }) {
   return <>
     {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
-    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank("Sync Square to load locations")}
+    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank("Connect and sync Square on Point of sale to load locations", undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
   </>;

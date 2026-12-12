@@ -56,7 +56,8 @@ export function SettingsView({
     <div className="@container flex flex-col gap-3">
       {E.back("More", "Settings", undefined, model.backHref)}
       <section aria-labelledby="settings-connections" className="flex min-w-0 flex-col gap-2 border-b pb-6">
-        <h2 id="settings-connections" className="mb-2 font-heading text-xl font-semibold">Connections</h2>
+        {/* E.group's heading, with an id for the section's label: smaller than the page's h1. */}
+        <h2 id="settings-connections" className="mt-3 text-base font-semibold">Connections</h2>
         {E.nav("Accounting", "QuickBooks connection, mappings and payment defaults", "", QuickBooksMark, hrefs.accounting)}
         {E.nav("Point of sale", "Square connection, location mappings, sync and menu", "", SquareMark, hrefs.pos)}
         {E.nav("Chat", navAbout("Chat"), "", SlackMark, hrefs.chat)}
@@ -94,7 +95,7 @@ export function SettingsView({
           <h2 id="settings-appearance" className="mb-4 font-heading text-xl font-semibold">Appearance</h2>
           <ThemeToggle />
         </section>
-        <div className="text-sm text-muted-foreground">{E.fld("Deployment", model.deployment)}</div>
+        <div className="text-sm text-muted-foreground">{E.fld("Tenancy", model.deployment)}</div>
       </div>
     </div>
   );

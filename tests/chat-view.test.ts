@@ -167,8 +167,15 @@ it("keeps Slack recovery fail-closed and reports actual queue counters", () => {
   const html = renderToStaticMarkup(createElement(ChatHealthView, { health: { ...chatConnected, queue: { queued: 0, retrying: 2 } }, configured: false }));
   expect(html).toContain("2 deliveries");
   const stopped = renderToStaticMarkup(createElement(ChatHealthView, { health: { installation: null, queue: { queued: 0, retrying: 2 }, lastCallback: null, lastDelivery: null, destinations: [], linkedCount: 0 }, configured: false }));
-  expect(stopped).toContain("Slack delivery is stopped");
+  // Never connected: nothing was stopped, and the button leads to connecting.
+  expect(stopped).toContain("Slack is not connected yet");
+  expect(stopped).not.toContain("stopped");
+  expect(stopped).toContain(">Connect Slack<");
+  expect(stopped).not.toContain(">Manage delivery<");
   expect(stopped).toContain("None yet");
+  const disabled = renderToStaticMarkup(createElement(ChatHealthView, { health: { ...chatConnected, installation: { ...chatConnected.installation!, state: "disabled" } } }));
+  expect(disabled).toContain("Slack delivery is stopped");
+  expect(disabled).toContain(">Manage delivery<");
   expect(stopped).not.toContain(">Disable integration<");
   expect(stopped).not.toContain(">Reauthorize Slack<");
 });

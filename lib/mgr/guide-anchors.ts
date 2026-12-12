@@ -48,6 +48,7 @@ export const GUIDE_ANCHORS: Record<string, string> = {
   "/more": `${STAFF}#navigation`,
   "/denied": `${STAFF}#no-access`,
   "/portal": `${PORTAL}#shop`,
+  "/portal/pre-order": `${PORTAL}#pre-order`,
   "/portal/orders": `${PORTAL}#orders`,
   "/portal/invoices": `${PORTAL}#invoices`,
   "/portal/account": `${PORTAL}#account`,

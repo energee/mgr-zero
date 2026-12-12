@@ -5,7 +5,7 @@
 // them. Add format opens format-form.tsx; a format's name links to its components and Package BOM.
 // A brand, Price groups and Water profiles link only for a role whose page lets
 // it in (canRun on the reads or write that page requires), never to No access.
-// ?q=, ?sort= and ?category= narrow and order the brands in list_brands
+// ?q=, ?sort=, ?category= and ?uncategorized=1 narrow and order the brands in list_brands
 // (docs/plans/list-filters.md), newest first when no sort is given;
 // ListControls draws them as a GET form and labeled Sort and Category picks
 // whose options are links (toCatalogScopes).
@@ -45,6 +45,7 @@ const catalogParams = z.object({
   q: searchQuery,
   sort: z.enum(BRAND_SORTS).catch("newest"),
   category: z.string().trim().catch(""),
+  uncategorized: z.string().catch(""),
 });
 
 export default async function CatalogPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
@@ -56,16 +57,17 @@ export default async function CatalogPage({ searchParams }: { searchParams?: Pro
   const canOpenBrand = canRun(ctx, "upsert_brand"); // the brand page requires it
   // Only a role that may open Brand gets its sheet; anyone else would be sent to No access.
   const sheet = canOpenBrand ? sheetId(given[BRAND_SHEET_PARAM]) : undefined;
+  const uncategorized = params.uncategorized === "1";
   const [brands, formats, groups, categories] = await Promise.all([
-    runCommand("list_brands", params, ctx) as Promise<Brand[]>, runCommand("list_formats", { basis: "packaged" }, ctx) as Promise<Format[]>, runCommand("list_price_groups", {}, ctx) as Promise<PriceGroup[]>,
+    runCommand("list_brands", { ...params, uncategorized }, ctx) as Promise<Brand[]>, runCommand("list_formats", { basis: "packaged" }, ctx) as Promise<Format[]>, runCommand("list_price_groups", {}, ctx) as Promise<PriceGroup[]>,
     runCommand("list_catalog_categories", {}, ctx) as Promise<{ name: string }[]>,
   ]);
   // Each option links to this page with that one setting changed; the other params stay.
-  const scopes = toCatalogScopes({ ...params, categories: categories.map(c => c.name), href: patch => hrefWith("/catalog", patch) });
+  const scopes = toCatalogScopes({ ...params, uncategorized, categories: categories.map(c => c.name), href: patch => hrefWith("/catalog", patch) });
   // The search form resubmits only q, so it carries every other non-default param along.
   const keep = Object.fromEntries(queryWith({ q: "" }));
   const controls = <ListControls resultCount={brands.length} search={{ label: "Search brands or aliases", value: params.q, keep, path: "/catalog" }} scopes={scopes} />;
-  const model = toCatalogViewProps({ brands, priceGroups: groups, backHref: "/more", filtered: Boolean(params.q || params.category) });
+  const model = toCatalogViewProps({ brands, priceGroups: groups, backHref: "/more", filtered: Boolean(params.q || params.category || uncategorized) });
   return (
     <CatalogView
       model={model}

@@ -41,8 +41,9 @@
 // ABV uses the high-gravity form everywhere. The short (OG - FG) * 131.25
 // reads low as beer gets stronger: 0.3 points at 7%, over half a point near 9%.
 //
-// recipe_versions.mash_temp_f is stored but not an input here: it is reserved
-// for a later mash-efficiency model, so callers do not marshal it.
+// recipe_versions.mash_temp_f is not an input here. The mash rest acts through
+// yeastAttenuation: the editor moves the typed attenuation 1 point per °F when
+// the rest changes (attenuationAfterMashChange in lib/mgr/recipe-assumptions.ts).
 
 export type RecipeGravityIngredient = {
   perBblQty: number;

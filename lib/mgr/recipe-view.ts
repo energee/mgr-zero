@@ -212,7 +212,7 @@ export function versionToDraft(s: RecipeSnapshot): RecipeDraft | null {
 }
 
 /** A percent field's text is usable when it is above 0 and at most 100. */
-const validPercent = (s: string) => Number(s) > 0 && Number(s) <= 100;
+export const validPercent = (s: string) => Number(s) > 0 && Number(s) <= 100;
 
 /** A typed optional process number: blank, or plain notation that passes `ok`. */
 const optionalOk = (s: string | undefined, ok: (n: number) => boolean) =>

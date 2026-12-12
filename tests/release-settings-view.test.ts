@@ -41,6 +41,8 @@ describe("release settings", () => {
     expect(releaseShareLine({ manual_pct: null, base_pct: 0.9, pct: 5 })).toBe("5% · the minimum (0.9% of purchases)");
     // Held to the maximum, or outweighed by others' stock purchases.
     expect(releaseShareLine({ manual_pct: null, base_pct: 62, pct: 50 })).toBe("50% · 62% of purchases before stock is weighed");
+    // Nothing from stock: the figure is said once.
+    expect(releaseShareLine({ manual_pct: null, base_pct: 6.3, pct: 6.3 })).toBe("6.3% of purchases before stock is weighed");
     expect(releaseShareLine({ manual_pct: null, base_pct: null, pct: null })).toBe("No limit");
   });
 
