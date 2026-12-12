@@ -2,6 +2,9 @@
 
 Status: approved 2026-11-16 and built. Branch `feat/batch-split`, PR to `main`.
 
+`docs/plans/cellar-split-backdate.md` (#1970) later reversed two decisions below:
+"No batch created inside the transfer" (`split_batch`) and "No backdating" (`transferredOn`).
+
 ## Why
 
 Monarch is Edo II with a dry hop: part of batch B-0189 became a different beer.
