@@ -37,7 +37,7 @@ const DOC: [RegExp, SearchKind][] = [
 /** The registry reads each kind's href page makes; the role must pass them all
  * or the page redirects to No access. Keep in step with those pages. */
 const PAGE_READS: Record<SearchKind, readonly string[]> = {
-  sku: ["list_brands", "list_formats", "list_price_groups"], // /catalog
+  sku: ["get_inventory_sku", "get_on_hand", "get_atp", "list_movements"], // /inventory/[id]
   customer: ["get_customer", "list_sale_channels"], // /customers/[id]
   material_lot: ["trace_material_lot"], // /compliance/material-lots/[id]
   lot: ["trace_lot"], // /compliance/lots/[id]
@@ -82,7 +82,7 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string): Promise<SearchHit[
         unwrap(ctx.db.from(L.sku.table).select("id, name, brands!inner(name)").eq("brewery_id", b).regexIMatch("brands.alias", prefix).limit(LIMIT)),
       ]) as [Row[], Row[]];
       const rows = [...new Map([...byName, ...byAlias].map((r) => [r.id as string, r])).values()].slice(0, LIMIT);
-      return rows.map((r) => hit(r.id as string, L.sku.label(r), (r.brands as { name: string } | null)?.name ?? "SKU", `/catalog`));
+      return rows.map((r) => hit(r.id as string, L.sku.label(r), (r.brands as { name: string } | null)?.name ?? "SKU", `/inventory/${r.id}`));
     }
     case "customer": {
       // A customer matches on its name or its staff-only alias, as list_customers does.

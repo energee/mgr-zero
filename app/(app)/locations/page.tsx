@@ -22,7 +22,6 @@ export default async function LocationsPage() {
   return <LocationsView
     model={toLocationsViewProps({ locations, backHref: brewery.roles.includes("admin") ? "/settings" : "/beer" })}
     backLabel={brewery.roles.includes("admin") ? "Settings" : "Beer"}
-    rowActionLabel={brewery.roles.includes("admin") ? "Edit" : "Review"}
     createAction={brewery.roles.includes("admin") ? <LocationForm /> : null}
     linkRows
     footer={canRun(ctx, "get_atp") ? <LocationsInventoryLink href="/inventory" /> : null}

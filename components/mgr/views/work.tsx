@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { TabBar } from "@/components/mgr/qty";
 import { QueueTable } from "./queue-table";
-import { filterWorkRows, WORK_EMPTY, WORK_LABELS, type WorkViewModel } from "@/lib/mgr/work-view";
+import { filterWorkRows, workEmpty, WORK_LABELS, type WorkViewModel } from "@/lib/mgr/work-view";
 
 export function WorkView({
   model,
@@ -32,7 +32,7 @@ export function WorkView({
   }
   const newOrder = createAction !== undefined ? createAction : E.btn("New order", "g");
   const emptyAction = model.rows.length === 0 && (selected === "all" || selected === "orders") ? newOrder : undefined;
-  const list = rows.length === 0 ? E.blank(WORK_EMPTY, undefined, emptyAction) : <QueueTable rows={rows} linkRows />;
+  const list = rows.length === 0 ? E.blank(workEmpty(selected), undefined, emptyAction) : <QueueTable rows={rows} linkRows />;
   return (
     <>
       {E.hd("Work", newOrder)}

@@ -36,6 +36,9 @@ export type TodayRowView = {
   dueAt?: string;
 };
 
+/** A ship or route date is past due once its brewery day is before today's (#993); Work judges order rows by it too. */
+export const pastDueDay = (dueAt: string, timeZone: string, today: string) => breweryDate(timeZone, new Date(dueAt)) < today;
+
 /** A quick action above Today's rows; the inventory leaves out `href`. */
 export type TodayAction = { label: string; href?: string };
 
@@ -172,8 +175,7 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       const [verb, tone] = TODAY_VERB[it.reason];
       if (it.dueAt && !s.timeZone) throw new Error(`toTodayViewProps: ${it.safeLabel} has a dueAt and needs the brewery time zone`);
       const timed = it.dueAt && TIMED_DUE.includes(it.reason) ? new Date(it.dueAt) : null;
-      // A ship or route date is past due once its brewery day is before today's (#993).
-      const pastDay = Boolean(it.dueAt && !timed && breweryDate(s.timeZone!, new Date(it.dueAt)) < today!);
+      const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));
       const overdue = pastDay || Boolean(timed && timed <= now);
       const order = it.subjectType === "order";
       const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;

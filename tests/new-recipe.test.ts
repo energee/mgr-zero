@@ -131,8 +131,8 @@ describe("Recipe creation", () => {
 
     it("quantity and timing use matching numeric steppers, including fractional quantities (#1263)", () => {
       const html = draw("citra");
-      expect(html.match(/aria-label="Decrease"/g)).toHaveLength(2);
-      expect(html.match(/aria-label="Increase"/g)).toHaveLength(2);
+      expect(html.match(/aria-label="Decrease /g)).toHaveLength(2);
+      expect(html.match(/aria-label="Increase /g)).toHaveLength(2);
       expect(html).toMatch(/<input[^>]*aria-label="Quantity per bbl \(lb\)"[^>]*value="1.2"/);
       // A dry-hop line is timed in days from the start of fermentation (#1478).
       expect(html).toMatch(/<input[^>]*aria-label="Timing day · optional"[^>]*value=""/);

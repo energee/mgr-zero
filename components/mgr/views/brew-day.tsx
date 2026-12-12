@@ -44,7 +44,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     {header}
     {model.cancelled ? <PlanCancelled /> : value.recorded ? <>
       {actions}
-      {E.fld("Vessel", model.vesselName || "No open occupancy")}
+      {E.fld("Vessel", model.vesselName ? E.link(model.vesselName, "Vessel detail", model.vesselHref) : "Not in a tank")}
       {model.startedFrom
         ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, undefined, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
         : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable after the occupancy closes")}
@@ -63,11 +63,11 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {record.correction_reason && E.fld("Correction reason", record.correction_reason)}
         <BrewPlanSheet plan={record.plan_snapshot} bbl={record.initial_bbl} frozen />
         {record.additions.map(row => <Fragment key={row.id}>{E.fld(row.material_name, `${row.confirmed_qty} ${row.unit} · ${sentenceCase(row.stage)} · ${row.lot_code ?? "Untracked"} · ${row.location_name} / ${row.bin_name}`)}</Fragment>)}
-        {!record.additions.length && E.note("Confirmed no ingredients used.")}
+        {!record.additions.length && E.polite("No ingredients recorded for this turn.")}
         {processFields.map(([key, label]) => record.process[key] === undefined ? null : <Fragment key={key}>{E.fld(label, String(record.process[key]))}</Fragment>)}
       </section>)}
-      {currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{cloneElement(E.act(`Correct turn ${record.turn}`, "attention", undefined, () => change(brewCorrectionModel(model, record)), busy), { "data-preview-action": true } as Record<string, unknown>)}</Fragment>)}
-      {model.vesselId && model.records?.length ? cloneElement(E.act("Add brew turn", "attention", undefined, () => change(brewTurnModel(model)), busy), { "data-preview-action": true } as Record<string, unknown>) : null}
+      {currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{cloneElement(E.act(`Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy), { "data-preview-action": true } as Record<string, unknown>)}</Fragment>)}
+      {model.vesselId && model.records?.length ? cloneElement(E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy), { "data-preview-action": true } as Record<string, unknown>) : null}
       {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
 
@@ -112,7 +112,7 @@ function BrewPlanSheet({ plan = {}, bbl, frozen }: { plan?: BrewPlan; bbl: numbe
         {E.fld("Recipe", recipe ?? "No recipe")}
         {brewDayLines(plan).map(row => <Fragment key={row.id}>{E.fld(row.materialName, `${perBblDisplay(row.per_bbl_qty)} ${row.unit} per bbl · ${sentenceCase(row.stage)}`)}</Fragment>)}
         {(plan.version?.mash_schedule ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.name, `${row.temp_f ?? row.tempF ?? "—"} °F · ${row.minutes} min`)}</Fragment>)}
-        {(plan.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned; confirm actual use in ${row.baseUnit}`)}</Fragment>)}
+        {(plan.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, frozen ? `${row.qty} ${row.unit} planned` : `${row.qty} ${row.unit} planned; confirm actual use in ${row.baseUnit}`)}</Fragment>)}
         {SHEET_TARGETS.map(stage => targets[stage] && <Fragment key={stage}>{E.fld(sentenceCase(stage), targets[stage])}</Fragment>)}
         <CellarPlan rows={cellarPlanRows(plan, bbl)} />
       </details>

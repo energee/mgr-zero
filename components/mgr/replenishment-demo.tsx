@@ -13,25 +13,25 @@ import { replenishmentShortfallFormats } from "@/lib/mgr/fixtures/replenishment"
 
 type Props = { children: ReactElement<ComponentProps<typeof ReplenishmentView>>; initialRelease?: boolean };
 
-function QuantityDemo({ kind, skus, values }: Pick<ReplenishmentQuantityViewProps, "kind" | "skus"> & { values: Record<string, number> }): ReactElement {
+function QuantityDemo({ kind, location, skus, values }: Pick<ReplenishmentQuantityViewProps, "kind" | "location" | "skus"> & { values: Record<string, number> }): ReactElement {
   const [open, setOpen] = useState(false);
-  const [skuId, setSkuId] = useState(skus[0]?.id ?? "");
-  const [qty, setQty] = useState(String(values[skus[0]?.id] ?? 0));
+  const [skuId, setSkuId] = useState("");
+  const [qty, setQty] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const spec = QUANTITY_KINDS[kind];
   return <CommandForm open={open} onOpenChange={next => {
     setOpen(next);
-    setSkuId(skus[0]?.id ?? "");
-    setQty(String(values[skus[0]?.id] ?? 0));
+    setSkuId("");
+    setQty("");
     setSubmitted(false);
-  }} title={spec.title} previewAction trigger={<Button variant="outline" data-preview-action>{spec.title}</Button>}>
+  }} title={spec.title} previewAction trigger={<Button variant="ghost" data-preview-action>{spec.title}</Button>}>
     <form data-preview-action noValidate onSubmit={event => {
       event.preventDefault();
       event.stopPropagation();
       setSubmitted(true);
       if (!replenishmentQuantityReason(skuId, qty)) setOpen(false);
     }} className="flex flex-col gap-4">
-      <ReplenishmentQuantityView kind={kind} skus={skus} skuId={skuId} qty={qty} submitted={submitted}
+      <ReplenishmentQuantityView kind={kind} location={location} skus={skus} skuId={skuId} qty={qty} submitted={submitted}
         onSku={next => { setSkuId(next); setQty(String(values[next] ?? 0)); }} onQuantity={setQty} />
       <CommandFormFooter>{E.submit(spec.title, { reason: replenishmentQuantityReason(skuId, qty) })}</CommandFormFooter>
     </form>
@@ -98,8 +98,8 @@ export function ReplenishmentDemo({ children, initialRelease = false }: Props): 
     onQuantity: (skuId, qty) => setQtys(previous => ({ ...previous, [skuId]: qty })),
     onSubmit: event => event.preventDefault(),
     quantityActions: <>
-      <QuantityDemo kind="par" skus={skus} values={Object.fromEntries(model.suggestions.map(row => [row.skuId, row.par]))} />
-      <QuantityDemo kind="standing" skus={skus} values={Object.fromEntries(model.allocations.map(row => [row.skuId, row.qty]))} />
+      <QuantityDemo kind="par" location={model.locationName ?? ""} skus={skus} values={Object.fromEntries(model.suggestions.map(row => [row.skuId, row.par]))} />
+      <QuantityDemo kind="standing" location={model.locationName ?? ""} skus={skus} values={Object.fromEntries(model.allocations.map(row => [row.skuId, row.qty]))} />
     </>,
   });
 }

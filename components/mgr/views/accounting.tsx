@@ -32,7 +32,7 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
         <p className="text-sm text-muted-foreground">Payment status may be stale until you complete a manual sync.</p>
       </div>
       <div className="flex flex-col md:shrink-0">
-        {E.submit(status?.retryRequestId ? "Retry saved sync" : "Sync QuickBooks", { type: "button", variant: "outline", submitting: busy, busy: "Syncing…", reason: disabled ? "Connect or reconnect QuickBooks before syncing payments." : null, onClick: onSync })}
+        {E.submit(status?.retryRequestId ? "Retry saved sync" : "Sync QuickBooks", { type: "button", submitting: busy, busy: "Syncing…", reason: disabled ? "Connect or reconnect QuickBooks before syncing payments." : null, onClick: onSync })}
       </div>
     </div>
     {latest && E.fld("Latest sync activity", `${latest.at} · ${latest.operator} · ${latest.superseded ? "superseded · no payment changes applied" : "not completed"}`)}

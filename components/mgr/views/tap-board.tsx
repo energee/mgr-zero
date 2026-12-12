@@ -102,7 +102,7 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
 }) {
   const [internalState, setInternalState] = useState(controlledState);
   const state = onOpen ? controlledState : internalState;
-  const open = onOpen ?? ((kind: "tap" | "kick" | "swap", interval: TapInterval | null) => setInternalState(current => openTapBoardSheet(current.snapshot, kind, interval, navigation.location, skus[0]?.id)));
+  const open = onOpen ?? ((kind: "tap" | "kick" | "swap", interval: TapInterval | null) => setInternalState(current => openTapBoardSheet(current.snapshot, kind, interval, navigation.location)));
   const edit = onEdit ?? ((fields: Partial<TapSheetFields>) => setInternalState(current => editTapBoardSheet(current, fields)));
   const sheet = state.sheet;
   const closed = sheet?.interval && state.snapshot.history.find(tap => tap.id === sheet.interval?.id);

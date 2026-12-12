@@ -4,7 +4,7 @@
 // record_material_count over all their counted lines.
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 import type { PackName } from "./enums";
-import { fromPacks, packNoun } from "./pack-qty";
+import { fromPacks, packNoun, unitWord } from "./pack-qty";
 import { plural } from "./plural";
 
 // The count RPC replays a completed request before checking its revision.
@@ -110,11 +110,9 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
   const status = qty === "" ? "not counted"
     : `variance ${figure(counted - system, "exceptZero")} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
   const noun = packNoun(material.packName ?? null);
-  // Counted one by one and sold by a word (a bottle of hop kief): the word is the unit, "bottles" for "each".
-  const baseUnit = material.uom === "each" && material.packName ? noun : material.uom;
   const comesTo = packed && qty !== "" ? `${plural(Number(qty), material.packName ?? "pack", noun)} = ${figure(counted)} ${material.uom} · ` : "";
   return {
-    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [baseUnit], unitIndex: packed ? 1 : 0,
+    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [unitWord(material.uom, material.packName)], unitIndex: packed ? 1 : 0,
     preview: `${comesTo}system ${figure(system)} · ${status}`,
     adjustments: planned?.adjustments.map((row) => ({ key: row.lot_id ?? "untracked", lot: row.lot_code ?? "Untracked stock", expected: row.qty_expected, counted: row.qty_counted, delta: row.delta, unit: planned.base_uom })),
   };

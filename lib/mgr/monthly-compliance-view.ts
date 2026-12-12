@@ -156,13 +156,15 @@ export function lossReviewReason(amount: string, remaining: string, target: Loss
   return submitReason(missing);
 }
 
-/** The Before the books opened empty state; `action` is absent for roles that cannot open Settings. */
-export type BeforeBooksState = EmptyState & { action?: { label: string; href?: string } };
+/** The Before the books opened empty state: `detail` says why there is no report;
+ *  `action` is absent for roles that cannot open Settings. */
+export type BeforeBooksState = EmptyState & { detail: string; action?: { label: string; href?: string } };
 
 /** A period that starts before the books opened has no report; say so instead of failing (#987).
  *  Settings is admin-only, so only an admin gets Open Settings; anyone else gets
  *  no link that would land on No access (the #1020 Menu pattern). */
 export function beforeBooksState(booksOpenedOn: string, admin: boolean, today: string): BeforeBooksState {
   const title = `Books ${booksVerb(booksOpenedOn, today)} ${formatDate(booksOpenedOn)}`;
-  return admin ? { title, action: { label: "Open Settings", href: "/settings" } } : { title };
+  const detail = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
+  return admin ? { title, detail, action: { label: "Open Settings", href: "/settings" } } : { title, detail };
 }

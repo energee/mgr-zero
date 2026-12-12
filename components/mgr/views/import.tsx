@@ -1,7 +1,7 @@
 "use client";
 import { plural } from "@/lib/mgr/plural";
 import { useState } from "react";
-import { E } from "@/components/mgr/e";
+import { BRIGHT_ON, E } from "@/components/mgr/e";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Button } from "@/components/ui/button";
@@ -84,8 +84,8 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     </ol>
     <FieldSet disabled={step !== 0 || busy} className="min-w-0 gap-0">
       <FieldLegend variant="label">What are you importing?</FieldLegend>
-      <ToggleGroup type="single" value={kind} onValueChange={value => { if (value) onKind?.(value as ImportKind); }} variant="outline" size="sm" className="flex-wrap justify-start">
-        {IMPORT_KINDS.map(value => <ToggleGroupItem key={value} value={value}>{importKindLabel(value)}</ToggleGroupItem>)}
+      <ToggleGroup type="single" value={kind} onValueChange={value => { if (value) onKind?.(value as ImportKind); }} size="sm" className="flex-wrap justify-start">
+        {IMPORT_KINDS.map(value => <ToggleGroupItem key={value} value={value} className={BRIGHT_ON}>{importKindLabel(value)}</ToggleGroupItem>)}
       </ToggleGroup>
     </FieldSet>
     {model.error && !fileRejected && <p role="alert" className="text-destructive">{model.error}</p>}
