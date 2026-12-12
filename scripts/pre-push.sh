@@ -4,7 +4,7 @@
 # files AGENTS.md names as the proof for screen work, plus the migration lock
 # (tests/migrations-applied.test.ts). About a minute.
 #
-# `next build` and the three database shards are deliberately NOT here. CI
+# `next build` and the four database shards are deliberately NOT here. CI
 # (.github/workflows/ci.yml) runs them on every push, in parallel jobs, against
 # a database built from scratch — and it, not this hook, is the merge gate.
 # Locally they cost ten minutes, reset a database other worktrees are using,
