@@ -128,8 +128,8 @@ describe("production-readiness workflow contract", () => {
     expect(checkouts.size).toBe(1);
   });
 
-  it("runs the pure project in parallel and the database project in three isolated shards", () => {
-    expect(ci).toContain('shard: ["1/3", "2/3", "3/3"]');
+  it("runs the pure project in parallel and the database project in four isolated shards", () => {
+    expect(ci).toContain('shard: ["1/4", "2/4", "3/4", "4/4"]');
     expect(ci).toContain("bunx vitest run --project pure --fileParallelism --maxWorkers=2");
     expect(ci).toContain('bunx vitest run --project database --shard=${{ matrix.shard }}');
     expect(ci).toMatch(/needs: \[quality, pure_tests, test_shard\]/);
