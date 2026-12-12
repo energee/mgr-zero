@@ -11,7 +11,6 @@ export type SkuListRowView = {
   title: string;
   detail: string;
   href: string;
-  warn?: boolean;
 };
 
 export type SkuListViewModel = {
@@ -55,12 +54,12 @@ export function toSkuListViewProps({ brand, skus, pours = [], barcodes, backHref
     rows: [...skus.map((s) => {
       const bbl = s.formats ? effectiveBbl(s.formats) : null;
       const volume = bbl != null ? formatVolume(bbl) : "—";
-      const warn = s.formats?.package_type === "keg" && !s.keg_pool_id;
+      // A keg with no pool is one-way: it carries no deposit.
+      const oneWay = s.formats?.package_type === "keg" && !s.keg_pool_id;
       return {
         key: s.id,
         title: s.formats?.name ?? s.name,
-        detail: [volume, s.active ? "active" : "inactive", barcodeDetail(s.upc, barcodeOf(barcodes, brand.price_group_id, s.format_id)), warn && "No keg pool, no deposit"].filter(Boolean).join(" · "),
-        warn,
+        detail: [volume, s.active ? "active" : "inactive", barcodeDetail(s.upc, barcodeOf(barcodes, brand.price_group_id, s.format_id)), oneWay && "One-way (no deposit)"].filter(Boolean).join(" · "),
         href: "/catalog",
       };
     }), ...pours.map((p) => ({ key: `pour:${p.id}`, kind: "poured" as const, title: p.name, detail: `${Number(p.ounces)} oz · pour · drawn from keg`, href: "#" }))],

@@ -55,7 +55,7 @@ export function toPriceGroupViewProps(snapshot: PriceGroupSnapshot): PriceGroupV
     // and positions are unique per brewery.
     position: String(group?.position ?? (ordered.at(-1)?.position ?? 0) + 1),
     costCeilingInput: dollarsInput(group?.cost_ceiling_cents),
-    previousCeilingLabel: previous && `Previous group's ceiling (${previous.name})`,
+    previousCeilingLabel: previous && `Ceiling of the previous group (${previous.name})`,
     previousCeiling: previous && (previous.cost_ceiling_cents == null ? "none" : money(previous.cost_ceiling_cents)),
     ...(group && {
       prices: pricesSummary(snapshot, group.id),

@@ -730,8 +730,8 @@ describe("SKU list view", () => {
     const model = toSkuListViewProps(skuListHazy);
     expect(model.title).toBe(`${brandOf(SKU_HAZY)} · SKUs`);
     expect(model.rows.map((r) => [r.title, r.detail])).toEqual([
-      ["½ bbl keg", `${formatVolume("0.50000000")} · active · No keg pool, no deposit`],
-      ["⅙ bbl keg", `${formatVolume("0.16666667")} · active · No keg pool, no deposit`],
+      ["½ bbl keg", `${formatVolume("0.50000000")} · active · One-way (no deposit)`],
+      ["⅙ bbl keg", `${formatVolume("0.16666667")} · active · One-way (no deposit)`],
       ["case · 24×16 oz", `${formatVolume("0.09677419")} · active`],
       ["Pint", "16 oz · pour · drawn from keg"],
     ]);
@@ -756,7 +756,13 @@ describe("SKU list view", () => {
   });
 
   it("an empty brand points at Sells as on the Brand page", () => {
-    expect(toSkuListViewProps({ ...skuListHazy, skus: [], pours: [] }).empty).toEqual({ title: "No SKUs yet" });
+    const model = toSkuListViewProps({ ...skuListHazy, skus: [], pours: [], backHref: "/catalog/brands/b#sells-as" });
+    expect(model.empty).toEqual({ title: "No SKUs yet" });
+    expect(htmlOf(createElement(SkuListView, { model }))).toMatch(/data-slot="empty-content"[\s\S]*href="\/catalog\/brands\/b#sells-as"[^>]*>Sells as</);
+  });
+
+  it("names a keg with no pool as one-way, with no warning dot", () => {
+    expect(toSkuListViewProps(skuListHazy).rows.every((row) => !("warn" in row))).toBe(true);
   });
 
   it("renders Add SKU, Edit, and the three packages", () => {
@@ -816,8 +822,9 @@ describe("Formats view", () => {
       { id: "unfinished", name: "Unfinished", basis: "packaged" as const, package_type: "can", bbl_per_unit: null, effective_bbl_per_unit: null },
     ];
     const model = toFormatsViewProps({ formats });
-    expect(model.rows[1].cells.slice(2)).toEqual([formatVolume(64 / 3968), "4 × can"]);
-    expect(model.rows[2].cells[2]).toBe("—");
+    // All packaged, so there is no Basis column.
+    expect(model.rows[1].cells.slice(1)).toEqual([formatVolume(64 / 3968), "4 × can"]);
+    expect(model.rows[2].cells[1]).toBe("—");
     expect(formats[1].bbl_per_unit).toBeNull();
   });
   it("maps list_formats plus components onto Basis / Volume / Contains", () => {
@@ -843,7 +850,7 @@ describe("Formats view", () => {
     const model = toFormatsViewProps(formatsInventory);
     expect(model.rows.map((r) => r.sort[2])).toEqual([0.00403226, 0.01612903, 0.09677419, 0.5, 16 / 3968]);
     const unfinished = toFormatsViewProps({ formats: [{ id: "u", name: "Unfinished", basis: "packaged", package_type: "can", bbl_per_unit: null }] });
-    expect(unfinished.rows[0].sort[2]).toBeNull();
+    expect(unfinished.rows[0].sort[1]).toBeNull();
   });
 
   it("renders Add format and the five format names", () => {

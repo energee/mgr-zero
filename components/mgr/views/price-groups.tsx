@@ -52,7 +52,8 @@ export function PriceCellInput({ label, value, onChange, onCommit, disabled, err
         <InputGroup data-quiet-field className="w-28">
           <InputGroupAddon>$</InputGroupAddon>
           <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
-            className="text-right tabular-nums"
+            // Left-aligned, so the amount sits beside its $ instead of across the cell.
+            className="tabular-nums"
             onBlur={onCommit ? () => void onCommit() : undefined}
             {...(onChange ? { value, onChange: (event) => onChange(event.target.value) } : { defaultValue: value })} />
         </InputGroup>

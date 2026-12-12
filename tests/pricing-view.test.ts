@@ -279,7 +279,7 @@ describe("Price group view", () => {
     expect(model.name).toBe("2");
     expect(model.position).toBe("2");
     expect(model.costCeilingInput).toBe("65.00");
-    expect(model.previousCeilingLabel).toBe("Previous group's ceiling (1)");
+    expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (1)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
     expect(model.removeDetail).toMatch(/refused/);
@@ -320,7 +320,7 @@ describe("Price group view", () => {
     expect(html).toMatch(/Position/);
     expect(html).toMatch(/Cost ceiling/);
     expect(inputTag(html, "price-group-ceiling")).toContain('value="65.00"');
-    expect(html).toMatch(/Cost ceiling · group 1/);
+    expect(html).toContain("Ceiling of the previous group (1)");
     expect(html).toMatch(/none/);
     expect(html).toContain(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
     expect(html).toMatch(/>Delete</);
@@ -333,7 +333,7 @@ describe("Price group view", () => {
     expect(model.name).toBe("");
     expect(model.position).toBe("4");
     expect(model.costCeilingInput).toBe("");
-    expect(model.previousCeilingLabel).toBe("Cost ceiling · group 3");
+    expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (3)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBeUndefined();
     expect(model.removeDetail).toBeUndefined();

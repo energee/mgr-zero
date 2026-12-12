@@ -171,7 +171,9 @@ const pureTests = [
   "tests/guide-anchors.test.ts",
   "tests/api-backlog-empty.test.ts",
   "tests/auth-email-templates.test.ts",
-  "tests/agent-activity-view.test.ts"
+  "tests/agent-activity-view.test.ts",
+  "tests/release-settings-view.test.ts",
+  "tests/today-view.test.ts"
 ];
 
 export default defineConfig({
