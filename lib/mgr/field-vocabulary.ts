@@ -220,6 +220,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   poLineId: { meaning: "One line of a purchase order.", entity: "po_line" },
   qtyOrdered: { meaning: "How much of the material is ordered.", unit: "purchase units" },
   unitCostCents: { meaning: "The cost of one purchase unit.", unit: "cents" },
+  purchaseUnitCostCents: { meaning: "The price of one purchase unit of a material.", unit: "cents" },
   expectedOn: { meaning: "The day the order is expected to arrive." },
   expectedLotCode: { meaning: "The lot code the vendor named when ordering; it is advisory." },
   sentVia: { meaning: "How the purchase order went out: mailto or external." },

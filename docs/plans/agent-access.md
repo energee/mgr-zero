@@ -285,7 +285,8 @@ field in every command's schema has a label, or the test fails.
   and requires the proposal's brewery to match the active one.
 - Agents cannot propose changes to who has access or to integrations: staff roles,
   invitations, QuickBooks, Square and Slack connections, and the agent switch.
-  These set `agentHidden`.
+  These set `agentHidden`. So does `import_csv`: the card cannot show a CSV row,
+  so a person would approve rows they cannot read.
 - `propose_command`: validate the input against the command's schema and check
   `canRun`, store the proposal, and return
   `{ status: "awaiting_approval", proposalId, approveUrl, expiresAt }`.
