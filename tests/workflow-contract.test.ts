@@ -144,6 +144,10 @@ describe("production-readiness workflow contract", () => {
 
   it("cancels superseded runs and keeps database-free checks outside the test shards", () => {
     expect(ci).toContain("cancel-in-progress: true");
+    // A push to main gets its own group (its sha), so a later merge never cancels it: the
+    // migration-order step compares each push with the commit before it, and a cancelled
+    // run's range is checked by no later run.
+    expect(ci).toContain("group: ci-${{ github.event.pull_request.number || github.sha }}");
     expect(ci).toMatch(/^  quality:\s*$/m);
     expect(ci).toMatch(/^  test:\s*$/m);
     expect(ci.match(/supabase start/g)).toHaveLength(1);
@@ -217,6 +221,8 @@ describe("production-readiness workflow contract", () => {
       expect(prePush).toContain(command);
     }
     expect(prePush).toContain("tests/mgr-screens.test.ts");
+    // The AGENTS.md screen proof names it; a new screen read fails it in CI otherwise.
+    expect(prePush).toContain("tests/api-docs.test.ts");
     // An edited migration fails here in a second instead of after the push.
     expect(prePush).toContain("tests/migrations-applied.test.ts");
   });
@@ -315,6 +321,14 @@ describe("production-readiness workflow contract", () => {
     expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
     expect(landPr).toContain("= claude-review,simplify ]");
     expect(landPr).toContain("gh pr ready");
+  });
+
+  // The owner allows no co-author attribution in commits, and Claude Code adds a
+  // Co-Authored-By trailer by default; the simplify job's commits land on main.
+  it("the simplify commit carries no co-author trailer", () => {
+    const simplify = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
+    expect(JSON.parse(simplify.with.settings)).toEqual({ attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false });
+    expect(simplify.with.prompt).toContain("no Co-Authored-By");
   });
 
   // #1930: claude-code-action restored main's AGENTS.md over the PR's own edit
