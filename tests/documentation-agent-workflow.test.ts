@@ -95,6 +95,10 @@ function checkPublication(edit: (repo: string) => void, check: (result: ReturnTy
 describe("documentation agent workflow", () => {
   it("runs only for main merges and publishes from fresh main with pre-image history", () => {
     expect(source).toContain("github.event.pull_request.base.ref == 'main'");
+    // A dependency bump or another agent's PR changes nothing a customer or API caller sees.
+    for (const agent of [source, readFileSync(".github/workflows/http-api-agent.yml", "utf8")]) {
+      expect(agent).toContain("github.event.pull_request.user.type != 'Bot'");
+    }
     expect(source).toContain("ref: main\n          token:");
     expect(workflow.jobs.publish.steps.find((step) => step.uses?.startsWith("actions/checkout"))!.with!["fetch-depth"]).toBe(0);
   });
