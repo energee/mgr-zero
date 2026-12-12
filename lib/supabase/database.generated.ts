@@ -3243,17 +3243,23 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
+                    "base_recipe_id": string | null,"brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
+                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
+                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "recipes_base_fk"
+      columns: ["base_recipe_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "recipes"
+      referencedColumns: ["id","brewery_id"]
+    },{
       foreignKeyName: "recipes_brand_id_brewery_id_fkey"
       columns: ["brand_id","brewery_id"]
 isOneToOne: false
@@ -5391,7 +5397,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_expected_on": string,"p_lines": Json,"p_note": string,"p_request_id": string,"p_vendor": string }; Returns: Json
                            },
 "create_recipe":
-{ Args: { "p_brand": string,"p_brewery": string,"p_name": string,"p_note": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_base"?: string,"p_brand": string,"p_brewery": string,"p_name": string,"p_note": string,"p_request_id": string }; Returns: Json
                            },
 "create_recipe_version":
 { Args: { "p_boil_minutes": number,"p_brewery": string,"p_brewhouse_efficiency": number,"p_fermentation_schedule": Json,"p_ingredients": Json,"p_mash_schedule": Json,"p_note": string,"p_process": Json,"p_recipe": string,"p_request_id": string,"p_target_ibu": number,"p_yeast_attenuation": number }; Returns: Json
@@ -6129,6 +6135,9 @@ isOneToOne: false
 "set_batch_brand":
 { Args: { "p_batch": string,"p_brand": string,"p_brewery": string,"p_request_id": string }; Returns: Json
                            },
+"set_batch_recipe":
+{ Args: { "p_batch": string,"p_brewery": string,"p_recipe_version": string,"p_request_id": string }; Returns: Json
+                           },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
                            },
@@ -6215,6 +6224,9 @@ isOneToOne: false
                            },
 "set_qbo_vendor_mapping":
 { Args: { "p_brewery": string,"p_qbo_vendor_id": string,"p_request_id": string,"p_vendor": string }; Returns: Json
+                           },
+"set_recipe_base":
+{ Args: { "p_base": string,"p_brewery": string,"p_recipe": string,"p_request_id": string }; Returns: Json
                            },
 "set_recipe_brand":
 { Args: { "p_brand": string,"p_brewery": string,"p_recipe": string,"p_request_id": string }; Returns: Json

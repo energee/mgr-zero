@@ -127,6 +127,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   // Recipes
   recipeId: { meaning: "A recipe: a name whose brewing facts live on its versions.", entity: "recipe" },
   recipeVersionId: { meaning: "One immutable version of a recipe.", entity: "recipe_version" },
+  baseRecipeId: { meaning: "The recipe a final beer's recipe starts from.", entity: "recipe" },
   recipeIngredientId: { meaning: "The recipe ingredient line this amount fills.", entity: "recipe_ingredient" },
   version: { meaning: "The recipe version number to read; it defaults to the latest." },
   minutes: { meaning: "How long this mash step lasts.", unit: "minutes" },

@@ -67,11 +67,23 @@ defineCommand({
   input: z.object({
     name: z.string().trim().optional().describe("The recipe's name; required without brandId, an optional description with it"),
     brandId: z.string().uuid().optional(), note: z.string().optional(),
+    baseRecipeId: z.string().uuid().optional().describe("The recipe this one starts from. With it this is a final recipe: its versions list only what goes in after the split, and it is never brewed"),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_recipe", {
     p_brewery: ctx.breweryId, p_brand: i.brandId ?? null, p_name: i.name ?? null, p_note: i.note ?? null,
-    p_request_id: execution.requestId,
+    p_request_id: execution.requestId, p_base: i.baseRecipeId,
+  })),
+});
+
+// The recipe a final beer starts from; null clears it. A base is one level deep: it has no base of its own.
+defineCommand({
+  name: "set_recipe_base", description: "Set or clear the recipe this recipe starts from, before it has any version. A recipe with a base is a final recipe: its versions list only what goes in after the split. The base cannot be the recipe itself, cannot have a base of its own, and a recipe that others start from cannot take one",
+  compensation: "Reverse with set_recipe_base and the previous base, or null if there was none.",
+  input: z.object({ recipeId: z.string().uuid(), baseRecipeId: z.string().uuid().nullable() }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_recipe_base", {
+    p_brewery: ctx.breweryId, p_recipe: i.recipeId, p_base: i.baseRecipeId, p_request_id: execution.requestId,
   })),
 });
 
@@ -104,16 +116,16 @@ defineCommand({
 
 defineCommand({
   name: "create_recipe_version",
-  description: "Add the next version of a recipe: its mash and fermentation schedules, whirlpool/knockout/pre-boil, the batch size it is written for, water and additions, assumptions and ingredients; versions are immutable and snapshot each material's extract potential and alpha acid. The recipe's scheduled batches that are not brewed or cancelled move to the new version, and moved_batches in the result counts them",
+  description: "Add the next version of a recipe: its mash and fermentation schedules, whirlpool/knockout/pre-boil, the batch size it is written for, water and additions, assumptions and ingredients. A recipe that starts from a base takes only a fermentation schedule and ingredients added after knockout. Versions are immutable and snapshot each material's extract potential and alpha acid. The recipe's scheduled batches that are not brewed or cancelled move to the new version, and moved_batches in the result counts them",
   compensation: "Cannot be undone; versions are immutable, so add a corrected one with create_recipe_version, which also moves the scheduled batches to it.",
   input: z.object({
     recipeId: z.string().uuid(),
-    mashSchedule: z.array(mashStep).min(1),
+    mashSchedule: z.array(mashStep).default([]).describe("At least one step, except on a recipe that starts from a base, which has none"),
     fermentationSchedule: z.array(fermentationStage).default([]),
     process: processInput.optional(),
     water: waterInput.optional(),
-    brewhouseEfficiency: fraction,
-    yeastAttenuation: fraction,
+    brewhouseEfficiency: fraction.optional().describe("Required, except on a recipe that starts from a base"),
+    yeastAttenuation: fraction.optional().describe("Required, except on a recipe that starts from a base"),
     boilMinutes: z.number().int().positive().optional(),
     targetIbu: z.number().nonnegative().optional(),
     note: z.string().optional(),
@@ -146,7 +158,7 @@ defineCommand({
       mash_water_gal: i.water?.mashGal, sparge_water_gal: i.water?.spargeGal, target_mash_ph: i.water?.targetMashPh,
       water_additions: (i.water?.additions ?? []).map((a) => ({ material_id: a.materialId, qty: a.qty, unit: a.unit, stage: a.stage })),
     },
-    p_brewhouse_efficiency: i.brewhouseEfficiency, p_yeast_attenuation: i.yeastAttenuation,
+    p_brewhouse_efficiency: i.brewhouseEfficiency ?? null, p_yeast_attenuation: i.yeastAttenuation ?? null,
     p_boil_minutes: i.boilMinutes ?? null, p_target_ibu: i.targetIbu ?? null, p_note: i.note ?? null,
     p_ingredients: i.ingredients.map((l) => ({
       material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
@@ -783,6 +795,17 @@ defineCommand({
   })),
 });
 
+// The recipe of a batch that started from a transfer (a split). A brewed batch keeps the recipe its brew record froze.
+defineCommand({
+  name: "set_batch_recipe", description: "Set the recipe version of a batch that started from a transfer and has no brew record, such as a split given the base recipe. Refused for a brewed, planned, completed or cancelled batch",
+  compensation: "Reverse with set_batch_recipe and the previous recipe version; a batch that had none cannot be cleared.",
+  input: z.object({ batchId: z.string().uuid(), recipeVersionId: z.string().uuid() }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_batch_recipe", {
+    p_brewery: ctx.breweryId, p_batch: i.batchId, p_recipe_version: i.recipeVersionId, p_request_id: execution.requestId,
+  })),
+});
+
 // Optional many-to-one embeds preserve batch plans without a brand or recipe.
 type BatchRow = {
   id: string; batch_no: number | null; intended_brand_id: string | null; recipe_version_id: string | null;
@@ -1001,7 +1024,7 @@ defineCommand({
 // the batch is planned for the day and the barrels of the transfer that starts it.
 defineCommand({
   name: "split_batch",
-  description: "Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest",
+  description: "Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest. Without recipeVersionId the new batch takes the latest version of the one recipe that brews its brand, or none when no recipe or several do",
   compensation: "Cannot be undone; a cellar transfer has no correction.",
   input: z.object({
     fromOccupancyId: z.string().uuid(),
