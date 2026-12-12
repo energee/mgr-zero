@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
-import { FormatView } from "@/components/mgr/views/format";
+import { FormatFooter, FormatView } from "@/components/mgr/views/format";
 import { E } from "@/components/mgr/e";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -32,13 +32,15 @@ export function FormatForm({ format, materials, contents, deleteAction, canCompo
     onSuccess: data => { if (!format) router.push(`/catalog/formats/${(data as { id: string }).id}`); },
   });
   const controls = formatControls(model, patch);
-  return <CommandForm open={form.open} onOpenChange={next => { if (!form.submitting) form.setOpen(next); }} title={format ? "Edit format" : "New format"} trigger={<Button variant="outline">{format ? "Edit format" : "New format"}</Button>}>
-    <FormatView formId={formId} model={model} controls={controls} editing={Boolean(format)} canSetPalletFit={canSetPalletFit && !creatingComposed} canCompose={!format || canCompose} materials={materials} contents={contents} deleteAction={deleteAction}
+  return <CommandForm open={form.open} onOpenChange={next => { if (!form.submitting) form.setOpen(next); }} title={format ? "Edit format" : "New format"} trigger={<Button variant="outline">{format ? "Edit format" : "New format"}</Button>}
+    // Pinned under the scrolling body, so Save and Delete stay in reach of a long form.
+    footer={<FormatFooter deleteAction={deleteAction} save={E.submit(format ? "Save format" : "Create format", { form: formId, submitting: form.submitting, disabled: !valid, reason: taken ? submitReason(["a name no other format uses"]) : null })} />}>
+    <FormatView formId={formId} model={model} controls={controls} editing={Boolean(format)} canSetPalletFit={canSetPalletFit && !creatingComposed} canCompose={!format || canCompose} materials={materials} contents={contents}
       componentOptions={componentOptions} componentRows={components} onComponentRowsChange={setComponents}
       onSubmit={event => { if (!valid) { event.preventDefault(); return; } void form.submit(event); }}
       nameError={taken ?? form.fieldErrors.name}
       messages={<CommandFormMessage error={form.error} />}
-      footer={E.submit(format ? "Save format" : "Create format", { form: formId, submitting: form.submitting, disabled: !valid, reason: taken ? submitReason(["a name no other format uses"]) : null })}
+      footer={null}
     />
   </CommandForm>;
 }
