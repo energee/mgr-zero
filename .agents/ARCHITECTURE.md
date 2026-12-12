@@ -430,6 +430,9 @@ short version of this list.
 - `scripts/land-pr.sh <pr> --sync-only` — syncs and regenerates without requiring an earlier review, running proof, pushing, or merging the PR. Use it to repair conflicts that prevent GitHub from scheduling review. Resolve non-lock conflicts and commit, then rerun it; prove and push the repaired branch before requesting review. Normal landing still enforces the review and CI gates above.
 - `.agents/agents/dreaming.md` — prompt for the dreaming workflow
   (`.github/workflows/dreaming.yml`) that curates the agent docs via a
-  `dreaming/main` PR authored by the MGR GitHub App (`mgr[bot]`);
+  `dreaming/main` PR authored by the MGR GitHub App (`mgr[bot]`). A dream
+  that changes only the logs (`MEMORY.md`, `PROGRESS.md`, `DRIFT.md`,
+  `TODO.md`) merges itself once CI passes; one that touches `AGENTS.md`,
+  this file, or an agent definition waits for a person;
   merged PRs are its input; committed `.remember/today-*.md` digests, when
   present, are extra evidence.
