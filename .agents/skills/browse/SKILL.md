@@ -14,7 +14,7 @@ bun install --frozen-lockfile
 bunx agent-browser install
 ```
 
-The locked 0.39.1 npm tarball includes the native CLI binaries; Bun checks its
+The locked npm tarball (version in `bun.lock`) includes the native CLI binaries; Bun checks its
 recorded SHA-512 integrity. Its postinstall is deliberately **not** trusted:
 never run it or `bun pm trust agent-browser`, because its fallback downloads a
 GitHub release binary without a checksum. `install` above prepares Chrome, not
@@ -46,7 +46,15 @@ Then follow that guide. Repo-specific rules on top of it:
    own output, or `lsof -a -p "$(lsof -ti tcp:3000 | head -1)" -d cwd` to see whose
    checkout owns it. Log in via the dev accounts in `README.md`.
 3. **Close your session when done:** `bunx agent-browser --session "$S" close`.
-4. **Prefer `snapshot` → `@ref` clicks** over guessing CSS selectors; prefer
-   `get text` / `eval` over screenshots when you need a value, not a look.
+   Stop only your own dev server, by its port: `lsof -ti tcp:<port> | xargs kill`.
+   Never `pkill -f "next dev"`; it kills every parallel session's server.
+4. **Prefer `snapshot` → `@ref` clicks** over guessing CSS selectors.
+   Prefer `get text <selector>` / `eval` over screenshots when you need a
+   value, not a look. `get text` needs a selector; `get text body` reads the
+   whole page. The page URL is `get url`; plain `url` is not a command.
+   A failed command prints `✗ …` or a usage line on stderr and exits 1.
+   A blank page prints an empty line and exits 0. So read the exit code, and
+   never discard stderr (`2>/dev/null`): that turns every error into silence
+   that looks like a blank page.
 5. Lightpanda is not a supported engine here (see `tests-e2e/portal-smoke.ts`);
    stay on the default Chrome.

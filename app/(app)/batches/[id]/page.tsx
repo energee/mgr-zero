@@ -16,7 +16,9 @@ import { isUuid } from "@/lib/uuid";
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
-// retired ones, and the database refuses beer into them).
+// retired ones, and the database refuses beer into them), each one holding
+// beer marked with the batch in it (list_occupancies). The browser tab names
+// the batch (batchLabel), not the Batches section.
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
@@ -34,12 +36,12 @@ import { PrepForm } from "./prep-form";
 import { BatchBrand } from "./batch-brand";
 import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
-import { navTitle } from "@/lib/mgr/nav";
+import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getBatchPageData(id);
-  return { title: navTitle("/batches") };
+  const { batch } = await getBatchPageData(id);
+  return { title: batchLabel(batch.batch_no, batch.brand_name) };
 }
 
 type Batch = {
@@ -50,6 +52,7 @@ type Occupancy = { id: string; vessel_id: string; initial_bbl: number; started_a
 type StartedFrom = { batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
 type Brand = { id: string; name: string; alias: string | null };
 type Vessel = { id: string; name: string; kind: string; capacity_bbl: number };
+type TankOccupancy = { vessel_id: string; batch_no: number | null; brand_name: string | null };
 type Plan = { batch: { planned_vessel_id: string | null }; plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
 
 const getBatchPageData = cache(async function getBatchPageData(id: string) {
@@ -66,13 +69,18 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl } = await getBatchPageData(id);
   // set_batch_brand refuses a cancelled or completed batch, so neither offers the pick; a packaged one is refused on save.
   const brandable = !batch.cancelled_at && !batch.closed_at && canRun(ctx, "set_batch_brand");
-  const [vessels, today, plan, history, brands] = (await Promise.all([
+  const [activeVessels, occupancies, today, plan, history, brands] = (await Promise.all([
     runCommand("list_vessels", {}, ctx),
+    runCommand("list_occupancies", {}, ctx),
     breweryToday(ctx),
     runCommand("get_brew_day_plan", { batchId: id }, ctx),
     runCommand("get_brew_record", { batchId: id }, ctx),
     brandable ? runCommand("list_brands", {}, ctx) : null,
-  ])) as [Vessel[], string, Plan, { records: BrewRecordView[] }, Brand[] | null];
+  ])) as [Vessel[], TankOccupancy[], string, Plan, { records: BrewRecordView[] }, Brand[] | null];
+  const vessels = activeVessels.map(vessel => {
+    const held = occupancies.find(occupancy => occupancy.vessel_id === vessel.id);
+    return held ? { ...vessel, holding: occupancyIdentity(held) } : vessel;
+  });
   const brand = brands && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brands} />;
 
   const recorded = Boolean(batch.brewed_on || occupancy);
@@ -100,7 +108,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     title, backHref: "/batches",
     // Brewed as planned, the Planned line would only repeat Knockout and Brewed on.
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
-    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: occupancy?.vessel_name, vessels,
+    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: occupancy?.vessel_name, vesselHref: occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined, vessels,
     initialBbl, brewedOn,
     startedFrom: startedFrom ? { label: batchLabel(startedFrom.batch_no, startedFrom.brand_name), href: `/batches/${startedFrom.batch_id}`, bbl: startedFrom.bbl } : undefined,
     // get_brew_day reads packagedBbl whenever closed_at is set.

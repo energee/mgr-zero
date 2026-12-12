@@ -31,13 +31,14 @@ export function CycleCountView({ model, footer, onQuantity, onUnit, onLocation, 
       {model.empty && E.info(model.empty)}
       {/* Each line is a named group, so every "Counted" field says which material it counts. */}
       {model.lines.map(line => <div key={line.key} role="group" aria-label={line.material} className="flex flex-col gap-3">
-        {E.nav("Material", line.material)}
-        <Qty label={`Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />} />
+        {E.fld("Material", line.material)}
+        {/* One unit: the field's suffix names it. Two: the label says which tab is counting. */}
+        <Qty label={line.units.length === 1 ? "Counted" : `Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />} />
         {E.info(line.preview)}
         {line.adjustments?.map(adjustment => <div key={adjustment.key}>{E.fld(adjustment.lot, `before ${adjustment.expected.toLocaleString("en-US", { maximumFractionDigits: 4 })} · after ${adjustment.counted.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit} · adjustment ${adjustment.delta > 0 ? "+" : ""}${adjustment.delta.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit}`)}</div>)}
         {line.adjustments?.length === 0 && E.info("No adjustment movements. This count will still be recorded.")}
       </div>)}
-      {E.submit("Preview count", { type: "button", variant: "outline", className: "w-full md:w-fit md:self-end", onClick: onPreview, reason: previewReason, submitting: previewing, busy: "Previewing…", disabled: submitting || frozen })}
+      {E.submit("Preview count", { type: "button", variant: "secondary", className: "w-full md:w-fit md:self-end", onClick: onPreview, reason: previewReason, submitting: previewing, busy: "Previewing…", disabled: submitting || frozen })}
     </fieldset>
     {frozen && E.note("No trustworthy response arrived. The quantity, allocation and request are frozen. Retry this unchanged count to recover its original result.", "alert")}
     {messages}
