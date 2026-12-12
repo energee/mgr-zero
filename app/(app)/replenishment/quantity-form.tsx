@@ -18,22 +18,24 @@ import { AtpWarnings, atpWarnings, type AtpWarning } from "@/app/(app)/orders/[i
 type Sku = { id: string; name: string };
 
 
-export function QuantityForm({ locationId, skus, kind, values }: {
+export function QuantityForm({ locationId, locationName, skus, kind, values }: {
   locationId: string;
+  locationName: string;
   skus: Sku[];
   kind: keyof typeof QUANTITY_KINDS;
   values: Record<string, number>;
 }) {
   const router = useRouter();
   const spec = QUANTITY_KINDS[kind];
-  const [skuId, setSkuId] = useState(skus[0]?.id ?? "");
-  const [qty, setQty] = useState(String(values[skus[0]?.id] ?? 0));
+  // No SKU is preselected: the first alphabetical one invited a par on the wrong SKU.
+  const [skuId, setSkuId] = useState("");
+  const [qty, setQty] = useState("");
   const [warnings, setWarnings] = useState<AtpWarning[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const build = () => ({ locationId, skuId, [spec.qtyKey]: Number(qty) });
   const form = useCommandForm(spec.command, {
     build,
-    reset: () => { setSkuId(skus[0]?.id ?? ""); setQty(String(values[skus[0]?.id] ?? 0)); setWarnings([]); setSubmitted(false); },
+    reset: () => { setSkuId(""); setQty(""); setWarnings([]); setSubmitted(false); },
   });
   // A save that leaves ATP negative keeps the sheet open to show the warning
   // (#1088). The page remounts this form when its values change, so a save's
@@ -44,7 +46,7 @@ export function QuantityForm({ locationId, skus, kind, values }: {
     if (saved) router.refresh();
   }
   return <CommandForm open={form.open} onOpenChange={open => open ? form.setOpen(true) : close(warnings.length > 0)} title={spec.title}
-    trigger={<Button variant="outline">{spec.title}</Button>}>
+    trigger={<Button variant="ghost">{spec.title}</Button>}>
     {warnings.length > 0 ? <div className="flex flex-col gap-4">
       <AtpWarnings warnings={warnings} skuNames={new Map(skus.map(sku => [sku.id, sku.name]))} saved="Allocation saved." />
       <CommandFormFooter><Button type="button" onClick={() => close(true)}>Done</Button></CommandFormFooter>
@@ -59,7 +61,7 @@ export function QuantityForm({ locationId, skus, kind, values }: {
         else close(true);
       }, { refresh: false });
     }} className="flex flex-col gap-4">
-      <ReplenishmentQuantityView kind={kind} skus={skus} skuId={skuId} qty={qty} catalogHref="/catalog" submitted={submitted} submitting={form.submitting}
+      <ReplenishmentQuantityView kind={kind} location={locationName} skus={skus} skuId={skuId} qty={qty} catalogHref="/catalog" submitted={submitted} submitting={form.submitting}
         onSku={next => { setSkuId(next); setQty(String(values[next] ?? 0)); }} onQuantity={setQty} />
       <CommandFormMessage error={form.error} />
       <CommandFormFooter>{E.submit(spec.title, { submitting: form.submitting, reason: replenishmentQuantityReason(skuId, qty) })}</CommandFormFooter>

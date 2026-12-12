@@ -67,7 +67,7 @@ export function ReplenishmentView({
     <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div className="md:w-64"><ScopePick label="Location" value={model.locationId ?? ""} options={model.locations} /></div>
       {model.locationId && model.canEdit && <div className="flex flex-wrap gap-2">
-        {quantityActions !== undefined ? quantityActions : E.btns([["Set taproom par", "g"], ["Set standing allocation", "g"]])}
+        {quantityActions !== undefined ? quantityActions : E.btns([["Set taproom par", "ghost"], ["Set standing allocation", "ghost"]])}
       </div>}
     </div>
 
@@ -101,9 +101,10 @@ export function ReplenishmentView({
               sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
             };
           })}
-        /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.</p>}
+        /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
         {feedback}
-        {model.canEdit && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {
+        {/* With no pars there is nothing to order, so no withheld button or reason either. */}
+        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
           className: "w-fit",
         }))}

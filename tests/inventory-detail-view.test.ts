@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canReverseMovement, movementSourceHref, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 import { INVENTORY_DETAIL } from "@/lib/mgr/fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,4 +40,28 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: "c1", ref_kind: "count" })).toBeUndefined();
   expect(movementSourceHref({ ref: "x", ref_kind: null })).toBeUndefined();
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
+});
+it("labels a compensating entry a correction but keeps its reporting type (inventory-L164, L176)", () => {
+  expect(movementTypeLabel({ type: "production_in", compensates_id: null })).toBe("Production in");
+  expect(movementTypeLabel({ type: "production_in", compensates_id: "original" })).toBe("Correction · Production in");
+  expect(movementTypeLabel({ type: "adjustment", compensates_id: "original" })).toBe("Correction · Adjustment");
+});
+it("names the source document once: only where SKU detail's action is not already that link (inventory-L174)", () => {
+  const run = { ...INVENTORY_DETAIL.movements[0], type: "production_in", ref: "r1", ref_kind: "run", ref_label: "RUN-0001" };
+  expect(opensSource(run)).toBe(true);
+  expect(opensSource({ ...run, compensates_id: "original" })).toBe(false);
+  expect(opensSource({ ...run, reversed_by: "correction" })).toBe(false);
+  expect(opensSource({ ...run, type: "sale_removal", ref_kind: "order" })).toBe(false);
+  expect(opensSource({ ...run, ref_kind: "count" })).toBe(false);
+  const model = { ...INVENTORY_DETAIL, movements: [run] };
+  const linked = renderToStaticMarkup(createElement(InventoryDetailView, { model, movementAction: () => "OPEN" })).replace(/<[^>]*>/g, "");
+  expect(linked.match(/RUN-0001/g)).toBeNull();
+  // The inventory frame draws no action, so the meta line still names the run.
+  expect(renderToStaticMarkup(createElement(InventoryDetailView, { model })).replace(/<[^>]*>/g, "")).toContain("RUN-0001");
+});
+it("drops the bare package token and keeps a lot code on one line (inventory-L174, L204)", () => {
+  const model = { ...INVENTORY_DETAIL, movements: [{ ...INVENTORY_DETAIL.movements[0], lot_id: "lot", lots: { code: "L-208-20261112" } }] };
+  const html = renderToStaticMarkup(createElement(InventoryDetailView, { model }));
+  expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/· keg\b/);
+  expect(html).toMatch(/<span class="whitespace-nowrap">L-208-20261112<\/span>/);
 });
