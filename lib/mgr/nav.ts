@@ -178,9 +178,10 @@ export function navAbout(label: string): string {
   return about;
 }
 
-/** True when `pathname` is `href` or a route beneath it ("/" only matches itself). */
+/** True when `pathname` is `href` or a route beneath it. A shell's home ("/" for staff, "/portal" for the portal)
+ *  only matches itself: every page beneath it has its own tab, so an unknown address lights none. */
 export const isUnder = (pathname: string, href: string) =>
-  pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+  pathname === href || (href !== "/" && href !== "/portal" && pathname.startsWith(href + "/"));
 
 /** The candidate whose href is the longest prefix of `pathname`. */
 function longestMatch<T>(pathname: string, candidates: readonly (readonly [T, string])[]): T | undefined {

@@ -166,7 +166,7 @@ import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/retu
 import { ReturnRouteView } from "@/components/mgr/views/return-route";
 import { RouteView } from "@/components/mgr/views/route";
 import { RoutesView } from "@/components/mgr/views/routes";
-import { ReviewOrderView } from "@/components/mgr/views/review-order";
+import { ReviewOrderFooter, ReviewOrderView } from "@/components/mgr/views/review-order";
 import { SaleChannelsView } from "@/components/mgr/views/sale-channels";
 import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
@@ -1767,9 +1767,9 @@ export const SCREENS: Screen[] = [
     job: "Confirm quantities, ship-to and fulfillment line, then place the order",
     reads: "portal_catalog · get_portal_account · portal_order",
     writes: "portal_quote_order · portal_submit_quote",
-    states: [["tax pending", "subtotal and keg deposits are current; final tax arrives on the invoice"], ["tax calculated", "estimated tax and total shown"], ["pallet fit", "the cart's pallet units per package, the same block as the Shop summary · advisory"], ["price/address/source/deposit changed", "nothing submits; return to Shop and review again", 1], ["no source", "Place order stays off until the brewery sets where orders ship from", 1], ["submit error", "keep the exact reviewed quote · Retry safe", 1], ["duplicate", "same request returns the same ORD number"]],
+    states: [["pinned actions", "Back to edit and Place order stay at the foot however long the review is"], ["change PO", "Change beside Your PO number closes Review and opens Delivery details; the quote is taken again"], ["tax pending", "subtotal and keg deposits are current; final tax arrives on the invoice"], ["tax calculated", "estimated tax and total shown"], ["pallet fit", "the cart's pallet units per package, the same block as the Shop summary · advisory"], ["price/address/source/deposit changed", "nothing submits; return to Shop and review again", 1], ["no source", "Place order stays off until the brewery sets where orders ship from", 1], ["submit error", "keep the exact reviewed quote · Retry safe", 1], ["duplicate", "same request returns the same ORD number"]],
     spec: "The confirm step freezes the current channel prices, keg deposits, ship-to and fulfillment source on the server. A submitted order keeps each reviewed keg deposit with its original order line; the invoice charges that frozen price for the quantity shipped and QuickBooks receives it through the configured deposit item. An entitled QuickBooks tax calculation can add an estimate; otherwise it says Tax pending and the invoice remains the final total. Place order rechecks the mutable inputs and writes nothing when any changed. An uncertain retry reuses the exact committed quote and request. After submit the portal is read-only; changes go through the brewery.",
-    body: <ReviewOrderView model={toReviewOrderViewProps(ridgelineReviewOrder)} />,
+    body: <><ReviewOrderView model={toReviewOrderViewProps(ridgelineReviewOrder)} />{E.pin(<ReviewOrderFooter label={toReviewOrderViewProps(ridgelineReviewOrder).placeVerb} />)}</>,
   },
   {
     step: 6,
@@ -1802,6 +1802,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Pay invoice",
+    to: { "ORD-0231": "Order detail" },
     job: "Choose Pay invoice to request a fresh QuickBooks payment handoff",
     reads: "portal_invoice",
     writes: "none [Intuit takes the payment; confirmed payment status returns on the next manual sync]",
@@ -1814,6 +1815,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Payment unavailable",
+    to: { "ORD-0231": "Order detail" },
     job: "The degraded page that replaces a 500 when Intuit returns no link",
     reads: "portal_invoice",
     writes: "none",
@@ -1840,6 +1842,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Paid invoice",
+    to: { "ORD-0225": "Order detail" },
     job: "Review a paid invoice or ask the brewery a question",
     reads: "portal_invoice",
     writes: "none",
@@ -3654,7 +3657,7 @@ export const SCREENS: Screen[] = [
     step: 2, slice: 1, portal: "Order now", name: "Portal page not found",
     job: "Leave an unknown customer address without losing the portal shell",
     reads: "none", writes: "none",
-    states: [["unknown route", "/portal/missing · the link is wrong or out of date"]],
+    states: [["unknown route", "/portal/missing · the link is wrong or out of date"], ["missing invoice", "/portal/invoices/… · Back to Invoices"]],
     body: <NotFoundView message="There is nothing at this address for your account. It may have been removed, or the link may be wrong." backLabel="Back to Order history" backTo="Order history" />,
   },
 ];

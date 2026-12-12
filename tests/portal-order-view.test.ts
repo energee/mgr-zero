@@ -23,6 +23,10 @@ describe("Order detail: changes after confirm", () => {
     ]);
   });
 
+  it("reads the requested date as the rest of the portal does", () => {
+    expect(toPortalOrderViewProps({ ...portalOrderShipped, order: { ...portalOrderShipped.order, requested_ship_date: "2026-10-30" } }).requested).toBe("Oct 30, 2026");
+  });
+
   it("has none when the order was not changed after confirm", () => {
     expect(toPortalOrderViewProps(portalOrderShipped).changes).toEqual([]);
   });
