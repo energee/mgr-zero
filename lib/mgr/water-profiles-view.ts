@@ -39,12 +39,12 @@ export function waterPpmError(value: string, optional = false): string | undefin
   return numberNotationError(value) ?? "Enter a value from 0 to 999,999.9 ppm. Stored values are rounded to one decimal place.";
 }
 
-export const ionLine = (p: Record<Ion, number>) => IONS.map(([key, label]) => `${label} ${p[key]}`).join(" · ");
+export const ionLine = (p: Record<Ion, number>) => IONS.map(([key, label]) => `${label} ${p[key]} ppm`).join(" · ");
 
 /** A list row: the ions, then alkalinity and water pH when the profile has them. */
 function profileLine(p: WaterProfile): string {
   const parts = [ionLine(p)];
-  if (p.alkalinity_ppm !== null) parts.push(`Alkalinity ${p.alkalinity_ppm}`);
+  if (p.alkalinity_ppm !== null) parts.push(`Alkalinity ${p.alkalinity_ppm} ppm`);
   if (p.water_ph !== null) parts.push(`Water pH ${p.water_ph}`);
   return parts.join(" · ");
 }

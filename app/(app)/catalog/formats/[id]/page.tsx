@@ -15,12 +15,11 @@ import { PourForm } from "../../pour-form";
 import { FormatRowsForm } from "./rows-form";
 import { DeleteCommandButton } from "../../../delete-command-button";
 import { DeleteFormatControl } from "@/components/mgr/views/delete-format";
-import { navTitle } from "@/lib/mgr/nav";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getFormatPageData(id);
-  return { title: navTitle("/catalog/formats") };
+  const { data } = await getFormatPageData(id);
+  return { title: data.format.name };
 }
 
 type Detail = {

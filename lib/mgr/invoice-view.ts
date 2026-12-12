@@ -7,6 +7,7 @@
 import { formatDate } from "@/lib/date-format";
 import type { PriceSummaryModel } from "@/components/mgr/views/price-summary";
 import { docNo } from "./doc-no";
+import { lineLabel, type BrandedSku } from "./brand-lines";
 import type { PaymentMethod } from "./enums";
 import { PAYMENT_METHOD_LABEL } from "./labels";
 import { money, toCents } from "./money";
@@ -16,9 +17,9 @@ import { invoiceBalanceCents, invoiceCurrentState, invoiceCurrentTotalCents, inv
 
 export type InvoiceLineView = {
   key: string;
-  /** The SKU name, or the stored description when the line has no SKU. */
+  /** The SKU's brand and format, as the order names it (lineLabel), or the stored description when the line has no SKU. */
   name: string;
-  /** The stored description, when it says more than the SKU name. */
+  /** The stored description, when it differs from the name. */
   description?: string;
   qty: string;
   unitPrice: string;
@@ -65,6 +66,7 @@ export type InvoiceViewModel = {
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
   /** Issued and Due, each its own fact; a missing due date reads "Not set".
+   *  Paid, the brewery's day of paid_at, while an invoice (not a credit memo) is paid.
    *  Then the Order it bills, through its shipment, linked on the live page. */
   facts: { label: string; value: string; href?: string }[];
   summary: PriceSummaryModel;
@@ -116,7 +118,8 @@ export type InvoiceSnapshot = {
     unit_price_cents: number;
     amount_cents: number;
     description: string;
-    skus: { name: string } | null;
+    /** get_invoice's SKU with its brand and format, which name the line. */
+    skus: BrandedSku;
   }[];
   questions: {
     id: string;
@@ -290,6 +293,11 @@ export function invoicePaymentReason(value: InvoicePaymentValue, balanceCents: n
   return submitReason(missing);
 }
 
+/** "INV-0207" or "CM-0208": the invoice page's heading, browser title and the mapping page's way back. */
+export function invoiceTitle(invoice: { kind: "invoice" | "credit_memo"; invoice_no: number | null }): string {
+  return invoice.kind === "credit_memo" ? docNo("CM", invoice.invoice_no, "Credit memo") : docNo("INV", invoice.invoice_no, "Invoice");
+}
+
 /** Map a get_invoice + list_invoice_questions payload onto InvoiceView. */
 export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel {
   const { invoice, lines, questions, mappings, backHref, timeZone } = snapshot;
@@ -299,17 +307,18 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
   const order = invoice.shipments?.orders;
   return {
     backHref,
-    title: docNo(credit ? "CM" : "INV", invoice.invoice_no, credit ? "Credit memo" : "Invoice"),
+    title: invoiceTitle(invoice),
     customer: invoice.customers?.name ?? "—",
     state: invoiceState(snapshot, totalCents),
     facts: [
       { label: "Issued", value: formatDate(invoice.issued_on) },
       { label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" },
+      ...(!credit && invoice.paid_at && invoiceCurrentState(invoice) === "paid" ? [{ label: "Paid", value: formatDate(invoice.paid_at, timeZone) }] : []),
       ...(order ? [{ label: "Order", value: docNo("ORD", order.order_no, "Order"), ...(backHref ? { href: `/orders/${order.id}` } : {}) }] : []),
     ],
     summary: invoiceSummary(snapshot, localCents, totalCents),
     lines: lines.map((l) => {
-      const name = l.skus?.name ?? l.description;
+      const name = l.skus ? lineLabel(l.skus).name : l.description;
       return {
         key: l.id,
         name,

@@ -3,7 +3,7 @@
 // frame; its siblings are the partly paid (in QuickBooks, and in MGR),
 // edited-in-QuickBooks and credit memo cases the tests paint. Mapping rows are
 // inventory-only.
-import { ALS, SKU_HAZY, SKU_PILS, SKU_STOUT } from "./demo";
+import { ALS, SKU_HAZY, SKU_PILS, SKU_STOUT, branded } from "./demo";
 import type { InvoiceSnapshot } from "@/lib/mgr/invoice-view";
 import { orderLineCents } from "@/lib/mgr/order-view";
 import { qboInvoicePresentation } from "@/lib/mgr/qbo-ui";
@@ -13,8 +13,8 @@ const INVOICE_1039 = "00000000-0000-4000-8000-000000001039";
 
 type Line = InvoiceSnapshot["lines"][number];
 
-const line = (id: string, sku: { name: string; unit_price_cents: number }, qty: number, unit_price_cents = sku.unit_price_cents): Line => ({
-  id, kind: "sku", qty, unit_price_cents, amount_cents: orderLineCents(qty, unit_price_cents), description: sku.name, skus: { name: sku.name },
+const line = (id: string, sku: { name: string; brand: string; format: string; unit_price_cents: number }, qty: number, unit_price_cents = sku.unit_price_cents): Line => ({
+  id, kind: "sku", qty, unit_price_cents, amount_cents: orderLineCents(qty, unit_price_cents), description: sku.name, skus: branded(sku),
 });
 
 const charge = (id: string, kind: string, description: string, qty: number, unit_price_cents: number): Line => ({

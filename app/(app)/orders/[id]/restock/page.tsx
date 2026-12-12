@@ -35,7 +35,7 @@ export default async function RestockPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const { snapshot } = await getRestockPageData(id);
   const { order, lines } = snapshot as { order: Order; lines: Line[] };
-  const model = toPutBackViewProps({ order, lines, backHref: "/" });
+  const model = toPutBackViewProps({ order, lines, backHref: `/orders/${order.id}` });
   return (
     <PutBackView
       model={model}

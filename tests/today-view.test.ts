@@ -44,12 +44,14 @@ describe("Today due times", () => {
       timeZone,
       now,
     });
-    // Overdue is the State column's badge, so the detail keeps only the time.
+    // Overdue is the State column's badge and "Reading due" is the State, so the detail keeps only the time.
     expect(model.rows.map((r) => [r.dueAt, r.detail, r.overdue])).toEqual([
-      ["2026-10-07T13:00:00Z", "Reading due · since Oct 7, 2026, 9:00 AM", true],
-      ["2026-10-08T16:30:00Z", "Reading due · since 12:30 PM", true],
-      ["2026-10-08T22:00:00Z", "Reading due · due 6:00 PM", undefined],
+      ["2026-10-07T13:00:00Z", "since Oct 7, 2026, 9:00 AM", true],
+      ["2026-10-08T16:30:00Z", "since 12:30 PM", true],
+      ["2026-10-08T22:00:00Z", "due 6:00 PM", undefined],
     ]);
+    // get_today words it in lower case; it still is the State.
+    expect(toTodayViewProps({ items: [{ ...item("4", "2026-10-08T16:30:00Z"), detail: "reading due · FV4" }], timeZone, now }).rows[0].detail).toBe("FV4 · since 12:30 PM");
   });
 
   it("never invents a deadline for a task without dueAt", () => {

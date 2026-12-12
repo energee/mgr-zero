@@ -35,7 +35,12 @@ export const locationTaproom: LocationSnapshot = {
  *  stock identity: three in Walk-in, one in Cold, and Dry holds nothing. */
 export const locationBinsTaproom: LocationBinsSnapshot = {
   bins: [...TAPROOM_BINS],
-  stock: [{ bin_id: BIN_WALKIN }, { bin_id: BIN_WALKIN }, { bin_id: BIN_WALKIN }, { bin_id: BIN_COLD }],
+  stock: [
+    { bin_id: BIN_WALKIN, kind: "sku", name: "Lantern Pils · Case", keg_size: null, lot_code: "L-104", qty: 24, unit: "case" },
+    { bin_id: BIN_WALKIN, kind: "sku", name: "Meadow Pale · ½ bbl keg", keg_size: null, lot_code: null, qty: 3, unit: "keg" },
+    { bin_id: BIN_WALKIN, kind: "keg", name: "Lantern kegs", keg_size: "sixth_bbl", lot_code: null, qty: 6, unit: "keg" },
+    { bin_id: BIN_COLD, kind: "sku", name: "Nightfall Stout · Case", keg_size: null, lot_code: "N-031", qty: 8, unit: "case" },
+  ],
 };
 
 /** Cold bin sheet. */

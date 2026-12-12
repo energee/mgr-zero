@@ -29,6 +29,8 @@ export const QUANTITY_KINDS = {
 
 export type ReplenishmentQuantityViewProps = {
   kind: keyof typeof QUANTITY_KINDS;
+  /** The taproom the par or allocation is for. */
+  location: string;
   skus: { id: string; name: string }[];
   skuId: string;
   qty: string;
@@ -40,11 +42,12 @@ export type ReplenishmentQuantityViewProps = {
 };
 
 /** Both quantity sheets use the same field, correction, and precision guidance. */
-export function ReplenishmentQuantityView({ kind, skus, skuId, qty, onSku, onQuantity, catalogHref, submitted = false, submitting = false }: ReplenishmentQuantityViewProps): ReactElement {
+export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, onSku, onQuantity, catalogHref, submitted = false, submitting = false }: ReplenishmentQuantityViewProps): ReactElement {
   const id = useId();
   const touched = useTouchedLines(!onQuantity || submitted);
   const spec = QUANTITY_KINDS[kind];
   return <fieldset disabled={submitting} className="flex flex-col gap-4">
+    {E.fld("Taproom", location)}
     {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: noSkus(catalogHref) })}
     {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), "aria-describedby": `${id}-precision ${id}-help` })}
     <FieldDescription id={`${id}-precision`}>Fractional quantities are allowed; stored to two decimal places.</FieldDescription>

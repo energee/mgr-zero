@@ -10,7 +10,8 @@ import { PriceCellInput, PriceGroupsView } from "../components/mgr/views/price-g
 import { priceGroupTwo, pricingGrid } from "../lib/mgr/fixtures/pricing";
 import { money } from "../lib/mgr/money";
 import { priceGroupFieldErrors, priceGroupReason, toPriceGroupViewProps } from "../lib/mgr/price-group-view";
-import { cellCommit, stepCell, toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
+import { cellCommit, pricingBack, stepCell, toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
+import { toCatalogViewProps } from "../lib/mgr/catalog-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
@@ -209,8 +210,8 @@ describe("Price groups view", () => {
     expect(src).toMatch(/renderGroup=/);
     expect(src).toMatch(/renderCell=/);
     expect(src).toMatch(/renderAddPour=\{\(row, pour\) => <PourForm priceGroupId=\{row\.id\} groupName=\{row\.name\} name=\{pour\} trigger=\{addPourTrigger\(pour, row\.name\)\}/);
-    expect(src).toMatch(/channelHref: \(id\) => `\/pricing\?channel=\$\{id\}`/);
-    expect(src).toMatch(/backHref="\/more"/);
+    expect(src).toMatch(/channelHref: \(id\) => `\/pricing\?channel=\$\{id\}\$\{from === "catalog" \? "&from=catalog" : ""\}`/);
+    expect(src).toMatch(/back=\{pricingBack\(from\)\}/);
     expect(src).toMatch(/createAction=\{<GroupForm model=\{toPriceGroupViewProps\(snapshot\)\}/);
     const form = readFileSync("app/(app)/pricing/group-form.tsx", "utf8");
     expect(form).not.toMatch(/<Input\b/);
@@ -225,6 +226,14 @@ describe("Price groups view", () => {
     expect(isValidElement(screen("Price groups").body)).toBe(true);
     expect(body.type).toBe(PriceGroupsView);
     expect(body.props.model).toEqual(toPriceGroupsViewProps(pricingGrid));
+  });
+
+  it("goes back to Catalog when opened from Catalog, and to More otherwise", () => {
+    expect(pricingBack("catalog")).toEqual({ label: "Catalog", href: "/catalog" });
+    expect(pricingBack(undefined)).toEqual({ label: "More", href: "/more" });
+    expect(toCatalogViewProps({ brands: [], priceGroups: [] }).priceGroupsHref).toBe("/pricing?from=catalog");
+    const html = htmlOf(createElement(PriceGroupsView, { model: toPriceGroupsViewProps(pricingGrid), back: pricingBack("catalog") }));
+    expect(html).toMatch(/href="\/catalog"[^>]*>[\s\S]*?Catalog/);
   });
 
   it("the live pricing page mounts PriceGroupsView", () => {
@@ -270,9 +279,9 @@ describe("Price group view", () => {
     expect(model.name).toBe("2");
     expect(model.position).toBe("2");
     expect(model.costCeilingInput).toBe("65.00");
-    expect(model.previousCeilingLabel).toBe("Cost ceiling · group 1");
+    expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (1)");
     expect(model.previousCeiling).toBe("none");
-    expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more cells`);
+    expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
     expect(model.removeDetail).toMatch(/refused/);
   });
 
@@ -311,9 +320,9 @@ describe("Price group view", () => {
     expect(html).toMatch(/Position/);
     expect(html).toMatch(/Cost ceiling/);
     expect(inputTag(html, "price-group-ceiling")).toContain('value="65.00"');
-    expect(html).toMatch(/Cost ceiling · group 1/);
+    expect(html).toContain("Ceiling of the previous group (1)");
     expect(html).toMatch(/none/);
-    expect(html).toContain(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more cells`);
+    expect(html).toContain(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
     expect(html).toMatch(/>Delete</);
     expect(html).toMatch(/refused while a brand sits on it/);
     expect(html).not.toMatch(/→/);
@@ -324,7 +333,7 @@ describe("Price group view", () => {
     expect(model.name).toBe("");
     expect(model.position).toBe("4");
     expect(model.costCeilingInput).toBe("");
-    expect(model.previousCeilingLabel).toBe("Cost ceiling · group 3");
+    expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (3)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBeUndefined();
     expect(model.removeDetail).toBeUndefined();

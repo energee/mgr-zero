@@ -22,8 +22,8 @@ describe("release form view-model", () => {
   it("prefills one form per planned batch with its pool, every package and the batch's ready date", () => {
     const forms = batchReleaseForms(rows);
     expect(forms.map((f) => [f.key, f.title, f.source])).toEqual([
-      ["b1", "Batch 12 · Stout", "Batch 12 · ready Dec 4, 2026"],
-      ["b2", "Batch 13 · Pils", "Batch 13 · ready Dec 11, 2026"],
+      ["b1", "B-0012 · Stout", "B-0012 · ready Dec 4, 2026"],
+      ["b2", "B-0013 · Pils", "B-0013 · ready Dec 11, 2026"],
     ]);
     // 75% of 17 bbl, and ordering closes 7 days before ship: the brewery defaults.
     expect(forms[0]).toMatchObject({ batchId: "b1", shipsFrom: "2026-12-04", ordersCloseOn: "2026-11-27", wholesaleBbl: "12.75", plannedBbl: 17 });
@@ -45,7 +45,7 @@ describe("release form view-model", () => {
     const forms = skuReleaseForms({ id: "s-keg", name: "Stout · ⅙ bbl keg" }, rows, "2026-11-18");
     expect(forms.map((f) => [f.key, f.source, f.shipsFrom])).toEqual([
       ["stock", "Packaged stock", "2026-11-18"],
-      ["b1", "Batch 12 · ready Dec 4, 2026", "2026-12-04"],
+      ["b1", "B-0012 · ready Dec 4, 2026", "2026-12-04"],
     ]);
     expect(forms[0].lines).toEqual([{ skuId: "s-keg", name: "Stout · ⅙ bbl keg", qty: "", include: true }]);
     expect(forms[1]).toMatchObject({ wholesaleBbl: "12.75", lines: [{ skuId: "s-keg", name: "Stout · ⅙ bbl keg", qty: "", include: true }] });

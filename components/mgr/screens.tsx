@@ -166,7 +166,7 @@ import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/retu
 import { ReturnRouteView } from "@/components/mgr/views/return-route";
 import { RouteView } from "@/components/mgr/views/route";
 import { RoutesView } from "@/components/mgr/views/routes";
-import { ReviewOrderView } from "@/components/mgr/views/review-order";
+import { ReviewOrderFooter, ReviewOrderView } from "@/components/mgr/views/review-order";
 import { SaleChannelsView } from "@/components/mgr/views/sale-channels";
 import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
@@ -258,7 +258,7 @@ import { toFormatViewProps } from "@/lib/mgr/format-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
 import { toWaterProfileFields, toWaterProfilesViewProps } from "@/lib/mgr/water-profiles-view";
 import { qboPushConfirmation } from "@/lib/mgr/qbo-ui";
-import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
+import { invoiceTitle, toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import { toKegFleetViewProps } from "@/lib/mgr/keg-fleet-view";
 import { toKegReportViewProps } from "@/lib/mgr/keg-report-view";
@@ -524,7 +524,7 @@ export const SCREENS: Screen[] = [
     to: { "Water profiles": "Water profiles" },
     ...SETTINGS_IO,
     states: [...permitted("admin only"), ["filed basis", "ordinary field is locked · recorded correction flags every affected filed period"], ["correction history", "immutable old/new basis, actor, time and reason"], ["releases", "its own section and Save releases: percent of a batch opened to wholesale, days before ship that ordering closes and that customer limits lift, the weekly digest's day (Off sends none), and how limits are calculated from purchases (blank uses only the share typed on each customer)"], ["pallets", "its own section and Save pallets: the most a pallet carries in pounds, the tallest loaded pallet and the empty pallet's height in inches, and keg layers, one row per way a layer of kegs loads with a count per keg size · Add keg layer · Remove · the portal's pallet line and Fill the pallet follow it · nothing blocks an order"], ["customer limits", "each customer's limit today: 18% · 15% from purchases, +3% from stock · 25% · set on the customer · No limit"], ["uncertain correction", "fields freeze · retry unchanged request"]],
-    spec: "Invoices remains a first-class More and desk-rail destination. The TTB registry number is a brewery column and feeds the compliance report header; state licenses, the PA license included, live on Licenses (#1517). The customer-facing phone is the number the portal prints when online payment is unavailable, so it is collected here rather than assumed. Gravity unit under Brewery details is the brewery default, saved on tap; each person may choose their own in Me. Days to package is the brewery-wide projected packaging estimate, default 14 and whole days from 1 to 120. It adds to the actual brew date, or planned date before brewing. AI model offers the live Vercel AI Gateway language-model catalog and sets one brewery-wide Ask MGR default. Brewery details is one form saved by Save brewery. Picking an AI model or a fulfillment warehouse saves it at once; a failed save puts the picker back. After filing, the ordinary books date is locked; Correct reporting basis has its own save and immutable correction history. Material suggestions holds the brewery's write-only TypeSafe key and the Suggest kinds for new materials switch (Settings suggestions on). Deployment mode is read-only. Team opens the Team frame.",
+    spec: "Invoices remains a first-class More and desk-rail destination. The TTB registry number is a brewery column and feeds the compliance report header; state licenses, the PA license included, live on Licenses (#1517). The customer-facing phone is the number the portal prints when online payment is unavailable, so it is collected here rather than assumed. Gravity unit under Brewery details is the brewery default, saved on tap; each person may choose their own in Me. Days to package is the brewery-wide projected packaging estimate, default 14 and whole days from 1 to 120. It adds to the actual brew date, or planned date before brewing. AI model offers the live Vercel AI Gateway language-model catalog and sets one brewery-wide Ask MGR default. Brewery details is one form saved by Save brewery. Picking an AI model or a fulfillment warehouse saves it at once; a failed save puts the picker back. After filing, the ordinary books date is locked; Correct reporting basis has its own save and immutable correction history. Material suggestions holds the brewery's write-only TypeSafe key and the Suggest kinds for new materials switch (Settings suggestions on). Tenancy (shared or dedicated) is read-only. Team opens the Team frame.",
     body: <SettingsView model={settingsDemo} />,
   },
   {
@@ -1176,7 +1176,7 @@ export const SCREENS: Screen[] = [
     job: "Confirm staged quantities were re-shelved after a restock",
     reads: "get_order [restock flag and staged qtys]",
     writes: "confirm_restock [one RPC: clears needs_restock + order_events row]",
-    states: [["permission", "warehouse or admin required", 1], ["pending", "Today Put back is the standing row"], ["done", "flag cleared · row leaves Today"], ["cancelled order", "the flag survives cancel · this is the only way back"], ["stale", "someone re-picked · the flag is already clear", 1]],
+    states: [["permission", "warehouse or admin required", 1], ["pending", "Today Put back is the standing row"], ["done", "flag cleared · row leaves Today"], ["cancelled order", "the flag survives cancel · this is the only way back"], ["stale", "someone re-picked · nothing to put back on this order", 1]],
     spec: "Today’s Put back row opens this, as does Put back on the Orders list and on the order page. Staged 3 Pils cases after ORD-0229 was adjusted down. The verb writes: it clears the restock flag and appends the order event, because a cancelled order can never be re-picked or shipped and would otherwise leave its row standing on Today forever. Inventory already sits in Warehouse as staged, so nothing moves in the ledger.",
     body: <PutBackView model={toPutBackViewProps(orderPickedRestockPutBack)} />,
   },
@@ -1488,7 +1488,7 @@ export const SCREENS: Screen[] = [
     reads: "get_invoice",
     writes: "set_qbo_customer_mapping · set_qbo_item_mapping",
     states: [["permission", "sales or admin required", 1], ["unmapped", "verify the provider ID", 1]],
-    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel="Invoice" context="invoice" sections={[
+    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(invoiceFailedAls.invoice)} context="invoice" sections={[
       { rows: [{ id: "customer", label: "Oak and Barrel", kind: "customer", currentId: "184" }, { id: "sku", label: "Pils · case", kind: "item", detail: "Item mapping required" }] },
     ]} />,
   },
@@ -1767,9 +1767,9 @@ export const SCREENS: Screen[] = [
     job: "Confirm quantities, ship-to and fulfillment line, then place the order",
     reads: "portal_catalog · get_portal_account · portal_order",
     writes: "portal_quote_order · portal_submit_quote",
-    states: [["tax pending", "subtotal and keg deposits are current; final tax arrives on the invoice"], ["tax calculated", "estimated tax and total shown"], ["pallet fit", "the cart's pallet units per package, the same block as the Shop summary · advisory"], ["price/address/source/deposit changed", "nothing submits; return to Shop and review again", 1], ["no source", "Place order stays off until the brewery sets where orders ship from", 1], ["submit error", "keep the exact reviewed quote · Retry safe", 1], ["duplicate", "same request returns the same ORD number"]],
+    states: [["pinned actions", "Back to edit and Place order stay at the foot however long the review is"], ["change PO", "Change beside Your PO number closes Review and opens Delivery details; the quote is taken again"], ["tax pending", "subtotal and keg deposits are current; final tax arrives on the invoice"], ["tax calculated", "estimated tax and total shown"], ["pallet fit", "the cart's pallet units per package, the same block as the Shop summary · advisory"], ["price/address/source/deposit changed", "nothing submits; return to Shop and review again", 1], ["no source", "Place order stays off until the brewery sets where orders ship from", 1], ["submit error", "keep the exact reviewed quote · Retry safe", 1], ["duplicate", "same request returns the same ORD number"]],
     spec: "The confirm step freezes the current channel prices, keg deposits, ship-to and fulfillment source on the server. A submitted order keeps each reviewed keg deposit with its original order line; the invoice charges that frozen price for the quantity shipped and QuickBooks receives it through the configured deposit item. An entitled QuickBooks tax calculation can add an estimate; otherwise it says Tax pending and the invoice remains the final total. Place order rechecks the mutable inputs and writes nothing when any changed. An uncertain retry reuses the exact committed quote and request. After submit the portal is read-only; changes go through the brewery.",
-    body: <ReviewOrderView model={toReviewOrderViewProps(ridgelineReviewOrder)} />,
+    body: <><ReviewOrderView model={toReviewOrderViewProps(ridgelineReviewOrder)} />{E.pin(<ReviewOrderFooter label={toReviewOrderViewProps(ridgelineReviewOrder).placeVerb} />)}</>,
   },
   {
     step: 6,
@@ -1802,6 +1802,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Pay invoice",
+    to: { "ORD-0231": "Order detail" },
     job: "Choose Pay invoice to request a fresh QuickBooks payment handoff",
     reads: "portal_invoice",
     writes: "none [Intuit takes the payment; confirmed payment status returns on the next manual sync]",
@@ -1814,6 +1815,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Payment unavailable",
+    to: { "ORD-0231": "Order detail" },
     job: "The degraded page that replaces a 500 when Intuit returns no link",
     reads: "portal_invoice",
     writes: "none",
@@ -1840,6 +1842,7 @@ export const SCREENS: Screen[] = [
     slice: 1,
     portal: "Invoices",
     name: "Paid invoice",
+    to: { "ORD-0225": "Order detail" },
     job: "Review a paid invoice or ask the brewery a question",
     reads: "portal_invoice",
     writes: "none",
@@ -1994,7 +1997,7 @@ export const SCREENS: Screen[] = [
     to: { "2-row": "Entity picker", "Citra \u00b7 boil": "Entity picker", "Yeast": "Entity picker", "Brew sheet · Hazy IPA v4": "Mash schedule", "Record brew turn": "Brew day" },
     job: "Consume actual lots and set knockout baseline",
     reads: "get_brew_day · get_brew_day_plan · get_brew_record · list_vessels",
-    writes: "record_brew_day [another turn: confirmed actual sources + frozen sheet + knockout into the open vessel], correct_brew_record [linked material compensation; later cellar work does not prevent ingredient or process correction], set_batch_brand [the Brand pick saves on its own until the batch is completed or packaged]",
+    writes: "record_brew_day [another turn: confirmed actual sources + frozen sheet + knockout into the open vessel], correct_brew_record [linked material compensation; later cellar work does not prevent ingredient or process correction], set_batch_brand [the Brand pick saves on its own until the batch is completed or packaged; after that it is offered only while the brand is empty, with the packaged brand as the one option]",
     states: [...permitted("brewer or admin required"), ["multiple turns", "Add brew turn and correct each current turn"]],
     spec: "A brewed batch's page, drawn recorded and then with Add brew turn open; a planned batch opens Brew prep and the Brew day timeline instead, and a cancelled one shows only that it is cancelled. Add brew turn records another same-batch knockout into its existing open vessel. Each turn owns its frozen actuals and correction chain; the batch keeps its first brew date. Transfers, started packaging, closure, filed reports and capacity bounds prevent another turn. Each turn's folded plan reads boil, whirlpool and knockout targets, then Later, in cellar, totalled for that turn's own knockout. The brew sheet row is a read-out of the version’s process spec, opened frozen; brew day captures actuals, and fermentation reality arrives through Fermentation reading, so there is no mash-actuals form here. Brew-day mode: actual lots and knockout vessel. Planned recipe/date/barrels live on the New batch sheet so this page has one primary. Record brew day posts immutable material consumption for mash/boil/whirlpool stages only; the 18 lb Citra dry hop is posted later from Cellar addition. Yeast is consumed as a material lot, not a culture generation (plan §8).",
     body: <><BrewDayView model={brewDayTurnsHazy} actions={<>{batchBrandPick}{occupancyActions(true)}</>} /><BrewDayView model={brewTurnModel(brewDayTurnsHazy)} /></>,
@@ -2087,7 +2090,7 @@ export const SCREENS: Screen[] = [
     job: "See what is planned, what is due and what closed, and schedule the next run",
     reads: "list_packaging_runs · list_packaging_history · list_brands · list_occupancies · list_skus · list_locations · list_bins",
     writes: "none [scheduling and closing happen on their own surfaces]",
-    states: [["ready", "beer in a brite tank with no run planned from it is listed first under Ready to package; Schedule opens the run sheet on that tank and its brand"], ["short", "a planned run whose materials fall short of stock on hand and on order says so beneath its run number and its next action is Resolve, not Start"], ["overdue", "an unstarted active plan before brewery-local today is marked Overdue; finished runs never are"], ["due today", "the same run also appears in Today for the brewer"], ["closed", "finished runs stay under Recent, grouped by planned day; a run that packaged under 90% of its plan is drawn as a warning"], ["cancelled", "a cancelled run says Cancelled where its output would be"], ["empty", "no runs planned: the empty state points at Schedule run"]],
+    states: [["ready", "beer in a brite tank with no run planned from it is listed first under Ready to package; Schedule opens the run sheet on that tank and its brand, and the batch opens its own page for a role that can open Batches"], ["nothing upcoming", "Upcoming keeps its heading and says No runs scheduled."], ["short", "a planned run whose materials fall short of stock on hand and on order says so beneath its run number and its next action is Resolve, not Start"], ["overdue", "an unstarted active plan before brewery-local today is marked Overdue; finished runs never are"], ["due today", "the same run also appears in Today for the brewer"], ["closed", "finished runs stay under Recent, grouped by planned day; a run that packaged under 90% of its plan is drawn as a warning"], ["cancelled", "a cancelled run says Cancelled where its output would be"], ["empty", "no runs planned: the empty state points at Schedule run"]],
     spec: "Reuse the responsive RecordTable register shared with Batches: sortable columns on desktop and labeled records on phones. Ready to package comes first, then Upcoming, then Recent. Ready to package shows tank, brand, batch, volume and Schedule. Upcoming shows run, brand, planned date, source, planned quantity by package unit and next action. Recent does not sort: it is grouped under a heading per planned day, newest first, naming the day, its closed runs and their barrels packaged. Each row shows run, brand and actual output in package units, with a bar splitting its barrels between cans or bottles and kegs when every format has a volume. The last column sets barrels packaged against barrels planned, as a bar filled toward the plan and both figures; with nothing planned it states the packaged barrels alone. Schedule run and Repack keep their existing forms. A run number opens its record; finished runs have no next action.",
     body: <PackagingRunsView model={toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE)} ready={toReadyToPackage(packagingReady)} />,
   },
@@ -2985,7 +2988,7 @@ export const SCREENS: Screen[] = [
     job: "See demand gaps by vendor and create each vendor's purchase order, without priority state",
     reads: "get_material_requirements · list_release_batches · list_releases",
     writes: "draft_purchase_order_from_requirements [one RPC: one draft PO per resolved vendor + lines; the buy-by date is needed-by less the vendor's lead time] · release_sku",
-    states: [["gap", "demand exceeds supply in that week · the only actionable row"], ["projected", "includes N projected · uncovered orders and batch package shares"], ["covered", "supply meets demand · shown so the horizon reads continuously"], ["by vendor", "rows group under the vendor they resolve to, A to Z · each group ends with its own Create purchase order"], ["partly unbuyable", "a row already past its buy-by date is drawn out of reach · the rest of its group still drafts", 1], ["no vendor", "no contract and no default supplier · grouped last under No vendor · each row offers Set vendor, which opens Materials at that material", 1], ["empty", "No material shortages · shortage-only, so it never claims work is scheduled · links to Batches, Packaging, and Materials · drawn as Planning empty"], ["planned batch", "Released once a portal release of it is open · else Release for ordering, admin and sales only"]],
+    states: [["gap", "demand exceeds supply in that week · the only actionable row"], ["projected", "includes N projected · uncovered orders and batch package shares"], ["covered", "supply meets demand · shown so the horizon reads continuously"], ["by vendor", "rows group under the vendor they resolve to, A to Z · each group ends with its own Create purchase order"], ["partly unbuyable", "a row already past its buy-by date is drawn out of reach · the rest of its group still drafts", 1], ["no vendor", "no contract and no default supplier · grouped last under No vendor · each row offers Set vendor, which opens Materials at that material", 1], ["empty", "No material shortages · shortage-only, so it never claims work is scheduled · links to Batches, Packaging, and Materials · drawn as Planning empty"], ["planned batch", "Released once a portal release of it is open · else Release for ordering, admin and sales only · named by its batch number, which opens the batch for a role that can open Batches"], ["overdue batch", "a planned batch ready before brewery-local today leads with overdue", 1]],
     spec: "Planned batches list every unpackaged batch with projected packages; Release for ordering opens the release form prefilled from the projection. Material demand combines unbrewed recipe ingredients, open packaging runs, and projected packaging from uncovered orders and active batches with SKU package shares. Batch units are rounded down from planned barrels times the SKU share divided by format volume; needed-by is brew date (planned until brewed) plus Days to package. Any non-cancelled run linked directly or through its source tank replaces the whole batch projection, including after it closes. An unlinked tankless run does not identify a batch and cannot replace that batch's projection. Order projection is the smaller of negative ATP and open order allocations, less open runs and projected batch units of that SKU, so stock and planned supply are never counted twice. Standing allocations hold stock ahead of orders but never project alone. Order needed-by is the earliest requested ship date, or today without one. Packaging units flow through the format's material quantities once, rounding each-count materials up. One row per material includes the projected portion and reads includes N projected. On-hand material and unreceived purchase orders reduce the gap. Resolution is an active contract, then the material's default vendor; missing vendor and past buy-by rows cannot draft. Buy-by is needed-by less vendor lead time. Projected and firm shortfalls draft identically, one purchase order per vendor group, rounded to whole purchase units. Nothing here ranks or prioritises.",
     body: <PlanningView model={toPlanningViewProps(planningDemo)} />,
   },
@@ -3654,7 +3657,7 @@ export const SCREENS: Screen[] = [
     step: 2, slice: 1, portal: "Order now", name: "Portal page not found",
     job: "Leave an unknown customer address without losing the portal shell",
     reads: "none", writes: "none",
-    states: [["unknown route", "/portal/missing · the link is wrong or out of date"]],
+    states: [["unknown route", "/portal/missing · the link is wrong or out of date"], ["missing invoice", "/portal/invoices/… · Back to Invoices"]],
     body: <NotFoundView message="There is nothing at this address for your account. It may have been removed, or the link may be wrong." backLabel="Back to Order history" backTo="Order history" />,
   },
 ];
