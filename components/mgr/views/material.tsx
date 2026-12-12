@@ -93,7 +93,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
           description: model.soldBy ? <FieldDescription>Once saved, this word can be changed but not cleared.</FieldDescription> : undefined,
         }),
       )}
-      {E.info("Base unit is what recipes and counts use. Purchase unit is how you order it. For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, and Base units per purchase unit to 44. Sold by is the word for one purchase unit, so a recipe can read 23 bags.")}
+      {E.info("Base unit is what recipes and counts use. Purchase unit is how you order it. For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, Base units per purchase unit to 44, and Sold by to Box, so a recipe can read 23 boxes.")}
       {EXTRACT_KINDS.has(model.kind.toLowerCase())
         ? E.edit("Extract potential · optional", model.extractPotential ?? "", "number", undefined, { onChange: controls.extractPotential, min: 1, max: 1.05, step: 0.001, inputMode: "decimal" })
         : null}

@@ -6,9 +6,11 @@ How the order-confirmation email worker is configured and scheduled, and how an 
 
 The same worker also delivers the weekly release digest
 (`docs/plans/release-pool-and-ceilings.md`). `POST /api/email/jobs/digest`
-builds and queues the digests; it sends nothing itself. It takes the same bearer
-token (`ORDER_EMAIL_JOB_SECRET`) and also needs `APP_URL` for the link in the
-email. `.github/workflows/hosted-jobs.yml` calls it once a day at 13:07 UTC.
+builds and queues the digests, then sends them with the worker's batch. It
+leases batches of ten while the provider accepts mail, up to ten batches; the
+hourly worker run sends anything left. It takes the same bearer token
+(`ORDER_EMAIL_JOB_SECRET`), the worker's `RESEND_API_KEY` and `ORDER_EMAIL_FROM`,
+and `APP_URL` for the link in the email. `.github/workflows/hosted-jobs.yml` calls it once a day at 13:07 UTC.
 A brewery is included only on the weekday an admin chose under **Settings →
 Releases → Weekly digest**; the default is **Off**, which queues nothing.
 
@@ -25,6 +27,9 @@ Releases → Weekly digest**; the default is **Off**, which queues nothing.
   `read`, `build` or `queue`, and never an address or message body. The
   route answers a generic HTTP 500.
 - Delivery failures after queueing are the worker failures described below.
+  The route answers HTTP 503 when no digest was accepted but some were kept
+  for retry or blocked, and HTTP 500 when the worker throws. Queued rows stay
+  queued for the hourly run.
 
 Do not turn the digest on for a brewery with real customer logins until the
 wording is approved: the first run emails every portal user.
@@ -42,13 +47,14 @@ Each call processes at most ten emails. `confirm_order` runs the same batch
 through Next's `after()` once its response is sent, so a new confirmation
 goes out within seconds without the route or its secret. That run's failures
 log the same categories and leave the row queued. `.github/workflows/hosted-jobs.yml`
-calls the route every 5 minutes as the retry path and as a backstop for
-confirmations made outside a request (Vercel Hobby cron is daily at most). It needs the
+calls the route hourly, at minute 23, as the retry path and as a backstop for
+rows queued outside a request (Vercel Hobby cron is daily at most). Nothing
+time-critical waits for it: confirmations and digests send when they are queued. It needs the
 repository variable `MGR_URL` and the secret `ORDER_EMAIL_JOB_SECRET`, equal to
 the Vercel value. A selected job fails when `MGR_URL` is absent or its call fails.
 The workflow monitor opens one issue per failing worker, so an open email-worker
 issue does not hide a new retention failure. Repeated failures of the same worker
-reuse its open issue without adding five-minute comments.
+reuse its open issue without adding hourly comments.
 Measured capacity, lease and burst drain times are in
 [worker capacity, 2026-10-23](worker-capacity-local-2026-10-23.md).
 Domain and provider credentials require user approval (#311).

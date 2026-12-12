@@ -245,6 +245,22 @@ it("keeps an unknown outcome on one targeted row from blocking the same command 
   expect(requests).toHaveLength(2);
 });
 
+// #1970: the Cellar transfer sheet sends split_batch or record_cellar_transfer, so its lock is its target, not one command name.
+it("refuses a targeted form's other command while the first one's outcome is unknown", async () => {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => { sent.push(JSON.parse(init.body).name); throw new Error("response lost"); }));
+  let name = "split_batch";
+  let form!: ReturnType<typeof useCommandForm>;
+  function Harness() { form = useCommandForm(name, { build: () => ({ volumeBbl: 3 }), reset: vi.fn(), target: "cellar-transfer" }); return null; }
+  renderToStaticMarkup(createElement(Harness));
+  await form.submit(submitEvent().event);
+  name = "record_cellar_transfer";
+  renderToStaticMarkup(createElement(Harness));
+  await form.submit(submitEvent().event);
+  // A static render never re-renders, so the refusal shows as the second command never being sent.
+  expect(sent).toEqual(["split_batch"]);
+});
+
 it("Discard ends a request kept after a rejected retry, so a corrected submit proceeds (#615)", async () => {
   const requests: { requestId: string; input: unknown }[] = [];
   let response: "dropped" | "denied" = "dropped";

@@ -215,6 +215,16 @@ describe("successful record metadata", () => {
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
   });
 
+  it("names vendors/[id] after its authorized vendor", async () => {
+    const { bindings } = requestBindings();
+    const data = loadPage("app/(app)/vendors/vendor-data.ts", {
+      ...bindings,
+      runPageQuery: async () => [{ id: MISSING, name: "Fictional Hop Supply" }],
+    });
+    const page = loadPage("app/(app)/vendors/[id]/page.tsx", { ...bindings, ...data });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Fictional Hop Supply" });
+  });
+
   it.each([
     ["2026-09", "September 2026 · Compliance"],
     ["2026-Q3", "Q3 2026 · Compliance"],

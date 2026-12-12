@@ -16,6 +16,7 @@ type Order = {
   order_no: number | null;
   status: string;
   requested_ship_date: string | null;
+  shipped_at: string | null;
   order_lines: { id: string; qty_ordered: number; qty_shipped: number | null; unit_price_cents?: number | null; skus?: { name: string } | null }[];
 };
 
@@ -28,7 +29,7 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
   const page = numberedHistoryPage(records, "/portal/orders", currentPage, limit);
   return (
     <PortalOrdersView
-      model={toPortalOrdersViewProps({ breweryName: customer.breweryName, orders: page.rows })}
+      model={toPortalOrdersViewProps({ breweryName: customer.breweryName, timeZone: customer.timeZone, orders: page.rows })}
       pagination={page.pagination}
       linkRows
     />
