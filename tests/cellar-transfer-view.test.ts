@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { destinationChange, NEW_BATCH, plannedBatchChoices, transferDestinations, transferPreview, transferReason, transferSubmission } from "../lib/mgr/cellar-transfer-view";
+import { destinationChange, NEW_BATCH, plannedBatchChoices, splitRecipe, transferDestinations, transferPreview, transferReason, transferSubmission } from "../lib/mgr/cellar-transfer-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CellarTransferView } from "../components/mgr/views/cellar-transfer";
@@ -124,5 +124,28 @@ describe("cellar transfer preview", () => {
   it("clears the chosen batch when the destination changes to a tank that holds beer", () => {
     expect(destinationChange(cellarTransferPlannedBatch, "bt1")).toEqual({ toId: "bt1", toBatchId: "" });
     expect(destinationChange({ ...cellarTransferPlannedBatch, toId: "bt1" }, "bt2")).toEqual({ toId: "bt2" });
+  });
+});
+
+// The recipe split_batch gives the new batch when none is passed (20261212230000_recipe_base.sql).
+describe("splitRecipe", () => {
+  const sour = { id: "sour", brand_id: "sour-brand", title: "Sour Base", latest_version_id: "sour-v1", base_recipe_id: null };
+  const compass = { id: "compass", brand_id: "compass-brand", title: "Compass Jellyfish", latest_version_id: "compass-v2", base_recipe_id: "sour" };
+  it("names the one recipe that brews the brand, and the base it starts from", () => {
+    expect(splitRecipe("compass-brand", [sour, compass])).toMatchObject({ latest_version_id: "compass-v2", title: "Compass Jellyfish", baseTitle: "Sour Base" });
+    expect(splitRecipe("sour-brand", [sour, compass])).toMatchObject({ latest_version_id: "sour-v1", baseTitle: null });
+  });
+  it("names none for no brand, no recipe of the brand, several, or one with no version", () => {
+    expect(splitRecipe("", [sour, compass])).toBeNull();
+    expect(splitRecipe("other-brand", [sour, compass])).toBeNull();
+    expect(splitRecipe("compass-brand", [sour, compass, { ...compass, id: "compass-2", latest_version_id: null }])).toBeNull();
+    expect(splitRecipe("compass-brand", [sour, { ...compass, latest_version_id: null }])).toBeNull();
+  });
+  it("says on the sheet which recipe the new batch takes, or that it takes none", () => {
+    const model = { ...cellarTransferPlannedBatch, toBatchId: NEW_BATCH, brands: [{ id: "compass-brand", name: "Compass Jellyfish" }], recipes: [sour, compass] };
+    const html = (newBrandId: string) => renderToStaticMarkup(createElement(CellarTransferView, { model: { ...model, newBrandId }, footer: null }));
+    expect(html("compass-brand")).toContain("Recipe: Compass Jellyfish, starts from Sour Base.");
+    expect(html("other-brand")).toContain("No recipe: the new batch starts without one. Set it on the batch&#x27;s page.");
+    expect(html("")).not.toContain("Recipe:");
   });
 });

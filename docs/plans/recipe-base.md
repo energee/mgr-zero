@@ -1,6 +1,6 @@
 # Recipes: a final beer that starts from a base beer
 
-Status: plan, not built. Branch `docs/recipe-base-plan`. Waiting for the owner's decisions below.
+Status: built on branch `feat/recipe-base`. The owner chose this model over two unlinked recipes and over finishes on the base recipe (2026-12-12), and settled the four decisions below as recommended.
 
 ## Why
 
@@ -59,7 +59,7 @@ base" is read from being pointed at, not stored.
 | `split_batch` into a brand whose recipe is not a final recipe | Allowed, as today |
 | `set_batch_recipe` on a brewed batch, or one with a brew record | Refused: its frozen plan is the record |
 
-## Decisions needed
+## Decisions (settled 2026-12-12, each as recommended)
 
 1. **Where the link lives.** Recommended: on the recipe, not on each version. The batch's
    actual base is already known from the split (`startedFrom`), so a pinned base version
@@ -69,9 +69,9 @@ base" is read from being pointed at, not stored.
    follow-up (`recipeCostTable` for the base plus the additions). ABV is not: fruit adds
    fermentable sugar and MGR has no figure for it.
 3. **Dating an addition on an earlier day.** `record_batch_addition` has no date, and the
-   Jellyfish fruit went in before today. Recommended: a separate small PR first
-   (`addedOn`, with the same filed-period and tank-held-beer checks as `transferredOn`),
-   because Lolev needs it now and it does not depend on this plan. Note that a backdated
+   Jellyfish fruit went in before today. Shipped as its own PR, #2010 (`addedOn`, with the
+   filed-period and tank-held-beer checks of `transferredOn`, and a refusal on or before the
+   day beer last left the tank). Note that a backdated
    split is refused once ingredients were added to the source after that day.
 4. **A Record button on each cellar plan row** that opens Addition pre-filled with the
    material and the planned quantity. Recommended: follow-up; `batch_additions` already has

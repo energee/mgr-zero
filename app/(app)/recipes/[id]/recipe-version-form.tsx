@@ -50,6 +50,11 @@
 // rewrite that line's per-bbl amount through the same change(), and each mash
 // line its share of the grain bill (gristShares). The Ingredient sheet takes
 // the batch size and each material's pack, so a line can be typed in packs.
+// A recipe that starts from a base (final: picked in the parent fields while
+// creating, else page.startsFrom) saves with versionInput's no-brew-day shape,
+// shows no figures, and its Ingredient and Recipe numbers sheets offer only the
+// cellar stages and the batch size. Before its first save the Starts from pick
+// saves on its own (set_recipe_base), as the brand pick does.
 "use client";
 
 import { useEffect, useState } from "react";
@@ -64,8 +69,8 @@ import { brandPickOptions } from "@/lib/mgr/labels";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
-import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, RECIPE_NUMBERS, storedRecipeNote, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
-import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, optionalNumber as num, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
+import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, RECIPE_NUMBERS, storedRecipeNote, versionInput, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
+import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { assumptionSuggestions, attenuationAfterMashChange, type BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest } from "@/lib/mgr/recipe-schedule";
@@ -78,12 +83,11 @@ const DEFAULTS: Partial<Numbers> = { efficiency: "75", attenuation: "78" };
 const BLANK_NUMBERS = Object.fromEntries(RECIPE_NUMBERS.map(([k]) => [k, DEFAULTS[k] ?? ""])) as Numbers;
 /** The sheet before a recipe is first saved: the default mash step, 75% efficiency, 78% attenuation, nothing else. */
 const BLANK_DRAFT: RecipeDraft = { batchBbl: "", numbers: BLANK_NUMBERS, notes: "", lines: [], mashSchedule: DEFAULT_MASH, fermentationSchedule: [], water: EMPTY_WATER };
-const pctToFraction = (s: string) => Number(s) / 100;
 /** The temperature of the schedule's saccharification rest, null when no step is one. */
 const mashRestF = (steps: MashStep[]) => saccharificationRest(steps)?.tempF ?? null;
 const NOT_KEPT = "Your changes could not be kept in this tab; they are lost if you leave the page before saving.";
 
-export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands = [], canCreateBrand = false, storedName = null, storedNote = null, page, savedFigures, initial, baseVersionId = null, loaded, materials, profiles, unit, costs, measurements }: {
+export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands = [], canCreateBrand = false, storedName = null, storedNote = null, bases, baseId = null, page, savedFigures, initial, baseVersionId = null, loaded, materials, profiles, unit, costs, measurements }: {
   recipeId?: string; title: string; backHref: string;
   /** The brand the saved recipe brews, null for none; the pick in the page's sentence starts on it. */
   brandId?: string | null;
@@ -95,8 +99,13 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   storedName?: string | null;
   /** The saved recipe's note as stored, with the source record id the page hides; the Recipe name sheet keeps that id. */
   storedNote?: string | null;
+  /** The recipes this one may start from (basePickOptions), passed only while its base may still change: on
+   *  /recipes/new, and on a recipe with no saved copy that no recipe starts from. Absent, there is no Starts from pick. */
+  bases?: { value: string; label: string }[];
+  /** The saved recipe's base, null for none; the Starts from pick starts on it. */
+  baseId?: string | null;
   /** What the recipe page draws around the sheet from the saved recipe; the sheet's own fields come from the draft. */
-  page?: Pick<RecipeViewModel, "description" | "saved" | "savedNote" | "scheduleHref" | "recipeNote" | "actuals" | "actualsNote" | "history" | "figures" | "figureNotes">;
+  page?: Pick<RecipeViewModel, "description" | "saved" | "savedNote" | "scheduleHref" | "recipeNote" | "actuals" | "actualsNote" | "history" | "figures" | "figureNotes" | "startsFrom" | "madeFromThis">;
   /** What the saved copy predicts, frozen at its save (get_recipe). The unchanged sheet shows `page`'s figures, drawn
    *  from these; Refresh from Materials is offered when the live preview gives other numbers. Absent before the first save. */
   savedFigures?: RecipeFigures;
@@ -116,6 +125,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const action = useCommandAction();
   const brandAction = useCommandAction();
   const nameAction = useCommandAction();
+  const baseAction = useCommandAction();
   const context = useCommandContext();
   const key = recipeId === undefined ? null : recipeDraftKey(context, recipeId);
   const start = initial ?? BLANK_DRAFT;
@@ -187,6 +197,12 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     void brandAction.run("set_recipe_brand", { recipeId, brandId: value || null }, () => toast.success("Brand saved"));
   }
 
+  // The base saves when it is picked ("" clears it), as the brand does; the page refreshes onto the recipe without or with its brew day.
+  function pickBase(value: string) {
+    if (baseAction.busy || value === (baseId ?? "")) return;
+    void baseAction.run("set_recipe_base", { recipeId, baseRecipeId: value || null }, () => toast.success("Starts from saved"));
+  }
+
   // The name and note save from their own sheet; true once saved, which closes it.
   function saveName(values: { name: string; note: string }) {
     return nameAction.run("update_recipe", { recipeId, name: values.name, note: storedRecipeNote(storedNote, values.note) }, () => toast.success(brandId ? "Description and note saved" : "Name and note saved"));
@@ -202,15 +218,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const validLines = lines.filter(lineReady);
   // An ingredient's timing is bounded by this draft's boil time and fermentation schedule (#1478).
   const timingLimits = { boilMinutes: numbers.boilMin.trim() ? Number(numbers.boilMin) : undefined, fermentationDays: scheduleDays(fermentationSchedule) };
-  const eff = pctToFraction(numbers.efficiency), att = pctToFraction(numbers.attenuation);
-  const build = (id: string) => ({
-    recipeId: id, mashSchedule, fermentationSchedule,
-    process: { batchBbl: num(batchBbl), preBoilBbl: num(numbers.preBoil), whirlpoolMinutes: num(numbers.whirlpoolMin), whirlpoolTempF: num(numbers.whirlpoolTemp), whirlpoolRestMinutes: num(numbers.whirlpoolRest), knockoutTempF: num(numbers.knockoutTemp) },
-    water: { targetProfileId: water.targetProfileId || undefined, sourceProfileId: water.sourceProfileId || undefined, mashGal: num(water.mashGal), spargeGal: num(water.spargeGal), targetMashPh: num(water.targetMashPh), additions: water.additions },
-    brewhouseEfficiency: eff, yeastAttenuation: att,
-    boilMinutes: num(numbers.boilMin), note: notes || undefined,
-    ingredients: validLines.map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
-  });
+  const eff = Number(numbers.efficiency) / 100, att = Number(numbers.attenuation) / 100;
 
   // Recomputed every render: a handful of numbers. No gravity is predicted
   // until there is a mash ingredient, every mash ingredient's material
@@ -227,6 +235,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const live: RecipeFigures = { ogPlato: preview?.ogPlato ?? null, fgPlato: preview?.fgPlato ?? null, abv: preview?.abv ?? null, ibu: draftIbu(validLines, preview?.ogPlato ?? null, materials) };
 
   const creating = recipeId === undefined;
+  // A final recipe starts from a base: its base is picked in the parent fields while it is being created, else saved.
+  const final = creating ? parent.baseId !== "" : Boolean(page?.startsFrom);
   // A parent that saved before its sheet failed is kept, so a retry writes
   // only the sheet instead of a second recipe; the parent fields lock at
   // that point, and the name and note are edited on the recipe's own page.
@@ -234,7 +244,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   async function submit() {
     let id = createdId;
     if (!id) {
-      const ok = await action.run("create_recipe", { name: parent.name || undefined, brandId: parent.brandId || undefined, note: parent.note || undefined }, (d) => {
+      const ok = await action.run("create_recipe", { name: parent.name || undefined, brandId: parent.brandId || undefined, note: parent.note || undefined, baseRecipeId: parent.baseId || undefined }, (d) => {
         const got = (d as { id?: unknown } | null)?.id;
         if (typeof got === "string") { id = got; setCreatedId(got); }
       });
@@ -242,7 +252,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
     }
     // A save on the recipe's own page stays there: run() refreshes the page, which remounts this editor on the new copy.
-    await action.run("create_recipe_version", build(id), (d) => {
+    await action.run("create_recipe_version", versionInput(id, draft, final), (d) => {
       if (key !== null) sessionStorage.removeItem(key);
       const moved = movedBatchesText((d as { moved_batches?: number } | null)?.moved_batches);
       if (moved) toast.success(moved);
@@ -251,14 +261,15 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   }
   // What the sheet still lacks, named for the brewer; Save stays disabled until it is null.
   // A new recipe with a brand is titled by it, so only one without needs a name.
-  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, water, efficiency: numbers.efficiency, attenuation: numbers.attenuation });
+  const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, water, efficiency: numbers.efficiency, attenuation: numbers.attenuation, final });
   // A recipe being created has nothing saved to differ from: its bar is always up.
   const dirty = creating || shouldKeepDraft(start, draft);
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.
   const frozen = !dirty && savedFigures !== undefined;
   // Refresh is offered only on a sheet that can be saved as it stands. A line whose material the page cannot find
   // makes the live preview a guess, so the offer waits (materialsNowGive takes null).
-  const refreshText = frozen && !blockedReason
+  // A final recipe predicts nothing, so it has no figures to refresh.
+  const refreshText = frozen && !final && !blockedReason
     ? materialsNowGive(savedFigures, lines.every((l) => material.get(l.materialId)) ? live : null, unit)
     : undefined;
   const parentLocked = creating && createdId !== "";
@@ -266,7 +277,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const sheetMaterials = offeredMaterials(materials, lines.map((l) => l.materialId)).map((m) => ({ id: m.id, name: m.name, unit: m.base_uom, category: m.category, packSize: Number(m.purchase_uom_factor), packName: m.pack_name }));
   // What both Ingredient sheets take: the materials with their packs, the timing limits, and the batch size a line
   // can be typed in packs for (0 while the recipe has no usable one).
-  const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl) };
+  const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl), cellarOnly: final };
   const shares = gristShares(lines.map((l) => ({ stage: l.stage, perBbl: Number(l.perBblQty), unit: material.unit(l.materialId) })));
   const liveStrip = figureStrip(live, unit, { saved: false, why: gravityWhy });
   // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill and its yeast
@@ -300,12 +311,16 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
           onRound: (perBbl: number) => change({ lines: upsertAt(draft.lines, i, { ...l, perBblQty: String(perBbl) }) }),
         })),
         mashSchedule, fermentationSchedule, water: waterFacts(water, profiles, material.name),
-        ...(frozen ? {} : { figures: liveStrip.figures, figureNotes: liveStrip.notes }),
+        // A final recipe has no brew day to predict from, so it shows no figures.
+        ...(frozen || final ? {} : { figures: liveStrip.figures, figureNotes: liveStrip.notes }),
+        // While it is being created, the base picked in the parent fields makes it a final recipe.
+        startsFrom: creating ? (final ? { title: bases?.find((b) => b.value === parent.baseId)?.label ?? "", href: `/recipes/${parent.baseId}` } : undefined) : page?.startsFrom,
+        basePick: !creating && bases ? { value: baseId ?? "", options: [{ value: "", label: "No base recipe" }, ...bases] } : undefined,
         // The cost follows the sheet as typed, at today's prices, whether or not it is saved.
         cost: recipeCostTable(lines, costs, material, batchSize(batchBbl)),
       }}
       parentForm={creating ? <>
-        <NewRecipeFieldsView brands={brands} values={parent} onChange={setParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked} />
+        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={setParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked} />
         {/* The row lays the parent fields out side by side; a notice takes a whole row of it. */}
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
       </> : notice && dirty
@@ -323,12 +338,13 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         submitLabel: creating && !parentLocked ? "Create recipe" : undefined,
         onOpen: setSheetOpen,
         brand: creating ? undefined : { onChange: pickBrand, error: brandAction.error, ...(canCreateBrand && { onNew: () => setNewBrandOpen(true) }) },
+        base: creating ? undefined : { onChange: pickBase, error: baseAction.error },
       }}
       slots={{
         rename: (trigger) => <RecipeNameSheet name={storedName ?? ""} branded={Boolean(brandId)} note={page?.recipeNote ?? ""} onSave={saveName} busy={nameAction.busy} error={nameAction.error} trigger={trigger} />,
         addIngredient: (stage, trigger) => <IngredientSheet stage={stage} {...ingredientSheet} onSave={(f) => change({ lines: [...draft.lines, f] })} trigger={trigger} />,
         sheet: (sheet, trigger) => {
-          if (sheet === "numbers") return <RecipeNumbersSheet open={sheetOpen === "numbers"} onOpenChange={toggle("numbers")} values={{ batchBbl, ...numbers }} suggestions={suggestions} onChange={(field, value) => change(field === "batchBbl" ? { batchBbl: value } : { numbers: { ...draft.numbers, [field]: value } })} trigger={trigger} />;
+          if (sheet === "numbers") return <RecipeNumbersSheet open={sheetOpen === "numbers"} onOpenChange={toggle("numbers")} values={{ batchBbl, ...numbers }} suggestions={suggestions} batchOnly={final} onChange={(field, value) => change(field === "batchBbl" ? { batchBbl: value } : { numbers: { ...draft.numbers, [field]: value } })} trigger={trigger} />;
           if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={changeMash} trigger={trigger} />;
           if (sheet === "fermentation") return <FermentationScheduleSheet stages={fermentationSchedule} onChange={(fermentationSchedule) => change({ fermentationSchedule })} trigger={trigger} />;
           return <WaterSheet open={sheetOpen === "water"} onOpenChange={toggle("water")} water={water} profiles={profiles} materials={offeredMaterials(materials, water.additions.map((a) => a.materialId))} onChange={(water) => change({ water })} trigger={trigger} />;

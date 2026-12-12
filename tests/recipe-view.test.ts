@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { RecipeNumbersView } from "@/components/mgr/views/recipe-numbers";
 import { describe, expect, it } from "vitest";
-import { batchTotalText, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, storedRecipeNote, toRecipePageModel, versionNumbers, versionToDraft, waterFacts, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
+import { basePickOptions, batchTotalText, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, storedRecipeNote, toRecipePageModel, versionInput, versionNumbers, versionToDraft, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
 import { ibuText } from "@/lib/recipe-ibu";
 import type { IngredientLine, MashStep } from "@/lib/mgr/recipe-process-view";
 import { sgToPlato } from "@/lib/recipe-gravity";
@@ -35,7 +35,8 @@ const version: NonNullable<RecipeSnapshot["version"]> = {
   fermentation_schedule: [{ name: "Primary", kind: "primary", tempF: 68, days: 7 }],
 };
 const snapshot: RecipeSnapshot = {
-  recipe: { id: "r1", name: "Pale", title: "Pale", description: null, brand_id: null, note: null },
+  recipe: { id: "r1", name: "Pale", title: "Pale", description: null, brand_id: null, note: null, base_recipe_id: null },
+  startsFrom: null, madeFromThis: [],
   version,
   versions: [3, 2, 1],
   ingredients: [
@@ -875,5 +876,128 @@ describe("movedBatchesText (#1817)", () => {
     expect(movedBatchesText(1)).toBe("Saved. 1 scheduled batch will brew these changes.");
     expect(movedBatchesText(3)).toBe("Saved. 3 scheduled batches will brew these changes.");
     expect(movedBatchesText(undefined)).toBeNull();
+  });
+});
+
+describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
+  const fruit: IngredientLine = { materialId: "m-fruit", perBblQty: "20", stage: "fermentation", timingMinutes: "" };
+  const final = { lines: [fruit], mashSchedule: [], efficiency: "", attenuation: "", final: true };
+  const base = { id: "r-base", title: "House sour" };
+  const finalSnapshot: RecipeSnapshot = {
+    ...snapshot,
+    recipe: { ...snapshot.recipe, id: "r-final", title: "Raspberry sour", base_recipe_id: "r-base" },
+    startsFrom: base,
+    version: { ...version, brewhouse_efficiency: null, yeast_attenuation: null, boil_minutes: null, mash_schedule: [], pre_boil_bbl: null, whirlpool_minutes: null, knockout_temp_f: null, target_water_profile_id: null, mash_water_gal: null, target_mash_ph: null },
+    ingredients: [{ id: "i9", material_id: "m-fruit", per_bbl_qty: 20, stage: "fermentation", timing_minutes: null, sort: 0, extract_snapshot: null, materials: { base_uom: "lb" } }],
+    waterAdditions: [],
+  };
+  const ctx = { materials: [], profiles: [], unit: "plato" as const, timeZone: "UTC", outcomes: [] as RecipeOutcome[] };
+  const draw = (props: Parameters<typeof RecipeView>[0]) => renderToStaticMarkup(createElement(RecipeView, props));
+  const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  it("reads a version saved without efficiency or attenuation as blank numbers, not 0%", () => {
+    expect(versionNumbers(finalSnapshot.version!)).toMatchObject({ efficiency: "", attenuation: "", boilMin: "" });
+  });
+
+  it("asks a final recipe for no mash step, efficiency or attenuation, and checks none of the hidden brew-day numbers", () => {
+    expect(draftBlocker(final)).toBeNull();
+    expect(draftBlocker({ ...final, numbers: { boilMin: "-5", knockoutTemp: "-300" }, water: { mashGal: "0", spargeGal: "", targetMashPh: "" } })).toBeNull();
+    // The lines and the batch size still count.
+    expect(draftBlocker({ ...final, lines: [] })).toBe("Still needed: an ingredient with a quantity per bbl.");
+    expect(draftBlocker({ ...final, batchBbl: "0" })).toBe("Still needed: a batch size above zero, up to 9,999,999.999 bbl.");
+  });
+
+  it("names a brew-day line left on a final recipe instead of dropping it", () => {
+    const malt: IngredientLine = { materialId: "m-malt", perBblQty: "40", stage: "mash", timingMinutes: "" };
+    expect(draftBlocker({ ...final, lines: [fruit, malt] })).toBe("Still needed: no mash, boil or whirlpool ingredient, because the recipe starts from a base.");
+  });
+
+  it("saves a final recipe with no brew day: no mash, boil, water, efficiency or attenuation, and its batch size", () => {
+    const draft: RecipeDraft = {
+      batchBbl: "10", notes: "Fruit", lines: [fruit, { ...fruit, perBblQty: "" }],
+      numbers: { efficiency: "75", attenuation: "78", preBoil: "12", boilMin: "60", whirlpoolMin: "", whirlpoolRest: "", whirlpoolTemp: "", knockoutTemp: "66" },
+      mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 152, minutes: 60 }],
+      fermentationSchedule: [{ name: "Secondary", kind: "conditioning", tempF: 65, days: 14 }],
+      water: { targetProfileId: "p1", sourceProfileId: "", mashGal: "100", spargeGal: "", targetMashPh: "5.3", additions: [{ materialId: "m-gypsum", qty: 40, unit: "g", stage: "mash" }] },
+    };
+    expect(versionInput("r-final", draft, true)).toEqual({
+      recipeId: "r-final", mashSchedule: [], fermentationSchedule: draft.fermentationSchedule, process: { batchBbl: 10 }, note: "Fruit",
+      ingredients: [{ materialId: "m-fruit", perBblQty: 20, stage: "fermentation", timingMinutes: undefined }],
+    });
+    // A recipe without a base saves everything, as before.
+    expect(versionInput("r1", draft, false)).toMatchObject({
+      mashSchedule: draft.mashSchedule, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, boilMinutes: 60,
+      process: { batchBbl: 10, preBoilBbl: 12, knockoutTempF: 66 }, water: { targetProfileId: "p1", mashGal: 100, additions: draft.water.additions },
+    });
+  });
+
+  it("links a final recipe to its base and predicts nothing, schedules nothing", () => {
+    const model = toRecipePageModel(finalSnapshot, ctx);
+    expect(model.startsFrom).toEqual({ title: "House sour", href: "/recipes/r-base" });
+    expect(model.figures).toEqual([]);
+    expect(model.figureNotes).toEqual([]);
+    expect(model.scheduleHref).toBeUndefined();
+    // Before its first save the link is there too.
+    expect(toRecipePageModel({ ...finalSnapshot, version: null, ingredients: [] }, ctx).startsFrom).toEqual({ title: "House sour", href: "/recipes/r-base" });
+  });
+
+  it("lists the beers made from a base, each linked", () => {
+    const model = toRecipePageModel({ ...snapshot, madeFromThis: [{ id: "r-a", title: "Apricot sour" }, { id: "r-b", title: "Raspberry sour" }] }, ctx);
+    expect(model.madeFromThis).toEqual([{ title: "Apricot sour", href: "/recipes/r-a" }, { title: "Raspberry sour", href: "/recipes/r-b" }]);
+    const html = draw({ model, readOnly: true });
+    expect(words(html)).toContain("Beers made from this:");
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-a")[^>]*data-to="Recipe"[^>]*>Apricot sour<\/a>/);
+    expect(toRecipePageModel(snapshot, ctx).madeFromThis).toBeUndefined();
+  });
+
+  it("draws a final recipe without the brew day: no band, figures, assumptions, water or Schedule batch", () => {
+    const model = toRecipePageModel(finalSnapshot, ctx);
+    const html = draw({ model, controls: { onSubmit: () => {}, dirty: false } });
+    const read = words(html);
+    expect(read).toContain("Starts from");
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-base")[^>]*data-to="Recipe"[^>]*>House sour<\/a>/);
+    expect(read).toContain("In the cellar");
+    expect(read).toContain("Add ingredient");
+    for (const gone of ["Goes in on brew day", "Edit mash schedule", "Edit recipe numbers", "Edit water", "Assumes", "Schedule batch", "Knock-out temperature not set"]) expect(read).not.toContain(gone);
+  });
+
+  it("keeps a brew-day line left on a final recipe in view, so it can be removed, and draws no water rows", () => {
+    const malt = { key: "m", title: "2-row", ...ingredientCells("mash", null, 40, "lb") };
+    const water = { mashGal: "120", additions: [{ name: "Gypsum", qty: 40, unit: "g", stage: "mash" }] };
+    const html = draw({ model: { title: "Raspberry sour", startsFrom: { title: "House sour" }, ingredients: [malt], water }, controls: { onSubmit: () => {}, dirty: true } });
+    expect(words(html)).toContain("Goes in on brew day");
+    expect(words(html)).toContain("2-row");
+    for (const gone of ["Edit water", "Mash water", "Gypsum"]) expect(words(html)).not.toContain(gone);
+    // Water alone draws no brew-day list on a final recipe.
+    expect(words(draw({ model: { title: "Raspberry sour", startsFrom: { title: "House sour" }, water }, controls: { onSubmit: () => {}, dirty: true } }))).not.toContain("Goes in on brew day");
+  });
+
+  it("mounts a final recipe's Recipe numbers and Fermentation schedule sheets, and never the mash or water ones", () => {
+    const opened: string[] = [];
+    draw({ model: toRecipePageModel(finalSnapshot, ctx), controls: { onSubmit: () => {}, dirty: false }, slots: { sheet: (key, trigger) => { opened.push(key); return trigger; } } });
+    expect(opened).toContain("numbers");
+    expect(opened).toContain("fermentation");
+    expect(opened).not.toContain("mash");
+    expect(opened).not.toContain("water");
+    expect(words(draw({ model: toRecipePageModel(finalSnapshot, ctx), controls: { onSubmit: () => {}, dirty: false } }))).toContain("Edit batch size");
+  });
+
+  it("offers Starts from as a pick until the recipe is saved, and draws the pick's choice as final", () => {
+    const options = [{ value: "", label: "No base recipe" }, { value: "r-base", label: "House sour" }];
+    const html = draw({ model: { title: "Raspberry sour", basePick: { value: "r-base", options }, startsFrom: { title: "House sour" } }, controls: { onSubmit: () => {}, dirty: false } });
+    expect(html).toMatch(/Starts from/);
+    expect(html).not.toMatch(/<a\b[^>]*>House sour<\/a>/);
+    expect(words(html)).not.toContain("Goes in on brew day");
+  });
+
+  it("offers as a base each recipe but this one", () => {
+    expect(basePickOptions([{ id: "r1", title: "Pale" }, { id: "r-base", title: "House sour" }], "r1")).toEqual([{ value: "r-base", label: "House sour" }]);
+    expect(basePickOptions([{ id: "r-base", title: "House sour" }])).toEqual([{ value: "r-base", label: "House sour" }]);
+  });
+
+  it("asks a final recipe's numbers sheet for its batch size alone", () => {
+    const html = renderToStaticMarkup(createElement(RecipeNumbersView, { values: { batchBbl: "10" }, batchOnly: true }));
+    expect(html).toContain("Batch size bbl");
+    expect(html).not.toContain("Brewhouse efficiency");
   });
 });

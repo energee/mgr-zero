@@ -116,6 +116,15 @@ export const brewDayTurnsHazy: BrewDayViewModel = {
   })),
 };
 
+/** B-0421, split from a sour base by transfer: no brew record, so its page names the recipe and the base it starts from,
+ *  and draws the Cellar plan for the 8 bbl transferred in. */
+export const brewDaySplitBatch: BrewDayViewModel = {
+  title: "Fruited Sour · B-0421", vessels: [], vesselId: "bt2", vesselName: "BT2", initialBbl: "8", brewedOn: "2026-09-08", recorded: true, records: [],
+  startedFrom: { label: "Sour Base · B-0403", bbl: 8 }, baseRecipe: "Sour Base",
+  plan: { recipeBrand: { name: "Fruited Sour", alias: null }, version: { version: 1, fermentation_schedule: [] },
+    ingredients: [{ id: "raspberry", material_id: "raspberry", materialName: "Raspberry purée", unit: "lb", stage: "fermentation", per_bbl_qty: 10 }] },
+};
+
 /** BAT-202 Quarry #6 v1, 22 bbl: its mash, boil and whirlpool ingredients, each starting at plan. */
 const quarryIngredients: BrewIngredient[] = ([
   { key: "malted-oats", name: "Malted Oats", materialId: "malted-oats", stage: "mash", plan: 1650, unit: "lb", packSize: 55, source: { lot: "MO-2611", bin: "Malt room / A2", materialId: "malted-oats", locationId: "malt-room", binId: "a2", lotId: "mo-2611" } },
@@ -382,6 +391,22 @@ export const recipeHazyV4: RecipeViewModel = {
   // The inventory's rows open nothing by address; the Recipe record's `to` says where a tap goes.
   history: recipeHistory(HAZY_OUTCOMES, 4, 4).map((row) => ({ ...row, href: undefined })),
 };
+
+/** Fruited Sour as saved: a final recipe that starts from Sour Base, so it lists only what goes in after the split,
+ *  raspberry purée on day 2 and Biofine at packaging, over a two-stage cellar schedule. Its links open nothing by address. */
+export const recipeFruitedSour: RecipeViewModel = {
+  title: "Fruited Sour",
+  saved: "Dec 2, 2026",
+  brand: { value: "fruited", options: brandPickOptions([{ id: "fruited", name: "Fruited Sour" }], { value: "", label: "No brand yet" }) },
+  startsFrom: { title: "Sour Base" },
+  batchBbl: "5",
+  ingredients: [
+    { key: "fruit", title: "Raspberry purée", ...ingredientCells("fermentation", 2 * 1440, 30, "lb"), pack: ingredientPack(30, loose("lb")) },
+    { key: "fining", title: "Biofine", ...ingredientCells("packaging", null, 0.090909, "L"), pack: ingredientPack(0.090909, loose("L")) },
+  ],
+  fermentationSchedule: [{ name: "On fruit", kind: "conditioning", tempF: 68, days: 10 }, { name: "Cold crash", kind: "cold crash", tempF: 34, days: 3 }],
+  figures: [], figureNotes: [],
+};
 export const cellarTransferPils = {
   fromId: "fv1-occupancy", toId: "bt1", volume: "3.0", loss: "",
   occupancies: [
@@ -392,6 +417,11 @@ export const cellarTransferPils = {
   vessels: [{ id: "bt1", name: "BT1", capacity_bbl: 10 }, { id: "bt2", name: "BT2", capacity_bbl: 10 }],
   plannedBatches: [{ id: "b-0420", label: "Dry-Hopped Pils · B-0420" }], toBatchId: "",
   brands: [{ id: "fruited", name: "Fruited Sour" }], newBrandId: "",
+  // Fruited Sour's recipe starts from Sour Base, so a split into a new Fruited Sour batch names both.
+  recipes: [
+    { id: "sour-base", brand_id: null, title: "Sour Base", latest_version_id: "sour-base-v1", base_recipe_id: null },
+    { id: "fruited-sour", brand_id: "fruited", title: "Fruited Sour", latest_version_id: "fruited-sour-v1", base_recipe_id: "sour-base" },
+  ],
   on: "2026-09-08", today: "2026-09-08",
 };
 /** The same transfer into the empty BT2, starting the planned batch there. */

@@ -222,6 +222,7 @@ export const SCREEN_ROUTES: { name: string; file: string; additionalFiles?: stri
   { name: "Contract", file: "app/(app)/vendors/page.tsx" },
   { name: "Recipes", file: "app/(app)/recipes/page.tsx" },
   { name: "Recipe", file: "app/(app)/recipes/[id]/page.tsx", additionalFiles: ["app/(app)/recipes/new/page.tsx"] },
+  { name: "Final recipe", file: "app/(app)/recipes/[id]/page.tsx" },
   { name: "Compliance months", file: "app/(app)/compliance/page.tsx" },
   { name: "Monthly compliance", file: "app/(app)/compliance/[period]/page.tsx" },
   { name: "Report does not balance", file: "app/(app)/compliance/[period]/page.tsx" },

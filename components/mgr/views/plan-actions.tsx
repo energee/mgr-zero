@@ -45,6 +45,18 @@ export function BatchBrandPick({ brandId, options, busy = false, error, onChange
   </div>;
 }
 
+/** The recipe of a batch that started from a transfer, which saves when picked (set_batch_recipe, with the picked
+ *  recipe's latest version). The caller offers it only where set_batch_recipe would accept it (batchRecipeOptions). */
+export function BatchRecipePick({ recipeId, options, busy = false, error, onChange }: {
+  recipeId: string; options: { value: string; label: string }[]; busy?: boolean; error?: string | null;
+  onChange?: (recipeId: string) => void;
+}) {
+  return <div className="flex flex-col gap-1 md:max-w-sm">
+    {E.pick("Recipe", recipeId, options, { onChange, disabled: busy, placeholder: "No recipe yet" })}
+    <CommandFormMessage error={error} />
+  </div>;
+}
+
 export type PackagingSourceOccupancy = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; bbl: number };
 
 /** The unsourced run's one step, shared with its inventory frame: choose the source tank (the only

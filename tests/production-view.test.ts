@@ -18,7 +18,7 @@ import { RunClosedView } from "../components/mgr/views/run-closed";
 import { ScheduleBatchView } from "../components/mgr/views/schedule-batch";
 import { VesselDetailView } from "../components/mgr/views/vessel-detail";
 import {
-  batchesBrewer, brewDayHazy, brewDayTurnsHazy, brewPrepQuarry, brewTimelineQuarry, closePackagingRunHazy, recipeHazyV4, recipesList,
+  batchesBrewer, brewDayHazy, brewDaySplitBatch, brewDayTurnsHazy, brewPrepQuarry, brewTimelineQuarry, closePackagingRunHazy, recipeHazyV4, recipesList,
   runClosedHazy, scheduleBatchHazy, vesselFv3, vesselNew, cellarTransferPils, cellarAdditionCitra,
 } from "../lib/mgr/fixtures/production";
 import { toBatchesViewProps, batchesFromQuery, type BatchListRow } from "../lib/mgr/batches-view";
@@ -433,8 +433,8 @@ describe("Brew day view", () => {
   });
   it("the Brew day inventory record is BrewDayView", () => {
     const body = screen("Brew day").body as { props: { children: { type: unknown; props: { model: unknown } }[] } };
-    expect(body.props.children.map(view => view.type)).toEqual([BrewDayView, BrewDayView]);
-    expect(body.props.children.map(view => view.props.model)).toEqual([brewDayTurnsHazy, brewTurnModel(brewDayTurnsHazy)]);
+    expect(body.props.children.map(view => view.type)).toEqual([BrewDayView, BrewDayView, BrewDayView]);
+    expect(body.props.children.map(view => view.props.model)).toEqual([brewDayTurnsHazy, brewTurnModel(brewDayTurnsHazy), brewDaySplitBatch]);
   });
 
   it("renders Record brew day and knockout", () => {

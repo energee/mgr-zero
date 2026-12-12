@@ -22,7 +22,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { hasPack } from "@/lib/mgr/pack-qty";
 import type { PackName } from "@/lib/mgr/enums";
-import { ingredientReason, INGREDIENT_STAGES, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, type IngredientFields, type TimingLimits } from "@/lib/mgr/recipe-process-view";
+import { ingredientReason, INGREDIENT_STAGES, isBrewDayStage, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, type IngredientFields, type TimingLimits } from "@/lib/mgr/recipe-process-view";
 
 export type { IngredientFields };
 /** `unit` is the material's base unit as the command returns it; absent until a material is picked.
@@ -31,12 +31,16 @@ export type { IngredientFields };
 export type IngredientMaterial = { id: string; name: string; unit?: string; category?: string; packSize?: number; packName?: PackName | null };
 /** The Stage pick's options, here and on Brew day: the stored value, shown in sentence case ("dry_hop" reads "Dry hop"). */
 export const INGREDIENT_STAGE_OPTIONS = INGREDIENT_STAGES.map((s) => ({ value: s, label: sentenceCase(s) }));
+/** The stages after knockout: all a final recipe (one that starts from a base) takes, since it has no brew day. */
+export const CELLAR_STAGE_OPTIONS = INGREDIENT_STAGE_OPTIONS.filter((o) => !isBrewDayStage(o.value));
 
 /** No boil time and no schedule: the one-day and 120-day ceilings. */
 const DEFAULT_LIMITS: TimingLimits = { fermentationDays: 0 };
 
-export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, batchBbl, onChange, onSave, onDelete, footer }: {
+export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, batchBbl, cellarOnly = false, onChange, onSave, onDelete, footer }: {
   fields: IngredientFields; materials: IngredientMaterial[];
+  /** The recipe starts from a base, so the Stage pick offers only the stages after knockout (CELLAR_STAGE_OPTIONS). */
+  cellarOnly?: boolean;
   /** The draft's boil time and fermentation schedule length, which bound the timing (#1478). */
   limits?: TimingLimits;
   /** The recipe's batch size in bbl; absent or 0 means it has none, and the line is typed per barrel only. */
@@ -58,7 +62,7 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
   const [typedTotal, setTypedTotal] = useState("");
   return <>
     {E.searchPick("Material", fields.materialId, materials.map((m) => ({ value: m.id, label: m.category ? `${m.name} · ${m.category}` : m.name })), { id: `${id}-material`, placeholder: "Choose a material", empty: onChange ? { ...noMaterialsPick("/materials"), label: "Add a material (opens in a new tab)", target: "_blank" } : noMaterialsPick(), ...bind("materialId") })}
-    {E.pick("Stage", fields.stage, INGREDIENT_STAGE_OPTIONS, bind("stage"))}
+    {E.pick("Stage", fields.stage, cellarOnly ? CELLAR_STAGE_OPTIONS : INGREDIENT_STAGE_OPTIONS, bind("stage"))}
     {total ? E.edit(totalLabel(total), packsFieldText(fields.perBblQty, typedTotal, total), "number", undefined, {
       id: `${id}-total`, min: 0,
       ...(onChange && { onChange: (value: string) => { setTypedTotal(value); onChange({ perBblQty: packsToPerBbl(value, total) }); } }),

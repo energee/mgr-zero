@@ -45,6 +45,10 @@
 // fermentation stage (scheduleReadOut) and names the source water profile. Otherwise the title row holds Schedule batch (to New batch on
 // Batches) once the recipe is saved and has no unsaved change. The page never
 // says "version".
+// A final recipe (model.startsFrom: it starts from a base) has no brew day: a
+// Starts from line links its base, or is a pick (model.basePick) before its
+// first save, and the band, figures, assumptions, water, brew-day actions and
+// Schedule batch are not drawn. A base lists Beers made from this.
 "use client";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
@@ -230,6 +234,8 @@ export type RecipeControls = {
   onOpen?: (sheet: "numbers" | "water") => void;
   /** The brand pick, which saves on its own apart from the sheet; `error` is why that save failed. */
   brand?: { onChange: (value: string) => void; error?: string | null; /** Draws "+ Add" after the pick; opens the New brand sheet. */ onNew?: () => void };
+  /** The Starts from pick (model.basePick), which saves on its own as the brand pick does; `error` is why that save failed. */
+  base?: { onChange: (value: string) => void; error?: string | null };
 };
 /** The live editor's sheets. Each takes the action the view drew and returns the sheet that action opens:
  *  addIngredient for Add ingredient (with the stage a new line starts on), sheet for the action named by its key. */
@@ -256,6 +262,8 @@ export function RecipeView({
   // A size the copy cannot store (zero, exponent notation) is no batch size: every row then reads per bbl.
   const bbl = batchSize(model.batchBbl);
   const lines = model.ingredients ?? [];
+  // A final recipe starts from a base: it has no brew day, only what goes in after the split.
+  const final = Boolean(model.startsFrom);
 
   // A fact that opens the sheet holding it; a read-out prints its words.
   const fact = (text: string, opens: "numbers" | "water", key?: string) => (readOnly ? text : (
@@ -311,10 +319,16 @@ export function RecipeView({
     ...(model.figureNotes ?? []),
     lines.some((row) => row.pack) && !(bbl > 0) && !readOnly ? "Enter a batch size to see each amount for the batch." : "",
   ].filter(Boolean);
-  const assumed = model.efficiency !== undefined || model.attenuation !== undefined || !readOnly ? assumptions(model) : undefined;
+  const assumed = !final && (model.efficiency !== undefined || model.attenuation !== undefined || !readOnly) ? assumptions(model) : undefined;
+  // A recipe link, as As brewed's Open is: inert in the inventory, which passes no href.
+  const recipeLink = (r: { title: string; href?: string }) => (
+    <Link href={r.href ?? "#"} prefetch={rowLinkPrefetch(r.href ?? "#")} data-to="Recipe" className="rounded-sm text-primary underline-offset-4 hover:underline">{r.title}</Link>
+  );
+  const madeFromThis = model.madeFromThis ?? [];
 
   const band = brewDayBand(model.mashSchedule ?? [], model, lines);
-  const brewDay = brewDayMoments(lines, model.water, bbl);
+  // A final recipe has no water: versionInput sends none, so none is drawn.
+  const brewDay = brewDayMoments(lines, final ? undefined : model.water, bbl);
   // The source water is read out on an earlier copy only; the editable page keeps it in its Water sheet. Only the
   // editable page says which numbers are not set.
   const brewDayLine = brewDayFacts(readOnly ? model.water : model.water && { ...model.water, source: undefined }, model, lines, !readOnly);
@@ -339,6 +353,14 @@ export function RecipeView({
       {lead.length || about ? <p className={cn(quiet, "max-w-[62ch]")}>{lead}{lead.length && about ? " " : null}{about}{rename ? <> {rename}</> : null}</p> : null}
       {model.savedNote ? <p className={cn(quiet, "max-w-[62ch]")}>Last change: {sentence(model.savedNote)}</p> : null}
       <CommandFormMessage error={controls?.brand?.error} />
+      {/* The base this recipe starts from: a pick while it may still change, else a link to the base's page. */}
+      {model.basePick && !readOnly ? (
+        <p className={quiet}>Starts from {E.pick("Starts from", model.basePick.value, model.basePick.options, { inline: true, ...(controls?.base && { onChange: controls.base.onChange }) })}</p>
+      ) : model.startsFrom ? <p className={quiet}>Starts from {recipeLink(model.startsFrom)}.</p> : null}
+      <CommandFormMessage error={controls?.base?.error} />
+      {madeFromThis.length ? (
+        <p className={quiet}>Beers made from this: {madeFromThis.map((r, i) => <Fragment key={i}>{i ? ", " : null}{recipeLink(r)}</Fragment>)}.</p>
+      ) : null}
 
       {/* Always in the page, even with no figure, and polite: a region that appears only once it has words is often
           not announced, and an alert would interrupt the screen reader on every keystroke as the sheet is typed.
@@ -364,7 +386,7 @@ export function RecipeView({
       {/* With no unsaved change there is no save bar, so a failed refresh or an unreadable kept change says so here. */}
       {controls && !controls.dirty ? <CommandFormMessage error={controls.error} /> : null}
 
-      {band || !readOnly ? (
+      {!final && (band || !readOnly) ? (
         <section className="mt-6">
           {band ? <StepLine model={band} rise={58} /> : null}
           {readOut?.rests.length ? <div className="mt-2"><ScheduleReadOut label="Mash rests" lines={readOut.rests} /></div> : null}
@@ -378,17 +400,18 @@ export function RecipeView({
       ) : null}
 
       <div className="mt-6 grid gap-x-14 gap-y-7 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        {brewDay.length || brewDayLine.length || !readOnly ? (
+        {/* A final recipe draws this only to show a brew-day line left on it, which its save refuses, so it can be removed. */}
+        {(final ? brewDay.length : brewDay.length || brewDayLine.length || !readOnly) ? (
           <section className="@container flex min-w-0 flex-col gap-2">
             <h2 className={heading}>Goes in on brew day</h2>
-            {brewDayLine.length ? <p className={quiet}>{facts(brewDayLine)}</p> : null}
+            {brewDayLine.length && !final ? <p className={quiet}>{facts(brewDayLine)}</p> : null}
             {grain.length > 1 ? (
               <div role="img" aria-label={`Share of the grain bill by weight: ${andList(grain.map((row) => `${row.title} ${wholePercent(row.share!)}`))}`} className="mt-1 flex h-3 gap-0.5">
                 {grain.map((row, i) => <span key={row.key} style={{ flexGrow: row.share }} className={cn("rounded-sm", GRAIN_TINTS[Math.min(i, GRAIN_TINTS.length - 1)])} />)}
               </div>
             ) : null}
             {brewDay.length ? <GoesIn moments={brewDay} name={name} under={rounding} /> : readOnly ? null : <p className={quiet}>Nothing goes in yet.</p>}
-            {readOnly ? null : (
+            {readOnly || final ? null : (
               <div className="mt-1 flex flex-wrap gap-2">
                 {add("mash", "to brew day")}
                 {sheet("water", act("Edit water"))}
@@ -407,6 +430,8 @@ export function RecipeView({
               <div className="mt-1 flex flex-wrap gap-2">
                 {add("fermentation", "to the cellar")}
                 {sheet("fermentation", act("Edit schedule", "for fermentation"))}
+                {/* A final recipe has no band, so Recipe numbers (its batch size alone) opens from here. */}
+                {final ? sheet("numbers", act("Edit batch size")) : null}
               </div>
             )}
           </section>
@@ -495,9 +520,10 @@ export function RecipeView({
   );
   // The title row holds one verb: Use this again on an earlier copy, else Schedule batch (#1581) once the recipe is saved.
   // Schedule batch gives way to the save bar while a change is unsaved, because it would schedule what is saved, not what is on screen.
+  // A final recipe is never scheduled: schedule_batch refuses it, because it is split from a batch of its base.
   let verb: ReactNode;
   if (model.asBrewed) verb = E.btn("Use this again", "p", model.useAgainHref);
-  else if (model.saved && !controls?.dirty) verb = E.btn("Schedule batch", "g", model.scheduleHref);
+  else if (model.saved && !controls?.dirty && !final) verb = E.btn("Schedule batch", "g", model.scheduleHref);
   return (
     <>
       {E.back(model.backLabel ?? "Recipes", <span className="text-2xl leading-tight tracking-tight md:text-3xl">{model.title}</span>, verb, model.backHref)}

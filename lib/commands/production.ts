@@ -234,9 +234,9 @@ defineCommand({
 
 // What a recipe is called: recipeTitle (lib/mgr/labels.ts) reads its name and
 // brand, so each recipe read embeds the brand's name and alias and returns the
-// title and description beside the stored name.
-const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, brand:brands(name, alias)";
-type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string };
+// title and description beside the stored name. base_recipe_id is the recipe it starts from, null for none.
+const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, base_recipe_id, brand:brands(name, alias)";
+type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string; base_recipe_id: string | null };
 const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r), description: recipeDescription(r) });
 
 /** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive), at most `limit` of each:
@@ -246,7 +246,7 @@ export async function recipesMatching(ctx: Ctx, regex: string, limit: number): P
   const pattern = quotedRegex(regex);
   const [byName, byBrand] = await Promise.all([
     rows<RecipeRow>(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId).regexIMatch("name", regex).limit(limit)),
-    rows<RecipeRow>(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
+    rows<RecipeRow>(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
       .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" }).limit(limit)),
   ]);
   return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
@@ -255,13 +255,17 @@ export async function recipesMatching(ctx: Ctx, regex: string, limit: number): P
 // Each recipe carries its latest version (id and number): schedule_batch names
 // a *version*, so the batch picker needs it without a get_recipe per recipe.
 defineQuery({
-  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q",
+  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only recipes whose name, or whose brand's name or alias, contains this text"),
     sort: z.enum(["name", "newest"]).optional().describe("newest: most recently added first; default name, which is the title"),
+    bases: z.boolean().optional().describe("true: only recipes that start from no base, which are the ones a final recipe can start from"),
   }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
-    const found = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000) : await rows<RecipeRow>(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId));
+    const all = ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId);
+    const matched = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000) : await rows<RecipeRow>(i.bases ? all.is("base_recipe_id", null) : all);
+    // recipesMatching also serves search, so with q the bases filter is applied to the rows it found.
+    const found = i.q && i.bases ? matched.filter((r) => r.base_recipe_id === null) : matched;
     if (found.length === 0) return [];
     // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
     const recipes = found.map(titled).sort((a, b) =>
@@ -307,11 +311,12 @@ function byBrewingOrder(a: { stage: string; timing_minutes: number | null }, b: 
 
 defineQuery({
   name: "get_recipe",
-  description: "One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none",
+  description: "One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none. startsFrom is the recipe it starts from (id and title), or null; madeFromThis lists the recipes that start from it, by title",
   input: z.object({ recipeId: z.string().uuid(), version: z.number().int().positive().optional() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const versionQuery = ctx.db.from("recipe_versions").select("*").eq("recipe_id", i.recipeId);
-    const [recipe, version, versionRows] = await Promise.all([
+    const named = (r: RecipeRow) => ({ id: r.id, title: recipeTitle(r) });
+    const [recipe, version, versionRows, finals] = await Promise.all([
       unwrap(ctx.db.from("recipes").select(RECIPE_COLUMNS)
         .eq("brewery_id", ctx.breweryId).eq("id", i.recipeId).maybeSingle()).then((r) => r && titled(r as unknown as RecipeRow)),
       i.version === undefined
@@ -319,11 +324,16 @@ defineQuery({
         : unwrap(versionQuery.eq("version", i.version).maybeSingle()),
       completeRows("Recipe versions", start => ctx.db.from("recipe_versions").select("version", { count: "exact" })
         .eq("recipe_id", i.recipeId).order("version", { ascending: false }).range(start, start + PAGE_SIZE - 1)),
+      // The recipes that start from this one: "Beers made from this".
+      completeRows("Recipes made from this", start => ctx.db.from("recipes").select(RECIPE_COLUMNS, { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("base_recipe_id", i.recipeId).order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     if (!recipe) throw new CommandError("recipe not found", 404, "not_found");
     if (!version && i.version !== undefined) throw new CommandError("recipe version not found", 404, "not_found");
     const versions = versionRows.map((row) => row.version);
-    if (!version) return { recipe, version: null, versions, ingredients: [], waterAdditions: [], ogPlato: null, fgPlato: null, abv: null, ibu: recipeIbu({ ogPlato: null, lines: [] }) };
+    const base = recipe.base_recipe_id === null ? null : await unwrap(ctx.db.from("recipes").select(RECIPE_COLUMNS)
+      .eq("brewery_id", ctx.breweryId).eq("id", recipe.base_recipe_id).single()).then((r) => named(r as unknown as RecipeRow));
+    const lineage = { startsFrom: base, madeFromThis: finals.map(named).sort((a, b) => a.title.localeCompare(b.title)) };
+    if (!version) return { recipe, ...lineage, version: null, versions, ingredients: [], waterAdditions: [], ogPlato: null, fgPlato: null, abv: null, ibu: recipeIbu({ ogPlato: null, lines: [] }) };
 
     const [ingredients, waterAdditions] = await Promise.all([
       unwrap(ctx.db.from("recipe_ingredients")
@@ -338,7 +348,7 @@ defineQuery({
       ingredients: gravityLines(ingredients),
     });
     return {
-      recipe, version, versions, ingredients, waterAdditions,
+      recipe, ...lineage, version, versions, ingredients, waterAdditions,
       ...(predicted ?? { ogPlato: null, fgPlato: null, abv: null }),
       ibu: recipeIbu({ ogPlato: predicted?.ogPlato ?? null, lines: ibuLines(ingredients) }),
     };
