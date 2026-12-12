@@ -1,6 +1,34 @@
-// lib/mgr/run-closed-view.ts — view-model for Run closed.
+// lib/mgr/run-closed-view.ts — view-model for Run closed, and its small-heel Complete batch prompt.
 import type { PackagingActualDraft, PackagingMaterialRecord } from "./packaging-actuals";
 import type { PackagingCloseFieldsModel } from "./close-packaging-run-view";
+import { batchLabel } from "./doc-no";
+import { bblExact } from "@/lib/volume";
+
+/** A tank left with at most this much after a run holds a small heel: no more than one
+ *  half-barrel keg holds, too little to plan another packaging run for. An owner choice;
+ *  change it here. Completing stays a person's decision, because it writes the heel
+ *  off as loss (brewing-domain.md, batch completion). */
+export const HEEL_BBL = 0.5;
+
+/** A list_occupancies row: also the page's source-tank choices, whose fields it includes. */
+export type HeelOccupancy = { occupancy_id: string; vessel_name: string | null; batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
+
+/** The closed run's prompt to complete its batch, or null. It shows when the run's tank
+ *  (from list_occupancies, open occupancies only) holds at most HEEL_BBL and no unfinished
+ *  run (list_packaging_runs) draws on the same batch, since complete_batch refuses then.
+ *  An ended occupancy means the batch was completed or the beer moved on: no prompt. */
+export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupancy[], unfinishedRuns: { occupancy_id: string | null }[]) {
+  const tank = occupancies.find(o => o.occupancy_id === occupancyId);
+  if (!tank || tank.bbl > HEEL_BBL) return null;
+  const batchOf = new Map(occupancies.map(o => [o.occupancy_id, o.batch_id]));
+  if (unfinishedRuns.some(run => run.occupancy_id && batchOf.get(run.occupancy_id) === tank.batch_id)) return null;
+  const label = batchLabel(tank.batch_no, tank.brand_name);
+  return {
+    batch: { id: tank.batch_id, label },
+    text: `${tank.vessel_name ?? "The tank"} still holds ${bblExact(tank.bbl, 3)} of ${label}. If that is only the heel, complete the batch to free the tank; Complete batch writes what is left off as loss.`,
+  };
+}
+
 export type RunClosedViewModel = {
   backHref?: string;
   backTo?: string;
@@ -12,6 +40,8 @@ export type RunClosedViewModel = {
   /** packaging_runs.closed_at, an instant printed as its day in timeZone. */
   closedAt: string;
   bblDrawn?: number | null;
+  /** heelPrompt's text: shown above the run's facts, beside the Complete batch slot. */
+  heel?: string;
   lot?: { id: string; code: string; packaged_on: string; best_by: string | null } | null;
   outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null }[];
   records?: PackagingMaterialRecord[];

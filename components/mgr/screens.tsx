@@ -2074,9 +2074,9 @@ export const SCREENS: Screen[] = [
     job: "Review committed lot, tank draw, actual outputs and material history",
     reads: "get_packaging_run · get_packaging_material_record · get_packaging_close_plan",
     writes: "correct_packaging_material_record",
-    states: [["permission", "brewer or warehouse required", 1], ["closed", "recorded lot, draw and actual outputs"], ["uncertain", "retry or discard the saved close/correction before new edits"]],
-    spec: "Frozen planned-versus-actual material history survives BOM edits. A reasoned material-only correction appends exact reversals and a replacement record. Downstream finished-goods use, batch completion and filed reports prevent correction. Outputs and tank draw never change.",
-    body: <RunClosedView model={runClosedHazy} />,
+    states: [["permission", "brewer or warehouse required", 1], ["closed", "recorded lot, draw and actual outputs"], ["small heel", "the tank still holds 0.5 bbl or less and no unfinished run draws on the batch: an admin or brewer is prompted to Complete batch"], ["uncertain", "retry or discard the saved close/correction before new edits"]],
+    spec: "Frozen planned-versus-actual material history survives BOM edits. A reasoned material-only correction appends exact reversals and a replacement record. Downstream finished-goods use, batch completion and filed reports prevent correction. Outputs and tank draw never change. Closing never ends the tank's occupancy. When the run's tank is left with a small heel (0.5 bbl or less) and no unfinished run draws on the batch, the page leads with a note naming the tank, barrels and batch, and Complete batch opens the shared completion review on that batch. Completing stays a person's choice, because it writes the remainder off as loss; warehouse, who cannot complete a batch, is not asked.",
+    body: <RunClosedView model={runClosedHazy} complete={<BatchCompletionFixture />} />,
   },
   {
     step: 8,

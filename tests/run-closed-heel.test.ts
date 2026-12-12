@@ -1,0 +1,36 @@
+// tests/run-closed-heel.test.ts — the closed run's small-heel prompt (production-L81): shown when
+// the run's tank still holds at most HEEL_BBL, never when it holds more, has ended, or still feeds an open run.
+import { describe, expect, it } from "vitest";
+import { HEEL_BBL, heelPrompt } from "@/lib/mgr/run-closed-view";
+
+const fv3 = { occupancy_id: "occ-fv3", vessel_name: "FV3", batch_id: "batch-416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 };
+const fv4 = { occupancy_id: "occ-fv4", vessel_name: "FV4", batch_id: "batch-417", batch_no: 417, brand_name: "Pils", bbl: 12 };
+
+describe("heelPrompt", () => {
+  it("prompts Complete batch when the tank holds a heel at or below the threshold", () => {
+    expect(heelPrompt("occ-fv3", [fv3, fv4], [])).toEqual({
+      batch: { id: "batch-416", label: "B-0416 · Hazy IPA" },
+      text: "FV3 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tank; Complete batch writes what is left off as loss.",
+    });
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL }], [])?.batch.id).toBe("batch-416");
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: 0 }], [])?.batch.id).toBe("batch-416");
+  });
+
+  it("stays quiet above the threshold", () => {
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL + 0.001 }], [])).toBeNull();
+  });
+
+  it("stays quiet once the occupancy ended: the batch was completed, or it never had a tank", () => {
+    // complete_batch ends every occupancy and cancel_batch refuses a brewed batch,
+    // so a completed or cancelled batch never has its occupancy in list_occupancies.
+    expect(heelPrompt("occ-fv3", [fv4], [])).toBeNull();
+    expect(heelPrompt(null, [fv3], [])).toBeNull();
+  });
+
+  it("stays quiet while another unfinished run draws on the batch, which complete_batch refuses", () => {
+    expect(heelPrompt("occ-fv3", [fv3], [{ occupancy_id: "occ-fv3" }])).toBeNull();
+    const fv5 = { ...fv3, occupancy_id: "occ-fv5", vessel_name: "FV5", bbl: 8 };
+    expect(heelPrompt("occ-fv3", [fv3, fv5], [{ occupancy_id: "occ-fv5" }])).toBeNull();
+    expect(heelPrompt("occ-fv3", [fv3, fv4], [{ occupancy_id: "occ-fv4" }, { occupancy_id: null }])?.batch.id).toBe("batch-416");
+  });
+});

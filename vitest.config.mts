@@ -170,7 +170,8 @@ const pureTests = [
   "tests/client-bundle-imports.test.ts",
   "tests/guide-anchors.test.ts",
   "tests/api-backlog-empty.test.ts",
-  "tests/auth-email-templates.test.ts"
+  "tests/auth-email-templates.test.ts",
+  "tests/run-closed-heel.test.ts"
 ];
 
 export default defineConfig({
