@@ -915,10 +915,11 @@ async function startedFrom(ctx: Ctx, batchId: string) {
 /** The distinct brands of a batch's packaging runs that are not cancelled: the runs private.batch_packaged counts,
  *  drawn from one of its tanks or (history) naming the batch. Empty while the batch is unpackaged. */
 async function packagingBrandIds(ctx: Ctx, batchId: string) {
-  const tanks = (await unwrap(ctx.db.from("vessel_occupancies").select("id").eq("brewery_id", ctx.breweryId).eq("batch_id", batchId))) ?? [];
+  const tanks = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).eq("batch_id", batchId).order("id").range(start, start + PAGE_SIZE - 1));
   const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
-  const runs = (await unwrap(ctx.db.from("packaging_runs").select("brand_id").eq("brewery_id", ctx.breweryId).is("cancelled_at", null)
-    .or(`batch_id.eq.${batchId}${drawnFrom}`))) ?? [];
+  const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("brand_id", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(`batch_id.eq.${batchId}${drawnFrom}`).order("id").range(start, start + PAGE_SIZE - 1));
   return [...new Set(runs.map(run => run.brand_id))];
 }
 
