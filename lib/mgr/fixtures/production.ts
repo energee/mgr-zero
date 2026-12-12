@@ -388,6 +388,8 @@ export const cellarTransferPils = {
   ],
   vessels: [{ id: "bt1", name: "BT1", capacity_bbl: 10 }, { id: "bt2", name: "BT2", capacity_bbl: 10 }],
   plannedBatches: [{ id: "b-0420", label: "Dry-Hopped Pils · B-0420" }], toBatchId: "",
+  brands: [{ id: "fruited", name: "Fruited Sour" }], newBrandId: "",
+  on: "2026-09-08", today: "2026-09-08",
 };
 /** The same transfer into the empty BT2, starting the planned batch there. */
 export const cellarTransferPlannedBatch = { ...cellarTransferPils, toId: "bt2", toBatchId: "b-0420" };

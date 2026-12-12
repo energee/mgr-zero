@@ -26,20 +26,23 @@ describe("doc agent watch", () => {
     expect(watch.on).toHaveProperty("schedule");
     expect(source).toContain("--grep='^dream:'");
     // One open issue per problem: a daily failure must not file thirteen.
-    // The third lookup is the recovery close below; a closed issue is reopened, not duplicated.
-    expect(source.match(/gh issue list --state open/g)).toHaveLength(3);
-    expect(source.match(/gh issue list --state closed/g)).toHaveLength(1);
+    // The third lookup is the recovery close below, the fourth the production deploy;
+    // a closed issue is reopened, not duplicated.
+    expect(source.match(/gh issue list --state open/g)).toHaveLength(4);
+    expect(source.match(/gh issue list --state closed/g)).toHaveLength(2);
     expect(watch.jobs["failed-run"].permissions).toEqual({ issues: "write", actions: "read" });
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
   });
 
-  // Runs a job's step under bash with a fake gh. The job lookup builds the run's
+  // Runs a job's step under bash with a fake gh and curl. The job lookup builds the run's
   // jobs from FAILED_JOBS and SUCCEEDED_JOBS and applies the step's real --jq
   // filter, only from call number JOBS_READY_ON (default 1), counted in COUNT_FILE.
+  // curl prints its arguments and fails when CURL_FAILS is set.
   const runFailedRun = (env: Record<string, string>, job = "failed-run") => {
     const script = watch.jobs[job].steps![0].run!;
     const fakeGh = `
       sleep() { :; }
+      curl() { echo "CURL $*"; [ -z "$CURL_FAILS" ]; }
       gh() {
         case "$1 $2" in
           "api --paginate")
@@ -63,7 +66,8 @@ describe("doc agent watch", () => {
     return spawnSync("bash", ["-e", "-c", fakeGh + script], {
       encoding: "utf8",
       env: { ...process.env, NAME: "hosted jobs", GH_REPO: "test/repo", RUN_ID: "42", URL: "https://example.test/run/42",
-        CONCLUSION: "failure", FAILED_JOBS: "", SUCCEEDED_JOBS: "", EXISTING_TITLE: "none", CLOSED_TITLE: "none", COUNT_FILE: countFile, ...env },
+        CONCLUSION: "failure", FAILED_JOBS: "", SUCCEEDED_JOBS: "", EXISTING_TITLE: "none", CLOSED_TITLE: "none", COUNT_FILE: countFile,
+        CURL_FAILS: "", MGR_URL: "https://mgr.example.test", ...env },
     });
   };
 
@@ -138,6 +142,69 @@ describe("doc agent watch", () => {
       const red = runFailedRun({ FAILED_JOBS: "retention", SUCCEEDED_JOBS: "order-email", EXISTING_TITLE: `Hosted job failing: ${title}` }, "recovered");
       expect(red.stdout).not.toContain("CLOSE");
     }
+  });
+
+  describe("production deploy", () => {
+    // Every merge to main deploys production, and nothing checked that it worked.
+    const title = "Production deploy failing";
+    const deploy = (env: Record<string, string>) => runFailedRun({ URL: "https://deploy.example.test", SHA: "abc123", DESCRIPTION: "", ...env }, "production-deploy");
+
+    it("runs only on a production deployment status that finished, and the other jobs never do", () => {
+      const job = watch.jobs["production-deploy"];
+      expect(watch.on).toHaveProperty("deployment_status");
+      expect(job.if).toContain("github.event_name == 'deployment_status'");
+      // Vercel names the environment "Production" and also posts "inactive" when a deploy is replaced.
+      expect(job.if).toContain("github.event.deployment_status.environment == 'Production'");
+      expect(job.if).toContain('["success","failure","error"]');
+      expect(job.permissions).toEqual({ issues: "write" });
+      expect(job.steps![0].run).not.toContain("${{");
+      for (const [name, other] of Object.entries(watch.jobs)) {
+        if (name !== "production-deploy") expect(other.if).toMatch(/github\.event_name == '(workflow_run|schedule)'/);
+      }
+    });
+
+    it("opens a high-severity issue when the deploy fails, without requesting the site", () => {
+      const result = deploy({ STATE: "failure", DESCRIPTION: "run npx vercel inspect dpl_x --logs" });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`CREATE issue create --title ${title} --body`);
+      expect(result.stdout).toContain("https://deploy.example.test");
+      expect(result.stdout).toContain("vercel inspect dpl_x");
+      expect(result.stdout).toMatch(/--label severity: high\n/);
+      expect(result.stdout).not.toContain("CURL");
+    });
+
+    it("reopens the closed issue on an error, and comments on an open one", () => {
+      const reopened = deploy({ STATE: "error", CLOSED_TITLE: title });
+      expect(reopened.stdout).toContain("REOPEN issue reopen 1700 --comment");
+      expect(reopened.stdout).not.toContain("CREATE");
+      const repeated = deploy({ STATE: "failure", EXISTING_TITLE: title });
+      expect(repeated.stdout).toContain("COMMENT issue comment 1598 --body");
+      expect(repeated.stdout).not.toMatch(/CREATE|REOPEN/);
+    });
+
+    it("on success requests the live login page and closes the open issue", () => {
+      const result = deploy({ STATE: "success", EXISTING_TITLE: title });
+      expect(result.status).toBe(0);
+      // --max-redirs 0 only refuses a redirect when --location follows it.
+      expect(result.stdout).toMatch(/CURL .*--fail-with-body --location --max-redirs 0 .*https:\/\/mgr\.example\.test\/login\n/);
+      expect(result.stdout).toContain("CLOSE issue close 1598 --comment");
+      const quiet = deploy({ STATE: "success" });
+      expect(quiet.stdout).not.toMatch(/CREATE|CLOSE|REOPEN|COMMENT/);
+    });
+
+    it("opens the issue when a successful deploy does not serve the login page", () => {
+      const result = deploy({ STATE: "success", CURL_FAILS: "1" });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`CREATE issue create --title ${title} --body`);
+      expect(result.stdout).toContain("/login");
+      expect(result.stdout).not.toContain("CLOSE");
+    });
+
+    it("fails rather than passing when MGR_URL is not configured", () => {
+      const result = deploy({ STATE: "success", MGR_URL: "" });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain("MGR_URL repository variable is required");
+    });
   });
 
   it("re-audits the guides and the API reference weekly, skipping an unchanged main", () => {
