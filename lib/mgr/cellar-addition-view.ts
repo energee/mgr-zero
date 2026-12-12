@@ -19,6 +19,8 @@ export type AdditionStage = keyof typeof ADDITION_STAGES;
 export type CellarAdditionViewModel = {
   occupancies: TransferOccupancy[]; materials: AdditionMaterial[]; lotsByMaterial: Record<string, AdditionLot[]>;
   occupancyId: string; materialId: string; lotId: string; stage: AdditionStage; qty: string;
+  /** The day the material went in, and the brewery's date: the default and the latest day allowed. */
+  on: string; today: string;
 };
 
 /** What the sheet will write, or the one thing it still needs (`need`, a
@@ -30,6 +32,7 @@ export function additionPreview(m: CellarAdditionViewModel) {
   const qty = Number(m.qty);
   if (!occupancy) return { valid: false as const, need: "a tank" };
   if (!material) return { valid: false as const, need: "a material" };
+  if (!m.on || m.on > m.today) return { valid: false as const, need: "a day no later than today" };
   if (!isNumber(m.qty) || qty <= 0) return { valid: false as const, need: "a quantity above zero in decimal notation" };
   if (qty > MATERIAL_QTY_MAX) {
     const maximum = `${MATERIAL_QTY_MAX.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${material.base_uom}`;
@@ -40,6 +43,9 @@ export function additionPreview(m: CellarAdditionViewModel) {
   if (lot && qty > lot.qty) return { valid: false as const, need: `at most ${lot.qty} ${material.base_uom} of ${lot.lot_code}`, error: `Only ${lot.qty} ${material.base_uom} of ${lot.lot_code} on hand` };
   return { valid: true as const, qty, text: `Preview: −${qty} ${material.base_uom} ${material.name}${lot ? ` · ${lot.lot_code}` : ""} · consumption · ${ADDITION_STAGES[m.stage]} · ${occupancyIdentity(occupancy)}` };
 }
+
+/** record_batch_addition's addedOn: left out for today, so the addition is timed now. */
+export const addedOn = (m: Pick<CellarAdditionViewModel, "on" | "today">) => m.on === m.today ? undefined : m.on;
 
 /** The Still needed sentence beside Record addition, or null once the sheet can post. */
 export const additionReason = (preview: ReturnType<typeof additionPreview>) => preview.valid ? null : submitReason([preview.need]);

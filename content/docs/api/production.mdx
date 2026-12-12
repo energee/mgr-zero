@@ -386,7 +386,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked
+Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn dates the addition on an earlier day; the stock movement keeps the moment it was recorded
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -396,6 +396,7 @@ Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one
 | `qty` | number | yes |
 | `lotId` | uuid | no |
 | `note` | string | no |
+| `addedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

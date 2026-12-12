@@ -2,14 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
+import { addedOn, additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
 import { CellarAdditionView } from "@/components/mgr/views/cellar-addition";
 
 const base: CellarAdditionViewModel = {
   occupancies: [{ occupancy_id: "o1", vessel_id: "v1", vessel_name: "FV2", brand_name: "Hazy IPA", batch_no: 416, bbl: 14.6 }],
   materials: [{ id: "m1", name: "Citra", category: "hop", base_uom: "lb", lot_tracked: true }, { id: "m2", name: "Gypsum", category: "other", base_uom: "g", lot_tracked: false }],
   lotsByMaterial: { m1: [{ lot_id: "l1", lot_code: "L-0790", qty: 40, received_on: null }] },
-  occupancyId: "o1", materialId: "m1", lotId: "", stage: "dry_hop", qty: "18",
+  occupancyId: "o1", materialId: "m1", lotId: "", stage: "dry_hop", qty: "18", on: "2026-09-08", today: "2026-09-08",
 };
 
 describe("additionPreview", () => {
@@ -21,6 +21,12 @@ describe("additionPreview", () => {
     expect(additionPreview({ ...base, occupancyId: "" })).toMatchObject({ valid: false, need: "a tank" });
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "0" })).toMatchObject({ valid: false, need: "a quantity above zero in decimal notation" });
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "4" })).toEqual({ valid: true, qty: 4, text: "Preview: −4 g Gypsum · consumption · Other · Hazy IPA · B-0416" });
+  });
+  it("the day defaults to today and is sent only when it is earlier; a later day is refused", () => {
+    expect(addedOn(base)).toBeUndefined();
+    expect(addedOn({ ...base, on: "2026-09-04" })).toBe("2026-09-04");
+    expect(additionPreview({ ...base, lotId: "l1", on: "2026-09-09" })).toMatchObject({ valid: false, need: "a day no later than today" });
+    expect(renderToStaticMarkup(createElement(CellarAdditionView, { model: base }))).toContain("Added on");
   });
   it("more than the lot holds is refused up front", () => {
     expect(additionPreview({ ...base, lotId: "l1", qty: "41" })).toMatchObject({ valid: false, need: "at most 40 lb of L-0790", error: "Only 40 lb of L-0790 on hand" });

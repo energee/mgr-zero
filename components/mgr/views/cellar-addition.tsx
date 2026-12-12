@@ -1,5 +1,5 @@
 // components/mgr/views/cellar-addition.tsx — Cellar addition sheet: occupancy,
-// material, lot when tracked, post-knockout stage, quantity in the material's
+// material, lot when tracked, post-knockout stage, the day it went in, quantity in the material's
 // base unit, and the consumption preview. Inventory passes a fixture with no
 // onChange; live wraps it in cellar-addition-form.tsx.
 "use client";
@@ -18,7 +18,7 @@ export function CellarAdditionFooter(props: { formId?: string; submitting?: bool
 
 
 export function CellarAdditionView({ model, onChange, messages, footer, submitting = false }: {
-  model: CellarAdditionViewModel; onChange?: (patch: Partial<Pick<CellarAdditionViewModel, "occupancyId" | "materialId" | "lotId" | "stage" | "qty">>) => void;
+  model: CellarAdditionViewModel; onChange?: (patch: Partial<Pick<CellarAdditionViewModel, "occupancyId" | "materialId" | "lotId" | "stage" | "qty" | "on">>) => void;
   messages?: ReactNode; footer?: ReactNode; submitting?: boolean;
 }) {
   const material = model.materials.find((m) => m.id === model.materialId);
@@ -39,6 +39,7 @@ export function CellarAdditionView({ model, onChange, messages, footer, submitti
           {Object.entries(ADDITION_STAGES).map(([id, label]) => <ToggleGroupItem key={id} value={id}>{label}</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
+      {E.edit("Added on", model.on, "date", undefined, { onChange: onChange ? (nextValue: string) => onChange({ on: nextValue }) : undefined, max: model.today, required: true })}
       <Qty label="Quantity" value={model.qty} unit={material?.base_uom ?? ""} onChange={onChange ? (qty) => onChange({ qty }) : undefined} />
       {/* What is still needed is said once, beside Record addition (#1481); only a real error (more than the lot holds) is amber here too (#1115). */}
       {preview.valid ? E.info(preview.text) : preview.error && E.note(preview.error, "alert")}

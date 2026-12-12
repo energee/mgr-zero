@@ -172,7 +172,7 @@ const AUTHENTICATED_RPCS = [
   "receive_purchase_order(uuid,uuid,uuid,uuid,date,jsonb,uuid)",
   "correct_purchase_receipt(uuid,uuid,text,jsonb,uuid,uuid,uuid)",
   "receive_stock_transfer(uuid,jsonb,uuid)",
-  "record_batch_addition(uuid,uuid,uuid,ingredient_stage,uuid,numeric,text,uuid)",
+  "record_batch_addition(uuid,uuid,uuid,ingredient_stage,uuid,numeric,text,uuid,date)",
   "record_brew_day(uuid,uuid,uuid,numeric,date,uuid,jsonb,jsonb,boolean)",
   "correct_brew_record(uuid,uuid,text,numeric,jsonb,jsonb,boolean,uuid)",
   "get_brew_day_plan(uuid,uuid)", "get_brew_record(uuid,uuid)",

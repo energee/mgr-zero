@@ -32,7 +32,7 @@ export async function OccupancyActions({ ctx, occupancyId, batch, readingHref }:
   return <div className="flex flex-wrap gap-2">
     {readingHref && E.btn("Reading", "g", readingHref)}
     <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} today={today} fromId={occupancyId} />
-    <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} occupancyId={occupancyId} />
+    <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} today={today} occupancyId={occupancyId} />
     <BatchCompletionForm batches={[batch]} />
   </div>;
 }

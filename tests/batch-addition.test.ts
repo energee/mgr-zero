@@ -63,6 +63,17 @@ describe("record_batch_addition", () => {
     expect(all.map((l) => l.lot_id)).toEqual([lotId]);
   });
 
+  it("dates the addition on the day given, and refuses a future day or one before the tank held the beer", async () => {
+    const row = (await runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1, addedOn: "2026-09-10" }, ctx)) as { at: string; movement_id: string };
+    // The end of that brewery-local day, whatever the brewery's time zone.
+    expect(Math.abs(Date.parse(row.at) - Date.parse("2026-09-10T12:00:00Z"))).toBeLessThan(36 * 3600 * 1000);
+    // The stock ledger is append-only: the consumption is stamped when it was recorded.
+    const { data: mv } = await admin.from("material_movements").select("created_at").eq("id", row.movement_id).single();
+    expect(Date.now() - Date.parse(mv!.created_at)).toBeLessThan(5 * 60 * 1000);
+    await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1, addedOn: "2999-01-01" }, ctx)).rejects.toThrow(/future/i);
+    await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1, addedOn: "2026-08-01" }, ctx)).rejects.toThrow(/before/i);
+  });
+
   it("refuses a closed occupancy", async () => {
     await admin.from("vessel_occupancies").update({ ended_at: new Date().toISOString() }).eq("id", occupancyId);
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1 }, ctx)).rejects.toThrow();

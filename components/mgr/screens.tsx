@@ -1958,7 +1958,7 @@ export const SCREENS: Screen[] = [
     job: "Post-knockout dry hop, fruit or adjunct against an occupancy",
     reads: "list_occupancies · list_materials · list_material_lots",
     writes: "record_batch_addition [one RPC: batch_additions row (stage, occupancy) + material consumption movement from the bin holding the most of it; lot required when the material is lot-tracked]",
-    states: [["permission", "brewer or admin required", 1], ["no lot", "Still needed: a lot (Citra is lot-tracked)", 1], ["short", "only what the bin holds can be consumed", 1], ["offline", "queue with requestId"], ["stale", "occupancy closed · choose another", 1]],
+    states: [["permission", "brewer or admin required", 1], ["no lot", "Still needed: a lot (Citra is lot-tracked)", 1], ["short", "only what the bin holds can be consumed", 1], ["offline", "queue with requestId"], ["stale", "occupancy closed · choose another", 1], ["earlier day", "Added on starts on today and takes no later day; an earlier day dates the addition, and the stock movement keeps the moment it was recorded"]],
     spec: "Not Record movement (that is finished goods) and not Brew day (that is knockout). The consumption movement carries the lot; the addition row carries stage and occupancy so loss accounting stays anchored to the batch. The bin is not picked: the RPC drains the bin holding the most of that material and lot.",
     body: <><CellarAdditionView model={cellarAdditionCitra} footer={null} />{E.pin(<CellarAdditionFooter />)}</>,
   },
