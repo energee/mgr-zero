@@ -6,7 +6,9 @@ import { loader } from "fumadocs-core/source";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { docIcon } from "@/lib/mgr/doc-icons";
 
-const docs = defineDocs({ dir: "content/docs" });
+// fumadocs-mdx 16 defaults to lazy pages (`async: true`), which drops
+// `page.data.toc`; the docs page reads it directly, so pages load eagerly.
+const docs = defineDocs({ dir: "content/docs", docs: { async: false } });
 
 export const source = loader({
   baseUrl: "/docs",
