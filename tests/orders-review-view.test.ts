@@ -86,7 +86,7 @@ describe("Confirm order view loop", () => {
   it("draws each line's quantity as the shared number field when it can be edited", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model, quantities: { "l-hazy": "3" }, onQuantity: () => {} }));
-    expect(markup.match(/aria-label="Decrease"/g)).toHaveLength(2);
+    expect(markup.match(/aria-label="Decrease [^"]+ quantity"/g)).toHaveLength(2);
     expect(markup).toMatch(/value="3"/);
     expect(markup).toMatch(/value="10"/);
   });
@@ -187,7 +187,7 @@ describe("Confirm order view loop", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     const confirmed = renderToStaticMarkup(createElement(ConfirmOrderView, { model, readOnly: true, footer: null }));
     expect(confirmed.match(/<input[^>]*type="number"[^>]*>/g)!.every(input => /\breadOnly=""/.test(input))).toBe(true);
-    expect(confirmed).toMatch(/aria-label="Increase"[^>]*disabled=""|disabled=""[^>]*aria-label="Increase"/);
+    expect(confirmed).toMatch(/aria-label="Increase [^"]*"[^>]*disabled=""|disabled=""[^>]*aria-label="Increase [^"]*"/);
     const editable = renderToStaticMarkup(createElement(ConfirmOrderView, { model, footer: null }));
     expect(editable).not.toMatch(/readOnly=""/);
   });

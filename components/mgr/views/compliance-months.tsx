@@ -25,7 +25,7 @@ export function ComplianceMonthsView({
       {E.back("More", "Compliance", undefined, model.backHref)}
       <TabBar names={model.cadences} on={model.cadence} cls="w-full" hrefs={cadenceHrefs} />
       {/* The div keeps E.blank's flex-1 from stretching the empty state down to Licenses (#1496). */}
-      {model.months.length === 0 && model.empty ? <div>{E.blank(model.empty)}</div> : null}
+      {model.months.length === 0 && model.empty ? <div>{E.blank(model.empty)}{model.empty.detail && E.info(model.empty.detail)}</div> : null}
       {model.months.map((row) => (
         <Fragment key={row.key}>
           {E.nav(row.title, row.detail, row.tone ?? "", undefined, linkRows ? row.href : undefined)}

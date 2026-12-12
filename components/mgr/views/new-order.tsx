@@ -41,8 +41,8 @@ export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHre
 
 /** A quantity owns its corrective message, so it stays under the input even
  *  when the parent row has a separate SKU picker. */
-export function OrderQuantity({ value, label, onChange, onBlur, contextualLabels = false, max, step = "any", required = false, invalid = false, readOnly, id, error }: { value: string | number; label: string; onChange?: (value: string) => void; onBlur?: FocusEventHandler<HTMLInputElement>; contextualLabels?: boolean; max?: number; step?: string; required?: boolean; invalid?: boolean; readOnly?: boolean; id?: string; error?: string }) {
-  return E.edit(label, String(value), "number", undefined, { onChange, onBlur, min: 0, max, step, required, readOnly, id, error, "aria-invalid": invalid || undefined, contextualLabels, hideLabel: true });
+export function OrderQuantity({ value, label, onChange, onBlur, max, step = "any", required = false, invalid = false, readOnly, id, error }: { value: string | number; label: string; onChange?: (value: string) => void; onBlur?: FocusEventHandler<HTMLInputElement>; max?: number; step?: string; required?: boolean; invalid?: boolean; readOnly?: boolean; id?: string; error?: string }) {
+  return E.edit(label, String(value), "number", undefined, { onChange, onBlur, min: 0, max, step, required, readOnly, id, error, "aria-invalid": invalid || undefined, hideLabel: true });
 }
 
 /** The SKU picker describes its correction below the row. Quantity errors
@@ -96,7 +96,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       {E.row(
         <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
         line.atp == null ? "" : `${line.atp} available at ${sourceLabel}`,
-        <OrderQuantity contextualLabels label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
+        <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
         line.warning ? "w" : "",
       )}
       <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />

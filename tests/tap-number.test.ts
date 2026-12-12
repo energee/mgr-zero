@@ -29,7 +29,7 @@ for (const command of ["tap_keg", "swap_keg"]) describe(`${command} replay input
 });
 
 describe("tap sheet number validation", () => {
-  const initial = openTapBoardSheet({ open: [], history: [] }, "tap", null, id, id);
+  const initial = editTapBoardSheet(openTapBoardSheet({ open: [], history: [] }, "tap", null, id), { skuId: id });
   it.each(invalid.filter(value => value.trim() !== ""))("withholds invalid number %s with a field-specific reason", tapNumber => {
     const state = editTapBoardSheet(initial, { tapNumber });
     expect(tapSheetNeeds(state.sheet!)).toHaveProperty("tapNumber");

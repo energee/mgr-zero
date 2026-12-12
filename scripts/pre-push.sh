@@ -4,7 +4,7 @@
 # files AGENTS.md names as the proof for screen work, plus the migration lock
 # (tests/migrations-applied.test.ts). About a minute.
 #
-# `next build` and the three database shards are deliberately NOT here. CI
+# `next build` and the database shards are deliberately NOT here. CI
 # (.github/workflows/ci.yml) runs them on every push, in parallel jobs, against
 # a database built from scratch — and it, not this hook, is the merge gate.
 # Locally they cost ten minutes, reset a database other worktrees are using,
@@ -27,4 +27,5 @@ bunx tsc --noEmit
 bunx vitest run --fileParallelism --maxWorkers=2 \
   tests/mgr-screens.test.ts tests/tap-coverage.test.ts tests/screen-links.test.ts \
   tests/theme-contrast.test.ts tests/screen-persona.test.ts \
-  tests/design-docs.test.ts tests/docs.test.ts tests/migrations-applied.test.ts
+  tests/design-docs.test.ts tests/docs.test.ts tests/api-docs.test.ts \
+  tests/migrations-applied.test.ts

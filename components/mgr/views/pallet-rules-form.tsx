@@ -25,7 +25,7 @@ export function PalletRulesFormView({ initial, sizes, onSave, busy = false, erro
   const setLayers = (kegLayers: PalletRulesValues["kegLayers"]) => setValues((current) => ({ ...current, kegLayers }));
   const number = (key: "maxLb" | "maxHeightIn" | "palletHeightIn", label: string, help: string, range: { min: number; max: number; step?: number }) => (
     <div className="flex min-w-0 flex-col gap-2">
-      {E.edit(label, values[key], "number", undefined, { contextualLabels: true, id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
+      {E.edit(label, values[key], "number", undefined, { id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
       <FieldDescription id={`${id}-${key}-help`}>{help}</FieldDescription>
     </div>
   );
