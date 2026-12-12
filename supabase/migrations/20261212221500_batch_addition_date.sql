@@ -2,7 +2,9 @@
 -- a dry hop added last week can be recorded today with its real date.
 -- p_on is the brewery-local day; null means now. A past day is stamped at the
 -- end of that day, as a backdated cellar transfer is. The day cannot be in the
--- future or before the day the tank took the beer.
+-- future or before the day the tank took the beer. An earlier day is also
+-- refused inside a filed report's period, and on or before the day beer last
+-- left the tank by transfer or packaging.
 -- Only batch_additions.at carries the day. The consumption movement keeps the
 -- moment it was recorded, because the stock ledger is append-only.
 drop function public.record_batch_addition(uuid, uuid, uuid, public.ingredient_stage, uuid, numeric, text, uuid);
@@ -39,7 +41,21 @@ begin
   if p_on < (v_occ.started_at at time zone v_tz)::date then
     raise exception 'an addition cannot be dated before the tank held this beer';
   end if;
-  if p_on < v_today then v_at := (p_on + 1)::timestamp at time zone v_tz - interval '1 microsecond'; end if;
+  if p_on < v_today then
+    -- As for a backdated transfer: a report filed through that day or later would no longer match.
+    if exists (select 1 from public.report_filings
+      where brewery_id = p_brewery and filed_at is not null and period_end >= p_on) then
+      raise exception 'a report is filed for a period ending on or after %', p_on;
+    end if;
+    v_at := (p_on + 1)::timestamp at time zone v_tz - interval '1 microsecond';
+    -- Lot trace gives beer that left the tank every ingredient dated up to its transfer or its
+    -- run's close (private.lot_ingredients). An addition dated on or before that day would join
+    -- beer that had already gone, and a backdated transfer is stamped at this same instant.
+    if exists (select 1 from public.transfers where from_occupancy_id = p_occupancy and at >= v_at)
+      or exists (select 1 from public.packaging_runs where occupancy_id = p_occupancy and closed_at >= v_at) then
+      raise exception 'beer left that tank on or after %; date the addition after it', p_on;
+    end if;
+  end if;
 
   select * into v_mat from public.materials where id = p_material and brewery_id = p_brewery;
   if v_mat.id is null then raise exception 'material not found'; end if;

@@ -74,6 +74,29 @@ describe("record_batch_addition", () => {
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1, addedOn: "2026-08-01" }, ctx)).rejects.toThrow(/before/i);
   });
 
+  it("refuses an earlier day inside a filed report's period", async () => {
+    const filing = (await admin.from("report_filings").insert({ brewery_id: breweryId, jurisdiction: "TTB", period_start: "2026-09-01",
+      period_end: "2026-09-30", figures: {}, filed_at: "2026-10-01T12:00:00Z", filed_by: owner.userId }).select("id").single().throwOnError()).data!;
+    try {
+      await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1, addedOn: "2026-09-10" }, ctx))
+        .rejects.toThrow("a report is filed for a period ending on or after 2026-09-10");
+    } finally {
+      await admin.from("report_filings").delete().eq("id", filing.id).throwOnError();
+    }
+  });
+
+  it("refuses a day on or before the day beer last left the tank", async () => {
+    const [from, to] = await Promise.all(["FV-left", "BT-left"].map((name) => runCommand("upsert_vessel", { name, kind: "fermenter", capacityBbl: 30 }, owner))) as { id: string }[];
+    const batch = (await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 20 }, ctx)) as { id: string };
+    const day = (await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: from.id, initialBbl: 20, brewedOn: "2026-09-01" }, ctx)) as { occupancy: { id: string } };
+    await runCommand("record_cellar_transfer", { fromOccupancyId: day.occupancy.id, toVesselId: to.id, volumeBbl: 5, transferredOn: "2026-09-12" }, ctx);
+    const add = (addedOn: string) => runCommand("record_batch_addition", { occupancyId: day.occupancy.id, materialId: salt, stage: "other", qty: 0.1, addedOn }, ctx);
+    // Lot trace gives the beer that left every ingredient dated up to its transfer, so neither day can be told apart from before it.
+    await expect(add("2026-09-11")).rejects.toThrow(/beer left that tank/i);
+    await expect(add("2026-09-12")).rejects.toThrow(/beer left that tank/i);
+    await expect(add("2026-09-13")).resolves.toBeTruthy();
+  });
+
   it("refuses a closed occupancy", async () => {
     await admin.from("vessel_occupancies").update({ ended_at: new Date().toISOString() }).eq("id", occupancyId);
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1 }, ctx)).rejects.toThrow();

@@ -165,7 +165,7 @@ defineCommand({
   input: z.object({
     occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(INGREDIENT_STAGES),
     qty: z.number().positive().describe("How much was added, in the material's base units"), lotId: z.string().uuid().optional().describe("The material lot added; required when the material is lot-tracked"), note: z.string().optional(),
-    addedOn: isoDate.optional().describe("The day the material went in, when it was not today: no earlier than the day the tank took the beer, and not in the future"),
+    addedOn: isoDate.optional().describe("The day the material went in, when it was not today: no earlier than the day the tank took the beer, after the day beer last left the tank, outside any filed report period, and not in the future"),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_batch_addition", {
