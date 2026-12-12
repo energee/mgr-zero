@@ -453,6 +453,10 @@ describe("line errors in the views", () => {
     const other = html(createElement(RepackView, { model: { ...model, formatsHref: null } }));
     expect(other).toContain("No packages to repack");
     expect(other).not.toContain("Open Catalog");
+    // Both say why the list is empty; only one who cannot open Catalog is told who can.
+    expect(own).toContain("a SKU breaks when its format is made of another format");
+    expect(other).toContain("a SKU breaks when its format is made of another format");
+    expect(other).toContain("An admin or sales member sets a format");
   });
 });
 

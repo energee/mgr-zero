@@ -3,8 +3,8 @@
 // day (list_packaging_history), each opening its own page to pick a tank,
 // start, or close. Ready to package is list_occupancies({ readyToPackage }):
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on
-// that tank. Schedule run is schedule-run-form.tsx →
-// schedule_packaging_run, fed the brands, open tanks and SKUs read here;
+// that tank, and its batch links the batch for a role that can open Batches.
+// Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the brands, open tanks and SKUs read here;
 // Repack is repack-form.tsx → record_repack, a shape change unrelated to any
 // one run — admin/warehouse only (record_repack's own roles), so it is hidden
 // from a brewer rather than offered and refused.
@@ -22,7 +22,7 @@ import { toPackagingRunsViewProps, toReadyToPackage, type PackagingRunSnapshot, 
 import type { ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
 import { ScheduleRunForm } from "./schedule-run-form";
 import { RepackForm, type RepackParent } from "./repack-form";
-import { navTitle } from "@/lib/mgr/nav";
+import { canOpen, navTitle } from "@/lib/mgr/nav";
 import { breweryDate } from "@/lib/date-format";
 import { numberedHistoryPage, pageNumber, pageSize, type NumberedHistoryPage, type HistoryRow } from "@/lib/mgr/history-page";
 
@@ -54,7 +54,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`)} pagination={page.pagination}
-    ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`)}
+    ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}
     workHrefs={workHrefsFor(brewery.roles)}
     actions={<div className="flex gap-2"><ScheduleRunForm key={schedule} sourceOccupancyId={schedule} brands={brands} occupancies={occupancies} skus={skus} today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null} />{canRepack ? <RepackForm autoOpen={repack === "1"} locations={locations} bins={bins} parents={parents} formatsHref={canRun(ctx, "create_composed_format") ? "/catalog" : null} /> : null}</div>}
   />;
