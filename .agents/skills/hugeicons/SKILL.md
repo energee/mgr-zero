@@ -65,6 +65,8 @@ Props:
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `icon` | `IconSvgElement` | Required | The main icon to display (a named export from an icon package) |
+| `altIcon` | `IconSvgElement` | - | Alternative icon for states, interactions, or dynamic swapping |
+| `showAlt` | `boolean` | false | When true, displays `altIcon` instead of `icon` |
 | `size` | `number \| string` | 24 | Icon size in pixels |
 | `color` | `string` | currentColor | Icon color (any CSS color value) |
 | `strokeWidth` | `number` | 1.5 | Width of the icon strokes |

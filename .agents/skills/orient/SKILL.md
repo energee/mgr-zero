@@ -1,7 +1,7 @@
 ---
 name: orient
 description: Session orientation. Run first, before any other action in a session — before reading code, asking questions, or planning. Reports the worktree, branch, tree state, distance from main, and PR state, then continues unless a red flag says the work would land on the wrong checkout.
-allowed-tools: Bash(pwd), Bash(git worktree list), Bash(git branch:*), Bash(git status:*), Bash(git fetch:*), Bash(git rev-list:*), Bash(gh pr view:*)
+allowed-tools: Bash(pwd), Bash(git worktree list), Bash(git branch:*), Bash(git status:*), Bash(git fetch -q origin), Bash(git rev-list:*), Bash(gh pr view:*)
 ---
 
 # orient

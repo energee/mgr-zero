@@ -215,3 +215,9 @@ Screenshots and browser checks may satisfy the repository's visual smoke-test
 requirement, but never establish architectural parity. Report the shared view,
 surface, fixture adapter, live adapter, code-based evidence, and any remaining
 gap. Skill installation alone does not add a CI gate or repair existing UI.
+
+Track delivery pace in each PR: original engineering estimate, agent
+implementation elapsed time, full-CI cycles and duration, rework cause, and the
+number of parity-debt entries removed. After each completed slice, use the
+observed throughput to revise the remaining estimate. Keep CI wait separate
+from implementation time so a slow gate does not masquerade as slow conversion.
