@@ -21,7 +21,7 @@ import { assembleFinishedGoods, movementBbl, toFinishedGoodsViewProps, skuLabel 
 import "@/lib/commands/all";
 import { MovementForm } from "./movement-form";
 import { formatDayHeader, formatTimeOfDay } from "@/lib/date-format";
-import { movementSourceHref } from "@/lib/mgr/inventory-detail-view";
+import { movementSourceHref, movementTypeLabel } from "@/lib/mgr/inventory-detail-view";
 import { Constants } from "@/lib/supabase/database.generated";
 import { movementFormInstanceKey } from "@/lib/composer/state";
 import { movementInput, type MovementInput, type MovementKind } from "@/lib/commands/movement-input";
@@ -36,7 +36,7 @@ type Bin = { id: string; location_id: string; name: string };
 type SaleChannel = { id: string; name: string; tax_treatment: string };
 type BinOnHandRow = { sku_id: string; location_id: string; bin_id: string; qty: string };
 type AtpRow = { sku_id: string; qty: string };
-type Movement = { bin_id: string; bbl: string; dest_state: string | null; sale_channel_id: string | null; ref: string | null; ref_kind: string | null; ref_label: string | null; lots: { code: string } | null; id: string; created_at: string; type: string; qty: string; sku_id: string; location_id: string; note: string | null };
+type Movement = { compensates_id: string | null; bin_id: string; bbl: string; dest_state: string | null; sale_channel_id: string | null; ref: string | null; ref_kind: string | null; ref_label: string | null; lots: { code: string } | null; id: string; created_at: string; type: string; qty: string; sku_id: string; location_id: string; note: string | null };
 
 type InventorySearch = { page?: string | string[]; limit?: string | string[]; movementType?: string; recordMovement?: string; movementHandoff?: string; skuId?: string; locationId?: string; binId?: string; lotId?: string; qty?: string; type?: string; saleChannelId?: string; destState?: string; note?: string };
 const movementKinds = new Set<string>(movementInput.shape.type.options);
@@ -88,7 +88,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         rows: movements.map(m => ({
           key: m.id,
           title: `${Number(m.qty) > 0 ? "+" : ""}${m.qty} ${skuLabel(skuById.get(m.sku_id) ?? { name: "—" })}`,
-          detail: `${sentenceCase(m.type)} · ${locationName(m.location_id)} · ${bins.find(b => b.id === m.bin_id)?.name ?? "—"}${m.lots?.code ? ` · ${m.lots.code}` : ""} · ${movementBbl(m.bbl)}${m.dest_state ? ` · ${m.dest_state}` : ""}${m.sale_channel_id ? ` · ${channels.find(c => c.id === m.sale_channel_id)?.name ?? "—"}` : ""}${m.note ? ` · ${m.note}` : ""}`,
+          detail: `${movementTypeLabel(m)} · ${locationName(m.location_id)} · ${bins.find(b => b.id === m.bin_id)?.name ?? "—"}${m.lots?.code ? ` · ${m.lots.code}` : ""} · ${movementBbl(m.bbl)}${m.dest_state ? ` · ${m.dest_state}` : ""}${m.sale_channel_id ? ` · ${channels.find(c => c.id === m.sale_channel_id)?.name ?? "—"}` : ""}${m.note ? ` · ${m.note}` : ""}`,
           day: formatDayHeader(m.created_at, brewery.timeZone),
           time: formatTimeOfDay(m.created_at, brewery.timeZone),
           ref: m.ref_label ? { label: m.ref_label, href: movementSourceHref(m) } : undefined,

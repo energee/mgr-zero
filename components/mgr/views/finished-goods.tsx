@@ -13,6 +13,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
+import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { RECORD_LINK, RecordTable } from "@/components/mgr/views/record-table";
 import { HistoryNavigation, type HistoryNavigationProps } from "@/components/mgr/views/history-navigation";
 import type { FinishedGoodsMovements, FinishedGoodsRowView, FinishedGoodsViewModel } from "@/lib/mgr/finished-goods-view";
@@ -83,7 +84,8 @@ export function FinishedGoodsView({
           key: row.key,
           heading: row.group && <><span className="font-medium text-foreground">{row.group.brand}</span>{row.group.onHand && ` · ${row.group.onHand} on hand`}</>,
           cells: [
-            row.name, row.onHand,
+            // The brand heading is a table row a screen reader does not tie to this link.
+            <>{row.brand && <span className="sr-only">{row.brand} </span>}{row.name}</>, row.onHand,
             // A zero is quiet, so a real allocation stands out.
             row.allocated === "0" ? <span key="allocated" className="text-muted-foreground">0</span> : row.allocated,
             <Available key="available" row={row} shortfallHref={to(row.shortfallHref)} />,
@@ -96,8 +98,9 @@ export function FinishedGoodsView({
       />}
       {E.ttl("Movements")}
       {movements.type && (movements.rows.length > 0 || movements.type.value !== "all") && <div className="md:max-w-xs"><ScopePick label="Type" value={movements.type.value} options={movements.type.options} /></div>}
-      {movements.rows.length === 0 ? E.blank(filtered ? `No ${filtered} movements recorded` : "No movements recorded yet") : movements.rows.map((row, i) => {
-        const when = <>{row.time}{row.ref && " · "}{row.ref?.href ? E.act(row.ref.label, "primary", row.ref.href) : row.ref?.label}</>;
+      {movements.rows.length === 0 ? E.blank(filtered ? `No ${filtered.toLowerCase()} movements recorded` : "No movements recorded yet") : movements.rows.map((row, i) => {
+        // A plain link, not E.act: the row itself opens nothing, so it must not look like a tap target.
+        const when = <>{row.time}{row.ref && " · "}{row.ref?.href ? <Link href={row.ref.href} prefetch={rowLinkPrefetch(row.ref.href)} className={RECORD_LINK}>{row.ref.label}</Link> : row.ref?.label}</>;
         return (
           <Fragment key={row.key}>
             {row.day !== movements.rows[i - 1]?.day && <p className="bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">{row.day}</p>}

@@ -21,6 +21,25 @@ const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", nu
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Finished goods view", () => {
+  it("names each SKU link with its brand for a screen reader, though the heading shows it once (inventory-L180)", () => {
+    const model = toFinishedGoodsViewProps({ skus: [
+      { id: "a", name: "Lantern Pils · Case", brands: { name: "Lantern Pils" }, on_hand: 2, atp: 2 },
+      { id: "b", name: "Lantern Pils · Half", brands: { name: "Lantern Pils" }, on_hand: 1, atp: 1 },
+    ] });
+    expect(model.rows.map((row) => [row.name, row.brand])).toEqual([["Case", "Lantern Pils"], ["Half", "Lantern Pils"]]);
+    const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, linkRows: true }));
+    expect(html).toMatch(/<a [^>]*href="\/inventory\/b"[^>]*><span class="sr-only">Lantern Pils <\/span>Half<\/a>/);
+  });
+  it("a filtered empty ledger names the type in sentence case (inventory-L179)", () => {
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [], type: { value: "sale_removal", options: [{ value: "all", label: "All" }, { value: "sale_removal", label: "Sale removal" }] } } }));
+    expect(html).toContain("No sale removal movements recorded");
+  });
+  it("a movement's source link does not turn its row into a tap target (inventory-L162)", () => {
+    const row = { key: "m", title: "+2 Lantern Pils · Case", detail: "Production in", outbound: false, day: "Today", time: "9:00 AM", ref: { label: "RUN-0001", href: "/packaging/r1" } };
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [row] } }));
+    expect(html).toMatch(/<a [^>]*href="\/packaging\/r1"[^>]*>RUN-0001<\/a>/);
+    expect(html).not.toMatch(/ data-tap[= >]/);
+  });
   it("states a movement's barrels to the nearest tenth, not the stored eight decimals", () => {
     expect(movementBbl("0.09677419")).toBe("0.1 bbl");
     expect(movementBbl("-0.50000000")).toBe("-0.5 bbl");
@@ -52,7 +71,7 @@ describe("Finished goods view", () => {
 
   it("maps each SKU onto a register row under its brand, with on hand, allocated, available and its links (#942)", () => {
     const row = (sku: { sku_id: string; brand: string; format: string }, bbl: string, onHand: string, allocated: string, atp: string, short: boolean) => ({
-      key: sku.sku_id, name: sku.format, group: { brand: sku.brand, onHand: bbl }, onHand, allocated, atp, short,
+      key: sku.sku_id, name: sku.format, brand: sku.brand, group: { brand: sku.brand, onHand: bbl }, onHand, allocated, atp, short,
       href: `/inventory/${sku.sku_id}`, shortfallHref: `/replenishment?sku=${sku.sku_id}#shortfalls`,
       movementHref: `/inventory?recordMovement=1&skuId=${sku.sku_id}`,
     });
@@ -125,7 +144,7 @@ describe("Finished goods view", () => {
     expect(htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }))).not.toContain("Type");
     const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [], type } }));
     expect(html).toContain("Type");
-    expect(html).toContain("No Loss movements recorded");
+    expect(html).toContain("No loss movements recorded");
   });
 
   it("keeps a known zero available as zero, not a shortfall (#942)", () => {
@@ -192,7 +211,7 @@ describe("Finished goods view", () => {
       movements: { rows: [] },
       linkRows: true,
     }));
-    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*>${SKU_HAZY.format}<`));
+    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*><span class="sr-only">${SKU_HAZY.brand} </span>${SKU_HAZY.format}<`));
     expect(html).toMatch(new RegExp(`href="/replenishment\\?sku=${SKU_PILS.sku_id}#shortfalls"[^>]*>Shortfall<`));
     expect(html).not.toMatch(new RegExp(`/replenishment\\?sku=${SKU_HAZY.sku_id}`));
     expect(html).not.toMatch(/>Review</);
