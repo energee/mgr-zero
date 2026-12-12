@@ -894,7 +894,7 @@ describe("SCREENS", () => {
       const s = SCREENS.find((x) => x.name === name);
       expect(s, name).toBeTruthy();
       const html = renderToStaticMarkup(createElement("div", null, s!.body));
-      expect(html, name).toMatch(name === "New order" ? /aria-label="Decrease Line 1 quantity"/ : /aria-label="Decrease"/);
+      expect(html, name).toMatch(name === "New order" ? /aria-label="Decrease Line 1 quantity"/ : /aria-label="Decrease /);
     }
     for (const name of ["Short pick", "Ship and invoice"]) {
       const s = SCREENS.find((x) => x.name === name);
@@ -908,9 +908,9 @@ describe("SCREENS", () => {
 
   it("keeps weekly quantity steppers in the worksheet, not the selected saved receipt", () => {
     expect(body("Weekly count")).toContain('aria-label="Saved count"');
-    expect(body("Weekly count")).not.toContain('aria-label="Decrease"');
+    expect(body("Weekly count")).not.toContain('aria-label="Decrease');
     const worksheet = renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined } }));
-    expect(worksheet).toContain('aria-label="Decrease"');
+    expect(worksheet).toContain('aria-label="Decrease ');
     expect(worksheet).toContain('aria-label="Count every stock bucket"');
   });
 

@@ -30,7 +30,7 @@ it("keeps source and transfer controls disabled and omits mutation actions for W
     expect(input).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(input).toContain('value="5"');
   }
-  const steppers = [...out.matchAll(/<button\b[^>]*aria-label="(?:Decrease|Increase)"[^>]*>/g)].map((match) => match[0]);
+  const steppers = [...out.matchAll(/<button\b[^>]*aria-label="(?:Decrease|Increase) [^"]*"[^>]*>/g)].map((match) => match[0]);
   expect(steppers).toHaveLength(4);
   for (const button of steppers) expect(button).toMatch(/\sdisabled(?:=|\s|>)/);
   expect(out).not.toContain('type="submit"');

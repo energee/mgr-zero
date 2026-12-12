@@ -126,6 +126,7 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** A number field in a dense sheet (Recipe numbers): the input alone under a small label, without the
    *  −/+ buttons. The arrow keys still step it. Only E.edit's number type reads it. */
   compact?: boolean;
+  /** No longer read: every stepper names its −/+ buttons from its label (StepQuantity). Drop it when a caller is next touched. */
   contextualLabels?: boolean;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
@@ -378,7 +379,7 @@ export const E = {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && <FieldLabel htmlFor={attributes.id} className={compact ? "font-normal text-muted-foreground text-xs" : undefined}>{label}</FieldLabel>}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, contextualLabels, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
           {error.message}
         </Field>
       );
