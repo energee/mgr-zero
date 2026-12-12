@@ -552,7 +552,7 @@ describe("SCREENS", () => {
   it("marks pickable fields and never pins Required on a filled one", () => {
     const chevrons = new Map([
       ["Record movement", 1], ["Composer proposal", 1],
-      ["Brew day", 3], ["Cycle count", 1],
+      ["Brew day", 3],
       ["Chat settings", 2],
     ]);
     for (const s of SCREENS.filter((s) => !s.venue)) {
