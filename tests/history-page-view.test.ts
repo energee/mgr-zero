@@ -12,8 +12,10 @@ import { PortalInvoicesView } from "@/components/mgr/views/portal-invoices";
 
 it("keeps batch groups independent and resets only the resized group's page", () => {
   const { pagination } = numberedHistoryPage({ rows: [], nextCursor: null, total: 612 }, "/batches", 4, 25, { cancelledPage: "2" }, "completedPage");
-  expect(pagination.previousHref).toBe("/batches?cancelledPage=2&completedLimit=25&completedPage=3");
-  expect(pagination.sizeHrefs["10"]).toBe("/batches?cancelledPage=2&completedLimit=10&completedPage=1");
+  // A group's page links land back on that group, not at the top of Batches.
+  expect(pagination.previousHref).toBe("/batches?cancelledPage=2&completedLimit=25&completedPage=3#completed");
+  expect(pagination.sizeHrefs["10"]).toBe("/batches?cancelledPage=2&completedLimit=10&completedPage=1#completed");
+  expect(numberedHistoryPage({ rows: [], nextCursor: null, total: 612 }, "/batches", 1, 25, {}, "cancelledPage").pagination.nextHref).toBe("/batches?cancelledLimit=25&cancelledPage=2#cancelled");
   expect(pageNumber("3")).toBe(3);
   for (const value of ["1.5", "0", "-2", ["2"], "1000001"]) expect(pageNumber(value)).toBe(1);
   expect(pageSize("100")).toBe(100);

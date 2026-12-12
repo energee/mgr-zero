@@ -244,16 +244,6 @@ against it, then
 `bun run lint`, `tsc --noEmit` and `bun run build`. This is the merge gate — RLS and
 command-registry correctness are enforced here, not just locally.
 
-If `/simplify` or its delivery guard fails, the review workflow attempts to
-retain `simplify-jobs-source-diagnostic` for one day: only tracked
-`lib/chat/jobs.ts` status and its patch against the runner's `HEAD`.
-It excludes raw prompts, tool arguments, environment files, agent transcripts,
-and untracked contents. This source allowlist is not secret redaction:
-a sensitive literal written into that source would remain in its patch.
-Collection or upload errors leave the original failure fatal. A successful
-run does not exercise this failure-only diagnostic. Committed-but-unpushed
-edits have no `HEAD`-relative patch and are not recovered by this diagnostic.
-
 ### CI provenance and updates
 
 External `uses:` entries are pinned to 40-character commits (version comments
@@ -277,20 +267,6 @@ on 2026-11-01, the full audit exits 1 for development-tooling `deepmerge` and
 advisory-free or release-ready claim. Exact prerequisites, pin review policy,
 and the declined hosted-install gate are in the
 [release checklist](docs/operations/release-checklist.md#dependency-hygiene--2026-10-30-1667).
-
-The review marketplace is checked out separately at an immutable commit and
-passed as a local directory. The pinned action's
-[installer](https://github.com/anthropics/claude-code-action/blob/374f254f5efaf968abfe15d399fd90972e8138b9/base-action/src/install-plugins.ts)
-accepts local directories but rejects `https://…git#commit`; inventing such a
-URL would fail setup. The
-[marketplace manifest](https://github.com/anthropics/claude-code/blob/03b5892ee77de289bcd5dfa39f541525ade74aff/.claude-plugin/marketplace.json)
-points `code-review` at a relative directory in that same checkout, not another
-floating repository. Dependabot does not update checkout's `with.ref`: review
-this pin manually with action updates, inspect the manifest and plugin diff,
-and keep its source local. Do not enable marketplace auto-update.
-The workflow renames only the checked-out catalog to `mgr-reviewed-plugins`:
-Claude Code reserves Anthropic's original catalog name for GitHub installs.
-The plugin files and immutable checkout pin remain unchanged.
 
 `agent-browser` 0.39.1's
 [npm distribution](https://registry.npmjs.org/agent-browser/0.39.1) bundles the
@@ -321,16 +297,16 @@ explicit `permissions` mapping is present):
 | Action / job | Credentials and granted authority | Reason / boundary |
 | --- | --- | --- |
 | `actions/checkout` in CI | `GITHUB_TOKEN`: contents read | CI has an explicit read-only workflow default; no app key or provider secret. |
-| `actions/checkout` in review / doc / dream maintenance | Contents read; persisted credentials disabled | Read source only; marketplace checkout also disables persistence. |
+| `actions/checkout` in review / doc / dream maintenance | Contents read; persisted credentials disabled | Read source only. The review checkout fetches full history to read `git log`, `git blame`, and main's review checklist. |
 | `actions/checkout` in publication | Repository-scoped MGR App token: contents and pull requests write (dream also issues read) | Deterministic publication after validation, separate from the model. |
 | `actions/checkout` in `@claude` | Job token: contents, pull requests and issues write | User-requested code changes; intentionally not a read-only reviewer. |
 | `actions/setup-node`, `oven-sh/setup-bun`, [Supabase CLI setup](https://github.com/supabase/setup-cli) | Runner job context; no explicit application/provider secret input | Install pinned runtime versions; same job scopes, never elevated independently. |
-| `anthropics/claude-code-action` review | `CLAUDE_CODE_OAUTH_TOKEN`; contents / pull requests / issues read, id-token write | OIDC obtains the Claude GitHub App identity for review comments; model tool allowlist remains narrow. |
+| `anthropics/claude-code-action` review | `CLAUDE_CODE_OAUTH_TOKEN`; contents / pull requests / issues read, id-token write | OIDC obtains the Claude GitHub App identity for review comments; the model gets read, git history, and comment tools only. A shell step then fails the job unless the App posted a `## Code review` summary naming the head commit. |
 | `anthropics/claude-code-action` doc / API maintenance | OAuth secret; explicit read-only `github.token`, id-token write | Model does not receive the publication App token. |
 | `anthropics/claude-code-action` dream maintenance | OAuth secret; explicit `github.token`, contents / pull requests / issues read | No publication permissions in the model job. |
 | `anthropics/claude-code-action` `@claude` | OAuth secret; contents / pull requests / issues write, actions read, id-token write | Intentional interactive write workflow; actions read supports CI inspection. |
 | `actions/create-github-app-token` | `MGR_APP_PRIVATE_KEY` and App ID | Dream identity requests metadata read only; publication tokens explicitly request contents / PR write and dream issues read, scoped to the current repository. |
-| `actions/upload-artifact`, `actions/download-artifact` | GitHub runner artifact runtime token | Same-run patch/bundle transport, plus the one-day allowlisted simplify failure diagnostic; neither gets the App key or OAuth secret as an input. |
+| `actions/upload-artifact`, `actions/download-artifact` | GitHub runner artifact runtime token | Same-run patch/bundle transport; neither gets the App key or OAuth secret as an input. |
 | Watcher (no third-party action except read-only checkout) | `github.token`: issues write; stale-dream job also contents read | Creates diagnostic issues only. |
 | Hosted jobs (no external actions) | Order-email / retention bearer secrets; `permissions: {}` | Existing operator-authorized service calls, never exercised by provenance verification. |
 

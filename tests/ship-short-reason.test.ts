@@ -51,7 +51,7 @@ describe("ship_order short reason", () => {
 
     const buyer = await runCommand("portal_order", { orderId }, custCtx) as Omit<PortalOrderSnapshot, "backHref">;
     expect(buyer.lines.find(l => l.id === lineId)!.short_reason).toBe("two kegs leaking");
-    expect(toPortalOrderViewProps({ ...buyer, backHref: "/portal/orders" }).shortageExplanation).toMatch(/Reason: two kegs leaking\./);
+    expect(toPortalOrderViewProps({ ...buyer, backHref: "/portal/orders", timeZone: "America/New_York" }).shortageExplanation).toMatch(/Reason: two kegs leaking\./);
   });
 
   it("refuses a short wholesale ship without a reason, at the command and at the RPC", async () => {

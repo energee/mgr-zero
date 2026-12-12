@@ -33,7 +33,7 @@ import { poLineDetail, poLineQty } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
-import { expectedFromLeadTime, newPoReason } from "../lib/mgr/new-po-view";
+import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poTotalCents } from "../lib/mgr/new-po-view";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
 import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
@@ -117,11 +117,11 @@ describe("Purchase orders", () => {
       { sent_via: "external", n: 1, avg_lead_days: 3.5 },
     ] };
     expect(toVendorsViewProps({ rows: [vendor] }).rows[0]).toEqual({
-      key: "v", name: "Hop Co", status: "Active", leadTime: "Not typed", contracts: 0, href: "/vendors/v",
+      key: "v", name: "Hop Co", status: "Active", leadTime: "Not set", contracts: 0, href: "/vendors/v",
       observed: "0 days over 2 orders sent from a mail client · 3.5 days over 1 order sent outside MGR",
     });
     const typed = toVendorsViewProps({ rows: [{ ...vendor, active: false, lead_time_days: 1, observed: [], contracts: [{}] }] }).rows[0];
-    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 day", observed: null, contracts: 1 });
+    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 day", observed: "No received orders yet", contracts: 1 });
   });
 
   it("the Purchase orders inventory record is PurchaseOrdersView", () => {
@@ -455,18 +455,21 @@ describe("Materials", () => {
   });
 
   // #1516 item 8: the shared RecordTable, its facts split into columns.
-  it("draws materials through RecordTable: type, on hand, lots and status", () => {
+  it("draws materials through RecordTable: type, on hand, lot tracking and status", () => {
     const model = toMaterialsOnHandViewProps({ rows: [
       { key: "citra", name: "Citra", category: "hop", unit: "lb", onHand: 1262.5, lotTracked: true, active: true },
       { key: "salt", name: "Gypsum", category: "chemical", unit: "g", onHand: 0, lotTracked: false, active: false },
+      { key: "kief", name: "Liquid lupulin", category: "hop", unit: "each", packName: "bottle", onHand: 5, lotTracked: false, active: true },
     ] });
     expect(model.rows).toEqual([
-      { key: "citra", name: "Citra", type: "Hop", onHand: "1,262.5 lb", onHandQty: 1262.5, lots: "Tracked", status: "Active" },
-      { key: "salt", name: "Gypsum", type: "Chemical", onHand: "0 g", onHandQty: 0, lots: null, status: "Inactive" },
+      { key: "citra", name: "Citra", type: "Hop", onHand: "1,262.5 lb", onHandSort: "lb 1262.5000", lots: "Yes", status: "Active" },
+      { key: "salt", name: "Gypsum", type: "Chemical", onHand: "0 g", onHandSort: "g 0.0000", lots: null, status: "Inactive" },
+      // Counted one by one and sold by a word: the word is the unit, as Count reads it.
+      { key: "kief", name: "Liquid lupulin", type: "Hop", onHand: "5 bottles", onHandSort: "bottles 5.0000", lots: null, status: "Active" },
     ]);
     const html = htmlOf(createElement(MaterialsOnHandView, { model }));
     expect(html).toContain("<table");
-    for (const header of ["Material", "Type", "On hand", "Lots", "Status"]) expect(html).toContain(`>${header}<`);
+    for (const header of ["Material", "Type", "On hand", "Lot-tracked", "Status"]) expect(html).toContain(`>${header}<`);
     expect(html).toContain(">1,262.5 lb<");
     // No material page exists, so the name is plain text, not a tap.
     expect(html).not.toMatch(/data-tap[^>]*>Citra</);
@@ -498,6 +501,14 @@ describe("Materials", () => {
     expect(html).toContain("Preview count");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record count");
+    // One unit: the field's suffix names it, so the label does not repeat it.
+    expect(html).toMatch(/<label[^>]*>Counted<\/label>/);
+    expect(html).not.toContain("Counted (kg)");
+    // Material is a read-only fact, not a tap with an Open arrow.
+    expect(html).not.toContain("data-tap");
+    // Preview count is filled, never an outlined button.
+    expect(html).toMatch(/data-variant="secondary"[^>]*>(<[^>]*>)*Preview count/);
+    expect(html).not.toContain('data-variant="outline"');
     expect(html).not.toContain("L-0774");
   });
 
@@ -561,7 +572,7 @@ describe("Materials", () => {
     expect(edit).toHaveBeenCalledWith("Base units per purchase unit", "44", "number", undefined, expect.anything());
     pick.mockRestore();
     edit.mockRestore();
-    expect(html).toContain("For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, and Base units per purchase unit to 44.");
+    expect(html).toContain("For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, Base units per purchase unit to 44, and Sold by to Box, so a recipe can read 23 boxes.");
     expect(html).not.toMatch(/schema/i);
   });
 
@@ -651,7 +662,7 @@ describe("Materials", () => {
       const row = html.slice(html.indexOf("Base units per purchase unit"), html.indexOf("Base unit is what recipes"));
       expect(row).toMatch(/<label[^>]*>Sold by<\/label>/);
       expect(html).not.toContain("can be changed but not cleared");
-      expect(html).toContain("Sold by is the word for one purchase unit, so a recipe can read 23 bags.");
+      expect(html).not.toContain("23 bags");
       // The warning comes before the first save of a word, not after it: once picked, it cannot go back to None.
       expect(picked({ soldBy: "bag", soldBySaved: false }).html).toContain("Once saved, this word can be changed but not cleared.");
     });
@@ -905,6 +916,42 @@ describe("New PO lines", () => {
     const html = htmlOf(createElement(NewPoView, { model: newPoDraft }));
     expect(html.match(/>Remove</g)).toHaveLength(newPoDraft.lines.length);
     expect(html).not.toContain('aria-invalid="true"');
+  });
+
+  it("picking a material keeps a typed cost; only a blank or contract-filled cost takes the new contract's", () => {
+    // (cost on the line, old material's contract cost, new material's contract cost)
+    expect(costOnMaterialPick("171.82", "", "")).toBe("171.82");
+    expect(costOnMaterialPick("171.82", "", "9.40")).toBe("171.82");
+    expect(costOnMaterialPick("", "", "9.40")).toBe("9.40");
+    expect(costOnMaterialPick("28.50", "28.50", "9.40")).toBe("9.40");
+    expect(costOnMaterialPick("28.50", "28.50", "")).toBe("");
+    const form = src("app/(app)/purchase-orders/new-po-form.tsx");
+    expect(form).toMatch(/costOnMaterialPick\(/);
+  });
+
+  it("a line's amount is quantity times unit cost; the PO total needs every line priced", () => {
+    expect(poLineCents({ qty: "40", cost: "28.50" })).toBe(114000);
+    expect(poLineCents({ qty: 0.5, cost: "9.41" })).toBe(471);
+    expect(poLineCents({ qty: "4", cost: "" })).toBeUndefined();
+    expect(poLineCents({ qty: "", cost: "9.40" })).toBeUndefined();
+    expect(poLineCents({ qty: "-4", cost: "9.40" })).toBeUndefined();
+    expect(poTotalCents([{ qty: "40", cost: "28.50" }, { qty: 4, cost: "9.40" }])).toBe(117760);
+    expect(poTotalCents([{ qty: "40", cost: "28.50" }, { qty: 4, cost: "" }])).toBeUndefined();
+    const html = htmlOf(createElement(NewPoView, { model: newPoDraft }));
+    expect(html).toContain("Line total $1,140.00");
+    expect(html).toContain("PO total $1,181.32");
+  });
+
+  it("says Expected came from the vendor's lead time while it still does", () => {
+    const vendor = { name: "Fictional Hops", lead_time_days: 7 };
+    expect(leadTimeNote("2026-12-10", "2026-12-17", vendor)).toBe("Today plus 7 days: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-11", { ...vendor, lead_time_days: 1 })).toBe("Today plus 1 day: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-20", vendor)).toBeUndefined();
+    expect(leadTimeNote("2026-12-10", "", { ...vendor, lead_time_days: null })).toBeUndefined();
+    expect(leadTimeNote("2026-12-10", "2026-12-17", undefined)).toBeUndefined();
+    const html = htmlOf(createElement(NewPoView, { model: { ...newPoDraft, expectedNote: "Today plus 7 days: the lead time set on Fictional Hops." } }));
+    expect(html).toContain("Today plus 7 days: the lead time set on Fictional Hops.");
+    expect(html).toMatch(/aria-describedby="[^"]*expected-note/);
   });
 
   it("the live form saves only when every line counts, through the shared check", () => {

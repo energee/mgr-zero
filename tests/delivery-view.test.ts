@@ -168,20 +168,20 @@ describe("Route", () => {
   });
 
   it("#1517 a new route with no stop to plan shows only the empty state, not the form", () => {
-    const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {}, stops: [], ordersHref: "/orders" } }));
+    const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {}, stops: [], ordersHref: "/orders?status=picked" } }));
     expect(html).toContain("No stops ready for a route");
-    expect(html).toMatch(/href="\/orders"[^>]*>Open Orders/);
+    expect(html).toMatch(/href="\/orders\?status=picked"[^>]*>Open orders/);
     expect(html).not.toContain("Delivery date");
     expect(html).not.toContain("Save route plan");
   });
   it("links live users to Orders from empty route stops (#1258)", () => {
-    const model = { ...routeAPlan, stops: [], selection: {}, saved: false, ordersHref: "/orders" };
+    const model = { ...routeAPlan, stops: [], selection: {}, saved: false, ordersHref: "/orders?status=picked" };
     const html = htmlOf(createElement(RouteView, { model }));
-    expect(html).toMatch(/<a[^>]*href="\/orders"[^>]*>Open Orders<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="\/orders\?status=picked"[^>]*>Open orders<\/a>/);
     const inventory = htmlOf(createElement(RouteView, { model: { ...routeAPlan, stops: [] } }));
-    expect(inventory).toContain("Open Orders");
-    expect(inventory).not.toContain('href="/orders"');
-    expect(htmlOf(createElement(RouteView, { model: routeAPlan }))).not.toContain("Open Orders");
+    expect(inventory).toContain("Open orders");
+    expect(inventory).not.toContain('href="/orders');
+    expect(htmlOf(createElement(RouteView, { model: routeAPlan }))).not.toContain("Open orders");
   });
   it("returns to Deliveries, the Routes screen's sidebar name, from every page under it (#1104)", () => {
     for (const node of [

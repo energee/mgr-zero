@@ -22,7 +22,9 @@ it("freezes the shared bucket controls while keeping exact retry available", () 
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
   expect(html).toContain("Retry unchanged count");
   expect(html).toContain("disabled");
-  expect(html).toContain("worksheet row 1");
+  // Taproom sees the worksheet row in place of the lot code, so the field is named by it.
+  expect(html).toContain('aria-label="Same as recorded · Actual keg · Cold · Worksheet row 1"');
+  expect(html).not.toContain("worksheet row 1");
   expect(html).not.toContain("private-lot-id");
   expect(html).not.toContain('href="/taproom');
 });
@@ -215,7 +217,10 @@ it("#1516 lists buckets alphabetically without repeating untracked worksheet row
   expect(html).not.toContain("Untracked stock");
   // The fill button shows the number it fills.
   expect(html.match(/>= 4<\/button>/g)).toHaveLength(2);
-  expect(html).toContain('aria-label="Same as recorded · Pils · ½ bbl keg · worksheet row 1"');
+  // Each control is named by what its row shows: the package, then its lot code when it has one.
+  expect(html).toContain('aria-label="Same as recorded · Pils · ½ bbl keg"');
+  expect(html).toContain('aria-label="Same as recorded · Hazy · ½ bbl keg · Lot L-7"');
+  expect(html).not.toContain("worksheet row");
   // Quantities still start empty: a count is entered on purpose.
   expect(html).not.toMatch(/value="4"/);
   expect(html).toContain("Expected consumption unavailable.");

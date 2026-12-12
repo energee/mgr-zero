@@ -239,12 +239,13 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     record_brew_day: [B,plannedBatch.id,emptyVessel.id,2,day,R(),[],{},true],
     save_batch_pulls: [B,plannedBatch.id,null,[],R()],
     correct_brew_record: [B,R(),"Test correction",1,[],{},true,R()],
-    get_brew_day_plan: [B,plannedBatch.id], get_brew_record: [B,plannedBatch.id], record_cellar_transfer: [B,f.occupancy.id,emptyVessel.id,1,0,R(),null],
+    get_brew_day_plan: [B,plannedBatch.id], get_brew_record: [B,plannedBatch.id], record_cellar_transfer: [B,f.occupancy.id,emptyVessel.id,1,0,R(),null,null],
     record_batch_addition: [B,f.occupancy.id,MAT,"dry_hop",null,1,null,R()],
     record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
     record_repack: [B,W,BIN,parentSku.id,1,SKU,6,R(),null], record_stock_transfer_pick: [submitted.id,[{line_id:transferLine.id,qty:1}],R()], record_submitted_order_occurrence: [f.order.id],
     cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
     cancel_packaging_run: [B,readyRun.id,R()], reschedule_packaging_run: [B,readyRun.id,day,R()],
+    split_batch: [B,f.occupancy.id,emptyVessel.id,1,0,BRAND,null,null,R()],
     schedule_batch: [B,BRAND,f.version.id,day,2,null,R()], schedule_packaging_run: [B,BRAND,day,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],R()], send_purchase_order: [B,draftPo.id,"external",R()], update_purchase_order: [B,draftPo.id,VENDOR,day,[{material_id:MAT,qty_ordered:1}],R()],
     similar_names: [B,"vendor","Fixture vendor",null],
     set_brewery_agents_enabled: [B,true,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
@@ -288,6 +289,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   // Changes after confirm: Admin and Sales read the report; a buyer reads its own order's (Phase C).
   readNames.push("order_change_rows", "portal_order_change_rows");
   // Existing-account consent is authenticated own-identity work, covered by existing-account-invites.test.ts.
+  // The proposal functions act only on the caller's own proposals, and every staff role has them. They also
+  // require current staff membership of the proposal's brewery (assert_staff), covered by agent-proposals.test.ts.
   const ownNames = ["leave_agent_note","record_agent_step","begin_agent_proposal","create_agent_proposal","decline_agent_proposal","finish_agent_proposal","accept_account_invitation","set_my_gravity_unit","consume_chat_link_proof","unlink_chat_user","set_notification_preference","set_personal_notification_destination","create_chat_conversation","append_chat_message"];
   const existing = [...readFileSync(new URL("./rls-command-boundary.test.ts", import.meta.url), "utf8").matchAll(/rpc: "(\w+)"/g)].map(m => m[1]);
   const infrastructureNames = ["agent_session_is_live", "consume_command_admission"];
@@ -309,7 +312,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
   readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
-  const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb)","decline_agent_proposal(uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
+  const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
   expect(catalog.filter(c => readNames.includes(c.name)).map(c => c.signature).sort()).toEqual(readSignatures.sort());
   expect(catalog.filter(c => ownNames.includes(c.name)).map(c => c.signature).sort()).toEqual([...ownSignatures].sort());
   // #467: brewery bootstrap is service-role only; the server passes the verified actor.

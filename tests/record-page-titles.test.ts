@@ -13,9 +13,11 @@ import { orNotFound, orNull } from "@/lib/mgr/not-found";
 import { navTitle } from "@/lib/mgr/nav";
 import { periodLabel, periodRange } from "@/lib/compliance-period";
 import { recipePageTitle } from "@/lib/mgr/recipe-view";
+import { docNo } from "@/lib/mgr/doc-no";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { breweryDate } from "@/lib/date-format";
+import { batchLabel } from "@/lib/mgr/doc-no";
 
 const ROOT = join(__dirname, "..");
 const MISSING = "afffffff-ffff-4fff-8fff-ffffffffffff";
@@ -56,7 +58,7 @@ function requestBindings() {
   };
   const ctx = { roles: ["admin"], userId: "actor", breweryId: "brewery" };
   const bindings: Record<string, unknown> = {
-    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, periodLabel, periodRange, recipePageTitle, numberedHistoryPage, pageNumber, pageSize, breweryDate,
+    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, periodLabel, periodRange, recipePageTitle, numberedHistoryPage, pageNumber, pageSize, breweryDate,
     getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }),
     buildContext: async () => ctx,
     getPortalContext: async () => ({ customer: { customerId: "customer" }, ctx }),
@@ -195,6 +197,21 @@ describe("successful record metadata", () => {
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Cedar pale" });
   });
 
+  it("names an order by its number instead of its section", async () => {
+    const { bindings } = requestBindings();
+    const read = async () => ({ order: { id: MISSING, order_no: 246 } });
+    const reading = { ...bindings, runPageQuery: read };
+    const page = loadPage("app/(app)/orders/[id]/page.tsx", { ...reading, ...loadPage("app/(app)/orders/order-data.ts", reading) });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "ORD-0246" });
+  });
+
+  it("names a batch by its number and brand, not its section", async () => {
+    const { bindings } = requestBindings();
+    const read = async (name: string) => name === "get_brew_day" ? { batch: { id: MISSING, batch_no: 212, brand_name: "Cedar pale" }, occupancy: null } : [];
+    const page = loadPage("app/(app)/batches/[id]/page.tsx", { ...bindings, batchLabel, runCommand: read, runPageQuery: read });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "B-0212 · Cedar pale" });
+  });
+
   it.each([
     ["locations/[id]", "North warehouse"],
   ])("names %s after its authorized location", async (route, title) => {
@@ -205,6 +222,16 @@ describe("successful record metadata", () => {
     });
     const page = loadPage(`app/(app)/${route}/page.tsx`, { ...bindings, ...data });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
+  });
+
+  it("names vendors/[id] after its authorized vendor", async () => {
+    const { bindings } = requestBindings();
+    const data = loadPage("app/(app)/vendors/vendor-data.ts", {
+      ...bindings,
+      runPageQuery: async () => [{ id: MISSING, name: "Fictional Hop Supply" }],
+    });
+    const page = loadPage("app/(app)/vendors/[id]/page.tsx", { ...bindings, ...data });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Fictional Hop Supply" });
   });
 
   it.each([

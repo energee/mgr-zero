@@ -195,7 +195,7 @@ export function OrderView({
                     <LineNotes line={line} />
                   </TableCell>
                   {model.columns.map(([label, field]) => (
-                    <TableCell key={label} className={cn("text-right tabular-nums", (line[field] === "Not supplied" || line[field] === "Not recorded") && "text-xs text-muted-foreground")}>{field === "ordered" ? orderedField(line) : line[field]}</TableCell>
+                    <TableCell key={label} className={cn("text-right tabular-nums", line[field] === "Not recorded" &&"text-xs text-muted-foreground")}>{field === "ordered" ? orderedField(line) : line[field]}</TableCell>
                   ))}
                   <TableCell className="text-right font-semibold tabular-nums">{line.amount}</TableCell>
                   {lineEdit ? <TableCell className="text-right">{remove(line.key, line.name)}</TableCell> : null}

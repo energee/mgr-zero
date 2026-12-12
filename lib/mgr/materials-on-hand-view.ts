@@ -1,11 +1,12 @@
 // lib/mgr/materials-on-hand-view.ts — view-model for Materials on hand, and
 // its Type pick (?category= narrows list_materials). Each material from
 // list_materials, with on hand summed across bins, becomes one RecordTable
-// row: name, type, on hand in its base unit, lots and status.
+// row: name, type, on hand in its base unit, lot tracking and status.
 import type { ListScope } from "@/components/mgr/list-controls";
 import type { EmptyState } from "./empty-state";
-import { MATERIAL_CATEGORIES } from "./enums";
+import { MATERIAL_CATEGORIES, type PackName } from "./enums";
 import { sentenceCase } from "./labels";
+import { unitWord } from "./pack-qty";
 
 /** One material as the page reads it: its definition and its summed on hand. */
 export type MaterialsOnHandMaterial = {
@@ -14,6 +15,8 @@ export type MaterialsOnHandMaterial = {
   category: string;
   /** The base unit on hand is counted in. */
   unit: string;
+  /** The word one purchase unit is sold by (materials.pack_name); it names an "each" unit (unitWord). */
+  packName?: PackName | null;
   onHand: number;
   lotTracked: boolean;
   active: boolean;
@@ -23,11 +26,12 @@ export type MaterialsOnHandRowView = {
   key: string;
   name: string;
   type: string;
-  /** "1,262.5 lb": thousands separated, at most two decimals, then the unit. */
+  /** "1,262.5 lb": thousands separated, at most two decimals, then the unit word. */
   onHand: string;
-  /** The on-hand figure the column sorts by. */
-  onHandQty: number;
-  /** "Tracked" for a lot-tracked material, else null (an empty cell). */
+  /** What On hand sorts by: the unit word, then the figure to four fixed decimals ("lb 1262.5000"),
+   *  so the table's natural-text sort groups each unit and orders its figures. */
+  onHandSort: string;
+  /** "Yes" for a lot-tracked material, else null (an empty cell). */
   lots: string | null;
   status: "Active" | "Inactive";
 };
@@ -49,13 +53,14 @@ export type MaterialsOnHandSnapshot = {
 };
 
 function toRow(m: MaterialsOnHandMaterial): MaterialsOnHandRowView {
+  const unit = unitWord(m.unit, m.packName);
   return {
     key: m.key,
     name: m.name,
     type: sentenceCase(m.category),
-    onHand: `${m.onHand.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${m.unit}`,
-    onHandQty: m.onHand,
-    lots: m.lotTracked ? "Tracked" : null,
+    onHand: `${m.onHand.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${unit}`,
+    onHandSort: `${unit} ${m.onHand.toFixed(4)}`,
+    lots: m.lotTracked ? "Yes" : null,
     status: m.active ? "Active" : "Inactive",
   };
 }
