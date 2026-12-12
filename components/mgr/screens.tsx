@@ -1781,7 +1781,7 @@ export const SCREENS: Screen[] = [
     reads: "portal_orders",
     writes: "none",
     states: [["expanded row", "lines with ordered vs shipped and plain adjusted copy"], ["no orders", "Start one from Order"]],
-    spec: "A row opens Order detail. Shipped rows offer Reorder. Adjusted quantities are stated in buyer copy. No cancel: the portal is read-only after submit, and the row says whom to call.",
+    spec: "A row opens Order detail. An open order says the day it ships; a shipped row says the day it shipped, in the brewery's time zone, and offers Reorder; a cancelled row says neither. Adjusted quantities are stated in buyer copy. No cancel: the portal is read-only after submit, and the row says whom to call.",
     body: <PortalOrdersView model={toPortalOrdersViewProps(portalOrdersList)} />,
   },
   {
@@ -1793,7 +1793,7 @@ export const SCREENS: Screen[] = [
     job: "One order’s status, lines and the invoice when it exists",
     reads: "portal_order [existing] · portal_invoices [existing] · portal_brands · portal_cola_label_image",
     writes: "none",
-    states: [["confirmed", "ships date · no invoice yet"], ["adjusted", "lines show ordered vs shipped"], ["changed after confirm", "each change after the brewery confirmed names its reason and each line's change; never who or the staff note"], ["shipped", "invoice link · Reorder"], ["shipped · stop delivered", "the order stays shipped · invoice link · Reorder"]],
+    states: [["confirmed", "ships date · no invoice yet"], ["adjusted", "lines show ordered vs shipped"], ["changed after confirm", "each change after the brewery confirmed names its reason and each line's change; never who or the staff note"], ["shipped", "Shipped and the shipment's day · invoice link · Reorder"], ["shipped · stop delivered", "the order stays shipped · invoice link · Reorder"]],
     spec: "Lines are grouped under each brand with the Shop heading (label thumbnail, name and alias), which opens the brand details sheet. Opened from Order history. Status is the buyer-facing state. Reorder is on shipped orders, whether or not the stop is delivered. The invoice link is absent until the brewery has billed.",
     body: <PortalOrderView model={toPortalOrderViewProps(portalOrderChangedAfterConfirm)} />,
   },

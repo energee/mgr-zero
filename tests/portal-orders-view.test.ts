@@ -224,6 +224,47 @@ it("prices on-delivery refusal lines at accepted quantities while invoice-now ke
   expect(toPortalOrderViewProps({ ...onDelivery, shipment: { ...onDelivery.shipment, invoice_timing: "now" } }).lines[0].amount).toBe("$40.00");
 });
 
+describe("shipped date (portal-L317, portal-L318)", () => {
+  const timeZone = "America/New_York";
+  const row = (status: string, shipped_at: string | null) => ({
+    id: `o-${status}`, order_no: 236, status, requested_ship_date: "2026-10-30", shipped_at,
+    order_lines: [{ id: "l1", qty_ordered: 2, qty_shipped: shipped_at ? 2 : null }],
+  });
+
+  it("a shipped list row reads its shipped day in the brewery's zone", () => {
+    // 02:00 UTC on Oct 31 is still Oct 30 in New York.
+    const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", timeZone, orders: [row("shipped", "2026-10-31T02:00:00Z")] });
+    expect(model.rows[0]?.detail).toBe("Shipped Oct 30, 2026");
+  });
+
+  it("a cancelled list row does not say ships", () => {
+    const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", timeZone, orders: [row("cancelled", null)] });
+    expect(model.rows[0]?.detail).toBe("Cancelled");
+  });
+
+  it("an order not yet shipped shows its requested day and no shipped date", () => {
+    const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", timeZone, orders: [row("confirmed", null)] });
+    expect(model.rows[0]?.detail).toBe("Confirmed · ships Oct 30, 2026");
+  });
+
+  it("the detail reads the shipment's own shipped day", () => {
+    const model = toPortalOrderViewProps({
+      ...portalOrderShipped, timeZone,
+      shipment: { ...portalOrderShipped.shipment!, shipped_at: "2026-10-31T02:00:00Z" },
+    });
+    expect(model.status).toBe("Shipped Oct 30, 2026");
+  });
+
+  it("the detail of an order not yet shipped shows no shipped date", () => {
+    const model = toPortalOrderViewProps({
+      ...portalOrderShipped, timeZone,
+      order: { ...portalOrderShipped.order, status: "confirmed", requested_ship_date: "2026-10-30" },
+      shipment: null,
+    });
+    expect(model.status).toBe("Confirmed · ships Oct 30, 2026");
+  });
+});
+
 describe("Order history pre-orders (portal releases)", () => {
   const order = (status: string, releaseId: string | null) => ({
     id: `o-${status}-${releaseId ?? "stock"}`, order_no: 300, status, requested_ship_date: "2026-12-04",

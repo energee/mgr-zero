@@ -34,7 +34,7 @@ type PortalTaxClient = Pick<QboOAuthClient, "calculateSalesTax" | "refresh">;
 const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at";
 // Buyer order columns the portal order list and detail reads share (#788).
 // The list uses only some of them; one constant keeps the two responses alike.
-const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at";
+const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at, shipped_at";
 type PortalOrderRow = Database["public"]["Functions"]["portal_order_rows"]["Returns"][number];
 
 function requireCustomer(ctx: Ctx): string {
@@ -261,7 +261,7 @@ defineQuery({
       unwrap(ctx.db.from("portal_order_events").select("id, event, created_at").eq("order_id", i.orderId).order("created_at")),
       // Changes after confirm, with their reason code; never the actor or staff note.
       unwrap(ctx.db.rpc("portal_order_change_rows", { p_order: i.orderId }).order("created_at")),
-      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing").eq("order_id", i.orderId).maybeSingle()),
+      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing, shipped_at").eq("order_id", i.orderId).maybeSingle()),
     ]);
     // A view has no foreign key to embed through, so the shipment's invoice
     // (at most one: invoices.shipment_id is unique) is a second read.

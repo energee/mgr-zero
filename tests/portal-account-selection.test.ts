@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ picked: "second", memberships: [
-  { customerId: "first", breweryId: "brewery", breweryName: "Brewery", customerName: "First" },
-  { customerId: "second", breweryId: "brewery", breweryName: "Brewery", customerName: "Second" },
+  { customerId: "first", breweryId: "brewery", breweryName: "Brewery", customerName: "First", timeZone: "America/New_York" },
+  { customerId: "second", breweryId: "brewery", breweryName: "Brewery", customerName: "Second", timeZone: "America/New_York" },
 ] }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: state.picked }) }) }));
 vi.mock("@/lib/auth/request-context", () => ({ getRequestIdentity: async () => ({ userId: "buyer" }), getCustomerMemberships: async () => state.memberships }));
