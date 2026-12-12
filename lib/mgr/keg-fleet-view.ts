@@ -122,7 +122,7 @@ export function kegEventReason(v: KegEventValue, options?: KegBinStock): string 
   const errors = kegEventFieldErrors(v, options);
   return submitReason([
     errors.poolId && "a keg pool", errors.locationId && "a location", errors.binId && "a bin",
-    errors.qty && (stockLimit(v, options) ?? "a whole keg count of at least 1 (no exponent notation)"), errors.customerId && "a customer",
+    errors.qty && (stockLimit(v, options) ?? "a whole keg count of at least 1"), errors.customerId && "a customer",
   ].filter((need): need is string => Boolean(need)));
 }
 
