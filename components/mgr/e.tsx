@@ -49,9 +49,11 @@ const dotColor: Partial<Record<RowClass, string>> = { w: "bg-dot-warning", ok: "
 /** What the dot means, said out loud: colour alone is not a status (WCAG 1.4.1). */
 const dotLabel: Partial<Record<RowClass, string>> = { w: "Needs attention", ok: "Current" };
 /** 10px with a background-coloured ring, so the dot still reads as a dot on a
- *  tinted row or over the corner of a row icon. */
-const Dot = ({ cls, className }: { cls: RowClass; className?: string }) => (dotColor[cls] ? (
-  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} role="img" aria-label={dotLabel[cls]} />
+ *  tinted row or over the corner of a row icon. `decorative` hides it from
+ *  assistive tech where words beside it already say the status (E.status), so
+ *  a heading is not read as "ORD-0246 Current Submitted". */
+const Dot = ({ cls, className, decorative }: { cls: RowClass; className?: string; decorative?: boolean }) => (dotColor[cls] ? (
+  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": dotLabel[cls] })} />
 ) : null);
 /** A row's leading mark. A Hugeicons icon is an array; an element is already
  *  media (E.face). With an icon the status rides its corner rather than the
@@ -261,7 +263,7 @@ export const E = {
   ),
   /** A status word. Not a button; `href` makes it a jump to the section that explains it. */
   status: (t: React.ReactNode, tone: "ok" | "w" | "" = "", href?: string) => {
-    const body = <>{tone === "ok" ? <Dot cls="ok" /> : null}{t}</>;
+    const body = <>{tone === "ok" ? <Dot cls="ok" decorative /> : null}{t}</>;
     return (
       <Badge variant={tone === "w" ? "secondary" : "outline"} className={cn("gap-1.5", tone === "w" && "bg-warning text-warning-foreground [a]:hover:bg-warning/80")} asChild={Boolean(href)}>
         {href ? <a href={href}>{body}</a> : body}
