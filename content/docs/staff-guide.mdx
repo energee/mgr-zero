@@ -1303,7 +1303,15 @@ The **To** list excludes the source vessel. When the source is the only vessel, 
 
 To turn part of a tank into a different beer, select **Transfer** and pick an empty tank under **To**. Under **Split into another batch**, choose **A new batch** and its brand under **New batch's brand**. MGR creates the batch, planned for the barrels moved, in the same step. A batch already planned with **New batch** is listed there too and can be chosen instead. The beer moved becomes that batch. From then on that tank is the new batch, and packaging it uses the new batch's own brand. The new batch lists as Active from the transfer's day. It has no brew record of its own. **Split into another batch** shows only when the **To** tank is empty. Leave it on **No, keep this beer in its batch** to keep the beer in the source's batch. A transfer into a tank that already holds beer is a blend into that tank's batch, and the picker is not offered.
 
-**Transferred on** starts on today. To enter a transfer after the fact, pick the day the beer moved. The transfer, any loss, the tank it opens and a batch it starts are then dated on that day. The day cannot be in the future, before the source tank held the beer, or one when the **To** tank held other beer. A day that a filed report already covers is refused, and so is a day before beer was last added to the source tank. A source tank emptied by an earlier-dated transfer reads as free from the time of entry, not from that day.
+**Transferred on** starts on today. To enter a transfer after the fact, pick the day the beer moved. The transfer, the tank it opens and a batch it starts are then dated on that day, after anything else recorded that day. A transfer dated before today cannot carry a loss; record the loss on its own. MGR refuses an earlier day when:
+
+- it is in the future, or before either tank held its beer;
+- the **To** tank is empty now but held other beer at the end of that day;
+- a report is filed for a period ending on or after it;
+- beer or ingredients were added to the source tank after it;
+- the **To** tank holds beer that was packaged after it.
+
+A transfer that empties the source on an earlier day ends the source on that day. It is refused if the source has readings, transfers, adjustments or packaging recorded after that day.
 
 <Screen name="Cellar addition" />
 

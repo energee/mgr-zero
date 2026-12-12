@@ -3,7 +3,8 @@
 // come embedded in list_batches({ readings: true, open: true }), one read for
 // every tank (every open occupancy belongs to a brewed, uncompleted batch); Transfer is
 // cellar-transfer-form.tsx → record_cellar_transfer, which may start one of
-// the unstarted plans from list_batches({ open: false }); Addition is
+// the unstarted plans from list_batches({ open: false }), or split_batch, which
+// starts a new batch of one of list_brands; Addition is
 // cellar-addition-form.tsx → record_batch_addition. The Tiles / Rows choice
 // comes from the cellar_layout cookie that CellarLayout writes.
 import { cookies } from "next/headers";

@@ -71,11 +71,13 @@ export function transferReason(model: CellarTransferViewModel): string | null {
     const occupied = model.occupancies.find(o => o.vessel_id === target.id);
     const room = Number((target.capacity_bbl - (occupied?.bbl ?? 0)).toFixed(8));
     if (preview.moving > room) missing.push(`at most ${room} bbl into ${target.name}`);
-    if (occupied && model.toBatchId) missing.push("an empty destination vessel to start a planned batch");
+    if (occupied && model.toBatchId) missing.push("an empty destination vessel to start another batch");
   }
   if (model.toBatchId === NEW_BATCH && !model.newBrandId) missing.push("a brand for the new batch");
   // ISO dates compare as text.
   if (!model.on || model.on > model.today) missing.push("a transfer date no later than today");
+  // record_cellar_transfer refuses a loss on an earlier day: the reports date a loss by when it was recorded.
+  else if (model.on < model.today && preview.loss > 0) missing.push("no loss on a transfer dated before today");
   if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero in decimal notation");
   if (model.loss.trim() !== "" && (!isNumber(model.loss) || preview.loss < 0)) missing.push("a loss of zero or more in decimal notation");
   if (source && preview.remainder !== undefined && preview.remainder < 0) missing.push(`at most ${source.bbl} bbl moving and loss combined`);

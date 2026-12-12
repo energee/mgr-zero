@@ -363,7 +363,7 @@ const OUTCOME_BATCH = "id, batch_no, planned_bbl, brewed_on, closed_at, recipe_v
 /** A batch brewed as another recipe, with the gravity readings it is measured from: the read keeps only its first. */
 const POOLED_BATCH = `${OUTCOME_BATCH}, fermentation_readings(batch_id, occupancy_id, gravity_plato, at)` as const;
 
-/** The batches among these that started from a transfer (record_cellar_transfer with toBatchId), by batch id: no tank
+/** The batches among these that started from a transfer (split_batch, or record_cellar_transfer with toBatchId), by batch id: no tank
  *  of theirs was opened with a knockout, and beer came in from another batch. Each maps to the earliest such transfer's
  *  source batch and time, and the barrels all of them brought in. Pass only batches with no brew record: a brewed batch
  *  that later took a blend has one. */
@@ -416,7 +416,7 @@ function knockoutsOf(records: { id: string; batch_id: string; initial_bbl: unkno
 
 defineQuery({
   name: "get_recipe_outcomes",
-  description: "Each brewed batch of a recipe, newest first: OG, FG, ABV, apparent attenuation and brewhouse efficiency (the grain's: a kettle sugar's points come out of the OG first) from its gravity readings and knockout, beside what its own version predicted and assumed. A batch split across tanks that held beer at the same time comes once per tank, with that tank's vessel name and figures and the batch's efficiency. Also each brewed batch of another recipe whose own version has the same mash lines as the requested version (latest by default), with its recipeName, OG and efficiency and no FG, ABV or attenuation; sameGrainBill marks every batch on that grain bill. A batch started from a transfer (record_cellar_transfer with toBatchId) is not listed: it has no brew record and its first reading is beer already fermenting. A figure is null when an input is missing, and efficiency is null until the batch closes. Computed on read, never stored",
+  description: "Each brewed batch of a recipe, newest first: OG, FG, ABV, apparent attenuation and brewhouse efficiency (the grain's: a kettle sugar's points come out of the OG first) from its gravity readings and knockout, beside what its own version predicted and assumed. A batch split across tanks that held beer at the same time comes once per tank, with that tank's vessel name and figures and the batch's efficiency. Also each brewed batch of another recipe whose own version has the same mash lines as the requested version (latest by default), with its recipeName, OG and efficiency and no FG, ABV or attenuation; sameGrainBill marks every batch on that grain bill. A batch started from a transfer (split_batch, or record_cellar_transfer with toBatchId) is not listed: it has no brew record and its first reading is beer already fermenting. A figure is null when an input is missing, and efficiency is null until the batch closes. Computed on read, never stored",
   input: z.object({ recipeId: z.string().uuid(), version: z.number().int().positive().optional().describe("The version whose grain bill other recipes' batches are matched on; the latest by default") }), roles: ["admin", "brewer"],
   handler: async (ctx, i): Promise<{ batches: RecipeOutcome[] }> => {
     const [recipe, versions] = await Promise.all([
@@ -912,7 +912,7 @@ async function startedFrom(ctx: Ctx, batchId: string) {
 }
 
 defineQuery({
-  name: "get_brew_day", description: "One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion)",
+  name: "get_brew_day", description: "One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (split_batch, or record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion)",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const batch = await unwrap(ctx.db.from("batches")

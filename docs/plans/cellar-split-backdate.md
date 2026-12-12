@@ -32,23 +32,23 @@ Two things got in the way:
 
 ## Rules for an earlier day
 
+A backdated transfer is timed at the last instant of its day, so anything recorded during that
+day comes before it.
+
 | Case | Result |
 | --- | --- |
 | Day in the future | Refused |
 | Day before the source tank (or a blend's destination) held its beer | Refused |
-| Empty destination held other beer after that day began | Refused as occupied |
-| Destination emptied earlier that same day | Starts from that instant, as `record_brew_day` does |
+| Empty destination held other beer at the end of that day | Refused as occupied |
 | A filed report's period ends on or after the day | Refused |
-| Beer was added to the source (transfer in, gain, later brew turn) after that day | Refused |
-| The transfer empties the source | The source's occupancy ends now, not on that day |
+| The transfer carries a loss | Refused: the removal reports date a loss by when it was recorded (#821 D1) |
+| Beer or ingredients added to the source after that day | Refused: volume and lot trace would be wrong |
+| A blend into a tank packaged after that day | Refused: the blend would join a lot already packaged |
+| The transfer empties the source | The source ends on that day; refused if the source has readings, transfers, adjustments or packaging after it |
 
-The last row is a known limit. Readings, additions and packaging may be dated on the source
-after the transfer's day, so the tank is only known empty at entry time. Ending it on the
-transfer's day would need each of those ledgers checked; add that if a brewery needs to
-backdate a brew into a tank freed this way.
-
-Volume and the destination's capacity are checked against what the tanks hold now. The row above keeps
-the source from going negative on an earlier day. A blend's destination is not checked as of that day.
+Volume and the destination's capacity are checked against what the tanks hold now; the rows
+above keep that true of the day. A loss on an earlier day waits for an `occurred_on` column on
+`volume_adjustments`, which #821 D1 deferred until a command needed it.
 
 ## Files
 

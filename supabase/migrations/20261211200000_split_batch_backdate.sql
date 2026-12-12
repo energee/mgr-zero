@@ -22,7 +22,7 @@ declare
   v_from public.vessel_occupancies; v_to public.vessel_occupancies; v_row public.transfers;
   v_batch public.batches; v_tz text; v_today date; v_on date;
   v_available numeric; v_now timestamptz := now();
-  -- When the beer moved: now, or an instant on the backdated day.
+  -- When the beer moved: now, or the last instant of the backdated day.
   v_at timestamptz := v_now;
   -- numeric(10,3) rounding means "empty" is never exactly zero after a split.
   c_epsilon constant numeric := 0.0005;
@@ -51,7 +51,7 @@ begin
     where vessel_id = p_to_vessel and brewery_id = p_brewery and ended_at is null for update;
 
   if p_to_batch is not null then
-    if v_to.id is not null then raise exception 'a planned batch can only start in an empty vessel'; end if;
+    if v_to.id is not null then raise exception 'another batch can only start in an empty vessel'; end if;
     select * into v_batch from public.batches where id = p_to_batch and brewery_id = p_brewery for update;
     if v_batch.id is null then raise exception 'batch not found'; end if;
     if v_batch.id = v_from.batch_id or v_batch.brewed_on is not null
@@ -61,34 +61,41 @@ begin
   end if;
 
   if v_on < v_today then
-    -- The transfer and its loss are dated on v_on, so a report filed for that day would no longer match.
+    -- The removal reports date a cellar loss by when it was recorded (#821 D1), so a loss dated
+    -- on an earlier day would count in two periods.
+    if round(coalesce(p_loss_bbl, 0), 3) > 0 then
+      raise exception 'a transfer dated before today cannot carry a loss; record the loss on its own';
+    end if;
+    -- The transfer is dated on v_on, so a report filed through that day or later would no longer match.
     if exists (select 1 from public.report_filings
       where brewery_id = p_brewery and filed_at is not null and period_end >= v_on) then
-      raise exception 'a filed report already covers %', v_on;
+      raise exception 'a report is filed for a period ending on or after %', v_on;
     end if;
-    -- The first instant of that day on which both tanks held their beer (greatest skips the null of an empty destination).
-    v_at := greatest(v_on::timestamp at time zone v_tz, v_from.started_at, v_to.started_at);
-    if v_to.id is null then
-      -- As record_brew_day does: a tank emptied earlier that day is free from that instant, and one
-      -- that held beer after it was not empty then. This reports it instead of the range constraint.
-      select greatest(v_at, max(ended_at)) into v_at from public.vessel_occupancies
-        where vessel_id = p_to_vessel and brewery_id = p_brewery
-          and ended_at < (v_on + 1)::timestamp at time zone v_tz;
-      if exists (select 1 from public.vessel_occupancies
-        where vessel_id = p_to_vessel and brewery_id = p_brewery and ended_at > v_at) then
-        raise exception 'vessel % is occupied on %; empty it first', v_vessel.name, v_on;
-      end if;
-    end if;
-    if v_at >= (v_on + 1)::timestamp at time zone v_tz then
+    -- The last instant of that day, so anything recorded during the day came before the transfer.
+    v_at := (v_on + 1)::timestamp at time zone v_tz - interval '1 microsecond';
+    if v_from.started_at > v_at or v_to.started_at > v_at then
       raise exception 'the source or destination tank did not hold this beer on %', v_on;
     end if;
-    -- The volume check above reads what the source holds now. Beer added after v_at was not there
-    -- to move, and would leave the tank negative in a report cut between the two.
+    -- An empty destination was empty then too. This reports it instead of the range constraint.
+    if v_to.id is null and exists (select 1 from public.vessel_occupancies
+      where vessel_id = p_to_vessel and brewery_id = p_brewery and ended_at > v_at) then
+      raise exception 'vessel % is occupied on %; empty it first', v_vessel.name, v_on;
+    end if;
+    -- The volume check above reads what the source holds now, and lot trace keeps only the ingredients
+    -- added before the transfer that carried the beer on (private.lot_ingredients). Anything added to
+    -- the source after v_at would make either wrong.
     if exists (select 1 from public.transfers where to_occupancy_id = v_from.id and at > v_at)
       or exists (select 1 from public.volume_adjustments
         where occupancy_id = v_from.id and affects_occupancy and bbl > 0 and at > v_at)
-      or exists (select 1 from public.brew_records where occupancy_id = v_from.id and brewed_on > v_on) then
-      raise exception 'beer was added to that tank after %; date the transfer after it', v_on;
+      or exists (select 1 from public.brew_records where occupancy_id = v_from.id and brewed_on > v_on)
+      or exists (select 1 from public.batch_additions where batch_id = v_from.batch_id
+        and (occupancy_id is null or occupancy_id = v_from.id) and at > v_at) then
+      raise exception 'beer or ingredients were added to that tank after %; date the transfer after it', v_on;
+    end if;
+    -- A lot traces every transfer into its tank made before its run closed (private.lot_lineage),
+    -- so an earlier-dated blend would join a lot already packaged.
+    if exists (select 1 from public.packaging_runs where occupancy_id = v_to.id and closed_at > v_at) then
+      raise exception 'that tank was packaged after %; date the blend after it', v_on;
     end if;
   end if;
 
@@ -129,13 +136,20 @@ begin
     ) then
       raise exception 'a started packaging run still draws from this tank; close the run before transferring the heel out';
     end if;
-    -- The occupancy ends now even when the transfer is backdated: readings,
-    -- additions and packaging may be dated on it after v_at, so the source is
-    -- only known to be empty as of now.
+    -- A backdated transfer ends the source on its day, so the tank's two stays do not overlap.
+    -- Anything recorded on the source after then would sit outside its stay.
+    if v_at < v_now and (
+      exists (select 1 from public.fermentation_readings where occupancy_id = v_from.id and at > v_at)
+      or exists (select 1 from public.transfers where from_occupancy_id = v_from.id and at > v_at)
+      or exists (select 1 from public.volume_adjustments where occupancy_id = v_from.id and at > v_at)
+      or exists (select 1 from public.packaging_runs where occupancy_id = v_from.id and (started_at > v_at or closed_at > v_at))
+    ) then
+      raise exception 'that tank has entries after %; it cannot be emptied on that day', v_on;
+    end if;
     -- greatest(): a brew day may be dated ahead of today, so the occupancy can
     -- start in the future. tstzrange would reject an ended_at below its start;
     -- an empty range there simply frees the vessel.
-    update public.vessel_occupancies set ended_at = greatest(v_from.started_at, v_now)
+    update public.vessel_occupancies set ended_at = greatest(v_from.started_at, v_at)
     where id = v_from.id returning * into v_from;
   end if;
 

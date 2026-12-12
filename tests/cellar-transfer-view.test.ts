@@ -72,7 +72,7 @@ describe("cellar transfer preview", () => {
   it("starts a planned batch only in an empty destination", () => {
     // BT2 is empty; BT1 holds B-0412.
     expect(transferReason(cellarTransferPlannedBatch)).toBeNull();
-    expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1" })).toBe("Still needed: an empty destination vessel to start a planned batch.");
+    expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1" })).toBe("Still needed: an empty destination vessel to start another batch.");
     expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1", toBatchId: "" })).toBeNull();
   });
   it("names a planned batch like an occupancy, brand then batch number", () => {
@@ -118,6 +118,8 @@ describe("cellar transfer preview", () => {
     expect(transferSubmission(cellarTransferPils).input.transferredOn).toBeUndefined();
     expect(transferReason({ ...cellarTransferPils, on: "2026-09-09" })).toBe("Still needed: a transfer date no later than today.");
     expect(transferReason({ ...cellarTransferPils, on: "" })).toBe("Still needed: a transfer date no later than today.");
+    expect(transferReason({ ...cellarTransferPils, on: "2026-09-02", loss: "0.5" })).toBe("Still needed: no loss on a transfer dated before today.");
+    expect(transferReason({ ...cellarTransferPils, loss: "0.5" })).toBeNull();
   });
   it("clears the chosen batch when the destination changes to a tank that holds beer", () => {
     expect(destinationChange(cellarTransferPlannedBatch, "bt1")).toEqual({ toId: "bt1", toBatchId: "" });

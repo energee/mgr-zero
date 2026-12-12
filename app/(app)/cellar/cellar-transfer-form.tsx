@@ -20,6 +20,8 @@ export function CellarTransferForm({ occupancies, vessels, plannedBatches, brand
   const reason = transferReason(model);
   const form = useCommandForm(submission.command, {
     build: () => submission.input,
+    // One lock for both commands, so a changed resubmit cannot move the same beer twice.
+    target: "cellar-transfer",
     reset: () => setFields(empty),
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar transfer" trigger={E.btn("Transfer", disabled ? "g disabled" : "g")} footer={E.pin(<CellarTransferFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
