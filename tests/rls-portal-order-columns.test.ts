@@ -126,6 +126,21 @@ describe("portal customers cannot read internal order and SKU columns", () => {
     expect(detail.order.ship_tos).toEqual({ label: "main", country: "US", city: "Town", state: "PA" });
   });
 
+  it("portal_orders returns the shipped date for the caller's order only (portal-L318)", async () => {
+    const shippedAt = "2026-10-30T18:00:00+00:00";
+    for (const id of [orderId, foreignOrderId]) {
+      const { error } = await admin.from("orders").update({ shipped_at: shippedAt }).eq("id", id);
+      if (error) throw error;
+    }
+    const own = await customerDb.from("portal_orders").select("id, shipped_at").eq("id", orderId).single();
+    expect(own.error).toBeNull();
+    expect(new Date(own.data!.shipped_at!).toISOString()).toBe(new Date(shippedAt).toISOString());
+    expect((await customerDb.from("portal_orders").select("id, shipped_at").eq("id", foreignOrderId)).data).toEqual([]);
+    const { rows } = await runCommand("portal_orders", {}, custCtx) as { rows: { id: string; shipped_at: string | null }[] };
+    expect(rows.map((r) => r.id)).toEqual([orderId]);
+    expect(rows[0]!.shipped_at).toEqual(expect.any(String));
+  });
+
   it("portal_order_rows(p_order) returns just that order, and only the caller's", async () => {
     const own = await customerDb.rpc("portal_order_rows", { p_order: orderId }).select("id");
     expect(own.data).toEqual([{ id: orderId }]);

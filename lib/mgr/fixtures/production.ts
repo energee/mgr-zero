@@ -8,7 +8,7 @@ import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { figureStrip, gristShares, ingredientCells, ingredientPack, outcomeSummary, outcomeTable, recipeHistory, waterFacts, type RecipeOutcome, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import type { RecipesSnapshot } from "@/lib/mgr/recipes-view";
 import { brandPickOptions } from "@/lib/mgr/labels";
-import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
+import { heelPrompt, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { DEMO_TIME_ZONE } from "@/lib/mgr/fixtures/settings";
 import type { ScheduleBatchViewModel } from "@/lib/mgr/schedule-batch-view";
 import type { VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
@@ -228,6 +228,8 @@ export const runClosedHazy: RunClosedViewModel = {
   records: [{ id: "material-record", created_at: "2026-09-05", corrects_id: null, correction_reason: null, planned: packagingPlan.planned, actuals: [{ material_id: "cans", material_name: "Cans", unit: "each", location_id: "warehouse", location_name: "Warehouse", bin_id: "dry", bin_name: "Dry", lot_id: null, lot_code: null, qty_used: 2832, qty_loss: 6, qty_unused: 12 }] }],
   correction: { plan: packagingPlan, locations: closePackagingRunHazy.closeFields!.locations, bins: closePackagingRunHazy.closeFields!.bins, rows: closePackagingRunHazy.closeFields!.actuals, reason: "" },
   bblDrawn: 40,
+  // The run left FV3 a small heel, so the frame draws the Complete batch prompt.
+  heel: heelPrompt("fv3-hazy", [{ occupancy_id: "fv3-hazy", vessel_name: "FV3", batch_id: "batch-0416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 }], [])?.text,
   lot: { id: "lot-hazy", code: "L-260905-HZ", packaged_on: "2026-09-05", best_by: null },
   outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118 }],
   timeZone: DEMO_TIME_ZONE,
@@ -388,6 +390,8 @@ export const cellarTransferPils = {
   ],
   vessels: [{ id: "bt1", name: "BT1", capacity_bbl: 10 }, { id: "bt2", name: "BT2", capacity_bbl: 10 }],
   plannedBatches: [{ id: "b-0420", label: "Dry-Hopped Pils · B-0420" }], toBatchId: "",
+  brands: [{ id: "fruited", name: "Fruited Sour" }], newBrandId: "",
+  on: "2026-09-08", today: "2026-09-08",
 };
 /** The same transfer into the empty BT2, starting the planned batch there. */
 export const cellarTransferPlannedBatch = { ...cellarTransferPils, toId: "bt2", toBatchId: "b-0420" };

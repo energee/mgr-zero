@@ -128,8 +128,8 @@ describe("production-readiness workflow contract", () => {
     expect(checkouts.size).toBe(1);
   });
 
-  it("runs the pure project in parallel and the database project in three isolated shards", () => {
-    expect(ci).toContain('shard: ["1/3", "2/3", "3/3"]');
+  it("runs the pure project in parallel and the database project in four isolated shards", () => {
+    expect(ci).toContain('shard: ["1/4", "2/4", "3/4", "4/4"]');
     expect(ci).toContain("bunx vitest run --project pure --fileParallelism --maxWorkers=2");
     expect(ci).toContain('bunx vitest run --project database --shard=${{ matrix.shard }}');
     expect(ci).toMatch(/needs: \[quality, pure_tests, test_shard\]/);
@@ -144,6 +144,10 @@ describe("production-readiness workflow contract", () => {
 
   it("cancels superseded runs and keeps database-free checks outside the test shards", () => {
     expect(ci).toContain("cancel-in-progress: true");
+    // A push to main gets its own group (its sha), so a later merge never cancels it: the
+    // migration-order step compares each push with the commit before it, and a cancelled
+    // run's range is checked by no later run.
+    expect(ci).toContain("group: ci-${{ github.event.pull_request.number || github.sha }}");
     expect(ci).toMatch(/^  quality:\s*$/m);
     expect(ci).toMatch(/^  test:\s*$/m);
     expect(ci.match(/supabase start/g)).toHaveLength(1);
@@ -217,6 +221,8 @@ describe("production-readiness workflow contract", () => {
       expect(prePush).toContain(command);
     }
     expect(prePush).toContain("tests/mgr-screens.test.ts");
+    // The AGENTS.md screen proof names it; a new screen read fails it in CI otherwise.
+    expect(prePush).toContain("tests/api-docs.test.ts");
     // An edited migration fails here in a second instead of after the push.
     expect(prePush).toContain("tests/migrations-applied.test.ts");
   });

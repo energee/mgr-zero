@@ -401,7 +401,7 @@ describe("brew day overlaps a closed occupancy", () => {
     await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: first.id, vesselId: vessel.id, initialBbl: 30, brewedOn: "2026-10-01" }, ctx);
 
     // record_cellar_transfer closes an occupancy at now(), never at a chosen
-    // past instant, so a *backdated* close is still a direct update: the
+    // past instant (even with transferredOn, #1970), so a *backdated* close is still a direct update: the
     // vessel needs to read as empty from 10-05 on.
     sql(`update vessel_occupancies set ended_at = timestamptz '2026-10-05'
          where batch_id = '${first.id}' and ended_at is null`, true);
