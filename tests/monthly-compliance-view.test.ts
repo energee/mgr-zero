@@ -10,6 +10,7 @@ import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceUnb
 import { beforeBooksState, toMonthlyComplianceViewProps } from "../lib/mgr/monthly-compliance-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
+const BEFORE_BOOKS_REASON = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
 
 describe("compliance period status (#1310)", () => {
   it.each([
@@ -73,6 +74,7 @@ describe("Monthly compliance view", () => {
   it("explains a period that starts before the books opened instead of failing (#987)", () => {
     expect(beforeBooksState("2026-10-15", true, "2026-10-20")).toEqual({
       title: "Books opened Oct 15, 2026",
+      detail: BEFORE_BOOKS_REASON,
       action: { label: "Open Settings", href: "/settings" },
     });
     const body = SCREENS.find((screen) => screen.name === "Period before the books opened")!.body as { type: unknown };
@@ -86,6 +88,8 @@ describe("Monthly compliance view", () => {
   it("gives Sales no Settings button, which would land on No access (#987 review)", () => {
     const sales = htmlOf(createElement(PeriodBeforeBooksView, { title: "October 2026", state: beforeBooksState("2026-10-15", false, "2026-10-20"), backHref: "/compliance" }));
     expect(sales).toContain("Books opened Oct 15, 2026");
+    // The reason the period has no report, not only the date.
+    expect(sales).toContain(BEFORE_BOOKS_REASON);
     expect(sales).not.toContain("Open Settings");
     expect(sales).not.toContain("/settings");
   });

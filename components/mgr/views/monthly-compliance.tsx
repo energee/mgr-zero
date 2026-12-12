@@ -81,5 +81,6 @@ export function PeriodBeforeBooksView({ title, state, backHref }: { title: strin
   return <>
     {E.back("Compliance", title, undefined, backHref)}
     {E.blank(state, undefined, state.action && E.btn(state.action.label, "p", state.action.href))}
+    {E.info(state.detail)}
   </>;
 }

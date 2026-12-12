@@ -456,7 +456,7 @@ describe("Lot trace", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,
       movements: [{ ...lotTraceHazy.movements[1], id: "return", type: "return_in", bin: "Returns", bbl: 0.13, ref: "credit", ref_label: "CM-0009", ref_kind: "invoice", source_movement_id: "shipped" }],
-    }, DEMO_TIME_ZONE, "/compliance");
+    }, DEMO_TIME_ZONE, "/compliance", ["sales"]);
     const html = htmlOf(createElement(LotTraceView, { model, tape: null }));
     expect(html).toMatch(/Returns · Sep 2, 2026/);
     expect(html).toMatch(/0\.13 bbl recorded/);
