@@ -1,5 +1,5 @@
 // components/mgr/views/materials-on-hand.tsx — Materials on hand, drawn by the
-// shared RecordTable (#1516): name, type, on hand, lots and status, then Edit
+// shared RecordTable (#1516): name, type, on hand, lot tracking and status, then Edit
 // (the material's definition) beside Count (stock at one bin). No material
 // page exists, so the name is plain text. The live page passes MaterialForm and
 // CountForm as rowEdit and rowCount, and CountForm as countSheet (every listed
@@ -40,7 +40,7 @@ export function MaterialsOnHandView({
         ? E.blank(model.empty, undefined, model.purchaseOrdersHref ? E.act("Purchase orders", "primary", model.purchaseOrdersHref) : undefined)
         : <RecordTable
           // The action column needs no visible header: its buttons name the verbs.
-          headers={["Material", "Type", "On hand", "Lots", "Status", <span key="actions" className="sr-only">Actions</span>]}
+          headers={["Material", "Type", "On hand", "Lot-tracked", "Status", <span key="actions" className="sr-only">Actions</span>]}
           align={["l", "l", "r", "l", "l", "l"]}
           rows={model.rows.map((row) => ({
             key: row.key,
@@ -52,7 +52,7 @@ export function MaterialsOnHandView({
                 {rowCount ? rowCount(row) : E.act("Count", "info")}
               </span>,
             ],
-            sort: [row.name, row.type, row.onHandQty, row.lots, row.status, null],
+            sort: [row.name, row.type, row.onHandSort, row.lots, row.status, null],
           }))}
         />}
     </>
