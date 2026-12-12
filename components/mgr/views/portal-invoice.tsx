@@ -35,7 +35,6 @@ export function PortalInvoiceView({
   return (
     <>
       {E.back("Invoices", model.title, undefined, model.backHref)}
-      {E.ttl(model.total)}
       {E.fld("Issued", model.issued)}
       {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
       {kind === "unavailable"
@@ -50,7 +49,9 @@ export function PortalInvoiceView({
             {model.due ? E.row("Due", model.due) : null}
           </>
         ) : null}
-      {E.tbl(["Item", "Qty", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.amount]), ["l", "r", "r"])}
+      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, model.order.href) : null}
+      {E.tbl(["Item", "Qty", "Each", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.each, l.amount]), ["l", "r", "r", "r"])}
+      {E.fld("Total", model.total)}
       {kind === "pay" ? (
         <>
           {E.info("Pay by card or bank transfer through QuickBooks. You will not need an account.")}
