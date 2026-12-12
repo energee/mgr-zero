@@ -129,6 +129,18 @@ describe("dreaming workflow", () => {
     expect(workflow).not.toMatch(/git push (-f|--force) origin dreaming\/main/);
   });
 
+  // The watchdog filed "Dreaming stale" four times in five weeks because a finished dream
+  // waited on a person. Logs merge themselves once CI passes; a dream that touches the
+  // rules agents follow (AGENTS.md, agent definitions, ARCHITECTURE.md) still waits.
+  it("merges a log-only dream by itself and keeps rule changes for a person", () => {
+    const logs = publication.match(/logs_only=true\n\s*while[\s\S]*?case "\$path" in\n\s+(\S+)\) ;;/)?.[1].split("|");
+
+    expect(logs?.sort()).toEqual([".agents/DRIFT.md", ".agents/MEMORY.md", ".agents/PROGRESS.md", "TODO.md"]);
+    expect(publication).toContain('gh pr merge "$pr" --auto --merge');
+    // A PR armed by an earlier log-only run must be disarmed when a later run adds a rule change.
+    expect(publication).toContain('gh pr merge "$pr" --disable-auto');
+  });
+
   it("hardens the model job like the documentation agent", () => {
     const workflow = read(".github/workflows/dreaming.yml");
     const docsAgent = read(".github/workflows/documentation-agent.yml");
