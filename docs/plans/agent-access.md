@@ -307,6 +307,21 @@ field in every command's schema has a label, or the test fails.
   edits, so the agent can see what ran. `agent_proposals.edits` keeps them beside the agent's `input`,
   and the command runs with `input || edits`. Only text, number and dollars
   values are editable on the card.
+- Hardening after the 2026-12-11 security review
+  (`20261211210000_proposal_audit_hardening.sql`):
+  - `agent_proposals.decided_at` records when the person approved or declined.
+    Only `begin_agent_proposal` and `decline_agent_proposal` set it; finishing
+    keeps the approval time.
+  - Begin, decline and finish require the person's current staff membership of
+    the proposal's brewery (`assert_staff`), as create does. Decline takes the
+    active brewery, as begin does, and refuses an expired proposal.
+  - An agent token reads only the proposals its own client made. A person's
+    session still reads all of theirs.
+  - `create_agent_proposal` refuses a 51st waiting proposal from one agent at
+    one brewery, and an input over 64 kB. Both are plain refusals the agent
+    reads as a message.
+  - Not done: proof that a `committed` status matches a ledger row, and a
+    database check of edit keys. `checkEdits` still checks edits only in the app.
 - Attribution needs no ledger change. The person's session commits, so `ui` is
   the true origin, and `agent_proposals.request_id` links the agent to the
   ledger row. No RPC changes.
@@ -372,7 +387,8 @@ a `leave_note` text fails the test.
   Proposals by status. Per client: sessions, with its name stripped to plain
   characters, because a client picks its own name.
 - Approval wait time and which tools a client never reaches wait until someone
-  asks (Negative 1). A proposal stores no decision time yet.
+  asks (Negative 1). `agent_proposals.decided_at` holds the decision time
+  (2026-12-11); the report does not read it yet.
 - `.github/workflows/hosted-jobs.yml` takes the report and rewrites one
   `Agent friction` issue. The repo is public. The dreaming workflow sees the
   issue's title and comment count, never its body.
