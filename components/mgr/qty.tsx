@@ -31,7 +31,7 @@ function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: str
 /** The same stepper for controlled forms and uncontrolled inventory fields. `compact` draws the input without its
  *  −/+ buttons, for a dense sheet of short numbers (Recipe numbers); the same input, bounds and notation error.
  *  The −/+ buttons say which field they step ("Decrease Line 1 quantity"), named from the input's own name. */
-export function StepQuantity({ label, value, defaultValue, onChange, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error" | "contextualLabels"> & { label: string; value?: string; defaultValue?: string }) {
+export function StepQuantity({ label, value, defaultValue, onChange, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
   const input = useRef<HTMLInputElement>(null);
   // The input's accessible name: an explicit aria-label replaces the label on the input below.
   const name = attributes["aria-label"] ?? label;
