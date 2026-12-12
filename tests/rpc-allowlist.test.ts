@@ -48,7 +48,7 @@ const AUTHENTICATED_RPCS = [
   "accept_account_invitation(uuid,uuid)",
   "begin_agent_proposal(uuid,uuid,jsonb)",
   "create_agent_proposal(uuid,text,jsonb)",
-  "decline_agent_proposal(uuid)",
+  "decline_agent_proposal(uuid,uuid)",
   "finish_agent_proposal(uuid,text,text)",
   "leave_agent_note(uuid,text,text)",
   "list_agent_sessions(uuid,uuid)",
