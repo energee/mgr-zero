@@ -24,10 +24,10 @@ describe("unavailable reasons", () => {
 
   it("names what a bin move is missing; an empty location is an empty state instead (#1154)", () => {
     const bins = [{ id: "a", name: "Cold" }, { id: "b", name: "Dry" }];
-    expect(toLocationBinsViewProps({ bins: bins.slice(0, 1), stock: [{ bin_id: "a" }] }).moveUnavailable).toMatch(/two bins/);
+    expect(toLocationBinsViewProps({ bins: bins.slice(0, 1), stock: [{ bin_id: "a", kind: "sku" as const, name: "Lantern Pils · Case", keg_size: null, lot_code: null, qty: 1, unit: "case" }] }).moveUnavailable).toMatch(/two bins/);
     expect(toLocationBinsViewProps({ bins, stock: [] }).moveUnavailable).toBeNull();
     expect(toLocationBinsViewProps({ bins, stock: [] }).empty?.title).toBe("Nothing is stored in these bins yet");
-    expect(toLocationBinsViewProps({ bins, stock: [{ bin_id: "a" }] }).moveUnavailable).toBeNull();
+    expect(toLocationBinsViewProps({ bins, stock: [{ bin_id: "a", kind: "sku" as const, name: "Lantern Pils · Case", keg_size: null, lot_code: null, qty: 1, unit: "case" }] }).moveUnavailable).toBeNull();
   });
 
   it("requires a customer only for shipped and returned", () => {

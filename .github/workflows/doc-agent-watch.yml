@@ -6,7 +6,7 @@
 # a stale production build) the same way. This opens one issue per problem: a
 # run of any watched workflow that did not succeed, or no `dream:` commit on
 # main for 3 days while main moved. Doc agent failures comment on the open issue.
-# Hosted jobs deduplicate by failed job name, so repeated five-minute failures
+# Hosted jobs deduplicate by failed job name, so repeated hourly failures
 # stay quiet but a different failing worker opens its own issue. A hosted job's
 # issue closes when that job next succeeds, even in a run where another job
 # fails, and reopens if it fails again, so one thread holds a flapping job's

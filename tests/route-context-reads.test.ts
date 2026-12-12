@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/server", () => ({
         { id: CUSTOMER, brewery_id: BREWERY, name: "Buyer" },
         { id: OTHER_CUSTOMER, brewery_id: BREWERY, name: "Other buyer" },
       ],
-      portal_brewery: [{ id: BREWERY, name: "Brewery" }],
+      portal_brewery: [{ id: BREWERY, name: "Brewery", timezone: "America/New_York" }],
     };
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     return {

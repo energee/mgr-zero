@@ -5,10 +5,9 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { canReverseMovement, movementSourceHref, toInventoryDetailViewProps, type InventoryMovement } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, movementSourceHref, opensSource, toInventoryDetailViewProps, type InventoryMovement } from "@/lib/mgr/inventory-detail-view";
 import "@/lib/commands/all";
 import { ReversalForm } from "../reversal-form";
-import { navTitle } from "@/lib/mgr/nav";
 import { numberedHistoryPage, pageNumber, pageSize, type NumberedHistoryPage } from "@/lib/mgr/history-page";
 
 type Props = {
@@ -18,8 +17,8 @@ type Props = {
 export async function generateMetadata({ params, searchParams }: Props) {
   const { id } = await params;
   const { page, limit, movement } = await searchParams;
-  await getInventoryDetailPageData(id, pageNumber(page), pageSize(limit), movement);
-  return { title: navTitle("/inventory") };
+  const { sku } = await getInventoryDetailPageData(id, pageNumber(page), pageSize(limit), movement);
+  return { title: sku.name };
 }
 
 const getInventoryDetailPageData = cache(async function getInventoryDetailPageData(id: string, page: number, limit: number, movement?: string) {
@@ -45,12 +44,13 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
   return <InventoryDetailView model={toInventoryDetailViewProps({ sku, onHand, atp, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone })}
     // Finished goods' Record movement, opened on this SKU (#1507).
     headerAction={canMove && sku.active ? E.btn("Record movement", "p", `/inventory?recordMovement=1&skuId=${id}`) : null}
-    movementAction={m => m.compensates_id ? E.act("Original movement", "primary", `${href}?movement=${m.compensates_id}`)
-      : m.reversed_by ? E.act("Reversal recorded", "primary", `${href}?movement=${m.id}`)
+    // A correction pair links each entry to the pair (?movement= selects both).
+    movementAction={m => m.compensates_id ? E.act("Open original", "primary", `${href}?movement=${m.compensates_id}`)
+      : m.reversed_by ? E.act("Open correction", "primary", `${href}?movement=${m.id}`)
       : canReverseMovement(m) ? (brewery.roles.includes("admin") || brewery.roles.includes("warehouse") ? <ReversalForm movement={m} /> : "Read only")
       : m.type === "sale_removal" && m.ref ? E.act("Return shipment", "primary", `/orders/${m.ref}`)
       // Corrected where it was made: open the document it came from.
-      : movementSourceHref(m) ? E.act(m.ref_label, "primary", movementSourceHref(m))
+      : opensSource(m) ? E.act(m.ref_label, "primary", movementSourceHref(m))
       : <span className="max-w-40 text-xs text-muted-foreground">{m.type === "depletion" ? "Count/depletion correction unavailable" : "Correct through the original workflow"}</span>}
     pagination={page.pagination}
     footer={movement && E.btn("All movements", "g", href)} />;

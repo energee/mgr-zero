@@ -36,11 +36,15 @@ export type PortalOrdersLineSnapshot = {
 
 export type PortalOrdersSnapshot = {
   breweryName: string;
+  /** breweries.timezone: the day a shipped_at falls on. Needed only when a row has shipped_at. */
+  timeZone?: string;
   orders: {
     id: string;
     order_no: number | null;
     status: string;
     requested_ship_date: string | null;
+    /** orders.shipped_at; null until the order ships. */
+    shipped_at?: string | null;
     order_lines: PortalOrdersLineSnapshot[];
   }[];
 };
@@ -59,7 +63,7 @@ function shortCopy(lines: PortalOrdersLineSnapshot[]): string | undefined {
 }
 
 /** Map a portal_orders payload onto PortalOrdersView. */
-export function toPortalOrdersViewProps({ breweryName, orders }: PortalOrdersSnapshot): PortalOrdersViewModel {
+export function toPortalOrdersViewProps({ breweryName, timeZone, orders }: PortalOrdersSnapshot): PortalOrdersViewModel {
   return {
     empty: orders.length === 0 ? { title: "No orders yet" } : undefined,
     info: `Need a change? Call ${breweryName}. Orders can’t be edited here after they’re placed.`,
@@ -67,7 +71,10 @@ export function toPortalOrdersViewProps({ breweryName, orders }: PortalOrdersSna
       const adjusted = shortCopy(o.order_lines);
       // A submitted order ordering from a release is a pre-order until the brewery confirms it.
       const preOrder = o.status === "submitted" && o.order_lines.some((l) => l.release_id);
-      const status = adjusted ?? (preOrder ? `Pre-order: may change until the brewery confirms${o.requested_ship_date ? ` · ships ${formatDate(o.requested_ship_date)}` : ""}` : buyerStatus(o.status, o.requested_ship_date));
+      const shippedOn = o.shipped_at ? formatDate(o.shipped_at, timeZone) : undefined;
+      // A short line has shipped, so its adjusted copy follows the shipped day.
+      const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
+        : preOrder ? `Pre-order: may change until the brewery confirms${o.requested_ship_date ? ` · ships ${formatDate(o.requested_ship_date)}` : ""}` : buyerStatus(o.status, o.requested_ship_date, shippedOn);
       const total = lineTotal(o.order_lines);
       const reorder = o.status === "shipped";
       return {

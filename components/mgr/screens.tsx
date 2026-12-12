@@ -258,7 +258,7 @@ import { toFormatViewProps } from "@/lib/mgr/format-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
 import { toWaterProfileFields, toWaterProfilesViewProps } from "@/lib/mgr/water-profiles-view";
 import { qboPushConfirmation } from "@/lib/mgr/qbo-ui";
-import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
+import { invoiceTitle, toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import { toKegFleetViewProps } from "@/lib/mgr/keg-fleet-view";
 import { toKegReportViewProps } from "@/lib/mgr/keg-report-view";
@@ -1176,7 +1176,7 @@ export const SCREENS: Screen[] = [
     job: "Confirm staged quantities were re-shelved after a restock",
     reads: "get_order [restock flag and staged qtys]",
     writes: "confirm_restock [one RPC: clears needs_restock + order_events row]",
-    states: [["permission", "warehouse or admin required", 1], ["pending", "Today Put back is the standing row"], ["done", "flag cleared · row leaves Today"], ["cancelled order", "the flag survives cancel · this is the only way back"], ["stale", "someone re-picked · the flag is already clear", 1]],
+    states: [["permission", "warehouse or admin required", 1], ["pending", "Today Put back is the standing row"], ["done", "flag cleared · row leaves Today"], ["cancelled order", "the flag survives cancel · this is the only way back"], ["stale", "someone re-picked · nothing to put back on this order", 1]],
     spec: "Today’s Put back row opens this, as does Put back on the Orders list and on the order page. Staged 3 Pils cases after ORD-0229 was adjusted down. The verb writes: it clears the restock flag and appends the order event, because a cancelled order can never be re-picked or shipped and would otherwise leave its row standing on Today forever. Inventory already sits in Warehouse as staged, so nothing moves in the ledger.",
     body: <PutBackView model={toPutBackViewProps(orderPickedRestockPutBack)} />,
   },
@@ -1488,7 +1488,7 @@ export const SCREENS: Screen[] = [
     reads: "get_invoice",
     writes: "set_qbo_customer_mapping · set_qbo_item_mapping",
     states: [["permission", "sales or admin required", 1], ["unmapped", "verify the provider ID", 1]],
-    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel="Invoice" context="invoice" sections={[
+    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(invoiceFailedAls.invoice)} context="invoice" sections={[
       { rows: [{ id: "customer", label: "Oak and Barrel", kind: "customer", currentId: "184" }, { id: "sku", label: "Pils · case", kind: "item", detail: "Item mapping required" }] },
     ]} />,
   },
@@ -1781,7 +1781,7 @@ export const SCREENS: Screen[] = [
     reads: "portal_orders",
     writes: "none",
     states: [["expanded row", "lines with ordered vs shipped and plain adjusted copy"], ["no orders", "Start one from Order"]],
-    spec: "A row opens Order detail. Shipped rows offer Reorder. Adjusted quantities are stated in buyer copy. No cancel: the portal is read-only after submit, and the row says whom to call.",
+    spec: "A row opens Order detail. An open order says the day it ships; a shipped row says the day it shipped, in the brewery's time zone, and offers Reorder; a cancelled row says neither. Adjusted quantities are stated in buyer copy. No cancel: the portal is read-only after submit, and the row says whom to call.",
     body: <PortalOrdersView model={toPortalOrdersViewProps(portalOrdersList)} />,
   },
   {
@@ -1793,7 +1793,7 @@ export const SCREENS: Screen[] = [
     job: "One order’s status, lines and the invoice when it exists",
     reads: "portal_order [existing] · portal_invoices [existing] · portal_brands · portal_cola_label_image",
     writes: "none",
-    states: [["confirmed", "ships date · no invoice yet"], ["adjusted", "lines show ordered vs shipped"], ["changed after confirm", "each change after the brewery confirmed names its reason and each line's change; never who or the staff note"], ["shipped", "invoice link · Reorder"], ["shipped · stop delivered", "the order stays shipped · invoice link · Reorder"]],
+    states: [["confirmed", "ships date · no invoice yet"], ["adjusted", "lines show ordered vs shipped"], ["changed after confirm", "each change after the brewery confirmed names its reason and each line's change; never who or the staff note"], ["shipped", "Shipped and the shipment's day · invoice link · Reorder"], ["shipped · stop delivered", "the order stays shipped · invoice link · Reorder"]],
     spec: "Lines are grouped under each brand with the Shop heading (label thumbnail, name and alias), which opens the brand details sheet. Opened from Order history. Status is the buyer-facing state. Reorder is on shipped orders, whether or not the stop is delivered. The invoice link is absent until the brewery has billed.",
     body: <PortalOrderView model={toPortalOrderViewProps(portalOrderChangedAfterConfirm)} />,
   },
@@ -2072,11 +2072,11 @@ export const SCREENS: Screen[] = [
     name: "Run closed",
     to: { Work: "Packaging runs" },
     job: "Review committed lot, tank draw, actual outputs and material history",
-    reads: "get_packaging_run · get_packaging_material_record · get_packaging_close_plan",
-    writes: "correct_packaging_material_record",
-    states: [["permission", "brewer or warehouse required", 1], ["closed", "recorded lot, draw and actual outputs"], ["uncertain", "retry or discard the saved close/correction before new edits"]],
-    spec: "Frozen planned-versus-actual material history survives BOM edits. A reasoned material-only correction appends exact reversals and a replacement record. Downstream finished-goods use, batch completion and filed reports prevent correction. Outputs and tank draw never change.",
-    body: <RunClosedView model={runClosedHazy} />,
+    reads: "get_packaging_run · get_packaging_material_record · get_packaging_close_plan · list_occupancies · list_packaging_runs · get_batch_completion_preview",
+    writes: "correct_packaging_material_record · complete_batch",
+    states: [["permission", "brewer or warehouse required", 1], ["closed", "recorded lot, draw and actual outputs"], ["small heel", "the batch's open tanks hold 0.5 bbl or less in all and no unfinished run draws on the batch: an admin or brewer is prompted to Complete batch"], ["uncertain", "retry or discard the saved close/correction before new edits"]],
+    spec: "Frozen planned-versus-actual material history survives BOM edits. A reasoned material-only correction appends exact reversals and a replacement record. Downstream finished-goods use, batch completion and filed reports prevent correction. Outputs and tank draw never change. Closing never ends the tank's occupancy. When the run's batch is left with a small heel (0.5 bbl or less across its open tanks, since completing writes off all of them) and no unfinished run draws on the batch, the page leads with a note naming the tanks, barrels and batch, and Complete batch opens the shared completion review on that batch. Completing stays a person's choice, because it writes the remainder off as loss; warehouse, who cannot complete a batch, is not asked.",
+    body: <RunClosedView model={runClosedHazy} complete={<BatchCompletionFixture />} />,
   },
   {
     step: 8,
@@ -2087,7 +2087,7 @@ export const SCREENS: Screen[] = [
     job: "See what is planned, what is due and what closed, and schedule the next run",
     reads: "list_packaging_runs · list_packaging_history · list_brands · list_occupancies · list_skus · list_locations · list_bins",
     writes: "none [scheduling and closing happen on their own surfaces]",
-    states: [["ready", "beer in a brite tank with no run planned from it is listed first under Ready to package; Schedule opens the run sheet on that tank and its brand"], ["short", "a planned run whose materials fall short of stock on hand and on order says so beneath its run number and its next action is Resolve, not Start"], ["overdue", "an unstarted active plan before brewery-local today is marked Overdue; finished runs never are"], ["due today", "the same run also appears in Today for the brewer"], ["closed", "finished runs stay under Recent, grouped by planned day; a run that packaged under 90% of its plan is drawn as a warning"], ["cancelled", "a cancelled run says Cancelled where its output would be"], ["empty", "no runs planned: the empty state points at Schedule run"]],
+    states: [["ready", "beer in a brite tank with no run planned from it is listed first under Ready to package; Schedule opens the run sheet on that tank and its brand, and the batch opens its own page for a role that can open Batches"], ["nothing upcoming", "Upcoming keeps its heading and says No runs scheduled."], ["short", "a planned run whose materials fall short of stock on hand and on order says so beneath its run number and its next action is Resolve, not Start"], ["overdue", "an unstarted active plan before brewery-local today is marked Overdue; finished runs never are"], ["due today", "the same run also appears in Today for the brewer"], ["closed", "finished runs stay under Recent, grouped by planned day; a run that packaged under 90% of its plan is drawn as a warning"], ["cancelled", "a cancelled run says Cancelled where its output would be"], ["empty", "no runs planned: the empty state points at Schedule run"]],
     spec: "Reuse the responsive RecordTable register shared with Batches: sortable columns on desktop and labeled records on phones. Ready to package comes first, then Upcoming, then Recent. Ready to package shows tank, brand, batch, volume and Schedule. Upcoming shows run, brand, planned date, source, planned quantity by package unit and next action. Recent does not sort: it is grouped under a heading per planned day, newest first, naming the day, its closed runs and their barrels packaged. Each row shows run, brand and actual output in package units, with a bar splitting its barrels between cans or bottles and kegs when every format has a volume. The last column sets barrels packaged against barrels planned, as a bar filled toward the plan and both figures; with nothing planned it states the packaged barrels alone. Schedule run and Repack keep their existing forms. A run number opens its record; finished runs have no next action.",
     body: <PackagingRunsView model={toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE)} ready={toReadyToPackage(packagingReady)} />,
   },
@@ -2592,10 +2592,10 @@ export const SCREENS: Screen[] = [
     name: "Compliance months",
     to: { "September 2026": "Period in progress", "August 2026": "Filed period needs amendment" },
     job: "Choose a monthly, quarterly, or annual reporting period and see whether its snapshot was filed",
-    reads: "list_compliance_reports · list_compliance_active_periods · list_lots",
+    reads: "list_compliance_reports · list_compliance_active_periods · list_lots · search_entities",
     writes: "none",
     states: [["not filed", "Not filed · Ready to review", 1], ["no activity", "an ended, unfiled period with no movement, cellar removal or invoice · Not filed · No activity", 1], ["in progress", "the current period: reviewable · In progress · File after the month ends"], ["filed", "the snapshot saved in MGR · Filed <date> · <bbl> taxpaid"], ["lot search", "a lot code lists the newest matching lots, each opening its trace; none before a search"], ["no lot match", "No lots match · check the code or clear the search", 1], ["no period yet", "every recent period starts before the books opened · names that date and the first period MGR can report"]],
-    spec: "This is the shared destination for the Licenses back link, the period rows, and the lot trace. Monthly, Quarterly, and Annual tabs swap the list: the last three months, four calendar quarters, or two calendar years show, less any that start before the books-opened date, plus every filed period of that length. A tab left with no period says No monthly (quarterly, annual) period yet. Lot trace is a lot-code search: no lot is listed until a code is searched, then the 50 newest matches show. A TTB filing is exactly one calendar month, quarter, or year; the API takes other jurisdictions and ranges.",
+    spec: "This is the shared destination for the Licenses back link, the period rows, and the lot trace. Monthly, Quarterly, and Annual tabs swap the list: the last three months, four calendar quarters, or two calendar years show, less any that start before the books-opened date, plus every filed period of that length. A tab left with no period says No monthly (quarterly, annual) period yet. Lot trace is a lot-code search: no lot is listed until a code is searched, then the 50 newest finished lots whose code contains it show, followed by ingredient lots whose code starts with it. A TTB filing is exactly one calendar month, quarter, or year; the API takes other jurisdictions and ranges.",
     body: <ComplianceMonthsView model={complianceMonthsDemo} controls={<ListControls search={{ label: "Search lot codes", value: "", keep: {} }} />} />,
   },
   {
@@ -2985,7 +2985,7 @@ export const SCREENS: Screen[] = [
     job: "See demand gaps by vendor and create each vendor's purchase order, without priority state",
     reads: "get_material_requirements · list_release_batches · list_releases",
     writes: "draft_purchase_order_from_requirements [one RPC: one draft PO per resolved vendor + lines; the buy-by date is needed-by less the vendor's lead time] · release_sku",
-    states: [["gap", "demand exceeds supply in that week · the only actionable row"], ["projected", "includes N projected · uncovered orders and batch package shares"], ["covered", "supply meets demand · shown so the horizon reads continuously"], ["by vendor", "rows group under the vendor they resolve to, A to Z · each group ends with its own Create purchase order"], ["partly unbuyable", "a row already past its buy-by date is drawn out of reach · the rest of its group still drafts", 1], ["no vendor", "no contract and no default supplier · grouped last under No vendor · each row offers Set vendor, which opens Materials at that material", 1], ["empty", "No material shortages · shortage-only, so it never claims work is scheduled · links to Batches, Packaging, and Materials · drawn as Planning empty"], ["planned batch", "Released once a portal release of it is open · else Release for ordering, admin and sales only"]],
+    states: [["gap", "demand exceeds supply in that week · the only actionable row"], ["projected", "includes N projected · uncovered orders and batch package shares"], ["covered", "supply meets demand · shown so the horizon reads continuously"], ["by vendor", "rows group under the vendor they resolve to, A to Z · each group ends with its own Create purchase order"], ["partly unbuyable", "a row already past its buy-by date is drawn out of reach · the rest of its group still drafts", 1], ["no vendor", "no contract and no default supplier · grouped last under No vendor · each row offers Set vendor, which opens Materials at that material", 1], ["empty", "No material shortages · shortage-only, so it never claims work is scheduled · links to Batches, Packaging, and Materials · drawn as Planning empty"], ["planned batch", "Released once a portal release of it is open · else Release for ordering, admin and sales only · named by its batch number, which opens the batch for a role that can open Batches"], ["overdue batch", "a planned batch ready before brewery-local today leads with overdue", 1]],
     spec: "Planned batches list every unpackaged batch with projected packages; Release for ordering opens the release form prefilled from the projection. Material demand combines unbrewed recipe ingredients, open packaging runs, and projected packaging from uncovered orders and active batches with SKU package shares. Batch units are rounded down from planned barrels times the SKU share divided by format volume; needed-by is brew date (planned until brewed) plus Days to package. Any non-cancelled run linked directly or through its source tank replaces the whole batch projection, including after it closes. An unlinked tankless run does not identify a batch and cannot replace that batch's projection. Order projection is the smaller of negative ATP and open order allocations, less open runs and projected batch units of that SKU, so stock and planned supply are never counted twice. Standing allocations hold stock ahead of orders but never project alone. Order needed-by is the earliest requested ship date, or today without one. Packaging units flow through the format's material quantities once, rounding each-count materials up. One row per material includes the projected portion and reads includes N projected. On-hand material and unreceived purchase orders reduce the gap. Resolution is an active contract, then the material's default vendor; missing vendor and past buy-by rows cannot draft. Buy-by is needed-by less vendor lead time. Projected and firm shortfalls draft identically, one purchase order per vendor group, rounded to whole purchase units. Nothing here ranks or prioritises.",
     body: <PlanningView model={toPlanningViewProps(planningDemo)} />,
   },

@@ -86,7 +86,7 @@ describe("Confirm order view loop", () => {
   it("draws each line's quantity as the shared number field when it can be edited", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model, quantities: { "l-hazy": "3" }, onQuantity: () => {} }));
-    expect(markup.match(/aria-label="Decrease"/g)).toHaveLength(2);
+    expect(markup.match(/aria-label="Decrease [^"]+ quantity"/g)).toHaveLength(2);
     expect(markup).toMatch(/value="3"/);
     expect(markup).toMatch(/value="10"/);
   });
@@ -187,7 +187,7 @@ describe("Confirm order view loop", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     const confirmed = renderToStaticMarkup(createElement(ConfirmOrderView, { model, readOnly: true, footer: null }));
     expect(confirmed.match(/<input[^>]*type="number"[^>]*>/g)!.every(input => /\breadOnly=""/.test(input))).toBe(true);
-    expect(confirmed).toMatch(/aria-label="Increase"[^>]*disabled=""|disabled=""[^>]*aria-label="Increase"/);
+    expect(confirmed).toMatch(/aria-label="Increase [^"]*"[^>]*disabled=""|disabled=""[^>]*aria-label="Increase [^"]*"/);
     const editable = renderToStaticMarkup(createElement(ConfirmOrderView, { model, footer: null }));
     expect(editable).not.toMatch(/readOnly=""/);
   });
@@ -256,6 +256,15 @@ describe("Put back view loop", () => {
       lines: [{ ...orderPickedRestock.lines[1]!, qty_ordered: 10, qty_picked: 10, qty_shipped: 6 }],
     });
     expect(model.restockNote).toMatch(/^Put back 4 Pils/);
+  });
+
+  it("returns to its order, and says plainly when nothing is left to put back", () => {
+    const model = toPutBackViewProps({ order: { id: "o", order_no: 240, status: "shipped", needs_restock: false }, lines: [], backHref: "/orders/o" });
+    expect(model.backTo).toBe("ORD-0240");
+    const html = renderToStaticMarkup(createElement(PutBackView, { model }));
+    expect(html).toMatch(/href="\/orders\/o"[^>]*>.*ORD-0240<\/a>/);
+    expect(html).toContain("Nothing to put back on this order");
+    expect(html).not.toContain("flag");
   });
 
   it("the inventory record is PutBackView painted from that fixture", () => {

@@ -6,7 +6,8 @@ import { RemoveVesselControl, VesselDetailView } from "@/components/mgr/views/ve
 import { vesselReason, type VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 
-/** Admin edit of one vessel; `vesselId` is absent for a new vessel, which has nothing to delete.
+/** Admin edit of one vessel; `vesselId` is absent for a new vessel, which has nothing to delete. A saved vessel's
+ *  Save waits for a change, and Delete is offered only while it holds no beer (delete_vessel refuses one that does).
  *  `actions` are the open occupancy's cellar verbs, passed through to the view. */
 export function VesselForm({ vesselId, model, actions }: { vesselId?: string; model: VesselDetailViewModel; actions?: ReactNode }) {
   const router = useRouter();
@@ -14,7 +15,7 @@ export function VesselForm({ vesselId, model, actions }: { vesselId?: string; mo
   const [kind, setKind] = useState(model.type);
   const [capacity, setCapacity] = useState(model.capacity);
   const action = useCommandAction();
-  const reason = vesselReason({ name, capacity });
+  const reason = vesselReason({ name, type: kind, capacity }, vesselId ? model : undefined);
   return <form className="flex flex-col gap-3" onSubmit={event => {
     event.preventDefault();
     if (action.busy || reason) return;
@@ -22,7 +23,7 @@ export function VesselForm({ vesselId, model, actions }: { vesselId?: string; mo
   }}>
     <VesselDetailView model={{ ...model, name, type: kind, capacity }} onName={setName} onType={setKind} onCapacity={setCapacity}
       reason={reason} submitting={action.busy} messages={<CommandFormMessage error={action.error} />} actions={actions}
-      remove={vesselId && !model.retired && <RemoveVesselControl vessel={model.title} busy={action.busy} error={action.error}
+      remove={vesselId && !model.retired && !model.occupancy && <RemoveVesselControl vessel={model.title} busy={action.busy} error={action.error}
         onDelete={() => action.run("delete_vessel", { vesselId }, () => router.push("/cellar"))} />} />
   </form>;
 }

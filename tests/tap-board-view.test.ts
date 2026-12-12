@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "../components/mgr/e";
 import { createElement } from "react";
@@ -210,7 +211,7 @@ describe("Tap board polish (#1302)", () => {
   });
 
   it("uses a numeric keypad and withholds submit for an invalid tap number", () => {
-    const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom", tapBoardSkus[0].id);
+    const state = editTapBoardSheet(openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom"), { skuId: tapBoardSkus[0].id });
     const sheet = { ...state.sheet!, fields: { ...state.sheet!.fields, tapNumber: "abc" } };
     const html = renderToStaticMarkup(createElement(TapKegView, { sheet, skus: tapBoardSkus, timeZone: "America/New_York" }));
     expect(html).toMatch(/inputMode="numeric"/i);
@@ -250,4 +251,11 @@ describe("Unnumbered keg wording (#1481)", () => {
     expect(board([{ ...closed, tap_number: "4" }])).toContain(`Tap 4 · ${closed.sku_name}`);
     expect(board([{ ...closed, close_reason: "Kicked empty", closing_fill: .25 }])).toContain("Kicked empty · About 25% left · closed");
   });
+});
+
+it("opens a new tap with no keg SKU chosen, on the live board and in the inventory", () => {
+  // One click must not tap the alphabetically first keg: the picker starts on its placeholder.
+  for (const file of ["components/mgr/views/tap-board.tsx", "app/(app)/taproom/board/tap-board.tsx"]) {
+    expect(readFileSync(file, "utf8")).not.toMatch(/openTapBoardSheet\([^)]*skus\[0\]/);
+  }
 });
