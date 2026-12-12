@@ -2,7 +2,7 @@
 import { cloneElement, Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
-import { sentenceCase } from "@/lib/mgr/labels";
+import { recipeTitle, sentenceCase } from "@/lib/mgr/labels";
 import { bblExact } from "@/lib/volume";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
@@ -104,7 +104,8 @@ const SHEET_TARGETS = ["boil", "whirlpool", "knockout"] as const;
  *  barrels, its knockout once recorded, so cellar totals never read planned barrels. */
 function BrewPlanSheet({ plan = {}, bbl, frozen }: { plan?: BrewPlan; bbl: number; frozen: boolean }) {
   const version = plan.version?.version;
-  const recipe = plan.recipe && version ? `${plan.recipe} v${version}` : plan.recipe;
+  const title = plan.recipe || plan.recipeBrand ? recipeTitle({ name: plan.recipe ?? null, brand: plan.recipeBrand ?? null }) : undefined;
+  const recipe = title && version ? `${title} v${version}` : title;
   const targets = brewTargets(plan);
   return <>
       <details><summary className="font-medium">{frozen ? "Frozen recipe plan" : "Pinned recipe plan"}</summary>

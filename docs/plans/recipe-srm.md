@@ -32,7 +32,7 @@ Nothing in the app holds malt color today, so it cannot be calculated yet.
 | Per lot or per material | Per material | Color moves little between lots. |
 | Bounds | 0 to 600 | 0 is a real answer for rice hulls. 600 covers roasted barley. |
 | Formula | Morey: MCU = Σ(lb per bbl × °L) ÷ 31; SRM = 1.4922 × MCU^0.6859 | The standard estimate. Per barrel is post-boil, as gravity is. |
-| Which lines count | The lines that count toward gravity: mash-stage lines | One rule for both figures. |
+| Which lines count | Mash-stage lines | Gravity also counts a kettle sugar added at boil; color does not (open question 3). |
 | Missing data | No figure and a named gap. No lower bound, no default | v1 assumed 2 °L and looked precise while wrong. |
 | Where it is computed | One pure function, `lib/recipe-srm.ts`, used by `get_recipe` and the live preview | v1 kept a second SQL copy that drifted. |
 | Stored result | None. SRM is computed on read | Same as OG and IBU. |
@@ -144,7 +144,8 @@ parallel, then 6 and 7.
    field on malts, and nobody recorded which unit `color` holds. Should the
    fill use it once the unit is confirmed, or do you type the colors yourself?
    There are a few dozen malts.
-3. **What does not count.** Only mash-stage lines count, as for gravity. Fruit,
+3. **What does not count.** Only mash-stage lines count. Gravity also counts
+   a kettle sugar added at boil, but color does not. Fruit,
    and dark sugar or syrup added in the kettle, add no color. The guide will
    say so. Is that acceptable for now?
 4. **Swatch.** Do you want a small color swatch beside the SRM figure later?

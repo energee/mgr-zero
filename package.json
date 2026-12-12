@@ -17,7 +17,7 @@
     "migrations:lock": "bun run scripts/lock-migrations.ts"
   },
   "dependencies": {
-    "@ai-sdk/react": "4.0.166",
+    "@ai-sdk/react": "4.0.192",
     "@ai-sdk/typesafe-ai": "3.0.41",
     "@base-ui/react": "^1.9.0",
     "@chat-adapter/slack": "^4.45.0",
@@ -64,7 +64,7 @@
     "agent-browser": "^0.41.2",
     "eslint": "^10.14.0",
     "eslint-config-next": "16.4.6",
-    "shadcn": "^4.23.0",
+    "shadcn": "^4.23.1",
     "supabase": "^3.2.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",

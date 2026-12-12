@@ -5,7 +5,7 @@
 // A line's name says which document it is on, because a line alone means nothing.
 import { formatDate } from "@/lib/date-format";
 import { batNo, docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
-import { sentenceCase } from "@/lib/mgr/labels";
+import { recipeTitle, sentenceCase, type TitledRecipe } from "@/lib/mgr/labels";
 import { money } from "@/lib/mgr/money";
 
 export type Row = Record<string, unknown>;
@@ -30,7 +30,10 @@ const RUN = "run_no, brands(name)";
 const runName = (row: Row) => `${runNo(row.run_no as number)} · ${name(row.brands)}`;
 const TRANSFER = "transfer_no, from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
 const transferName = (row: Row) => `${trfNo(row.transfer_no as number)} · ${name(row.from_location)} → ${name(row.to_location)}`;
-const recipeVersionName = (row: Row) => `${name(row.recipes)} v${row.version}`;
+// A recipe reads by its title: its brand with alias, else its own name (recipeTitle).
+const RECIPE = "name, brand:brands(name, alias)";
+const recipeName = (row: Row) => recipeTitle(row as TitledRecipe);
+const recipeVersionName = (row: Row) => `${recipeName(row.recipes as Row)} v${row.version}`;
 const countName = (row: Row) => `count at ${name(row.locations)} on ${date(row.counted_on)}`;
 
 export const RECORD_LABELS = {
@@ -46,7 +49,7 @@ export const RECORD_LABELS = {
   packaging_run: { table: "packaging_runs", select: `id, planned_on, ${RUN}`, label: runName },
   transfer: { table: "stock_transfers", select: `id, status, ${TRANSFER}`, label: transferName },
   route: { table: "routes", select: "id, name, delivery_date", label: named },
-  recipe: { table: "recipes", select: "id, name", label: named },
+  recipe: { table: "recipes", select: `id, ${RECIPE}`, label: recipeName },
   vessel: { table: "vessels", select: "id, name, kind, capacity_bbl", label: named },
   vendor: { table: "vendors", select: "id, name", label: named },
   ship_to: { table: "ship_tos", select: "id, label, customer_id, customers(name)", label: row => row.label as string },
@@ -59,6 +62,7 @@ export const RECORD_LABELS = {
   // Catalog, places and settings.
   location: { table: "locations", select: "id, name", label: named },
   brand: { table: "brands", select: "id, name", label: named },
+  style: { table: "styles", select: "id, name", label: named },
   format: { table: "formats", select: "id, name", label: named },
   price_group: { table: "price_groups", select: "id, name", label: named },
   sale_channel: { table: "sale_channels", select: "id, name", label: named },
@@ -99,8 +103,8 @@ export const RECORD_LABELS = {
   tap_interval: { table: "tap_intervals", select: "id, tap_number, label, skus(name), locations(name)", label: row => `Tap ${row.tap_number} at ${name(row.locations)}: ${row.label ?? name(row.skus)}` },
 
   // Recipes, brewing and packaging records.
-  recipe_version: { table: "recipe_versions", select: "id, version, recipes(name)", label: recipeVersionName },
-  recipe_ingredient: { table: "recipe_ingredients", select: "id, materials(name), recipe_versions(version, recipes(name))", label: row => `${name(row.materials)} in ${recipeVersionName(row.recipe_versions as Row)}` },
+  recipe_version: { table: "recipe_versions", select: `id, version, recipes(${RECIPE})`, label: recipeVersionName },
+  recipe_ingredient: { table: "recipe_ingredients", select: `id, materials(name), recipe_versions(version, recipes(${RECIPE}))`, label: row => `${name(row.materials)} in ${recipeVersionName(row.recipe_versions as Row)}` },
   brew_record: { table: "brew_records", select: `id, brewed_on, batches(${BATCH})`, label: row => `Brew record for ${batchName(row.batches as Row)}, ${date(row.brewed_on)}` },
   packaging_material_record: { table: "packaging_material_records", select: `id, packaging_runs(${RUN})`, label: row => `Material record for ${runName(row.packaging_runs as Row)}` },
   packaging_output_correction: { table: "packaging_output_corrections", select: `id, packaging_runs(${RUN})`, label: row => `Output correction on ${runName(row.packaging_runs as Row)}` },

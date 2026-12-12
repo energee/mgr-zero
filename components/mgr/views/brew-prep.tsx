@@ -85,8 +85,10 @@ export function SourcePick({ row, choices, onChange, disabled = false }: {
  *  A material with no stock gets no Choose lot: one note above the list (noStockNote) names them all. Without `sources`
  *  (the inventory) Choose lot stays a plain verb. Done pulling is withheld with prepReason beside it; while a line needs
  *  a source, tapping the reason scrolls to the first one (#1508). */
-export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, submitting = false, tabHrefs }: {
+export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, brand, submitting = false, tabHrefs }: {
   model: BrewPrepViewModel;
+  /** The batch's brand pick (BatchBrandPick), under the planned line and outside the pull form. */
+  brand?: ReactNode;
   onChange?: (patch: Partial<BrewPrepViewModel>) => void;
   onPrint?: () => void;
   /** Done pulling submits the pull form; without it (the inventory) submitting does nothing. */
@@ -111,6 +113,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={0} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {brand}
     <form className="contents" onSubmit={event => { event.preventDefault(); if (!submitting && !reason) onSave?.(); }}>
       <div className="md:max-w-sm">{E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), placeholder: "Choose vessel" })}</div>
       {noStock && E.note(noStock)}

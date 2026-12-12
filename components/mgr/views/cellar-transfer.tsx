@@ -9,7 +9,7 @@ import { Qty } from "@/components/mgr/qty";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
-import { occupancyIdentity as identity, destinationChange, transferDestinations, transferPreview, transferReason, type CellarTransferViewModel } from "@/lib/mgr/cellar-transfer-view";
+import { occupancyIdentity as identity, destinationChange, remainderText, transferDestinations, transferPreview, transferReason, type CellarTransferViewModel } from "@/lib/mgr/cellar-transfer-view";
 
 /** The To list's empty note when the source is the only vessel (#1481); see addVesselHref. */
 const noOtherVessel = (href: string | null | undefined): PickEmpty => href === null
@@ -44,7 +44,7 @@ export function CellarTransferView({ model, onChange, messages, footer, submitti
       {target && !occupied && model.plannedBatches.length > 0 && E.pick("Start a planned batch", model.toBatchId, [{ value: "", label: "No, keep this beer in its batch" }, ...model.plannedBatches.map(b => ({ value: b.id, label: b.label }))], { onChange: onChange ? (nextValue: string) => onChange?.({ toBatchId: nextValue }) : undefined, "aria-describedby": batchHelp, description: <FieldDescription id={batchHelp}>The beer moved becomes that batch.</FieldDescription> })}
       <Qty label="Barrels moving" value={model.volume} unit="bbl" onChange={onChange ? volume => onChange({ volume, loss: "" }) : undefined} />
       {source && target && preview.valid && E.info(`${occupied ? "Blend" : "Transfer"} preview: ${target.name} ${occupied?.bbl ?? 0} + ${preview.moving} = ${targetVolume} / ${target.capacity_bbl} bbl${occupied ? ` · keeps ${identity(occupied) || "its existing batch identity"}` : starting ? ` · starts ${starting.label}` : " · opens a new occupancy"}.`)}
-      {source && E.fld(`Remainder in ${source.vessel_name ?? "source"}`, preview.remainder === undefined || !Number.isFinite(preview.remainder) ? "—" : `${preview.remainder} bbl`)}
+      {source && E.fld(`Remainder in ${source.vessel_name ?? "source"}`, remainderText(source, preview.remainder))}
       {/* The visible heading names the choice about the beer left behind; the options carry the tank name (#1115). */}
       <Field>
         <FieldLabel id={restId}>What happens to the remainder</FieldLabel>
