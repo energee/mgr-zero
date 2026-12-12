@@ -63,6 +63,9 @@ describe("activeTab", () => {
   it("returns undefined off the map", () => {
     expect(activeTab(STAFF_NAV, "/nowhere")).toBeUndefined();
   });
+  it("lights no portal tab on an unknown portal address: Order now is /portal itself", () => {
+    expect(activeTab(PORTAL_NAV, "/portal/nope")).toBeUndefined();
+  });
 });
 
 describe("activeChild", () => {

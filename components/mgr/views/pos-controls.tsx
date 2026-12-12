@@ -92,9 +92,9 @@ export function SquareSyncControls() {
     feedback={<SyncFeedback runs={[["Catalog", catalog], ["Sales", sales]]} />} />;
 }
 
-export function SquareLocationsControl({ rows, locations }: { rows: PosLocationRow[]; locations: { id: string; name: string }[] }) {
+export function SquareLocationsControl({ rows, locations, posHref }: { rows: PosLocationRow[]; locations: { id: string; name: string }[]; posHref: string }) {
   const action = useCommandAction();
-  return <SquareLocationsView rows={rows} locations={locations} busy={action.busy} error={action.error}
+  return <SquareLocationsView rows={rows} locations={locations} posHref={posHref} busy={action.busy} error={action.error}
     onSave={(row, mgrLocationId) => action.run("set_pos_location_mapping", { posLocationId: row.externalLocationId, mgrLocationId }, undefined, { target: row.externalLocationId })}
     onRetire={row => action.run("retire_pos_location_mapping", { posLocationId: row.externalLocationId }, undefined, { target: row.externalLocationId })} />;
 }

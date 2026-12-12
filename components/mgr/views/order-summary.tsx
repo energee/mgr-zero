@@ -22,18 +22,23 @@ function ReviewButton({ disabled, preparing, onClick, className }: { disabled: b
   return <Button type="button" className={className} disabled={disabled} onClick={onClick}>{preparing ? "Preparing review…" : <>Review order<Icon icon={ArrowRight02Icon} data-icon="inline-end" /></>}</Button>;
 }
 
-/** Ship-to, requested date, PO and note, edited in their own small form. */
-function DeliveryDetails({ model, controls, locked }: Omit<SummaryProps, "disabled" | "preparing">) {
-  const [open, setOpen] = useState(false);
+/** Delivery details held open by the caller, so Review's Change can open it. */
+export type DeliveryDetailsOpen = { open: boolean; onOpenChange: (open: boolean) => void };
+
+/** Ship-to, requested date, PO and note, edited in their own small form. `details` controls whether it is open;
+ *  absent, it opens on its own Change. */
+function DeliveryDetails({ model, controls, locked, details }: Omit<SummaryProps, "disabled" | "preparing"> & { details?: DeliveryDetailsOpen }) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const { open, onOpenChange } = details ?? { open: ownOpen, onOpenChange: setOwnOpen };
   return E.row("Ship-to · requested date", model.shipToLine,
-    <CommandForm title="Delivery details" open={open} onOpenChange={setOpen}
+    <CommandForm title="Delivery details" open={open} onOpenChange={onOpenChange}
       trigger={<Button type="button" variant="ghost" disabled={locked} aria-label="Change delivery details">Change</Button>}>
       <fieldset disabled={locked} className="flex flex-col gap-2">
         {E.pick("Ship to", model.shipToId, [{ value: "", label: "Select a ship-to", disabled: true }, ...(model.shipTos.map(shipTo => ({ value: shipTo.id, label: shipTo.label })))], { onChange: controls.shipTo })}
         {E.edit("Requested date (optional)", model.requestedDate, "date", undefined, { onChange: controls.requestedDate, id: "requested-date", error: model.requestedDateError })}
         {E.edit("PO number", model.po, "text", undefined, { onChange: controls.po })}
         {E.edit("Note", model.note, "text", undefined, { onChange: controls.note })}
-        <Button type="button" onClick={() => setOpen(false)}>Done</Button>
+        <Button type="button" onClick={() => onOpenChange(false)}>Done</Button>
       </fieldset>
     </CommandForm>);
 }
@@ -89,7 +94,7 @@ const subtotal = (model: ShopViewModel) => E.fld("Items subtotal", <span classNa
 
 /** The md+ panel: sticky beside the catalog and short enough to fit the window under the page heading. The lines and fine print
  *  scroll; the subtotal, delivery details, messages and the order's actions stay in view under them. */
-function OrderSummaryPanel({ model, controls, locked, disabled, preparing, messages }: SummaryProps & { messages?: ReactNode }) {
+function OrderSummaryPanel({ model, controls, locked, disabled, preparing, messages, details }: SummaryProps & { messages?: ReactNode; details?: DeliveryDetailsOpen }) {
   return <aside aria-label="Your order" className="hidden self-start md:sticky md:top-0 md:block">
     <div className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 rounded-xl border p-4">
       <h2 className="text-base font-semibold">Your order</h2>
@@ -99,7 +104,9 @@ function OrderSummaryPanel({ model, controls, locked, disabled, preparing, messa
       </div>
       <div className="flex flex-col gap-1">
         {subtotal(model)}
-        <DeliveryDetails model={model} controls={controls} locked={locked} />
+        {/* Only the panel's form takes the caller's state: it stays mounted on a phone (its dialog opens over the page),
+            while the sheet's form exists only while the sheet is open. */}
+        <DeliveryDetails model={model} controls={controls} locked={locked} details={details} />
       </div>
       {messages}
       <ReviewButton className="w-full" disabled={disabled} preparing={preparing} onClick={controls.review} />
@@ -142,9 +149,9 @@ function OrderSummaryBar({ model, controls, locked, disabled, preparing, typing 
 /** Both forms of the summary, placed after the catalog: in Shop's md+ grid the
  *  panel takes the second column (the phone parts are display:none there); on a
  *  phone the panel is hidden and the messages and the sticky bar follow the catalog. */
-export function OrderSummary({ messages, typing, ...props }: SummaryProps & { messages?: ReactNode; typing: boolean }) {
+export function OrderSummary({ messages, typing, details, ...props }: SummaryProps & { messages?: ReactNode; typing: boolean; details?: DeliveryDetailsOpen }) {
   return <>
-    <OrderSummaryPanel {...props} messages={messages} />
+    <OrderSummaryPanel {...props} messages={messages} details={details} />
     {messages ? <div className="flex flex-col gap-3 md:hidden">{messages}</div> : null}
     <OrderSummaryBar {...props} typing={typing} />
   </>;

@@ -1,9 +1,10 @@
 // lib/mgr/portal-invoice-view.ts — view-model for one portal invoice. Domain
-// comes from portal_invoice (number, total, due/status, lines, brewery phone).
+// comes from portal_invoice (number, total, due/status, lines, the order it
+// bills, brewery phone).
 // Pay vs unavailable vs paid is a presentation prop on the view, not a mode.
 import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
-import { lineLabel, type BrandedSku } from "./brand-lines";
+import { byBrand, lineLabel, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
 import { invoiceCurrentState, invoiceCurrentTotalCents, invoiceIsSettledWithoutPayment, type InvoiceCurrentState } from "./invoice-state";
 
@@ -14,6 +15,8 @@ export type PortalInvoiceLineView = {
   /** The brand's alias, muted under the item. */
   alias?: string;
   qty: string;
+  /** The unit price; empty for a line without one. */
+  each: string;
   amount: string;
 };
 
@@ -31,6 +34,8 @@ export type PortalInvoiceViewModel = {
   breweryName: string;
   breweryPhone: string | null;
   lines: PortalInvoiceLineView[];
+  /** The order this invoice bills; absent for a credit memo or an invoice with no shipment. */
+  order?: { title: string; href: string };
 };
 
 const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Deleted", written_off: "Written off" } as const satisfies Record<InvoiceCurrentState, PortalInvoiceViewModel["status"]>;
@@ -77,16 +82,19 @@ export type PortalInvoiceSnapshot = {
     id: string;
     kind: string;
     qty: number;
+    unit_price_cents: number | null;
     amount_cents: number;
     description: string | null;
     /** portal_invoice_rows embeds the brand (with alias) and format names. */
     skus: BrandedSku;
   }[];
   brewery: { name: string; customer_phone: string | null };
+  /** The order its shipment came from (portal_shipments); null or absent when it has none. */
+  order?: { id: string; order_no: number | null } | null;
 };
 
 /** Map a portal_invoice payload onto PortalInvoiceView. */
-export function toPortalInvoiceViewProps({ invoice, lines, brewery, backHref }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
+export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backHref }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
   const credit = invoice.kind === "credit_memo";
   const status = portalInvoiceStatus(invoice);
   return {
@@ -103,12 +111,15 @@ export function toPortalInvoiceViewProps({ invoice, lines, brewery, backHref }: 
     status,
     breweryName: brewery.name,
     breweryPhone: brewery.customer_phone,
-    lines: lines.map((l) => ({
+    // Beer lines by brand, as the order page lists them; deposits, fees and other charges after them.
+    lines: [...byBrand(lines.filter((l) => l.skus)), ...lines.filter((l) => !l.skus)].map((l) => ({
       key: l.id,
       item: l.skus ? lineLabel(l.skus).name : l.description ?? l.kind,
       alias: l.skus ? lineLabel(l.skus).alias : undefined,
       qty: String(Number(l.qty)),
+      each: l.unit_price_cents == null ? "" : money(l.unit_price_cents),
       amount: money(l.amount_cents),
     })),
+    ...(order ? { order: { title: docNo("ORD", order.order_no, "Order"), href: `/portal/orders/${order.id}` } } : {}),
   };
 }
