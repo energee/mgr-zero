@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolveTestEnv } from "./scripts/test-env.mjs";
+import { databaseShard } from "./scripts/database-shard.mjs";
 import { configDefaults, defineConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
+import shardTimes from "./tests/database-shard-times.json" with { type: "json" };
 import { loadEnv } from "vite";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -183,8 +186,97 @@ const pureTests = [
   "tests/pick-sheet-view.test.ts",
   "tests/mgr-nav.test.ts",
   "tests/work-task-layout.test.ts",
-  "tests/run-closed-heel.test.ts"
+  "tests/run-closed-heel.test.ts",
+  "tests/batch-reading-view.test.ts",
+  "tests/brand-reference-view.test.ts",
+  "tests/cached-order-pages.test.ts",
+  "tests/cellar-action-forms.test.ts",
+  "tests/cellar-addition-view.test.ts",
+  "tests/cellar-streamline.test.ts",
+  "tests/cellar-transfer-view.test.ts",
+  "tests/channels-units-view.test.ts",
+  "tests/chat-preview.test.ts",
+  "tests/command-form-message.test.ts",
+  "tests/composer-conversation.test.ts",
+  "tests/confirm-order-view.test.ts",
+  "tests/create-brewery-view.test.ts",
+  "tests/customers-view.test.ts",
+  "tests/delivery-action-recovery.test.ts",
+  "tests/documentation-agent-workflow.test.ts",
+  "tests/dreaming-workflow.test.ts",
+  "tests/edit-draft-recovery.test.ts",
+  "tests/empty-picker-followup.test.ts",
+  "tests/fermentation-reading-bounds.test.ts",
+  "tests/history-list-paging.test.ts",
+  "tests/input-domain-boundaries.test.ts",
+  "tests/integration-disconnect.test.ts",
+  "tests/interactive-view-slots.test.ts",
+  "tests/inventory-form-defaults.test.ts",
+  "tests/keg-move-gates.test.ts",
+  "tests/keg-report-view.test.ts",
+  "tests/landings-labels.test.ts",
+  "tests/location-scope.test.ts",
+  "tests/locations-view.test.ts",
+  "tests/mdx-safety.test.ts",
+  "tests/migration-order.test.ts",
+  "tests/movement-form-lifecycle.test.ts",
+  "tests/nav-ready-links.test.ts",
+  "tests/navigation-consistency.test.ts",
+  "tests/new-batch-dialog.test.ts",
+  "tests/new-transfer-form-submission.test.ts",
+  "tests/order-cancel-dialog.test.ts",
+  "tests/order-changes-view.test.ts",
+  "tests/order-entry-parity.test.ts",
+  "tests/packaging-views.test.ts",
+  "tests/pars-view.test.ts",
+  "tests/phone-touch-targets.test.ts",
+  "tests/pick-cleanup-command.test.ts",
+  "tests/pick-counts-binding.test.ts",
+  "tests/pick-restore-gate.test.ts",
+  "tests/planning-view.test.ts",
+  "tests/portal-account-view.test.ts",
+  "tests/portal-cart.test.ts",
+  "tests/portal-invoices-view.test.ts",
+  "tests/portal-order-view.test.ts",
+  "tests/portal-orders-view.test.ts",
+  "tests/preview-action-flag.test.ts",
+  "tests/price-cell-feedback.test.ts",
+  "tests/provider-error-views.test.ts",
+  "tests/qa-chrome-copy.test.ts",
+  "tests/qbo-mapping-view.test.ts",
+  "tests/qbo-sync-view.test.ts",
+  "tests/recipe-assumptions.test.ts",
+  "tests/recipe-process-view.test.ts",
+  "tests/recipe-view.test.ts",
+  "tests/release-view.test.ts",
+  "tests/replenishment-form.test.ts",
+  "tests/replenishment-view.test.ts",
+  "tests/search-palette-state.test.ts",
+  "tests/search-pick.test.ts",
+  "tests/settings-integrations-ux.test.ts",
+  "tests/shop-view.test.ts",
+  "tests/sidebar-rail.test.ts",
+  "tests/slack-manifest.test.ts",
+  "tests/standing-help.test.ts",
+  "tests/state-phone-readiness.test.ts",
+  "tests/table-alignment.test.ts",
+  "tests/taproom-variance-view.test.ts",
+  "tests/team-controls-view.test.ts",
+  "tests/ui-control-policy.test.ts",
+  "tests/unstarted-plan-views.test.ts",
+  "tests/water-view.test.ts",
+  "tests/work-tab-scroll.test.ts",
+  "tests/work-ux.test.ts",
+  "tests/database-sharding.test.ts",
 ];
+
+class DatabaseSequencer extends BaseSequencer {
+  override async shard(files: TestSpecification[]) {
+    const { shard } = this.ctx.config;
+    if (!shard || files.some(file => file.project.name !== "database")) return super.shard(files);
+    return databaseShard(files, projectRoot, shard, shardTimes);
+  }
+}
 
 export default defineConfig({
   resolve: {
@@ -196,6 +288,7 @@ export default defineConfig({
     },
   },
   test: {
+    sequence: { sequencer: DatabaseSequencer },
     projects: [
       { extends: true, test: { name: "pure", include: pureTests } },
       {

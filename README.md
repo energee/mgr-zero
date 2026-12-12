@@ -164,6 +164,31 @@ routes the actual selected files: any mixed selection or unlisted/DB file still
 initializes the database project's lock and identity guard. There is no user-set
 flag to skip that protection.
 
+Database-only `--shard` runs assign the longest files first to the lightest
+shard. New files use the median in `tests/database-shard-times.json`. Unsharded
+runs and pure or mixed selections keep Vitest's normal behavior.
+
+Refresh when shard times diverge or many files are unmeasured. The initial
+snapshot used successful shards from 150 CI runs through `49004068079`.
+Use Bash to collect raw timestamped job logs, not `gh run view --log`.
+
+```bash
+set -euo pipefail
+logs=$(mktemp -d)
+runs=$(gh run list --workflow ci.yml --status success --limit 10 --json databaseId --jq '.[].databaseId')
+for run in $runs; do
+  jobs=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[] | select(.conclusion == "success" and (.name | startswith("test shard "))) | .id')
+  for job in $jobs; do
+    gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$job/logs" > "$logs/$job.log"
+  done
+done
+node scripts/refresh-database-shard-times.mts "$logs"/*.log > "$logs/times.json"
+```
+
+Check the reported coverage and review the generated weights before copying
+`$logs/times.json` to `tests/database-shard-times.json`. Commit the snapshot
+so all runners use the same inputs.
+
 For an uninterrupted reset plus proof, keep the same exclusive lock throughout:
 
 ```bash
