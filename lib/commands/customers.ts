@@ -169,10 +169,12 @@ defineQuery({
   roles: ["admin", "sales", "warehouse"],
   input: z.object({ customerId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const customer = await unwrap(ctx.db.from("customers").select("*, sale_channels(name)").eq("brewery_id", ctx.breweryId).eq("id", i.customerId).single());
-    const shipTos = await unwrap(ctx.db.from("ship_tos").select().eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("label"));
-    const references = await Promise.all((["orders", "invoices", "keg_events"] as const).map(table =>
-      unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1))));
+    const [customer, shipTos, ...references] = await Promise.all([
+      unwrap(ctx.db.from("customers").select("*, sale_channels(name)").eq("brewery_id", ctx.breweryId).eq("id", i.customerId).single()),
+      unwrap(ctx.db.from("ship_tos").select().eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("label")),
+      ...(["orders", "invoices", "keg_events"] as const).map(table =>
+        unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1))),
+    ]);
     return { customer, shipTos, inUse: customer?.qbo_customer_id != null || references.some(rows => Boolean(rows?.length)) };
   },
 });

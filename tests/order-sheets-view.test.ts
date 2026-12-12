@@ -417,7 +417,7 @@ describe("Return and credit view", () => {
     expect(checkIn).toContain("Return to bin");
   });
 
-  // A count above what shipped is wrong however the typing ends, so it is marked before the field is left (L24).
+  // A count above what shipped is wrong however the typing ends, so it is marked before the field is left.
   it("marks a live quantity above what shipped at once, and waits for blur on other errors", () => {
     const model = toReturnCreditViewProps(orderReturnCredit);
     const live = (value: string) => html(createElement(ReturnCreditView, { model, quantities: { [model.lines[0].key]: value }, onQuantity: () => {} }));

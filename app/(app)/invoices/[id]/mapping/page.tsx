@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: navTitle("/invoices") };
 }
 
-type Snapshot = { invoice: { id: string; kind: "invoice" | "credit_memo"; invoice_no: number | null; customers: { id: string; name: string; qbo_customer_id: string | null } | null }; lines: { id: string; kind: string; sku_id: string | null; description: string; skus: { name: string; qbo_item_id: string | null } | null }[] };
+type Snapshot = { invoice: Parameters<typeof invoiceTitle>[0] & { id: string; customers: { id: string; name: string; qbo_customer_id: string | null } | null }; lines: { id: string; kind: string; sku_id: string | null; description: string; skus: { name: string; qbo_item_id: string | null } | null }[] };
 export default async function InvoiceMappingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, snapshot: data } = await getMappingPageData(id);

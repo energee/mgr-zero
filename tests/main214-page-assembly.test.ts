@@ -183,7 +183,7 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });
-// delete_customer refuses a customer anything references, so its page offers no Delete (L31).
+// delete_customer refuses a customer anything references, so its page offers no Delete.
 it("offers Admin Delete customer only for a customer get_customer says is unused", async () => {
   expect((await CustomerDetail({ id: "buyer" })).props.deleteAction.props).toMatchObject({ command: "delete_customer", input: { customerId: "buyer" } });
   state.inUse = true;

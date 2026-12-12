@@ -197,17 +197,17 @@ describe("successful record metadata", () => {
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Cedar pale" });
   });
 
-  // A detail page names its record, not its list (L41).
+  // A detail page names its record, not its list.
   it.each([
-    ["invoices/[id]", "get_invoice", { invoice: { kind: "invoice", invoice_no: 207 } }, "INV-0207"],
-    ["invoices/[id]", "get_invoice", { invoice: { kind: "credit_memo", invoice_no: 208 } }, "CM-0208"],
-    ["customers/[id]", "get_customer", { customer: { name: "Ridgeline Tap Room" }, shipTos: [] }, "Ridgeline Tap Room"],
-  ])("names %s after its record", async (route, primary, snapshot, title) => {
+    ["invoices/[id]", "invoices/invoice-data.ts", "get_invoice", { invoice: { kind: "invoice", invoice_no: 207 } }, "INV-0207"],
+    ["invoices/[id]", "invoices/invoice-data.ts", "get_invoice", { invoice: { kind: "credit_memo", invoice_no: 208 } }, "CM-0208"],
+    ["customers/[id]", "customers/customer-data.ts", "get_customer", { customer: { name: "Ridgeline Tap Room" }, shipTos: [] }, "Ridgeline Tap Room"],
+  ])("names %s after its record", async (route, dataFile, primary, snapshot, title) => {
     const { bindings } = requestBindings();
     const query = bindings.runPageQuery as (name: string) => Promise<unknown>;
     const read = async (name: string) => name === primary ? snapshot : query(name);
     const reading = { ...bindings, runCommand: read, runPageQuery: read };
-    const data = loadPage(`app/(app)/${route.split("/")[0]}/${route.startsWith("invoices") ? "invoice" : "customer"}-data.ts`, reading);
+    const data = loadPage(`app/(app)/${dataFile}`, reading);
     const page = loadPage(`app/(app)/${route}/page.tsx`, { ...reading, ...data });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
   });
@@ -244,7 +244,7 @@ describe("successful record metadata", () => {
   });
 });
 
-// The invoice page offers Return only on a creditable invoice; the return page refuses the rest the same way (L21).
+// The invoice page offers Return only on a creditable invoice; the return page refuses the rest the same way.
 describe("the return page takes only a creditable invoice", () => {
   const open = (invoice: Record<string, unknown>) => {
     const { bindings } = requestBindings();

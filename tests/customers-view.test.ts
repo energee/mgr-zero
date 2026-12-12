@@ -226,7 +226,7 @@ describe("country and alias", () => {
     const usMarkup = html(createElement(CustomerView, { model: us }));
     expect(usMarkup).toContain(">Country<");
     expect(usMarkup).toContain(">United States<");
-    // The shared required marker adds " (required)" after the label; the label itself says State once (L35).
+    // The shared required marker adds " (required)" after the label; the label itself says State once.
     expect(usMarkup).toContain(">State<");
     expect(usMarkup).not.toContain("State (required)");
     const usState = usMarkup.match(/<button[^>]*aria-label="State"[^>]*>/)?.[0];

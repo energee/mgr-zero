@@ -1,8 +1,7 @@
 // app/(app)/customers/[id]/customer-detail.tsx — the Customer screen's live
 // body, shared by the customer page and the customer sheet (../customer-sheet.tsx):
 // account details, ship-tos, portal users, open balance, and links to its
-// kegs, orders and invoices; Admin's Delete customer only while get_customer
-// says it is not in use. The drawing is CustomerDetailForm (CustomerView).
+// kegs, orders and invoices. The drawing is CustomerDetailForm (CustomerView).
 import { CustomerDetailForm } from "../customer-detail-form";
 import { toCustomerViewProps } from "@/lib/mgr/customer-view";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
