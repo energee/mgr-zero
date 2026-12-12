@@ -11,6 +11,7 @@ const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 // Every unlisted file stays in the guarded database project.
 const pureTests = [
   "tests/command-form-drag.test.ts",
+  "tests/batch-brand-options.test.ts",
   "tests/history-page-view.test.ts",
   "tests/production-attention-experiment.test.ts",
   "tests/material-category-experiment.test.ts",

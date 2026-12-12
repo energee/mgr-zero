@@ -1164,7 +1164,9 @@ An amount that already comes out in whole packs reads as that count and has noth
 
 ## Batches [#batches]
 
-A batch's **Brand** can be picked on its page, under the planned line on the **Prep** and **Brew day** tabs, or first on a brewed batch. The pick saves on its own and says *Brand saved*. A batch scheduled or imported without a brand reads **No brand yet** there. Only Admin and Brewer can pick it. A cancelled or completed batch shows no pick. Once a packaging run draws on the batch, or it has a release that is not withdrawn, the brand is in use and MGR refuses the change with that reason. A brand cannot be cleared once picked.
+A batch's **Brand** can be picked on its page, under the planned line on the **Prep** and **Brew day** tabs, or first on a brewed batch. The pick saves on its own and says *Brand saved*. A batch scheduled or imported without a brand reads **No brand yet** there. Only Admin and Brewer can pick it. A cancelled batch shows no pick. Once a packaging run draws on the batch, or it has a release that is not withdrawn, the brand is in use and MGR refuses the change with that reason. A brand cannot be cleared once picked.
+
+A packaged or completed batch with no brand, such as an imported one, still shows the pick, offering only the brand its packaging runs packaged. Picking it gives the batch the brand its lots already carry. A packaged or completed batch that has a brand shows no pick. So does one packaged as more than one brand, or completed without any packaging run.
 
 Open an unstarted batch to **Reschedule** its planned date or **Cancel plan** and confirm. **Reschedule** waits for a date other than the planned one and says *Still needed: a different planned date.* until then. Only Admin and Brewer can change batch plans. A cancelled batch stays in the **Cancelled** list and no longer contributes material requirements, planned beer supply, or the buyer schedule. These actions move no stock. Once brew day or other physical work is recorded, cancellation and rescheduling are refused. On a planned batch, both sit under **Reschedule or cancel** at the bottom of the **Prep** and **Brew day** tabs.
 
