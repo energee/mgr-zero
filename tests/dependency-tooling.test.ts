@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type AjvConstructor from "conf/node_modules/ajv";
 import type * as FastUri from "fast-uri";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 // Resolve the copies actually consumed by shadcn's dotenvx/conf graph.
 const requireShadcn = createRequire(import.meta.resolve("shadcn"));
@@ -60,5 +62,27 @@ describe("approved tooling dependency patches (#1667)", () => {
     expect(validate({ amount: 2 })).toBe(true);
     expect(validate({ amount: 0 })).toBe(false);
     expect(validate({ amount: "2" })).toBe(false);
+  });
+});
+
+type DependabotGroup = { patterns: string[]; "update-types"?: string[] };
+type DependabotUpdate = { "package-ecosystem": string; groups?: Record<string, DependabotGroup> };
+
+describe("Dependabot grouping", () => {
+  const config = parse(readFileSync(".github/dependabot.yml", "utf8")) as { updates: DependabotUpdate[] };
+  const groupsFor = (ecosystem: string) =>
+    Object.entries(config.updates.find(update => update["package-ecosystem"] === ecosystem)?.groups ?? {});
+
+  // Dependabot puts a dependency in the first group that matches, so the catch-all must come last.
+  it("groups remaining bun minor and patch bumps after the coupled groups", () => {
+    const groups = groupsFor("bun");
+    expect(groups.map(([name]) => name).slice(0, -1)).toEqual(["chat-sdk", "fumadocs", "next"]);
+    const [, catchAll] = groups.at(-1)!;
+    expect(catchAll.patterns).toEqual(["*"]);
+    expect(catchAll["update-types"]).toEqual(["minor", "patch"]);
+  });
+
+  it("groups every GitHub Actions bump into one PR", () => {
+    expect(groupsFor("github-actions").map(([, group]) => group.patterns)).toEqual([["*"]]);
   });
 });
