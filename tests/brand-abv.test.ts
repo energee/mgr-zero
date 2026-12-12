@@ -45,6 +45,6 @@ describe("Brand view ABV field", () => {
     expect(abvInput).toContain('type="number"');
     expect(abvInput).toContain('min="0"');
     expect(abvInput).toContain('max="99.99"');
-    expect(html).toContain('aria-label="Increase"');
+    expect(html).toContain('aria-label="Increase ABV %"');
   });
 });

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 import { SCREENS } from "../components/mgr/screens";
-import { NewRecipeFieldsView } from "../components/mgr/views/new-recipe";
+import { NewRecipeFieldsView, RecipeNameView } from "../components/mgr/views/new-recipe";
 import { INGREDIENT_STAGE_OPTIONS, IngredientView } from "../components/mgr/views/ingredient";
 import { MashStepView } from "../components/mgr/views/mash-schedule";
 import { FermentationScheduleView, FermentationStageView } from "../components/mgr/views/fermentation-schedule";
@@ -34,6 +34,19 @@ describe("Recipe creation", () => {
     expect(html).not.toMatch(/<form\b|<button[^>]*type="submit"/);
   });
 
+  it("a picked brand makes the name an optional description; without one the name is required", () => {
+    const branded = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [{ id: "b1", name: "Hazy IPA" }], values: { name: "", brandId: "b1", note: "" }, onChange: () => {} }));
+    expect(branded).toMatch(/Description · optional/);
+    expect(branded).not.toMatch(/>Name</);
+    expect(branded).not.toMatch(/required=""/);
+    const unbranded = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [] }));
+    expect(unbranded).toMatch(/>Name</);
+    expect(unbranded).toMatch(/required=""/);
+    // The rename sheet has no Brand field: the saved recipe's brand decides the label and whether a name is needed.
+    expect(renderToStaticMarkup(createElement(RecipeNameView, { branded: true, values: { name: "", note: "" } }))).toMatch(/Description · optional[^]*Save description and note/);
+    expect(renderToStaticMarkup(createElement(RecipeNameView, { values: { name: "", note: "" } }))).toMatch(/Enter a name\./);
+  });
+
   it("the creating state draws the parent fields in RecipeView's parentForm slot, above the same sheet, and has no screen of its own", () => {
     // The inventory record draws the saved recipe: its brand is a pick in its sentence, so it mounts no parent fields.
     const body = screen("Recipe").body as { type: unknown; props: { parentForm?: unknown } };
@@ -44,9 +57,10 @@ describe("Recipe creation", () => {
       controls: { setNote: () => {}, onSubmit: () => {}, dirty: true, submitLabel: "Create recipe" },
     }));
     const at = (words: string) => creating.indexOf(words);
-    expect(at(">Name<")).toBeGreaterThan(at("</h1>"));
-    expect(at("Brand · optional")).toBeGreaterThan(at(">Name<"));
-    expect(at("Note · optional")).toBeGreaterThan(at("Brand · optional"));
+    // The brand comes first: picking one makes the name an optional description.
+    expect(at("Brand · optional")).toBeGreaterThan(at("</h1>"));
+    expect(at(">Name<")).toBeGreaterThan(at("Brand · optional"));
+    expect(at("Note · optional")).toBeGreaterThan(at(">Name<"));
     expect(at("Assumes ")).toBeGreaterThan(at("Note · optional"));
     // The brand is picked in the fields, so the sentence under them holds no second pick.
     expect(creating.match(/role="combobox"/g)).toHaveLength(1);
@@ -117,8 +131,8 @@ describe("Recipe creation", () => {
 
     it("quantity and timing use matching numeric steppers, including fractional quantities (#1263)", () => {
       const html = draw("citra");
-      expect(html.match(/aria-label="Decrease"/g)).toHaveLength(2);
-      expect(html.match(/aria-label="Increase"/g)).toHaveLength(2);
+      expect(html.match(/aria-label="Decrease /g)).toHaveLength(2);
+      expect(html.match(/aria-label="Increase /g)).toHaveLength(2);
       expect(html).toMatch(/<input[^>]*aria-label="Quantity per bbl \(lb\)"[^>]*value="1.2"/);
       // A dry-hop line is timed in days from the start of fermentation (#1478).
       expect(html).toMatch(/<input[^>]*aria-label="Timing day · optional"[^>]*value=""/);
@@ -282,7 +296,7 @@ describe("recipe form copy (#1139)", () => {
 
   it("the brand note says what to do, in brewer words", () => {
     const fields = html(createElement(NewRecipeFieldsView, { brands: [] }));
-    expect(fields).toContain("Pick the brand this recipe brews, or leave it undecided. Packaging always asks for the brand.");
+    expect(fields).toContain("The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.");
     // Schedule batch starts at Not decided whatever recipe is picked, so the note promises no pre-fill.
     expect(fields).not.toMatch(/intent only|identity is required|New batches start/);
   });

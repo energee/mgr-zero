@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agent_proposals": {
                   Row: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"decided_at": string | null,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Update: {
-                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -3243,14 +3243,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string,"note": string | null
+                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name": string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {
@@ -4848,7 +4848,7 @@ isOneToOne: false
                   ]
                 },"portal_orders": {
                   Row: {
-                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"id": string | null,"note": string | null,"order_lines": Json | null,"order_no": number | null,"po_number": string | null,"requested_ship_date": string | null,"ship_to_id": string | null,"ship_tos": Json | null,"status": Database["public"]['Enums']["order_status"] | null
+                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"id": string | null,"note": string | null,"order_lines": Json | null,"order_no": number | null,"po_number": string | null,"requested_ship_date": string | null,"ship_to_id": string | null,"ship_tos": Json | null,"shipped_at": string | null,"status": Database["public"]['Enums']["order_status"] | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4864,7 +4864,7 @@ isOneToOne: false
                   ]
                 },"portal_shipments": {
                   Row: {
-                    "id": string | null,"invoice_timing": string | null,"order_id": string | null
+                    "id": string | null,"invoice_timing": string | null,"order_id": string | null,"shipped_at": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5151,7 +5151,7 @@ isOneToOne: false
 { Args: { "b": string }; Returns: undefined
                            },
 "begin_agent_proposal":
-{ Args: { "p_brewery": string,"p_proposal": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_edits"?: Json,"p_proposal": string }; Returns: Json
                            },
 "begin_chat_installation":
 { Args: { "p_brewery": string,"p_provider": string,"p_redirect_uri": string,"p_request_id": string,"p_state_hash": string }; Returns: Json
@@ -5440,7 +5440,7 @@ isOneToOne: false
         isSetofReturn: true
       } },
 "decline_agent_proposal":
-{ Args: { "p_proposal": string }; Returns: undefined
+{ Args: { "p_brewery": string,"p_proposal": string }; Returns: undefined
                            },
 "delete_bin":
 { Args: { "p_bin": string,"p_brewery": string,"p_request_id": string }; Returns: Json
@@ -5836,7 +5836,7 @@ isOneToOne: false
                            },
 "portal_order_rows":
 { Args: { "p_order"?: string }; Returns: {
-              "brewery_id": string,"created_at": string,"customer_id": string,"id": string,"note": string,"order_lines": Json,"order_no": number,"po_number": string,"requested_ship_date": string,"ship_to_id": string,"ship_tos": Json,"status": Database["public"]['Enums']["order_status"]
+              "brewery_id": string,"created_at": string,"customer_id": string,"id": string,"note": string,"order_lines": Json,"order_no": number,"po_number": string,"requested_ship_date": string,"ship_to_id": string,"ship_tos": Json,"shipped_at": string,"status": Database["public"]['Enums']["order_status"]
             }[]
                            },
 "portal_pallet_rules":
@@ -5862,7 +5862,7 @@ isOneToOne: false
                            },
 "portal_shipment_rows":
 { Args: Record<PropertyKey, never>; Returns: {
-              "id": string,"invoice_timing": string,"order_id": string
+              "id": string,"invoice_timing": string,"order_id": string,"shipped_at": string
             }[]
                            },
 "portal_sku_price_rows":
@@ -5960,7 +5960,7 @@ isOneToOne: false
 { Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json
                            },
 "record_cellar_transfer":
-{ Args: { "p_brewery": string,"p_from_occupancy": string,"p_loss_bbl": number,"p_request_id": string,"p_to_batch"?: string,"p_to_vessel": string,"p_volume_bbl": number }; Returns: Json
+{ Args: { "p_brewery": string,"p_from_occupancy": string,"p_loss_bbl": number,"p_on"?: string,"p_request_id": string,"p_to_batch"?: string,"p_to_vessel": string,"p_volume_bbl": number }; Returns: Json
                            },
 "record_chat_callback_receipt":
 { Args: { "p_callback_id": string,"p_callback_kind": string,"p_external_installation_id": string,"p_external_user_id": string,"p_payload_hash": string,"p_provider": string }; Returns: Json
@@ -6126,6 +6126,9 @@ isOneToOne: false
 "send_purchase_order":
 { Args: { "p_brewery": string,"p_po": string,"p_request_id": string,"p_sent_via": string }; Returns: Json
                            },
+"set_batch_brand":
+{ Args: { "p_batch": string,"p_brand": string,"p_brewery": string,"p_request_id": string }; Returns: Json
+                           },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
                            },
@@ -6235,6 +6238,9 @@ isOneToOne: false
                            },
 "snooze_notification":
 { Args: { "p_brewery": string,"p_delivery": string,"p_request_id": string,"p_until": string }; Returns: Json
+                           },
+"split_batch":
+{ Args: { "p_brand": string,"p_brewery": string,"p_from_occupancy": string,"p_loss_bbl": number,"p_on": string,"p_recipe_version": string,"p_request_id": string,"p_to_vessel": string,"p_volume_bbl": number }; Returns: Json
                            },
 "staff_brewery_rows":
 { Args: Record<PropertyKey, never>; Returns: {

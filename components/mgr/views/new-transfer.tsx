@@ -13,7 +13,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import type { NewTransferViewModel } from "@/lib/mgr/new-transfer-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { orderLineError } from "@/lib/order-form-rules";
-import { LineErrorMessages, lineErrorIds } from "./new-order";
+import { LineErrorMessages, OrderSkuPicker, lineErrorIds } from "./new-order";
 
 export type NewTransferControls = {
   from?: (value: string) => void;
@@ -26,9 +26,9 @@ export type NewTransferControls = {
   removeLine?: (index: number) => void;
 };
 
-function Pick({ label, value, options, onChange, disabled, empty }: { label: string; value: string; options: string[]; onChange?: (value: string) => void; disabled?: boolean; empty?: PickEmpty }) {
+function Pick({ label, value, options, onChange, disabled, empty, placeholder }: { label: string; value: string; options: string[]; onChange?: (value: string) => void; disabled?: boolean; empty?: PickEmpty; placeholder: string }) {
   const id = useId();
-  return E.pick(label, value, options, { id, onChange, disabled, placeholder: disabled ? "Choose a location first" : label, displayValue: value || undefined, empty });
+  return E.pick(label, value, options, { id, onChange, disabled, placeholder: disabled ? "Choose a location first" : placeholder, displayValue: value || undefined, empty });
 }
 
 /** A chosen location with no bins. Bins are added on Locations, by the same
@@ -57,18 +57,22 @@ export function NewTransferView({
   const touched = useTouchedLines(!controls.lineQty);
   return (
     <>
-      <Pick label="From" value={model.from} options={model.fromOptions} onChange={controls.from} />
-      <Pick label="From bin" value={model.fromBin} options={model.fromBinOptions} onChange={controls.fromBin} disabled={!model.from} empty={model.from ? NO_BINS : undefined} />
-      <Pick label="To" value={model.to} options={model.toOptions} onChange={controls.to} />
-      <Pick label="To bin" value={model.toBin} options={model.toBinOptions} onChange={controls.toBin} disabled={!model.to} empty={model.to ? NO_BINS : undefined} />
+      <Pick label="From" placeholder="Select location" value={model.from} options={model.fromOptions} onChange={controls.from} />
+      <Pick label="From bin" placeholder="Select bin" value={model.fromBin} options={model.fromBinOptions} onChange={controls.fromBin} disabled={!model.from} empty={model.from ? NO_BINS : undefined} />
+      <Pick label="To" placeholder="Select location" value={model.to} options={model.toOptions} onChange={controls.to} />
+      <Pick label="To bin" placeholder="Select bin" value={model.toBin} options={model.toBinOptions} onChange={controls.toBin} disabled={!model.to} empty={model.to ? NO_BINS : undefined} />
       <Field><FieldLabel>Lines</FieldLabel>
       {model.lines.map((line, index) => {
         const errors = touched.shown(index) ? orderLineError({ skuId: line.sku ?? line.title, qty: String(line.qty) }, index, model.lines.length) : {};
         const ids = lineErrorIds(`${id}-${index}`, errors);
         return <div key={`${line.title}:${index}`} className="flex flex-col gap-1">
-          <div className="flex min-w-0 gap-2 [&>*]:min-w-0">
-            {E.pick(`Line ${index + 1} SKU`, line.sku ?? line.title, model.skuOptions, { onChange: controls.lineSku ? value => controls.lineSku?.(index, value) : undefined, placeholder: "SKU", displayValue: line.title || undefined, hideLabel: true, id: `${id}-sku-${index}`, empty: noSkus(model.skusHref), "aria-invalid": errors.sku ? true : undefined, "aria-describedby": ids.sku })}
-            {E.edit(`Line ${index + 1} qty`, String(line.qty), "number", undefined, { onChange: controls.lineQty ? (nextValue: string) => controls.lineQty?.(index, nextValue) : undefined, onBlur: () => touched.touch(index), min: "0", step: "any", hideLabel: true, id: `${id}-${index}-qty`, error: errors.qty })}
+          <div className="flex min-w-0 items-end gap-2 [&>*]:min-w-0">
+            {/* The order form's searchable SKU picker; with no SKUs at all, the plain
+                picker keeps its note saying where SKUs are made (#1123). */}
+            {model.skuOptions.length
+              ? <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.sku ?? line.title} options={model.skuOptions.map(option => ({ id: option.value, label: option.label }))} selectedLabel={line.title || undefined} errorId={ids.sku} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />
+              : E.pick(`Line ${index + 1} SKU`, line.sku ?? line.title, model.skuOptions, { onChange: controls.lineSku ? value => controls.lineSku?.(index, value) : undefined, placeholder: "SKU", displayValue: line.title || undefined, hideLabel: true, id: `${id}-sku-${index}`, empty: noSkus(model.skusHref), "aria-invalid": errors.sku ? true : undefined, "aria-describedby": ids.sku })}
+            {E.edit("Qty", String(line.qty), "number", undefined, { "aria-label": `Line ${index + 1} qty`, onChange: controls.lineQty ? (nextValue: string) => controls.lineQty?.(index, nextValue) : undefined, onBlur: () => touched.touch(index), min: "0", step: "any", id: `${id}-${index}-qty`, error: errors.qty })}
             {model.lines.length > 1 ? <Button type="button" variant="ghost" onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button> : null}
           </div>
           <LineErrorMessages id={`${id}-${index}`} errors={errors} />

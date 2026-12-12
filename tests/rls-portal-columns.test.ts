@@ -16,7 +16,7 @@ const HIDDEN_INVOICE_COLUMNS = ["qbo_sync_error", "qbo_sync_token", "qbo_idempot
 let customerDb: Awaited<ReturnType<typeof asUser>>;
 let staffDb: Awaited<ReturnType<typeof asUser>>;
 let invoiceId: string, invoiceLineId: string, orderId: string, shipmentId: string, deliveryId: string, foreignInvoiceId: string;
-let ownCustomerId: string, otherCustomerId: string;
+let ownCustomerId: string, otherCustomerId: string, foreignShipmentId: string;
 let custCtx: { db: typeof customerDb; userId: string; breweryId: string; roles: ["customer"]; customerId: string };
 
 beforeAll(async () => {
@@ -45,6 +45,11 @@ beforeAll(async () => {
     qbo_sync_error: "QBO 400: internal stack", written_off_at: new Date().toISOString(), written_off_reason: "bad debt", written_off_by: staff.userId,
   }).eq("id", invoiceId);
   if (error) throw error;
+  const foreignOrder = await ins("orders", {
+    brewery_id: b.id, kind: "wholesale", customer_id: other.customerId, ship_to_id: other.shipToId,
+    sale_channel_id: other.saleChannelId, from_location_id: wh.id, created_by: staff.userId, status: "shipped",
+  });
+  foreignShipmentId = (await ins("shipments", { brewery_id: b.id, order_id: foreignOrder.id, created_by: staff.userId })).id;
   foreignInvoiceId = (await ins("invoices", { brewery_id: b.id, customer_id: other.customerId, kind: "invoice" })).id;
   const user = await makeCustomerUser(mine.customerId);
   customerDb = await asUser(user.email);
@@ -74,6 +79,9 @@ describe("portal customers cannot read internal columns (#754)", () => {
     expect(events.data![0]).not.toHaveProperty("actor");
     const ship = await customerDb.from("portal_shipments").select("*").eq("id", shipmentId).single();
     expect(ship.data).not.toHaveProperty("created_by");
+    // The shipped date (portal-L317): the buyer's own shipment carries it; another customer's stays out.
+    expect(ship.data!.shipped_at).toEqual(expect.any(String));
+    expect((await customerDb.from("portal_shipments").select("id, shipped_at").eq("id", foreignShipmentId)).data).toEqual([]);
   });
 
   it("portal commands return no internal columns", async () => {
@@ -126,7 +134,7 @@ describe("portal customer identity boundary (#793)", () => {
     expect(foreign.data).toEqual([]);
     const request = createRequestAuthContext(async () => customerDb);
     expect(await request.getCustomerMemberships()).toEqual([{
-      customerId: ownCustomerId, customerName: "Buyer", breweryId: custCtx.breweryId, breweryName: expect.any(String),
+      customerId: ownCustomerId, customerName: "Buyer", breweryId: custCtx.breweryId, breweryName: expect.any(String), timeZone: expect.any(String),
     }]);
     expect(await request.getCustomerMembership(custCtx.breweryId, otherCustomerId)).toBeNull();
     expect(await ctxForBearer(customerDb, custCtx.userId, custCtx.breweryId, ownCustomerId)).toMatchObject({ roles: ["customer"], customerId: ownCustomerId });

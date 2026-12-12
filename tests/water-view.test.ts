@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WaterView } from "@/components/mgr/views/water";
-import type { WaterDraft } from "@/lib/mgr/recipe-process-view";
+import { waterGallons, waterLiters, type WaterDraft } from "@/lib/mgr/recipe-process-view";
 
 const profiles = [
   { id: "denver", name: "Municipal · Denver", ions: { calcium: 42, magnesium: 8, sodium: 22, sulfate: 65, chloride: 30, bicarbonate: 110 } },
@@ -49,6 +49,26 @@ describe("WaterView", () => {
     expect(html({})).toMatch(/<button[^>]*>Suggest additions/);
     expect(html({})).not.toMatch(/<button[^>]* disabled=""[^>]*>Suggest additions/);
     expect(html({ water: { ...draft, mashGal: "0", spargeGal: "0" } })).toMatch(/<button[^>]*disabled/);
+  });
+});
+
+describe("water volume in liters", () => {
+  it("draws the gal and L switch, on gallons until the browser remembers liters", () => {
+    const out = html({});
+    expect(out).toMatch(/<button[^>]*role="tab"[^>]*>gal<\/button>/);
+    expect(out).toMatch(/<button[^>]*role="tab"[^>]*>L<\/button>/);
+    expect(out).toMatch(/role="group" aria-label="Water volume unit"/);
+    expect(out).toContain("Mash water gal");
+    expect(out).toContain("Sparge water gal");
+  });
+  it("typed liters become gallons at the column's two decimals and read back as typed", () => {
+    expect(waterGallons("2670")).toBe("705.34");
+    expect(waterLiters("705.34")).toBe("2670");
+    expect(waterGallons("1330")).toBe("351.35");
+    expect(waterLiters("351.35")).toBe("1330");
+  });
+  it("leaves an empty or unreadable entry alone, so the field's own check still speaks", () => {
+    for (const text of ["", "abc"]) { expect(waterGallons(text)).toBe(text); expect(waterLiters(text)).toBe(text); }
   });
 });
 

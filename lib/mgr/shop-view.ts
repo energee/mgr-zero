@@ -195,6 +195,8 @@ export type ShopViewModel = {
   shipToId: string;
   shipTos: { id: string; label: string }[];
   requestedDate: string;
+  /** Why the live cart refuses the requested date (before the brewery's today); absent when it is fine. */
+  requestedDateError?: string;
   po: string;
   note: string;
   /** Merchandise only — keg deposits are added on Review. */
@@ -380,6 +382,8 @@ export function fillPallet(catalog: ShopCatalogItem[], shipsFrom: string, rules:
   const qty = new Map(order.map((i) => [i.skuId, i.qty]));
   const count = (plus?: ShopCatalogItem) => palletCount(order.map((i) => palletLine(i, qty.get(i.skuId)! + (i === plus ? 1 : 0))), rules);
   const pallets = count();
+  // An order too large to count (PALLET_UNIT_STOP) has no pallet to fill.
+  if (pallets === Infinity) return {};
   const overLimit = (item: ShopCatalogItem) => {
     const release = chosenRelease(item);
     if (release?.limitLeftBbl == null || !release.bblPerUnit) return false;

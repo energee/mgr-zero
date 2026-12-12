@@ -4,11 +4,16 @@ import { batchQty } from "./pack-qty";
 import { fromTicks, toTicks } from "./quantity-input";
 // lib/mgr/brew-day-view.ts — view-model for Brew day.
 export type BrewDayLotView = { key: string; title: string; detail: string };
-export type BrewDayVessel = { id: string; name: string; kind: string; capacity_bbl: number };
+/** `holding` is set on a vessel with beer in it now: the batch there ("Pils · B-0409"), or "" when it has no name. */
+export type BrewDayVessel = { id: string; name: string; kind: string; capacity_bbl: number; holding?: string };
 
-/** Vessel pick options: "FV3 · fermenter · 25.5 bbl". */
+/** Vessel pick options in name order with numbers counted (FV2 before FV10): "FV3 · fermenter · 25.5 bbl", and
+ *  " · in use: Pils · B-0409" on one holding beer. An occupied tank stays offered: record_brew_day decides an overlap. */
 export const vesselOptions = (vessels: BrewDayVessel[]) =>
-  vessels.map(item => ({ value: item.id, label: `${item.name} · ${item.kind} · ${Number(item.capacity_bbl)} bbl` }));
+  vessels.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map(item => {
+    const inUse = item.holding === undefined ? "" : ` · in use${item.holding ? `: ${item.holding}` : ""}`;
+    return { value: item.id, label: `${item.name} · ${item.kind} · ${Number(item.capacity_bbl)} bbl${inUse}` };
+  });
 
 export type BrewMaterialSource = { material_id: string; material_name: string; unit: string; location_id: string; location_name: string; bin_id: string; bin_name: string; lot_id: string | null; lot_code: string | null; qty: number };
 /** A saved Prep line (brew_pulls): the exact source and the amount pulled for a recipe line; qty is pulled, not on hand. */
@@ -17,8 +22,10 @@ export type BrewActualDraft = { key: string; source: string; recipeIngredientId?
 /** purchaseUomFactor is the material's pack size; plan snapshots frozen before it existed lack it, read as 1.
  *  timing_minutes is the recipe line's timing (brew-prep-view.ts prints it through ingredientDetail); null when the line has none. */
 export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; purchaseUomFactor?: number; timing_minutes?: number | null };
-/** version is the pinned recipe_versions row (to_jsonb); a snapshot frozen before a process column existed lacks it. */
-export type BrewPlan = { recipe?: string; version?: { version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
+/** version is the pinned recipe_versions row (to_jsonb); a snapshot frozen before a process column existed lacks it.
+ *  recipe is the recipe's own name and recipeBrand the brand it brews, which titles it (recipeTitle); a snapshot frozen
+ *  before the brand was carried lacks recipeBrand and reads by its name. */
+export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
     mash_temp_f?: number | null; target_mash_ph?: number | null; pre_boil_bbl?: number | null; boil_minutes?: number | null;
     whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
   ingredients?: BrewPlanIngredient[];
@@ -45,6 +52,8 @@ export type BrewDayViewModel = {
   lots?: BrewDayLotView[];
   vesselId: string;
   vesselName?: string;
+  /** Where the open occupancy's vessel opens (Vessel detail); the inventory leaves it unset. */
+  vesselHref?: string;
   initialBbl: string;
   brewedOn: string;
   vessels: BrewDayVessel[];

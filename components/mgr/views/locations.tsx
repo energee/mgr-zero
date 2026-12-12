@@ -14,16 +14,14 @@ export function LocationsView({
   footer,
   linkRows,
   backLabel = "Settings",
-  rowActionLabel = "Edit",
 }: {
   model: LocationsViewModel;
   createAction?: ReactNode;
   /** Live supplies an authorized destination or null to hide the inventory link. */
   footer?: ReactNode;
-  /** Live list: Edit is a link. Inventory leaves it unlabeled. */
+  /** Live list: each row links its location. Inventory leaves the rows inert taps. */
   linkRows?: boolean;
   backLabel?: string;
-  rowActionLabel?: string;
 }) {
   return (
     <>
@@ -32,7 +30,7 @@ export function LocationsView({
         ? E.blank(model.empty)
         : model.rows.map((row) => (
           <Fragment key={row.key}>
-            {E.row(row.title, row.detail, E.act(rowActionLabel, "primary", linkRows ? row.href : undefined))}
+            {E.nav(row.title, row.detail, "", undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}
       {footer !== undefined ? footer : <LocationsInventoryLink />}

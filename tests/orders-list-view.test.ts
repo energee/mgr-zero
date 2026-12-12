@@ -152,6 +152,12 @@ describe("Orders list view loop", () => {
     expect(model.rows).toEqual([]);
   });
 
+  it("says a page past the last is empty, not that there are no orders", () => {
+    expect(toOrdersListViewProps({ roles: ["sales"], orders: [], total: 240 }).empty?.title).toBe("No orders on this page");
+    expect(toOrdersListViewProps({ roles: ["sales"], status: "shipped", orders: [], total: 12 }).empty?.title).toBe("No orders on this page");
+    expect(toOrdersListViewProps({ roles: ["sales"], orders: [], total: 0 }).empty?.title).toBe("No orders yet");
+  });
+
   it("names the customer filter in the empty state (#768)", () => {
     expect(toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline Tap Room", orders: [] }).empty?.title).toBe("No orders for Ridgeline Tap Room");
     expect(toOrdersListViewProps({ roles: ["sales"], status: "shipped", customer: "Ridgeline Tap Room", orders: [] }).empty?.title).toBe("No shipped orders for Ridgeline Tap Room");

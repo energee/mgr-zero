@@ -61,7 +61,7 @@ describe("SCREENS", () => {
   it("draws the recipe as the day at a glance, with each amount for the batch it is written for", () => {
     const recipe = text("Recipe");
     // Under the name, one sentence: the brand, the batch size, the recipe's note and the saved date. That save's change note has the next line.
-    expect(recipe).toMatch(/Brews\s+Hazy IPA\s+at\s+22 bbl\s*, edit recipe numbers\s*\.\s+The flagship\. Keep it soft and juicy\. Saved Aug 28, 2026\.\s+Edit name and note\s+Last change: Whirlpool hard, knock out cold\./);
+    expect(recipe).toMatch(/Brews\s+Hazy IPA\s+at\s+22 bbl\s*, edit recipe numbers\s*\.\s+The flagship\. Keep it soft and juicy\. Saved Aug 28, 2026\.\s+Edit description and note\s+Last change: Whirlpool hard, knock out cold\./);
     expect(recipe).toMatch(/Assumes\s+72% efficiency\s*, edit recipe numbers\s+and\s+78% attenuation\s*, edit recipe numbers\s*\./);
     // The day's two lists are the headings, then what the ingredients cost, what the batches measured and the earlier copies they brewed.
     expect([...body("Recipe").matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1])).toEqual(["Goes in on brew day", "In the cellar", "Ingredient cost", "Batch actuals", "As brewed"]);
@@ -552,7 +552,7 @@ describe("SCREENS", () => {
   it("marks pickable fields and never pins Required on a filled one", () => {
     const chevrons = new Map([
       ["Record movement", 1], ["Composer proposal", 1],
-      ["Brew day", 3], ["Cycle count", 1],
+      ["Brew day", 3],
       ["Chat settings", 2],
     ]);
     for (const s of SCREENS.filter((s) => !s.venue)) {
@@ -740,7 +740,8 @@ describe("SCREENS", () => {
   it("draws Cellar transfer starting a planned batch in an empty tank", () => {
     const transfer = SCREENS.find((x) => x.name === "Cellar transfer")!;
     const html = renderToStaticMarkup(createElement("div", null, transfer.body));
-    expect(html).toContain("Start a planned batch");
+    expect(html).toContain("Split into another batch");
+    expect(html).toContain("Transferred on");
     expect(html).toContain("Dry-Hopped Pils · B-0420");
     expect(html).toContain("Transfer preview: BT2 0 + 3 = 3 / 10 bbl");
     expect(transfer.states?.map(([name]) => name)).toContain("planned batch");
@@ -894,7 +895,7 @@ describe("SCREENS", () => {
       const s = SCREENS.find((x) => x.name === name);
       expect(s, name).toBeTruthy();
       const html = renderToStaticMarkup(createElement("div", null, s!.body));
-      expect(html, name).toMatch(name === "New order" ? /aria-label="Decrease Line 1 quantity"/ : /aria-label="Decrease"/);
+      expect(html, name).toMatch(name === "New order" ? /aria-label="Decrease Line 1 quantity"/ : /aria-label="Decrease /);
     }
     for (const name of ["Short pick", "Ship and invoice"]) {
       const s = SCREENS.find((x) => x.name === name);
@@ -908,9 +909,9 @@ describe("SCREENS", () => {
 
   it("keeps weekly quantity steppers in the worksheet, not the selected saved receipt", () => {
     expect(body("Weekly count")).toContain('aria-label="Saved count"');
-    expect(body("Weekly count")).not.toContain('aria-label="Decrease"');
+    expect(body("Weekly count")).not.toContain('aria-label="Decrease');
     const worksheet = renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined } }));
-    expect(worksheet).toContain('aria-label="Decrease"');
+    expect(worksheet).toContain('aria-label="Decrease ');
     expect(worksheet).toContain('aria-label="Count every stock bucket"');
   });
 

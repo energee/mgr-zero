@@ -7,7 +7,8 @@ import type { ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-v
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { figureStrip, gristShares, ingredientCells, ingredientPack, outcomeSummary, outcomeTable, recipeHistory, waterFacts, type RecipeOutcome, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import type { RecipesSnapshot } from "@/lib/mgr/recipes-view";
-import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
+import { brandPickOptions } from "@/lib/mgr/labels";
+import { heelPrompt, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { DEMO_TIME_ZONE } from "@/lib/mgr/fixtures/settings";
 import type { ScheduleBatchViewModel } from "@/lib/mgr/schedule-batch-view";
 import type { VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
@@ -40,12 +41,12 @@ export const batchesBrewer: BatchesSnapshot = {
     { key: "b0417", batchNo: "B-0417", brand: null, recipe: null, plannedOn: "Sep 8, 2026", plannedBbl: 10, vessel: null },
   ],
   active: [
-    { key: "b0409", batchNo: "B-0409", brand: "Pils", recipe: "Pils", plannedOn: "Aug 28, 2026", plannedBbl: 15, vessel: "FV1", readings: [{ key: "pils-fv1", vessel: "FV1", reading: "No readings yet" }] },
-    { key: "b0413", batchNo: "B-0413", brand: "Stout", recipe: "Stout", plannedOn: "Aug 31, 2026", plannedBbl: 15, vessel: "FV3, FV4", readings: [{ key: "stout-fv3", vessel: "FV3", reading: "0.0 °P · pH 4.2 · 2d ago" }, { key: "stout-fv4", vessel: "FV4", reading: "5.2 °P · 68 °F · 1d ago", abv: "5.4%", attenuation: "67%", state: "Fermenting" }] },
-    { key: "b0414", batchNo: "B-0414", brand: "Porter", recipe: "Robust porter", plannedOn: "Sep 1, 2026", plannedBbl: 10, vessel: null, readings: [] },
+    { key: "b0409", batchNo: "B-0409", brand: "Pils", recipe: "Pils", plannedOn: "Aug 28, 2026", brewedOn: "Aug 28, 2026", plannedBbl: 15, vessel: "FV1", readings: [{ key: "pils-fv1", vessel: "FV1", reading: "No readings yet" }] },
+    { key: "b0413", batchNo: "B-0413", brand: "Stout", recipe: "Stout", plannedOn: "Aug 31, 2026", brewedOn: "Sep 1, 2026", plannedBbl: 15, vessel: "FV3, FV4", readings: [{ key: "stout-fv3", vessel: "FV3", reading: "0.0 °P · pH 4.2 · 2d ago" }, { key: "stout-fv4", vessel: "FV4", reading: "5.2 °P · 68 °F · 1d ago", abv: "5.4%", attenuation: "67%", state: "Fermenting" }] },
+    { key: "b0414", batchNo: "B-0414", brand: "Porter", recipe: "Robust porter", plannedOn: "Sep 1, 2026", brewedOn: "Sep 1, 2026", plannedBbl: 10, vessel: null, readings: [] },
   ],
   completed: [
-    { key: "b0401", batchNo: "B-0401", brand: "Amber ale", recipe: "Amber ale", plannedOn: "Aug 2, 2026", plannedBbl: 10, vessel: null, abv: "5.6%", attenuation: "78%" },
+    { key: "b0401", batchNo: "B-0401", brand: "Amber ale", recipe: "Amber ale", plannedOn: "Aug 2, 2026", completedOn: "Aug 23, 2026", plannedBbl: 10, vessel: null, abv: "5.6%", attenuation: "78%" },
   ],
   cancelled: [
     { key: "b0412", batchNo: "B-0412", brand: null, recipe: "Pale ale", plannedOn: "Aug 30, 2026", plannedBbl: 15, vessel: null },
@@ -126,7 +127,8 @@ const quarryIngredients: BrewIngredient[] = ([
   { key: "nelson", name: "Valley Hops Nelson Sauvin 2026", materialId: "nelson", stage: "whirlpool", plan: 44, unit: "lb", packSize: 44, source: { lot: "NS-26-114", bin: "Hop freezer / F1", materialId: "nelson", locationId: "hop-freezer", binId: "f1", lotId: "ns-26-114" } },
 ] satisfies Omit<BrewIngredient, "packs" | "loose">[]).map(startAtPlan);
 
-const quarryVessels = [1, 2, 3, 4, 5, 6].map(n => ({ id: `fv${n}`, name: `FV${n}`, kind: "fermenter", capacity_bbl: 25.5 }));
+/** FV1 still holds Pils, so the Vessel pick marks it in use. */
+const quarryVessels = [1, 2, 3, 4, 5, 6].map(n => ({ id: `fv${n}`, name: `FV${n}`, kind: "fermenter", capacity_bbl: 25.5, ...(n === 1 && { holding: "Pils · B-0409" }) }));
 
 /** Quarry's plan after knockout at 22 bbl: its stages, a yeast pitch on day 0 and a dry hop on day 4. */
 const quarryLater = cellarPlanRows({
@@ -227,20 +229,23 @@ export const runClosedHazy: RunClosedViewModel = {
   records: [{ id: "material-record", created_at: "2026-09-05", corrects_id: null, correction_reason: null, planned: packagingPlan.planned, actuals: [{ material_id: "cans", material_name: "Cans", unit: "each", location_id: "warehouse", location_name: "Warehouse", bin_id: "dry", bin_name: "Dry", lot_id: null, lot_code: null, qty_used: 2832, qty_loss: 6, qty_unused: 12 }] }],
   correction: { plan: packagingPlan, locations: closePackagingRunHazy.closeFields!.locations, bins: closePackagingRunHazy.closeFields!.bins, rows: closePackagingRunHazy.closeFields!.actuals, reason: "" },
   bblDrawn: 40,
+  // The run left FV3 a small heel, so the frame draws the Complete batch prompt.
+  heel: heelPrompt("fv3-hazy", [{ occupancy_id: "fv3-hazy", vessel_name: "FV3", batch_id: "batch-0416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 }], [])?.text,
   lot: { id: "lot-hazy", code: "L-260905-HZ", packaged_on: "2026-09-05", best_by: null },
   outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118 }],
   timeZone: DEMO_TIME_ZONE,
 };
 
 /** The brands a recipe can be brewed toward: what the Brand pick in Recipe's sentence offers. */
-const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils" }, { id: "stout", name: "Stout" }];
+const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils", alias: "Lager Series #3" }, { id: "stout", name: "Stout" }];
 
-/** list_recipes rows, drawn by the live adapter: two written recipes, and one saved by name with no sheet yet. */
+/** list_recipes rows, drawn by the live adapter: two written recipes titled by their brands (one with an alias, one
+ *  whose own name adds a description), and one saved by name with no brand and no sheet yet. */
 export const recipesList: RecipesSnapshot = {
   recipes: [
-    { id: "saison", name: "Farmhouse saison", brand: null, latest_version: null, added: "Nov 12, 2026" },
-    { id: "hazy", name: "Hazy IPA", brand: "Hazy IPA", latest_version: 4, added: "Oct 2, 2026" },
-    { id: "pils", name: "Pils", brand: "Pils", latest_version: 3, added: "Aug 18, 2026" },
+    { id: "saison", title: "Farmhouse saison", description: null, brand_id: null, latest_version: null, added: "Nov 12, 2026" },
+    { id: "hazy", title: "Hazy IPA", description: "Soft hazy", brand_id: "hazy", latest_version: 4, added: "Oct 2, 2026" },
+    { id: "pils", title: "Pils · Lager Series #3", description: null, brand_id: "pils", latest_version: 3, added: "Aug 18, 2026" },
   ],
 };
 
@@ -342,11 +347,13 @@ const HAZY_COST_MATERIAL = { name: (title: string) => title, unit: (title: strin
 /** Hazy IPA as saved (its fourth copy underneath, which the page never names), with no unsaved change. */
 export const recipeHazyV4: RecipeViewModel = {
   title: "Hazy IPA",
+  // The recipe's own name, which adds to its brand title.
+  description: "Soft hazy",
   // The saved date, and that save's change note for the Last change line.
   saved: "Aug 28, 2026",
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
-  brand: { value: "hazy", options: [{ value: "", label: "No brand yet" }, ...recipeBrandOptions.map((b) => ({ value: b.id, label: b.name }))] },
+  brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }) },
   priceGroup: "3",
   priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
@@ -384,6 +391,8 @@ export const cellarTransferPils = {
   ],
   vessels: [{ id: "bt1", name: "BT1", capacity_bbl: 10 }, { id: "bt2", name: "BT2", capacity_bbl: 10 }],
   plannedBatches: [{ id: "b-0420", label: "Dry-Hopped Pils · B-0420" }], toBatchId: "",
+  brands: [{ id: "fruited", name: "Fruited Sour" }], newBrandId: "",
+  on: "2026-09-08", today: "2026-09-08",
 };
 /** The same transfer into the empty BT2, starting the planned batch there. */
 export const cellarTransferPlannedBatch = { ...cellarTransferPils, toId: "bt2", toBatchId: "b-0420" };

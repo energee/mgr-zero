@@ -1,6 +1,7 @@
 // app/(app)/compliance/lots/[id]/page.tsx — Lot trace (screen record Lot
 // trace): the lot, its packaging run, tank and batch, and every ledger
-// movement that names the lot, with the actual shipment recipients.
+// movement that names the lot, each reference linking its source document when
+// the viewer's roles can open it, with the actual shipment recipients.
 import { cache } from "react";
 import { LotTraceView } from "@/components/mgr/views/lot-trace";
 import { getActiveBrewery } from "@/lib/brewery";
@@ -27,5 +28,5 @@ const getLotTracePageData = cache(async function getLotTracePageData(id: string)
 export default async function LotTracePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, trace } = await getLotTracePageData(id);
-  return <LotTraceView model={toLotTraceViewProps(trace, brewery.timeZone, "/compliance")} tape={null} />;
+  return <LotTraceView model={toLotTraceViewProps(trace, brewery.timeZone, "/compliance", brewery.roles)} tape={null} />;
 }

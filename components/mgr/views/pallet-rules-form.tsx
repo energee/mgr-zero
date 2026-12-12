@@ -1,7 +1,7 @@
 // components/mgr/views/pallet-rules-form.tsx — the Pallets section of
 // Settings: how much a pallet carries, how tall it may stand, and the ways one
-// keg layer loads. The portal's pallet line and "Fill the pallet"
-// follow it (lib/mgr/pallet-fit.ts). Its own form, saved only by Save pallets.
+// keg layer can load (options; a pallet stacks at most two layers). The
+// portal's pallet line and "Fill the pallet" follow it (lib/mgr/pallet-fit.ts). Its own form, saved only by Save pallets.
 "use client";
 
 import { useId, useState } from "react";
@@ -25,7 +25,7 @@ export function PalletRulesFormView({ initial, sizes, onSave, busy = false, erro
   const setLayers = (kegLayers: PalletRulesValues["kegLayers"]) => setValues((current) => ({ ...current, kegLayers }));
   const number = (key: "maxLb" | "maxHeightIn" | "palletHeightIn", label: string, help: string, range: { min: number; max: number; step?: number }) => (
     <div className="flex min-w-0 flex-col gap-2">
-      {E.edit(label, values[key], "number", undefined, { contextualLabels: true, id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
+      {E.edit(label, values[key], "number", undefined, { id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
       <FieldDescription id={`${id}-${key}-help`}>{help}</FieldDescription>
     </div>
   );
@@ -40,12 +40,14 @@ export function PalletRulesFormView({ initial, sizes, onSave, busy = false, erro
       </div>
       <section aria-label="Keg layers" className="flex flex-col gap-3">
         {E.group("Keg layers")}
-        <FieldDescription>Each row is one way a layer of kegs loads. A pallet takes at most two keg layers, and cases wherever height is left. With no rows, each keg format&apos;s pallet fit is a layer.</FieldDescription>
-        {values.kegLayers.map((row, index) => <div key={index} role="group" aria-label={`Keg layer ${index + 1}`} className="flex items-end gap-3">
-          {sizes.map((size) => <div key={size} className="min-w-0 flex-1">
-            {E.edit(`${SIZE_LABEL[size] ?? size} kegs, layer ${index + 1}`, row[size] ?? "", "number", undefined, { min: 0, max: 500, step: 1, onChange: (count: string) => setLayers(values.kegLayers.map((r, n) => (n === index ? { ...r, [size]: count } : r))) })}
-          </div>)}
-          {E.btn("Remove", "ghost", undefined, () => setLayers(values.kegLayers.filter((_, n) => n !== index)))}
+        <FieldDescription>Each option is one way a single layer of kegs can load, such as 6 half kegs and 6 sixtels. List as many options as you use. A pallet stacks at most two keg layers, each loaded one of these ways, and cases wherever height is left. With no options, each keg format&apos;s pallet fit is a layer.</FieldDescription>
+        {/* An option is a heading row (name and Remove) over one count per size: stacked full width on a phone, side by side on desk. */}
+        {values.kegLayers.map((row, index) => <div key={index} role="group" aria-label={`Keg layer option ${index + 1}`} className="flex flex-col gap-2">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+            <span className="text-sm font-medium">Option {index + 1}</span>
+            {E.btn("Remove", "ghost", undefined, () => setLayers(values.kegLayers.filter((_, n) => n !== index)))}
+          </div>
+          {E.cols(...sizes.map((size) => E.edit(`${SIZE_LABEL[size] ?? size} kegs, option ${index + 1}`, row[size] ?? "", "number", undefined, { min: 0, max: 500, step: 1, onChange: (count: string) => setLayers(values.kegLayers.map((r, n) => (n === index ? { ...r, [size]: count } : r))) })))}
         </div>)}
         {E.btn("Add keg layer", "g", undefined, () => setLayers([...values.kegLayers, {}]))}
       </section>

@@ -147,7 +147,7 @@ jobs:
 
       - name: Run dream
         if: steps.window.outputs.new == 'true'
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -328,6 +328,25 @@ jobs:
             gh pr edit "$EXPECTED_PR" --title "dream: agent doc maintenance" --body "$body"
           else
             gh pr create --base main --head dreaming/main --title "dream: agent doc maintenance" --body "$body"
+          fi
+          # A dream that changes only the logs merges itself once the required check passes:
+          # "Dreaming stale" fired four times in five weeks on dreams waiting for a person.
+          # One that touches the rules agents follow (AGENTS.md, ARCHITECTURE.md, an agent
+          # definition) stays for a person to read. dream-paths is the whole PR against main.
+          # Needs the repository setting "Allow auto-merge".
+          logs_only=true
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .agents/MEMORY.md|.agents/PROGRESS.md|.agents/DRIFT.md|TODO.md) ;;
+              *) logs_only=false ;;
+            esac
+          done < "$RUNNER_TEMP/dream-paths"
+          pr=$(gh pr list --base main --head dreaming/main --state open --json number --jq '.[0].number')
+          if [ "$logs_only" = true ]; then
+            gh pr merge "$pr" --auto --merge
+          elif [ "$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            # An earlier log-only run armed this PR; this run added a rule change.
+            gh pr merge "$pr" --disable-auto
           fi
 
       - name: Advance the last-checked marker

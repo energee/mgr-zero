@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialOrderChoices, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOption } from "@/lib/order-form-rules";
+import { initialOrderChoices, isUnavailableSku, orderFormReadiness, orderQtyError, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
 
 const catalog = { customers: 1, locations: 1, skus: 1 };
 const line = { skuId: "sku-1", qty: "12" };
@@ -54,6 +54,12 @@ describe("orderFormReadiness", () => {
     expect(orderFormReadiness({ ...base, toLocationId: "" }).submittable).toBe(false);
   });
 
+  it("refuses a taproom transfer to its own source location", () => {
+    const same = orderFormReadiness({ kind: "taproom_transfer", customerId: "", shipToId: "", fromLocationId: "l1", toLocationId: "l1", lines: [line], catalog });
+    expect(same.submittable).toBe(false);
+    expect(same.reason).toContain("a destination other than the source");
+  });
+
   it("an empty catalog yields a hint naming what to create first", () => {
     const empty = { kind: "wholesale" as const, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }] };
     expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 0, skus: 0 } }).hint)
@@ -95,12 +101,21 @@ describe("SKU picker", () => {
     expect(skuPickerChannel("wholesale", undefined)).toBeUndefined();
     expect(skuPickerChannel("taproom_transfer", { sale_channel_id: "wholesale" })).toBeUndefined();
   });
-  it("labels a SKU with its brand when it has one", () => {
-    expect(toSkuOption({ id: "s", name: "½ bbl", brands: { name: "Hazy IPA" } })).toEqual({ id: "s", label: "Hazy IPA · ½ bbl" });
-    expect(toSkuOption({ id: "s", name: "½ bbl", brands: null })).toEqual({ id: "s", label: "½ bbl" });
+  it("names a SKU by its brand and format, with the brand's alias after, as order lines do", () => {
+    expect(toSkuOptions([{ id: "s", name: "Animal #31 · Case", brands: { name: "Masai Giraffe", alias: "Animal #31" }, formats: { name: "Case" } }]))
+      .toEqual([{ id: "s", label: "Masai Giraffe · Case · Animal #31" }]);
+    expect(toSkuOptions([{ id: "s", name: "Hazy IPA · ½ bbl", brands: { name: "Hazy IPA", alias: null }, formats: { name: "½ bbl" } }]))
+      .toEqual([{ id: "s", label: "Hazy IPA · ½ bbl" }]);
   });
-  it("does not repeat a brand already at the start of the SKU name", () => {
-    expect(toSkuOption({ id: "s", name: "Hazy IPA · ½ bbl", brands: { name: "Hazy IPA" } })).toEqual({ id: "s", label: "Hazy IPA · ½ bbl" });
+  it("keeps a SKU read without brand and format under its own name", () => {
+    expect(toSkuOptions([{ id: "s", name: "½ bbl", brands: null, formats: null }])).toEqual([{ id: "s", label: "½ bbl" }]);
+  });
+  it("sorts the options by the name they show, not the stored SKU name", () => {
+    const options = toSkuOptions([
+      { id: "a", name: "Amphibian #8 · Case", brands: { name: "Tree Frog", alias: "Amphibian #8" }, formats: { name: "Case" } },
+      { id: "b", name: "Badger · Case", brands: { name: "Badger", alias: null }, formats: { name: "Case" } },
+    ]);
+    expect(options.map(o => o.id)).toEqual(["b", "a"]);
   });
 });
 
@@ -130,5 +145,17 @@ describe("initialOrderChoices (#1506)", () => {
     expect(initialOrderChoices(customers, [warehouse, { id: "l2" }], undefined, "gone").fromLocationId).toBe("");
     expect(initialOrderChoices(customers, [warehouse, { id: "l2" }], undefined, null).fromLocationId).toBe("");
     expect(initialOrderChoices(customers, [warehouse], undefined, "l2").fromLocationId).toBe("l1");
+  });
+});
+
+describe("orderQtyError", () => {
+  it("refuses a blank, zero, negative or too large quantity under the field, with no line number", () => {
+    for (const qty of ["", "0", "-3", "abc"]) expect(orderQtyError(qty)).toBe("Enter a quantity above zero.");
+    expect(orderQtyError("10000000000")).toBe("Enter at most 9,999,999,999.99.");
+    expect(orderQtyError("1e3")).toMatch(/exponent notation/);
+  });
+
+  it("accepts a positive quantity, however far it is over stock", () => {
+    for (const qty of ["1", "0.5", "999"]) expect(orderQtyError(qty)).toBeUndefined();
   });
 });

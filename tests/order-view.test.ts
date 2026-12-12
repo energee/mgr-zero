@@ -101,11 +101,11 @@ describe("Order view loop", () => {
   it("draws Ordered as the shared number field, plus Reason, when lines can be adjusted in place", () => {
     const model = toOrderViewProps(orderConfirmedWholesale);
     const read = renderToStaticMarkup(createElement(OrderView, { model }));
-    expect(read).not.toMatch(/aria-label="Decrease"/);
+    expect(read).not.toMatch(/aria-label="Decrease/);
     const key = model.lines[0].key;
     const edit = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "7" }, onQuantity: () => {}, reason: "", onReason: () => {}, lineActions: "SAVE" }));
     // Desktop table and phone list each draw one field per line.
-    expect(edit.match(/aria-label="Decrease"/g)).toHaveLength(model.lines.length * 2);
+    expect(edit.match(/aria-label="Decrease /g)).toHaveLength(model.lines.length * 2);
     expect(edit).toMatch(/value="7"/);
     expect(edit).toMatch(/Reason/);
     expect(edit).toContain("SAVE");
@@ -175,14 +175,16 @@ describe("Order view loop", () => {
     expect(model.customer).toBe("Al’s Bar");
     expect(model.kind).toBe("Wholesale");
     expect(model.currentState).toBe("Picked · restock pending");
-    expect(model.next).toBe("Next: put back");
+    expect(model.next).toBe("Next: Put back");
     expect(model.facts).toContainEqual({ label: "Customer PO", value: "4471" });
     expect(model.facts).toContainEqual({ label: "Fulfillment source", value: "Warehouse" });
     expect(model.facts).toContainEqual({ label: "Ship-to", value: "Main · Columbus, OH" });
-    expect(model.facts).toContainEqual({ label: "Requested ship date", value: "Not specified" });
+    // The orders list says "Not scheduled" for the same missing date; the page agrees.
+    expect(model.facts).toContainEqual({ label: "Requested ship date", value: "Not scheduled" });
     expect(model.putBackHref).toBe("#");
     expect(model.lines[0]).toMatchObject({ ordered: "4", picked: "4", shipped: "Not recorded", atp: "11", unitPrice: "$150.00", amount: "$600.00" });
-    expect(model.lines[1]).toMatchObject({ atp: "Not supplied", warning: "Picked 10, more than ordered" });
+    // get_order asks the atp view for every line's SKU, so a SKU it has no row for has none available.
+    expect(model.lines[1]).toMatchObject({ atp: "0", warning: "Picked 10, more than ordered" });
     expect(model.events.at(-1)).toMatchObject({ event: "Lines adjusted", detail: "Pils · 16 oz case 10 to Pils · 16 oz case 7 (customer cut)" });
   });
 
@@ -221,9 +223,9 @@ describe("Order view loop", () => {
   it("names a shipped order by its delivery stop, and the page passes the stop's outcome (#1483)", () => {
     const shipped = { ...orderPickedRestock.order, status: "shipped" as const, needs_restock: false };
     const delivered = toOrderViewProps({ ...orderPickedRestock, order: shipped, deliveryOutcome: "delivered" });
-    expect([delivered.currentState, delivered.next]).toEqual(["Delivered", "Next: none"]);
+    expect([delivered.currentState, delivered.next]).toEqual(["Delivered", "Next: None"]);
     const open = toOrderViewProps({ ...orderPickedRestock, order: shipped, deliveryOutcome: null });
-    expect([open.currentState, open.next]).toEqual(["Shipped", "Next: delivered or returned"]);
+    expect([open.currentState, open.next]).toEqual(["Shipped", "Next: Delivered or returned"]);
     expect(readFileSync(PAGE, "utf8")).toMatch(/deliveryOutcome: shipment\?\.deliveries\[0\]\?\.outcome \?\? null/);
   });
 
@@ -301,6 +303,16 @@ describe("Order view loop", () => {
       expect(line).toMatch(/margin.*withheld/i);
     });
 
+    it("says no shipped stock was recorded rather than a $0.00 cost", () => {
+      expect(costLine({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null })).toBe("No shipped stock recorded");
+    });
+
+    it("names the day a shipped order shipped, in the brewery's time zone", () => {
+      const model = toOrderViewProps({ ...shipped, timeZone: "America/New_York", order: { ...shipped.order, shipped_at: "2026-11-12T02:30:00Z" } });
+      expect(model.facts).toContainEqual({ label: "Shipped", value: "Nov 11, 2026" });
+      expect(toOrderViewProps(orderPickedRestock).facts.map(f => f.label)).not.toContain("Shipped");
+    });
+
     it("draws nothing without get_order_cogs data or before the order ships", () => {
       expect(costLine(undefined)).toBeUndefined();
       expect(costLine({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 95.8 }, orderPickedRestock)).toBeUndefined();
@@ -316,14 +328,14 @@ describe("Order view loop", () => {
     const mixed = { ...orderPickedRestock, order: { ...orderPickedRestock.order, status: "confirmed" as const, repick_since: "2026-09-02T14:00:00.000Z" } };
     const model = toOrderViewProps(mixed);
     expect(model.putBackHref).toBe("#");
-    expect(model.next).toBe("Next: put back");
+    expect(model.next).toBe("Next: Put back");
   });
 
   it("a cancelled order holding staged beer offers Put back on its own page", () => {
     const cancelled = { ...orderPickedRestock, order: { ...orderPickedRestock.order, status: "cancelled" as const } };
     const model = toOrderViewProps(cancelled);
     expect(model.putBackHref).toBe("#");
-    expect(model.next).toBe("Next: put back");
+    expect(model.next).toBe("Next: Put back");
   });
 
   it("the Order inventory record is OrderView painted from that fixture", () => {
@@ -520,10 +532,10 @@ describe("Order view loop", () => {
       expect(html(transfer)).not.toMatch(/before tax|Items estimate/);
     });
 
-    it("keeps 0 as 0 and missing as unavailable", () => {
+    it("keeps 0 as 0, an unrecorded count as Not recorded, and a SKU with no availability row as 0", () => {
       const zero = { ...orderConfirmedWholesale, lines: [{ ...orderConfirmedWholesale.lines[1]!, qty_picked: 0, qty_shipped: 0 }] };
       expect(toOrderViewProps(zero).lines[0]).toMatchObject({ ordered: "3", picked: "0", shipped: "0", atp: "0" });
-      expect(toOrderViewProps(orderConfirmedWholesale).lines[2]).toMatchObject({ picked: "Not recorded", shipped: "Not recorded", atp: "Not supplied" });
+      expect(toOrderViewProps(orderConfirmedWholesale).lines[2]).toMatchObject({ picked: "Not recorded", shipped: "Not recorded", atp: "0" });
       expect(toOrderViewProps({ ...orderConfirmedWholesale, lines: [{ ...orderConfirmedWholesale.lines[0]!, qty_ordered: 2.25 }] }).lines[0]?.ordered).toBe("2.25");
     });
 
@@ -574,5 +586,15 @@ describe("ordered line names", () => {
   it("keeps the SKU name when the read carries no brand and format", () => {
     const [first] = orderConfirmedWholesale.lines;
     expect(toOrderViewProps(orderConfirmedWholesale).lines.find(l => l.key === first.id)?.name).toBe(first.skus?.name);
+  });
+});
+
+describe("Order page quantity correction", () => {
+  it("draws an edited Ordered quantity's correction under its field, on desk and phone", () => {
+    const model = toOrderViewProps(orderConfirmedWholesale);
+    const key = model.lines[0]!.key;
+    const html = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "-3" }, quantityErrors: { [key]: "Enter a quantity above zero." }, onQuantity: () => {} }));
+    // The table (desk) and the list (phone) each draw the field.
+    expect(html.match(/Enter a quantity above zero\./g)).toHaveLength(2);
   });
 });

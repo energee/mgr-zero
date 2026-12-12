@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedMaterial, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import { platoToSg } from "@/lib/recipe-gravity";
+import { platoToSg, sgToPlato } from "@/lib/recipe-gravity";
 import type { RecipeOutcome } from "@/lib/mgr/recipe-view";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -383,6 +383,30 @@ describe("get_recipe_outcomes on a shared grain bill", () => {
     const hopsOnly = await createRecipe("Pool hops only");
     for (const perBblQty of [1, 2]) await historical(await schedule(await bill(hopsOnly, [{ materialId: hop, perBblQty, stage: "boil" }]), 10, "2025-04-01"), "2025-04-01", 10);
     expect((await outcomesOf(hopsOnly)).map((o) => o.sameGrainBill)).toEqual([false, false]);
+  });
+
+  it("predicts a kettle sugar's full points, reads the grain's efficiency, and pools on the mash lines alone", async () => {
+    // Its own grain, so no batch above shares the bill: 40 lb of malt at 1.038, plus 2 lb of sugar at 1.044 at boil.
+    const grain = await seedMaterial(owner.breweryId, { name: "Sugar test malt", category: "malt", extractPotential: 1.038 });
+    const sugar = await seedMaterial(owner.breweryId, { name: "Sugar test crystals", category: "adjunct", extractPotential: 1.044 });
+    const sugared = await createRecipe("Pool sugared");
+    const withSugar = await bill(sugared, [{ materialId: grain, perBblQty: 40, stage: "mash" }, { materialId: sugar, perBblQty: 2, stage: "boil" }]);
+    const plain = await bill(await createRecipe("Pool unsugared"), [{ materialId: grain, perBblQty: 40, stage: "mash" }]);
+    const [grainPoints, sugarPoints] = [(40 * 38) / 31, (2 * 44) / 31];
+    ids.sugared = await schedule(withSugar, 10, "2025-05-10");
+    await historical(ids.sugared, "2025-05-10", 10);
+    await reading(ids.sugared, "2025-05-10", 12);
+    ids.unsugared = await schedule(plain, 10, "2025-05-11");
+    await historical(ids.unsugared, "2025-05-11", 10);
+    await reading(ids.unsugared, "2025-05-11", 11);
+
+    const rows = await outcomesOf(sugared);
+    const own = rows.find((o) => o.batchId === ids.sugared)!;
+    const ogSg = 1 + (grainPoints * 0.75 + sugarPoints) / 1000;
+    expect(own.predicted!.ogPlato).toBeCloseTo(sgToPlato(ogSg), 6);
+    // The sugar is in the measured OG and taken back out, so the figure is the grain's alone.
+    expect(own.brewhouseEfficiency).toBeCloseTo(((platoToSg(12) - 1) * 1000 - sugarPoints) / grainPoints, 6);
+    expect(rows.map((o) => [o.batchId, o.sameGrainBill])).toEqual([[ids.unsugared, true], [ids.sugared, true]]);
   });
 
   it("never pools another brewery's identical recipe, either way", async () => {

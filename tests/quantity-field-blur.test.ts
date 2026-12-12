@@ -32,7 +32,7 @@ it.each(["par", "standing", "repack"] as const)("marks only the %s quantity afte
     try {
       tree = kind === "repack"
         ? RepackView({ model: toRepackView({ parent: "Lantern Pils · case", unit: "case", qty: "-2", composition: null }), footer: null, onQuantity: () => {} })
-        : ReplenishmentQuantityView({ kind, skus: [{ id: "sku", name: "Lantern Pils" }], skuId: "sku", qty: "-1", onQuantity: () => {} });
+        : ReplenishmentQuantityView({ kind, location: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils" }], skuId: "sku", qty: "-1", onQuantity: () => {} });
       return tree;
     } finally { harness.active = false; }
   }

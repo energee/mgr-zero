@@ -1,19 +1,32 @@
-# .github/workflows/doc-agent-watch.yml — makes a broken doc agent, or a broken
-# hosted job, visible.
+# .github/workflows/doc-agent-watch.yml — makes a broken doc agent, a broken
+# hosted job, or a broken production deploy visible.
 #
 # Dreaming failed 13 days running (2026-09-29 to 2026-10-11) on one allowlist
 # line, and nothing told anyone. `hosted jobs` failed 20 runs in a row (404 from
 # a stale production build) the same way. This opens one issue per problem: a
 # run of any watched workflow that did not succeed, or no `dream:` commit on
 # main for 3 days while main moved. Doc agent failures comment on the open issue.
-# Hosted jobs deduplicate by failed job name, so repeated five-minute failures
-# stay quiet but a different failing worker opens its own issue.
+# Hosted jobs deduplicate by failed job name, so repeated hourly failures
+# stay quiet but a different failing worker opens its own issue. A hosted job's
+# issue closes when that job next succeeds, even in a run where another job
+# fails, and reopens if it fails again, so one thread holds a flapping job's
+# notes. The two catch-all titles ("workflow startup", "hosted jobs") name no
+# job and close only on a fully green run. order-email is labeled high
+# severity: its 401s ran 19 days behind an issue (#1700).
+#
+# Every merge to main deploys production (scripts/vercel-build.sh runs
+# `supabase db push`, then `next build`), and nothing checked that it worked.
+# Vercel posts a GitHub deployment status for each deploy. A Production status
+# of failure or error opens (or reopens, or comments on) one high-severity
+# "Production deploy failing" issue. A success requests $MGR_URL/login: if the
+# page does not serve, the same issue opens; if it does, the issue closes.
 name: doc agent watch
 
 on:
   workflow_run:
     workflows: ["Dreaming", "documentation agent", "http api agent", "hosted jobs"]
     types: [completed]
+  deployment_status:
   schedule:
     - cron: '0 13 * * *' # daily, after the 09:00 UTC dream has had time to run
 
@@ -59,10 +72,84 @@ jobs:
             if [ "$NAME" = "hosted jobs" ]; then title="Hosted job failing: $job"; else title="Doc agent failing: $NAME"; fi
             body="The **$NAME / $job** workflow job ended \`$CONCLUSION\`: $URL"
             open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
-            if [ -z "$open" ]; then gh issue create --title "$title" --body "$body"
+            closed=""
+            if [ -z "$open" ] && [ "$NAME" = "hosted jobs" ]; then
+              closed=$(gh issue list --state closed --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+            fi
+            labels=()
+            [ "$job" != order-email ] || labels=(--label "severity: high")
+            if [ -n "$closed" ]; then gh issue reopen "$closed" --comment "$body"
+            elif [ -z "$open" ]; then gh issue create --title "$title" --body "$body" "${labels[@]}"
             elif [ "$NAME" = "hosted jobs" ]; then echo "hosted job $job issue #$open already open; not commenting"
             else gh issue comment "$open" --body "$body"; fi
           done <<< "$jobs"
+
+  recovered:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'hosted jobs' &&
+      contains(fromJSON('["success","failure","timed_out"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - name: Close the failure issue of each hosted job that succeeded
+        env:
+          URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          # The job list can be empty just after the run completes (#1699), so retry.
+          for attempt in 1 2 3 4 5; do
+            all=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | [.conclusion, .name] | @tsv')
+            [ -z "$all" ] || break
+            [ "$attempt" = 5 ] || sleep 10
+          done
+          jobs=$(printf '%s\n' "$all" | awk -F'\t' '$1 == "success" { print $2 }')
+          [ "$CONCLUSION" != success ] || jobs=$(printf '%s\nworkflow startup\nhosted jobs' "$jobs")
+          while IFS= read -r job; do
+            [ -n "$job" ] || continue
+            title="Hosted job failing: $job"
+            open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+            [ -z "$open" ] || gh issue close "$open" --comment "**$job** succeeded again: $URL"
+          done <<< "$jobs"
+
+  production-deploy:
+    # "inactive" (a deploy replaced by a newer one) and "pending" are skipped.
+    if: >-
+      github.event_name == 'deployment_status' &&
+      github.event.deployment_status.environment == 'Production' &&
+      contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update, or close the production deploy issue
+        env:
+          STATE: ${{ github.event.deployment_status.state }}
+          URL: ${{ github.event.deployment_status.target_url }}
+          DESCRIPTION: ${{ github.event.deployment_status.description }}
+          SHA: ${{ github.event.deployment.sha }}
+          MGR_URL: ${{ vars.MGR_URL }}
+        run: |
+          title="Production deploy failing"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ "$STATE" = success ]; then
+            [ -n "$MGR_URL" ] || { echo "::error::MGR_URL repository variable is required"; exit 1; }
+            if curl -sS --fail-with-body --location --max-redirs 0 --max-time 60 -o /dev/null "$MGR_URL/login"; then
+              [ -z "$open" ] || gh issue close "$open" --comment "Production deploy of \`$SHA\` succeeded and $MGR_URL/login serves: $URL"
+              exit 0
+            fi
+            body="Production deploy of \`$SHA\` succeeded, but $MGR_URL/login did not serve: $URL"
+          else
+            body="Production deploy of \`$SHA\` ended \`$STATE\`: $URL $DESCRIPTION"
+          fi
+          closed=""
+          [ -n "$open" ] || closed=$(gh issue list --state closed --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"
+          elif [ -n "$closed" ]; then gh issue reopen "$closed" --comment "$body"
+          else gh issue create --title "$title" --body "$body" --label "severity: high"; fi
 
   stale-dream:
     if: github.event_name == 'schedule'

@@ -36,7 +36,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
     {E.back("Cellar", model.title, undefined, model.backHref, "Cellar map")}
     {model.retired && E.info("This vessel is retired. It is out of the cellar and takes no new beer; its batch history stays.")}
     {model.readings && <>
-      {model.occupancy ? E.nav(model.occupancy.title, model.occupancy.detail, model.occupancy.warning ? "w" : "", undefined, model.occupancy.href) : E.blank("No open occupancy")}
+      {model.occupancy ? E.nav(model.occupancy.title, model.occupancy.detail, model.occupancy.warning ? "w" : "", undefined, model.occupancy.href) : E.blank("Empty")}
       {(model.readingHref || actions) && <div className="flex flex-wrap gap-2">{model.readingHref && E.btn("Reading", "p", model.readingHref)}{actions}</div>}
       {E.ttl("Reading history")}
       {model.readings.history.length ? model.readings.history.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail, row.who)}</Fragment>) : E.blank("No readings yet")}

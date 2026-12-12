@@ -13,16 +13,19 @@
 # builds it (reset when the migrations changed), under one exclusive lock held
 # from the reset through the vitest run, so the identity guard in
 # tests/test-db-lock.setup.ts sees this PR's migrations and no reset intervenes.
+# Inside that lock it regenerates lib/supabase/database.generated.ts from the
+# database test-db.sh just reset (its DATABASE_URL), then type-checks and commits
+# any change, so a Supabase CLI bump lands without a hand fix.
 #
 # Exit codes: 2 merge conflict (resolve by hand, commit, rerun), 3 local proof
 # failed (including an added migration that sorts before main's newest, which
 # `supabase db push` refuses: rename it later, rerun), 4 CI failed for a real
 # reason, 5 push did not land, 6 main gained a migration since the sync (rerun
-# to resync), 7 no claude-code-review.yml run passed both its simplify and
-# claude-review jobs (read that run; the `review` label reruns it), 8 no CI run
+# to resync), 7 no claude-code-review.yml run passed its claude-review job
+# (read that run; the `review` label reruns it), 8 no CI run
 # appeared for the pushed commit (GitHub missed the push; push again).
 # Env: CLAUDE_SESSION_URL
-# (added as a Claude-Session trailer to the regeneration commit when set).
+# (added as a Claude-Session trailer to both regeneration commits when set).
 set -uo pipefail
 n=${1:?usage: scripts/land-pr.sh <pr> [--merge|--sync-only]}; do_merge=${2:-}
 ROOT=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
@@ -37,16 +40,17 @@ echo "== #$n $b @ $wt"
 [ "$(git branch --show-current)" = "$b" ] || { echo "wrong branch"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "dirty tree"; exit 1; }
 
-# Every human PR merges after one claude-code-review.yml run in which both jobs
-# succeeded: `simplify` (Claude Code's /simplify, which pushes its fixes to the
-# branch) and `claude-review`. Job success, not a comment, is the signal: the
-# review plugin posts nothing when no finding clears its confidence bar. That
-# workflow skips drafts, so mark the PR ready, or relabel it when no run passed,
-# then wait for the run before syncing: the sync below merges simplify's push.
+# Every human PR merges after one claude-code-review.yml run whose
+# `claude-review` job succeeded. That job fails unless the review posted its
+# `## Code review` summary for the PR's head, so job success is the signal.
+# That workflow skips drafts, so mark the PR ready, or relabel it when no run
+# passed, then wait for the run before syncing. A PR not yet synced with main
+# still runs its old workflow, which had a second job beside claude-review;
+# that run counts too, or such a PR could never reach the sync below.
 reviewed() {
   local id
   for id in $(gh run list --workflow claude-code-review.yml --branch "$b" --limit 10 --json databaseId --jq '.[].databaseId'); do
-    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join(",")')" = claude-review,simplify ] && return 0
+    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.name=="claude-review" and .conclusion=="success")]|length')" -gt 0 ] && return 0
   done
   return 1
 }
@@ -66,7 +70,7 @@ if [ "$do_merge" != --sync-only ] && [ "$gated" = true ] && ! reviewed; then
   fi
   sleep 30
   for _ in $(seq 40); do running || break; sleep 30; done
-  reviewed || { echo "#$n has no Claude Code Review run where simplify and claude-review both succeeded; read that run"; exit 7; }
+  reviewed || { echo "#$n has no Claude Code Review run where claude-review succeeded; read that run"; exit 7; }
 fi
 
 git fetch -q origin
@@ -103,11 +107,20 @@ tests=$(echo $tests | tr ' ' '\n' | sort -u | tr '\n' ' ')
 log=$(mktemp)
 # bunx drops the inherited lock descriptor; the direct vitest binary keeps it.
 bunx tsc --noEmit && bun run lint >/dev/null 2>&1 \
-  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && node_modules/.bin/vitest run "$@"' \
+  && perl scripts/test-db-lock.pl ex bash -c 'bash scripts/test-db.sh --locked-reset && SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io bun run types:database "$(sed -n "s/^DATABASE_URL=//p" .env.test.local)?sslmode=disable" && node_modules/.bin/vitest run "$@"' \
     land-pr $tests tests/migrations-applied.test.ts tests/docs.test.ts tests/api-docs.test.ts >"$log" 2>&1
 status=$?
 grep -E "Test Files|Tests |FAIL|×" "$log"
 [ $status = 0 ] || { echo "local proof failed (full log: $log)"; exit 3; }
+# Types regenerated on the reset test database: a Supabase CLI bump or a synced migration changes them.
+# Check, then commit, as separate steps (AGENTS.md Negative 17).
+if ! git diff --quiet -- lib/supabase/database.generated.ts; then
+  bunx tsc --noEmit || { echo "regenerated database types fail tsc"; exit 3; }
+  git add lib/supabase/database.generated.ts || exit 3
+  git commit -q -m "chore: regenerate database types${CLAUDE_SESSION_URL:+
+
+Claude-Session: $CLAUDE_SESSION_URL}" || { echo "could not commit regenerated database types"; exit 3; }
+fi
 
 git fetch -q origin
 if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$b")" ]; then

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { destinationChange, plannedBatchChoices, transferDestinations, transferPreview, transferReason } from "../lib/mgr/cellar-transfer-view";
+import { destinationChange, NEW_BATCH, plannedBatchChoices, transferDestinations, transferPreview, transferReason, transferSubmission } from "../lib/mgr/cellar-transfer-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CellarTransferView } from "../components/mgr/views/cellar-transfer";
@@ -42,6 +42,13 @@ describe("cellar transfer preview", () => {
     expect(transferReason({ ...cellarTransferPils, loss: "-1" })).toContain("loss of zero or more");
     expect(transferReason({ ...cellarTransferPils, occupancies: [] })).toContain("source tank");
   });
+  it("says the barrels exceed the tank instead of showing a negative remainder", () => {
+    const source = cellarTransferPils.occupancies.find(o => o.occupancy_id === cellarTransferPils.fromId)!;
+    const html = renderToStaticMarkup(createElement(CellarTransferView, { model: { ...cellarTransferPils, volume: "13" }, footer: null }));
+    expect(html).toContain(`More than ${source.vessel_name} holds (12.8 bbl)`);
+    expect(html).not.toContain("-0.2 bbl");
+    expect(renderToStaticMarkup(createElement(CellarTransferView, { model: { ...cellarTransferPils, volume: "3", loss: "10" }, footer: null }))).toContain(`More than ${source.vessel_name} holds (12.8 bbl)`);
+  });
   it("#1479 holds the volume to the room left in the destination", () => {
     // BT1 holds 7 of 10 bbl; BT2 is empty at 10 bbl.
     expect(transferReason({ ...cellarTransferPils, volume: "3.5" })).toBe("Still needed: at most 3 bbl into BT1.");
@@ -65,25 +72,54 @@ describe("cellar transfer preview", () => {
   it("starts a planned batch only in an empty destination", () => {
     // BT2 is empty; BT1 holds B-0412.
     expect(transferReason(cellarTransferPlannedBatch)).toBeNull();
-    expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1" })).toBe("Still needed: an empty destination vessel to start a planned batch.");
+    expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1" })).toBe("Still needed: an empty destination vessel to start another batch.");
     expect(transferReason({ ...cellarTransferPlannedBatch, toId: "bt1", toBatchId: "" })).toBeNull();
   });
   it("names a planned batch like an occupancy, brand then batch number", () => {
     expect(plannedBatchChoices([{ id: "a", batch_no: 420, brand_name: "Dry-Hopped Pils" }, { id: "b", batch_no: 421, brand_name: null }]))
       .toEqual([{ id: "a", label: "Dry-Hopped Pils · B-0420" }, { id: "b", label: "No brand yet · B-0421" }]);
   });
-  it("offers Start a planned batch only for an empty destination with a planned batch to start", () => {
+  it("offers Split into another batch only for an empty destination with a planned batch or a brand to start", () => {
     const render = (model: typeof cellarTransferPlannedBatch) => renderToStaticMarkup(createElement(CellarTransferView, { model, footer: null }));
     const offered = render(cellarTransferPlannedBatch);
-    expect(offered).toContain("Start a planned batch");
+    expect(offered).toContain("Split into another batch");
     // The preview names the batch the transfer starts; with none chosen the tank just opens a new occupancy.
     expect(offered).toContain("starts Dry-Hopped Pils · B-0420");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "" })).toContain("opens a new occupancy");
     expect(offered).toContain("Dry-Hopped Pils · B-0420");
     expect(offered).toContain("The beer moved becomes that batch.");
-    expect(render({ ...cellarTransferPlannedBatch, toId: "bt1" })).not.toContain("Start a planned batch");
-    expect(render({ ...cellarTransferPlannedBatch, toId: "" })).not.toContain("Start a planned batch");
-    expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [] })).not.toContain("Start a planned batch");
+    expect(render({ ...cellarTransferPlannedBatch, toId: "bt1" })).not.toContain("Split into another batch");
+    expect(render({ ...cellarTransferPlannedBatch, toId: "" })).not.toContain("Split into another batch");
+    expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [] })).toContain("Split into another batch");
+    expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [], brands: [] })).not.toContain("Split into another batch");
+  });
+  // #1970: the split plans its own batch, so no New batch step comes first.
+  it("splits into a new batch of a chosen brand in one command", () => {
+    const fresh = { ...cellarTransferPlannedBatch, toBatchId: NEW_BATCH };
+    const render = (model: typeof fresh) => renderToStaticMarkup(createElement(CellarTransferView, { model, footer: null }));
+    expect(render(fresh)).toContain("A new batch");
+    expect(render(fresh)).toContain("New batch&#x27;s brand");
+    expect(render(cellarTransferPlannedBatch)).not.toContain("New batch&#x27;s brand");
+    expect(transferReason(fresh)).toBe("Still needed: a brand for the new batch.");
+    const chosen = { ...fresh, newBrandId: "fruited" };
+    expect(transferReason(chosen)).toBeNull();
+    expect(render(chosen)).toContain("starts a new Fruited Sour batch");
+    expect(transferSubmission(chosen)).toEqual({ command: "split_batch",
+      input: { fromOccupancyId: "fv1-occupancy", toVesselId: "bt2", volumeBbl: 3, lossBbl: undefined, intendedBrandId: "fruited", transferredOn: undefined } });
+    expect(transferSubmission(cellarTransferPlannedBatch)).toEqual({ command: "record_cellar_transfer",
+      input: { fromOccupancyId: "fv1-occupancy", toVesselId: "bt2", volumeBbl: 3, lossBbl: undefined, toBatchId: "b-0420", transferredOn: undefined } });
+  });
+  // #1970: a transfer entered late lands on the day the beer moved.
+  it("sends Transferred on only for an earlier day, and refuses a missing or future one", () => {
+    const html = renderToStaticMarkup(createElement(CellarTransferView, { model: cellarTransferPils, footer: null }));
+    expect(html).toContain("Transferred on");
+    expect(html).toContain(`value="${cellarTransferPils.today}"`);
+    expect(transferSubmission({ ...cellarTransferPils, on: "2026-09-02" }).input.transferredOn).toBe("2026-09-02");
+    expect(transferSubmission(cellarTransferPils).input.transferredOn).toBeUndefined();
+    expect(transferReason({ ...cellarTransferPils, on: "2026-09-09" })).toBe("Still needed: a transfer date no later than today.");
+    expect(transferReason({ ...cellarTransferPils, on: "" })).toBe("Still needed: a transfer date no later than today.");
+    expect(transferReason({ ...cellarTransferPils, on: "2026-09-02", loss: "0.5" })).toBe("Still needed: no loss on a transfer dated before today.");
+    expect(transferReason({ ...cellarTransferPils, loss: "0.5" })).toBeNull();
   });
   it("clears the chosen batch when the destination changes to a tank that holds beer", () => {
     expect(destinationChange(cellarTransferPlannedBatch, "bt1")).toEqual({ toId: "bt1", toBatchId: "" });

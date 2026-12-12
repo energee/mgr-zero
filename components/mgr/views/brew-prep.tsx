@@ -19,15 +19,15 @@ import { sentenceCase } from "@/lib/mgr/labels";
 /** The batch detail's two tabs; each names the screen it opens in the explorer.
  *  Live passes `hrefs` (the batch page's `?tab=` links), so a tab opens its page; the inventory's tabs stay inert. */
 export function BrewTabs({ on, hrefs }: { on: 0 | 1; hrefs?: Record<string, string> }) {
-  return <TabBar names={["Prep", "Brew day"]} on={on} cls="w-fit" to={{ Prep: "Brew prep", "Brew day": "Brew day timeline" }} hrefs={hrefs} />;
+  return <TabBar names={["Prep", "Brew day"]} on={on} cls="w-fit" to={{ Prep: "Brew prep", "Brew day": "Brew day timeline" }} hrefs={hrefs} label="Batch step" />;
 }
 
 /** Pulled packs (decimals allowed) × pack size, plus loose base units from a partly used bag. A material with no pack
- *  size has one field in its base unit; a line under one pack (showsPacks) has only the loose field. `id` goes on the
- *  first field drawn, which Short focuses. */
+ *  size has one field in its base unit, named by that unit; a line under one pack (showsPacks) has only the loose field.
+ *  Each stepper's −/+ names its item. `id` goes on the first field drawn, which Short focuses. */
 export function PackQuantity({ row, onChange, disabled = false, id }: { row: BrewIngredient; onChange: (patch: Partial<Pick<BrewIngredient, "packs" | "loose">>) => void; disabled?: boolean; id?: string }) {
   const unit = (text: string) => <span className="text-sm text-muted-foreground">{text}</span>;
-  const packsField = E.edit(`${row.name} packs`, row.packs, "number", undefined, { onChange: packs => onChange({ packs }), min: "0", step: "any", disabled, hideLabel: true, id });
+  const packsField = E.edit(`${row.name} ${row.packSize === 1 ? row.unit : "packs"}`, row.packs, "number", undefined, { onChange: packs => onChange({ packs }), min: "0", step: "any", disabled, hideLabel: true, id });
   const looseField = (fieldId?: string) => E.edit(`${row.name} loose ${row.unit}`, row.loose, "number", undefined, { onChange: loose => onChange({ loose }), min: "0", step: "any", disabled, hideLabel: true, id: fieldId });
   let fields: ReactNode;
   if (row.packSize === 1) fields = <>{packsField}{unit(row.unit)}</>;
@@ -84,9 +84,11 @@ export function SourcePick({ row, choices, onChange, disabled = false }: {
  *  opens the same amount entry); Choose lot opens the line's source pick when `sources` holds stock of its material.
  *  A material with no stock gets no Choose lot: one note above the list (noStockNote) names them all. Without `sources`
  *  (the inventory) Choose lot stays a plain verb. Done pulling is withheld with prepReason beside it; while a line needs
- *  a source, tapping the reason scrolls to the first one (#1508). */
-export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, submitting = false, tabHrefs }: {
+ *  a source, tapping the reason scrolls to the first one and focuses its amount field, as Weekly count's does (#1508). */
+export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, brand, submitting = false, tabHrefs }: {
   model: BrewPrepViewModel;
+  /** The batch's brand pick (BatchBrandPick), under the planned line and outside the pull form. */
+  brand?: ReactNode;
   onChange?: (patch: Partial<BrewPrepViewModel>) => void;
   onPrint?: () => void;
   /** Done pulling submits the pull form; without it (the inventory) submitting does nothing. */
@@ -103,14 +105,15 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
   const patchLine = (key: string, patch: Partial<BrewIngredient>) => change({ ingredients: value.ingredients.map(row => row.key === key ? { ...row, ...patch } : row) });
   const byStage = (stage: BrewDayStage) => value.ingredients.filter(row => row.stage === stage);
   const reason = prepReason(value), noStock = noStockNote(value), unsourced = value.ingredients.find(needsSource);
-  const lineId = (key: string) => `${id}-${key}-line`;
+  const lineId = (key: string) => `${id}-${key}-line`, qtyId = (key: string) => `${id}-${key}-qty`;
   const reasonTap = reason && unsourced
-    ? <button type="button" data-preview-action className="text-left underline underline-offset-2" onClick={() => document.getElementById(lineId(unsourced.key))?.scrollIntoView({ block: "center" })}>{reason}</button>
+    ? <button type="button" data-preview-action className="text-left underline underline-offset-2" onClick={() => { document.getElementById(lineId(unsourced.key))?.scrollIntoView({ block: "center" }); document.getElementById(qtyId(unsourced.key))?.focus({ preventScroll: true }); }}>{reason}</button>
     : reason;
   return <>
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={0} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {brand}
     <form className="contents" onSubmit={event => { event.preventDefault(); if (!submitting && !reason) onSave?.(); }}>
       <div className="md:max-w-sm">{E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), placeholder: "Choose vessel" })}</div>
       {noStock && E.note(noStock)}
@@ -118,7 +121,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
         {BREW_DAY_STAGES.filter(stage => byStage(stage).length).map(stage => <Fragment key={stage}>
           {E.ttl(sentenceCase(stage))}
           {byStage(stage).map(row => {
-            const choices = sourceChoices(value.sources ?? [], row.materialId), fieldId = `${id}-${row.key}-qty`;
+            const choices = sourceChoices(value.sources ?? [], row.materialId), fieldId = qtyId(row.key);
             return <div key={row.key} id={lineId(row.key)}>
               {E.row(row.name, <DetailParts text={pullDetail(row)} />, "", pullTone(row), undefined, <div className="flex flex-wrap items-center gap-2">
                 <PackQuantity row={row} id={fieldId} onChange={patch => patchLine(row.key, patch)} disabled={submitting} />

@@ -1,7 +1,8 @@
 // tests/workflow-contract.test.ts — preserves the production-readiness workflow fixes merged in PRs #21 and #22.
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
-import { matchesGlob, resolve } from "node:path";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, matchesGlob, resolve } from "node:path";
 import { configDefaults } from "vitest/config";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -127,8 +128,8 @@ describe("production-readiness workflow contract", () => {
     expect(checkouts.size).toBe(1);
   });
 
-  it("runs the pure project in parallel and the database project in three isolated shards", () => {
-    expect(ci).toContain('shard: ["1/3", "2/3", "3/3"]');
+  it("runs the pure project in parallel and the database project in four isolated shards", () => {
+    expect(ci).toContain('shard: ["1/4", "2/4", "3/4", "4/4"]');
     expect(ci).toContain("bunx vitest run --project pure --fileParallelism --maxWorkers=2");
     expect(ci).toContain('bunx vitest run --project database --shard=${{ matrix.shard }}');
     expect(ci).toMatch(/needs: \[quality, pure_tests, test_shard\]/);
@@ -143,6 +144,10 @@ describe("production-readiness workflow contract", () => {
 
   it("cancels superseded runs and keeps database-free checks outside the test shards", () => {
     expect(ci).toContain("cancel-in-progress: true");
+    // A push to main gets its own group (its sha), so a later merge never cancels it: the
+    // migration-order step compares each push with the commit before it, and a cancelled
+    // run's range is checked by no later run.
+    expect(ci).toContain("group: ci-${{ github.event.pull_request.number || github.sha }}");
     expect(ci).toMatch(/^  quality:\s*$/m);
     expect(ci).toMatch(/^  test:\s*$/m);
     expect(ci.match(/supabase start/g)).toHaveLength(1);
@@ -158,6 +163,30 @@ describe("production-readiness workflow contract", () => {
   // Every CI failure in Sept–Oct 2026 was an image pull throttled with toomanyrequests.
   it("retries the stack start, stopping the half-started stack between attempts", () => {
     expect(ci).toMatch(/for attempt in 1 2 3; do\s+supabase start --workdir tests\/supabase [^\n]*&& exit 0\s+\[ "\$attempt" = 3 \] && exit 1/);
+  });
+
+  // 2026-11-28 (main) and 2026-12-10: all three tries failed "failed to bind host port
+  // 0.0.0.0:54352/tcp: address already in use"; 5435x sits in Linux's ephemeral range.
+  it("keeps outbound connections off the test-stack ports before anything connects", () => {
+    const shard = parse(ci).jobs.test_shard.steps;
+    expect(shard[0].run).toContain('sudo sysctl -w net.ipv4.ip_local_port_range="60000 65000"');
+    expect(ci).toMatch(/stack start failed \(attempt \$attempt\)[^\n]*\n\s*sudo ss -tanp 'sport = :54352' \|\| true/);
+  });
+
+  it("does not ask for a test when only the generated database types changed", () => {
+    const gate = parse(ci).jobs.quality.steps.find((step: { name?: string }) => step.name?.startsWith("TDD gate")).run;
+    const run = (files: string) => spawnSync("bash", ["-e", "-c", `git() { printf '%s\\n' ${files}; }\n${gate}`], { encoding: "utf8", env: { ...process.env, BASE_REF: "main" } });
+    expect(run("lib/supabase/database.generated.ts package.json bun.lock").status).toBe(0);
+    expect(run("lib/supabase/database.generated.ts lib/mgr/orders.ts").status).toBe(1);
+  });
+
+  it("land-pr regenerates the database types on the freshly reset test database and commits them", () => {
+    const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
+    // The database test-db.sh just reset, isolated 5436x stacks included; Docker Hub as in CI.
+    expect(landPr).toContain('bash scripts/test-db.sh --locked-reset && SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io bun run types:database "$(sed -n "s/^DATABASE_URL=//p" .env.test.local)?sslmode=disable" && node_modules/.bin/vitest run');
+    // Check, then commit, as separate steps (AGENTS.md Negative 17).
+    expect(landPr).toMatch(/if ! git diff --quiet -- lib\/supabase\/database\.generated\.ts; then\n\s+bunx tsc --noEmit \|\| \{ echo "regenerated database types fail tsc"; exit 3; \}\n\s+git add lib\/supabase\/database\.generated\.ts \|\| exit 3\n\s+git commit -q -m "chore: regenerate database types\$\{CLAUDE_SESSION_URL:\+/);
+    expect(landPr.split("\n").filter((line) => line.includes("git commit") && line.includes("tsc"))).toEqual([]);
   });
 
   // supabase db push refuses a migration older than hosted's newest (vercel-build.sh).
@@ -192,6 +221,8 @@ describe("production-readiness workflow contract", () => {
       expect(prePush).toContain(command);
     }
     expect(prePush).toContain("tests/mgr-screens.test.ts");
+    // The AGENTS.md screen proof names it; a new screen read fails it in CI otherwise.
+    expect(prePush).toContain("tests/api-docs.test.ts");
     // An edited migration fails here in a second instead of after the push.
     expect(prePush).toContain("tests/migrations-applied.test.ts");
   });
@@ -247,14 +278,20 @@ describe("production-readiness workflow contract", () => {
     });
   });
 
-  it("permits the review plugin to invoke Skill", () => {
+  it("gives the review only read-only tools and the comment tools", () => {
     const claudeArgs = readActionField(
       review,
       "anthropics/claude-code-action",
       "claude_args"
     );
 
-    expect(claudeArgs).toContain('--allowedTools "Skill,');
+    expect(claudeArgs).toContain("--model opus");
+    expect(claudeArgs.match(/--allowedTools "([^"]*)"/)?.[1].split(",")).toEqual([
+      "Read", "Grep", "Glob",
+      "Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh pr comment:*)",
+      "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)", "Bash(git diff:*)",
+      "mcp__github_inline_comment__create_inline_comment",
+    ]);
   });
 
   it("does not enable verbose review output", () => {
@@ -279,17 +316,48 @@ describe("production-readiness workflow contract", () => {
     expect(landPr).toContain('{ echo "no CI run for $head"; exit 8; }');
   });
 
-  it("runs /simplify before the code review, and land-pr requires both", () => {
+  // CI ran /simplify too until it pushed nothing for 28 PRs; developers run it locally.
+  it("runs one review job, from main's checklist, and land-pr requires only it", () => {
     const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
     const jobs = parse(review).jobs;
-    const simplify = jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
-    expect(simplify.with.prompt).toMatch(/^\/simplify /);
-    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**)"');
-    expect(jobs.simplify.permissions.contents).toBe("write");
-    expect(jobs["claude-review"].needs).toBe("simplify");
-    expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
-    expect(landPr).toContain("= claude-review,simplify ]");
+    expect(Object.keys(jobs)).toEqual(["claude-review"]);
+    expect(jobs["claude-review"].needs).toBeUndefined();
+    expect(review).not.toMatch(/plugin_marketplaces|plugins:|simplify/);
+    const steps = jobs["claude-review"].steps;
+    // A PR must not weaken its own review, so the checklist comes from main.
+    expect(steps.map((step: { run?: string }) => step.run ?? "").join("\n"))
+      .toContain('git show origin/main:.agents/skills/code-review/SKILL.md > "$RUNNER_TEMP/code-review.md"');
+    const action = steps.find((step: { uses?: string }) => step.uses?.startsWith("anthropics/claude-code-action@"));
+    expect(action.with.prompt).toContain("${{ runner.temp }}/code-review.md");
+    // A PR not yet synced with main still runs its old workflow (simplify plus claude-review);
+    // that run counts once claude-review succeeded, or land-pr could never sync it.
+    expect(landPr).toContain('select(.name=="claude-review" and .conclusion=="success")');
+    expect(landPr).not.toContain("simplify");
     expect(landPr).toContain("gh pr ready");
+  });
+
+  // The plugin ended silently on 18 of 35 PRs; a review that posts no summary now fails.
+  it("fails the review job unless the Claude app posted a summary naming the current head", () => {
+    const gate = parse(review).jobs["claude-review"].steps.at(-1);
+    expect(gate.uses).toBeUndefined();
+    expect(gate.run).not.toContain("${{");
+    const head = "a".repeat(40);
+    const runGate = (json: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "review-gate-"));
+      writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat <<'JSON'\n${json}\nJSON\n`, { mode: 0o755 });
+      return spawnSync("bash", ["-e", "-c", gate.run], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PR: "1", REPO: "o/r" },
+        encoding: "utf8",
+      }).status;
+    };
+    const pr = (...comments: { login: string; body: string }[]) =>
+      JSON.stringify({ headRefOid: head, comments: comments.map(({ login, body }) => ({ author: { login }, body })) });
+    expect(runGate(pr({ login: "claude", body: `## Code review\n\nReviewed ${head}. No findings: one-line reason.` }))).toBe(0);
+    expect(runGate(pr())).not.toBe(0);
+    expect(runGate(pr({ login: "claude", body: `## Code review\n\nReviewed ${"b".repeat(40)}.` }))).not.toBe(0);
+    expect(runGate(pr({ login: "claude", body: `Summary\n## Code review\n\nReviewed ${head}.` }))).not.toBe(0);
+    expect(runGate(pr({ login: "someone", body: `## Code review\n\nReviewed ${head}.` }))).not.toBe(0);
+    expect(runGate("")).not.toBe(0);
   });
 
   it("treats GitHub Actions as trusted workflow context for dreaming", () => {

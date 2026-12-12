@@ -36,7 +36,8 @@ export function KegBalanceView({
           </Fragment>
         ))}
       {footer}
-      {E.info("Beer returns use Return shipment. Record return records empty kegs coming back.")}
+      {/* Record return sits on each row, so the note waits for one. */}
+      {!model.empty && E.info("Beer returns use Return shipment. Record return records empty kegs coming back.")}
     </>
   );
 }

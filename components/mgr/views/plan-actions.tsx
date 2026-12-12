@@ -3,6 +3,7 @@ import { useState } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { NO_BRAND } from "@/lib/mgr/doc-no";
 import { ConfirmDeleteControl } from "./confirm-delete";
 import { onlyOccupancy } from "@/lib/mgr/cellar-transfer-view";
 
@@ -32,6 +33,17 @@ export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCa
   </section>;
 }
 
+/** A batch's brand, which saves when picked (set_batch_brand) while the batch is not cancelled, completed or packaged. */
+export function BatchBrandPick({ brandId, options, busy = false, error, onChange }: {
+  brandId: string; options: { value: string; label: string }[]; busy?: boolean; error?: string | null;
+  onChange?: (brandId: string) => void;
+}) {
+  return <div className="flex flex-col gap-1 md:max-w-sm">
+    {E.pick("Brand", brandId, options, { onChange, disabled: busy, placeholder: "No brand yet" })}
+    <CommandFormMessage error={error} />
+  </div>;
+}
+
 export type PackagingSourceOccupancy = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; bbl: number };
 
 /** The unsourced run's one step, shared with its inventory frame: choose the source tank (the only
@@ -42,7 +54,7 @@ export function PackagingSourcePicker({ occupancies, busy = false, error, onPick
 }) {
   const [occupancyId, setOccupancyId] = useState(onlyOccupancy(occupancies));
   return <div className="flex flex-col gap-3">
-    {E.pick("Source tank", occupancyId, occupancies.map(occupancy => ({ value: occupancy.occupancy_id, label: `${occupancy.vessel_name ?? "—"} · ${occupancy.brand_name ?? "no brand"} · ${Number(occupancy.bbl)} bbl` })), { onChange: setOccupancyId, disabled: busy, required: true, placeholder: "Choose tank" })}
+    {E.pick("Source tank", occupancyId, occupancies.map(occupancy => ({ value: occupancy.occupancy_id, label: `${occupancy.vessel_name ?? "—"} · ${occupancy.brand_name ?? NO_BRAND} · ${Number(occupancy.bbl)} bbl` })), { onChange: setOccupancyId, disabled: busy, required: true, placeholder: "Choose tank" })}
     <CommandFormMessage error={error} />
     {E.submit("Start run", { type: "button", size: "sm", className: "w-fit", disabled: busy, onClick: () => onPick?.(occupancyId), reason: submitReason(occupancyId ? [] : ["a source tank"]) })}
   </div>;

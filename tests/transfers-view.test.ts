@@ -1,4 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { NewTransferView } from "../components/mgr/views/new-transfer";
+import { countDefaultBin } from "../lib/mgr/cycle-count-view";
+import { newTransferDraft } from "../lib/mgr/fixtures/transfers";
+import { toNewTransferViewProps } from "../lib/mgr/new-transfer-view";
 import { transferDetailSubmitted } from "../lib/mgr/fixtures/transfers";
 import { toTransferDetailViewProps, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { toTransfersViewProps } from "../lib/mgr/transfers-view";
@@ -57,5 +63,38 @@ describe("transfer source allocation", () => {
     ]);
     expect({ lines, quantities }).toEqual(before);
     expect(transferReceiveSources(lines, {})[1].sources[0].qty).toBe(2.3456);
+  });
+});
+
+describe("New transfer sheet (inventory-L166, L191, L192)", () => {
+  const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
+  const model = { ...toNewTransferViewProps(newTransferDraft), from: "", to: "" };
+
+  it("picks each line's SKU from the order form's searchable picker", () => {
+    const markup = html(createElement(NewTransferView, { model }));
+    expect(markup).toMatch(/<span id="[^"]+" hidden="">Line 1 SKU<\/span>/);
+    expect(markup).not.toMatch(/aria-label="Line 1 SKU"/);
+  });
+
+  it("labels each line's quantity Qty and keeps its line in the accessible name", () => {
+    const markup = html(createElement(NewTransferView, { model }));
+    expect(markup).toMatch(/<label[^>]*>Qty<\/label>/);
+    expect(markup).toMatch(/aria-label="Line 1 qty"/);
+  });
+
+  it("says Select location until From and To are picked, not the field's own label", () => {
+    const markup = html(createElement(NewTransferView, { model }));
+    expect(markup.match(/Select location/g)).toHaveLength(2);
+  });
+
+  it("starts From bin on the bin holding the most stock at that location, else its first bin", () => {
+    const bins = [{ id: "cold", location_id: "w" }, { id: "orders", location_id: "w" }, { id: "tap", location_id: "t" }];
+    const onHand = [{ location_id: "t", bin_id: "tap", qty: 90 }, { location_id: "w", bin_id: "cold", qty: 2 }, { location_id: "w", bin_id: "orders", qty: 40 }];
+    expect(countDefaultBin(onHand, [{ id: "w" }], bins).binId).toBe("orders");
+    expect(countDefaultBin([], [{ id: "w" }], bins).binId).toBe("cold");
+  });
+
+  it("an empty Transfers list says how to start one", () => {
+    expect(toTransfersViewProps({ transfers: [] }).empty).toEqual({ title: "No transfers yet: New transfer moves stock between locations" });
   });
 });

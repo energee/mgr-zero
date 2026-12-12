@@ -4,6 +4,7 @@
 import { numberedHistorySchema, readHistory } from "./history";
 import { z } from "zod";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
+import { breweryDate } from "@/lib/date-format";
 import { integrationFailureCause } from "@/lib/integration-failure";
 import { isoDate, defineCommand, defineQuery, unwrap, CommandError, Ctx } from "./registry";
 import type { QboOAuthClient } from "@/lib/qbo";
@@ -33,7 +34,7 @@ type PortalTaxClient = Pick<QboOAuthClient, "calculateSalesTax" | "refresh">;
 const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at";
 // Buyer order columns the portal order list and detail reads share (#788).
 // The list uses only some of them; one constant keeps the two responses alike.
-const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at";
+const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at, shipped_at";
 type PortalOrderRow = Database["public"]["Functions"]["portal_order_rows"]["Returns"][number];
 
 function requireCustomer(ctx: Ctx): string {
@@ -260,7 +261,7 @@ defineQuery({
       unwrap(ctx.db.from("portal_order_events").select("id, event, created_at").eq("order_id", i.orderId).order("created_at")),
       // Changes after confirm, with their reason code; never the actor or staff note.
       unwrap(ctx.db.rpc("portal_order_change_rows", { p_order: i.orderId }).order("created_at")),
-      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing").eq("order_id", i.orderId).maybeSingle()),
+      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing, shipped_at").eq("order_id", i.orderId).maybeSingle()),
     ]);
     // A view has no foreign key to embed through, so the shipment's invoice
     // (at most one: invoices.shipment_id is unique) is a second read.
@@ -277,12 +278,12 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos, this login's membership, keg deposits held, and palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size); peer portal users are never listed",
+  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed",
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
     const customerId = requireCustomer(ctx);
-    const [palletRules, customer, shipTos, deposits, fulfillmentSource] = await Promise.all([
+    const [palletRules, customer, shipTos, deposits, brewery] = await Promise.all([
       unwrap(ctx.db.rpc("portal_pallet_rules", { p_customer: customerId })),
       unwrap(ctx.db.from("portal_customers").select("id, name").eq("id", customerId).single()),
       unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
@@ -291,12 +292,14 @@ defineQuery({
       // arbitrary/default one. Filter by the configured id rather than leaning
       // on customer_read_portal_source: a login that is also staff reads every
       // location through staff_read (#420).
-      unwrap(ctx.db.from("portal_brewery").select("portal_fulfillment_location_id").eq("id", ctx.breweryId).single())
-        .then((b) => { const id = (b as { portal_fulfillment_location_id: string | null }).portal_fulfillment_location_id;
-          return id ? unwrap(ctx.db.from("locations").select("id, name").eq("id", id).maybeSingle()) : null; }),
+      unwrap(ctx.db.from("portal_brewery").select("portal_fulfillment_location_id, timezone").eq("id", ctx.breweryId).single())
+        .then(async (b) => { const { portal_fulfillment_location_id: id, timezone } = b as { portal_fulfillment_location_id: string | null; timezone: string };
+          return { timezone, fulfillmentSource: id ? await unwrap(ctx.db.from("locations").select("id, name").eq("id", id).maybeSingle()) : null }; }),
     ]);
     return {
-      customer, shipTos, fulfillmentSource, membership: { userId: ctx.userId }, palletRules,
+      customer, shipTos, fulfillmentSource: brewery.fulfillmentSource, membership: { userId: ctx.userId }, palletRules,
+      // The portal refuses a requested date before this day.
+      today: breweryDate(brewery.timezone),
       deposits: (deposits as { keg_size: string | null; kegs_on_deposit: number; deposit_cents: number }[])
         .filter((d) => d.kegs_on_deposit !== 0)
         .map((d) => ({ kegSize: d.keg_size, kegsOnDeposit: d.kegs_on_deposit, depositCents: d.deposit_cents })),

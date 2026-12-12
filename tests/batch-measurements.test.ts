@@ -12,7 +12,7 @@ import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
 let owner: Ctx, brewer: Ctx;
-let yeasts: string[], vesselNo = 0;
+let malt: string, yeasts: string[], vesselNo = 0;
 const ids: Record<string, string> = {};
 let rows: BatchMeasurement[];
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
   owner = await makeStaffCtx(breweryId, "admin");
   brewer = await makeStaffCtx(breweryId, "brewer");
   await runCommand("set_books_opened_on", { booksOpenedOn: "2026-10-01" }, owner);
-  const malt = await seedMaterial(breweryId, { name: "Measured malt", category: "malt", extractPotential: 1.037 });
+  malt = await seedMaterial(breweryId, { name: "Measured malt", category: "malt", extractPotential: 1.037 });
   const hop = await seedMaterial(breweryId, { name: "Measured hop", category: "hop", alphaAcid: 12 });
   yeasts = [
     await seedMaterial(breweryId, { name: "Measured ale yeast", category: "yeast", uom: "each" }),
@@ -121,5 +121,22 @@ describe("list_batch_measurements", () => {
     const warehouse = await makeStaffCtx(owner.breweryId, "warehouse");
     await expect(runCommand("list_batch_measurements", {}, warehouse)).rejects.toMatchObject({ status: 403 });
     await expect(runCommand("list_batch_measurements", {}, owner)).resolves.toHaveLength(3);
+  });
+
+  it("reads a kettle-sugar copy's efficiency from the grain alone, keyed on its mash lines", async () => {
+    // 60 lb of malt at 1.037 and 2 lb of sugar at 1.044 at boil: the sugar's points come out of the OG first.
+    const sugar = await seedMaterial(owner.breweryId, { name: "Measured kettle sugar", category: "adjunct", extractPotential: 1.044 });
+    const recipeId = ((await runCommand("create_recipe", { name: "Measured sugared" }, brewer)) as { id: string }).id;
+    const version = ((await runCommand("create_recipe_version", {
+      recipeId, brewhouseEfficiency: 0.75, yeastAttenuation: 0.75, mashSchedule: MASH,
+      ingredients: [{ materialId: malt, perBblQty: 60, stage: "mash" }, { materialId: sugar, perBblQty: 2, stage: "boil" }],
+    }, brewer)) as { id: string }).id;
+    ids.sugared = await schedule(version, 10);
+    await brew(ids.sugared, 10, "2026-10-08");
+    await reading(ids.sugared, "2026-10-08", 15);
+    await close(ids.sugared, 10);
+    const sugared = ((await runCommand("list_batch_measurements", {}, brewer)) as BatchMeasurement[]).find((r) => r.batchId === ids.sugared)!;
+    expect(sugared.brewhouseEfficiency).toBeCloseTo(((platoToSg(15) - 1) * 1000 - (2 * 44) / 31) / POTENTIAL, 6);
+    expect(sugared.gristKey).toBe(row("finished").gristKey);
   });
 });

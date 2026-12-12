@@ -1,12 +1,15 @@
 // lib/mgr/vendor-detail-view.ts — view model for one vendor's page (#1586):
 // its facts, its contracts read-only with the four drawdown numbers, its open
 // purchase orders (null when the viewer's role may not read orders) and the
-// materials whose default vendor it is. Status and lead times come from the
-// Vendors list's own row, so both pages word them the same.
+// materials whose default vendor it is, each linking Materials on hand searched
+// to its name. Status and lead times come from the Vendors list's own row, so
+// both pages word them the same.
 import type { EmptyState } from "./empty-state";
+import type { PackName } from "./enums";
 import { contractRowView, toContractsViewProps, type ContractBalance, type ContractsViewModel } from "./contracts-view";
 import { poNo } from "./doc-no";
 import { paymentTermLabel, sentenceCase } from "./labels";
+import { unitWord } from "./pack-qty";
 import { poListStatus, purchaseOrderNext, type PurchaseOrdersRowView } from "./purchase-orders-view";
 import { toVendorsRow, type VendorsVendor } from "./vendors-view";
 
@@ -25,7 +28,7 @@ export type VendorPo = {
 };
 
 /** One list_materials row. */
-export type VendorMaterial = { id: string; name: string; category: string; purchase_uom: string; active: boolean };
+export type VendorMaterial = { id: string; name: string; category: string; purchase_uom: string; pack_name?: PackName | null; active: boolean };
 
 export type VendorDetailSnapshot = {
   backHref?: string;
@@ -40,10 +43,11 @@ type Rows<Row> = { rows: Row[]; empty?: EmptyState };
 export type VendorDetailViewModel = {
   backHref?: string;
   title: string;
-  facts: [string, string][];
+  /** Label, value, and the email's mailto: link. */
+  facts: [string, string, string?][];
   contracts: ContractsViewModel;
   purchaseOrders: Rows<PurchaseOrdersRowView> | null;
-  materials: Rows<{ key: string; title: string; detail: string }>;
+  materials: Rows<{ key: string; title: string; detail: string; href: string }>;
 };
 
 const NO_OPEN_ORDERS: EmptyState = { title: "No open purchase orders" };
@@ -54,13 +58,13 @@ const withEmpty = <Row>(rows: Row[], empty: EmptyState): Rows<Row> => ({ rows, e
 export function toVendorDetailViewProps(s: VendorDetailSnapshot): VendorDetailViewModel {
   const v = s.vendor;
   const row = toVendorsRow(v);
-  const facts: [string, string][] = [["Status", row.status]];
-  if (v.email) facts.push(["Email", v.email]);
+  const facts: [string, string, string?][] = [["Status", row.status]];
+  if (v.email) facts.push(["Email", v.email, `mailto:${v.email}`]);
   if (v.phone) facts.push(["Phone", v.phone]);
   facts.push(
     ["Terms", paymentTermLabel(v.payment_terms)],
     ["Lead time", row.leadTime],
-    ["Observed lead time", row.observed ?? "No received orders yet"],
+    ["Observed lead time", row.observed],
   );
   return {
     backHref: s.backHref,
@@ -78,7 +82,8 @@ export function toVendorDetailViewProps(s: VendorDetailSnapshot): VendorDetailVi
     materials: withEmpty(s.materials.map((m) => ({
       key: m.id,
       title: m.name,
-      detail: `${sentenceCase(m.category)} · ${m.purchase_uom}${m.active ? "" : " · Inactive"}`,
+      detail: `${sentenceCase(m.category)} · ${unitWord(m.purchase_uom, m.pack_name)}${m.active ? "" : " · Inactive"}`,
+      href: `/materials?q=${encodeURIComponent(m.name)}`,
     })), NO_MATERIALS),
   };
 }

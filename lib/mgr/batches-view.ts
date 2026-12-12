@@ -21,6 +21,8 @@ export type BatchOccupancyView = { key: string; vessel: string; reading: string;
  *  unclosed batch; an empty list there means it has no open occupancy.
  *  `abv` and `attenuation` are set only for a completed batch: its final figures,
  *  from its first gravity reading to its last, each "" when it has no second one.
+ *  `brewedOn` is set only on an active batch and `completedOn` only on a
+ *  completed one: the day each of those groups is dated by.
  *  `overdue` marks a planned batch dated before the brewery's day. `href`
  *  opens the batch; an overdue one lands on its open Reschedule or cancel
  *  fold, so a stale plan is cleared from there (#1582). */
@@ -30,6 +32,8 @@ export type BatchesRowView = {
   brand: string | null;
   recipe: string | null;
   plannedOn: string;
+  brewedOn?: string;
+  completedOn?: string;
   plannedBbl: number;
   vessel: string | null;
   readings?: BatchOccupancyView[];
@@ -105,12 +109,13 @@ export function fermentationState(recent: RecentGravity[] = []): FermentationSta
  *  `latest` is the OG itself or has no gravity. */
 export function currentFigures(og: BatchListRow["og_reading"], latest: { id: string; gravity_plato: number | null } | null | undefined): { abv?: string; attenuation?: string } {
   if (!og || !latest || latest.gravity_plato === null || latest.id === og.id) return {};
-  const { abv, apparentAttenuation } = measuredGravity({ ogPlato: og.gravity_plato, fgPlato: latest.gravity_plato, potentialPointsPerBbl: null, plannedBbl: 0, knockoutBbl: null });
+  const { abv, apparentAttenuation } = measuredGravity({ ogPlato: og.gravity_plato, fgPlato: latest.gravity_plato, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 0, knockoutBbl: null });
   return { ...(abv !== null && { abv: `${abv.toFixed(1)}%` }), ...(apparentAttenuation !== null && { attenuation: wholePercent(apparentAttenuation) }) };
 }
 
-/** `display.today` is the brewery's day (YYYY-MM-DD); without it no batch is marked overdue. */
-export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[], hrefs?: { batch: (id: string) => string; vessel: (id: string) => string; reading?: (id: string) => string }, display: { unit: GravityUnit; today?: string } = { unit: "plato" }): BatchesSnapshot {
+/** `display.today` is the brewery's day (YYYY-MM-DD); without it no batch is marked overdue. `display.timeZone` is the
+ *  brewery's, which prints a completed batch's day; without it a completed batch has no `completedOn`. */
+export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[], hrefs?: { batch: (id: string) => string; vessel: (id: string) => string; reading?: (id: string) => string }, display: { unit: GravityUnit; today?: string; timeZone?: string } = { unit: "plato" }): BatchesSnapshot {
   const snapshot: BatchesSnapshot = { title: "Batches", planned: [], active: [], completed: [], cancelled: [], vessels: vessels.map(vessel => ({ key: vessel.id, name: vessel.name, kind: sentenceCase(vessel.kind), capacityBbl: Number(vessel.capacity_bbl), active: vessel.active, href: hrefs?.vessel(vessel.id) })) };
   for (const batch of batches) {
     const group = (batch.cancelled_at ? snapshot.cancelled : batch.closed_at ? snapshot.completed : batch.brewed_on ? snapshot.active : snapshot.planned)!;
@@ -122,6 +127,7 @@ export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[]
       overdue: overdue || undefined, href: href && overdue ? `${href}#${CHANGE_PLAN_ID}` : href,
     };
     if (batch.brewed_on && !batch.closed_at) {
+      row.brewedOn = formatDate(batch.brewed_on);
       row.readings = batch.active_occupancies.map(occupancy => ({
         key: occupancy.id, vessel: occupancy.vessel_name,
         reading: formatLatestReading(occupancy.latest_reading, display.unit),
@@ -132,6 +138,7 @@ export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[]
     }
     if (group === snapshot.completed) {
       // Both are always set, "" when there is no figure, so the Completed table draws the same columns as Active.
+      if (display.timeZone) row.completedOn = formatDate(batch.closed_at!, display.timeZone);
       const final = currentFigures(batch.og_reading, batch.fg_reading);
       row.abv = final.abv ?? "";
       row.attenuation = final.attenuation ?? "";

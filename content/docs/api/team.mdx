@@ -110,6 +110,16 @@ not include the key's value, so a reused `requestId` that sends a different key
 returns the saved status and keeps the old key. Send a new `requestId` for each
 new key.
 
+`approve_agent_proposal` takes optional `edits`, an object of new values for
+fields the agent's proposal sent. Each key must be a field the proposal sent,
+and each value must be text or a number. A key that is a record id (`id`, or a
+name ending in `Id` or `Ids`) is refused, and so is a field whose proposed
+value is a list or an object. Any of these refusals, and a value of another
+type, fails with `400 invalid_input`, and the proposal stays `pending`. Empty
+`edits` count as none. The command then runs on the agent's input with `edits`
+written over it. A value the command itself refuses when it runs fails the
+proposal, as any refusal does.
+
 {/* ops:team */}
 
 ## accept_account_invitation [#accept_account_invitation]
@@ -138,6 +148,7 @@ Approve a change your agent proposed, which runs it now as you
 | Field | Type | Required |
 | --- | --- | --- |
 | `proposalId` | string | yes |
+| `edits` | record of string or number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

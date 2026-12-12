@@ -821,7 +821,8 @@ describe("closing the run", () => {
     // what order the two steps belong.
     const { runId, occupancyId } = await startedRun("FV-EMPTIED", 12, "2026-12-06");
     const { error: endError } = await admin.from("vessel_occupancies")
-      .update({ ended_at: "2026-12-06T00:00:00Z" }).eq("id", occupancyId);
+      // Late on the brew day (fixtureDate): a fixed date fell before the brew once the clock passed it.
+      .update({ ended_at: `${fixtureDate}T23:00:00Z` }).eq("id", occupancyId);
     if (endError) throw endError;
 
     await expect(closeWithConfirmedMaterials({

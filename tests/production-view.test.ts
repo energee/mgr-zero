@@ -23,7 +23,7 @@ import {
 } from "../lib/mgr/fixtures/production";
 import { toBatchesViewProps, batchesFromQuery, type BatchListRow } from "../lib/mgr/batches-view";
 import { CHANGE_PLAN_ID } from "../lib/mgr/brew-prep-view";
-import { brewTurnModel, canRecordBrewDay } from "../lib/mgr/brew-day-view";
+import { brewTurnModel, canRecordBrewDay, vesselOptions } from "../lib/mgr/brew-day-view";
 import { hasPackagingMaterials } from "../lib/mgr/packaging-actuals";
 import { PlanActions } from "../components/mgr/views/plan-actions";
 import { toRecipesViewProps } from "../lib/mgr/recipes-view";
@@ -139,7 +139,7 @@ it("vessel readings preserve optional measurements and do not invent actors", ()
   const reading = { id: "r1", at: "2026-09-12", temp_f: 68, gravity_plato: null, ph: null, note: null };
   expect(formatVesselReading(reading, "plato")).toBe("68 °F");
   const html = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: undefined, readings: { history: [{ key: "r1", title: reading.at, detail: "68 °F" }] } }, submitting: true, messages: "Save failed", footer: null }));
-  expect(html).toContain("No open occupancy");
+  expect(html).toContain(">Empty<");
   expect(html).toContain("Save failed");
   expect(html).toContain("disabled");
   expect(html).not.toContain("Save vessel");
@@ -157,7 +157,7 @@ describe("Batches view", () => {
     expect(model.completed?.[0]).toMatchObject({ key: "closed" });
     expect(model.completed?.[0].readings).toBeUndefined();
     const html = htmlOf(createElement(BatchesView, { model, workHrefs: { all: "/work", batches: "/batches" }, newVesselHref: "/cellar/vessels/new" }));
-    for (const text of ["Planned", "Active", "Completed", "No open occupancy", "Actual tank", "No brand yet", "No recipe", "Sep 12, 2026", "12.5", "No vessels yet"]) expect(html).toContain(text);
+    for (const text of ["Planned", "Active", "Completed", "Not in a tank", "Actual tank", "No brand yet", "No recipe", "Sep 12, 2026", "12.5", "No vessels yet"]) expect(html).toContain(text);
     expect(html).not.toContain("2026-09-12");
     expect(html).not.toContain("°P");
     expect(html).toContain('href="/batches"');
@@ -175,7 +175,42 @@ describe("Batches view", () => {
     expect(html).toContain('aria-label="Completed batches"');
     expect(html).toMatch(/<details\b[^>]*\bopen=""/);
     expect(html).toContain("Cancelled (0)");
-    expect(html).not.toContain('data-slot="empty"');
+    expect(html).not.toContain("No batches yet");
+  });
+  it("says a page past the last has no batches and links back to page 1, in either group", () => {
+    const model = toBatchesViewProps(batchesFromQuery([], []));
+    const html = htmlOf(createElement(BatchesView, {
+      model, createAction: null, cancelledOpen: true,
+      completedPagination: { currentPage: 99, pages: [{ number: 1, href: "/batches?completedPage=1#completed" }] },
+      cancelledPagination: { currentPage: 7, pages: [{ number: 1, href: "/batches?cancelledPage=1#cancelled" }] },
+    }));
+    expect(html.match(/No batches on this page/g)).toHaveLength(2);
+    expect(html).toMatch(/href="\/batches\?completedPage=1#completed"[^>]*>Go to page 1</);
+    expect(html).toMatch(/href="\/batches\?cancelledPage=1#cancelled"[^>]*>Go to page 1</);
+    // Each group is the target its page links land on.
+    expect(html).toContain('id="completed"');
+    expect(html).toContain('id="cancelled"');
+  });
+  it("dates Active by brew day and Completed by completion day, in the brewery's zone", () => {
+    const base: BatchListRow = { id: "a", batch_no: 1, planned_on: "2026-09-01", planned_bbl: 10, brewed_on: "2026-09-03", closed_at: null, cancelled_at: null, brand_name: null, recipe_name: null, vessel_name: null, active_occupancies: [] };
+    // 02:00 UTC on Oct 2 is still Oct 1 in New York.
+    const rows = [base, { ...base, id: "c", closed_at: "2026-10-02T02:00:00Z" }, { ...base, id: "p", brewed_on: null }];
+    const snapshot = batchesFromQuery(rows, [], undefined, { unit: "plato", timeZone: "America/New_York" });
+    expect(snapshot.active?.[0]).toMatchObject({ plannedOn: "Sep 1, 2026", brewedOn: "Sep 3, 2026" });
+    expect(snapshot.completed?.[0]).toMatchObject({ completedOn: "Oct 1, 2026" });
+    const html = htmlOf(createElement(BatchesView, { model: toBatchesViewProps(snapshot) }));
+    const section = (title: string) => html.slice(html.indexOf(`>${title}<`));
+    expect(section("Active")).toMatch(/^[^]*?>Brewed on<[^]*?Sep 3, 2026/);
+    expect(section("Completed")).toMatch(/^[^]*?>Completed on<[^]*?Oct 1, 2026/);
+    expect(html.slice(0, html.indexOf(">Active<"))).toContain(">Planned on<");
+    expect(html.slice(html.indexOf(">Active<"))).not.toContain(">Planned on<");
+  });
+  it("lists vessel setup in natural name order, FV2 before FV10", () => {
+    const vessels = ["FV10", "FV2", "FV1"].map(name => ({ id: name, name, kind: "fermenter", capacity_bbl: 10, active: true }));
+    const html = htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery([], vessels)) }));
+    const setup = html.slice(html.indexOf('aria-label="Vessel setup"'));
+    expect(setup.indexOf(">FV1<")).toBeLessThan(setup.indexOf(">FV2<"));
+    expect(setup.indexOf(">FV2<")).toBeLessThan(setup.indexOf(">FV10<"));
   });
   it("marks a planned batch dated before the brewery's day overdue and links it to its open Change plan (#1582)", () => {
     const base: BatchListRow = { id: "late", batch_no: 3, planned_on: "2026-09-12", planned_bbl: 10, brewed_on: null, closed_at: null, cancelled_at: null, brand_name: null, recipe_name: null, vessel_name: null, active_occupancies: [] };
@@ -341,11 +376,38 @@ describe("Brew day view", () => {
     for (const label of ["Add brew turn", "Correct turn 1", "Correct turn 2", "Turn 1", "Turn 2"]) expect(html).toContain(label);
     expect(screen("Brew day").states).toContainEqual(expect.arrayContaining(["multiple turns"]));
   });
+  it("offers vessels in natural name order and marks the ones already holding beer", () => {
+    const vessels = [
+      { id: "fv10", name: "FV10", kind: "fermenter", capacity_bbl: 20 },
+      { id: "fv2", name: "FV2", kind: "fermenter", capacity_bbl: 20, holding: "Pils · B-0409" },
+      { id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 20 },
+    ];
+    expect(vesselOptions(vessels)).toEqual([
+      { value: "fv1", label: "FV1 · fermenter · 20 bbl" },
+      { value: "fv2", label: "FV2 · fermenter · 20 bbl · in use: Pils · B-0409" },
+      { value: "fv10", label: "FV10 · fermenter · 20 bbl" },
+    ]);
+  });
+  it("a recorded batch links its tank, draws its turn verbs in the default tone and says plainly that no ingredients were used", () => {
+    const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, vesselHref: "/cellar/vessels/fv2" } }));
+    expect(html).toMatch(/<a[^>]*href="\/cellar\/vessels\/fv2"[^>]*>FV2<\/a>/);
+    expect(html).not.toContain("bg-attention");
+    expect(html).toContain("No ingredients recorded for this turn.");
+    expect(html).not.toContain("Confirmed no ingredients used.");
+  });
+  it("a frozen plan's water addition says only what was planned; an open one still asks for actual use", () => {
+    const plan = { ...brewDayHazy.plan!, waterAdditions: [{ id: "gypsum", material_id: "gypsum", materialName: "Gypsum", qty: 350, unit: "g", stage: "mash", baseUnit: "g" }] };
+    const records = brewDayTurnsHazy.records!.map(record => ({ ...record, plan_snapshot: plan }));
+    const frozen = textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, records } })));
+    expect(frozen).toContain("350 g planned");
+    expect(frozen).not.toContain("confirm actual use");
+    expect(textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, plan } })))).toContain("350 g planned; confirm actual use in g");
+  });
   it("requires actual form values and never offers to brew an already brewed batch again", () => {
     expect(canRecordBrewDay(brewDayHazy)).toBe(true);
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
-    expect(html).toContain("No open occupancy");
+    expect(html).toContain("Not in a tank");
     expect(html).toContain("Unavailable after the occupancy closes");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
@@ -422,6 +484,16 @@ describe("Brew day view", () => {
     expect(htmlOf(createElement(BrewPrepView, { model: brewPrepQuarry }))).not.toContain("?tab=");
   });
 
+  it("names each Prep stepper by its item and a no-pack line's field by its unit, and names the tab bar", () => {
+    const single = { ...brewPrepQuarry.ingredients[0], key: "salt", name: "Kettle salt", packSize: 1, unit: "lb" };
+    const html = htmlOf(createElement(BrewPrepView, { model: { ...brewPrepQuarry, ingredients: [...brewPrepQuarry.ingredients, single] } }));
+    expect(html).toContain('aria-label="Increase Malted Oats packs"');
+    expect(html).toContain('aria-label="Decrease Malted Oats packs"');
+    expect(html).not.toMatch(/aria-label="(Increase|Decrease)"/);
+    expect(html).toContain('aria-label="Kettle salt lb"');
+    expect(html).not.toContain("Kettle salt packs");
+    expect(html).toMatch(/role="tablist"[^>]*aria-label="Batch step"|aria-label="Batch step"[^>]*role="tablist"/);
+  });
   it("Choose lot is left off a line whose material has no stock, which one note names instead (#1508)", () => {
     const html = htmlOf(createElement(BrewPrepView, { model: { ...brewPrepQuarry, sources: [] } }));
     expect(html).not.toContain(">Choose lot</button>");
@@ -459,7 +531,7 @@ describe("Vessel detail view", () => {
 
   it("a vessel not saved yet shows only its facts: no occupancy or readings (#1116)", () => {
     const html = htmlOf(createElement(VesselDetailView, { model: vesselNew }));
-    for (const gone of ["No open occupancy", "Reading history", "No readings yet", "<details"]) expect(html).not.toContain(gone);
+    for (const gone of [">Empty<", "Reading history", "No readings yet", "<details"]) expect(html).not.toContain(gone);
     expect(html).toContain("Vessel facts");
     // A saved vessel leads with its beer and readings: the same reading is not repeated above its history, and the admin's facts form is folded.
     const saved = htmlOf(createElement(VesselDetailView, { model: vesselFv3 }));
@@ -469,7 +541,7 @@ describe("Vessel detail view", () => {
     expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3, editable: false }))).not.toContain("<details");
     // An existing empty vessel still says it is empty and has no readings.
     const empty = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: undefined, readings: { history: [] } } }));
-    for (const shown of ["No open occupancy", "Reading history", "No readings yet"]) expect(empty).toContain(shown);
+    for (const shown of [">Empty<", "Reading history", "No readings yet"]) expect(empty).toContain(shown);
   });
 
   it("the New vessel inventory record draws the not-yet-saved vessel with what Save still needs (#1116)", () => {
@@ -579,15 +651,15 @@ describe("Recipes view", () => {
     expect(body.props.model).toEqual(toRecipesViewProps(recipesList));
   });
 
-  it("maps live list_recipes onto Recipe and Brand columns, without inventing a style or naming a version", () => {
+  it("maps live list_recipes onto the title with its description, without inventing a style or naming a version", () => {
     const model = toRecipesViewProps({
       recipes: [
-        { id: "r1", name: "Hazy IPA", brand: null, latest_version: 1, added: "Oct 1, 2026" },
-        { id: "r2", name: "Stout", brand: "Stout", latest_version: null, added: "Oct 2, 2026" },
+        { id: "r1", title: "Hazy IPA", description: null, brand_id: null, latest_version: 1, added: "Oct 1, 2026" },
+        { id: "r2", title: "Stout · Night Series #2", description: "Oat stout", brand_id: "b2", latest_version: null, added: "Oct 2, 2026" },
       ],
     });
-    expect(model.rows[0]).toEqual({ key: "r1", name: "Hazy IPA", written: true, brand: null, added: "Oct 1, 2026", href: "/recipes/r1" });
-    expect(model.rows[1]).toEqual({ key: "r2", name: "Stout", written: false, brand: "Stout", added: "Oct 2, 2026", href: "/recipes/r2" });
+    expect(model.rows[0]).toEqual({ key: "r1", title: "Hazy IPA", description: null, branded: false, written: true, added: "Oct 1, 2026", href: "/recipes/r1" });
+    expect(model.rows[1]).toEqual({ key: "r2", title: "Stout · Night Series #2", description: "Oat stout", branded: true, written: false, added: "Oct 2, 2026", href: "/recipes/r2" });
     const html = htmlOf(createElement(RecipesView, { model, linkRows: true }));
     expect(html).toContain('href="/recipes/r1"');
     expect(html).toContain('href="/recipes/r2"');
@@ -598,7 +670,11 @@ describe("Recipes view", () => {
   it("draws the recipes through RecordTable, a recipe not written yet in the warning style", () => {
     const html = htmlOf(createElement(RecipesView, { model: toRecipesViewProps(recipesList) }));
     expect(html).toContain("<table");
-    for (const header of ["Recipe", "Brand", "Added"]) expect(html).toMatch(new RegExp(`<th[^>]*>[\\s\\S]*?${header}[\\s\\S]*?</th>`));
+    for (const header of ["Recipe", "Added"]) expect(html).toMatch(new RegExp(`<th[^>]*>[\\s\\S]*?${header}[\\s\\S]*?</th>`));
+    // The title is the brand, so the brand has no column of its own.
+    expect(html).not.toMatch(/<th[^>]*>[^]*?Brand[^]*?<\/th>/);
+    // A description sits under its title; an unbranded recipe says it has no brand yet.
+    expect(html).toContain("Soft hazy");
     // The list names no version: a written recipe says nothing more, and one with no saved sheet says so under its name.
     expect(html).not.toMatch(/version|>v\d+</i);
     expect(html).toMatch(/class="text-warning-foreground"[^>]*>Not written yet</);
@@ -608,7 +684,7 @@ describe("Recipes view", () => {
   });
 
   it("shows the day each recipe was added, so the Added header sorts by it", () => {
-    const model = toRecipesViewProps({ recipes: [{ id: "r1", name: "Pils", brand: null, latest_version: 1, added: "Nov 3, 2026" }] });
+    const model = toRecipesViewProps({ recipes: [{ id: "r1", title: "Pils", description: null, brand_id: null, latest_version: 1, added: "Nov 3, 2026" }] });
     expect(model.rows[0].added).toBe("Nov 3, 2026");
     expect(htmlOf(createElement(RecipesView, { model }))).toContain("Nov 3, 2026");
     // Newest first is the list's order, so the Added header says so before any click.
@@ -629,8 +705,8 @@ describe("Recipes view", () => {
 
   it("draws the inventory list through the live adapter, a recipe not written yet included", () => {
     const { rows } = toRecipesViewProps(recipesList);
-    expect(rows.map((r) => r.brand)).toEqual([null, "Hazy IPA", "Pils"]); // newest first, as the live page lists them
-    expect(rows[0]).toMatchObject({ name: "Farmhouse saison", written: false });
+    expect(rows.map((r) => r.title)).toEqual(["Farmhouse saison", "Hazy IPA", "Pils · Lager Series #3"]); // newest first, as the live page lists them
+    expect(rows[0]).toMatchObject({ branded: false, written: false });
     expect(htmlOf(screen("Recipes").body)).not.toMatch(/15 bbl · updated/);
   });
 
@@ -718,7 +794,7 @@ describe("Recipes view", () => {
     // Each is the compact field: its own input under a small label, without the stepper's buttons.
     expect(sheet).toMatch(/<label[^>]*text-xs[^>]*>Whirlpool min<\/label>/);
     expect(sheet).toMatch(/<input[^>]*aria-label="Batch size bbl"[^>]*value="22"/);
-    expect(sheet).not.toMatch(/aria-label="(Decrease|Increase)"/);
+    expect(sheet).not.toMatch(/aria-label="(Decrease|Increase)/);
   });
 
   it("the live recipe page mounts RecipeEditor on the current copy and RecipeView, read only, on an earlier one", () => {

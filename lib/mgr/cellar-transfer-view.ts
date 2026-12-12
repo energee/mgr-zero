@@ -21,14 +21,27 @@ export function transferPreview(available: number | undefined, volume: string, l
   return { moving, loss, remainder, valid: available !== undefined && Number.isFinite(available) && isNumber(volume) && moving > 0 && (lossValue.trim() === "" || isNumber(lossValue)) && loss >= 0 && remainder !== undefined && remainder >= 0 };
 }
 
-/** `plannedBatches` are the unstarted plans this transfer may start; `toBatchId` is the one chosen, "" for none:
- *  the beer then stays in its batch. A planned batch can only start in an empty destination.
+/** The Remainder read-out. Moving and loss above what the tank holds would leave a negative figure,
+ *  so it names what the tank holds instead; Save is already withheld by transferReason. */
+export function remainderText(source: Pick<TransferOccupancy, "bbl" | "vessel_name">, remainder: number | undefined): string {
+  if (remainder === undefined || !Number.isFinite(remainder)) return "—";
+  return remainder < 0 ? `More than ${source.vessel_name ?? "the tank"} holds (${source.bbl} bbl)` : `${remainder} bbl`;
+}
+
+/** The `toBatchId` that splits into a batch the transfer creates (split_batch), of the brand `newBrandId`. */
+export const NEW_BATCH = "new";
+
+/** `plannedBatches` are the unstarted plans this transfer may start; `toBatchId` is the one chosen, NEW_BATCH for a
+ *  new batch of `newBrandId` (one of `brands`), "" for none: the beer then stays in its batch. Another batch can
+ *  only start in an empty destination. `on` is the day the beer moved, `today` the brewery's date and its latest.
  *  `addVesselHref` is New vessel for an admin; null for anyone else (vessels are
  *  admin-managed), and absent in the inventory, whose link stays "#". */
 export type CellarTransferViewModel = {
   occupancies: TransferOccupancy[]; vessels: TransferVessel[];
   fromId: string; toId: string; volume: string; loss: string;
   plannedBatches: { id: string; label: string }[]; toBatchId: string;
+  brands: { id: string; name: string; alias?: string | null }[]; newBrandId: string;
+  on: string; today: string;
   addVesselHref?: string | null;
 };
 
@@ -58,10 +71,27 @@ export function transferReason(model: CellarTransferViewModel): string | null {
     const occupied = model.occupancies.find(o => o.vessel_id === target.id);
     const room = Number((target.capacity_bbl - (occupied?.bbl ?? 0)).toFixed(8));
     if (preview.moving > room) missing.push(`at most ${room} bbl into ${target.name}`);
-    if (occupied && model.toBatchId) missing.push("an empty destination vessel to start a planned batch");
+    if (occupied && model.toBatchId) missing.push("an empty destination vessel to start another batch");
   }
+  if (model.toBatchId === NEW_BATCH && !model.newBrandId) missing.push("a brand for the new batch");
+  // ISO dates compare as text.
+  if (!model.on || model.on > model.today) missing.push("a transfer date no later than today");
+  // record_cellar_transfer refuses a loss on an earlier day: the reports date a loss by when it was recorded.
+  else if (model.on < model.today && preview.loss > 0) missing.push("no loss on a transfer dated before today");
   if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero in decimal notation");
   if (model.loss.trim() !== "" && (!isNumber(model.loss) || preview.loss < 0)) missing.push("a loss of zero or more in decimal notation");
   if (source && preview.remainder !== undefined && preview.remainder < 0) missing.push(`at most ${source.bbl} bbl moving and loss combined`);
   return submitReason(missing);
+}
+
+/** The command Record transfer sends: split_batch for a new batch, else record_cellar_transfer.
+ *  `transferredOn` is left out for today, so the transfer is timed now. */
+export function transferSubmission(model: CellarTransferViewModel) {
+  const source = model.occupancies.find(o => o.occupancy_id === model.fromId);
+  const preview = transferPreview(source?.bbl, model.volume, model.loss);
+  const moved = { fromOccupancyId: model.fromId, toVesselId: model.toId, volumeBbl: preview.moving, lossBbl: model.loss ? preview.loss : undefined };
+  const transferredOn = model.on === model.today ? undefined : model.on;
+  return model.toBatchId === NEW_BATCH
+    ? { command: "split_batch", input: { ...moved, intendedBrandId: model.newBrandId, transferredOn } }
+    : { command: "record_cellar_transfer", input: { ...moved, toBatchId: model.toBatchId || undefined, transferredOn } };
 }
