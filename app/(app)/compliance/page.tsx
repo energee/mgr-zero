@@ -2,8 +2,10 @@
 // months): ?cadence=month|quarter|year picks the tab; the recent periods of
 // that cadence and every filed one, each with its filing state (periodRow;
 // list_compliance_active_periods tells an empty ended period from one to review), the
-// Licenses link, and a lot-code search (?q=, list_lots) whose matches each
-// start a trace; no lot is listed before a search (#1510). Sales and Admin.
+// Licenses link, and a lot-code search (?q=) whose matches each start a
+// trace: finished-goods lots by code (list_lots), then ingredient lots by code
+// prefix (search_entities, material_lot); no lot is listed before a search
+// (#1510). Sales and Admin.
 import { z } from "zod";
 import { ListControls } from "@/components/mgr/list-controls";
 import { ComplianceMonthsView } from "@/components/mgr/views/compliance-months";
@@ -11,6 +13,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
 import type { Filing, LotRowOut } from "@/lib/commands/compliance";
+import type { SearchHit } from "@/lib/commands/search";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { cadenceOf, JURISDICTION, periodKey, recentPeriods, type Cadence } from "@/lib/compliance-period";
@@ -29,11 +32,16 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const cadence = CADENCES[on][0];
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [{ filings, today, booksOpenedOn }, activePeriods, lots] = (await Promise.all([
+  const [{ filings, today, booksOpenedOn }, activePeriods, lots, materialLots] = (await Promise.all([
     runCommand("list_compliance_reports", {}, ctx),
     runCommand("list_compliance_active_periods", {}, ctx),
     q ? runCommand("list_lots", { q }, ctx) : [],
-  ])) as [{ filings: Filing[]; today: string; booksOpenedOn: string | null }, string[], LotRowOut[]];
+    q ? runCommand("search_entities", { q, kinds: ["material_lot"] }, ctx) : [],
+  ])) as [{ filings: Filing[]; today: string; booksOpenedOn: string | null }, string[], LotRowOut[], SearchHit[]];
+  const lotRows = [
+    ...lots.map((l) => ({ key: l.id, title: l.code, detail: `${l.brands?.name ?? ""} · packaged ${formatDate(l.packaged_on)}`, href: `/compliance/lots/${l.id}` })),
+    ...materialLots.map((hit) => ({ key: hit.id, title: hit.label, detail: hit.detail, href: hit.href })),
+  ];
   const filed = new Map(filings.filter((f) => f.jurisdiction === JURISDICTION).flatMap((f) => {
     const key = periodKey(f.period_start, f.period_end);
     return key && cadenceOf(key) === cadence ? [[key, f] as const] : [];
@@ -46,14 +54,14 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
         cadences: CADENCES.map(([, name]) => name),
         cadence: on,
         months: months.map((m) => ({ ...periodRow(m, filed.get(m), today, brewery.timeZone, activePeriods.includes(m)), href: `/compliance/${m}` })),
-        empty: booksOpenedOn ? noPeriodsYet(cadence, booksOpenedOn) : undefined,
+        empty: booksOpenedOn ? noPeriodsYet(cadence, booksOpenedOn, today) : undefined,
         registry: { key: "registry", title: "Licenses", detail: "Your brewery’s state licenses.", href: "/compliance/licenses" },
-        lots: lots.map((l) => ({ key: l.id, title: l.code, detail: `${l.brands?.name ?? ""} · packaged ${formatDate(l.packaged_on)}`, href: `/compliance/lots/${l.id}` })),
-        lotsEmpty: q && lots.length === 0 ? noLotMatch : undefined,
+        lots: lotRows,
+        lotsEmpty: q && lotRows.length === 0 ? noLotMatch : undefined,
       }}
       linkRows
       cadenceHrefs={Object.fromEntries(CADENCES.map(([c, name]) => [name, `/compliance?cadence=${c}`]))}
-      controls={<ListControls resultCount={q ? lots.length : undefined} search={{ label: "Search lot codes", value: q, keep: on > 0 ? { cadence } : {}, path: "/compliance" }} />}
+      controls={<ListControls resultCount={q ? lotRows.length : undefined} search={{ label: "Search lot codes", value: q, keep: on > 0 ? { cadence } : {}, path: "/compliance" }} />}
     />
   );
 }

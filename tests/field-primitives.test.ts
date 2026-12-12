@@ -87,13 +87,24 @@ it("keeps blank numbers, constraints, and accessible names in the shared stepper
   expect(renderToStaticMarkup(E.edit("Optional amount", "", "number"))).toContain('value=""');
   const bounded = renderToStaticMarkup(E.stq(0, "Count", { value: "0", onChange: () => {}, min: 0, max: 10 }));
   expect(bounded).toContain('required=""');
-  expect(bounded).toMatch(/aria-label="Decrease"[^>]*disabled=""/);
+  expect(bounded).toMatch(/aria-label="Decrease Count"[^>]*disabled=""/);
+});
+
+// orders-L43, catalog-L247: a −/+ pair said only "Decrease"/"Increase", so a list of lines read as
+// a run of identical buttons. Each now names the field it steps, from the label the caller already gives.
+it("names each stepper button after its field, or the input's own aria-label", () => {
+  const line = renderToStaticMarkup(E.edit("Hazy IPA 1/6 bbl quantity", "2", "number", undefined, { hideLabel: true, onChange: () => {} }));
+  expect(line).toContain('aria-label="Decrease Hazy IPA 1/6 bbl quantity"');
+  expect(line).toContain('aria-label="Increase Hazy IPA 1/6 bbl quantity"');
+  const renamed = renderToStaticMarkup(E.edit("Amount", "1", "number", undefined, { "aria-label": "Water amount" }));
+  expect(renamed).toContain('aria-label="Decrease Water amount"');
+  expect(renamed).not.toMatch(/aria-label="(Decrease|Increase)"/);
 });
 
 // A dense sheet of short numbers (Recipe's process numbers) drops the −/+ buttons, never the input's rules.
 it("draws a compact number field as the same input under a small label, without the stepper's buttons", () => {
   const compact = renderToStaticMarkup(E.edit("Boil time min", "1e3", "number", undefined, { compact: true, min: 1, step: 1, onChange: () => {} }));
-  expect(compact).not.toMatch(/aria-label="(Decrease|Increase)"/);
+  expect(compact).not.toMatch(/aria-label="(Decrease|Increase)/);
   expect(compact).toMatch(/<label[^>]*text-xs[^>]*>Boil time min<\/label>/);
   expect(compact).toMatch(/<input[^>]*type="number"[^>]*aria-label="Boil time min"/);
   expect(compact).toMatch(/min="1"/);
@@ -103,7 +114,7 @@ it("draws a compact number field as the same input under a small label, without 
   expect(compact).not.toMatch(/data-orientation="horizontal"/);
   // Every other caller keeps the stepper as it was.
   const stepper = renderToStaticMarkup(E.edit("Boil time min", "60", "number"));
-  expect(stepper).toMatch(/aria-label="Decrease"[\s\S]*aria-label="Increase"/);
+  expect(stepper).toMatch(/aria-label="Decrease Boil time min"[\s\S]*aria-label="Increase Boil time min"/);
   expect(stepper).not.toMatch(/<label[^>]*text-xs/);
 });
 
@@ -131,4 +142,22 @@ it("renders the empty option label and keeps the required select value empty", (
   expect(html).toContain("Choose material");
   expect(html).toContain('value=""');
   expect(html).toContain('required=""');
+});
+
+// orders-L42: the status dot was role="img" "Current" beside the worded status, so an order's
+// heading read "ORD-0246 Current Submitted". Beside words the dot is decoration; alone it still speaks.
+it("hides E.status's dot from assistive tech, and keeps a lone row dot labelled", () => {
+  const status = renderToStaticMarkup(E.status("Submitted", "ok"));
+  expect(status).toMatch(/<span[^>]*aria-hidden="true"[^>]*><\/span>Submitted/);
+  expect(status).not.toContain("Current");
+  expect(renderToStaticMarkup(E.row("Tank 3", "", "", "ok"))).toContain('role="img" aria-label="Current"');
+});
+
+// production-L131, catalog-L269: the owner rejects bordered controls. Chips are borderless,
+// and the chosen one takes the primary fill so it still reads at a glance.
+it("draws E.chips borderless with the primary on-state", () => {
+  const chips = renderToStaticMarkup(E.chips(["25%", "50%", "Full"], 2));
+  expect(chips).not.toContain('data-variant="outline"');
+  expect(chips).not.toMatch(/\bborder-input\b/);
+  expect(chips.match(/data-\[state=on\]:bg-primary/g)).toHaveLength(3);
 });

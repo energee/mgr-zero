@@ -72,7 +72,7 @@ export function VoidPaymentView({ paymentId, amount, reason = "", onReasonChange
 
 /** The Return button: a link to the return form on the live page, inert in the inventory. */
 export const InvoiceReturnButton = ({ href }: { href?: string }) => (
-  <Button variant="outline" type="button" className="w-full md:w-auto" asChild={Boolean(href)}>
+  <Button variant="ghost" type="button" className="w-full md:w-auto" asChild={Boolean(href)}>
     {href ? <Link href={href}>Return</Link> : "Return"}
   </Button>
 );

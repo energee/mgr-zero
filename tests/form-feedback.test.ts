@@ -169,6 +169,16 @@ describe("per-form reasons", () => {
     expect(vesselReason({ name: "FV9", capacity: "15.5" })).toBeNull();
   });
 
+  it("Save vessel on a saved vessel needs a change to one of its facts", () => {
+    const saved = { name: "FV9", type: "Fermenter", capacity: "15.5" };
+    expect(vesselReason(saved, saved)).toBe("Still needed: a change to the vessel.");
+    // The same capacity typed another way is no change.
+    expect(vesselReason({ ...saved, capacity: "15.50" }, saved)).toBe("Still needed: a change to the vessel.");
+    for (const change of [{ name: "FV10" }, { type: "Brite" }, { capacity: "20" }]) expect(vesselReason({ ...saved, ...change }, saved)).toBeNull();
+    // What is missing is named before an unchanged form.
+    expect(vesselReason({ ...saved, name: "" }, saved)).toBe("Still needed: a name.");
+  });
+
   it("Vessel capacity marks a typed value that is not above zero, never a blank one (#1116)", () => {
     expect(vesselCapacityError("")).toBeUndefined();
     for (const capacity of ["0", "-2", "0.0001"]) expect(vesselCapacityError(capacity)).toBe("Capacity must be at least 0.001 bbl.");
@@ -453,6 +463,10 @@ describe("line errors in the views", () => {
     const other = html(createElement(RepackView, { model: { ...model, formatsHref: null } }));
     expect(other).toContain("No packages to repack");
     expect(other).not.toContain("Open Catalog");
+    // Both say why the list is empty; only one who cannot open Catalog is told who can.
+    expect(own).toContain("a SKU breaks when its format is made of another format");
+    expect(other).toContain("a SKU breaks when its format is made of another format");
+    expect(other).toContain("An admin or sales member sets a format");
   });
 });
 
@@ -470,6 +484,15 @@ describe("live forms withhold their submit with the reason", () => {
   it("New vessel, with no name or capacity (#1116)", () => {
     const model = { title: "New vessel", name: "", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "" };
     withheld(html(createElement(VesselForm, { model })), "Still needed: a name and a valid capacity.");
+  });
+
+  it("a saved vessel, before any fact changes; Delete only while it holds no beer", () => {
+    const model = { title: "FV3", name: "FV3", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "15", readings: { history: [] } };
+    const empty = html(createElement(VesselForm, { vesselId: "fv3", model }));
+    withheld(empty, "Still needed: a change to the vessel.");
+    expect(empty).toContain("Delete vessel");
+    const full = html(createElement(VesselForm, { vesselId: "fv3", model: { ...model, occupancy: { title: "Stout · B-0168", detail: "13.5 / 15 bbl" } } }));
+    expect(full).not.toContain("Delete vessel");
   });
 
   it("Create replenishment order, with no source and no quantity above zero", () => {

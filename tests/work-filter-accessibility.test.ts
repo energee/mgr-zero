@@ -60,7 +60,7 @@ describe("Work filter tab accessibility (#727)", () => {
       { id: "order-1", kind: "orders", label: "ORD-LIVE-1", detail: "submitted", href: "/orders/1", verb: "Confirm", tone: "success", dueAt: null },
       { id: "route-1", kind: "routes", label: "Route-LIVE-1", detail: "3 stops", href: "/routes/1", verb: "Resume", tone: "info", dueAt: null },
     ];
-    const html = render(createElement(WorkList, { rows, defaults: ["orders", "routes"], createAction: null, chips: [...WORK_FILTER_CHIPS, "pick", "replenishment"] }));
+    const html = render(createElement(WorkList, { rows, defaults: ["orders", "routes"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: [...WORK_FILTER_CHIPS, "pick", "replenishment"] }));
     const { shown } = expectTabsToControlPanels(html);
     expect(shown).toContain("ORD-LIVE-1");
     expect(shown).toContain("Route-LIVE-1");

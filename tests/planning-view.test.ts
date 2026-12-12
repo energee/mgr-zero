@@ -164,6 +164,25 @@ describe("Planning view", () => {
     ]);
   });
 
+  it("names the base unit after every figure, and a short that rounds away still reads as short", () => {
+    const hops = { ...gap, material_id: "hops", base_uom: "lb", required: 1.04, on_hand: 1, on_order: 0, short: 0.04, purchase_uom: "each" };
+    expect(rows(toPlanningViewProps({ requirements: [hops] }))[0].detail)
+      .toContain("need 1 lb · on hand 1 lb · on order 0 lb · short <0.1 lb");
+    const noUnit = { ...gap, base_uom: null, required: 44, on_hand: 22, short: 22 };
+    expect(rows(toPlanningViewProps({ requirements: [noUnit] }))[0].detail).toContain("need 44 · on hand 22 · on order 0 · short 22");
+  });
+
+  it("a row with no vendor reads no lead time set, and its Set vendor link covers the row", () => {
+    const requirements = [{ ...gap, material_id: "hops", material_name: "Hop bags", vendor_id: null, vendor_name: null, lead_time_days: null }];
+    const model = toPlanningViewProps({ requirements, roles: ["brewer"] });
+    const late = toPlanningViewProps({ requirements: [{ ...gap, out_of_reach: true, lead_time_days: null }] });
+    expect(rows(late)[0].detail).toContain("no lead time set");
+    expect(rows(late)[0].detail).not.toContain("typed");
+    expect(rows(late)[0].detail).not.toContain("left out of the draft");
+    const html = htmlOf(createElement(PlanningView, { model, groupAction: null }));
+    expect(html).toMatch(/<a[^>]*class="[^"]*after:absolute[^"]*"[^>]*href="\/materials\?q=Hop%20bags"|<a[^>]*href="\/materials\?q=Hop%20bags"[^>]*class="[^"]*after:absolute/);
+  });
+
   it("the inventory draws an overdue gap through the adapter, so the marker has a frame (#1037)", () => {
     const overdue = rows(toPlanningViewProps(planningDemo)).filter((r) => r.detail.startsWith("overdue · "));
     expect(overdue).toHaveLength(1);
@@ -179,7 +198,23 @@ describe("Planning release rows (portal releases)", () => {
 
   it("lists each planned batch once and marks one with an open release Released", () => {
     const model = toPlanningViewProps(snapshot);
-    expect(model.releaseBatches?.map((b) => [b.title, b.released])).toEqual([["Batch 12 · Stout", true], ["Batch 13 · Stout", false]]);
+    expect(model.releaseBatches?.map((b) => [b.title, b.released])).toEqual([["B-0012 · Stout", true], ["B-0013 · Stout", false]]);
+  });
+
+  it("marks a batch whose ready date is before the brewery's today overdue", () => {
+    const model = toPlanningViewProps({ ...snapshot, batches: [batch("b1", 12), { ...batch("b2", 13), needed_by: "2026-12-11" }], today: "2026-12-10" });
+    expect(model.releaseBatches?.map((b) => [b.key, b.detail.startsWith("overdue · "), b.warning])).toEqual([["b1", true, true], ["b2", false, false]]);
+    const html = htmlOf(createElement(PlanningView, { model }));
+    expect(html).toContain("overdue · ready Dec 4, 2026");
+  });
+
+  it("links each batch's title to its page for a role that can open Batches; the inventory leaves it plain", () => {
+    const href = (roles?: StaffRole[]) => toPlanningViewProps({ ...snapshot, roles }).releaseBatches?.map((b) => b.href);
+    expect(href(["brewer"])).toEqual(["/batches/b1", "/batches/b2"]);
+    expect(href(["warehouse"])).toEqual([undefined, undefined]);
+    expect(href()).toEqual([undefined, undefined]);
+    const html = htmlOf(createElement(PlanningView, { model: toPlanningViewProps({ ...snapshot, roles: ["brewer"] }) }));
+    expect(html).toMatch(/<a[^>]*href="\/batches\/b2"[^>]*>B-0013 · Stout<\/a>/);
   });
 
   it("keeps Release for ordering on a batch until every package it projects is released", () => {

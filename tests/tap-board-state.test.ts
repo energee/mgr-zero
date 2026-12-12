@@ -47,11 +47,12 @@ describe("what a tap sheet still needs (#1114)", () => {
     expect(() => beginTapBoardAttempt({ snapshot, sheet: tap }, nextId)).toThrow("Still needed: a packaged keg SKU.");
   });
 
-  it("starts a new tap on the first keg SKU it is given, so the inventory and the live board open alike", () => {
-    expect(openTapBoardSheet(snapshot, "tap", null, id, nextId).sheet!.fields.skuId).toBe(nextId);
-    expect(tapSheetReason(openTapBoardSheet(snapshot, "tap", null, id, nextId).sheet!)).toBeNull();
+  it("starts a new tap with no keg SKU chosen, so Tap keg waits for a pick", () => {
+    const fresh = openTapBoardSheet(snapshot, "tap", null, id).sheet!;
+    expect(fresh.fields.skuId).toBe("");
+    expect(tapSheetReason(fresh)).toBe("Still needed: a packaged keg SKU.");
     const guest = { id, location_id: id, sku_id: null, label: "Cider", nominal_bbl: .5, tap_number: null, opening_fill: 1, not_in_inventory: true, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: null };
-    expect(openTapBoardSheet({ open: [guest], history: [] }, "swap", guest, id, nextId).sheet!.fields.skuId).toBe("");
+    expect(openTapBoardSheet({ open: [guest], history: [] }, "swap", guest, id).sheet!.fields.skuId).toBe("");
   });
 
   it("names the failed check when a same-SKU swap has no SKU to reuse", () => {
@@ -138,7 +139,7 @@ describe("tap board controlled state", () => {
   });
 
   it("closes the saved sheet and marks the board busy before the refresh returns", async () => {
-    let state = beginTapBoardAttempt(openTapBoardSheet(snapshot, "tap", null, id, id), nextId);
+    let state = beginTapBoardAttempt(editTapBoardSheet(openTapBoardSheet(snapshot, "tap", null, id), { skuId: id }), nextId);
     const refresh = Promise.withResolvers<TapBoardSnapshot>();
     const refreshed: TapBoardSnapshot = { open: [{
       id, location_id: id, sku_id: null, label: "Dry cider", nominal_bbl: .25,
@@ -189,7 +190,7 @@ describe("tap board controlled state", () => {
   });
 
   it("keeps the post-save update visible until a newer poll supplies the snapshot", async () => {
-    let state = beginTapBoardAttempt(openTapBoardSheet(snapshot, "tap", null, id, id), nextId);
+    let state = beginTapBoardAttempt(editTapBoardSheet(openTapBoardSheet(snapshot, "tap", null, id), { skuId: id }), nextId);
     const guard = createTapBoardRefreshGuard();
     const postWrite = Promise.withResolvers<TapBoardSnapshot>();
     const laterPoll = Promise.withResolvers<TapBoardSnapshot>();

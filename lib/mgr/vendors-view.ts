@@ -19,11 +19,11 @@ export type VendorsRowView = {
   key: string;
   name: string;
   status: "Active" | "Inactive";
-  /** The typed lead time, "7 days", or "Not typed". */
+  /** The typed lead time, "7 days", or "Not set". */
   leadTime: string;
   /** Each observed average with how many orders it rests on and how they were
-   *  sent (#1501), or null before any order is received. */
-  observed: string | null;
+   *  sent (#1501), or "No received orders yet". */
+  observed: string;
   contracts: number;
   /** The vendor's own page (#1586). */
   href: string;
@@ -59,8 +59,8 @@ export function toVendorsRow(v: VendorsVendor): VendorsRowView {
     key: v.key,
     name: v.name,
     status: v.active ? "Active" : "Inactive",
-    leadTime: v.lead_time_days === null ? "Not typed" : days(v.lead_time_days),
-    observed: observed.length ? observed.join(" · ") : null,
+    leadTime: v.lead_time_days === null ? "Not set" : days(v.lead_time_days),
+    observed: observed.length ? observed.join(" · ") : "No received orders yet",
     contracts: v.contracts.length,
     href: `/vendors/${v.key}`,
   };

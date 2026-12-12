@@ -1,7 +1,8 @@
 // lib/email/digest.ts — the weekly release digest's work: read today's rows
 // (release_digest_rows), word one email per portal user and queue each
-// (queue_release_digest). It sends nothing itself: the order email worker
-// delivers what is queued, so running it again the same day is safe. The
+// (queue_release_digest). It sends nothing itself: the digest route then runs
+// the order email worker to deliver what is queued. Running it again the same
+// day queues nothing new, so a rerun is safe. The
 // service client comes from the email job boundary (./jobs), the only place
 // allowed to make one.
 import "server-only";

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SCREENS } from "../components/mgr/screens";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
+import { PackagingMaterialActuals } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
 import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "../lib/mgr/fixtures/packaging";
@@ -164,17 +165,21 @@ describe("packaging views", () => {
   });
 
   it("lists tanks ready to package, each scheduling a run from that tank", () => {
-    const ready = toReadyToPackage([
-      { occupancy_id: "o1", vessel_name: "BT2", brand_name: "Pils", batch_no: 204, bbl: 18.25 },
-      { occupancy_id: "o2", vessel_name: null, brand_name: null, batch_no: null, bbl: 6 },
-    ], id => `/packaging?schedule=${id}`);
+    const tanks = [
+      { occupancy_id: "o1", batch_id: "b1", vessel_name: "BT2", brand_name: "Pils", batch_no: 204, bbl: 18.25 },
+      { occupancy_id: "o2", batch_id: "b2", vessel_name: null, brand_name: null, batch_no: null, bbl: 6 },
+    ];
+    const ready = toReadyToPackage(tanks, id => `/packaging?schedule=${id}`, id => `/batches/${id}`);
     expect(ready).toEqual([
-      { key: "o1", tank: "BT2", brand: "Pils", batch: "B-0204", volume: "18.3 bbl", href: "/packaging?schedule=o1" },
-      { key: "o2", tank: "Unnamed tank", brand: "No brand", batch: "Batch", volume: "6 bbl", href: "/packaging?schedule=o2" },
+      { key: "o1", tank: "BT2", brand: "Pils", batch: "B-0204", volume: "18.3 bbl", href: "/packaging?schedule=o1", batchHref: "/batches/b1" },
+      { key: "o2", tank: "Unnamed tank", brand: "No brand", batch: "Batch", volume: "6 bbl", href: "/packaging?schedule=o2", batchHref: "/batches/b2" },
     ]);
+    // A role that cannot open Batches (Warehouse) gets the batch as plain text.
+    expect(toReadyToPackage(tanks, id => `/packaging?schedule=${id}`)[0].batchHref).toBeUndefined();
     const html = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps([], "UTC"), ready, actions: null }));
     expect(html).toContain("Ready to package");
     expect(html).toContain('href="/packaging?schedule=o1"');
+    expect(html).toMatch(/<a[^>]*href="\/batches\/b1"[^>]*>B-0204<\/a>/);
     expect(html).toContain("Schedule");
     // Beer waiting in a tank is something to do, so the page is not empty.
     expect(html).not.toContain("No runs planned");
@@ -182,6 +187,24 @@ describe("packaging views", () => {
     const frame = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE), ready: toReadyToPackage(packagingReady) }));
     expect(frame).toContain("Ready to package");
     expect(frame).not.toMatch(/href="\/packaging/);
+  });
+
+  it("labels each material actual by its material, not by a row number that reads as a quantity", () => {
+    const row = { key: "a", materialId: "shell", locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" };
+    const html = htmlOf(createElement(PackagingMaterialActuals, {
+      plan: { revision: "1", planned: [], sources: [], materials: [{ id: "shell", name: "Keg shell", unit: "each", lotTracked: false }], lots: [] },
+      locations: [], bins: [], rows: [row, { ...row, key: "b", materialId: "" }],
+    }));
+    expect(html).toContain("Used · Keg shell (each)");
+    expect(html).toContain("Damaged / lost · Keg shell (each)");
+    expect(html).toContain("Unused returned · source 2 (base units)");
+    expect(html).not.toMatch(/Used 1 \(/);
+  });
+
+  it("always draws Upcoming, saying so when no run is scheduled", () => {
+    const closed = { id: "r", run_no: 1, planned_on: "2026-09-05", started_at: null, closed_at: "2026-09-06", cancelled_at: null, brand_name: "Pils", vessel_name: null, qty_planned: 20 };
+    const html = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps([closed], "UTC"), actions: null }));
+    expect(html).toMatch(/Upcoming[\s\S]*No runs scheduled\.[\s\S]*Recent/);
   });
 
   it("Recent shows run, brand, output and barrels packaged of planned, and marks a cancelled run", () => {

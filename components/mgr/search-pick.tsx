@@ -28,6 +28,7 @@ export function SearchPick({ value, label, options, onChange, title, placeholder
   title: string;
   /** Trigger text when nothing is picked. */
   placeholder: string;
+  /** The search box's placeholder and its accessible name ("Search SKUs"): cmdk names its input from Command's `label`. */
   searchPlaceholder: string;
   /** Shown when options exist but none match the search. */
   noMatchMessage: string;
@@ -61,11 +62,12 @@ export function SearchPick({ value, label, options, onChange, title, placeholder
         aria-labelledby={`${labelId} ${valueId}`} aria-describedby={errorId} aria-invalid={invalid || undefined} data-preview-action={previewAction || undefined}>
         <span id={labelId} hidden>{label}</span>
         <span id={valueId}>{options.find(option => option.value === value)?.label ?? (value && selectedLabel ? selectedLabel : placeholder)}</span>
-        {outlined && <Icon icon={ArrowDown01Icon} className="shrink-0 text-muted-foreground" />}
+        {/* The chevron marks a picked value as still changeable, borderless or outlined (orders-L46). */}
+        <Icon icon={ArrowDown01Icon} className="shrink-0 text-muted-foreground" />
       </Button>
     }>
     {feedback}
-    <Command><CommandInput placeholder={searchPlaceholder} /><CommandList>{optionsReady && <CommandEmpty>{options.length ? noMatchMessage : emptyMessage}</CommandEmpty>}
+    <Command label={searchPlaceholder}><CommandInput placeholder={searchPlaceholder} /><CommandList>{optionsReady && <CommandEmpty>{options.length ? noMatchMessage : emptyMessage}</CommandEmpty>}
       {options.map(option => <CommandItem key={option.value} value={option.value} keywords={[option.label]} onSelect={() => { onChange?.(option.value); setOpen(false); }}>{option.label}</CommandItem>)}
     </CommandList></Command>
   </CommandForm>;

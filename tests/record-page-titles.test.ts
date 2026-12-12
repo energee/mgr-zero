@@ -13,9 +13,13 @@ import { orNotFound, orNull } from "@/lib/mgr/not-found";
 import { navTitle } from "@/lib/mgr/nav";
 import { periodLabel, periodRange } from "@/lib/compliance-period";
 import { recipePageTitle } from "@/lib/mgr/recipe-view";
+import { invoiceTitle } from "@/lib/mgr/invoice-view";
+import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
+import { docNo } from "@/lib/mgr/doc-no";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { breweryDate } from "@/lib/date-format";
+import { batchLabel } from "@/lib/mgr/doc-no";
 
 const ROOT = join(__dirname, "..");
 const MISSING = "afffffff-ffff-4fff-8fff-ffffffffffff";
@@ -56,7 +60,7 @@ function requestBindings() {
   };
   const ctx = { roles: ["admin"], userId: "actor", breweryId: "brewery" };
   const bindings: Record<string, unknown> = {
-    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, periodLabel, periodRange, recipePageTitle, numberedHistoryPage, pageNumber, pageSize, breweryDate,
+    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
     getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }),
     buildContext: async () => ctx,
     getPortalContext: async () => ({ customer: { customerId: "customer" }, ctx }),
@@ -84,7 +88,7 @@ const RECORDS = [
   ["invoices/[id]", "id", "get_invoice"],
   ["invoices/[id]/mapping", "id", "get_invoice"],
   ["invoices/[id]/return", "id", "get_invoice"],
-  ["kegs/customers/[customerId]", "customerId", "list_customers"],
+  ["kegs/customers/[customerId]", "customerId", "get_customer"],
   ["locations/[id]", "id", "list_locations"],
   ["menu/item/[formatId]", "formatId", "list_pos_locations"],
   ["orders/[id]", "id", "get_order"],
@@ -195,6 +199,36 @@ describe("successful record metadata", () => {
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Cedar pale" });
   });
 
+  // A detail page names its record, not its list.
+  it.each([
+    ["invoices/[id]", "invoices/invoice-data.ts", "get_invoice", { invoice: { kind: "invoice", invoice_no: 207 } }, "INV-0207"],
+    ["invoices/[id]", "invoices/invoice-data.ts", "get_invoice", { invoice: { kind: "credit_memo", invoice_no: 208 } }, "CM-0208"],
+    ["customers/[id]", "customers/customer-data.ts", "get_customer", { customer: { name: "Ridgeline Tap Room" }, shipTos: [] }, "Ridgeline Tap Room"],
+  ])("names %s after its record", async (route, dataFile, primary, snapshot, title) => {
+    const { bindings } = requestBindings();
+    const query = bindings.runPageQuery as (name: string) => Promise<unknown>;
+    const read = async (name: string) => name === primary ? snapshot : query(name);
+    const reading = { ...bindings, runCommand: read, runPageQuery: read };
+    const data = loadPage(`app/(app)/${dataFile}`, reading);
+    const page = loadPage(`app/(app)/${route}/page.tsx`, { ...reading, ...data });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
+  });
+
+  it("names an order by its number instead of its section", async () => {
+    const { bindings } = requestBindings();
+    const read = async () => ({ order: { id: MISSING, order_no: 246 } });
+    const reading = { ...bindings, runPageQuery: read };
+    const page = loadPage("app/(app)/orders/[id]/page.tsx", { ...reading, ...loadPage("app/(app)/orders/order-data.ts", reading) });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "ORD-0246" });
+  });
+
+  it("names a batch by its number and brand, not its section", async () => {
+    const { bindings } = requestBindings();
+    const read = async (name: string) => name === "get_brew_day" ? { batch: { id: MISSING, batch_no: 212, brand_name: "Cedar pale" }, occupancy: null } : [];
+    const page = loadPage("app/(app)/batches/[id]/page.tsx", { ...bindings, batchLabel, runCommand: read, runPageQuery: read });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "B-0212 · Cedar pale" });
+  });
+
   it.each([
     ["locations/[id]", "North warehouse"],
   ])("names %s after its authorized location", async (route, title) => {
@@ -205,6 +239,16 @@ describe("successful record metadata", () => {
     });
     const page = loadPage(`app/(app)/${route}/page.tsx`, { ...bindings, ...data });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
+  });
+
+  it("names vendors/[id] after its authorized vendor", async () => {
+    const { bindings } = requestBindings();
+    const data = loadPage("app/(app)/vendors/vendor-data.ts", {
+      ...bindings,
+      runPageQuery: async () => [{ id: MISSING, name: "Fictional Hop Supply" }],
+    });
+    const page = loadPage("app/(app)/vendors/[id]/page.tsx", { ...bindings, ...data });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Fictional Hop Supply" });
   });
 
   it.each([
@@ -224,6 +268,30 @@ describe("successful record metadata", () => {
       noMembershipModel,
     });
     expect(await page.generateMetadata({ params: Promise.resolve({}), searchParams: Promise.resolve({}) })).toEqual({ title: staff ? "Portal is for customers" : "No brewery yet" });
+  });
+});
+
+// The invoice page offers Return only on a creditable invoice; the return page refuses the rest the same way.
+describe("the return page takes only a creditable invoice", () => {
+  const open = (invoice: Record<string, unknown>) => {
+    const { bindings } = requestBindings();
+    const read = async (name: string) => name === "get_invoice" ? { invoice: { id: MISSING, invoice_no: 207, shipment_id: null, kind: "invoice", paid_at: null, qbo_sync_status: "pushed", ...invoice }, lines: [] } : [];
+    const reading = { ...bindings, runCommand: read, runPageQuery: read };
+    const page = loadPage("app/(app)/invoices/[id]/return/page.tsx", { ...reading, ...loadPage("app/(app)/invoices/invoice-data.ts", reading) });
+    return page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) });
+  };
+  const back = { digest: expect.stringContaining(`NEXT_REDIRECT;replace;/invoices/${MISSING};`) };
+
+  it.each([
+    ["a historical invoice", { qbo_sync_status: "not_synced" }],
+    ["a written-off invoice", { written_off_at: "2026-09-20T12:00:00Z" }],
+    ["a credit memo", { kind: "credit_memo" }],
+  ])("sends %s back to the invoice", async (_, patch) => {
+    await expect(open(patch)).rejects.toMatchObject(back);
+  });
+
+  it("opens the form for an invoice still owed", async () => {
+    await expect(open({})).resolves.toBeDefined();
   });
 });
 

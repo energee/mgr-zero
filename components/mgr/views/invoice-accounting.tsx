@@ -42,7 +42,7 @@ export function InvoiceAccountingActionsView({ invoiceLabel, actions, mappingHre
   const pendingPush = push ? push.pending : pending;
   const onPending = push?.onPending ?? setPending;
   return <div className="flex flex-wrap justify-end gap-2">
-    {actions.includes("fix_mapping") && <Button variant="outline" asChild><a href={mappingHref}>Fix mapping</a></Button>}
+    {actions.includes("fix_mapping") && <Button asChild><a href={mappingHref}>Fix mapping</a></Button>}
     {actions.includes("push") && <Button type="button" onClick={() => onPending("push")}>Push to QuickBooks</Button>}
     {actions.includes("retry") && <Button type="button" onClick={() => onPending("retry")}>Retry exact push</Button>}
     {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>Push corrected invoice</Button>}
