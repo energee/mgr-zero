@@ -4,7 +4,9 @@ description: "The operations a customer portal user may call."
 ---
 
 Callers with the `customer` role are portal users, not staff. They see only
-their own customer's data, and these are the only operations that role can call.
+their own customer's data. The operations on this page, and
+[raise_invoice_question](/docs/api/orders#raise_invoice_question) under Orders &
+invoicing, are the only operations that role can call.
 The scope is enforced server-side, not by which operations the client chooses
 to show.
 
