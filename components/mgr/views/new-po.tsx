@@ -5,8 +5,9 @@ import { useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { FieldGroup } from "@/components/ui/field";
-import { pastExpectedWarning, poLineErrors, type NewPoViewModel } from "@/lib/mgr/new-po-view";
+import { FieldDescription, FieldGroup } from "@/components/ui/field";
+import { money } from "@/lib/mgr/money";
+import { pastExpectedWarning, poLineCents, poLineErrors, poTotalCents, type NewPoViewModel } from "@/lib/mgr/new-po-view";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
@@ -30,6 +31,9 @@ export function NewPoView({ model, controls = {}, messages, footer, submitting =
   const vendors = model.vendors ?? [{ id: model.vendor, name: model.vendor }];
   const dateWarning = pastExpectedWarning(model.expected, model.today);
   const vendorOptions = [{ value: "", label: "Select vendor", disabled: true }, ...vendors.map(vendor => ({ value: vendor.id, label: vendor.name }))];
+  // Inventory snapshots format money; editable numeric fields use dollars only.
+  const lines = model.lines.map(line => ({ ...line, cost: controls.cost ? line.cost : line.cost.replace(/^\$/, "") }));
+  const total = poTotalCents(lines);
   return <>
     {E.back("Purchase orders", model.title ?? "New PO", undefined, model.backHref)}
     <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
@@ -38,13 +42,16 @@ export function NewPoView({ model, controls = {}, messages, footer, submitting =
           onChange: controls.vendor, required: true, id: `${id}-vendor`,
           empty: { text: "No vendors yet.", label: "Add a vendor", href: model.vendorsHref, to: "Vendors" },
         })}
-        <DatePicker label="Expected · optional" value={controls.expected ? model.expected : undefined} defaultValue={model.expected} onChange={controls.expected} />
+        <div className="flex flex-col gap-2">
+          <DatePicker label="Expected · optional" value={controls.expected ? model.expected : undefined} defaultValue={model.expected} onChange={controls.expected} aria-describedby={model.expectedNote ? `${id}-expected-note` : undefined} />
+          {model.expectedNote && <FieldDescription id={`${id}-expected-note`}>{model.expectedNote}</FieldDescription>}
+        </div>
       </FieldGroup>
       {dateWarning && E.note(dateWarning)}
       <div className="flex min-w-0 flex-col gap-6">
-        {model.lines.map((line, index) => {
-          // Inventory snapshots format money; editable numeric fields use dollars only.
-          const cost = controls.cost ? line.cost : line.cost.replace(/^\$/, "");
+        {lines.map((line, index) => {
+          const { cost } = line;
+          const amount = poLineCents(line);
           const errors = touched.shown(index) ? poLineErrors({ qty: line.qty, cost }) : {};
           const materials = model.materials ?? [{ id: line.key, name: line.title, purchase_uom: "" }];
           const materialOptions = [{ value: "", label: "Select material", disabled: true }, ...materials.map(material => ({
@@ -74,6 +81,7 @@ export function NewPoView({ model, controls = {}, messages, footer, submitting =
                 error: errors.cost,
               })}
             </FieldGroup>
+            {amount !== undefined && <div className="mt-2">{E.polite(`Line total ${money(amount)}`)}</div>}
             {line.lot !== undefined && <div className="mt-4">
               {E.edit("Expected lot · optional", line.lot, "text", undefined, {
                 onChange: controls.lot ? value => controls.lot?.(index, value) : undefined,
@@ -88,6 +96,7 @@ export function NewPoView({ model, controls = {}, messages, footer, submitting =
           </section>;
         })}
         <Button type="button" variant="ghost" className="w-fit" onClick={controls.add}>Add line</Button>
+        {total !== undefined && E.polite(`PO total ${money(total)}`)}
       </div>
     </fieldset>
     {messages}

@@ -28,12 +28,14 @@ const line = (
 /** Ridgeline's three history rows: confirmed ORD-0231, shipped ORD-0225, short ORD-0221. */
 export const portalOrdersList: PortalOrdersSnapshot = {
   breweryName: "Demo Brewing",
+  timeZone: "America/New_York",
   orders: [
     {
       id: ORDER_231,
       order_no: 231,
       status: "confirmed",
       requested_ship_date: "2026-09-10",
+      shipped_at: null,
       order_lines: [
         line("l-hazy-231", SKU_HAZY, 4, null),
         line("l-pils-231", SKU_PILS, 6, null),
@@ -45,6 +47,7 @@ export const portalOrdersList: PortalOrdersSnapshot = {
       order_no: 225,
       status: "shipped",
       requested_ship_date: null,
+      shipped_at: "2026-08-27T16:00:00.000Z",
       order_lines: [
         line("l-hazy-225", SKU_HAZY, 2, 2),
         line("l-pils-225", SKU_PILS, 6, 6),
@@ -55,6 +58,7 @@ export const portalOrdersList: PortalOrdersSnapshot = {
       order_no: 221,
       status: "shipped",
       requested_ship_date: null,
+      shipped_at: "2026-08-20T16:00:00.000Z",
       order_lines: [
         line("l-hazy-221", SKU_HAZY, 2, 2),
         line("l-pils-221", SKU_PILS, 8, 6),
@@ -65,6 +69,7 @@ export const portalOrdersList: PortalOrdersSnapshot = {
 
 /** Shipped ORD-0225 with paid INV-1037 — the Order detail inventory drawing. */
 export const portalOrderShipped: PortalOrderSnapshot = {
+  timeZone: "America/New_York",
   order: {
     id: ORDER_225,
     order_no: 225,
@@ -83,6 +88,7 @@ export const portalOrderShipped: PortalOrderSnapshot = {
   ],
   shipment: {
     id: "00000000-0000-4000-8000-000000000325",
+    shipped_at: "2026-08-27T16:00:00.000Z",
     invoices: [{
       id: INVOICE_1037,
       invoice_no: 1037,

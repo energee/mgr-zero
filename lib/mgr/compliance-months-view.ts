@@ -20,8 +20,8 @@ export type ComplianceMonthsViewModel = {
   cadence: number;
   /** The periods of the shown cadence; the name predates quarters and years. */
   months: ComplianceNavView[];
-  /** Shown in place of the periods when there are none. */
-  empty?: EmptyState;
+  /** Shown in place of the periods when there are none; `detail` says why, under it. */
+  empty?: EmptyState & { detail?: string };
   registry: ComplianceNavView;
   /** The lots a lot-code search found; none before a search. */
   lots: ComplianceNavView[];
@@ -38,9 +38,13 @@ const CADENCE_WORD: Record<Cadence, string> = { month: "monthly", quarter: "quar
 export const booksVerb = (booksOpenedOn: string, today: string) => (booksOpenedOn > today ? "open" : "opened");
 
 /** A cadence lists no period while every recent one starts before the books
- *  opened (#987); the title names the first one MGR will report. */
-export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string): EmptyState {
-  return { title: `First ${CADENCE_WORD[cadence]} period: ${periodLabel(firstPeriodFrom(booksOpenedOn, cadence))}` };
+ *  opened (#987); the title names the first one MGR will report, and the
+ *  detail says why the earlier ones are missing. */
+export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string, today: string): EmptyState & { detail: string } {
+  return {
+    title: `First ${CADENCE_WORD[cadence]} period: ${periodLabel(firstPeriodFrom(booksOpenedOn, cadence))}`,
+    detail: `Books ${booksVerb(booksOpenedOn, today)} ${formatDate(booksOpenedOn)}. MGR reports from the first full ${cadence} that starts on or after that day.`,
+  };
 }
 
 /** One period row: filed (with its day and taxpaid barrels), needs amendment,

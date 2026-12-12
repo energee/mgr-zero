@@ -12,6 +12,8 @@ defineCommand({
   compensation: "Cannot be undone as a batch; fix each committed row through its own record.",
   input: z.object({ kind: z.enum(IMPORT_KINDS).describe("What the CSV rows hold"), rows: z.array(z.record(z.string(), z.string())).min(1).max(IMPORT_ROW_CAP) }),
   roles: ["admin"],
+  // A person's upload: an approval card cannot show a CSV row, so no agent may propose one.
+  agentHidden: true,
   handler: async (ctx, input, execution) => {
     await unwrap(ctx.db.rpc("begin_csv_import", { p_brewery: ctx.breweryId, p_kind: input.kind, p_rows: input.rows, p_request_id: execution.requestId }));
     const outcomes = new Array<ImportOutcome>(input.rows.length);

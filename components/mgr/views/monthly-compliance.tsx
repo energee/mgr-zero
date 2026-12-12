@@ -20,9 +20,10 @@ function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: C
     {model.cellarRemovals.length ? <>{E.info("Cellar removals breakdown is explanatory and is already included once in the filing removal totals above. Do not add it again.")}{model.cellarRemovals.map((row) => <Fragment key={row.key}>{E.fld(`${row.title} · already counted above`, row.bbl)}</Fragment>)}</> : null}
     {E.ttl("Destination-state totals")}
     {model.stateExport ? <>
-      {/* Eight columns are wider than a phone, so RecordTable draws each state as a card of labeled figures there. A state is not a record to open (href null). */}
-      <RecordTable headers={["State", "Removed (bbl)", "Returned (bbl)", "Adjustments (bbl)", "Net (bbl)", "Sales", "Credits", "Net sales"]}
-        rows={model.stateRows.map((cells) => ({ key: cells[0], cells, href: null }))} align={["l", "r", "r", "r", "r", "r", "r", "r"]} sortable={false} />
+      {/* Eight columns are wider than a phone, so RecordTable draws each state as a card of labeled figures there. A state is not a record to open (href null).
+          No state rows: no headers over an empty body; DestinationStateExport says there are no transactions. */}
+      {model.stateRows.length > 0 && <RecordTable headers={["State", "Removed (bbl)", "Returned (bbl)", "Adjustments (bbl)", "Net (bbl)", "Sales", "Credits", "Net sales"]}
+        rows={model.stateRows.map((cells) => ({ key: cells[0], cells, href: null }))} align={["l", "r", "r", "r", "r", "r", "r", "r"]} sortable={false} />}
       {E.info("Beer moves and beer sales count on their own dates. Net (bbl) is Removed less Returned, plus signed Adjustments. Net sales is Sales less Credits; keg deposits are excluded. The Unassigned row holds transactions with no recorded destination: shipments, returns, adjustments, invoices, or credits. These totals match the exported transactions. State taxes and state filing forms are done outside MGR.")}
       <DestinationStateExport {...model.stateExport} />
     </> : E.info("This snapshot was saved without the transactions behind its destination-state totals.")}
@@ -56,7 +57,8 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
         <ComplianceFigures model={amendment.figures} inProcessDetail="Shows what was in tanks at correction, not at the end of the period." />
       </div>)}
     </section> : null}
-    {E.row("1 · Review cellar losses", "Losses recorded when a batch completed or a transfer came up short. Reattribute part of one to samples, the taproom, or destruction; the original stays in history.")}
+    {/* The step's description is the instruction: never clamp it (it truncated on a phone). */}
+    <div className="[&_[data-slot=item-description]]:line-clamp-none">{E.row("1 · Review cellar losses", "Losses recorded when a batch completed or a transfer came up short. Reattribute part of one to samples, the taproom, or destruction; the original stays in history.")}</div>
     {model.losses.length === 0 ? E.info("No cellar losses were recorded in this period.") : model.losses.map((loss) => <section key={loss.key} className="rounded-xl border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{loss.title}</p><p className="text-sm text-muted-foreground">{loss.detail}</p></div>{lossAction ? lossAction(loss.source) : E.btn("Reattribute loss", "g")}</div>
       {loss.allocations.length ? <div className="mt-3 grid gap-2">{loss.allocations.map((allocation) => <Fragment key={allocation.key}>{E.fld(`${allocation.title} · ${allocation.detail}`, allocation.bbl)}</Fragment>)}</div> : null}
@@ -79,5 +81,6 @@ export function PeriodBeforeBooksView({ title, state, backHref }: { title: strin
   return <>
     {E.back("Compliance", title, undefined, backHref)}
     {E.blank(state, undefined, state.action && E.btn(state.action.label, "p", state.action.href))}
+    {E.info(state.detail)}
   </>;
 }

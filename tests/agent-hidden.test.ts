@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import "@/lib/commands/all";
+import { isProposable } from "@/lib/commands/agent-proposals";
 import { listTools } from "@/lib/commands/registry";
 
 // Credential and provider code is always imported dynamically, so the registry stays
@@ -26,6 +27,12 @@ describe("what agents cannot reach", () => {
   it("keeps the proposal list from models, while an agent can still follow its own by id", () => {
     expect(hidden).toContain("list_agent_proposals");
     expect(hidden).not.toContain("get_proposal_status");
+  });
+
+  // The approval card cannot show a CSV row, so a person would approve an import they cannot read.
+  it("keeps CSV import a person's upload, which no agent can propose", () => {
+    expect(hidden).toContain("import_csv");
+    expect(isProposable("import_csv")).toBe(false);
   });
 
   it("finds the queries that reach beyond the database", () => {

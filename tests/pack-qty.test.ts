@@ -2,7 +2,7 @@
 // plus loose base units, and a recipe's batch amount read as a count of packs
 // (lib/mgr/pack-qty.ts).
 import { describe, expect, it } from "vitest";
-import { fromPacks, packs, packText, perBblForPacks, splitPacks } from "@/lib/mgr/pack-qty";
+import { fromPacks, packs, packText, perBblForPacks, splitPacks, unitWord } from "@/lib/mgr/pack-qty";
 
 describe("packs", () => {
   it("names whole packs when the amount divides evenly", () => {
@@ -86,5 +86,15 @@ describe("perBblForPacks", () => {
   it("gives the per-bbl amount that makes a count of packs at a batch size, to 6 decimals", () => {
     expect(perBblForPacks(23, 55, 22)).toBe(57.5);
     expect(perBblForPacks(1, 50, 22)).toBe(2.272727);
+  });
+});
+
+describe("unitWord", () => {
+  it("reads a material counted in each and sold by a word as that word, every other unit as itself", () => {
+    expect(unitWord("each", "bottle")).toBe("bottles");
+    expect(unitWord("each", "box")).toBe("boxes");
+    expect(unitWord("each", null)).toBe("each");
+    expect(unitWord("each", undefined)).toBe("each");
+    expect(unitWord("lb", "box")).toBe("lb");
   });
 });
