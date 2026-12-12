@@ -4,7 +4,8 @@ const state = vi.hoisted(() => ({ pending: false, fetching: false, paused: false
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: (name: string, input: unknown) => {
   state.calls.push([name, input]);
   const data = name === "list_customers" ? [{ id: "customer", name: "Buyer", shipTos: [{ id: "dock", label: "Dock", is_default: true }] }]
-    : name === "list_skus" ? [{ id: "sku", name: "Keg", active: true, brands: { name: "Brand" } }, { id: "old", active: false }]
+    // list_skus applies its own active filter, as the query does.
+    : name === "list_skus" ? [{ id: "sku", name: "Keg", active: true, brands: { name: "Brand" } }, { id: "old", name: "Old", active: false }].filter(s => (input as { active?: boolean }).active === undefined || s.active === (input as { active?: boolean }).active)
     : name === "list_orders" ? { rows: [], nextCursor: null, total: 0 }
     : name === "get_brewery" ? { portal_fulfillment_location_id: "warehouse" } : [];
   return { data: state.pending ? undefined : data, error: state.error, isPending: state.pending, isFetching: state.fetching, isPaused: state.paused, dataUpdatedAt: state.pending ? 0 : Date.parse("2026-09-13T12:00:00Z"), refetch: vi.fn() };
@@ -24,7 +25,7 @@ it("feeds the existing order form cached live IDs and the default ship-to", () =
   expect(form.type).toBe(OrderForm);
   expect(form.props.customers[0].shipTos[0]).toMatchObject({ id: "dock", is_default: true });
   expect(form.props.skus).toEqual([expect.objectContaining({ id: "sku" })]);
-  expect(state.calls).toEqual([["list_customers", { includeShipTos: true }], ["list_locations", {}], ["list_skus", {}], ["get_brewery", {}]]);
+  expect(state.calls).toEqual([["list_customers", { includeShipTos: true }], ["list_locations", {}], ["list_skus", { active: true }], ["get_brewery", {}]]);
   // Source starts on the portal fulfillment warehouse when there are several locations (#1506).
   expect(form.props.fulfillmentLocationId).toBe("warehouse");
 });
