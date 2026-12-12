@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      # One weekly PR for every action bump instead of one PR each.
+      actions:
+        patterns:
+          - "*"
   - package-ecosystem: bun
     directory: /
     schedule:
@@ -30,3 +35,12 @@ updates:
         patterns:
           - "next"
           - "eslint-config-next"
+      # Every other minor and patch bump lands in one weekly PR; majors stay one PR each.
+      # Keep this group last: Dependabot uses the first group that matches.
+      # Cost: one bad bump blocks this PR until it is added to ignore.
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

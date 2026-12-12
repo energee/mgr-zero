@@ -45,11 +45,11 @@ export function BrewerySettingsFormView({ initial, onSave, busy = false, error =
           <FieldDescription id={`${id}-phone-help`}>Printed on the portal when online payment is unavailable. Leave empty for none.</FieldDescription>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          {E.edit("Reading overdue after (hours)", values.hours, "number", undefined, { contextualLabels: true, required: true, id: `${id}-hours`, onChange: value => change("hours", value), min: 1, max: 168, step: 1, "aria-describedby": `${id}-hours-help` })}
+          {E.edit("Reading overdue after (hours)", values.hours, "number", undefined, { required: true, id: `${id}-hours`, onChange: value => change("hours", value), min: 1, max: 168, step: 1, "aria-describedby": `${id}-hours-help` })}
           <FieldDescription id={`${id}-hours-help`}>Required: a whole number from 1 to 168. It cannot be blank or 0.</FieldDescription>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          {E.edit("Days to package", values.daysToPackage, "number", undefined, { contextualLabels: true, onChange: (value) => change("daysToPackage", value), id: `${id}-daysToPackage`, min: 1, max: 120, step: 1, required: true, "aria-describedby": `${id}-daysToPackage-help` })}
+          {E.edit("Days to package", values.daysToPackage, "number", undefined, { onChange: (value) => change("daysToPackage", value), id: `${id}-daysToPackage`, min: 1, max: 120, step: 1, required: true, "aria-describedby": `${id}-daysToPackage-help` })}
           <FieldDescription id={`${id}-daysToPackage-help`}>Required: a whole number from 1 to 120. Expected days from brewing to packaging. Planning uses this for projected batch packaging materials.</FieldDescription>
         </div>
         <div className="flex min-w-0 flex-col gap-2 @min-[24rem]:col-span-2">

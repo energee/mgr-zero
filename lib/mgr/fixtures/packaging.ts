@@ -12,7 +12,7 @@ export const packagingRuns: PackagingRunSnapshot[] = [
 ];
 
 export const packagingReady: ReadyTank[] = [
-  { occupancy_id: "bt2", vessel_name: "BT2", brand_name: "Amber", batch_no: 418, bbl: 18.5 },
+  { occupancy_id: "bt2", batch_id: "batch-418", vessel_name: "BT2", brand_name: "Amber", batch_no: 418, bbl: 18.5 },
 ];
 
 export const schedulePackagingRun: SchedulePackagingRunViewModel = {

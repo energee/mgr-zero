@@ -1,11 +1,13 @@
 # .github/workflows/hosted-jobs.yml — the scheduler for the hosted job routes.
 #
-# Vercel Hobby cron runs at most once a day, too slow for order confirmations,
-# so this POSTs the existing bearer-authenticated routes instead:
-#   - order email every 5 minutes (each call sends at most ten): retries, since
-#     confirm_order already sends a new confirmation right after it responds
-#   - release digest daily: it queues a brewery's weekly digest on that brewery's chosen weekday, or the
-#     day after to make up a missed run, and the order email job above sends what it queues
+# Vercel Hobby cron runs at most once a day, so this POSTs the existing
+# bearer-authenticated routes instead. Nothing time-critical waits on it:
+# confirm_order sends a confirmation right after it responds, and the digest
+# route sends the digests it queues.
+#   - order email hourly (each call sends at most ten): only retries failed sends
+#     and catches rows queued outside a request
+#   - release digest daily: it queues and sends a brewery's weekly digest on that brewery's chosen
+#     weekday, or the day after to make up a missed run
 #   - retention prune daily (#766)
 #   - agent friction report weekly, which rewrites the "Agent friction" issue (#1766)
 # GitHub may delay or skip a scheduled run under load; the next run catches up.
@@ -18,7 +20,7 @@ name: hosted jobs
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '23 * * * *'
     - cron: '17 7 * * *'
     - cron: '41 8 * * 1'
     - cron: '7 13 * * *'
@@ -31,11 +33,11 @@ env:
 
 jobs:
   order-email:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Deliver queued order email
+      - name: Retry queued order email
         env:
           SECRET: ${{ secrets.ORDER_EMAIL_JOB_SECRET }}
         run: |
@@ -47,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Queue the weekly release digest
+      - name: Queue and send the weekly release digest
         env:
           SECRET: ${{ secrets.ORDER_EMAIL_JOB_SECRET }}
         run: |

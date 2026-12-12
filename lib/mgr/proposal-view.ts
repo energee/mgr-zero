@@ -14,13 +14,14 @@ const CLOSED_NOTES: Record<string, string> = {
   approved: "This change was approved, but its result is unknown. Check the record before trying again.",
 };
 
-function fieldLabel(field: string) {
+/** `unit` is the field's vocabulary unit: only a cents unit shows as dollars, so only it drops "cents". */
+function fieldLabel(field: string, unit?: string) {
   const words = field.replace(/\[(\d+)\]/g, (_, index: string) => ` ${Number(index) + 1} `).replace(/[._]/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\s+/g, " ").trim().toLowerCase();
   // An edit's own id names the record being edited.
   if (words === "id") return "Editing";
-  // The value shows as dollars, so "cents" would mislabel it.
-  return sentenceCase(words.replace(/ (id|cents)$/, ""));
+  // A record field's value is its name, and a cents value shows as dollars, so the suffix would mislabel either.
+  return sentenceCase(words.replace(unit?.startsWith("cents") ? / (id|cents)$/ : / id$/, ""));
 }
 
 function fieldValue(value: unknown, unit?: string) {
@@ -49,7 +50,7 @@ function fieldRow(row: ProposalRow) {
   const { field, value, unit, before } = row;
   const now = fieldValue(value, unit);
   const edit = fieldEdit(row);
-  const base = { field, label: fieldLabel(field), value: now, ...(edit && { edit }) };
+  const base = { field, label: fieldLabel(field, unit), value: now, ...(edit && { edit }) };
   if (before === undefined) return base;
   const was = fieldValue(before, unit);
   return { ...base, ...(was === now ? { unchanged: true as const } : { was }) };
@@ -59,7 +60,7 @@ function fieldRow(row: ProposalRow) {
  *  Only top-level fields: a nested one has no column of its own to read. */
 function uncompared(rows: ProposalRow[]) {
   if (!rows.some(row => "before" in row)) return [];
-  return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field));
+  return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field, row.unit));
 }
 
 /** `text` is what the field's input starts with; a money field is typed in dollars. */

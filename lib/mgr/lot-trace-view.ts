@@ -4,6 +4,9 @@ import { sentenceCase } from "./labels";
 import { shipToLine } from "./ship-to-view";
 import { bblFixed } from "@/lib/volume";
 import { batNo, docNo, runNo } from "./doc-no";
+import type { StaffRole } from "@/lib/commands/registry";
+import { movementSourceHref } from "./inventory-detail-view";
+import { canOpen } from "./nav";
 
 export type LotTraceRowView = { key: string; title: string; detail?: string; trailing?: string };
 export type LotTraceTapeView = { key: string; label: string; when?: string };
@@ -78,8 +81,13 @@ export function toRecipientViews(recipients: LotTraceSnapshot["recipients"], bac
   }));
 }
 
-/** `timeZone` is breweries.timezone: a transfer or movement is dated by the brewery's day, not its UTC prefix (#442). */
-export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backHref?: string): LotTraceViewModel {
+/** `timeZone` is breweries.timezone: a transfer or movement is dated by the brewery's day, not its UTC prefix (#442).
+ *  Live (`backHref` set), a movement's reference links its source document when `roles` can open that page. */
+export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backHref?: string, roles: readonly StaffRole[] = []): LotTraceViewModel {
+  const referenceHref = (movement: LotTraceSnapshot["movements"][number]) => {
+    const href = backHref ? movementSourceHref(movement) : undefined;
+    return href && canOpen(roles, href) ? href : undefined;
+  };
   // A lot is one brand; when its movements name several SKUs, the header names only the brand.
   const skus = new Set(s.movements.map(movement => movement.sku));
   const sku = skus.size === 1 ? ownedSku(s.lot.brand, s.movements[0].sku) : s.lot.brand;
@@ -109,7 +117,7 @@ export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backH
       trailing: `${bblFixed(movement.bbl)} recorded`,
       sourceHref: movement.source_movement_id ? `#movement-${movement.source_movement_id}` : undefined,
       reference: movement.ref_label ?? undefined,
-      referenceHref: backHref && movement.ref && movement.ref_kind === "invoice" ? `/invoices/${movement.ref}` : undefined,
+      referenceHref: referenceHref(movement),
     })),
     note: s.warning,
   };

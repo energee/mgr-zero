@@ -77,7 +77,7 @@ defineCommand({
 });
 
 // Confirming queues the buyer email (private.order_email_deliveries); send it once the
-// response is out instead of waiting up to 5 minutes for the hosted-jobs worker, which
+// response is out instead of waiting for the hourly hosted-jobs worker, which
 // stays the retry path. The worker logs its own sanitized failure, so the rejection is
 // dropped here. Outside a request scope (scripts) after() throws; skipping is safe
 // because the row stays queued for the scheduled worker. The worker is imported lazily

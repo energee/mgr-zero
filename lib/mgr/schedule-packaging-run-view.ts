@@ -3,7 +3,7 @@
 // (list_brands, list_occupancies, list_skus) plus the form's draft. The
 // inventory fixture is lib/mgr/fixtures/packaging.ts.
 import { nameWithAlias } from "./labels";
-import { batNo } from "@/lib/mgr/doc-no";
+import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
 import { formatVolume } from "@/lib/volume";
 import { isPastDay } from "@/lib/date-format";
 import { submitReason } from "./submit-reason";
@@ -89,7 +89,7 @@ export function plannedDrawBbl(rows: PlannedPackage[]): number | undefined {
 export function toSchedulePackagingRunView(data: ScheduleRunData, draft: ScheduleRunDraft, today?: string): SchedulePackagingRunViewModel {
   const skus = data.skus.filter((sku) => sku.brand_id === draft.brandId);
   const occupancy = data.occupancies.find((o) => o.occupancy_id === draft.occupancyId);
-  const tank = (o: ScheduleRunData["occupancies"][number]) => `${o.vessel_name ?? "—"} · ${o.brand_name ?? "no brand"}`;
+  const tank = (o: ScheduleRunData["occupancies"][number]) => `${o.vessel_name ?? "—"} · ${o.brand_name ?? NO_BRAND}`;
   const rows = skus.map((sku) => ({ qty: plannedPackageQty(draft.qty[sku.id]), bblPerUnit: bblPerUnit(sku) }));
   const planned = rows.map(packageBbl);
   const drawn = plannedDrawBbl(rows);

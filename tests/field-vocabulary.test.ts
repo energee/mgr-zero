@@ -3,10 +3,11 @@
 // entry outlives its input field, and no input field goes without a meaning.
 import { describe, expect, it } from "vitest";
 import "@/lib/commands/all";
+import { isProposable } from "@/lib/commands/agent-proposals";
 import { listTools } from "@/lib/commands/registry";
 import { SEARCH_KINDS } from "@/lib/commands/search";
 import { leafFields } from "@/lib/mgr/api-schema";
-import { FIELD_VOCABULARY, isIdField } from "@/lib/mgr/field-vocabulary";
+import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
 
 // Search already names 20 record kinds, so an id field reuses those names.
 // These are the record kinds search does not cover. Add one only for a new kind.
@@ -40,6 +41,16 @@ describe("FIELD_VOCABULARY", () => {
   it("holds no entry for a field the registry no longer has", () => {
     const inputFields = new Set(inputs.map(field => field.name));
     expect(entries.map(([name]) => name).filter(name => !inputFields.has(name))).toEqual([]);
+  });
+
+  // The approval card shows and edits a cents value as dollars only when its unit says cents;
+  // without one, a person reads cents as dollars and types dollars that run as cents.
+  it("gives every *Cents field an agent can propose a cents unit", () => {
+    const proposable = listTools().filter(tool => isProposable(tool.name));
+    const unitless = proposable.flatMap(tool => leafFields(tool.inputSchema)
+      .filter(field => field.name.endsWith("Cents") && !fieldMeaning(field).unit?.startsWith("cents"))
+      .map(field => `${tool.name}.${field.path.join(".")}`));
+    expect(unitless).toEqual([]);
   });
 
   // The readiness floor cannot catch this: a new unexplained field leaves the count where it was.

@@ -128,15 +128,17 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
           const error = touched.shown(row - 1) ? countQuantityError(line) : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
+          // The controls are named by what the row shows: the package, then its bin and lot as drawn.
+          const named = [line.skuName, where].filter(Boolean).join(" · ");
           // On a phone the controls take their own line, so the name and its facts keep the full width.
           // A counted bucket's name goes quiet, so the ones still to count stand out.
           return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:justify-end", !countQuantityError(line) && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
             {E.row(packageName(line), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex items-center gap-2">
               {short > 0 && <span aria-label={`${short} short of recorded`} className="text-sm tabular-nums text-muted-foreground">{`−${short}`}</span>}
               {/* Fills this one bucket on request, and shows the number it fills; quantities never start at the recorded stock. */}
-              <Button type="button" variant="secondary" size="sm" className="tabular-nums" title="Same as recorded" aria-label={`Same as recorded · ${line.skuName} · worksheet row ${row}`} onClick={() => { touched.touch(row - 1); changeQuantity(line.key, String(line.qtyBefore)); }}>{`= ${line.qtyBefore}`}</Button>
+              <Button type="button" variant="secondary" size="sm" className="tabular-nums" title="Same as recorded" aria-label={`Same as recorded · ${named}`} onClick={() => { touched.touch(row - 1); changeQuantity(line.key, String(line.qtyBefore)); }}>{`= ${line.qtyBefore}`}</Button>
               <OrderQuantity
-                id={`${formId}-${row - 1}`} label={`Remaining units · ${line.skuName} · worksheet row ${row}`}
+                id={`${formId}-${row - 1}`} label={`Remaining units · ${named}`}
                 value={line.quantity} max={line.qtyBefore} step="1" required
                 invalid={state.attempt.kind === "error"} error={error}
                 onBlur={() => touched.touch(row - 1)}
