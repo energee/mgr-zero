@@ -3,11 +3,15 @@
 // to see bin stock).
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { plural } from "@/lib/mgr/plural";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
+import type { BinMoveStock } from "@/lib/commands/inventory";
 
 export type LocationBinsRowView = {
   key: string;
   title: string;
   detail: string;
+  /** What the bin holds, one line per stock identity; empty when it holds nothing or stock was not read. */
+  contents: string[];
 };
 
 export type LocationBinsViewModel = {
@@ -30,9 +34,15 @@ export type LocationBinsSnapshot = {
   /** get_bin_move_stock rows, one per stock identity (SKU or material lot, keg
    *  size) a bin holds. Omitted when the reader may not see bin stock, so the
    *  rows claim neither a count nor Empty. */
-  stock?: { bin_id: string }[];
+  stock?: BinStock[];
   inventoryHref?: string;
 };
+
+type BinStock = Pick<BinMoveStock, "bin_id" | "kind" | "name" | "keg_size" | "lot_code" | "qty" | "unit">;
+
+/** Which of a stock's units a bin row means: a keg size, a lot, or untracked stock. Move stock's picker names it the same way. */
+export const binStockIdentity = (s: Pick<BinMoveStock, "kind" | "keg_size" | "lot_code">) =>
+  s.kind === "keg" ? SIZE_LABEL[s.keg_size ?? ""] ?? s.keg_size : s.lot_code ? `Lot ${s.lot_code}` : "Untracked stock";
 
 /** One bin's row detail, one of three labels: "N kinds of stock" (its
  *  get_bin_move_stock rows), "Empty" (stock was read and the bin has none), or
@@ -52,7 +62,10 @@ export function toLocationBinsViewProps({
   inventoryHref,
 }: LocationBinsSnapshot): LocationBinsViewModel {
   return {
-    rows: bins.map((b) => ({ key: b.id, title: b.name, detail: binStockLabel(stock, b.id) })),
+    rows: bins.map((b) => ({
+      key: b.id, title: b.name, detail: binStockLabel(stock, b.id),
+      contents: (stock ?? []).filter((s) => s.bin_id === b.id).map((s) => `${s.name} · ${binStockIdentity(s)} · ${s.qty} ${s.unit}`),
+    })),
     empty: stock?.length === 0 ? { title: "Nothing is stored in these bins yet" } : undefined,
     inventoryHref,
     // Only once some bin holds stock: with none, the empty state shows instead.
