@@ -16,6 +16,7 @@ import { recipePageTitle } from "@/lib/mgr/recipe-view";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { breweryDate } from "@/lib/date-format";
+import { batchLabel } from "@/lib/mgr/doc-no";
 
 const ROOT = join(__dirname, "..");
 const MISSING = "afffffff-ffff-4fff-8fff-ffffffffffff";
@@ -193,6 +194,13 @@ describe("successful record metadata", () => {
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", { ...bindings, ...data });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({ v: "1" }) })).toEqual({ title: "Cedar pale" });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Cedar pale" });
+  });
+
+  it("names a batch by its number and brand, not its section", async () => {
+    const { bindings } = requestBindings();
+    const read = async (name: string) => name === "get_brew_day" ? { batch: { id: MISSING, batch_no: 212, brand_name: "Cedar pale" }, occupancy: null } : [];
+    const page = loadPage("app/(app)/batches/[id]/page.tsx", { ...bindings, batchLabel, runCommand: read, runPageQuery: read });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "B-0212 · Cedar pale" });
   });
 
   it.each([

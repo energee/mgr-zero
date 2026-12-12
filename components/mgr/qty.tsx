@@ -132,7 +132,9 @@ export function Qty({
  *  so an empty state can centre), and it is not a Tab stop
  *  (tabIndex -1) because its rows hold their own focusable actions.
  *  Without `panel` the body below is drawn outside the bar and aria-controls
- *  points at nothing: tolerable for a drawing or a bar of links. VolumeField
+ *  points at nothing: tolerable for a drawing or a bar of links. A bar of
+ *  links still passes `label` alone, so its tablist has a name of its own
+ *  rather than its tabs' text run together ("PrepBrew day"). VolumeField
  *  uses a named radiogroup for its unit choice instead. */
 export function TabBar({
   names,
@@ -152,7 +154,7 @@ export function TabBar({
   onChange?: (value: string) => void;
   hrefs?: Record<string, string>;
   labels?: Record<string, string>;
-} & ({ label?: never; panel?: never } | { label: string; panel: ReactNode; onChange: (value: string) => void })) {
+} & ({ label?: string; panel?: never } | { label: string; panel: ReactNode; onChange: (value: string) => void })) {
   const value = String(on);
   return (
     <Tabs value={hrefs || onChange ? value : undefined} defaultValue={hrefs || onChange ? undefined : value} onValueChange={onChange && ((v) => onChange(names[Number(v)]))} className={panel === undefined ? "min-w-0" : "min-w-0 flex-1 gap-3"}>
