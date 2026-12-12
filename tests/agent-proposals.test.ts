@@ -188,4 +188,98 @@ describe("agent proposals", () => {
     await approve(proposalId, ctx, {});
     expect((await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data.edits).toBeNull();
   });
+
+  const decidedAt = (id: string) => sql(`select coalesce(decided_at::text, 'none') from public.agent_proposals where id = '${id}'`, true)[0];
+
+  it("records when the person decided, and keeps the approval time once the command finishes", async () => {
+    const waiting = (await propose()).proposalId;
+    expect(decidedAt(waiting)).toBe("none");
+    const approved = (await propose()).proposalId;
+    await approve(approved);
+    expect(decidedAt(approved)).not.toBe("none");
+    const finishing = (await propose()).proposalId;
+    sql(`update public.agent_proposals set status = 'approved', decided_at = '2000-01-01' where id = '${finishing}'`);
+    expect((await ctx.db.rpc("finish_agent_proposal", { p_proposal: finishing, p_status: "committed" })).error).toBeNull();
+    expect(decidedAt(finishing)).toMatch(/^2000-01-01/);
+    const declined = (await propose()).proposalId;
+    await runCommand("decline_agent_proposal", { proposalId: declined }, ctx, { requestId: randomUUID(), correlationId: randomUUID() });
+    expect(decidedAt(declined)).not.toBe("none");
+  });
+
+  it("does not let the person or the agent set the decision time", async () => {
+    const { proposalId } = await propose();
+    expect((await ctx.db.from("agent_proposals").update({ decided_at: "2000-01-01T00:00:00Z" }).eq("id", proposalId)).error?.code).toBe("42501");
+    expect((await client(agent.token).from("agent_proposals").update({ decided_at: "2000-01-01T00:00:00Z" }).eq("id", proposalId)).error?.code).toBe("42501");
+    expect(decidedAt(proposalId)).toBe("none");
+  });
+
+  it("cannot be declined from another brewery, or once expired", async () => {
+    const other = await makeBrewery();
+    sql(`insert into public.brewery_users (brewery_id, user_id, roles) values ('${other.id}', '${person.id}', array['admin']::public.staff_role[])`);
+    const decline = (proposalId: string, as: Ctx) => runCommand("decline_agent_proposal", { proposalId }, as, { requestId: randomUUID(), correlationId: randomUUID() });
+    const elsewhere = (await propose()).proposalId;
+    await expect(decline(elsewhere, { ...ctx, breweryId: other.id })).rejects.toMatchObject({ code: "conflict" });
+    const expired = (await propose()).proposalId;
+    sql(`update public.agent_proposals set expires_at = now() - interval '1 minute' where id = '${expired}'`);
+    await expect(decline(expired, ctx)).rejects.toMatchObject({ code: "conflict" });
+    expect(sql(`select status from public.agent_proposals where id in ('${elsewhere}', '${expired}')`, true)).toEqual(["pending", "pending"]);
+  });
+
+  it("is readable only by the agent that proposed it, and by its person", async () => {
+    const { proposalId } = await propose("for one agent");
+    const second = await connectAgent(person.email);
+    expect((await client(second.token).from("agent_proposals").select("id").eq("id", proposalId)).data).toEqual([]);
+    expect((await tool(second.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.code).toBe("not_found");
+    expect((await client(agent.token).from("agent_proposals").select("id").eq("id", proposalId)).data).toEqual([{ id: proposalId }]);
+    expect((await ctx.db.from("agent_proposals").select("id").eq("id", proposalId)).data).toEqual([{ id: proposalId }]);
+  });
+
+  describe("after the person leaves the brewery", () => {
+    let leaver: { email: string; id: string };
+    let leaverAgent: Awaited<ReturnType<typeof connectAgent>>;
+    let leaverBrewery: string;
+
+    beforeAll(async () => {
+      leaverBrewery = (await makeBrewery()).id;
+      leaver = await makeStaff(leaverBrewery, "admin");
+      leaverAgent = await connectAgent(leaver.email);
+      sql(`update public.breweries set agents_enabled = true where id = '${leaverBrewery}'`);
+    });
+
+    it("cannot begin, finish or decline its proposals", async () => {
+      const proposeHere = async () => (await tool(leaverAgent.token, "propose_command", { name: "proposal_probe", input: { note: "left" } })).body.proposalId as string;
+      const [waiting, approved] = [await proposeHere(), await proposeHere()];
+      sql(`update public.agent_proposals set status = 'approved' where id = '${approved}'`);
+      sql(`delete from public.brewery_users where brewery_id = '${leaverBrewery}' and user_id = '${leaver.id}'`);
+      const db = await asUser(leaver.email);
+      expect((await db.rpc("begin_agent_proposal", { p_brewery: leaverBrewery, p_proposal: waiting })).error?.code).toBe("42501");
+      expect((await db.rpc("decline_agent_proposal", { p_brewery: leaverBrewery, p_proposal: waiting })).error?.code).toBe("42501");
+      expect((await db.rpc("finish_agent_proposal", { p_proposal: approved, p_status: "committed" })).error?.code).toBe("42501");
+      expect(sql(`select status from public.agent_proposals where id in ('${waiting}', '${approved}') order by status desc`, true)).toEqual(["pending", "approved"]);
+    });
+  });
+
+  describe("limits", () => {
+    let limited: Awaited<ReturnType<typeof connectAgent>>;
+    let limitedBrewery: string;
+
+    beforeAll(async () => {
+      limitedBrewery = (await makeBrewery()).id;
+      limited = await connectAgent((await makeStaff(limitedBrewery, "admin")).email);
+      sql(`update public.breweries set agents_enabled = true where id = '${limitedBrewery}'`);
+    });
+
+    it("refuses a 51st waiting proposal from one agent", async () => {
+      sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input)
+        select '${limitedBrewery}', '${limited.userId}', '${limited.clientId}', 'proposal_probe', '{"note":"waiting"}' from generate_series(1, 50)`);
+      const { isError, body } = await tool(limited.token, "propose_command", { name: "proposal_probe", input: { note: "one more" } });
+      expect(isError).toBe(true);
+      expect(body.message).toMatch(/Too many changes are waiting/);
+    });
+
+    it("refuses an input over 64 kB", async () => {
+      const { error } = await client(limited.token).rpc("create_agent_proposal", { p_brewery: limitedBrewery, p_command: "proposal_probe", p_input: { note: "x".repeat(70_000) } });
+      expect(error?.message).toMatch(/too large/);
+    });
+  });
 });

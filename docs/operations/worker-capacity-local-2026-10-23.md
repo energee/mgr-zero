@@ -4,6 +4,8 @@ Measured evidence for [#936](https://github.com/energee/mgr-zero/issues/936). Th
 
 **Local measurements suggest headroom for a one-brewery pilot; agreed targets remain open.** Email tops out at 10 messages per configured 5-minute cron run (120 an hour), whatever the provider latency. Chat delivery measured 40–55 messages per minute to one conversation and 111–583 per minute across ten. A scan took about 8 ms per brewery. The unbounded Slack call found in the original run was fixed by [PR #1249](https://github.com/energee/mgr-zero/pull/1249); see the follow-up for local timing evidence.
 
+> **Schedule since changed.** The figures below assume the 5-minute email cron in place on 2026-10-23. `hosted-jobs.yml` now calls the email worker hourly, as a retry path only: `confirm_order` sends a confirmation right after it responds, and the digest route sends the digests it queues. A burst no longer waits for cron runs; only failed sends do, about an hour each.
+
 ## Method
 
 | Field | Value |

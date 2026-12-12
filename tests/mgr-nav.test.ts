@@ -123,6 +123,7 @@ describe("navTitle", () => {
     ["/catalog/water-profiles", "Water profiles"],
     ["/catalog/brands/new", "New brand"],
     ["/recipes/new", "New recipe"],
+    ["/routes/new", "New route"],
     ["/orders/new", "New order"],
     ["/compliance/licenses", "Licenses"],
     ["/settings/accounting", "Accounting"],

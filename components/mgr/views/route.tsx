@@ -23,7 +23,7 @@ export function RouteView({ model, controls, busy = false, error, onSave, onDepa
     if (patch.selection) controls?.selection?.(patch.selection);
   };
   const reason = routeReason(value);
-  const noStops = !model.stops?.length && E.blank({ title: "No stops ready for a route" }, undefined, E.act("Open Orders", "primary", model.ordersHref));
+  const noStops = !model.stops?.length && E.blank({ title: "No stops ready for a route" }, undefined, E.act("Open orders", "primary", model.ordersHref));
   return <>
     {E.back("Deliveries", model.title, undefined, model.backHref, "Routes")}
     {noStops && !model.saved ? noStops : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onSave?.(); }}>

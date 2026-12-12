@@ -77,7 +77,7 @@ defineCommand({
 });
 
 // Confirming queues the buyer email (private.order_email_deliveries); send it once the
-// response is out instead of waiting up to 5 minutes for the hosted-jobs worker, which
+// response is out instead of waiting for the hourly hosted-jobs worker, which
 // stays the retry path. The worker logs its own sanitized failure, so the rejection is
 // dropped here. Outside a request scope (scripts) after() throws; skipping is safe
 // because the row stays queued for the scheduled worker. The worker is imported lazily
@@ -527,13 +527,13 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines, the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
       unwrap(ctx.db.from("invoices").select("*, customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
-      completeRows("Invoice lines", start => ctx.db.from("invoice_lines").select("*, skus(name,qbo_item_id,qbo_realm_id), order_lines(sku_id)", { count: "exact" })
+      completeRows("Invoice lines", start => ctx.db.from("invoice_lines").select("*, skus(name, qbo_item_id, qbo_realm_id, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),
       // A void is its own row. PostgREST embeds it as one object or null, since

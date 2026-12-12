@@ -73,7 +73,7 @@ async function main() {
       writeFileSync(`${SHOTS}/reversal-${width}-readback.txt`, readback.join("\n"));
     }
     ab("click", `#movement-${originals[0]} a`); ab("snapshot", "-i");
-    assert((ab("get", "text", "body").text ?? "").includes("Original movement"));
+    assert((ab("get", "text", "body").text ?? "").includes("Open original"));
     ab("close"); login(sales.email);
     ab("open", `${BASE}/inventory/${cat.skuId}`); ab("snapshot", "-i");
     assert.equal(ab("eval", "Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Reverse movement')").result, false);

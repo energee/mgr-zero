@@ -7,8 +7,10 @@
 // Once a vendor is chosen, its materials lead the picker (vendorMaterialsFirst).
 // A line whose vendor and material have one contract in force
 // (onlyActiveContract) starts at that contract's cost and draws it down; with
-// several, the cost stays blank and no contract is sent (#1507).
-// Picking a vendor sets Expected to today plus its lead time (expectedFromLeadTime).
+// several, the cost stays blank and no contract is sent (#1507). A cost typed
+// before the material is picked stays (costOnMaterialPick).
+// Picking a vendor sets Expected to today plus its lead time (expectedFromLeadTime),
+// and a note under Expected says so until the date is changed (leadTimeNote).
 // `today` is breweryDate(timeZone): a past Expected date warns, and it decides
 // which contracts are in force.
 "use client";
@@ -18,7 +20,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { NewPoView } from "@/components/mgr/views/new-po";
 import { useCommandAction } from "@/lib/commands/use-command-form";
-import { expectedFromLeadTime, newPoReason, onlyActiveContract, vendorMaterialsFirst, type PoContract } from "@/lib/mgr/new-po-view";
+import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, onlyActiveContract, vendorMaterialsFirst, type PoContract } from "@/lib/mgr/new-po-view";
 import { dollarsInput, toCents } from "@/lib/mgr/money";
 
 type Vendor = { id: string; name: string; lead_time_days: number | null };
@@ -68,13 +70,14 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
   }}>
     <NewPoView model={{
       title: draft?.title, backHref: "/purchase-orders", vendorsHref: "/vendors", materialsHref: "/materials", vendor: vendorId, vendors, materials: vendorMaterialsFirst(materials, vendorId), expected: expectedOn, today,
+      expectedNote: leadTimeNote(today, expectedOn, vendors.find(vendor => vendor.id === vendorId)),
       lines: lines.map((line, index) => {
         const material = materials.find(item => item.id === line.materialId);
         return { key: String(index), materialId: line.materialId, title: material?.name ?? "", detail: material ? `${material.purchase_uom} · ${material.lot_tracked ? "lot-tracked" : "not lot-tracked"}` : "", qty: line.qty, cost: line.cost, lot: material?.lot_tracked ? line.lot : undefined };
       }),
     }} controls={{
       vendor: pickVendor, expected: setExpectedOn,
-      material: (index, materialId) => set(index, { materialId, lot: "", cost: contractCost(materialId) }),
+      material: (index, materialId) => set(index, { materialId, lot: "", cost: costOnMaterialPick(lines[index].cost, contractCost(lines[index].materialId), contractCost(materialId)) }),
       quantity: (index, qty) => set(index, { qty }), cost: (index, cost) => set(index, { cost }), lot: (index, lot) => set(index, { lot }),
       add: () => setLines(prev => [...prev, EMPTY]),
       remove: index => setLines(prev => prev.filter((_, i) => i !== index)),

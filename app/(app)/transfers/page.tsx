@@ -1,6 +1,7 @@
 // app/(app)/transfers/page.tsx — Work › Transfers: stock transfers between
 // two locations (list_stock_transfers), newest first, each opening its own
-// page; New transfer is new-transfer-form.tsx → create_stock_transfer. Its
+// page; New transfer is new-transfer-form.tsx → create_stock_transfer, which
+// starts From bin on stock read by get_bin_on_hand. Its
 // empty SKU picker links Catalog only for a user who may create a SKU.
 import { TransfersView } from "@/components/mgr/views/transfers";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
@@ -25,9 +26,10 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const { newTransfer } = await searchParams;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [transfers, locations, bins, skus] = (await Promise.all([
+  const [transfers, locations, bins, skus, onHand] = (await Promise.all([
     runCommand("list_stock_transfers", {}, ctx), runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx), runCommand("list_skus", {}, ctx),
-  ])) as [Transfer[], Location[], Bin[], Sku[]];
+    runCommand("get_bin_on_hand", {}, ctx),
+  ])) as [Transfer[], Location[], Bin[], Sku[], { location_id: string; bin_id: string; qty: string }[]];
   const locationById = new Map(locations.map((l) => [l.id, l.name]));
   const locName = (id: string) => locationById.get(id) ?? "—";
   return (
@@ -42,7 +44,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           line_count: t.stock_transfer_lines.length,
         })),
       })}
-      createAction={canRun(ctx, "create_stock_transfer") ? <NewTransferForm autoOpen={newTransfer === "1"} locations={locations} bins={bins} skus={skus.map((s) => ({ id: s.id, label: skuLabel(s) }))} skusHref={canRun(ctx, "create_sku") ? "/catalog" : null} /> : null}
+      createAction={canRun(ctx, "create_stock_transfer") ? <NewTransferForm autoOpen={newTransfer === "1"} locations={locations} bins={bins} skus={skus.map((s) => ({ id: s.id, label: skuLabel(s) }))} onHand={onHand} skusHref={canRun(ctx, "create_sku") ? "/catalog" : null} /> : null}
       workHrefs={workHrefsFor(brewery.roles)}
       linkRows
     />

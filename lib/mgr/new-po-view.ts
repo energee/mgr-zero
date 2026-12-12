@@ -1,6 +1,8 @@
 // lib/mgr/new-po-view.ts — view-model for New PO and Edit PO, its per-line
-// field errors, its Expected prefill, and what its Save draft still needs.
+// field errors, its Expected prefill and the note saying where it came from,
+// line and PO totals, and what its Save draft still needs.
 import { toCents } from "@/lib/mgr/money";
+import { plural } from "@/lib/mgr/plural";
 import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isPastDay } from "@/lib/date-format";
@@ -26,6 +28,8 @@ export type NewPoViewModel = {
   vendors?: { id: string; name: string }[];
   materials?: { id: string; name: string; purchase_uom: string; lot_tracked: boolean }[];
   expected: string;
+  /** Under Expected, while it still holds the vendor's lead-time prefill (leadTimeNote). */
+  expectedNote?: string;
   /** The brewery's day (breweryDate), so a past Expected date warns; the inventory leaves it out. */
   today?: string;
   lines: NewPoLineView[];
@@ -38,6 +42,37 @@ export function expectedFromLeadTime(today: string, leadDays: number | null): st
   const day = new Date(`${today}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + leadDays);
   return day.toISOString().slice(0, 10);
+}
+
+/** Where Expected came from, while it still holds the prefill expectedFromLeadTime gave
+ *  the picked vendor; undefined once the date is changed or the vendor has no lead time. */
+export function leadTimeNote(today: string, expected: string, vendor: { name: string; lead_time_days: number | null } | undefined): string | undefined {
+  if (!vendor || vendor.lead_time_days === null || expected !== expectedFromLeadTime(today, vendor.lead_time_days)) return undefined;
+  return `Today plus ${plural(vendor.lead_time_days, "day")}: the lead time set on ${vendor.name}.`;
+}
+
+/** A line's cost once its material changes. A cost the user typed stays. A blank cost, or one
+ *  the old material's contract filled in (`oldContractCost`), takes the new material's
+ *  contract cost, which is "" without one. */
+export function costOnMaterialPick(cost: string, oldContractCost: string, newContractCost: string): string {
+  return cost === "" || cost === oldContractCost ? newContractCost : cost;
+}
+
+/** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */
+export function poLineCents(line: { qty: number | string; cost: string }): number | undefined {
+  const qty = Number(line.qty), cents = toCents(line.cost);
+  return line.qty !== "" && qty > 0 && cents !== undefined && cents >= 0 ? Math.round(qty * cents) : undefined;
+}
+
+/** The PO's total in cents, or undefined while any line has no amount (poLineCents). */
+export function poTotalCents(lines: { qty: number | string; cost: string }[]): number | undefined {
+  let total = 0;
+  for (const line of lines) {
+    const cents = poLineCents(line);
+    if (cents === undefined) return undefined;
+    total += cents;
+  }
+  return total;
 }
 
 /** A past Expected date still saves; the draft says so rather than saving it silently (#1489). */
