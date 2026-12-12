@@ -371,8 +371,9 @@ describe("portal invoice lines, order and total", () => {
     const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: { id: "o-1", order_no: 236 } });
     expect(model.order).toEqual({ title: "ORD-0236", href: "/portal/orders/o-1" });
     expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: null }).order).toBeUndefined();
-    const html = renderToStaticMarkup(createElement(PortalInvoiceView, { model }));
+    const html = renderToStaticMarkup(createElement(PortalInvoiceView, { model, linkRows: true }));
     expect(html).toContain('href="/portal/orders/o-1"');
+    expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).not.toContain('href="/portal/orders/o-1"');
     expect(html).toMatch(/Amount[\s\S]*<dt[^>]*>Total<\/dt><dd[^>]*>\$948\.00</);
   });
 });

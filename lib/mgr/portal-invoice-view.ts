@@ -89,8 +89,8 @@ export type PortalInvoiceSnapshot = {
     skus: BrandedSku;
   }[];
   brewery: { name: string; customer_phone: string | null };
-  /** The order its shipment came from (portal_shipments), or null. */
-  order: { id: string; order_no: number | null } | null;
+  /** The order its shipment came from (portal_shipments); null or absent when it has none. */
+  order?: { id: string; order_no: number | null } | null;
 };
 
 /** Map a portal_invoice payload onto PortalInvoiceView. */
