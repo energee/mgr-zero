@@ -15,7 +15,7 @@ const getProposalPageData = cache(async function getProposalPageData(id: string)
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const proposal = await orNotFound(runCommand("get_proposal_status", { proposalId: id }, ctx)) as StoredProposal;
-  return { ctx, proposal };
+  return { ctx, proposal, timeZone: brewery.timeZone };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function ProposalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, proposal } = await getProposalPageData(id);
-  const model = await proposalModel(ctx, proposal, agentNames(await agentGrants()));
+  const { ctx, proposal, timeZone } = await getProposalPageData(id);
+  const model = await proposalModel(ctx, proposal, agentNames(await agentGrants()), timeZone);
   return <ProposalView model={model} backHref="/proposals" decide={model.canDecide && <ProposalDecision proposalId={id} model={model} />} />;
 }

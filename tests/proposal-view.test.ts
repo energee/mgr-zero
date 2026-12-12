@@ -1,11 +1,29 @@
 // tests/proposal-view.test.ts — what a person sees when approving an agent's change.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ProposalView } from "@/components/mgr/views/proposal";
+import { ProposalsView } from "@/components/mgr/views/proposals";
 import { proposalEdits, toProposalViewProps } from "@/lib/mgr/proposal-view";
 
 const proposal = {
   agentName: "Claude", description: "Add a bin to a location", undo: "Reverse with delete_bin while it is empty.",
   status: "pending", failure: null, rows: [{ field: "name", meaning: "The bin's name.", value: "Cooler A" }],
 };
+
+describe("when a change was proposed (#1966)", () => {
+  const model = toProposalViewProps({ ...proposal, proposed: { at: "2026-12-11T20:14:00Z", timeZone: "America/New_York" } });
+
+  it("reads the proposal's creation time in the brewery's zone", () => {
+    expect(model.proposed).toBe("Dec 11, 2026, 3:14 PM");
+    expect(toProposalViewProps(proposal).proposed).toBeUndefined();
+  });
+
+  it("shows on each card of Changes to approve and on Review change", () => {
+    expect(renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", model }] }))).toContain("From Claude · Dec 11, 2026, 3:14 PM");
+    expect(renderToStaticMarkup(createElement(ProposalView, { model }))).toContain("Proposed by Claude · Dec 11, 2026, 3:14 PM");
+  });
+});
 
 describe("toProposalViewProps", () => {
   it("offers a decision while it is waiting, and says how to undo it", () => {
