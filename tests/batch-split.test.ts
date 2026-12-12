@@ -284,3 +284,88 @@ describe("a split batch on its own pages", () => {
     expect(batchesFromQuery(history.rows, []).completed!.map(batch => batch.key)).toContain(split.batchId);
   });
 });
+
+// #1970: a transfer may carry the day the beer moved, and split_batch plans the
+// receiving batch and transfers into it in one step. Brews here are dated 2026-09-01.
+describe("backdated transfers and split_batch", () => {
+  const localDate = (at: string) => sql(
+    `select ('${at}'::timestamptz at time zone timezone)::date::text from breweries where id='${breweryId}'`, true)[0];
+  const transferOn = (fromOccupancyId: string, toVesselId: string, transferredOn: string, extra: object = {}) =>
+    runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId, volumeBbl: 8, lossBbl: 0, transferredOn, ...extra }, ctx) as
+      Promise<Transfer & { from_occupancy: { ended_at: string | null } }>;
+
+  it("dates the transfer, its loss, the tank it opens and the batch it starts on the day given", async () => {
+    const source = await brew(20);
+    const target = await plan();
+    const empty = await tank();
+
+    const moved = await transferOn(source.occupancyId, empty.id, "2026-09-03", { toBatchId: target.batchId, lossBbl: 1 });
+
+    expect(localDate(moved.transfer.at)).toBe("2026-09-03");
+    expect(sql(`select started_at = '${moved.transfer.at}' from vessel_occupancies where id='${moved.to_occupancy.id}'`, true)).toEqual(["t"]);
+    expect(sql(`select at = '${moved.transfer.at}' from volume_adjustments where occupancy_id='${source.occupancyId}' and reason='loss'`, true)).toEqual(["t"]);
+    expect(brewedOn(target.batchId)).toBe("2026-09-03");
+  });
+
+  it("frees a tank emptied by a backdated transfer from now, not from the day given", async () => {
+    const source = await brew(8);
+    const moved = await transferOn(source.occupancyId, (await tank()).id, "2026-09-03");
+    expect(localDate(moved.from_occupancy.ended_at!)).not.toBe("2026-09-03");
+  });
+
+  it("refuses a day in the future, before the source tank held the beer, or while the destination held other beer", async () => {
+    const source = await brew(20);
+    const empty = await tank();
+    await expect(transferOn(source.occupancyId, empty.id, "2099-01-01")).rejects.toThrow("a transfer cannot be dated in the future");
+    await expect(transferOn(source.occupancyId, empty.id, "2026-08-31")).rejects.toThrow(/did not hold this beer on 2026-08-31/);
+
+    // A tank that held another batch from 09-01 until today was not empty on 09-03.
+    const earlier = await brew(8);
+    await transfer(earlier.occupancyId, (await tank()).id, 8);
+    await expect(transferOn(source.occupancyId, earlier.vesselId, "2026-09-03")).rejects.toThrow(/is occupied on 2026-09-03/);
+    expect(sql(`select count(*) from transfers where from_occupancy_id='${source.occupancyId}'`, true)).toEqual(["0"]);
+  });
+
+  it("refuses a day before beer was last added to the source tank", async () => {
+    // 5 bbl on 09-01, 5 more blended in today: 8 bbl was not there to move on 09-03.
+    const source = await brew(5);
+    const topUp = await brew(5);
+    await runCommand("record_cellar_transfer", { fromOccupancyId: topUp.occupancyId, toVesselId: source.vesselId, volumeBbl: 5, lossBbl: 0 }, ctx);
+    await expect(transferOn(source.occupancyId, (await tank()).id, "2026-09-03")).rejects.toThrow("beer was added to that tank after 2026-09-03");
+  });
+
+  it("refuses a day a filed report already covers", async () => {
+    const source = await brew(20);
+    const filing = (await admin.from("report_filings").insert({ brewery_id: breweryId, jurisdiction: "TTB", period_start: "2026-09-01",
+      period_end: "2026-09-30", figures: {}, filed_at: "2026-10-01T12:00:00Z", filed_by: owner.userId }).select("id").single().throwOnError()).data!;
+    try {
+      await expect(transferOn(source.occupancyId, (await tank()).id, "2026-09-03")).rejects.toThrow("a filed report already covers 2026-09-03");
+    } finally {
+      await admin.from("report_filings").delete().eq("id", filing.id).throwOnError();
+    }
+  });
+
+  const split = (fromOccupancyId: string, toVesselId: string, intendedBrandId: string, transferredOn?: string) =>
+    runCommand("split_batch", { fromOccupancyId, toVesselId, volumeBbl: 8, intendedBrandId, transferredOn }, ctx) as
+      Promise<Transfer & { batch: { id: string; intended_brand_id: string; planned_bbl: number; planned_on: string; brewed_on: string } }>;
+
+  it("split_batch creates the batch for its brand and starts it from the beer moved", async () => {
+    const source = await brew(20);
+    const { brandId } = await seedCatalog(breweryId, { product: `Brand ${crypto.randomUUID()}`, sku: `Case ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
+
+    const moved = await split(source.occupancyId, (await tank()).id, brandId, "2026-09-03");
+
+    expect(moved.batch).toMatchObject({ intended_brand_id: brandId, planned_bbl: 8, planned_on: "2026-09-03", brewed_on: "2026-09-03" });
+    expect(moved.to_occupancy.batch_id).toBe(moved.batch.id);
+    expect(await baseline(source.batchId)).toBe(12);
+    expect(await baseline(moved.batch.id)).toBe(8);
+  });
+
+  it("split_batch leaves no batch behind when the transfer is refused", async () => {
+    const source = await brew(20);
+    const occupied = await brew(5);
+    const { brandId } = await seedCatalog(breweryId, { product: `Brand ${crypto.randomUUID()}`, sku: `Case ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
+    await expect(split(source.occupancyId, occupied.vesselId, brandId)).rejects.toThrow("a planned batch can only start in an empty vessel");
+    expect(sql(`select count(*) from batches where intended_brand_id='${brandId}'`, true)).toEqual(["0"]);
+  });
+});

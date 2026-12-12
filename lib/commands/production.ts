@@ -963,9 +963,10 @@ defineCommand({
 // vessel is derived (occupancy_volumes), so the RPC's job is to write the
 // transfer, open a receiving occupancy when the target vessel is empty, and
 // close the source only once the view says it is empty.
+const transferredOn = isoDate.optional().describe("The day the beer moved, when it was not today: no earlier than the day both tanks held their beer, and not in the future");
 defineCommand({
   name: "record_cellar_transfer",
-  description: "Move beer out of one occupancy into a vessel: opens an occupancy if the vessel is empty, blends into the open one if it is not, and closes the source when it empties. With toBatchId the vessel must be empty and the occupancy it opens starts that planned batch, brewed today, instead of continuing the source's batch",
+  description: "Move beer out of one occupancy into a vessel: opens an occupancy if the vessel is empty, blends into the open one if it is not, and closes the source when it empties. With toBatchId the vessel must be empty and the occupancy it opens starts that planned batch, brewed on the transfer's day, instead of continuing the source's batch. With transferredOn the transfer, its loss and the tank or batch it starts are dated on that day",
   compensation: "Cannot be undone; a cellar transfer has no correction.",
   input: z.object({
     fromOccupancyId: z.string().uuid(),
@@ -973,12 +974,36 @@ defineCommand({
     volumeBbl: z.number().positive(),
     lossBbl: z.number().nonnegative().optional(),
     toBatchId: z.string().uuid().optional().describe("A planned, unbrewed batch to start in the empty destination vessel from this beer"),
+    transferredOn,
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_cellar_transfer", {
     p_brewery: ctx.breweryId, p_from_occupancy: i.fromOccupancyId, p_to_vessel: i.toVesselId,
     p_volume_bbl: i.volumeBbl, p_loss_bbl: i.lossBbl ?? 0, p_request_id: execution.requestId,
-    p_to_batch: i.toBatchId,
+    p_to_batch: i.toBatchId, p_on: i.transferredOn,
+  })),
+});
+
+// schedule_batch and record_cellar_transfer with toBatchId in one step (#1970):
+// the batch is planned for the day and the barrels of the transfer that starts it.
+defineCommand({
+  name: "split_batch",
+  description: "Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest",
+  compensation: "Cannot be undone; a cellar transfer has no correction.",
+  input: z.object({
+    fromOccupancyId: z.string().uuid(),
+    toVesselId: z.string().uuid(),
+    volumeBbl: z.number().positive(),
+    lossBbl: z.number().nonnegative().optional(),
+    intendedBrandId: z.string().uuid(),
+    recipeVersionId: z.string().uuid().optional(),
+    transferredOn,
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("split_batch", {
+    p_brewery: ctx.breweryId, p_from_occupancy: i.fromOccupancyId, p_to_vessel: i.toVesselId,
+    p_volume_bbl: i.volumeBbl, p_loss_bbl: i.lossBbl ?? 0, p_brand: i.intendedBrandId,
+    p_recipe_version: i.recipeVersionId ?? null, p_on: i.transferredOn ?? null, p_request_id: execution.requestId,
   })),
 });
 

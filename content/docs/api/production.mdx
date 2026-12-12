@@ -431,7 +431,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Move beer out of one occupancy into a vessel: opens an occupancy if the vessel is empty, blends into the open one if it is not, and closes the source when it empties. With toBatchId the vessel must be empty and the occupancy it opens starts that planned batch, brewed today, instead of continuing the source's batch
+Move beer out of one occupancy into a vessel: opens an occupancy if the vessel is empty, blends into the open one if it is not, and closes the source when it empties. With toBatchId the vessel must be empty and the occupancy it opens starts that planned batch, brewed on the transfer's day, instead of continuing the source's batch. With transferredOn the transfer, its loss and the tank or batch it starts are dated on that day
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -440,6 +440,7 @@ Move beer out of one occupancy into a vessel: opens an occupancy if the vessel i
 | `volumeBbl` | number | yes |
 | `lossBbl` | number | no |
 | `toBatchId` | uuid | no |
+| `transferredOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -584,6 +585,29 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_recipe_brand", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "recipeId": "00000000-0000-0000-0000-000000000000", "brandId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
+## split_batch [#split_batch]
+
+`command` · admin, brewer
+
+Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `fromOccupancyId` | uuid | yes |
+| `toVesselId` | uuid | yes |
+| `volumeBbl` | number | yes |
+| `intendedBrandId` | uuid | yes |
+| `lossBbl` | number | no |
+| `recipeVersionId` | uuid | no |
+| `transferredOn` | date (YYYY-MM-DD) | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "split_batch", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "fromOccupancyId": "00000000-0000-0000-0000-000000000000", "toVesselId": "00000000-0000-0000-0000-000000000000", "volumeBbl": 1, "intendedBrandId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## update_recipe [#update_recipe]
