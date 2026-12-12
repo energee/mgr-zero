@@ -147,9 +147,11 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
    *  order in turn; one that fails leaves it and the orders after it in the
    *  cart. A pending request (`attempt`) is retried alone; when it was one order of a
    *  split cart, the lines it did not send stay in the cart to be reviewed again. While an order is
-   *  being placed, the browser-saved cart holds only the orders after it, so
-   *  a lost response or a reload never drops them and never keeps lines that
-   *  may already be ordered. */
+   *  being placed, the saved cart holds only the orders after it, so a lost
+   *  response or a reload never drops them and never keeps lines that may
+   *  already be ordered. A new cart saves to this browser; a draft's or
+   *  reorder's remainder saves to this tab, so the browser's separate new
+   *  cart is never overwritten (`cartStorage`). */
   async function run(purpose: "draft" | "submit") {
     if (inFlight.current || !ready) return;
     if (!attempt && disabled) return;
