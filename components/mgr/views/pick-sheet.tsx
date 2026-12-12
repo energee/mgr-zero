@@ -21,6 +21,7 @@ export function PickSheetView({
   linkRows,
   backHref,
   workHrefs,
+  ordersHref,
 }: {
   model: PickSheetViewModel;
   printAction?: ReactNode;
@@ -30,6 +31,8 @@ export function PickSheetView({
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;
+  /** Where an empty sheet's "Orders to confirm" goes on the live page; the inventory leaves it inert. */
+  ordersHref?: string;
 }) {
   return (
     <>
@@ -40,7 +43,7 @@ export function PickSheetView({
       </p>
       {filters !== undefined ? filters : E.chips(DATE_CHIPS, 1)}
       {model.empty
-        ? E.blank(model.empty)
+        ? E.blank(model.empty, undefined, E.act("Orders to confirm", "primary", ordersHref))
         : model.groups.map((group) => (
           <section key={group.key} aria-label={group.title} className="mt-4 space-y-4 border-t pt-4 first-of-type:mt-0 first-of-type:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

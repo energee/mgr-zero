@@ -1,6 +1,7 @@
 // lib/mgr/portal-order-view.ts — view-model for portal Order detail.
 // portal_order (order, lines, events, changes after confirm, shipment.invoices) plus buyerStatus.
 import { plural } from "@/lib/mgr/plural";
+import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
@@ -53,6 +54,8 @@ export type PortalOrderViewModel = {
 
 export type PortalOrderSnapshot = {
   backHref?: string;
+  /** breweries.timezone: the day shipment.shipped_at falls on. Needed only when the shipment has shipped_at. */
+  timeZone?: string;
   order: {
     id: string;
     order_no: number | null;
@@ -83,6 +86,8 @@ export type PortalOrderSnapshot = {
   shipment: {
     id: string;
     invoice_timing?: "now" | "on_delivery";
+    /** shipments.shipped_at: when this shipment left. */
+    shipped_at?: string;
     invoices: {
       id: string;
       invoice_no: number | null;
@@ -102,7 +107,7 @@ export type PortalOrderSnapshot = {
 export type PortalOrderChange = { id: string; created_at: string; reason_code: string; changes: OrderLineChange[] };
 
 /** Map a portal_order payload onto PortalOrderView. */
-export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref }: PortalOrderSnapshot): PortalOrderViewModel {
+export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
   const invoice = shipment?.invoices.find((v) => v.kind === "invoice");
   const invoiceState = invoice ? invoiceCurrentState(invoice) : null;
   const ship = order.ship_tos;
@@ -112,10 +117,10 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    status: buyerStatus(order.status, order.requested_ship_date),
+    status: buyerStatus(order.status, order.requested_ship_date, shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined),
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
-    requested: order.requested_ship_date ?? undefined,
+    requested: order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined,
     note: order.note ?? undefined,
     // Lines group under their brand, as Shop and Confirm order draw them.
     lines: byBrand(lines).map((l) => {

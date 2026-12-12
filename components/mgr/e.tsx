@@ -37,8 +37,8 @@ import Link from "next/link";
 import * as React from "react";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 
-/** Selected outline toggle painted with the primary pair instead of the faint
- *  bg-muted wash, for choices that must read at a glance (Location Uses, #493). */
+/** Selected toggle painted with the primary pair instead of the faint
+ *  bg-muted wash, for choices that must read at a glance (Location Uses, #493; E.chips). */
 export const BRIGHT_ON = "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground";
 
 /** Row modifiers from the wireframe: w = needs attention, ok = current, dis = gated. */
@@ -49,9 +49,11 @@ const dotColor: Partial<Record<RowClass, string>> = { w: "bg-dot-warning", ok: "
 /** What the dot means, said out loud: colour alone is not a status (WCAG 1.4.1). */
 const dotLabel: Partial<Record<RowClass, string>> = { w: "Needs attention", ok: "Current" };
 /** 10px with a background-coloured ring, so the dot still reads as a dot on a
- *  tinted row or over the corner of a row icon. */
-const Dot = ({ cls, className }: { cls: RowClass; className?: string }) => (dotColor[cls] ? (
-  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} role="img" aria-label={dotLabel[cls]} />
+ *  tinted row or over the corner of a row icon. `decorative` hides it from
+ *  assistive tech where words beside it already say the status (E.status), so
+ *  a heading is not read as "ORD-0246 Current Submitted". */
+const Dot = ({ cls, className, decorative }: { cls: RowClass; className?: string; decorative?: boolean }) => (dotColor[cls] ? (
+  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": dotLabel[cls] })} />
 ) : null);
 /** A row's leading mark. A Hugeicons icon is an array; an element is already
  *  media (E.face). With an icon the status rides its corner rather than the
@@ -126,7 +128,6 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** A number field in a dense sheet (Recipe numbers): the input alone under a small label, without the
    *  −/+ buttons. The arrow keys still step it. Only E.edit's number type reads it. */
   compact?: boolean;
-  contextualLabels?: boolean;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
@@ -260,7 +261,7 @@ export const E = {
   ),
   /** A status word. Not a button; `href` makes it a jump to the section that explains it. */
   status: (t: React.ReactNode, tone: "ok" | "w" | "" = "", href?: string) => {
-    const body = <>{tone === "ok" ? <Dot cls="ok" /> : null}{t}</>;
+    const body = <>{tone === "ok" ? <Dot cls="ok" decorative /> : null}{t}</>;
     return (
       <Badge variant={tone === "w" ? "secondary" : "outline"} className={cn("gap-1.5", tone === "w" && "bg-warning text-warning-foreground [a]:hover:bg-warning/80")} asChild={Boolean(href)}>
         {href ? <a href={href}>{body}</a> : body}
@@ -317,10 +318,12 @@ export const E = {
   ),
   /** A forward arrow read as "to"; null draws it decorative (aria-hidden). */
   arrow: (label: string | null = "to") => <DirectionIcon label={label} />,
+  /** One choice of a few, drawn borderless (the owner rejects bordered controls); the chosen chip
+   *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page. */
   chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string }) => (
-    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} variant="outline" size="sm" className="flex-wrap justify-start">
+    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
       {arr.map((c) => (
-        <ToggleGroupItem key={c} value={c}>{c}</ToggleGroupItem>
+        <ToggleGroupItem key={c} value={c} className={BRIGHT_ON}>{c}</ToggleGroupItem>
       ))}
     </ToggleGroup>
   ),
@@ -367,7 +370,7 @@ export const E = {
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {
     // `error` is drawn under the field (fieldError), never passed to the input.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { onChange, hideLabel, contextualLabels, compact, error: _error, note, ...rest } = controls ?? {};
+    const { onChange, hideLabel, compact, error: _error, note, ...rest } = controls ?? {};
     const error = fieldError(controls);
     const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": error.describedBy };
     if (type === "date") return <><DatePicker label={label} defaultValue={value} value={onChange ? value : undefined} onChange={onChange} disabled={controls?.disabled} required={controls?.required} name={controls?.name} max={controls?.max === undefined ? undefined : String(controls.max)} invalid={error.invalid} aria-describedby={error.describedBy} />{error.message}</>;
@@ -378,7 +381,7 @@ export const E = {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && <FieldLabel htmlFor={attributes.id} className={compact ? "font-normal text-muted-foreground text-xs" : undefined}>{label}</FieldLabel>}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, contextualLabels, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
           {error.message}
         </Field>
       );

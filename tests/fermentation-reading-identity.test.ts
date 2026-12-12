@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FermentationReadingView, readingIdentity } from "@/components/mgr/views/fermentation-reading";
 import { SCREENS } from "@/components/mgr/screens";
+import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
 
 const values = { observedAt: "", tempF: "", gravity: "", ph: "", note: "" };
 const render = (identity: { vessel: string; batch?: string }) =>
@@ -35,5 +36,13 @@ describe("fermentation reading identity (#716)", () => {
     expect(readingIdentity({ vessel_name: "FV3", batch_no: 416, brand_name: null })).toEqual({ vessel: "FV3", batch: "B-0416" });
     expect(readingIdentity({ vessel_name: "FV3", batch_no: null, brand_name: "Hazy IPA" })).toEqual({ vessel: "FV3", batch: "Hazy IPA" });
     expect(readingIdentity({ vessel_name: null, batch_no: null, brand_name: null })).toEqual({ vessel: "unknown vessel" });
+  });
+
+  it("says the negative °P hint once, and names the gravity unit in what Save still needs", () => {
+    const typed = { ...values, observedAt: "2026-10-25T10:00:00", tempF: "66", gravity: "abc" };
+    expect(readingValidation(typed, "plato").reason).toBe("Still needed: a valid gravity in °P or a blank gravity.");
+    expect(readingValidation(typed, "sg").reason).toBe("Still needed: a valid gravity in SG or a blank gravity.");
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", values: typed, identity: { vessel: "FV3" } }));
+    expect(html.match(/Negative °P is valid/g)).toHaveLength(1);
   });
 });

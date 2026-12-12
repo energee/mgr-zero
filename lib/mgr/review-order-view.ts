@@ -1,7 +1,7 @@
 // Review uses authoritative quote amounts when available; unquoted amounts stay pending.
 import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
-import { cartLineLabel, cartPalletFit, shopCartTotals, type ShopCatalogItem, type ShopSnapshot } from "./shop-view";
+import { cartLineLabel, cartPalletFit, requestedDateText, shopCartTotals, type ShopCatalogItem, type ShopSnapshot } from "./shop-view";
 import type { PalletFitGroup } from "./pallet-fit";
 
 export type ReviewOrderSnapshot = ShopSnapshot & {
@@ -52,6 +52,12 @@ export type ReviewOrderViewModel = {
   palletFit?: PalletFitGroup[];
 };
 
+/** A line's "Brand · Format" name (cartLineLabel), and its quantity field named after it, so two packages of one brand read apart. */
+function lineNames(item: Parameters<typeof cartLineLabel>[0]) {
+  const label = cartLineLabel(item);
+  return { ...label, qtyLabel: `${label.name} quantity` };
+}
+
 /** Map the Shop cart snapshot onto Review order. Lines with qty 0 are omitted. */
 export function toReviewOrderViewProps({
   catalog,
@@ -74,17 +80,16 @@ export function toReviewOrderViewProps({
   return {
     lines: catalog.filter((i) => i.qty > 0).map((i) => ({
       key: i.skuId,
-      ...cartLineLabel(i),
+      ...lineNames(i),
       price: money(i.unitPriceCents),
       qty: i.qty,
-      qtyLabel: `${i.product} quantity`,
     })),
     depositDetail: "Pending; not included",
     depositAmount: "Pending; not included",
     subtotal: money(merchandiseCents),
     tax: "Pending; not included",
     shipTo: shipToLabel,
-    requestedDate,
+    requestedDate: requestedDateText(requestedDate),
     source: source.name,
     po: poNumber?.trim() ? poNumber : "optional",
     info: "Order number is assigned when you place the order.",
@@ -99,8 +104,8 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
   const calculated = quote.taxStatus === "calculated";
   return {
     lines: quote.lines.map(line => ({
-      key: line.skuId, ...cartLineLabel(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,
-      qty: line.qty, qtyLabel: `${line.product} quantity`,
+      key: line.skuId, ...lineNames(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,
+      qty: line.qty,
     })),
     deposits: quote.deposits.map((deposit, index) => ({ key: String(index), name: `${deposit.name} deposit`, detail: `Quantity ${deposit.qty} at ${money(deposit.unitPriceCents)}`, amount: money(deposit.amountCents) })),
     oneWayFees: (quote.oneWayFees ?? []).map((fee, index) => ({ key: String(index), name: "One-way keg fee", detail: `${fee.name} · quantity ${fee.qty} at ${money(fee.unitPriceCents)}`, amount: money(fee.amountCents) })),
@@ -110,7 +115,7 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
     tax: calculated && quote.taxCents != null ? money(quote.taxCents) : "Tax pending",
     estimatedTotal: calculated && quote.totalCents != null ? money(quote.totalCents) : undefined,
     shipTo: [quote.destination.label, quote.destination.address1, quote.destination.address2, quote.destination.city, quote.destination.state, quote.destination.zip].filter(Boolean).join(" · "),
-    requestedDate: fields.requestedShipDate || "Not specified", source: quote.source.name, po: fields.poNumber || "optional", note: fields.note || undefined,
+    requestedDate: requestedDateText(fields.requestedShipDate), source: quote.source.name, po: fields.poNumber || "optional", note: fields.note || undefined,
     info: "Order number is assigned when you place the order." + (calculated ? "" : " Tax and the final payable total will be set on the payment invoice."),
     placeVerb: calculated && quote.totalCents != null ? `Place order · ${money(quote.totalCents)}` : `Place order · ${money(quote.amountBeforeTaxCents)} before tax`,
   };

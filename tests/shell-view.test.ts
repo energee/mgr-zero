@@ -44,7 +44,7 @@ import { toMoreViewProps } from "../lib/mgr/more-view";
 import { canOpen, STAFF_NAV } from "../lib/mgr/nav";
 import { searchEmptyMessage } from "../lib/mgr/search-palette-state";
 import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
-import { filterWorkRows, toWorkViewProps, workFromQuery } from "../lib/mgr/work-view";
+import { filterWorkRows, toWorkViewProps, workEmpty, workFromQuery } from "../lib/mgr/work-view";
 
 // A live Today row links into the order sheet through Next's navigation hooks, which have no router here.
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace() {} }) }));
@@ -290,6 +290,9 @@ describe("Beer view", () => {
   });
 });
 
+/** The Work page's brewery day: Dec 10 in New York. */
+const CLOCK = { timeZone: "America/New_York", today: "2026-12-10" };
+
 describe("Work view", () => {
   it("lets Work's filter tabs, not its rows, skip explorer navigation", () => {
     // The rows sit in the filter's tabpanel (#727), so a bare [data-work-filter]
@@ -299,13 +302,27 @@ describe("Work view", () => {
   });
   it("preserves query identities and role-default filtering without inventing destinations", () => {
     const common = { id: "same", detail: "Due today", href: "/orders/actual", verb: "Answer", tone: "attention" as const, dueAt: null };
-    const model = workFromQuery([{ ...common, kind: "orders", label: "An invoice question" }, { ...common, kind: "batches", label: "A reading", href: "/cellar/actual/reading" }], ["orders"]);
+    const model = workFromQuery([{ ...common, kind: "orders", label: "An invoice question" }, { ...common, kind: "batches", label: "A reading", href: "/cellar/actual/reading" }], ["orders"], CLOCK);
     expect(model.rows.map(row => row.key)).toEqual(["orders:same", "batches:same"]);
     expect(filterWorkRows(model, "all").map(row => row.verb)).toEqual(["Answer"]);
     expect(filterWorkRows(model, "batches")[0]).toMatchObject({ href: "/cellar/actual/reading", icon: "thermo", warning: true });
     expect(filterWorkRows(model, "routes")).toEqual([]);
     expect(filterWorkRows(toWorkViewProps(workWarehouse), "all")).toHaveLength(4);
     expect(workWarehouse.rows.every(row => row.href === undefined)).toBe(true);
+  });
+  it("names the customer on an order row and marks one whose ship day has passed Overdue, as Today does", () => {
+    const order = { kind: "orders" as const, id: "o1", orderId: "o1", label: "ORD-0246", customerName: "Ridgeline Tap Room", detail: "Submitted", href: "/orders/o1/confirm", verb: "Confirm", tone: "success" as const };
+    const [late, due] = workFromQuery([{ ...order, dueAt: "2026-11-11T05:00:00Z" }, { ...order, id: "o2", orderId: "o2", dueAt: "2026-12-10T05:00:00Z" }], ["orders"], CLOCK).rows;
+    expect(late).toMatchObject({ customer: "Ridgeline Tap Room", overdue: true });
+    expect(due?.overdue).toBeUndefined();
+    // A purchase order's or route's due date is not an order's ship day; only order rows are judged.
+    const po = workFromQuery([{ kind: "POs", id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", verb: "Receive", tone: "info", dueAt: "2026-11-01" }], ["POs"], CLOCK).rows[0];
+    expect(po?.overdue).toBeUndefined();
+  });
+  it("names the chosen chip when it has nothing in motion", () => {
+    expect(workEmpty("all").title).toBe("Nothing in motion");
+    expect(workEmpty("routes").title).toBe("No deliveries in motion");
+    expect(workEmpty("POs").title).toBe("No purchase orders in motion");
   });
   it("maps warehouse work rows and chips", () => {
     const model = toWorkViewProps(workWarehouse);

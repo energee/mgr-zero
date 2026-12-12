@@ -34,7 +34,7 @@ type PortalTaxClient = Pick<QboOAuthClient, "calculateSalesTax" | "refresh">;
 const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at";
 // Buyer order columns the portal order list and detail reads share (#788).
 // The list uses only some of them; one constant keeps the two responses alike.
-const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at";
+const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at, shipped_at";
 type PortalOrderRow = Database["public"]["Functions"]["portal_order_rows"]["Returns"][number];
 
 function requireCustomer(ctx: Ctx): string {
@@ -261,7 +261,7 @@ defineQuery({
       unwrap(ctx.db.from("portal_order_events").select("id, event, created_at").eq("order_id", i.orderId).order("created_at")),
       // Changes after confirm, with their reason code; never the actor or staff note.
       unwrap(ctx.db.rpc("portal_order_change_rows", { p_order: i.orderId }).order("created_at")),
-      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing").eq("order_id", i.orderId).maybeSingle()),
+      unwrap(ctx.db.from("portal_shipments").select("id, invoice_timing, shipped_at").eq("order_id", i.orderId).maybeSingle()),
     ]);
     // A view has no foreign key to embed through, so the shipment's invoice
     // (at most one: invoices.shipment_id is unique) is a second read.
@@ -316,20 +316,23 @@ defineCommand({
 });
 
 defineQuery({
-  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines, total, and the brewery's customer-facing phone for paying it; another customer's id is not found",
+  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), and the brewery's customer-facing phone for paying it; another customer's id is not found",
   roles: "customer",
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customerId = requireCustomer(ctx);
     // RLS already scopes to the caller's customer; the customer_id filter makes a foreign id a plain not_found
     const [row, brewery] = await Promise.all([
-      unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
+      unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
       unwrap(ctx.db.from("portal_brewery").select("name, customer_phone").eq("id", ctx.breweryId).single()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.
-    const { invoice_lines: lines, ...invoice } = row!;
+    const { invoice_lines: lines, shipment_id: shipmentId, ...invoice } = row!;
+    // The order it bills, through the buyer's own shipment and order projections (customer-scoped like the invoice).
+    const shipment = shipmentId ? await unwrap(ctx.db.from("portal_shipments").select("order_id").eq("id", shipmentId).maybeSingle()) : null;
+    const order = shipment?.order_id ? await unwrap(ctx.db.rpc("portal_order_rows", { p_order: shipment.order_id }).select("id, order_no").maybeSingle()) : null;
     const localTotal = (lines as { amount_cents: number }[]).reduce((n, l) => n + l.amount_cents, 0);
     const total_cents = invoiceCurrentTotalCents(invoice as { kind: "invoice" | "credit_memo"; qbo_total_cents: number | null }, localTotal);
-    return { invoice: { ...invoice, total_cents }, lines, brewery };
+    return { invoice: { ...invoice, total_cents }, lines, brewery, order };
   },
 });

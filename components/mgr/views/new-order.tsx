@@ -19,7 +19,7 @@ export type NewOrderControls = {
   customer?: (value: string) => void; shipTo?: (value: string) => void;
   source?: (value: string) => void; destination?: (value: string) => void;
   kind?: (value: "wholesale" | "taproom_transfer") => void;
-  requestedShip?: (value: string) => void; po?: (value: string) => void;
+  requestedShip?: (value: string) => void; po?: (value: string) => void; note?: (value: string) => void;
   pickup?: (value: boolean) => void;
   lineSku?: (index: number, value: string) => void;
   lineQty?: (index: number, value: string) => void;
@@ -41,8 +41,8 @@ export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHre
 
 /** A quantity owns its corrective message, so it stays under the input even
  *  when the parent row has a separate SKU picker. */
-export function OrderQuantity({ value, label, onChange, onBlur, contextualLabels = false, max, step = "any", required = false, invalid = false, readOnly, id, error }: { value: string | number; label: string; onChange?: (value: string) => void; onBlur?: FocusEventHandler<HTMLInputElement>; contextualLabels?: boolean; max?: number; step?: string; required?: boolean; invalid?: boolean; readOnly?: boolean; id?: string; error?: string }) {
-  return E.edit(label, String(value), "number", undefined, { onChange, onBlur, min: 0, max, step, required, readOnly, id, error, "aria-invalid": invalid || undefined, contextualLabels, hideLabel: true });
+export function OrderQuantity({ value, label, onChange, onBlur, max, step = "any", required = false, invalid = false, readOnly, id, error }: { value: string | number; label: string; onChange?: (value: string) => void; onBlur?: FocusEventHandler<HTMLInputElement>; max?: number; step?: string; required?: boolean; invalid?: boolean; readOnly?: boolean; id?: string; error?: string }) {
+  return E.edit(label, String(value), "number", undefined, { onChange, onBlur, min: 0, max, step, required, readOnly, id, error, "aria-invalid": invalid || undefined, hideLabel: true });
 }
 
 /** The SKU picker describes its correction below the row. Quantity errors
@@ -82,11 +82,14 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       model.kind === "taproom_transfer" ? null :
         <Fragment key={"ship-to"}>{E.pick("Ship-to", model.shipTo, [{ value: "", label: (model.customer ? "Select ship-to" : "Select a customer first") }, ...(model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: (typeof option === "string" ? option : option.label) })))], { onChange: controls.shipTo, disabled: !model.customer })}</Fragment>,
       <OrderPick key="source" label="Source location" value={model.source} options={model.sources} onChange={controls.source} />,
-      <DatePicker key="date" label="Requested ship" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />,
+      <DatePicker key="date" label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />,
     )}
     {dateWarning && E.note(dateWarning)}
-    {E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
-    {model.kind === "taproom_transfer" ? null : <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />}
+    {model.kind === "taproom_transfer" ? null : <>
+      {E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
+      <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />
+    </>}
+    {E.edit("Note", model.note ?? "", "text", undefined, { onChange: controls.note })}
     {skuFeedback}
     {model.lines.map((line, index) => {
       const errors = lineErrors[index];
@@ -96,7 +99,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       {E.row(
         <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
         line.atp == null ? "" : `${line.atp} available at ${sourceLabel}`,
-        <OrderQuantity contextualLabels label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
+        <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
         line.warning ? "w" : "",
       )}
       <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />

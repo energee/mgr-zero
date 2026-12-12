@@ -46,12 +46,12 @@ describe("Work task layout (#1259)", () => {
     expect(toWorkViewProps({ rows: [] }).workChips).not.toContain("pick");
     expect(toWorkViewProps({ rows: [] }).workChips).not.toContain("replenishment");
     const html = renderToStaticMarkup(createElement(WorkList, {
-      rows: [], defaults: ["orders"], createAction: null, chips: Object.keys(workHrefsFor(["warehouse"])),
+      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: Object.keys(workHrefsFor(["warehouse"])),
     }));
     expect(html).toContain('href="/pick"');
     expect(html).toContain('href="/replenishment"');
     const sales = renderToStaticMarkup(createElement(WorkList, {
-      rows: [], defaults: ["orders"], createAction: null, chips: Object.keys(workHrefsFor(["sales"])),
+      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: Object.keys(workHrefsFor(["sales"])),
     }));
     expect(sales).not.toContain('href="/pick"');
     expect(sales).toContain('href="/replenishment"');

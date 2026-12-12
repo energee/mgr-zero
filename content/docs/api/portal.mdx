@@ -110,7 +110,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: one of the caller's invoices or credit memos with its lines, total, and the brewery's customer-facing phone for paying it; another customer's id is not found
+Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), and the brewery's customer-facing phone for paying it; another customer's id is not found
 
 | Field | Type | Required |
 | --- | --- | --- |

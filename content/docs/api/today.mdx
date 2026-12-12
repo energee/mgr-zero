@@ -18,7 +18,7 @@ and Sales, with a direct invoice-return `href` carrying `refusedDeliveryId`.
 The task is always due, survives route return, and clears only as those refused
 units are physically returned and credited. Work places it under Orders.
 On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
-Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out.
+Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
 
 Notification `reason` is `submitted_order`, `pick_due`, `restock_due`,
 `delivery_next`, `fermentation_reading_overdue`, `invoice_question`, or

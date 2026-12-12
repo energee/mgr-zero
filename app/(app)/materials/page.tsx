@@ -49,7 +49,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
         backHref: "/beer",
         purchaseOrdersHref: canRun(ctx, "list_purchase_orders") ? "/purchase-orders" : null,
         rows: materials.map((m) => ({
-          key: m.id, name: m.name, category: m.category, unit: m.base_uom, onHand: total(m.id), lotTracked: m.lot_tracked, active: m.active,
+          key: m.id, name: m.name, category: m.category, unit: m.base_uom, packName: m.pack_name, onHand: total(m.id), lotTracked: m.lot_tracked, active: m.active,
         })),
         filtered: Boolean(params.q || params.category),
       })}

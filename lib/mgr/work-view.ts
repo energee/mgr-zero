@@ -3,7 +3,7 @@
 import type { WorkKind, WorkRow } from "@/lib/commands/landings";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { STAFF_NAV } from "@/lib/mgr/nav";
-import type { TodayIcon } from "@/lib/mgr/today-view";
+import { pastDueDay, type TodayIcon } from "@/lib/mgr/today-view";
 
 /** Work landing filters, separate from standalone task-page navigation. */
 const WORK_FILTER_HREFS: Record<"all" | WorkKind, string> = {
@@ -37,8 +37,11 @@ export const WORK_TABS: Record<string, string> = {
   pick: "Pick sheet", replenishment: "Pars and allocation",
 };
 
-/** What the Work list says when the chosen chip has no rows. */
-export const WORK_EMPTY: EmptyState = { title: "Nothing in motion" };
+/** What the Work list says when the chosen chip has no rows: the chip's name, so an
+ *  empty Deliveries tab never reads as if nothing at all were in motion. */
+export function workEmpty(chip: string): EmptyState {
+  return { title: chip === "all" ? "Nothing in motion" : `No ${WORK_LABELS[chip].toLowerCase()} in motion` };
+}
 
 export type WorkRowView = {
   key: string;
@@ -51,6 +54,10 @@ export type WorkRowView = {
   href?: string;
   /** The order this row is about, live only: its title opens the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
+  /** The customer an order row is for, drawn in its own column as on Today. */
+  customer?: string;
+  /** An order row whose requested ship day has passed: the Overdue badge. */
+  overdue?: boolean;
   icon?: TodayIcon;
 };
 
@@ -70,9 +77,18 @@ export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
   return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0, workTabs: WORK_TABS };
 }
 
-export function workFromQuery(rows: WorkRow[], defaults: WorkKind[]): WorkViewModel {
+/** The brewery's time zone and its day (breweryDate), which the page reads once. */
+export type WorkClock = { timeZone: string; today: string };
+
+/** Only an order row's dueAt is a ship day (Today's rule, pastDueDay); a purchase
+ *  order's or route's date-only due date is not judged here. */
+export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
   const icons: Record<WorkKind, NonNullable<WorkRowView["icon"]>> = { orders: "package", transfers: "package", batches: "thermo", runs: "package", POs: "truck", routes: "route" };
-  return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href, ...(row.orderId ? { orderId: row.orderId } : {}), icon: icons[row.kind] })) }), defaults };
+  return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href,
+    ...(row.orderId ? { orderId: row.orderId } : {}),
+    ...(row.customerName ? { customer: row.customerName } : {}),
+    ...(row.orderId && row.dueAt && pastDueDay(row.dueAt, clock.timeZone, clock.today) ? { overdue: true } : {}),
+    icon: icons[row.kind] })) }), defaults };
 }
 
 export function filterWorkRows(model: WorkViewModel, chip: string) {
