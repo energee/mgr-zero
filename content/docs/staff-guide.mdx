@@ -381,7 +381,7 @@ Wholesale Shop shows the packages the brewery has designated for wholesale (½ k
 
 <Screen name="SKU list" />
 
-A brand's **SKU list** page has no link in the app anymore, but a saved link to it still opens for Admin and Sales. It has no **New SKU**: switch formats on under **Sells as** instead. Its back link returns to the brand's **Sells as**. It lists the brand's SKUs and its price group's pours. Each package shows its barcode, marked *(SKU override)* when it is the SKU's own UPC, and none when neither the SKU nor its group has one for that format. A keg SKU with no pool reads **One-way (no deposit)**. **Edit SKU** opens the same sheet as on the brand page. **Edit pour** opens the same sheet as **Add pour** on [Price groups](#pricing), with the same lock on serving size. An empty list says **No SKUs yet**, with a **Sells as** button that opens that section of the brand page.
+A brand's **SKU list** page has no link in the app anymore, but a saved link to it still opens for Admin and Sales. It has no **New SKU**: switch formats on under **Sells as** instead. Its back link returns to the brand's **Sells as**. It lists the brand's SKUs and its price group's pours. Each package shows its barcode, marked *(SKU override)* when it is the SKU's own UPC, and none when neither the SKU nor its group has one for that format. It warns **No keg pool, no deposit** for keg SKUs with no pool. **Edit SKU** opens the same sheet as on the brand page. **Edit pour** opens the same sheet as **Add pour** on [Price groups](#pricing), with the same lock on serving size. An empty list says **No SKUs yet**, with a **Sells as** button that opens that section of the brand page.
 
 ### Release beer for portal ordering [#releases]
 
@@ -566,6 +566,8 @@ Open **Settings** from **More**, then **Accounting**, and select **Review** on *
 Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid, and the grid shows the selected channel; the first channel shows when you open the page, and the address remembers the tab you choose. Put each brand on a group (**Catalog** → **Brand** → **Price group**) and fill the cells; every SKU of that brand then sells at its format's cell on the customer's channel. An empty cell means unpriced, and an order for that SKU is refused. Clear a cell to unprice it. A group a brand sits on, a pour belongs to, or a cell is filled for, cannot be deleted.
 
 A tab leads with the formats its channel sells. A format that no group prices on the selected channel is hidden; turn on **Show n formats not priced on** the channel, above the grid, to bring those columns back and price them. A channel with no prices yet shows every format. Each group's cost ceiling reads under its name, for example **Up to $65.00/bbl cost**, or **No cost ceiling**.
+
+Opened from Catalog's **Price groups** row, the back link returns to **Catalog**, and switching channel tabs keeps it; otherwise it returns to **More**.
 
 On a phone, each group is its own block with one line per format, the format's name beside its price, so nothing scrolls sideways. Scroll the page down to reach every group above the bottom navigation; Tab also brings each price field into view.
 
@@ -1833,7 +1835,7 @@ Admins can open **Agent activity** from **Agents** in **Settings**. It lists the
 
 <Screen name="Agent activity" />
 
-Open a session to see its steps. Each step shows what the agent reached and how it ended. MGR records names and outcomes, never what was read or typed. The log lasts 90 days.
+Open a session to see its steps. Each step shows what the agent reached and how it ended, in words: *Get today*, *Done*, or *Refused: Invalid input at skuId*. MGR records names and outcomes, never what was read or typed. The log lasts 90 days.
 
 An agent can leave a note about what got in its way. A note is text the agent wrote, so it always shows under the agent's name. Treat it as a claim, not as a fact from MGR.
 

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
+import { UNCATEGORIZED } from "@/lib/mgr/catalog-view";
 import { CommandQueryProvider } from "@/components/mgr/query-provider";
 import { BreweryProvider } from "@/lib/brewery-provider";
 // These pages live under app/(app), whose layout mounts BreweryProvider and
@@ -85,7 +86,7 @@ beforeEach(() => { state.roles = ["admin"]; state.calls = []; });
 it("assembles shared Catalog with the brand link and the shared format list", async () => {
   const page = await CatalogPage();
   expect(page.type).toBe(CatalogView);
-  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "" });
+  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "", uncategorized: false });
   const html = render(page);
   // Packages and pours are one tap further, on the brand's SKU list.
   // A brand opens in a sheet over Catalog (?brand=); a format opens its page.
@@ -109,8 +110,8 @@ it.each([
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
 // that page lets in (upsert_brand, the /pricing reads, list_water_profiles).
 it.each([
-  ["admin", ["/catalog?brand=brand", "/pricing", "/catalog/water-profiles"], []],
-  ["sales", ["/catalog?brand=brand", "/pricing"], ["/catalog/water-profiles"]],
+  ["admin", ["/catalog?brand=brand", "/pricing?from=catalog", "/catalog/water-profiles"], []],
+  ["sales", ["/catalog?brand=brand", "/pricing?from=catalog"], ["/catalog/water-profiles"]],
   ["warehouse", [], ["brand=", "/catalog/brands/", "/pricing", "/catalog/water-profiles"]],
 ])("Catalog links for %s only the pages that role may open", async (role, linked, inert) => {
   state.roles = [role];
@@ -140,7 +141,7 @@ it.each(STAFF_ROLES)("Catalog links Price groups for %s exactly when it may run 
   expect(reads).toContain("list_channel_prices");
   const ctx = { breweryId: "brewery", roles: [role] } as unknown as Parameters<typeof canRun>[0];
   const html = render(await CatalogPage());
-  expect(html.includes('href="/pricing"')).toBe(reads.every(name => canRun(ctx, name)));
+  expect(html.includes('href="/pricing?from=catalog"')).toBe(reads.every(name => canRun(ctx, name)));
 });
 it("assembles the shared SKU list with the brand's packages and the edit sheet, but no New SKU", async () => {
   const page = await SkuListPage({ params: Promise.resolve({ id: "brand" }) });
@@ -282,7 +283,7 @@ it("says no contracts match when a vendor search finds none", async () => {
 // docs/plans/list-filters.md: the URL's search, sort and category reach list_brands; a bad or missing sort falls back to newest.
 it("passes Catalog's URL filters to list_brands", async () => {
   const page = await CatalogPage({ searchParams: Promise.resolve({ q: " hazy ", sort: "bogus", category: "Core" }) });
-  expect(state.brandInput).toEqual({ q: "hazy", sort: "newest", category: "Core" });
+  expect(state.brandInput).toEqual({ q: "hazy", sort: "newest", category: "Core", uncategorized: false });
   const html = render(page);
   expect(html).toContain('value="hazy"');
   // Sort and Category are ScopePick selects (#965): each option carries the
@@ -294,6 +295,12 @@ it("passes Catalog's URL filters to list_brands", async () => {
   expect(href("Sort", "name")).toBe("/catalog?q=hazy&sort=name&category=Core");
   expect(href("Sort", "newest")).toBe("/catalog?q=hazy&category=Core");
   expect(href("Category", "")).toBe("/catalog?q=hazy");
+  // Uncategorized drops the category, and picking a category drops Uncategorized.
+  expect(href("Category", UNCATEGORIZED)).toBe("/catalog?q=hazy&uncategorized=1");
+  const uncategorized = await CatalogPage({ searchParams: Promise.resolve({ uncategorized: "1" }) });
+  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "", uncategorized: true });
+  const picked = (uncategorized.props.controls.props.scopes as typeof scopes).find((s) => s.label === "Category")?.options.find((o) => o.value === "Core")?.href;
+  expect(picked).toBe("/catalog?category=Core");
 });
 it("routes list: an assigned route not yet departed is a row link; Resume and Assign stay verbs (#1026)", async () => {
   const html = render(await RoutesPage({ searchParams: Promise.resolve({}) }));

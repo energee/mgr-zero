@@ -27,7 +27,7 @@ export function SkuListView({
         ? E.blank(model.empty, undefined, E.btn("Sells as", "p", model.backHref))
         : model.rows.map((row) => (
           <Fragment key={row.key}>
-            {E.row(row.title, row.detail, rowAction ? rowAction(row) : E.act("Edit", "primary", linkRows ? row.href : undefined))}
+            {E.row(row.title, row.detail, rowAction ? rowAction(row) : E.act("Edit", "primary", linkRows ? row.href : undefined), row.warn ? "w" : "")}
           </Fragment>
         ))}
       {footer}

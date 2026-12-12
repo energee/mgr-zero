@@ -730,8 +730,8 @@ describe("SKU list view", () => {
     const model = toSkuListViewProps(skuListHazy);
     expect(model.title).toBe(`${brandOf(SKU_HAZY)} · SKUs`);
     expect(model.rows.map((r) => [r.title, r.detail])).toEqual([
-      ["½ bbl keg", `${formatVolume("0.50000000")} · active · One-way (no deposit)`],
-      ["⅙ bbl keg", `${formatVolume("0.16666667")} · active · One-way (no deposit)`],
+      ["½ bbl keg", `${formatVolume("0.50000000")} · active · No keg pool, no deposit`],
+      ["⅙ bbl keg", `${formatVolume("0.16666667")} · active · No keg pool, no deposit`],
       ["case · 24×16 oz", `${formatVolume("0.09677419")} · active`],
       ["Pint", "16 oz · pour · drawn from keg"],
     ]);
@@ -761,9 +761,6 @@ describe("SKU list view", () => {
     expect(htmlOf(createElement(SkuListView, { model }))).toMatch(/data-slot="empty-content"[\s\S]*href="\/catalog\/brands\/b#sells-as"[^>]*>Sells as</);
   });
 
-  it("names a keg with no pool as one-way, with no warning dot", () => {
-    expect(toSkuListViewProps(skuListHazy).rows.every((row) => !("warn" in row))).toBe(true);
-  });
 
   it("renders Add SKU, Edit, and the three packages", () => {
     const html = htmlOf(createElement(SkuListView, { model: toSkuListViewProps(skuListHazy) }));
