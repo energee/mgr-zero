@@ -50,7 +50,7 @@ export type TransfersSnapshot = {
 export function toTransfersViewProps({ transfers }: TransfersSnapshot): TransfersViewModel {
   return {
     title: "Transfers",
-    empty: transfers.length === 0 ? { title: "No transfers yet" } : undefined,
+    empty: transfers.length === 0 ? { title: "No transfers yet: New transfer moves stock between locations" } : undefined,
     workChips: WORK_CHIPS,
     workChipIndex: 2,
     workTabs: WORK_TABS,

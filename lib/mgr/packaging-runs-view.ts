@@ -171,11 +171,12 @@ export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone:
 }
 
 /** A tank from list_occupancies({ readyToPackage: true }): beer in a brite tank with no run planned from it. */
-export type ReadyTank = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; batch_no: number | null; bbl: number };
-export type ReadyTankRowView = { key: string; tank: string; brand: string; batch: string; volume: string; href?: string };
+export type ReadyTank = { occupancy_id: string; batch_id: string; vessel_name: string | null; brand_name: string | null; batch_no: number | null; bbl: number };
+export type ReadyTankRowView = { key: string; tank: string; brand: string; batch: string; volume: string; href?: string; batchHref?: string };
 
-/** Ready to package rows. `hrefFor` opens Schedule run on that tank; the inventory leaves it out. */
-export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: string) => string): ReadyTankRowView[] {
+/** Ready to package rows. `hrefFor` opens Schedule run on that tank; `batchHrefFor` opens the batch,
+ *  passed only for a role that can open Batches. The inventory leaves both out. */
+export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: string) => string, batchHrefFor?: (batchId: string) => string): ReadyTankRowView[] {
   return tanks.map(tank => ({
     key: tank.occupancy_id,
     tank: tank.vessel_name ?? "Unnamed tank",
@@ -183,5 +184,6 @@ export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: str
     batch: batNo(tank.batch_no),
     volume: bblExact(tank.bbl, 1),
     href: hrefFor?.(tank.occupancy_id),
+    batchHref: batchHrefFor?.(tank.batch_id),
   }));
 }

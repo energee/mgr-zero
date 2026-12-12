@@ -29,7 +29,7 @@ export function ReviewOrderView({ model, onQuantity, onChangeDetails, messages, 
     <>
       <fieldset disabled={locked} className="contents">{model.lines.map((line) => (
         <Fragment key={line.key}>
-          {E.row(<BrandedName name={line.name} alias={line.alias} />, line.price, <OrderQuantity label={line.qtyLabel} contextualLabels value={line.qty} step="1" onChange={onQuantity && (value => onQuantity(line.key, value))} />)}
+          {E.row(<BrandedName name={line.name} alias={line.alias} />, line.price, <OrderQuantity label={line.qtyLabel} value={line.qty} step="1" onChange={onQuantity && (value => onQuantity(line.key, value))} />)}
         </Fragment>
       ))}</fieldset>
       {model.deposits?.map(deposit => <Fragment key={deposit.key}>{E.fld(deposit.name, `${deposit.detail} · ${deposit.amount}`)}</Fragment>)}

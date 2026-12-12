@@ -217,6 +217,7 @@ const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/catalog/brands/new": "New brand",
   "/recipes/new": "New recipe",
   "/orders/new": "New order",
+  "/routes/new": "New route",
   "/compliance/licenses": "Licenses",
   "/settings/accounting": "Accounting",
   "/settings/chat/preferences": "My notification preferences",

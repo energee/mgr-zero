@@ -92,7 +92,8 @@ describe("Keg fleet", () => {
     expect(unavailable.indexOf("Recording a keg event needs a location.")).toBeLessThan(unavailable.indexOf("Owned pool"));
     const inventory = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps(kegFleet) }));
     expect(inventory.indexOf(">Record keg event<")).toBeLessThan(inventory.indexOf("Pool name"));
-    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toMatch(/<Button size="sm" variant="outline">\{pool \? "Edit" : "Add keg pool"\}<\/Button>/);
+    // No bordered buttons: a row's Edit is ghost, like the other row Edits; Add keg pool is filled.
+    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toContain('trigger={pool ? <Button size="sm" variant="ghost">Edit</Button> : <Button size="sm">Add keg pool</Button>}');
   });
 
   it("renders Record keg event without leaking live hrefs", () => {
@@ -157,6 +158,16 @@ describe("Customer keg balance", () => {
     expect(model.rows[0]?.verb).toBeUndefined();
   });
 
+  // The note names Record return, which only a row with kegs out carries.
+  it("says how kegs come back only when a row is listed", () => {
+    const base = { customer: "Ridgeline Tap Room", kegs: "0 kegs", deposits: "$0.00 deposits held" };
+    const empty = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps(base) }));
+    expect(empty).toContain("No kegs currently out");
+    expect(empty).not.toContain("Record return");
+    const listed = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps({ ...base, rows: [{ key: "p1-half_bbl", title: "Owned ½ bbl", detail: "2 out", trailing: "$60.00" }] }) }));
+    expect(listed).toContain("Record return records empty kegs coming back.");
+  });
+
   it("the live customer keg page mounts KegBalanceView", () => {
     const page = src("app/(app)/kegs/customers/[customerId]/page.tsx");
     expect(page).toMatch(/<KegBalanceView\b/);
@@ -174,6 +185,7 @@ describe("Record keg event", () => {
   it.each(["1.5", "1e1", "0", "", "-1", "9007199254740992"])("#1381 rejects invalid keg count %s", (qty) => {
     const value = { ...kegFleet.eventForm!, poolId: "pool", locationId: "location", binId: "bin", customerId: "customer", qty };
     expect(kegEventReason(value)).toBeTruthy();
+    expect(kegEventReason(value)).not.toContain("exponent notation");
     expect(kegEventFieldErrors(value).qty).toBeTruthy();
   });
 

@@ -66,7 +66,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
       {E.row(item.name, item.offers.length > 1
         ? <>{item.price} · {E.pick(`${item.name} · order from`, item.offer, item.offers, { inline: true, onChange: controls.offer && (value => controls.offer?.(item.skuId, value)) })}</>
         : item.price,
-      <OrderQuantity label={`${group.product} ${item.name}`} contextualLabels value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
+      <OrderQuantity label={`${group.product} ${item.name}`} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
         // A cart holds one offer per SKU: a quantity typed in the other page's row moves the SKU to this row's offer.
         if (!item.active) controls.offer?.(item.skuId, item.offer);
         controls.quantity?.(item.skuId, value);

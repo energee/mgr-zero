@@ -27,7 +27,7 @@ browser ──proxy.ts (session refresh, customer→/portal)──┐
 ```
 POST /api/chat ── Ask MGR: ai.streamText(gateway(model)) + composer tools → runCommand
 Slack ─▶ /api/webhooks/slack, /api/chat/slack/* ─▶ lib/chat/jobs.ts (service-role, named RPCs)
-GH Actions hosted-jobs.yml (*/5, daily) ─▶ /api/email/jobs/deliver, /api/retention/jobs/prune
+GH Actions hosted-jobs.yml (hourly, daily) ─▶ /api/email/jobs/deliver, /api/retention/jobs/prune
 /api/chat/jobs/{scan,deliver,cleanup} ─▶ notification fan-out (no scheduler wired)
 QBO / Square OAuth ─▶ /api/integrations/{qbo,square}/oauth ─▶ lib/qbo.ts, lib/pos.ts
 Website ─▶ GET /api/public/menus/[publicId] ─▶ lib/supabase/public-menu.ts
