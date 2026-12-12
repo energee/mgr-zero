@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { OrderQuantity } from "./new-order";
-import { OrderSummary } from "./order-summary";
+import { OrderSummary, type DeliveryDetailsOpen } from "./order-summary";
 import { BrandHeading } from "./brand-heading";
 import { brandAnchor, type ShopGroupView, type ShopViewModel } from "@/lib/mgr/shop-view";
 
@@ -29,8 +29,10 @@ export type ShopControls = {
  *  controls on the right (stacked on a phone). Order lists what can ship now; the Pre-order
  *  page lists the packages released from a planned batch, then planned beers
  *  not open yet. Both pages fill the same order. */
-export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section }: {
+export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section, details }: {
   model: ShopViewModel; footer?: ReactNode;
+  /** The live cart opens Delivery details from Review (its Change); absent, the summary's Change opens it alone. */
+  details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
@@ -64,13 +66,14 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
       {E.row(item.name, item.offers.length > 1
         ? <>{item.price} · {E.pick(`${item.name} · order from`, item.offer, item.offers, { inline: true, onChange: controls.offer && (value => controls.offer?.(item.skuId, value)) })}</>
         : item.price,
-      <OrderQuantity label={item.name} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
+      <OrderQuantity label={`${group.product} ${item.name}`} contextualLabels value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
         // A cart holds one offer per SKU: a quantity typed in the other page's row moves the SKU to this row's offer.
         if (!item.active) controls.offer?.(item.skuId, item.offer);
         controls.quantity?.(item.skuId, value);
       })} />, "", undefined, item.note ? <p className="text-sm text-muted-foreground">{item.note}</p> : undefined)}
     </Fragment>)}
-    {group.limit ? <p className="mt-1 text-sm text-muted-foreground">{group.limit}</p> : null}
+    {/* Over the limit is an alert here, beside the quantities that passed it, not only once Review refuses the order. */}
+    {group.limit ? group.overLimit ? E.info(group.limit, "alert") : <p className="mt-1 text-sm text-muted-foreground">{group.limit}</p> : null}
     {group.total ? <p className="mt-1 text-sm font-medium">In your order · {group.total}</p> : null}
   </div>;
   /** A page's brands, one band each. Pre-order brands are listed by ship date, each date heading the brands that ship on it. */
@@ -112,7 +115,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
           {body}
         </fieldset>
       </div>
-      {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} />}
+      {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>
   </>;
 }

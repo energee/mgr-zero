@@ -1,6 +1,7 @@
 // lib/mgr/portal-order-view.ts — view-model for portal Order detail.
 // portal_order (order, lines, events, changes after confirm, shipment.invoices) plus buyerStatus.
 import { plural } from "@/lib/mgr/plural";
+import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
@@ -115,7 +116,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     status: buyerStatus(order.status, order.requested_ship_date),
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
-    requested: order.requested_ship_date ?? undefined,
+    requested: order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined,
     note: order.note ?? undefined,
     // Lines group under their brand, as Shop and Confirm order draw them.
     lines: byBrand(lines).map((l) => {
