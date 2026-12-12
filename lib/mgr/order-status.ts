@@ -115,7 +115,14 @@ const BUYER: Record<OrderStatus, string> = {
   draft: "Draft", submitted: "Placed", confirmed: "Confirmed", picked: "Being picked", shipped: "Shipped", cancelled: "Cancelled",
 };
 
-/** "Placed · ships Sep 10, 2026" — the one line both portal order surfaces
- *  print. requested_ship_date is a date column, so it needs no time zone. */
-export const buyerStatus = (status: string, requestedShipDate?: string | null) =>
-  `${BUYER[status as OrderStatus] ?? status}${requestedShipDate ? ` · ships ${formatDate(requestedShipDate)}` : ""}`;
+/** "Placed · ships Sep 10, 2026" or "Shipped Oct 30, 2026" — the one line both
+ *  portal order surfaces print. requested_ship_date is a date column, so it
+ *  needs no time zone; shippedOn is the shipped day, already formatted in the
+ *  brewery's zone. Only an open order says when it ships: a shipped order says
+ *  when it shipped, and a cancelled one says neither. */
+export const buyerStatus = (status: string, requestedShipDate?: string | null, shippedOn?: string) => {
+  const label = BUYER[status as OrderStatus] ?? status;
+  if (status === "shipped") return shippedOn ? `${label} ${shippedOn}` : label;
+  if (status === "cancelled") return label;
+  return `${label}${requestedShipDate ? ` · ships ${formatDate(requestedShipDate)}` : ""}`;
+};
