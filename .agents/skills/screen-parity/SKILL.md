@@ -141,7 +141,8 @@ behavior runs through the shared interface.
 Add or strengthen a deterministic check for the contract you changed, using
 the installed TypeScript parser or component assembly tests, not a new analysis
 framework. Test form state through controlled inputs, without a database where
-possible. Prove the check with two tiny fixtures; it must reject:
+possible. Prove it with two tiny fixtures: a delegating wrapper that passes,
+and an unused expected import beside different JSX that fails. It must reject:
 
 - An unused import of the expected view beside a separate JSX tree.
 - A different wrapper around the correct shared body.
