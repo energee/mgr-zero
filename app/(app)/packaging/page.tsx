@@ -4,7 +4,8 @@
 // start, or close. Ready to package is list_occupancies({ readyToPackage }):
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on
 // that tank, and its batch links the batch for a role that can open Batches.
-// Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the brands, open tanks and SKUs read here;
+// Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the
+// brands, open tanks and SKUs read here;
 // Repack is repack-form.tsx → record_repack, a shape change unrelated to any
 // one run — admin/warehouse only (record_repack's own roles), so it is hidden
 // from a brewer rather than offered and refused.

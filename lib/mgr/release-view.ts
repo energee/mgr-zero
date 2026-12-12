@@ -6,7 +6,7 @@
 // It also says how one list_releases row reads, and builds the release_sku /
 // update_release payloads.
 import { formatDate } from "@/lib/date-format";
-import { batNo } from "./doc-no";
+import { batchLabel, batNo } from "./doc-no";
 import { plural } from "./plural";
 import { submitReason } from "./submit-reason";
 
@@ -75,7 +75,7 @@ export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[
     return {
     key: batch[0].batch_id,
     batchId: batch[0].batch_id,
-    title: `${batNo(batch[0].batch_no)} · ${batch[0].skus?.brands?.name ?? "No brand"}`,
+    title: batchLabel(batch[0].batch_no, batch[0].skus?.brands?.name ?? null),
     detail: [`ready ${formatDate(batch[0].needed_by)}`, `${bbl(batch[0].planned_bbl)} bbl`, plural(batch.length, "package"),
       unreleased.length && unreleased.length < batch.length ? `${batch.length - unreleased.length} released` : undefined].filter(Boolean).join(" · "),
     source: batchSource(batch[0]),

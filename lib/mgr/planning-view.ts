@@ -1,4 +1,4 @@
-import { formatDate } from "@/lib/date-format";
+import { formatDate, isPastDay } from "@/lib/date-format";
 import type { StaffRole } from "@/lib/commands/registry";
 import type { EmptyState } from "./empty-state";
 import { canOpen } from "./nav";
@@ -144,7 +144,7 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
   // Batches is Brewer's: a role that cannot open it gets the title as plain text.
   const linkBatches = roles !== undefined && canOpen(roles, "/batches");
   const releaseBatches = snapshot.batches && batchReleaseForms(snapshot.batches, snapshot.releases, snapshot.releaseDefaults).map(({ title, detail, released, ...form }) => {
-    const overdue = Boolean(snapshot.today && form.shipsFrom < snapshot.today);
+    const overdue = isPastDay(form.shipsFrom, snapshot.today);
     return {
       key: form.key, title, detail: overdue ? `overdue · ${detail}` : detail, released, canRelease, form, warning: overdue,
       href: linkBatches ? `/batches/${form.batchId}` : undefined,
