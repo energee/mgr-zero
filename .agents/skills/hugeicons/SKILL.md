@@ -5,18 +5,12 @@ description: Find and render Hugeicons icons in MGR (React, `@hugeicons/react` +
 
 # Hugeicons
 
-MGR depends on `@hugeicons/react` (the renderer) and `@hugeicons/core-free-icons`
-(the free icon set). Other frameworks' packages and the Flutter catalog were
-removed from this vendored skill because MGR does not use them.
+## Render with `Icon`
 
-## In MGR product code: use `Icon`
-
-Product UI never renders `HugeiconsIcon` directly. Import the glyph from
-`@hugeicons/core-free-icons` and pass it to `Icon` from `components/mgr/icon.tsx`,
-which fixes size (16/20/24), stroke, color, and `aria-hidden` for every
-placement. shadcn's own chrome (chevrons, close marks) keeps Lucide inside
-`components/ui`. Where icons may appear at all is decided in
-`docs/plans/hugeicons.md`.
+Product UI never renders `HugeiconsIcon` directly. Pass the glyph to `Icon`
+from `components/mgr/icon.tsx`, which sets size (16/20/24), stroke, color and
+`aria-hidden`. shadcn chrome inside `components/ui` keeps Lucide. Where icons
+may appear is decided in `docs/plans/hugeicons.md`.
 
 ```tsx
 import { Search01Icon } from "@hugeicons/core-free-icons";
@@ -25,62 +19,35 @@ import { Icon } from "@/components/mgr/icon";
 <Icon icon={Search01Icon} />;
 ```
 
-## Find an icon: grep, never read the list whole
+## Find an icon: grep, never read the list
 
-`references/icon-list.md` lists 5,471 icons and runs tens of thousands of
-tokens. Grep it for a keyword and copy the exact match:
+`references/icon-list.md` lists the 5,471 free icons, far too long to read.
+Grep it and copy the exact name:
 
 ```bash
 grep -i search .agents/skills/hugeicons/references/icon-list.md
 ```
 
-Do **not** rely on memory for icon names — a guessed name may not exist, or may
-exist but be the wrong glyph (e.g. `LeftToRightBlockQuoteIcon` is quote marks,
-not the bracket you wanted). Names are PascalCase named exports ending in `Icon`
-(`Search01Icon`, `Home01Icon`). Number words are spelled out: `1st-bracket` →
-`FirstBracketIcon`, `3d-view` → `ThreeDViewIcon`. Many icons have numbered
-variants (`01`, `02`, `03`) — pick the one that best fits.
+Never guess a name: it may not exist, or be the wrong glyph
+(`LeftToRightBlockQuoteIcon` is quote marks, not a bracket). Names are
+PascalCase exports ending in `Icon`, numbers spelled out (`3d-view` →
+`ThreeDViewIcon`), often with `01`/`02` variants.
 
-## The underlying React component
+Free icons only: MGR has no Pro license, so a Pro import fails. Both packages
+are already installed.
 
-`Icon` wraps this. Reach for it directly only when changing `components/mgr/icon.tsx`.
+## `HugeiconsIcon` props
 
-> **Keep generated code minimal:** `icon` is the only required prop. Don't write props that just
-> repeat the component's default value (e.g. `size={24}`, `color="currentColor"`,
-> `strokeWidth={1.5}`) — pass a prop only when overriding a default. The defaults are listed in
-> the props table below. Both packages are already in `package.json`.
+Only for changing `components/mgr/icon.tsx`. `icon` is required; pass the rest
+only to override a default.
 
-```jsx
-import { HugeiconsIcon } from '@hugeicons/react';
-import { Search01Icon } from '@hugeicons/core-free-icons';
-
-function App() {
-  // Only `icon` is required; pass other props only to override a default.
-  return <HugeiconsIcon icon={Search01Icon} />;
-}
-```
-
-Props:
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `icon` | `IconSvgElement` | Required | The main icon to display (a named export from an icon package) |
-| `altIcon` | `IconSvgElement` | - | Alternative icon for states, interactions, or dynamic swapping |
-| `showAlt` | `boolean` | false | When true, displays `altIcon` instead of `icon` |
-| `size` | `number \| string` | 24 | Icon size in pixels |
-| `color` | `string` | currentColor | Icon color (any CSS color value) |
-| `strokeWidth` | `number` | 1.5 | Width of the icon strokes |
-| `absoluteStrokeWidth` | `boolean` | false | When true, stroke width is scaled relative to icon size |
-| `className` | `string` | - | Additional CSS classes |
-
-## Free icons only
-
-MGR uses only `@hugeicons/core-free-icons`: the 5,471 stroke-rounded icons in
-`references/icon-list.md`. Never suggest a Pro icon; MGR has no Pro license, so
-its import fails.
-
-## Troubleshooting
-
-- **Icon not rendering**: confirm `icon` is a valid export and not null.
-- **Import fails**: the name is misspelled or Pro-only. Check the exact export in
-  `references/icon-list.md`.
+| Prop | Type | Default |
+|------|------|---------|
+| `icon` | `IconSvgElement` | required |
+| `altIcon` | `IconSvgElement` | - (shown when `showAlt`) |
+| `showAlt` | `boolean` | false |
+| `size` | `number \| string` | 24 |
+| `color` | `string` | currentColor |
+| `strokeWidth` | `number` | 1.5 |
+| `absoluteStrokeWidth` | `boolean` | false (scales stroke with size) |
+| `className` | `string` | - |

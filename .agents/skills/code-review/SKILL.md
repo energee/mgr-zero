@@ -5,7 +5,7 @@ description: Review an MGR pull request, commit range, or working-tree diff agai
 
 # MGR code review
 
-Find the defects this change introduces. Report each one you can verify.
+Find and report every verifiable defect this change introduces.
 
 ## Scope
 
@@ -22,8 +22,6 @@ Find the defects this change introduces. Report each one you can verify.
 - Rules: `AGENTS.md` (Negatives, Authority) and `.agents/ARCHITECTURE.md` (iron rules, gates, conventions).
 
 ## What to check
-
-Each rule has a one-line way to verify it.
 
 **MGR rules**
 1. Reinvented helper, component, query, table, or trigger. Verify: grep `lib/mgr`, `lib/`, `components/mgr/e.tsx`, and `supabase/migrations` for the same job under another name.
@@ -71,9 +69,7 @@ Each rule has a one-line way to verify it.
 
 ## Report
 
-Report every verified finding, ordered by severity, each with a confidence from 0 to 100. Never drop a verified finding for scoring low; put it last.
-
-Format, one entry per finding:
+Report every verified finding by severity, each with a confidence from 0 to 100; a low score goes last, never dropped. One entry per finding:
 
 `[P1] Short title — path/to/file.ts:123` (confidence 80)
 Trigger: what input or interleaving causes it.
