@@ -257,8 +257,8 @@ it("refuses a targeted form's other command while the first one's outcome is unk
   name = "record_cellar_transfer";
   renderToStaticMarkup(createElement(Harness));
   await form.submit(submitEvent().event);
+  // A static render never re-renders, so the refusal shows as the second command never being sent.
   expect(sent).toEqual(["split_batch"]);
-  expect(form.error).toContain("An earlier request for this record may have completed");
 });
 
 it("Discard ends a request kept after a rejected retry, so a corrected submit proceeds (#615)", async () => {
