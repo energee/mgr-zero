@@ -167,7 +167,7 @@ describe("missing-record browser metadata", () => {
 describe("successful record metadata", () => {
   it.each([
     ["cellar/vessels/[id]", "list_vessels", "New vessel", "Cellar"],
-    ["catalog/brands/[id]", "list_brands", "New brand", "Catalog"],
+    ["catalog/brands/[id]", "list_brands", "New brand", "Saved record"],
   ])("distinguishes creation and saved records at %s", async (route, primary, creationTitle, savedTitle) => {
     const { bindings } = requestBindings();
     const query = bindings.runCommand as (name: string) => Promise<unknown>;
@@ -178,6 +178,17 @@ describe("successful record metadata", () => {
     const page = loadPage(`app/(app)/${route}/page.tsx`, body ? { ...reading, ...loadPage(`app/(app)/${body[0]}`, reading) } : reading);
     expect(await page.generateMetadata({ params: Promise.resolve({ id: "new" }), searchParams: Promise.resolve({}) })).toEqual({ title: creationTitle });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: savedTitle });
+  });
+
+  it.each([
+    ["catalog/formats/[id]", "get_format_composition", { format: { id: MISSING, name: "Half barrel" } }, "Half barrel"],
+    ["catalog/brands/[id]/skus", "list_brands", [{ id: MISSING, name: "Cedar pale", skus: [], pours: [] }], "Cedar pale · SKUs"],
+  ])("names %s after its catalog record", async (route, primary, row, title) => {
+    const { bindings } = requestBindings();
+    const query = bindings.runCommand as (name: string) => Promise<unknown>;
+    const read = async (name: string) => name === primary ? row : query(name);
+    const page = loadPage(`app/(app)/${route}/page.tsx`, { ...bindings, runCommand: read, runPageQuery: read });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
   });
 
   it("names the recipe, whichever copy is selected, instead of its section", async () => {

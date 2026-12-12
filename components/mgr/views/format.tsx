@@ -28,6 +28,7 @@ export function FormatView({ model, createAction, controls = {}, messages, foote
   createAction?: ReactNode;
   controls?: Controls;
   messages?: ReactNode;
+  /** The save verb beside deleteAction under the body; null leaves the row out (the live form pins FormatFooter as its dialog's footer). */
   footer?: ReactNode;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   materials?: ReactNode;
@@ -59,7 +60,7 @@ export function FormatView({ model, createAction, controls = {}, messages, foote
         {sizing.valid && <div className="py-3" aria-live="polite"><p className="text-xs text-muted-foreground">Beer per package</p><p className="text-lg font-medium tabular-nums">{sizing.volumeLabel}</p></div>}
       </>}
       <details open={model.name || model.composed || nameError ? true : undefined}>
-        <summary className="cursor-pointer text-sm font-medium">{model.composed ? "Format name · required" : model.name ? "Format name" : "Rename · optional"}</summary>
+        <summary className="cursor-pointer text-sm font-medium">{model.composed ? "Format name · required" : model.name ? "Rename" : "Rename · optional"}</summary>
         <div className="pt-3">{E.edit("Format name", model.name, "text", undefined, { onChange: controls.name, required: model.composed, placeholder: sizing.valid ? sizing.name : "Name this format", "aria-label": "Format name", id: `${id}-name`, error: nameError })}</div>
       </details>
       {!model.name && sizing.valid && <p className="text-sm text-muted-foreground">Saves as <strong className="font-medium text-foreground">{sizing.name}</strong></p>}
@@ -96,9 +97,11 @@ export function FormatView({ model, createAction, controls = {}, messages, foote
         {materials !== undefined ? materials : model.bom.length ? <><FormatRowsView kind="bom" rows={bomRows} options={model.bom.map(line => ({ id: line.material, name: line.material }))} valid={validFormatRows(bomRows, model.bom.map(line => line.material), confirmClear)} onChange={setBomRows} confirmClear={confirmClear} onConfirmClear={setConfirmClear} />{E.btn("Save materials")}</> : <p className="text-muted-foreground">Save the format first, then add trays, labels, or other materials here. Materials are optional.</p>}
       </div>
     </details>
-    <CommandFormFooter className="flex-row justify-end">
-      {deleteAction}
-      {footer !== undefined ? footer : <Button type="submit" form={id}>Save format</Button>}
-    </CommandFormFooter>
+    {footer !== null && <FormatFooter deleteAction={deleteAction} save={footer ?? <Button type="submit" form={id}>Save format</Button>} />}
   </>;
+}
+
+/** Delete and Save, right-aligned. */
+export function FormatFooter({ deleteAction, save }: { deleteAction?: ReactNode; save: ReactNode }) {
+  return <CommandFormFooter className="flex-row justify-end">{deleteAction}{save}</CommandFormFooter>;
 }

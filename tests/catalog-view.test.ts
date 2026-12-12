@@ -27,7 +27,9 @@ import {
 } from "../lib/mgr/fixtures/catalog";
 import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "../lib/mgr/fixtures/demo";
 import { toBrandViewProps, UNPRICED } from "../lib/mgr/brand-view";
-import { toCatalogScopes, toCatalogViewProps } from "../lib/mgr/catalog-view";
+import { toCatalogScopes, toCatalogViewProps, UNCATEGORIZED } from "../lib/mgr/catalog-view";
+import "../lib/commands/all";
+import { runCommand, type Ctx } from "../lib/commands/registry";
 import { toFormatViewProps } from "../lib/mgr/format-view";
 import { toFormatsViewProps } from "../lib/mgr/formats-view";
 import { toPackageBomViewProps } from "../lib/mgr/package-bom-view";
@@ -223,10 +225,34 @@ describe("Catalog view", () => {
       { value: "newest", label: "Newest", href: '{"sort":"newest"}' },
     ] });
     expect(category).toEqual({ label: "Category", value: "Core", options: [
-      { value: "", label: "All categories", href: '{"category":""}' },
-      { value: "Core", label: "Core", href: '{"category":"Core"}' },
-      { value: "Seasonal", label: "Seasonal", href: '{"category":"Seasonal"}' },
+      { value: "", label: "All categories", href: '{"category":"","uncategorized":""}' },
+      { value: UNCATEGORIZED, label: "Uncategorized", href: '{"category":"","uncategorized":"1"}' },
+      { value: "Core", label: "Core", href: '{"category":"Core","uncategorized":""}' },
+      { value: "Seasonal", label: "Seasonal", href: '{"category":"Seasonal","uncategorized":""}' },
     ] });
+  });
+
+  it("selects Uncategorized when the list shows brands with no category", () => {
+    const [, category] = toCatalogScopes({ sort: "name", category: "", uncategorized: true, categories: ["Core"] });
+    expect(category?.value).toBe(UNCATEGORIZED);
+    // Category names are trimmed, so none can equal the pick's own value.
+    expect(UNCATEGORIZED.trim()).not.toBe(UNCATEGORIZED);
+  });
+
+  it("list_brands asks for brands with no category, ahead of one category", async () => {
+    const calls: [string, unknown[]][] = [];
+    const chain: unknown = new Proxy({}, {
+      get: (_target, key) => key === "then"
+        ? (resolve: (value: unknown) => void) => resolve({ data: [], error: null, count: 0 })
+        : (...args: unknown[]) => { calls.push([String(key), args]); return chain; },
+    });
+    const ctx = { db: chain, userId: "u", breweryId: "b", roles: ["admin"] } as unknown as Ctx;
+    await runCommand("list_brands", { category: "Core", uncategorized: true }, ctx);
+    expect(calls).toContainEqual(["is", ["category", null]]);
+    expect(calls).not.toContainEqual(["eq", ["category", "Core"]]);
+    calls.length = 0;
+    await runCommand("list_brands", { category: "Core" }, ctx);
+    expect(calls).toContainEqual(["eq", ["category", "Core"]]);
   });
 
   it("hides Category with no categories, and shows All categories for an unknown one", () => {
@@ -267,7 +293,7 @@ describe("Catalog view", () => {
     expect(html).not.toContain('role="search"');
     expect(html.match(/href="\/catalog\/brands\/new"/g)).toHaveLength(1);
     expect(html).toMatch(/data-slot="empty-content"[\s\S]*data-variant="default"[^>]*href="\/catalog\/brands\/new"/);
-    expect(html).toContain('href="/pricing"');
+    expect(html).toContain('href="/pricing?from=catalog"');
   });
 
   it("#1516 anchors Formats so the brand page's Manage formats lands on it, not the top of Catalog", () => {
@@ -294,7 +320,7 @@ describe("Catalog view", () => {
       links: { brands: false, priceGroups: false, waterProfiles: false },
     }));
     expect(html).not.toContain("New brand");
-    expect(html).not.toContain('href="/pricing"');
+    expect(html).not.toContain('href="/pricing');
   });
 
   it("draws the controls slot above the brand rows", () => {
@@ -324,7 +350,7 @@ describe("Catalog view", () => {
     }));
     expect(html).toMatch(/NEW BRAND/);
     expect(html).not.toMatch(/>New brand</);
-    expect(html).toMatch(/href="\/pricing"/);
+    expect(html).toMatch(/href="\/pricing\?from=catalog"/);
     expect(html).not.toMatch(/href="\/catalog\/(brands|water-profiles)/);
     expect(html).toContain(brandOf(SKU_HAZY));
   });
@@ -794,16 +820,23 @@ describe("Formats view", () => {
     expect(model.rows[2].cells[2]).toBe("—");
     expect(formats[1].bbl_per_unit).toBeNull();
   });
-  it("maps list_formats plus components onto Basis / Volume / From", () => {
+  it("maps list_formats plus components onto Basis / Volume / Contains", () => {
     const model = toFormatsViewProps(formatsInventory);
-    expect(model.headers).toEqual(["Format", "Basis", "Volume", "From"]);
+    expect(model.headers).toEqual(["Format", "Basis", "Volume", "Contains"]);
     expect(model.rows.map((r) => r.cells)).toEqual([
-      ["16 oz can", "packaged", formatVolume("0.00403226"), "unit"],
+      ["16 oz can", "packaged", formatVolume("0.00403226"), "—"],
       ["four-pack", "packaged", formatVolume("0.01612903"), "4 × can"],
       ["case · 24×16oz", "packaged", formatVolume("0.09677419"), "6 × four-pack"],
-      ["½ bbl keg", "packaged", formatVolume("0.50000000"), "unit"],
+      ["½ bbl keg", "packaged", formatVolume("0.50000000"), "—"],
       ["Hazy IPA · Pint", "poured", "16 oz", "Hazy IPA"],
     ]);
+  });
+
+  it("leaves Basis out when every format has the same one, as Catalog's packaged list does", () => {
+    const model = toFormatsViewProps({ ...formatsInventory, formats: formatsInventory.formats.filter((format) => format.basis === "packaged") });
+    expect(model.headers).toEqual(["Format", "Volume", "Contains"]);
+    expect(model.rows[1].cells).toEqual(["four-pack", formatVolume("0.01612903"), "4 × can"]);
+    expect(model.rows[1].sort).toEqual(["four-pack", 0.01612903]);
   });
 
   it("sorts Volume by barrels across oz, gal and bbl, and a missing figure as empty", () => {

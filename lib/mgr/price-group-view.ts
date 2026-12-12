@@ -38,7 +38,7 @@ function pricesSummary(snapshot: PriceGroupsSnapshot, groupId: string): string {
   const format = snapshot.formats.find((f) => f.id === first.format_id);
   const head = `${money(first.unit_price_cents)} on ${channel} · ${format ? pricingFormatLabel(format) : ""}`;
   const rest = priced.length - 1;
-  return rest > 0 ? `${head}, and ${plural(rest, "more cell")}` : head;
+  return rest > 0 ? `${head}, and ${plural(rest, "more price")}` : head;
 }
 
 /** Map one list_price_groups row (or none, for the create form) plus its grid cells onto PriceGroupView. */
@@ -55,7 +55,7 @@ export function toPriceGroupViewProps(snapshot: PriceGroupSnapshot): PriceGroupV
     // and positions are unique per brewery.
     position: String(group?.position ?? (ordered.at(-1)?.position ?? 0) + 1),
     costCeilingInput: dollarsInput(group?.cost_ceiling_cents),
-    previousCeilingLabel: previous && `Cost ceiling · group ${previous.name}`,
+    previousCeilingLabel: previous && `Previous group's ceiling (${previous.name})`,
     previousCeiling: previous && (previous.cost_ceiling_cents == null ? "none" : money(previous.cost_ceiling_cents)),
     ...(group && {
       prices: pricesSummary(snapshot, group.id),

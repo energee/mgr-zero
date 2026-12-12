@@ -14,8 +14,8 @@ const hazy: WaterProfile = { id: "p1", name: "Hazy target", calcium_ppm: 110, ma
 const denver: WaterProfile = { ...hazy, id: "p2", name: "Denver tap", alkalinity_ppm: 92.5, water_ph: 7.8, note: "2026 city report" };
 
 describe("water profiles view", () => {
-  it("prints the six ions the way the inventory draws them", () => {
-    expect(ionLine(hazy)).toBe("Calcium 110 · Magnesium 10 · Sodium 15 · Sulfate 90 · Chloride 180 · Bicarbonate 40");
+  it("prints the six ions in ppm, the unit the sheet asks for", () => {
+    expect(ionLine(hazy)).toBe("Calcium 110 ppm · Magnesium 10 ppm · Sodium 15 ppm · Sulfate 90 ppm · Chloride 180 ppm · Bicarbonate 40 ppm");
     expect(toWaterProfilesViewProps({ profiles: [hazy] }).rows).toEqual([{ key: "p1", title: "Hazy target", detail: ionLine(hazy) }]);
   });
   it("takes its ions and labels from the water formula's one list", () => {
@@ -99,7 +99,7 @@ describe("water profiles view", () => {
   it("shows alkalinity and water pH on a row only when the profile has them", () => {
     const [plain, measured] = toWaterProfilesViewProps({ profiles: [hazy, denver] }).rows;
     expect(plain.detail).toBe(ionLine(hazy));
-    expect(measured.detail).toBe(`${ionLine(denver)} · Alkalinity 92.5 · Water pH 7.8`);
+    expect(measured.detail).toBe(`${ionLine(denver)} · Alkalinity 92.5 ppm · Water pH 7.8`);
   });
   it("fills the sheet's optional fields from a profile, blank when unset", () => {
     expect(toWaterProfileFields(denver)).toMatchObject({ alkalinity_ppm: "92.5", water_ph: "7.8", note: "2026 city report" });
