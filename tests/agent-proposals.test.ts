@@ -148,8 +148,12 @@ describe("agent proposals", () => {
 
   it("lists what is waiting for the person", async () => {
     const { proposalId } = await propose("inbox");
-    const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string }[];
+    const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string; created_at: string }[];
     expect(waiting.map(p => p.id)).toContain(proposalId);
+    // Both cards show when the change was proposed (#1966), so its own page reads the same instant.
+    const status = await runCommand("get_proposal_status", { proposalId }, ctx) as { createdAt: string };
+    expect(status.createdAt).toEqual(expect.any(String));
+    expect(status.createdAt).toBe(waiting.find(p => p.id === proposalId)!.created_at);
   });
 
   it("runs the person's edits, and keeps the agent's input beside them", async () => {

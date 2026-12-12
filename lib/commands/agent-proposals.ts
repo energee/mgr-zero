@@ -25,9 +25,9 @@ defineQuery({
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   handler: async (ctx, { proposalId: id }) => {
-    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, expires_at").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
+    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, created_at, expires_at").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
     if (!row) throw new CommandError("No such proposal.", 404, "not_found");
-    return { command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, expiresAt: row.expires_at };
+    return { command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, createdAt: row.created_at, expiresAt: row.expires_at };
   },
 });
 
