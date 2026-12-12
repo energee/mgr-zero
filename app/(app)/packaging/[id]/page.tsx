@@ -53,21 +53,23 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || !!run.closed_at;
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = !!run.closed_at && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [occupancies, locations, bins, today, closePlan, materialHistory, unfinishedRuns] = (await Promise.all([
+  const [occupancies, locations, bins, today, closePlan, materialHistory] = (await Promise.all([
     picking || askHeel ? runCommand("list_occupancies", {}, ctx) : [],
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     run.closed_at ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
-    askHeel ? runCommand("list_packaging_runs", {}, ctx) : [],
-  ])) as [HeelOccupancy[], Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }, { occupancy_id: string | null }[]];
+  ])) as [HeelOccupancy[], Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }];
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   const title = runNo(run.run_no);
   if (run.closed_at) {
-    const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, unfinishedRuns) : null;
+    // list_packaging_runs also prices each run's material shortages, so it is read only once the tanks show a heel.
+    const heel = askHeel && heelPrompt(run.occupancy_id, occupancies, [])
+      ? heelPrompt(run.occupancy_id, occupancies, await runCommand("list_packaging_runs", {}, ctx) as { occupancy_id: string | null }[])
+      : null;
     return (
       <RunClosedView
         model={{

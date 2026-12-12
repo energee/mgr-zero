@@ -1,5 +1,5 @@
 // tests/run-closed-heel.test.ts — the closed run's small-heel prompt (production-L81): shown when
-// the run's tank still holds at most HEEL_BBL, never when it holds more, has ended, or still feeds an open run.
+// the run's batch still holds at most HEEL_BBL across its open tanks, never when it holds more, has ended, or still feeds an open run.
 import { describe, expect, it } from "vitest";
 import { HEEL_BBL, heelPrompt } from "@/lib/mgr/run-closed-view";
 
@@ -10,7 +10,7 @@ describe("heelPrompt", () => {
   it("prompts Complete batch when the tank holds a heel at or below the threshold", () => {
     expect(heelPrompt("occ-fv3", [fv3, fv4], [])).toEqual({
       batch: { id: "batch-416", label: "B-0416 · Hazy IPA" },
-      text: "FV3 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tank; Complete batch writes what is left off as loss.",
+      text: "FV3 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tank. Completing writes what is left off as loss.",
     });
     expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL }], [])?.batch.id).toBe("batch-416");
     expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: 0 }], [])?.batch.id).toBe("batch-416");
@@ -18,6 +18,14 @@ describe("heelPrompt", () => {
 
   it("stays quiet above the threshold", () => {
     expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL + 0.001 }], [])).toBeNull();
+  });
+
+  it("weighs every open tank of the batch, since Complete batch writes off all of it", () => {
+    const fv5 = { ...fv3, occupancy_id: "occ-fv5", vessel_name: "FV5", bbl: 8 };
+    expect(heelPrompt("occ-fv3", [fv3, fv5], [])).toBeNull();
+    expect(heelPrompt("occ-fv3", [fv3, { ...fv5, bbl: 0.3 }], [])).toBeNull();
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: 0.2 }, { ...fv5, bbl: 0.1 }, fv4], [])?.text)
+      .toBe("FV3 and FV5 still hold 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tanks. Completing writes what is left off as loss.");
   });
 
   it("stays quiet once the occupancy ended: the batch was completed, or it never had a tank", () => {

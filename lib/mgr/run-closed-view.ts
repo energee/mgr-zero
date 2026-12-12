@@ -4,28 +4,33 @@ import type { PackagingCloseFieldsModel } from "./close-packaging-run-view";
 import { batchLabel } from "./doc-no";
 import { bblExact } from "@/lib/volume";
 
-/** A tank left with at most this much after a run holds a small heel: no more than one
- *  half-barrel keg holds, too little to plan another packaging run for. An owner choice;
- *  change it here. Completing stays a person's decision, because it writes the heel
- *  off as loss (brewing-domain.md, batch completion). */
+/** A batch left with at most this much across its open tanks after a run holds a small
+ *  heel: no more than one half-barrel keg holds, too little to plan another packaging run
+ *  for. An owner choice; change it here. Completing stays a person's decision, because it
+ *  writes the heel off as loss (brewing-domain.md, batch completion). */
 export const HEEL_BBL = 0.5;
 
 /** A list_occupancies row: also the page's source-tank choices, whose fields it includes. */
 export type HeelOccupancy = { occupancy_id: string; vessel_name: string | null; batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
 
-/** The closed run's prompt to complete its batch, or null. It shows when the run's tank
- *  (from list_occupancies, open occupancies only) holds at most HEEL_BBL and no unfinished
- *  run (list_packaging_runs) draws on the same batch, since complete_batch refuses then.
- *  An ended occupancy means the batch was completed or the beer moved on: no prompt. */
+/** The closed run's prompt to complete its batch, or null. Complete batch writes off the beer
+ *  in every open tank of the batch, so the prompt weighs them all (list_occupancies, open
+ *  occupancies only) against HEEL_BBL. It stays quiet while an unfinished run
+ *  (list_packaging_runs) draws on the batch, since complete_batch refuses then. An ended
+ *  occupancy means the batch was completed or the beer moved on: no prompt. */
 export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupancy[], unfinishedRuns: { occupancy_id: string | null }[]) {
-  const tank = occupancies.find(o => o.occupancy_id === occupancyId);
-  if (!tank || tank.bbl > HEEL_BBL) return null;
-  const batchOf = new Map(occupancies.map(o => [o.occupancy_id, o.batch_id]));
-  if (unfinishedRuns.some(run => run.occupancy_id && batchOf.get(run.occupancy_id) === tank.batch_id)) return null;
-  const label = batchLabel(tank.batch_no, tank.brand_name);
+  const batchId = occupancies.find(o => o.occupancy_id === occupancyId)?.batch_id;
+  const tanks = occupancies.filter(o => o.batch_id === batchId);
+  const left = tanks.reduce((sum, o) => sum + o.bbl, 0);
+  if (!batchId || left > HEEL_BBL) return null;
+  if (unfinishedRuns.some(run => tanks.some(o => o.occupancy_id === run.occupancy_id))) return null;
+  const { batch_no, brand_name } = tanks[0];
+  const label = batchLabel(batch_no, brand_name);
+  const names = tanks.map(o => o.vessel_name ?? "a tank").join(" and ");
+  const plural = tanks.length > 1;
   return {
-    batch: { id: tank.batch_id, label },
-    text: `${tank.vessel_name ?? "The tank"} still holds ${bblExact(tank.bbl, 3)} of ${label}. If that is only the heel, complete the batch to free the tank; Complete batch writes what is left off as loss.`,
+    batch: { id: batchId, label },
+    text: `${names} still ${plural ? "hold" : "holds"} ${bblExact(left, 3)} of ${label}. If that is only the heel, complete the batch to free the ${plural ? "tanks" : "tank"}. Completing writes what is left off as loss.`,
   };
 }
 

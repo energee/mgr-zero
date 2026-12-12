@@ -45,7 +45,7 @@ const PAGE_READS: Record<SearchKind, readonly string[]> = {
   invoice: ["get_invoice"], // /invoices/[id]; its other reads are role-conditional
   po: ["get_purchase_order", "list_locations", "list_bins"], // /purchase-orders/[id]
   batch: ["get_brew_day", "list_vessels"], // /batches/[id]
-  packaging_run: ["get_packaging_run", "list_occupancies", "list_locations", "list_bins", "get_packaging_close_plan", "get_packaging_material_record", "list_packaging_runs"], // /packaging/[id]; reads by run state
+  packaging_run: ["get_packaging_run", "list_occupancies", "list_locations", "list_bins", "get_packaging_close_plan", "get_packaging_material_record"], // /packaging/[id]; reads by run state
   transfer: ["get_stock_transfer"], // /transfers/[id]; its stock read is role-conditional
   route: ["list_routes"], // /routes/[id]
   recipe: ["get_recipe", "list_materials", "get_gravity_unit", "list_water_profiles", "list_brands"], // /recipes/[id]
