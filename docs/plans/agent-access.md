@@ -295,6 +295,18 @@ field in every command's schema has a label, or the test fails.
   proposal's request id. `pending` to `approved` is one atomic step, so two
   approvals cannot both run it. The command's own checks are the staleness check;
   a refusal marks the proposal `failed` and shows why.
+- The card lists a filled field an edit-by-`id` leaves out when its command
+  clears it (`CLEARED_WHEN_OMITTED` in `lib/mgr/proposal-labels.ts`,
+  2026-12-11). Making those commands keep an omitted field is a separate change;
+  remove a command's entry when it does.
+- A person may edit a proposal before approving (2026-12-11). Approve takes
+  optional `edits`, top-level text or number fields the agent sent, never a
+  record id; their form is checked against the command's schema before the
+  proposal is begun, so a malformed edit leaves it `pending`. A refusal by the
+  command itself still fails the proposal. `get_proposal_status` returns the
+  edits, so the agent can see what ran. `agent_proposals.edits` keeps them beside the agent's `input`,
+  and the command runs with `input || edits`. Only text, number and dollars
+  values are editable on the card.
 - Attribution needs no ledger change. The person's session commits, so `ui` is
   the true origin, and `agent_proposals.request_id` links the agent to the
   ledger row. No RPC changes.

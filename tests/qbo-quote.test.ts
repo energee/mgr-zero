@@ -20,7 +20,7 @@ describe("portal order quote", () => {
   it("freezes the selected customer's price, deposit, addresses, and honest pending tax", async () => {
     const quote = await runCommand("portal_quote_order", {
       shipToId: fixture.customer.shipToId,
-      requestedShipDate: "2026-10-10",
+      requestedShipDate: "2099-10-10",
       lines: [{ skuId: fixture.catalog.skuId, qty: 2 }],
     }, fixture.ctx) as import("@/lib/mgr/review-order-view").PortalQuote;
 
@@ -394,7 +394,7 @@ const calculatedTax = () => new Response(JSON.stringify({ data: { indirectTaxCal
 } } } }), { status: 200 });
 
 const quoteInput = (f: Awaited<ReturnType<typeof setup>>) => ({
-  shipToId: f.customer.shipToId, requestedShipDate: "2026-10-10",
+  shipToId: f.customer.shipToId, requestedShipDate: "2099-10-10",
   poNumber: "quoted", note: "reviewed", lines: [{ skuId: f.catalog.skuId, qty: 2 }],
 });
 const orderCount = async (breweryId: string) => (await admin.from("orders").select("id", { count: "exact", head: true }).eq("brewery_id", breweryId)).count ?? 0;

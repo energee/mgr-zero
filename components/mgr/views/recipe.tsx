@@ -1,6 +1,7 @@
 // components/mgr/views/recipe.tsx — Recipe: the brew sheet as the day at a
 // glance (the approved look is docs/plans/recipe-run-sheet-mock.html). Top to
-// bottom: the name; one sentence (the brand, the batch size, the recipe's
+// bottom: the title (the brand the recipe brews, else its name), and muted under
+// it the recipe's own name when it adds to that title; one sentence (the brand, the batch size, the recipe's
 // note and when it was saved), then that save's change note on a line of its
 // own, "Last change"; the predicted figures (OG, FG, ABV, IBU), four across at
 // every width, with the two assumptions under them; the band, one temperature
@@ -11,7 +12,8 @@
 // cellar" draws the temperature by day over the pitch,
 // the dry hops and any packaging or other additions. A row is when, what, and
 // how much for the batch; without a batch size it reads per bbl. Under the
-// sheet sit Batch actuals, folded to its summary line over the table, and As
+// sheet sit Ingredient cost (the cost by ingredient with its total, open under
+// its summary line), Batch actuals, folded to its summary line over the table, and As
 // brewed, one row per earlier copy. The table has a row per batch, a row per
 // tank for a batch split across tanks that held beer at the same time ("in FV3"), and the newest batches other
 // recipes brewed on the same grain bill ("as Session IPA"). The rows, drawings
@@ -55,9 +57,11 @@ import { plural } from "@/lib/mgr/plural";
 import { assumptions, brewDayBand, brewDayFacts, brewDayMoments, cellarFacts, cellarMoments, cellarProfile, scheduleReadOut, sentence, type Fact, type GoesInMoment, type GoesInRow } from "@/lib/mgr/recipe-day-view";
 import type { IngredientStage } from "@/lib/mgr/recipe-process-view";
 import { batchSize, packRounding, wholePercent, type RecipeActuals, type RecipeViewModel } from "@/lib/mgr/recipe-view";
+import type { RecipeCostTable } from "@/lib/mgr/recipe-cost-view";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { andList } from "@/lib/mgr/submit-reason";
 import { cn } from "@/lib/utils";
+import { AddBrandButton } from "./new-recipe";
 import { StepLine } from "./step-line";
 
 /** The fold line of Batch actuals when only other recipes have brewed this grain bill: the table then lists their
@@ -66,6 +70,47 @@ const NOT_BREWED_HERE = "Not brewed yet. Other recipes have brewed this grain bi
 
 /** A sheet a fact or an action opens: the recipe's numbers, its water, or a schedule. */
 type SheetKey = "numbers" | "water" | "mash" | "fermentation";
+
+/** Ingredient cost: one row per ingredient with its amount, price per unit and cost, then the total. Amount and
+ *  cost are for the batch, or per barrel while the recipe has no batch size; the head says which. */
+function CostTable({ cost }: { cost: RecipeCostTable }) {
+  const cell = "px-1.5 py-1 text-right tabular-nums first:pl-0 last:pr-0";
+  const head = "h-8 px-1.5 text-right font-normal text-muted-foreground text-xs last:pr-0";
+  return (
+    <Table className="text-sm" aria-label="Ingredient cost">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="h-8 px-1.5 pl-0 font-normal text-muted-foreground text-xs">Ingredient</TableHead>
+          <TableHead className={head}>Amount {cost.basis}</TableHead>
+          <TableHead className={head}>Price</TableHead>
+          <TableHead className={head}>Cost {cost.basis}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {cost.rows.map((row) => (
+          <TableRow key={row.key} className="hover:bg-transparent">
+            <TableCell className="whitespace-normal px-1.5 py-1 pl-0" role="rowheader">
+              {row.name}
+              {row.note ? <span className="block text-muted-foreground text-xs">{row.note}</span> : null}
+            </TableCell>
+            <TableCell className={cell}>{row.amount}</TableCell>
+            <TableCell className={cell}>{row.price}</TableCell>
+            <TableCell className={cell}>{row.cost}</TableCell>
+          </TableRow>
+        ))}
+        <TableRow className="font-medium hover:bg-transparent">
+          <TableCell className="whitespace-normal px-1.5 py-1 pl-0" role="rowheader">
+            Total
+            {cost.totalNote ? <span className="block font-normal text-muted-foreground text-xs">{cost.totalNote}</span> : null}
+          </TableCell>
+          <TableCell className={cell} />
+          <TableCell className={cell} />
+          <TableCell className={cell}>{cost.total}</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  );
+}
 
 /** Batch actuals: one narrow table at every width. The top row is what the shown copy predicts and assumes; a batch
  *  another copy brewed prints that copy's own prediction in brackets under its figure. The brew date drops under the
@@ -184,7 +229,7 @@ export type RecipeControls = {
   /** Opens the sheet that holds a fact drawn in a sentence or a row: the recipe's numbers, or its water. */
   onOpen?: (sheet: "numbers" | "water") => void;
   /** The brand pick, which saves on its own apart from the sheet; `error` is why that save failed. */
-  brand?: { onChange: (value: string) => void; error?: string | null };
+  brand?: { onChange: (value: string) => void; error?: string | null; /** Draws "+ Add" after the pick; opens the New brand sheet. */ onNew?: () => void };
 };
 /** The live editor's sheets. Each takes the action the view drew and returns the sheet that action opens:
  *  addIngredient for Add ingredient (with the stage a new line starts on), sheet for the action named by its key. */
@@ -250,13 +295,14 @@ export function RecipeView({
   const brewed = Boolean(brand?.value);
   const batch = model.batchBbl?.trim() ? `${model.batchBbl} bbl` : "";
   // With no brand the pick reads its own "" option, "No brand yet", and starts the sentence.
-  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}</Fragment>] : [];
+  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}{controls?.brand?.onNew ? <> <AddBrandButton onClick={controls.brand.onNew} className="h-auto items-baseline px-1 py-0 align-baseline [&_svg]:self-center" /></> : null}</Fragment>] : [];
   // The batch size keeps one key, so its sheet stays open while the words around it change.
   if (batch) lead.push(brand ? (brewed ? " at " : ", written for ") : "Written for ", fact(batch, "numbers", "batch"), ".");
   else if (!readOnly) lead.push(brand ? ", " : "", fact(brand ? "no batch size yet" : "No batch size yet", "numbers", "batch"), ".");
   const about = [model.recipeNote && sentence(model.recipeNote), model.saved && sentence(`Saved ${model.saved}`)].filter(Boolean).join(" ");
   // A saved recipe's name and note are edited in their own sheet, opened from the sentence that holds the brand pick.
-  const renameTrigger = <Button type="button" variant="link" className={FACT}>Edit name and note</Button>;
+  // A branded recipe's name is its optional description, so the action says so.
+  const renameTrigger = <Button type="button" variant="link" className={FACT}>{brewed ? "Edit description and note" : "Edit name and note"}</Button>;
   const rename = brand ? (slots.rename ? slots.rename(renameTrigger) : renameTrigger) : null;
 
   const figures = model.figures ?? [];
@@ -284,6 +330,8 @@ export function RecipeView({
 
   const sheetBody = (
     <div className="@container flex min-w-0 max-w-[67.5rem] flex-col">
+      {/* A branded recipe's own name, when it adds to the brand title. */}
+      {model.description ? <p className="mb-2 text-muted-foreground">{model.description}</p> : null}
       {/* The row under the title: an earlier copy's note, or the new recipe's fields side by side and the editor's notices. */}
       {model.asBrewed ? <div className="mb-3">{E.note(model.asBrewed)}</div> : parentForm ? (
         <div className="mb-3 flex flex-wrap items-start gap-x-6 gap-y-3 empty:hidden [&>[data-slot=field]]:w-full @md:[&>[data-slot=field]]:w-52">{parentForm}</div>
@@ -373,8 +421,22 @@ export function RecipeView({
         </div>
       ) : null}
 
-      {model.actuals || model.history?.length ? (
+      {model.cost || model.actuals || model.history?.length ? (
         <div className="mt-8 border-t">
+          {model.cost ? (
+            // Laid out as Batch actuals is: the heading, then the fold with its summary line over the table. It starts
+            // open, because the items are what the section is for.
+            <div className="flex flex-col gap-x-4 gap-y-1 border-b py-3 @md:flex-row @md:items-baseline">
+              <h2 className="shrink-0 font-semibold text-[0.9375rem]">Ingredient cost</h2>
+              <details open className="group min-w-0 flex-1">
+                <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-4 gap-y-1 rounded-sm [&::-webkit-details-marker]:hidden">
+                  <span className={quiet}>{model.cost.summary}</span>
+                  <span className="ml-auto text-primary text-sm"><span className="group-open:hidden">Show items</span><span className="hidden group-open:inline">Hide items</span></span>
+                </summary>
+                <div className="max-w-3xl pt-2"><CostTable cost={model.cost} /></div>
+              </details>
+            </div>
+          ) : null}
           {model.actuals ? (
             // The heading, then the fold: its summary line, and the table that opens under it. The heading sits before
             // the fold, as As brewed's does beside its rows, because a heading inside <summary> is dropped by many screen readers.

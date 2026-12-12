@@ -1,7 +1,8 @@
 // tests/workflow-contract.test.ts — preserves the production-readiness workflow fixes merged in PRs #21 and #22.
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
-import { matchesGlob, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, matchesGlob, resolve } from "node:path";
 import { configDefaults } from "vitest/config";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -160,6 +161,30 @@ describe("production-readiness workflow contract", () => {
     expect(ci).toMatch(/for attempt in 1 2 3; do\s+supabase start --workdir tests\/supabase [^\n]*&& exit 0\s+\[ "\$attempt" = 3 \] && exit 1/);
   });
 
+  // 2026-11-28 (main) and 2026-12-10: all three tries failed "failed to bind host port
+  // 0.0.0.0:54352/tcp: address already in use"; 5435x sits in Linux's ephemeral range.
+  it("keeps outbound connections off the test-stack ports before anything connects", () => {
+    const shard = parse(ci).jobs.test_shard.steps;
+    expect(shard[0].run).toContain('sudo sysctl -w net.ipv4.ip_local_port_range="60000 65000"');
+    expect(ci).toMatch(/stack start failed \(attempt \$attempt\)[^\n]*\n\s*sudo ss -tanp 'sport = :54352' \|\| true/);
+  });
+
+  it("does not ask for a test when only the generated database types changed", () => {
+    const gate = parse(ci).jobs.quality.steps.find((step: { name?: string }) => step.name?.startsWith("TDD gate")).run;
+    const run = (files: string) => spawnSync("bash", ["-e", "-c", `git() { printf '%s\\n' ${files}; }\n${gate}`], { encoding: "utf8", env: { ...process.env, BASE_REF: "main" } });
+    expect(run("lib/supabase/database.generated.ts package.json bun.lock").status).toBe(0);
+    expect(run("lib/supabase/database.generated.ts lib/mgr/orders.ts").status).toBe(1);
+  });
+
+  it("land-pr regenerates the database types on the freshly reset test database and commits them", () => {
+    const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
+    // The database test-db.sh just reset, isolated 5436x stacks included; Docker Hub as in CI.
+    expect(landPr).toContain('bash scripts/test-db.sh --locked-reset && SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io bun run types:database "$(sed -n "s/^DATABASE_URL=//p" .env.test.local)?sslmode=disable" && node_modules/.bin/vitest run');
+    // Check, then commit, as separate steps (AGENTS.md Negative 17).
+    expect(landPr).toMatch(/if ! git diff --quiet -- lib\/supabase\/database\.generated\.ts; then\n\s+bunx tsc --noEmit \|\| \{ echo "regenerated database types fail tsc"; exit 3; \}\n\s+git add lib\/supabase\/database\.generated\.ts \|\| exit 3\n\s+git commit -q -m "chore: regenerate database types\$\{CLAUDE_SESSION_URL:\+/);
+    expect(landPr.split("\n").filter((line) => line.includes("git commit") && line.includes("tsc"))).toEqual([]);
+  });
+
   // supabase db push refuses a migration older than hosted's newest (vercel-build.sh).
   it("rejects a pull request, or a push to main, that adds a migration older than the base's newest", () => {
     // Runs on push too: two green PRs can merge out of order without re-running CI.
@@ -290,6 +315,25 @@ describe("production-readiness workflow contract", () => {
     expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
     expect(landPr).toContain("= claude-review,simplify ]");
     expect(landPr).toContain("gh pr ready");
+  });
+
+  // #1930: claude-code-action restored main's AGENTS.md over the PR's own edit
+  // before the agent ran, and the guard read that as an uncommitted simplify edit.
+  it("the simplify guard ignores the config files the action restores from main, and nothing else", () => {
+    const guard = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Simplify edits reached the PR branch").run.split("\n")[0];
+    const dir = mkdtempSync(join(tmpdir(), "simplify-guard-"));
+    // A hook-run test inherits GIT_DIR; strip it so git acts on the temp repo.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))) as NodeJS.ProcessEnv;
+    const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: dir, env });
+    const files = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".mcp.json", "lib/a.ts"];
+    mkdirSync(join(dir, ".claude")); mkdirSync(join(dir, "lib"));
+    for (const file of files) writeFileSync(join(dir, file), "base\n");
+    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+    const runGuard = () => spawnSync("bash", ["-e", "-c", guard], { cwd: dir, env, encoding: "utf8" });
+    for (const file of files.slice(0, -1)) writeFileSync(join(dir, file), "restored from main\n");
+    expect(runGuard().status).toBe(0);
+    writeFileSync(join(dir, "lib/a.ts"), "simplified\n");
+    expect(runGuard().status).toBe(1);
   });
 
   it("treats GitHub Actions as trusted workflow context for dreaming", () => {

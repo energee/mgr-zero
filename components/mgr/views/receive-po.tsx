@@ -10,7 +10,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 export type ReceivePoControls = {
   quantity?: (id: string, value: string) => void; lot?: (id: string, value: string) => void;
   cost?: (id: string, value: string) => void;
-  bestBy?: (id: string, value: string) => void; location?: (id: string) => void;
+  bestBy?: (id: string, value: string) => void; cropYear?: (id: string, value: string) => void; location?: (id: string) => void;
   reason?: (value: string) => void; closureReason?: (value: string) => void;
   bin?: (id: string) => void; receivedOn?: (value: string) => void; sentVia?: (value: string) => void;
 };
@@ -53,6 +53,7 @@ export function ReceivePoView({ model, controls = {}, messages, submitting = fal
             {line.lot !== undefined && <>
               {E.edit("Lot", line.lot, "text", line.lotOptions, { onChange: controls.lot ? value => controls.lot?.(line.key, value) : undefined, placeholder: "Lot code off the package", "aria-label": `${line.title} lot` })}
               <DatePicker label="Best by" value={controls.bestBy ? line.bestBy ?? "" : undefined} defaultValue={line.bestBy} onChange={controls.bestBy && (value => controls.bestBy?.(line.key, value))} />
+              {line.cropYear !== undefined && E.edit("Crop year", line.cropYear, "number", undefined, { onChange: controls.cropYear ? value => controls.cropYear?.(line.key, value) : undefined, min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
               {line.note && E.note(line.note)}
             </>}
           </>,

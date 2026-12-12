@@ -29,7 +29,8 @@ describe("agent proposals", () => {
     return { saved: input.note };
   });
   const propose = async (note = "hello") => (await tool(agent.token, "propose_command", { name: "proposal_probe", input: { note } })).body;
-  const approve = (proposalId: string, as = ctx) => runCommand("approve_agent_proposal", { proposalId }, as, { requestId: randomUUID(), correlationId: randomUUID() });
+  const approve = (proposalId: string, as = ctx, edits?: Record<string, unknown>) =>
+    runCommand("approve_agent_proposal", { proposalId, edits }, as, { requestId: randomUUID(), correlationId: randomUUID() });
 
   beforeAll(async () => {
     vi.stubEnv("APP_URL", "https://mgr.test");
@@ -39,6 +40,7 @@ describe("agent proposals", () => {
     sql(`update public.breweries set agents_enabled = true where id = '${breweryId}'`);
     ctx = { db: await asUser(person.email), userId: person.id, breweryId, roles: ["admin"] };
     defineCommand({ name: "proposal_probe", description: "A command with no code for proposals", input: z.object({ note: z.string() }), roles: ["admin"], handler });
+    defineCommand({ name: "proposal_record_probe", description: "A command that edits a record", input: z.object({ id: z.uuid(), skuId: z.uuid(), tags: z.array(z.string()), note: z.string() }), roles: ["admin"], handler: async () => ({}) });
     defineCommand({ name: "proposal_hidden_probe", description: "A command agents may not propose", input: z.object({}), roles: ["admin"], agentHidden: true, handler: async () => ({}) });
   });
 
@@ -146,7 +148,44 @@ describe("agent proposals", () => {
 
   it("lists what is waiting for the person", async () => {
     const { proposalId } = await propose("inbox");
-    const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string }[];
+    const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string; created_at: string }[];
     expect(waiting.map(p => p.id)).toContain(proposalId);
+    // Both cards show when the change was proposed (#1966), so its own page reads the same instant.
+    const status = await runCommand("get_proposal_status", { proposalId }, ctx) as { createdAt: string };
+    expect(status.createdAt).toEqual(expect.any(String));
+    expect(status.createdAt).toBe(waiting.find(p => p.id === proposalId)!.created_at);
+  });
+
+  it("runs the person's edits, and keeps the agent's input beside them", async () => {
+    handler.mockClear();
+    const { proposalId } = await propose("agent wrote this");
+    expect(await approve(proposalId, ctx, { note: "person fixed it" })).toEqual({ status: "committed" });
+    expect(handler.mock.calls[0][1]).toEqual({ note: "person fixed it" });
+    const status = (await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data;
+    expect(status).toMatchObject({ status: "committed", input: { note: "agent wrote this" }, edits: { note: "person fixed it" } });
+  });
+
+  it("refuses an edit the command would not accept, and leaves the change waiting", async () => {
+    handler.mockClear();
+    const { proposalId } = await propose();
+    await expect(approve(proposalId, ctx, { note: 5 })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(handler).not.toHaveBeenCalled();
+    expect((await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data.status).toBe("pending");
+  });
+
+  it.each([
+    ["a field the agent did not send", { other: "x" }], ["the record it edits", { id: randomUUID() }],
+    ["a record it points to", { skuId: randomUUID() }], ["a list", { tags: ["b"] }],
+    ["nothing, which would clear it", { note: null }], ["a name every object has", { constructor: "x" }],
+  ])("refuses an edit to %s", async (_, edits) => {
+    const input = { id: randomUUID(), skuId: randomUUID(), tags: ["a"], note: "x" };
+    const { proposalId } = (await tool(agent.token, "propose_command", { name: "proposal_record_probe", input })).body;
+    await expect(approve(proposalId, ctx, edits)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("treats empty edits as none", async () => {
+    const { proposalId } = await propose();
+    await approve(proposalId, ctx, {});
+    expect((await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data.edits).toBeNull();
   });
 });

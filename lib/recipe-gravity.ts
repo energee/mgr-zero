@@ -4,17 +4,16 @@
 // per-bbl quantities and extract potentials, predicts OG/FG/ABV. Also what a
 // brewed batch measured against that prediction (measuredGravity).
 //
-// Only `stage: "mash"` ingredients contribute extract here. That is a
-// simplification this implementation makes, NOT a fact about brewing: kettle
-// sugars, dextrose, honey and syrups are added at boil and are real, fully
-// fermentable extract, and a recipe that uses them is under-predicted by this
-// function. The stage is standing in for a property it does not actually
-// carry. The upgrade path is a material-level flag ("this material bears
-// extract wherever it is added") so the filter reads the material rather than
-// guessing from when it goes in.
-// ponytail: replace the stage filter with a `materials.bears_extract` boolean
-// (snapshotted onto recipe_ingredients like extract_potential already is) —
-// one column and one predicate, no new formula.
+// Two stages contribute extract. A mash line yields its potential times
+// brewhouse efficiency. A boil line with an extract potential (a kettle sugar
+// such as dextrose or Brewer's Crystals) dissolves in the kettle, so it yields
+// its full potential and efficiency does not apply. A boil line without one
+// (hops, finings) adds nothing. A mash line is still required: with none there
+// is no prediction.
+// ponytail: extract added at whirlpool, fermentation or packaging (honey,
+// fruit, priming sugar) is not counted. A sugar's own fermentability is not
+// modelled either: the recipe's one yeast attenuation applies to all extract,
+// so a recipe with much sugar predicts its FG a little high.
 //
 // Volume basis: `perBblQty` is per barrel of finished wort into the fermenter,
 // post-boil — not per barrel of mash, kettle-full or packaged beer. Boil-off
@@ -22,8 +21,8 @@
 // recipe is written; this function never models them.
 //
 // Mass unit (#540): PPG is gravity points per POUND per gallon, and
-// `perBblQty` is in the material's base_uom, so each mash ingredient is
-// converted to pounds first. A mash ingredient stocked by volume or count
+// `perBblQty` is in the material's base_uom, so each counted ingredient is
+// converted to pounds first. A counted ingredient stocked by volume or count
 // (syrup in gal, "each") has no honest weight, so there is no prediction.
 //
 // brewing-domain.md does not spell this equation; this implementation and its
@@ -31,12 +30,16 @@
 // Not duplicated in SQL.
 //
 // Formula (extractPotential is SG-style, e.g. 1.037 = 37 PPG; 1 bbl = 31 US gal):
-//   Potential = sum(perBblQty * (extractPotential - 1) * 1000) / 31
-//   GU        = Potential * brewhouseEfficiency
+//   Potential = sum over mash lines(perBblQty * (extractPotential - 1) * 1000) / 31
+//   Kettle    = sum over boil lines with a potential(the same) / 31
+//   GU        = Potential * brewhouseEfficiency + Kettle
 //   OG (SG)   = 1 + GU / 1000
 //   FG (SG)   = 1 + (OG - 1) * (1 - yeastAttenuation)
 //   Plato(SG) = max(0, -616.868 + 1111.14*SG - 630.272*SG^2 + 135.997*SG^3)  (ASBC cubic, clamped at water)
-//   ABV       = (OG - FG) * 131.25
+//   ABV       = 76.08 * (OG - FG) / (1.775 - OG) * (FG / 0.794)
+//
+// ABV uses the high-gravity form everywhere. The short (OG - FG) * 131.25
+// reads low as beer gets stronger: 0.3 points at 7%, over half a point near 9%.
 //
 // recipe_versions.mash_temp_f is stored but not an input here: it is reserved
 // for a later mash-efficiency model, so callers do not marshal it.
@@ -91,28 +94,38 @@ export function platoToSg(plato: number): number {
   return 1 + plato / (258.6 - (plato / 258.2) * 227.1);
 }
 
-/** Why one mash line stops the prediction: no extract potential, or a unit that is not a mass. */
+/** Why one counted line stops the prediction: no extract potential, or a unit that is not a mass. */
 export type GravityBlocker = {
   /** The line's position in the ingredients array passed in. */
   index: number;
   reason: "no_extract" | "no_weight";
 };
 
+/** A boil line that carries extract: a kettle sugar. A boil line with no potential (hops, finings) is not one. */
+const isKettleSugar = (ingredient: RecipeGravityIngredient) => ingredient.stage === "boil" && ingredient.extractPotential != null;
+
+/** Gravity points per barrel of wort from these lines' weights and potentials, before any efficiency.
+ *  Every line must have a potential and a mass unit: gravityBlockers lists the ones that do not. */
+const pointsPerBbl = (lines: RecipeGravityIngredient[]) =>
+  lines.reduce((sum, ingredient) => sum + ingredient.perBblQty * LB_PER[ingredient.unit!] * (ingredient.extractPotential! - 1) * 1000, 0) / BBL_TO_GALLONS;
+
 /**
- * Lists every mash-stage line that stops recipeGravity from predicting, so a
- * page can say why there is no prediction instead of only hiding it. A
- * null/undefined potential means nobody typed one on the material
+ * Lists every line that stops recipeGravity from predicting, so a page can say
+ * why there is no prediction instead of only hiding it. A mash line is listed
+ * when it has no potential: nobody typed one on the material
  * (recipe_ingredients.extract_snapshot is nullable), which is not "contributes
  * nothing" — skipping it would under-predict OG with no sign of it, and
- * defaulting it would invent one. A unit that is not a mass has no honest
- * weight (#540). A line with both problems is listed twice, once per reason.
- * An empty list does not promise a prediction: a bill with no mash line has
- * no blockers and still predicts nothing.
+ * defaulting it would invent one. A mash line or a kettle sugar is listed when
+ * its unit is not a mass, so it has no honest weight (#540). A line with both
+ * problems is listed twice, once per reason. A boil line with no potential is
+ * hops or finings and never listed. An empty list does not promise a
+ * prediction: a bill with no mash line has no blockers and still predicts
+ * nothing.
  */
 export function gravityBlockers(ingredients: RecipeGravityIngredient[]): GravityBlocker[] {
   const blockers: GravityBlocker[] = [];
   ingredients.forEach((ingredient, index) => {
-    if (ingredient.stage !== "mash") return;
+    if (ingredient.stage !== "mash" && !isKettleSugar(ingredient)) return;
     if (ingredient.extractPotential == null) blockers.push({ index, reason: "no_extract" });
     if (!LB_PER[ingredient.unit ?? ""]) blockers.push({ index, reason: "no_weight" });
   });
@@ -120,29 +133,41 @@ export function gravityBlockers(ingredients: RecipeGravityIngredient[]): Gravity
 }
 
 /**
- * The gravity points one barrel of wort would hold at 100% efficiency, from a
- * version's mash-stage lines, or null when nothing honest can be said: no mash
- * ingredient, or any gravityBlockers entry. A mash ingredient that truly bears
- * no extract (rice hulls) is given 1.000.
+ * The gravity points one barrel of wort would hold from the mash lines at 100%
+ * efficiency, or null when nothing honest can be said: no mash ingredient, or
+ * any gravityBlockers entry. A mash ingredient that truly bears no extract
+ * (rice hulls) is given 1.000. Kettle sugars are not in it (kettlePointsPerBbl).
  */
 export function potentialPointsPerBbl(ingredients: RecipeGravityIngredient[]): number | null {
   const mash = ingredients.filter((ingredient) => ingredient.stage === "mash");
   if (mash.length === 0 || gravityBlockers(ingredients).length > 0) return null;
-  return mash.reduce((sum, ingredient) => sum + ingredient.perBblQty * LB_PER[ingredient.unit!] * (ingredient.extractPotential! - 1) * 1000, 0) / BBL_TO_GALLONS;
+  return pointsPerBbl(mash);
 }
 
-const abvFromSg = (og: number, fg: number) => (og - fg) * 131.25;
+/**
+ * The gravity points one barrel of wort holds from its kettle sugars, all of
+ * them: sugar dissolves in the kettle, so brewhouse efficiency does not apply.
+ * 0 with none. Read it only when potentialPointsPerBbl is not null: that null
+ * also covers a kettle sugar with no weight, which this would read as NaN.
+ */
+export function kettlePointsPerBbl(ingredients: RecipeGravityIngredient[]): number {
+  return pointsPerBbl(ingredients.filter(isKettleSugar));
+}
+
+/** Percent ABV from SG readings, by the high-gravity formula: alcohol by weight from the gravity drop, then by
+ *  volume through the beer's density over ethanol's (0.794). */
+const abvFromSg = (og: number, fg: number) => 76.08 * (og - fg) / (1.775 - og) * (fg / 0.794);
 
 /**
- * Predicts OG/FG/ABV from a recipe version's mash-stage ingredients, or null
- * when potentialPointsPerBbl is. Callers hide the prediction on null rather
- * than print 0.0 (#430).
+ * Predicts OG/FG/ABV from a recipe version's mash lines and kettle sugars, or
+ * null when potentialPointsPerBbl is. Callers hide the prediction on null
+ * rather than print 0.0 (#430).
  */
 export function recipeGravity(input: RecipeGravityInput): RecipeGravityResult | null {
   const potential = potentialPointsPerBbl(input.ingredients);
   if (potential === null) return null;
 
-  const og = 1 + (potential * input.brewhouseEfficiency) / 1000;
+  const og = 1 + (potential * input.brewhouseEfficiency + kettlePointsPerBbl(input.ingredients)) / 1000;
   const fg = 1 + (og - 1) * (1 - input.yeastAttenuation);
 
   return {
@@ -156,6 +181,8 @@ export type MeasuredGravityInput = {
   ogPlato: number | null;
   fgPlato: number | null;
   potentialPointsPerBbl: number | null;
+  /** kettlePointsPerBbl of the same lines: sugar in the measured OG that the grain did not yield. */
+  kettlePointsPerBbl: number;
   plannedBbl: number;
   knockoutBbl: number | null;
 };
@@ -170,7 +197,9 @@ export type MeasuredGravity = {
  * What a batch's readings say, as fractions and a percent ABV. Grain follows
  * planned barrels and the wort is the knockout, so efficiency needs both: a
  * short knockout concentrates the same extract and must not read as higher
- * efficiency. A metric is null, never 0, when an input is missing. An OG of
+ * efficiency. Efficiency is the grain's: the kettle sugar's points, which
+ * follow planned barrels as grain does, come out of the OG first. A metric is
+ * null, never 0, when an input is missing. An OG of
  * water (a first reading of 0 °P) and a bill with no extract have nothing to
  * divide by, so those are null too.
  */
@@ -182,7 +211,7 @@ export function measuredGravity(input: MeasuredGravityInput): MeasuredGravity {
     abv: finished ? abvFromSg(og, fg) : null,
     apparentAttenuation: finished && og > 1 ? (og - fg) / (og - 1) : null,
     brewhouseEfficiency: og !== null && input.potentialPointsPerBbl && input.knockoutBbl !== null
-      ? ((og - 1) * 1000 * input.knockoutBbl) / (input.potentialPointsPerBbl * input.plannedBbl)
+      ? ((og - 1) * 1000 * input.knockoutBbl - input.kettlePointsPerBbl * input.plannedBbl) / (input.potentialPointsPerBbl * input.plannedBbl)
       : null,
   };
 }

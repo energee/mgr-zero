@@ -1,12 +1,14 @@
 // app/(app)/recipes/[id]/schedule-sheets.tsx — the draft sheets the Recipe
 // editor opens: Ingredient, Mash schedule, Fermentation schedule, Water and
-// Recipe numbers. One ListSheet owns the open/close, the list-or-editor swap
+// Recipe numbers, plus Recipe name and New brand. One ListSheet owns the open/close, the list-or-editor swap
 // and the save and delete verbs; each list sheet supplies its list view, item
 // editor and field shape. `trigger` is the button RecipeView drew (a line's
 // name, Add ingredient, a schedule's action), so the editor looks like the
 // inventory drawing. Water and Recipe numbers are also opened by the facts the
 // page draws, so the editor holds whether each is open. They edit the editor's
-// draft; nothing is written until Save changes.
+// draft; nothing is written until Save changes. Recipe name and New brand
+// write on their own: update_recipe, and upsert_brand (then the caller links
+// the new brand to the recipe).
 "use client";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +16,8 @@ import { asTrigger, CommandForm, CommandFormFooter } from "@/components/mgr/comm
 import { E } from "@/components/mgr/e";
 import { FermentationScheduleView, FermentationStageView } from "@/components/mgr/views/fermentation-schedule";
 import { IngredientView, type IngredientMaterial } from "@/components/mgr/views/ingredient";
-import { RecipeNameView } from "@/components/mgr/views/new-recipe";
+import { BLANK_BRAND, NewBrandView, RecipeNameView } from "@/components/mgr/views/new-recipe";
+import { useCommandAction } from "@/lib/commands/use-command-form";
 import { RecipeNumbersView, type RecipeNumberField } from "@/components/mgr/views/recipe-numbers";
 import { MashScheduleView, MashStepView } from "@/components/mgr/views/mash-schedule";
 import { WaterAdditionView, WaterView } from "@/components/mgr/views/water";
@@ -108,19 +111,37 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
 /** The batch size and the eight process numbers in one sheet. Each field changes the editor's draft as it is typed, as
  *  the Water sheet's own fields do, so there is no Save here. `open` is the editor's: Edit recipe numbers opens the
  *  sheet, and so does each number the page reads out in a sentence. */
-export function RecipeNumbersSheet({ values, onChange, trigger, open, onOpenChange }: { values: Record<RecipeNumberField, string>; onChange: (field: RecipeNumberField, value: string) => void; trigger: ReactNode } & Opened) {
+export function RecipeNumbersSheet({ values, onChange, suggestions, trigger, open, onOpenChange }: { values: Record<RecipeNumberField, string>; onChange: (field: RecipeNumberField, value: string) => void; suggestions?: Parameters<typeof RecipeNumbersView>[0]["suggestions"]; trigger: ReactNode } & Opened) {
   return <CommandForm open={open} onOpenChange={onOpenChange} title="Recipe numbers" trigger={asTrigger(trigger)}>
-    <RecipeNumbersView values={values} onChange={onChange} />
+    <RecipeNumbersView values={values} onChange={onChange} suggestions={suggestions} />
   </CommandForm>;
 }
 
 /** A saved recipe's name and note. Unlike the other sheets it saves on its own (update_recipe), apart from the recipe
  *  sheet's unsaved changes: `onSave` resolves true once saved, which closes it. Opening it starts from what is saved. */
-export function RecipeNameSheet({ name, note, onSave, busy, error, trigger }: { name: string; note: string; onSave: (values: { name: string; note: string }) => Promise<boolean>; busy: boolean; error?: string | null; trigger: ReactNode }) {
+export function RecipeNameSheet({ name, branded, note, onSave, busy, error, trigger }: { name: string; branded: boolean; note: string; onSave: (values: { name: string; note: string }) => Promise<boolean>; busy: boolean; error?: string | null; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ name, note });
-  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (o) setValues({ name, note }); }} title="Recipe name" trigger={asTrigger(trigger)}>
-    <RecipeNameView values={values} onChange={setValues} busy={busy} error={error}
+  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (o) setValues({ name, note }); }} title={branded ? "Recipe description" : "Recipe name"} trigger={asTrigger(trigger)}>
+    <RecipeNameView values={values} branded={branded} onChange={setValues} busy={busy} error={error}
       onSave={() => void onSave(values).then((saved) => { if (saved) setOpen(false); })} />
+  </CommandForm>;
+}
+
+/** New brand, opened from the "+ Add" button beside the Brand pick: Create brand runs upsert_brand with the name, the alias
+ *  and the recipe's predicted ABV (`abv`, a percent; absent without a prediction), then hands the new brand's id to
+ *  `onCreated`, which picks or links it, and closes. A failed save keeps the sheet open with its message. */
+export function NewBrandSheet({ open, onOpenChange, abv, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; abv?: number; onCreated: (brandId: string) => void }) {
+  const action = useCommandAction();
+  const [values, setValues] = useState(BLANK_BRAND);
+  const close = (o: boolean) => { onOpenChange(o); if (!o) { setValues(BLANK_BRAND); action.setError(null); } };
+  const save = () => void action.run("upsert_brand", { name: values.name, alias: values.alias.trim() || undefined, abv }, (d) => {
+    const id = (d as { id?: unknown } | null)?.id;
+    if (typeof id !== "string") { action.setError("The brand was created but its id did not come back; pick it from the list."); return; }
+    onCreated(id);
+    close(false);
+  });
+  return <CommandForm open={open} onOpenChange={close} title="New brand">
+    <NewBrandView values={values} abv={abv === undefined ? undefined : `${abv}%`} onChange={setValues} onSave={save} busy={action.busy} error={action.error} />
   </CommandForm>;
 }

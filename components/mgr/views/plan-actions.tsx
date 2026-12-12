@@ -32,6 +32,17 @@ export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCa
   </section>;
 }
 
+/** A batch's brand, which saves when picked (set_batch_brand) while the batch is not cancelled, completed or packaged. */
+export function BatchBrandPick({ brandId, options, busy = false, error, onChange }: {
+  brandId: string; options: { value: string; label: string }[]; busy?: boolean; error?: string | null;
+  onChange?: (brandId: string) => void;
+}) {
+  return <div className="flex flex-col gap-1 md:max-w-sm">
+    {E.pick("Brand", brandId, options, { onChange, disabled: busy, placeholder: "No brand yet" })}
+    <CommandFormMessage error={error} />
+  </div>;
+}
+
 export type PackagingSourceOccupancy = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; bbl: number };
 
 /** The unsourced run's one step, shared with its inventory frame: choose the source tank (the only

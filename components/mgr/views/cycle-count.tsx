@@ -13,10 +13,11 @@ export function CycleCountFooter({ retry = false, ...props }: { formId?: string;
   return <IrreversibleSubmit label={retry ? "Retry unchanged count" : "Record count"} busy="Recording…" {...props} />;
 }
 
-/** `previewReason` says why Preview count is withheld (the live form's missing location, bin or count). `onQuantity` names the line by its key. */
-export function CycleCountView({ model, footer, onQuantity, onLocation, onBin, messages, submitting = false, previewReason, onPreview, previewing = false, frozen = false }: {
+/** `previewReason` says why Preview count is withheld (the live form's missing location, bin or count). `onQuantity` names the line by its key;
+ *  `onUnit` gives the index of the unit picked on a line that offers two (its base unit and its pack). */
+export function CycleCountView({ model, footer, onQuantity, onUnit, onLocation, onBin, messages, submitting = false, previewReason, onPreview, previewing = false, frozen = false }: {
   model: CycleCountViewModel; footer?: ReactNode; messages?: ReactNode;
-  onQuantity?: (key: string, value: string) => void; onLocation?: (id: string) => void; onBin?: (id: string) => void;
+  onQuantity?: (key: string, value: string) => void; onUnit?: (key: string, unitIndex: number) => void; onLocation?: (id: string) => void; onBin?: (id: string) => void;
   submitting?: boolean; previewReason?: string | null;
   onPreview?: () => void; previewing?: boolean; frozen?: boolean;
 }) {
@@ -31,7 +32,7 @@ export function CycleCountView({ model, footer, onQuantity, onLocation, onBin, m
       {/* Each line is a named group, so every "Counted" field says which material it counts. */}
       {model.lines.map(line => <div key={line.key} role="group" aria-label={line.material} className="flex flex-col gap-3">
         {E.nav("Material", line.material)}
-        <Qty label={`Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" />} />
+        <Qty label={`Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />} />
         {E.info(line.preview)}
         {line.adjustments?.map(adjustment => <div key={adjustment.key}>{E.fld(adjustment.lot, `before ${adjustment.expected.toLocaleString("en-US", { maximumFractionDigits: 4 })} · after ${adjustment.counted.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit} · adjustment ${adjustment.delta > 0 ? "+" : ""}${adjustment.delta.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit}`)}</div>)}
         {line.adjustments?.length === 0 && E.info("No adjustment movements. This count will still be recorded.")}

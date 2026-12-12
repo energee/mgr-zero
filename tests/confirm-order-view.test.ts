@@ -53,3 +53,22 @@ describe("Confirm order brand alias", () => {
     expect(markup).toMatch(/<h2[^>]*>Masai Giraffe<\/h2><p class="[^"]*text-muted-foreground[^"]*">Animal #31<\/p>/);
   });
 });
+
+describe("Confirm order quantity checks", () => {
+  const stocked: ConfirmOrderSnapshot = { ...snapshot, releases: [], atp: [{ sku_id: "s2", qty: 106 }], sourceOnHand: [{ sku_id: "s1", qty: 50 }, { sku_id: "s2", qty: 200 }] };
+  const ordering = (qty: number) => toConfirmOrderViewProps({ ...stocked, lines: stocked.lines.map((l) => (l.id === "line-stock" ? { ...l, qty_ordered: qty } : l)) });
+  const stockLine = (qty: number) => ordering(qty).lines.find((l) => l.key === "line-stock");
+
+  it("warns beside the line, in words, of a quantity over stock, and still allows it", () => {
+    expect(stockLine(2)?.warning).toBeUndefined();
+    expect(stockLine(150)?.warning).toBe("More than available");
+    expect(stockLine(999)?.warning).toBe("Short at Warehouse");
+    expect(renderToStaticMarkup(createElement(ConfirmOrderView, { model: ordering(999) }))).toContain("Short at Warehouse");
+  });
+
+  it("draws a quantity's correction under its field", () => {
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model: ordering(2), quantities: { "line-stock": "-3" }, quantityErrors: { "line-stock": "Enter a quantity above zero." } }));
+    expect(markup).toContain("Enter a quantity above zero.");
+    expect(markup).toMatch(/aria-invalid="true"/);
+  });
+});

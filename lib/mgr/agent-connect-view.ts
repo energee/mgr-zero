@@ -31,6 +31,9 @@ export function toAgentConsentModel(
 
 export type ConnectedAgent = { clientId: string; name: string; connectedOn: string };
 
+/** What Agents and Changes to approve say while this MGR's sign-in service has agent access (its OAuth server) turned off. */
+export const AGENT_ACCESS_UNAVAILABLE = "Agent access isn't available on this MGR yet, so no agent can connect. Ask MGR support to turn it on.";
+
 export function toConnectedAgents(grants: OAuthGrant[], timeZone: string): ConnectedAgent[] {
   return grants
     .map(grant => ({

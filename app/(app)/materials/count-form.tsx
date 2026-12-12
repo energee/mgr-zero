@@ -16,8 +16,9 @@ import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineVi
 import { E } from "@/components/mgr/e";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import type { PackName } from "@/lib/mgr/enums";
 
-type Material = { id: string; name: string; uom: string };
+type Material = { id: string; name: string; uom: string; packSize?: number; packName?: PackName | null };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
 type OnHand = { material_id: string; location_id: string; bin_id: string; qty: number };
@@ -39,13 +40,15 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   const binsHere = bins.filter(bin => bin.location_id === locationId);
   const [binId, setBinId] = useState(start.binId);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  // The materials whose count is typed in packs (bottles, boxes) and not in base units.
+  const [inPacks, setInPacks] = useState<Record<string, boolean>>({});
   const [plan, setPlan] = useState<MaterialCountPreview | null>(null);
   const [phase, setPhase] = useState<"idle" | "previewing" | "ready" | "submitting" | "unknown">("idle");
   const [error, setError] = useState<string | null>(null);
   const attempt = useRef<{ requestId: string; input: CountInput } | null>(null);
   const locked = phase === "previewing" || phase === "submitting" || phase === "unknown";
   const listed = sheet ? materialsHeldAt(materials, onHand, locationId, binId) : materials;
-  const lines = countLines(listed, counts);
+  const lines = countLines(listed, counts, inPacks);
   // The effect below keys on this value, not on the array rebuilt each render.
   const linesKey = JSON.stringify(lines);
   const previewReason = submitReason([
@@ -105,9 +108,10 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
       <CycleCountView footer={null} model={{
         locationId, binId, locations, bins: binsHere,
-        lines: listed.map(material => countLineView(material, counts[material.id] ?? "", binQty(material.id), plan)),
+        lines: listed.map(material => countLineView(material, counts[material.id] ?? "", binQty(material.id), plan, inPacks[material.id])),
         empty: listed.length ? undefined : "No material on this list has stock in this bin.",
-      }} onQuantity={(key, value) => { setCounts(current => ({ ...current, [key]: value })); clearPreview(); }} onBin={value => { setBinId(value); clearPreview(); }}
+      }} onQuantity={(key, value) => { setCounts(current => ({ ...current, [key]: value })); clearPreview(); }}
+        onUnit={(key, unitIndex) => { setInPacks(current => ({ ...current, [key]: unitIndex === 1 })); clearPreview(); }} onBin={value => { setBinId(value); clearPreview(); }}
         onLocation={value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); clearPreview(); }}
         onPreview={() => { void preview(); }} previewing={phase === "previewing"} frozen={phase === "unknown"} submitting={phase === "submitting"} previewReason={previewReason}
         messages={<CommandFormMessage error={error} />} />

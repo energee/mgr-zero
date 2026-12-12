@@ -35,7 +35,7 @@ const version: NonNullable<RecipeSnapshot["version"]> = {
   fermentation_schedule: [{ name: "Primary", kind: "primary", tempF: 68, days: 7 }],
 };
 const snapshot: RecipeSnapshot = {
-  recipe: { id: "r1", name: "Pale", brand_id: null, note: null },
+  recipe: { id: "r1", name: "Pale", title: "Pale", description: null, brand_id: null, note: null },
   version,
   versions: [3, 2, 1],
   ingredients: [
@@ -250,6 +250,11 @@ describe("draftBlocker", () => {
     expect(draftBlocker({ ...ready, numbers: { knockoutTemp: "-300" } })).toBe("Still needed: a knockout temperature from 25 to 212 °F.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolMin: "1e1" } })).toBe("Still needed: a whirlpool time of zero or more whole minutes.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolRest: "-1" } })).toBe("Still needed: a whirlpool rest of zero or more whole minutes.");
+    // The water sheet's numbers, which the command refuses: a zero mash, a negative sparge, a pH off the scale.
+    expect(draftBlocker({ ...ready, water: { mashGal: "0", spargeGal: "0", targetMashPh: "" } })).toBe("Still needed: mash water above zero.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "", spargeGal: "-1", targetMashPh: "" } })).toBe("Still needed: sparge water of zero or more.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "351.35", targetMashPh: "8" } })).toBe("Still needed: a target mash pH from 4 to 7.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "0", targetMashPh: "5.4" } })).toBeNull();
     expect(draftBlocker({ ...ready, numbers: { preBoil: "7", boilMin: "60", whirlpoolTemp: "180", knockoutTemp: "66", whirlpoolMin: "" } })).toBeNull();
   });
   it("takes no batch size, or one above zero that the copy can store", () => {
@@ -270,7 +275,7 @@ describe("draftBlocker", () => {
 
 describe("draftIbu", () => {
   const text = (...args: Parameters<typeof draftIbu>) => { const ibu = draftIbu(...args); return ibu && ibuText(ibu, { saved: false }); };
-  const hop = { id: "m-hop", name: "Citra", category: "hop", base_uom: "lb", extract_potential: null, alpha_acid: 10, purchase_uom_factor: 44, pack_name: null };
+  const hop = { id: "m-hop", name: "Citra", category: "hop", base_uom: "lb", extract_potential: null, alpha_acid: 10, purchase_uom_factor: 44, pack_name: null, active: true };
   const line = { materialId: "m-hop", perBblQty: "1", stage: "boil" as const, timingMinutes: "60" };
   const og = sgToPlato(1.05);
 
@@ -286,17 +291,17 @@ describe("draftIbu", () => {
   it("draws nothing before there is a line, because draftBlocker already asks for one", () => {
     expect(text([], og, [hop])).toBeUndefined();
   });
-  it("shows a gap for a line whose material is hidden from the picker, instead of dropping it", () => {
-    const inactive = { ...line, materialId: "aaaaaaaa-gone" };
-    expect(text([line, inactive], og, [hop])).toBe("IBU ≥ 89 · no alpha acid: aaaaaaaa · not by weight: aaaaaaaa");
+  it("shows a gap for a line whose material the page cannot find, instead of dropping it", () => {
+    const missing = { ...line, materialId: "aaaaaaaa-gone" };
+    expect(text([line, missing], og, [hop])).toBe("IBU ≥ 89 · no alpha acid: aaaaaaaa · not by weight: aaaaaaaa");
   });
 });
 
 describe("toRecipePageModel", () => {
   const materials = [
-    { id: "m-malt", name: "Fieldstone White Wheat", category: "malt", base_uom: "lb", extract_potential: 1.037, alpha_acid: null, purchase_uom_factor: 50, pack_name: null },
-    { id: "m-hop", name: "Citra", category: "hop", base_uom: "lb", extract_potential: null, alpha_acid: 12.5, purchase_uom_factor: 44, pack_name: null },
-    { id: "m-gypsum", name: "Gypsum", category: "salt", base_uom: "g", extract_potential: null, alpha_acid: null, purchase_uom_factor: 1, pack_name: null },
+    { id: "m-malt", name: "Fieldstone White Wheat", category: "malt", base_uom: "lb", extract_potential: 1.037, alpha_acid: null, purchase_uom_factor: 50, pack_name: null, active: true },
+    { id: "m-hop", name: "Citra", category: "hop", base_uom: "lb", extract_potential: null, alpha_acid: 12.5, purchase_uom_factor: 44, pack_name: null, active: true },
+    { id: "m-gypsum", name: "Gypsum", category: "salt", base_uom: "g", extract_potential: null, alpha_acid: null, purchase_uom_factor: 1, pack_name: null, active: true },
   ];
   const ctx = { materials, profiles: [{ id: "p-target", name: "Pale ale" }], unit: "plato" as const, timeZone: "America/Los_Angeles", outcomes: [] as RecipeOutcome[] };
   const predicted = { ...snapshot, ogPlato: 12.5, fgPlato: 2.5, abv: 5.25 };
@@ -394,6 +399,12 @@ describe("toRecipePageModel", () => {
     expect(model.figures).toEqual([]);
     expect(model.figureNotes?.[0]).toBe("No mash ingredient, so nothing is predicted.");
   });
+  it("names a kettle sugar stocked by volume as why nothing is predicted, and leaves it out of the grain bill", () => {
+    const syrup = { id: "i3", material_id: "m-malt", per_bbl_qty: 1, stage: "boil", timing_minutes: 15, sort: 2, extract_snapshot: 1.044, materials: { base_uom: "gal" } };
+    const model = toRecipePageModel({ ...snapshot, ingredients: [...snapshot.ingredients, syrup] }, ctx);
+    expect(model.figureNotes?.[0]).toBe("Fieldstone White Wheat is stocked in gal, which has no weight, so nothing is predicted.");
+    expect(model.ingredients?.map((i) => i.share)).toEqual([1, undefined, undefined]);
+  });
   it("lists every copy's batches, marks an earlier copy's, and leaves a copy with another grain bill out of the summary", () => {
     const outcomes = [batch, { ...batch, batchId: "b2", batchNo: 8, brewhouseEfficiency: 0.71 }, { ...batch, batchId: "b3", batchNo: 7, version: 2, sameGrainBill: false }];
     const model = toRecipePageModel(predicted, { ...ctx, unit: "sg", outcomes });
@@ -425,7 +436,7 @@ describe("toRecipePageModel", () => {
 });
 
 describe("the sheet", () => {
-  const material = (id: string, name: string, base_uom: string) => ({ id, name, category: "other", base_uom, extract_potential: null, alpha_acid: null, purchase_uom_factor: 1, pack_name: null });
+  const material = (id: string, name: string, base_uom: string) => ({ id, name, category: "other", base_uom, extract_potential: null, alpha_acid: null, purchase_uom_factor: 1, pack_name: null, active: true });
   const materials = [{ ...material("m-malt", "Fieldstone White Wheat", "lb"), extract_potential: 1.037, purchase_uom_factor: 50 }, material("m-hop", "Citra", "lb"), material("m-gypsum", "Gypsum", "g")];
   const saved = toRecipePageModel(snapshot, { materials, profiles: [{ id: "p-target", name: "Pale ale" }], unit: "plato", timeZone: "UTC", outcomes: [] });
   const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]);
@@ -783,7 +794,7 @@ describe("gristShares", () => {
   it("has no share to give without a weighed mash line", () => {
     expect(gristShares([{ stage: "boil", perBbl: 1, unit: "lb" }, { stage: "mash", perBbl: 1, unit: undefined }])).toEqual([undefined, undefined]);
   });
-  // A mash line whose unit the page cannot see (an inactive material) has an unknown weight, so no line's share is
+  // A mash line whose unit the page cannot see (a material it cannot find) has an unknown weight, so no line's share is
   // known. Counting it as nothing would read the other malts too high.
   it("gives no shares at all when a mash line's unit is unknown", () => {
     expect(gristShares([{ stage: "mash", perBbl: 10, unit: "lb" }, { stage: "mash", perBbl: 10, unit: undefined }])).toEqual([undefined, undefined]);
