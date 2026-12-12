@@ -27,8 +27,8 @@ export function BrewTabs({ on, hrefs }: { on: 0 | 1; hrefs?: Record<string, stri
  *  Each stepper's −/+ names its item. `id` goes on the first field drawn, which Short focuses. */
 export function PackQuantity({ row, onChange, disabled = false, id }: { row: BrewIngredient; onChange: (patch: Partial<Pick<BrewIngredient, "packs" | "loose">>) => void; disabled?: boolean; id?: string }) {
   const unit = (text: string) => <span className="text-sm text-muted-foreground">{text}</span>;
-  const packsField = E.edit(`${row.name} ${row.packSize === 1 ? row.unit : "packs"}`, row.packs, "number", undefined, { onChange: packs => onChange({ packs }), min: "0", step: "any", disabled, hideLabel: true, contextualLabels: true, id });
-  const looseField = (fieldId?: string) => E.edit(`${row.name} loose ${row.unit}`, row.loose, "number", undefined, { onChange: loose => onChange({ loose }), min: "0", step: "any", disabled, hideLabel: true, contextualLabels: true, id: fieldId });
+  const packsField = E.edit(`${row.name} ${row.packSize === 1 ? row.unit : "packs"}`, row.packs, "number", undefined, { onChange: packs => onChange({ packs }), min: "0", step: "any", disabled, hideLabel: true, id });
+  const looseField = (fieldId?: string) => E.edit(`${row.name} loose ${row.unit}`, row.loose, "number", undefined, { onChange: loose => onChange({ loose }), min: "0", step: "any", disabled, hideLabel: true, id: fieldId });
   let fields: ReactNode;
   if (row.packSize === 1) fields = <>{packsField}{unit(row.unit)}</>;
   else if (showsPacks(row)) fields = <>{packsField}{unit(`× ${row.packSize} ${row.unit}`)}{unit("+")}{looseField()}{unit(row.unit)}</>;

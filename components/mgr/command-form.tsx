@@ -55,6 +55,17 @@ export function returnToOpener(opener: { current: HTMLElement | null }, open: bo
   return true;
 }
 
+/** Radix opens a form by focusing (and selecting) its first field. On a touch
+ *  screen that pops the keyboard over the form before anything is read, so
+ *  there it focuses the surface itself, as Radix does when nothing inside can
+ *  take focus; Tab or a tap still reaches the field. A mouse or trackpad keeps
+ *  the first field focused, ready to type. For a Radix onOpenAutoFocus. */
+export function keepKeyboardDown(event: Event) {
+  if (!matchMedia("(pointer: coarse)").matches) return;
+  event.preventDefault();
+  (event.target as HTMLElement).focus();
+}
+
 type Box = { left: number; top: number; right: number; bottom: number };
 
 /** How far a drag may move the dialog: the pointer's travel, stopped where an edge of the dialog (`grabbed`, where it
@@ -126,7 +137,7 @@ export function CommandForm({
   // Radix's own close handler focuses the trigger. It is stopped when the opener took focus back, and when there is
   // no trigger to focus; otherwise (no opener to return to) the trigger is the right place.
   const returnFocus = {
-    onOpenAutoFocus: () => rememberOpener(opener),
+    onOpenAutoFocus: (event: Event) => { rememberOpener(opener); keepKeyboardDown(event); },
     onCloseAutoFocus: (event: Event) => { if (returnToOpener(opener, open) || !trigger) event.preventDefault(); },
   };
   // Explorer-only portal plumbing belongs here, not in generated shadcn files.

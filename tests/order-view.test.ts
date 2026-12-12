@@ -101,11 +101,11 @@ describe("Order view loop", () => {
   it("draws Ordered as the shared number field, plus Reason, when lines can be adjusted in place", () => {
     const model = toOrderViewProps(orderConfirmedWholesale);
     const read = renderToStaticMarkup(createElement(OrderView, { model }));
-    expect(read).not.toMatch(/aria-label="Decrease"/);
+    expect(read).not.toMatch(/aria-label="Decrease/);
     const key = model.lines[0].key;
     const edit = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "7" }, onQuantity: () => {}, reason: "", onReason: () => {}, lineActions: "SAVE" }));
     // Desktop table and phone list each draw one field per line.
-    expect(edit.match(/aria-label="Decrease"/g)).toHaveLength(model.lines.length * 2);
+    expect(edit.match(/aria-label="Decrease /g)).toHaveLength(model.lines.length * 2);
     expect(edit).toMatch(/value="7"/);
     expect(edit).toMatch(/Reason/);
     expect(edit).toContain("SAVE");

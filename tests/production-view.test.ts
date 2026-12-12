@@ -794,7 +794,7 @@ describe("Recipes view", () => {
     // Each is the compact field: its own input under a small label, without the stepper's buttons.
     expect(sheet).toMatch(/<label[^>]*text-xs[^>]*>Whirlpool min<\/label>/);
     expect(sheet).toMatch(/<input[^>]*aria-label="Batch size bbl"[^>]*value="22"/);
-    expect(sheet).not.toMatch(/aria-label="(Decrease|Increase)"/);
+    expect(sheet).not.toMatch(/aria-label="(Decrease|Increase)/);
   });
 
   it("the live recipe page mounts RecipeEditor on the current copy and RecipeView, read only, on an earlier one", () => {

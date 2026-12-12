@@ -69,9 +69,12 @@ export function AppShell({ brand, items, headerRight, composer, active, sidebarO
                   const leaf = !tab.children?.length;
                   const tabActive = tab.label === current && (leaf || isUnder(pathname, tab.href));
                   const child = tab.label === current ? activeChild(tab, pathname) : undefined;
+                  // The collapsed rail hides sub-items, so on a child page (Settings under More) the
+                  // tab itself wears the active fill there; expanded, the lit sub-item is enough.
+                  const railActive = tab.label === current && !tabActive;
                   return (
                     <SidebarMenuItem key={tab.label}>
-                      <SidebarMenuButton asChild tooltip={tab.label} isActive={tabActive}>
+                      <SidebarMenuButton asChild tooltip={tab.label} isActive={tabActive} className={cn(railActive && "group-data-[collapsible=icon]:bg-sidebar-accent group-data-[collapsible=icon]:font-medium group-data-[collapsible=icon]:text-sidebar-accent-foreground")}>
                         <Link href={tab.href} aria-current={tabActive ? "page" : undefined}>{tab.icon && <Icon icon={tab.icon} />}<span>{tab.label}</span></Link>
                       </SidebarMenuButton>
                       {!leaf && (
