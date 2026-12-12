@@ -165,13 +165,15 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_customer", description: "One customer with its sale channel name and ship-tos",
+  name: "get_customer", description: "One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it",
   roles: ["admin", "sales", "warehouse"],
   input: z.object({ customerId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customer = await unwrap(ctx.db.from("customers").select("*, sale_channels(name)").eq("brewery_id", ctx.breweryId).eq("id", i.customerId).single());
     const shipTos = await unwrap(ctx.db.from("ship_tos").select().eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("label"));
-    return { customer, shipTos };
+    const references = await Promise.all((["orders", "invoices", "keg_events"] as const).map(table =>
+      unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1))));
+    return { customer, shipTos, inUse: customer?.qbo_customer_id != null || references.some(rows => Boolean(rows?.length)) };
   },
 });
 

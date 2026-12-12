@@ -226,8 +226,10 @@ describe("country and alias", () => {
     const usMarkup = html(createElement(CustomerView, { model: us }));
     expect(usMarkup).toContain(">Country<");
     expect(usMarkup).toContain(">United States<");
-    expect(usMarkup).toContain(">State (required)<");
-    const usState = usMarkup.match(/<button[^>]*aria-label="State \(required\)"[^>]*>/)?.[0];
+    // The shared required marker adds " (required)" after the label; the label itself says State once (L35).
+    expect(usMarkup).toContain(">State<");
+    expect(usMarkup).not.toContain("State (required)");
+    const usState = usMarkup.match(/<button[^>]*aria-label="State"[^>]*>/)?.[0];
     expect(usState).toContain('aria-required="true"');
     expect(usState).not.toContain('disabled=""');
     // The alias says what it is in a note that stays while typing, not a placeholder (#1131).

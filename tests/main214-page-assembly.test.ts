@@ -9,7 +9,7 @@ import { BreweryProvider } from "@/lib/brewery-provider";
 const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
-const state = vi.hoisted(() => ({ roles: ["admin"], calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
@@ -35,7 +35,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_releases": return [];
     case "list_release_batches": return [];
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
-    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }] };
+    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
     // One unpaid pushed invoice with a QuickBooks balance: Open balance reads $250.00 (#1585).
     case "list_invoices": return { rows: [{ id: "inv", kind: "invoice", qbo_invoice_id: "qbo", paid_at: null, qbo_balance_cents: 25000, has_pending_qbo_push: false, was_pushed_to_qbo: true, local_paid_cents: 0, local_credit_cents: 0, total_cents: 25000 }], nextCursor: null };
@@ -81,7 +81,7 @@ import PackagingPage from "@/app/(app)/packaging/page";
 import { ScheduleRunForm } from "@/app/(app)/packaging/schedule-run-form";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
 import { toSchedulePackagingRunView } from "@/lib/mgr/schedule-packaging-run-view";
-beforeEach(() => { state.roles = ["admin"]; state.calls = []; });
+beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; });
 it("assembles shared Catalog with the brand link and the shared format list", async () => {
   const page = await CatalogPage();
   expect(page.type).toBe(CatalogView);
@@ -182,6 +182,14 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
+});
+// delete_customer refuses a customer anything references, so its page offers no Delete (L31).
+it("offers Admin Delete customer only for a customer get_customer says is unused", async () => {
+  expect((await CustomerDetail({ id: "buyer" })).props.deleteAction.props).toMatchObject({ command: "delete_customer", input: { customerId: "buyer" } });
+  state.inUse = true;
+  const used = await CustomerDetail({ id: "buyer" });
+  expect(used.props.deleteAction).toBeNull();
+  expect(render(used)).not.toContain("Delete customer");
 });
 it("Location detail's Bins section retains actual stock move inputs and suppresses Warehouse-only queries for sales (#1507)", async () => {
   const page = await LocationPage({ params: Promise.resolve({ id: "location" }) });
