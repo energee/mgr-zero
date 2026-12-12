@@ -30,7 +30,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, restorePortalAttempt, restoreWorkingCart } from "@/lib/portal-cart";
+import { portalAttemptKey, restorePortalAttempt, restoreWorkingCart, saveWorkingCart } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -97,7 +97,7 @@ function quote(input: { lines: { skuId: string; qty: number }[] }) {
     lines: input.lines.map(line => ({ ...line, name: "Beer", product: "Beer", unitPriceCents: 100, amountCents: line.qty * 100 })), deposits: [] };
 }
 
-function working() { return restoreWorkingCart(() => local, scope, items, shipTos, Date.now()); }
+function working(store = local) { return restoreWorkingCart(() => store, scope, items, shipTos, Date.now()); }
 
 function submitWithLostResponse() {
   transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) => {
@@ -128,13 +128,45 @@ describe("portal cart draft retry", () => {
 });
 
 describe("portal cart split draft recovery", () => {
+  beforeEach(() => {
+    saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Separate" }, qty: { [stockId]: "9" } }, items);
+  });
+
+  afterEach(() => {
+    expect(working()).toMatchObject({ fields: { poNumber: "Separate" }, qty: { [stockId]: "9" } });
+  });
+
+  it("returns to the independent cart after both orders succeed", async () => {
+    transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) =>
+      name === "portal_quote_order" ? quote(input) : { order_id: orderId });
+    await place();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith("/portal/orders"));
+    hooks.values = [];
+    expect(render({ ...props, initial: undefined }).shop.props.quantities).toEqual({ [stockId]: "9" });
+  });
+
+  it("keeps a refused second group until it is saved as a new draft", async () => {
+    transport.send.mockResolvedValueOnce(quote({ lines: [fields.lines[0]] }))
+      .mockResolvedValueOnce(quote({ lines: [fields.lines[1]] }))
+      .mockResolvedValueOnce({ order_id: orderId })
+      .mockRejectedValueOnce(new CommandResponseError("Offer changed", 409, "quote_changed"));
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.quantities).toEqual({ [laterId]: "3" }));
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls.at(-1)?.[1]).toBe("portal_create_order");
+    expect(working(session)).toBeNull();
+  });
+
   it("persists unsent release quantities before the saved draft's first submit reaches transport", async () => {
     submitWithLostResponse();
     const send = transport.send.getMockImplementation()!;
     let beforeTransport: unknown;
     transport.send.mockImplementation(async (...args) => {
       if (args[1] === "portal_submit_quote") {
-        beforeTransport = { cart: working(), attempt: restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope) };
+        beforeTransport = { cart: working(session), attempt: restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope) };
       }
       return send(...args);
     });
@@ -144,7 +176,7 @@ describe("portal cart split draft recovery", () => {
       cart: { qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } },
       attempt: { fields: { lines: [fields.lines[0]] } },
     });
-    expect(working()?.qty).toEqual({ [laterId]: "3" });
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
   });
 
   it.each([false, true])("retries only the uncertain first order and keeps the unsent cart (reload: %s)", async reload => {
@@ -157,7 +189,7 @@ describe("portal cart split draft recovery", () => {
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
     expect(transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")).toHaveLength(2);
-    expect(working()?.qty).toEqual({ [laterId]: "3" });
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     if (!reload) {
       expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
@@ -176,7 +208,7 @@ describe("portal cart split draft recovery", () => {
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
     expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.requestId).toBe(first[3]);
-    expect(working()?.qty).toEqual({ [laterId]: "3" });
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
@@ -190,7 +222,7 @@ describe("portal cart split draft recovery", () => {
     });
     await place();
     await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
-    expect(working()).toBeNull();
+    expect(working(session)).toBeNull();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     expect(render().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
   });

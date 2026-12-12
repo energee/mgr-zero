@@ -43,6 +43,8 @@ type CartProps = {
   initial?: { fields: PortalFields; draftId: string | null; removed: string[]; releasesClosed?: string[] };
 };
 const subscribe = () => () => {};
+const tabCart = () => sessionStorage;
+const browserCart = () => localStorage;
 export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   return hydrated ? <ReadyCart {...props} /> : E.info("Loading order recovery…");
@@ -60,7 +62,14 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   // browser between visits (#710). ReadyCart renders only after hydration, so
   // reading localStorage here cannot mismatch the server render.
   const keepWorking = !initial && !recovery.attempt;
-  const [working] = useState(() => keepWorking ? restoreWorkingCart(() => localStorage, scope, items, shipTos, Date.now()) : null);
+  // Finish a split draft in this tab before reopening the browser's independent new cart.
+  const [{ working, cartStorage }] = useState(() => {
+    if (!keepWorking) return { working: null, cartStorage: tabCart };
+    const now = Date.now();
+    const remainder = restoreWorkingCart(tabCart, scope, items, shipTos, now);
+    if (remainder) return { working: remainder, cartStorage: tabCart };
+    return { working: restoreWorkingCart(browserCart, scope, items, shipTos, now), cartStorage: browserCart };
+  });
   const initialFields = recovery.attempt?.fields ?? initial?.fields;
   const [fields, setFields] = useState<PortalFields>(initialFields ?? { shipToId: defaultShipToId(shipTos), poNumber: "", note: "", requestedShipDate: null, lines: [], ...working?.fields });
   /** The buyer's usual quantities for one ship date (absent: the soonest with any), for packages the cart does not hold yet, each on the release it was suggested for. */
@@ -88,8 +97,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   useEffect(() => {
     // Save edits only: re-saving the restored cart would restart its 7-day clock on every visit.
     if (!keepWorking || (fields === untouched.current.fields && qty === untouched.current.qty && offers === untouched.current.offers && shipWith === untouched.current.shipWith)) return;
-    saveWorkingCart(() => localStorage, scope, { fields, qty, offers, shipWith }, items);
-  }, [keepWorking, scope, fields, qty, offers, shipWith, items]);
+    saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);
+  }, [keepWorking, scope, fields, qty, offers, shipWith, items, cartStorage]);
   const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const ready = !recovery.error;
@@ -152,6 +161,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     let left = qty;
     let placed = 0;
     let stagedRest = false;
+    // Once the draft becomes an order, its remaining groups are a new cart.
+    const ownsCart = keepWorking || (initial?.draftId && !draftId);
     const queue: (QuotedOrder | null)[] = !attempt && purpose === "submit" ? quotes! : [null];
     try {
       let id = "";
@@ -175,16 +186,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         id = await executePortalAttempt(active, sessionStorage, command, next => {
           active = next; setAttempt(next);
           if ("orderId" in next.input) setDraftId(next.input.orderId ?? null);
-          // The exact request is durable in this tab. Keep only its unsent
-          // remainder in the browser-wide cart before transport: submitting a
-          // saved draft replaces its lines even when the response is lost.
+          // A retry already has its remainder staged, even after a reload
+          // where the exact request only knows about the order in flight.
+          if (attempt) return;
           if (keepRest) {
-            saveWorkingCart(() => localStorage, scope, { fields, qty: rest, offers, shipWith }, items);
+            saveWorkingCart(cartStorage, scope, { fields, qty: rest, offers, shipWith }, items);
             stagedRest = true;
-          }
-          // A retry's browser cart already holds its unsent rest. A saved draft
-          // with no rest must leave an unrelated working cart alone.
-          else if (!attempt && (!initial || index > 0)) clearWorkingCart(() => localStorage, scope);
+          } else if (ownsCart || placed) clearWorkingCart(cartStorage, scope);
         });
         setAttempt(null); active = null; placed += 1;
         // The cart on screen is left alone until the run ends: changing it here would re-save lines already ordered.
@@ -195,7 +203,6 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
       if (attempt?.purpose === "submit" && Object.keys(left).length) {
         // The retried order was one of several: the rest was never sent, so it stays as a new cart to review.
         setDraftId(null); setQty(left); setReview(false); setQuotes(null);
-        saveWorkingCart(() => localStorage, scope, { fields, qty: left, offers, shipWith }, items);
         setError("1 order placed; the rest of the cart was not. Review it to place it.");
       } else router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
     } catch (err) {
@@ -206,10 +213,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         // After an order of a split cart was placed, what is left is a new cart even when it began as a draft.
         try {
           sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
-          if (keepWorking || placed) saveWorkingCart(() => localStorage, scope, { fields, qty: left, offers, shipWith }, items);
+          if (ownsCart || placed) saveWorkingCart(cartStorage, scope, { fields, qty: left, offers, shipWith }, items);
           // A refused first submit leaves the saved draft intact, including its
           // later groups. Do not also expose those groups as a new cart.
-          else if (stagedRest) clearWorkingCart(() => localStorage, scope);
+          else if (stagedRest) clearWorkingCart(cartStorage, scope);
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
         // The orders already placed leave the cart; the refused one and those after it stay to be fixed.
