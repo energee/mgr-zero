@@ -19,7 +19,7 @@ export type NewOrderControls = {
   customer?: (value: string) => void; shipTo?: (value: string) => void;
   source?: (value: string) => void; destination?: (value: string) => void;
   kind?: (value: "wholesale" | "taproom_transfer") => void;
-  requestedShip?: (value: string) => void; po?: (value: string) => void;
+  requestedShip?: (value: string) => void; po?: (value: string) => void; note?: (value: string) => void;
   pickup?: (value: boolean) => void;
   lineSku?: (index: number, value: string) => void;
   lineQty?: (index: number, value: string) => void;
@@ -82,11 +82,14 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       model.kind === "taproom_transfer" ? null :
         <Fragment key={"ship-to"}>{E.pick("Ship-to", model.shipTo, [{ value: "", label: (model.customer ? "Select ship-to" : "Select a customer first") }, ...(model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: (typeof option === "string" ? option : option.label) })))], { onChange: controls.shipTo, disabled: !model.customer })}</Fragment>,
       <OrderPick key="source" label="Source location" value={model.source} options={model.sources} onChange={controls.source} />,
-      <DatePicker key="date" label="Requested ship" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />,
+      <DatePicker key="date" label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />,
     )}
     {dateWarning && E.note(dateWarning)}
-    {E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
-    {model.kind === "taproom_transfer" ? null : <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />}
+    {model.kind === "taproom_transfer" ? null : <>
+      {E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
+      <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />
+    </>}
+    {E.edit("Note", model.note ?? "", "text", undefined, { onChange: controls.note })}
     {skuFeedback}
     {model.lines.map((line, index) => {
       const errors = lineErrors[index];

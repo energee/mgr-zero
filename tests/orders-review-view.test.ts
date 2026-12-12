@@ -258,6 +258,15 @@ describe("Put back view loop", () => {
     expect(model.restockNote).toMatch(/^Put back 4 Pils/);
   });
 
+  it("returns to its order, and says plainly when nothing is left to put back", () => {
+    const model = toPutBackViewProps({ order: { id: "o", order_no: 240, status: "shipped", needs_restock: false }, lines: [], backHref: "/orders/o" });
+    expect(model.backTo).toBe("ORD-0240");
+    const html = renderToStaticMarkup(createElement(PutBackView, { model }));
+    expect(html).toMatch(/href="\/orders\/o"[^>]*>.*ORD-0240<\/a>/);
+    expect(html).toContain("Nothing to put back on this order");
+    expect(html).not.toContain("flag");
+  });
+
   it("the inventory record is PutBackView painted from that fixture", () => {
     const body = screen("Put back").body as { type: unknown; props: { model: unknown } };
     expect(body.type).toBe(PutBackView);
