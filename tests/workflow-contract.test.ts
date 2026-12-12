@@ -1,6 +1,6 @@
 // tests/workflow-contract.test.ts — preserves the production-readiness workflow fixes merged in PRs #21 and #22.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob, resolve } from "node:path";
 import { configDefaults } from "vitest/config";
@@ -278,14 +278,20 @@ describe("production-readiness workflow contract", () => {
     });
   });
 
-  it("permits the review plugin to invoke Skill", () => {
+  it("gives the review only read-only tools and the comment tools", () => {
     const claudeArgs = readActionField(
       review,
       "anthropics/claude-code-action",
       "claude_args"
     );
 
-    expect(claudeArgs).toContain('--allowedTools "Skill,');
+    expect(claudeArgs).toContain("--model opus");
+    expect(claudeArgs.match(/--allowedTools "([^"]*)"/)?.[1].split(",")).toEqual([
+      "Read", "Grep", "Glob",
+      "Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh pr comment:*)",
+      "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)", "Bash(git diff:*)",
+      "mcp__github_inline_comment__create_inline_comment",
+    ]);
   });
 
   it("does not enable verbose review output", () => {
@@ -310,44 +316,46 @@ describe("production-readiness workflow contract", () => {
     expect(landPr).toContain('{ echo "no CI run for $head"; exit 8; }');
   });
 
-  it("runs /simplify before the code review, and land-pr requires both", () => {
+  // CI ran /simplify too until it pushed nothing for 28 PRs; developers run it locally.
+  it("runs one review job, from main's checklist, and land-pr requires only it", () => {
     const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
     const jobs = parse(review).jobs;
-    const simplify = jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
-    expect(simplify.with.prompt).toMatch(/^\/simplify /);
-    expect(simplify.with.claude_args).toContain('--disallowedTools "Edit(.git/**),Edit(.github/**)"');
-    expect(jobs.simplify.permissions.contents).toBe("write");
-    expect(jobs["claude-review"].needs).toBe("simplify");
-    expect(jobs["claude-review"].steps.at(-1).with.claude_args).toContain("## Code review");
-    expect(landPr).toContain("= claude-review,simplify ]");
+    expect(Object.keys(jobs)).toEqual(["claude-review"]);
+    expect(jobs["claude-review"].needs).toBeUndefined();
+    expect(review).not.toMatch(/plugin_marketplaces|plugins:|simplify/);
+    const steps = jobs["claude-review"].steps;
+    // A PR must not weaken its own review, so the checklist comes from main.
+    expect(steps.map((step: { run?: string }) => step.run ?? "").join("\n"))
+      .toContain('git show origin/main:.agents/skills/code-review/SKILL.md > "$RUNNER_TEMP/code-review.md"');
+    const action = steps.find((step: { uses?: string }) => step.uses?.startsWith("anthropics/claude-code-action@"));
+    expect(action.with.prompt).toContain("${{ runner.temp }}/code-review.md");
+    expect(landPr).toContain("= claude-review ]");
+    expect(landPr).not.toContain("simplify");
     expect(landPr).toContain("gh pr ready");
   });
 
-  // The owner allows no co-author attribution in commits, and Claude Code adds a
-  // Co-Authored-By trailer by default; the simplify job's commits land on main.
-  it("the simplify commit carries no co-author trailer", () => {
-    const simplify = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
-    expect(JSON.parse(simplify.with.settings)).toEqual({ attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false });
-    expect(simplify.with.prompt).toContain("no Co-Authored-By");
-  });
-
-  // #1930: claude-code-action restored main's AGENTS.md over the PR's own edit
-  // before the agent ran, and the guard read that as an uncommitted simplify edit.
-  it("the simplify guard ignores the config files the action restores from main, and nothing else", () => {
-    const guard = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Simplify edits reached the PR branch").run.split("\n")[0];
-    const dir = mkdtempSync(join(tmpdir(), "simplify-guard-"));
-    // A hook-run test inherits GIT_DIR; strip it so git acts on the temp repo.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))) as NodeJS.ProcessEnv;
-    const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: dir, env });
-    const files = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".mcp.json", "lib/a.ts"];
-    mkdirSync(join(dir, ".claude")); mkdirSync(join(dir, "lib"));
-    for (const file of files) writeFileSync(join(dir, file), "base\n");
-    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
-    const runGuard = () => spawnSync("bash", ["-e", "-c", guard], { cwd: dir, env, encoding: "utf8" });
-    for (const file of files.slice(0, -1)) writeFileSync(join(dir, file), "restored from main\n");
-    expect(runGuard().status).toBe(0);
-    writeFileSync(join(dir, "lib/a.ts"), "simplified\n");
-    expect(runGuard().status).toBe(1);
+  // The plugin ended silently on 18 of 35 PRs; a review that posts no summary now fails.
+  it("fails the review job unless the Claude app posted a summary naming the current head", () => {
+    const gate = parse(review).jobs["claude-review"].steps.at(-1);
+    expect(gate.uses).toBeUndefined();
+    expect(gate.run).not.toContain("${{");
+    const head = "a".repeat(40);
+    const runGate = (json: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "review-gate-"));
+      writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat <<'JSON'\n${json}\nJSON\n`, { mode: 0o755 });
+      return spawnSync("bash", ["-e", "-c", gate.run], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PR: "1", REPO: "o/r" },
+        encoding: "utf8",
+      }).status;
+    };
+    const pr = (...comments: { login: string; body: string }[]) =>
+      JSON.stringify({ headRefOid: head, comments: comments.map(({ login, body }) => ({ author: { login }, body })) });
+    expect(runGate(pr({ login: "claude", body: `## Code review\n\nReviewed ${head}. No findings: one-line reason.` }))).toBe(0);
+    expect(runGate(pr())).not.toBe(0);
+    expect(runGate(pr({ login: "claude", body: `## Code review\n\nReviewed ${"b".repeat(40)}.` }))).not.toBe(0);
+    expect(runGate(pr({ login: "claude", body: `Summary\n## Code review\n\nReviewed ${head}.` }))).not.toBe(0);
+    expect(runGate(pr({ login: "someone", body: `## Code review\n\nReviewed ${head}.` }))).not.toBe(0);
+    expect(runGate("")).not.toBe(0);
   });
 
   it("treats GitHub Actions as trusted workflow context for dreaming", () => {

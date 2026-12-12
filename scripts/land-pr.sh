@@ -21,8 +21,8 @@
 # failed (including an added migration that sorts before main's newest, which
 # `supabase db push` refuses: rename it later, rerun), 4 CI failed for a real
 # reason, 5 push did not land, 6 main gained a migration since the sync (rerun
-# to resync), 7 no claude-code-review.yml run passed both its simplify and
-# claude-review jobs (read that run; the `review` label reruns it), 8 no CI run
+# to resync), 7 no claude-code-review.yml run passed its claude-review job
+# (read that run; the `review` label reruns it), 8 no CI run
 # appeared for the pushed commit (GitHub missed the push; push again).
 # Env: CLAUDE_SESSION_URL
 # (added as a Claude-Session trailer to both regeneration commits when set).
@@ -40,16 +40,15 @@ echo "== #$n $b @ $wt"
 [ "$(git branch --show-current)" = "$b" ] || { echo "wrong branch"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "dirty tree"; exit 1; }
 
-# Every human PR merges after one claude-code-review.yml run in which both jobs
-# succeeded: `simplify` (Claude Code's /simplify, which pushes its fixes to the
-# branch) and `claude-review`. Job success, not a comment, is the signal: the
-# review plugin posts nothing when no finding clears its confidence bar. That
-# workflow skips drafts, so mark the PR ready, or relabel it when no run passed,
-# then wait for the run before syncing: the sync below merges simplify's push.
+# Every human PR merges after one claude-code-review.yml run whose
+# `claude-review` job succeeded. That job fails unless the review posted its
+# `## Code review` summary for the PR's head, so job success is the signal.
+# That workflow skips drafts, so mark the PR ready, or relabel it when no run
+# passed, then wait for the run before syncing.
 reviewed() {
   local id
   for id in $(gh run list --workflow claude-code-review.yml --branch "$b" --limit 10 --json databaseId --jq '.[].databaseId'); do
-    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join(",")')" = claude-review,simplify ] && return 0
+    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join(",")')" = claude-review ] && return 0
   done
   return 1
 }
@@ -69,7 +68,7 @@ if [ "$do_merge" != --sync-only ] && [ "$gated" = true ] && ! reviewed; then
   fi
   sleep 30
   for _ in $(seq 40); do running || break; sleep 30; done
-  reviewed || { echo "#$n has no Claude Code Review run where simplify and claude-review both succeeded; read that run"; exit 7; }
+  reviewed || { echo "#$n has no Claude Code Review run where claude-review succeeded; read that run"; exit 7; }
 fi
 
 git fetch -q origin
