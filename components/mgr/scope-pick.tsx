@@ -10,8 +10,7 @@ import { useId } from "react";
 import { E } from "@/components/mgr/e";
 
 /** One choice. An All row may be "" (Catalog; E.pick maps it past Radix's
- *  empty-value rule) or "all" (keg history).
- *  The screen inventory leaves `href` out, and its pick stays inert. */
+ *  empty-value rule) or "all" (keg history). */
 export type ScopeOption = { value: string; label: string; href?: string };
 
 type ScopePickProps = {
@@ -24,8 +23,7 @@ type ScopePickProps = {
 };
 
 export function ScopePick(props: ScopePickProps) {
-  // useRouter throws outside the app router, which is where the inventory's
-  // href-less options render in tests; only a pick with somewhere to go asks for it.
+  // Only options with destinations need a router.
   return props.options.some((option) => option.href) ? <RoutedPick {...props} /> : <Pick {...props} />;
 }
 
@@ -41,6 +39,6 @@ function Pick({ label, value, options, search, open }: ScopePickProps & { open?:
     if (href) open?.(href);
   };
   return search
-    ? E.searchPick(label, value, options, { id, onChange: pick, outlined: true, previewAction: !options.some((option) => option.href) })
+    ? E.searchPick(label, value, options, { id, onChange: pick, outlined: true })
     : E.pick(label, value, options, { id, onChange: pick });
 }

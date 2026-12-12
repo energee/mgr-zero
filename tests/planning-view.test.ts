@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PlanningView } from "../components/mgr/views/planning";
-import { planningDemo } from "../lib/mgr/fixtures/planning";
+import { planningDemo } from "./fixtures/planning";
 import { toPlanningViewProps, type PlanningViewModel } from "../lib/mgr/planning-view";
 import type { ReleaseBatchRow, ReleaseRow } from "../lib/mgr/release-view";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
@@ -19,12 +18,6 @@ const gap = {
 };
 
 describe("Planning view", () => {
-  it("owns the inventory drawing", () => {
-    const body = SCREENS.find((screen) => screen.name === "Planning")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(body)).toBe(true);
-    expect(body.type).toBe(PlanningView);
-    expect(body.props.model).toEqual(toPlanningViewProps(planningDemo));
-  });
 
   it("maps only fields returned by live material requirements", () => {
     const model = toPlanningViewProps({ requirements: [{

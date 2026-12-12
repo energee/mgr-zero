@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { emptyPackagingActual, hasPackagingMaterials, packagingCorrectionReady, patchActual, removeActual } from "@/lib/mgr/packaging-actuals";
+import { hasPackagingMaterials, packagingCorrectionReady } from "@/lib/mgr/packaging-actuals";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { formatDate } from "@/lib/date-format";
@@ -58,18 +57,12 @@ export function PackagingMaterialCorrection({ plan, rows, locations, bins, reaso
   reason: string; disabled?: boolean; ready?: boolean; retry?: boolean; onReason?: (value: string) => void;
   onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: () => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
 }) {
-  const [fixture, setFixture] = useState({ rows, reason });
-  const view = onReason ? { rows, reason } : fixture;
-  const changeReason = onReason ?? ((value) => setFixture(previous => ({ ...previous, reason: value })));
-  const changeActual = onChange ?? ((key, patch) => setFixture(previous => ({ ...previous, rows: patchActual(previous.rows, key, patch) })));
-  const addActual = onAdd ?? (() => setFixture(previous => ({ ...previous, rows: [...previous.rows, emptyPackagingActual()] })));
-  const dropActual = onRemove ?? ((key) => setFixture(previous => ({ ...previous, rows: removeActual(previous.rows, key) })));
-  const maySubmit = ready ?? packagingCorrectionReady(view.reason, view.rows, plan);
+  const maySubmit = ready ?? packagingCorrectionReady(reason, rows, plan);
   return <section className="flex flex-col gap-3">
     {E.ttl("Correct material actuals")}
     {E.info("Corrections preserve the original record, reverse its material movements and record replacements. Finished outputs and tank draw stay unchanged. Downstream stock use, a completed batch or a filed report prevents correction.")}
-    {E.edit("Correction reason", view.reason, "text", undefined, { required: true, disabled, onChange: changeReason })}
-    <PackagingMaterialActuals plan={plan} rows={view.rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={changeActual} onAdd={addActual} onRemove={dropActual} />
+    {E.edit("Correction reason", reason, "text", undefined, { required: true, disabled, onChange: onReason })}
+    <PackagingMaterialActuals plan={plan} rows={rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={onChange} onAdd={onAdd} onRemove={onRemove} />
     {messages}
     <Button type="button" disabled={!maySubmit || (disabled && !retry)} onClick={onSubmit}>{retry ? "Retry unchanged correction" : "Correct material actuals"}</Button>
   </section>;

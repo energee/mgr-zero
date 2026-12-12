@@ -6,6 +6,8 @@ export function assertLocalSeedUrl(raw: string): void {
     const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol)
       || !["localhost", "127.0.0.1"].includes(url.hostname)
+      || url.port !== "54341" || url.pathname !== "/"
+      || url.search !== "" || url.hash !== ""
       || url.username !== "" || url.password !== "") throw new Error();
   } catch {
     throw new Error("Development seed requires a local Supabase URL");

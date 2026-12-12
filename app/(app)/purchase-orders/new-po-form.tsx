@@ -69,11 +69,11 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
     void action.run(save, input(), () => router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders"));
   }}>
     <NewPoView model={{
-      title: draft?.title, backHref: "/purchase-orders", vendorsHref: "/vendors", materialsHref: "/materials", vendor: vendorId, vendors, materials: vendorMaterialsFirst(materials, vendorId), expected: expectedOn, today,
+      title: draft?.title, vendor: vendorId, vendors, materials: vendorMaterialsFirst(materials, vendorId), expected: expectedOn, today,
       expectedNote: leadTimeNote(today, expectedOn, vendors.find(vendor => vendor.id === vendorId)),
       lines: lines.map((line, index) => {
         const material = materials.find(item => item.id === line.materialId);
-        return { key: String(index), materialId: line.materialId, title: material?.name ?? "", detail: material ? `${material.purchase_uom} · ${material.lot_tracked ? "lot-tracked" : "not lot-tracked"}` : "", qty: line.qty, cost: line.cost, lot: material?.lot_tracked ? line.lot : undefined };
+        return { key: String(index), materialId: line.materialId, qty: line.qty, cost: line.cost, lot: material?.lot_tracked ? line.lot : undefined };
       }),
     }} controls={{
       vendor: pickVendor, expected: setExpectedOn,
@@ -81,7 +81,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
       quantity: (index, qty) => set(index, { qty }), cost: (index, cost) => set(index, { cost }), lot: (index, lot) => set(index, { lot }),
       add: () => setLines(prev => [...prev, EMPTY]),
       remove: index => setLines(prev => prev.filter((_, i) => i !== index)),
-      saveAndSend: () => { void saveAndSend(); },
+      saveAndSend,
     }} submitting={action.busy} reason={reason} messages={<>
       <CommandFormMessage error={unsentId && action.error ? `The draft is saved, but it was not marked sent: ${action.error}` : action.error} />
       {unsentId && E.btn("Open the draft", "g", `/purchase-orders/${unsentId}`)}

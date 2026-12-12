@@ -11,7 +11,7 @@ import { priceGroupFieldErrors, priceGroupReason } from "@/lib/mgr/price-group-v
 import { vendorFieldErrors } from "@/lib/mgr/vendor-view";
 import { emailError } from "@/lib/mgr/email";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
-import { brandHazy } from "@/lib/mgr/fixtures/catalog";
+import { brandHazy } from "./fixtures/catalog";
 import { toWaterProfileFields, waterPhError } from "@/lib/mgr/water-profiles-view";
 
 type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;

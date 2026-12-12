@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SuggestionSettingsView } from "@/components/mgr/views/suggestion-settings";
 import { SettingsView } from "@/components/mgr/views/settings";
-import { settingsDemo } from "@/lib/mgr/fixtures/settings";
+import { settingsDemo } from "./fixtures/settings";
 import type { TypeSafeKeyStatus } from "@/lib/mgr/settings-view";
 
 const render = (status: TypeSafeKeyStatus) =>

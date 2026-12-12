@@ -1,14 +1,11 @@
-// tests/invoice-view.test.ts — Invoice inventory and the live invoice page
-// share InvoiceView. Fixtures are get_invoice + questions; mapping rows are
-// presentation, not a mode flag. Tests paint the view, not SCREENS.
+// Invoice presentation from get_invoice + questions, including mapping rows.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
-import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "../lib/mgr/fixtures/invoice";
-import { ALS } from "../lib/mgr/fixtures/demo";
+import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
+import { ALS } from "./fixtures/demo";
 import { invoiceMappingRows, invoicePaymentAmountError, invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "../lib/mgr/invoice-state";
 
@@ -241,12 +238,6 @@ describe("Invoice view", () => {
     expect(html).toMatch(/Mark answered/);
   });
 
-  it("the Invoice inventory record is InvoiceView painted from that fixture", () => {
-    const body = SCREENS.find((s) => s.name === "Invoice")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Invoice")!.body)).toBe(true);
-    expect(body.type).toBe(InvoiceView);
-    expect(body.props.model).toEqual(toInvoiceViewProps(invoiceFailedAls));
-  });
 
   it("the live invoice page mounts InvoiceView with no second E.* tree", () => {
     const src = readFileSync("app/(app)/invoices/[id]/page.tsx", "utf8");
@@ -457,8 +448,6 @@ describe("#1517 invoice ↔ order", () => {
   it("names the invoice's order as a fact, linked on the live page", () => {
     expect(toInvoiceViewProps({ ...invoiceFailedAls, invoice: shipped, backHref: "/invoices" }).facts)
       .toContainEqual({ label: "Order", value: "ORD-0003", href: "/orders/order-1" });
-    // The inventory draws the fact without the staff route.
-    expect(toInvoiceViewProps({ ...invoiceFailedAls, invoice: shipped }).facts).toContainEqual({ label: "Order", value: "ORD-0003" });
   });
   it("a document with no shipment, a credit memo, has no Order fact", () => {
     expect(toInvoiceViewProps({ ...invoiceFailedAls, invoice: { ...shipped, shipments: null }, backHref: "/invoices" }).facts.map((f) => f.label)).toEqual(["Issued", "Due"]);

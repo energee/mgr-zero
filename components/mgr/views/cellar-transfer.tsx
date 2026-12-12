@@ -15,7 +15,7 @@ import { occupancyIdentity as identity, destinationChange, NEW_BATCH, remainderT
 /** The To list's empty note when the source is the only vessel (#1481); see addVesselHref. */
 const noOtherVessel = (href: string | null | undefined): PickEmpty => href === null
   ? { text: "No other vessel. Ask Admin to add one." }
-  : { text: "No other vessel.", label: "Add a vessel", href, to: "New vessel" };
+  : { text: "No other vessel.", label: "Add a vessel", href };
 
 export function CellarTransferFooter(props: { formId?: string; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   return <IrreversibleSubmit label="Record transfer" {...props} />;

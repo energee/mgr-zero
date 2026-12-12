@@ -23,9 +23,9 @@ import { cn } from "@/lib/utils";
 
 // Closing dismisses the surface; it is not a destructive domain action.
 // Route through the controlled boundary so both Dialog and Sheet reset form state.
-function FormClose({ className, onClose, previewAction }: { className: string; onClose?: (open: boolean) => void; previewAction?: boolean }) {
+function FormClose({ className, onClose }: { className: string; onClose?: (open: boolean) => void }) {
   return (
-    <Button type="button" variant="ghost" size="icon-sm" className={className} onClick={() => onClose?.(false)} data-preview-action={previewAction || undefined}>
+    <Button type="button" variant="ghost" size="icon-sm" className={className} onClick={() => onClose?.(false)}>
       <Icon icon={Cancel01Icon} />
       <span className="sr-only">Close</span>
     </Button>
@@ -108,21 +108,14 @@ export function CommandForm({
   trigger,
   title,
   footer,
-  container,
   children,
-  previewAction,
   wide = false,
 }: {
   open: boolean;
   /** A two-column body (the portal brand sheet): a wider dialog from sm up. The phone sheet is unchanged. */
   wide?: boolean;
-  /** Where the sheet or dialog portals to; the screen explorer keeps it inside its box. */
-  container?: HTMLElement | null;
-  /** Keeps this inventory picker and its dismissal controls inside the explorer. */
-  previewAction?: boolean;
-  /** Omit to pin the form open (the screen inventory's frames); dismiss gestures then do nothing. */
   onOpenChange?: (open: boolean) => void;
-  /** Omit when the caller controls `open` itself (Tap keg, the screen inventory's frames). Either way, closing refocuses the control that had focus when the form opened. */
+  /** Omit when the caller controls `open` itself (Tap keg). Either way, closing refocuses the control that had focus when the form opened. */
   trigger?: React.ReactNode;
   title: React.ReactNode;
   /** Stays on screen; the body scrolls. Quantity sheets put the commit verb here. */
@@ -140,37 +133,17 @@ export function CommandForm({
     onOpenAutoFocus: (event: Event) => { rememberOpener(opener); keepKeyboardDown(event); },
     onCloseAutoFocus: (event: Event) => { if (returnToOpener(opener, open) || !trigger) event.preventDefault(); },
   };
-  // Explorer-only portal plumbing belongs here, not in generated shadcn files.
-  if (container) return (
-    <Dialog open={open} onOpenChange={onOpenChange} modal={false}>
-      <DialogPrimitive.Portal container={container}>
-        <DialogPrimitive.Content
-          data-slot="dialog-content"
-          data-preview-action={previewAction || undefined}
-          aria-describedby={undefined}
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          onInteractOutside={(e) => e.preventDefault()}
-          className={cn("fixed z-50 flex flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10", mobile ? "inset-x-0 bottom-0 max-h-[calc(100%-1rem)]" : "top-1/2 left-1/2 max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2")}
-        >
-          <DialogHeader className="shrink-0"><DialogTitle className="min-w-0 pr-8 [overflow-wrap:anywhere]">{title}</DialogTitle></DialogHeader>
-          {body("-mx-4")}
-          {foot("-mx-4")}
-          <FormClose className="absolute top-3 right-3" onClose={onOpenChange} previewAction={previewAction} />
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </Dialog>
-  );
   if (mobile) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
         {trigger && <SheetTrigger asChild>{trigger}</SheetTrigger>}
-        <SheetContent {...returnFocus} showCloseButton={false} side="bottom" className="flex max-h-[90svh] flex-col overflow-hidden rounded-t-xl pb-[max(1rem,env(safe-area-inset-bottom))]" data-preview-action={previewAction || undefined}>
+        <SheetContent {...returnFocus} showCloseButton={false} side="bottom" className="flex max-h-[90svh] flex-col overflow-hidden rounded-t-xl pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetHeader className="shrink-0 pb-0">
             <SheetTitle className="min-w-0 pr-8 [overflow-wrap:anywhere]">{title}</SheetTitle>
           </SheetHeader>
           {body("")}
           {foot("")}
-          <FormClose className="absolute top-3 right-3" onClose={onOpenChange} previewAction={previewAction} />
+          <FormClose className="absolute top-3 right-3" onClose={onOpenChange} />
         </SheetContent>
       </Sheet>
     );
@@ -178,13 +151,12 @@ export function CommandForm({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      {/* Composed from the primitive, as the explorer branch above is: shadcn's DialogContent brings a blurring overlay. */}
+      {/* Composed from the primitive: shadcn's DialogContent brings a blurring overlay. */}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 isolate z-50 bg-black/10 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Content
           {...returnFocus}
           data-slot="dialog-content"
-          data-preview-action={previewAction || undefined}
           className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[90svh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", wide ? "sm:max-w-3xl" : "sm:max-w-md")}
         >
           {/* The handle is the whole top band, out to the dialog's edges: the title line alone is 16px tall.
@@ -194,7 +166,7 @@ export function CommandForm({
           </DialogHeader>
           {body("-mx-4")}
           {foot("-mx-4")}
-          <FormClose className="absolute top-2 right-2" onClose={onOpenChange} previewAction={previewAction} />
+          <FormClose className="absolute top-2 right-2" onClose={onOpenChange} />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </Dialog>

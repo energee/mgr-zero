@@ -37,7 +37,7 @@ const NO_KEG_SKUS = "No keg SKUs with a keg volume yet. Choose Guest keg under I
  *  a keg volume. With `skusHref` (Catalog, for a user who may create a SKU) it
  *  links there; without it (the inventory, or anyone else) it says who adds them. */
 const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => skusHref
-  ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref, to: "Catalog" }
+  ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref }
   : { text: `${NO_KEG_SKUS} An admin or sales member adds keg SKUs in Catalog.` };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */

@@ -1,17 +1,16 @@
 // tests/order-sheets-view.test.ts — Adjust / Short pick / Pick / Ship /
 // Shipment done / Return share one drawing each with their live sheets.
 // Fixtures are get_order snapshots painted by the adapters.
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PickView } from "../components/mgr/views/pick";
 import { ReturnCreditView, ReturnSourcesView } from "../components/mgr/views/return-credit";
 import { ShipView } from "../components/mgr/views/ship";
 import { ShipmentDoneView } from "../components/mgr/views/shipment-done";
 import { ShortPickView } from "../components/mgr/views/short-pick";
 import { CompleteTransferView } from "../components/mgr/views/complete-transfer";
-import { orderTransferComplete } from "../lib/mgr/fixtures/orders";
+import { orderTransferComplete } from "./fixtures/orders";
 import { toCompleteTransferViewProps } from "../lib/mgr/complete-transfer-view";
 import {
   orderPick,
@@ -20,7 +19,7 @@ import {
   orderShipOnDelivery,
   orderShipmentDone,
   orderShortPick,
-} from "../lib/mgr/fixtures/order-sheets";
+} from "./fixtures/order-sheets";
 import { toPickViewProps } from "../lib/mgr/pick-view";
 import { numberNotationError } from "../lib/mgr/quantity-input";
 import { returnCreditReason, returnQuantityError, toReturnCreditViewProps } from "../lib/mgr/return-credit-view";
@@ -345,7 +344,6 @@ describe("Shipment done view", () => {
   it("stays on the result and offers Open order back to the order page (#1489)", () => {
     const live = html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps({ ...orderShipmentDone, backHref: "/orders/o-1" }) }));
     expect(live).toMatch(/<a\b[^>]*href="\/orders\/o-1"[^>]*>Open order<\/a>/);
-    expect(html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps(orderShipmentDone) }))).toMatch(/data-to="Order"[^>]*>Open order</);
   });
 
   it("the drawing still names Return shipment as the correction", () => {
@@ -479,24 +477,6 @@ describe("Return shipment names what it waits for (#1485)", () => {
     expect(markup).toMatch(/<p id="([^"]+)"[^>]*>Still needed: a valid quantity for Hazy IPA\.<\/p>/);
     expect(markup).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="[^"]+"[^>]*>Return shipment<\/button>/);
     expect(markup).toContain("Enter a quantity from 0 to 4, with at most two decimal places.");
-  });
-});
-
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
-
-describe("inventory records mount the sheet views", () => {
-  it.each([
-    ["Short pick", ShortPickView, toShortPickViewProps(orderShortPick)],
-    ["Pick", PickView, toPickViewProps(orderPick)],
-    ["Ship and invoice", ShipView, toShipViewProps(orderShipInvoice)],
-    ["Ship on delivery", ShipView, toShipViewProps(orderShipOnDelivery)],
-    ["Shipment done", ShipmentDoneView, toShipmentDoneViewProps(orderShipmentDone)],
-    ["Return and credit", ReturnCreditView, toReturnCreditViewProps(orderReturnCredit)],
-  ] as const)("%s body is the shared view", (name, type, model) => {
-    const body = screen(name).body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen(name).body)).toBe(true);
-    expect(body.type).toBe(type);
-    expect(body.props.model).toEqual(model);
   });
 });
 

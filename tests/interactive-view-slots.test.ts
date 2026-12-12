@@ -2,34 +2,55 @@ import { readFileSync } from "node:fs";
 import { cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { SCREENS } from "@/components/mgr/screens";
+import { OrdersView } from "@/components/mgr/views/orders-list";
+import { OrderView } from "@/components/mgr/views/order";
+import { ConfirmOrderView } from "@/components/mgr/views/confirm-order";
+import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
+import { PutBackView } from "@/components/mgr/views/put-back";
+import { PortalOrderView } from "@/components/mgr/views/portal-order";
+import { ReplenishmentView } from "@/components/mgr/views/replenishment";
+import { InvoiceView } from "@/components/mgr/views/invoice";
+import { toOrdersListViewProps } from "@/lib/mgr/orders-list-view";
+import { toOrderViewProps } from "@/lib/mgr/order-view";
+import { toConfirmOrderViewProps } from "@/lib/mgr/confirm-order-view";
+import { toCompleteTransferViewProps } from "@/lib/mgr/complete-transfer-view";
+import { toPutBackViewProps } from "@/lib/mgr/put-back-view";
+import { toPortalOrderViewProps } from "@/lib/mgr/portal-order-view";
+import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
+import { ordersWorkList, orderPickedRestock, orderSubmittedRidgeline, orderTransferComplete, orderPickedRestockPutBack } from "./fixtures/orders";
+import { portalOrderChangedAfterConfirm } from "./fixtures/portal-orders";
+import { replenishmentDemo } from "./fixtures/replenishment";
+import { invoiceFailedAls } from "./fixtures/invoice";
 import { FermentationScheduleView } from "@/components/mgr/views/fermentation-schedule";
 import { MashScheduleView } from "@/components/mgr/views/mash-schedule";
 import { WaterView } from "@/components/mgr/views/water";
 
 it.each([
-  ["Orders", "createAction", "New order"],
-  ["Order", "footer", "Cancel order"],
-  ["Confirm order", "footer", "Cancel order"],
-  ["Complete transfer", "footer", "Complete transfer"],
-  ["Put back", "footer", "Put back 3"],
-  ["Order detail", "footer", "Reorder"],
-])("%s retains omitted fixture controls but suppresses an explicit null %s", (name, slot, label) => {
-  const body = SCREENS.find(screen => screen.name === name)!.body as ReactElement<Record<string, unknown>>;
+  ["Order", createElement(OrderView, { model: toOrderViewProps(orderPickedRestock) })],
+  ["Confirm order", createElement(ConfirmOrderView, { model: toConfirmOrderViewProps(orderSubmittedRidgeline) })],
+] as const)("%s does not offer cancellation without an authorized action", (_, element) => {
+  expect(renderToStaticMarkup(element)).not.toContain("Cancel order");
+});
+
+it.each([
+  ["Orders", createElement(OrdersView, { model: toOrdersListViewProps(ordersWorkList) }), "createAction", "New order"],
+  ["Complete transfer", createElement(CompleteTransferView, { model: toCompleteTransferViewProps(orderTransferComplete) }), "footer", "Complete transfer"],
+  ["Put back", createElement(PutBackView, { model: toPutBackViewProps(orderPickedRestockPutBack) }), "footer", "Put back 3"],
+  ["Order detail", createElement(PortalOrderView, { model: toPortalOrderViewProps(portalOrderChangedAfterConfirm) }), "footer", "Reorder"],
+] satisfies [string, ReactElement, string, string][])("%s retains omitted controls but suppresses an explicit null %s", (_name, element, slot, label) => {
+  const body = element as ReactElement<Record<string, unknown>>;
   const omitted = renderToStaticMarkup(cloneElement(body, { [slot]: undefined }));
   const suppressed = renderToStaticMarkup(cloneElement(body, { [slot]: null }));
   const button = new RegExp(`<button[^>]*>${label}</button>`);
   expect(omitted).toMatch(button);
   expect(suppressed).not.toMatch(button);
-  if (name === "Order") expect(suppressed).not.toContain("Cancel asks you to confirm");
 });
 
 it.each([
   ["quantityActions", "Set taproom par"],
   ["submitAction", "Create replenishment order"],
 ])("Replenishment retains omitted fixture actions and suppresses null %s", (slot, label) => {
-  const demo = SCREENS.find(screen => screen.name === "Pars and allocation")!.body as ReactElement<{ children: ReactElement<Record<string, unknown>> }>;
-  const view = demo.props.children;
+  const view = createElement(ReplenishmentView, { model: replenishmentDemo, fromLocationId: "", qtys: {} }) as ReactElement<Record<string, unknown>>;
   const omitted = renderToStaticMarkup(cloneElement(view, { [slot]: undefined }));
   const suppressed = renderToStaticMarkup(cloneElement(view, { [slot]: null }));
   expect(omitted).toContain(label);
@@ -37,7 +58,7 @@ it.each([
 });
 
 it("explicit null invoice question and QBO slots suppress their fixture actions", () => {
-  const body = SCREENS.find(screen => screen.name === "Invoice")!.body as ReactElement<Record<string, unknown>>;
+  const body = createElement(InvoiceView, { model: toInvoiceViewProps(invoiceFailedAls) }) as ReactElement<Record<string, unknown>>;
   const html = renderToStaticMarkup(cloneElement(body, { questionAction: null, qbo: null, qboGate: "not connected" }));
   expect(html).not.toContain("Mark answered");
   expect(html).not.toContain("not connected");

@@ -7,14 +7,13 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { toShipToViewProps } from "@/lib/mgr/ship-to-view";
 import { UsStateField } from "@/components/mgr/us-state-field";
-import { SCREENS } from "@/components/mgr/screens";
 import { PickView } from "@/components/mgr/views/pick";
 import { ShortPickView } from "@/components/mgr/views/short-pick";
 import { toPickViewProps } from "@/lib/mgr/pick-view";
 import { toShortPickViewProps } from "@/lib/mgr/short-pick-view";
-import { orderPick, orderShortPick } from "@/lib/mgr/fixtures/order-sheets";
+import { orderPick, orderShortPick } from "./fixtures/order-sheets";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
-import { newOrderDraft } from "@/lib/mgr/fixtures/orders";
+import { newOrderDraft } from "./fixtures/orders";
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown> & { children?: ReactNode }>[] {
   if (!isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) return [];
@@ -76,7 +75,6 @@ describe("shared order-entry controls", () => {
     expect(markup).toContain("This SKU is unavailable");
     expect(markup).not.toContain("ATP ");
     expect(markup).not.toContain("Save draft");
-    expect(SCREENS.find(screen => screen.name === "New order")?.surface).toBeUndefined();
   });
 
   it("shares all address controls, picks the US state from the list, and keeps the second line optional", () => {

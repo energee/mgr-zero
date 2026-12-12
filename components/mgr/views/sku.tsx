@@ -49,7 +49,6 @@ export function SkuView({
 }) {
   // New SKU is packaged; a pour is created and edited on its price group (PourForm, locked).
   const kind = model.kind ?? "packaged";
-  // An inventory frame has no live fields to leave, so its errors show at once.
   const touched = useTouchedLines(!controls.upc);
   const formatHelp = <FieldDescription id="sku-format-help">{model.volumeInfo}</FieldDescription>;
   return (

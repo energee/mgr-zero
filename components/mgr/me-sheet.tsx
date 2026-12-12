@@ -1,14 +1,4 @@
-// components/mgr/me-sheet.tsx — the header "Me" control (plan §3; screen
-// records Me and Portal Me): who I am, which brewery, change password, sign
-// out, and a Guide link to the audience's customer guide. Uses the same
-// centered dialog at every viewport. Its children are the shared staff or
-// portal view; live layouts supply data and actions. Left uncontrolled, it
-// closes when the route changes, so a link inside it (staff Chat) does not
-// leave the sheet open over the page it opened.
-// `avatar` swaps the UserCircle icon for the person: their photo, or their
-// initials when `src` is omitted. The schema has no avatar column, so the app
-// passes nothing and only the design inventory (screen-frame.tsx, which owns
-// every other gallery fixture) supplies one.
+// The header dialog closes on navigation, including links from inside the dialog.
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
@@ -18,16 +8,10 @@ import { logout } from "@/app/(auth)/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Icon } from "@/components/mgr/icon";
-import { UserAvatar } from "@/components/mgr/user-avatar";
 import { guideHrefFor } from "@/lib/mgr/guide-anchors";
 import { UserCircleIcon } from "@hugeicons/core-free-icons";
 
-export function MeSheet({ avatar, children, open, onOpenChange }: {
-  avatar?: { src?: string; name: string };
-  children: ReactNode;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
+export function MeSheet({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [ownOpen, setOwnOpen] = useState(false);
   // Adjusted during render (React's "derive state from props" pattern), not in an effect.
@@ -39,10 +23,10 @@ export function MeSheet({ avatar, children, open, onOpenChange }: {
   // Radix's open focus skips links, so it would land on Sign out; start on the title instead.
   const title = useRef<HTMLHeadingElement>(null);
   return (
-    <Dialog open={open ?? ownOpen} onOpenChange={onOpenChange ?? setOwnOpen}>
-      {open === undefined && <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label="Me">{avatar ? <UserAvatar {...avatar} className="size-5 text-[0.6rem]" /> : <Icon icon={UserCircleIcon} />}Me</Button>
-      </DialogTrigger>}
+    <Dialog open={ownOpen} onOpenChange={setOwnOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label="Me"><Icon icon={UserCircleIcon} />Me</Button>
+      </DialogTrigger>
       <DialogContent className="sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); title.current?.focus(); }}>
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1}>Me</DialogTitle>

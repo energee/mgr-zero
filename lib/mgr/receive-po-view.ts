@@ -1,4 +1,4 @@
-// lib/mgr/receive-po-view.ts — view-model for Receive PO (inventory), and
+// lib/mgr/receive-po-view.ts — view-model for Receive PO, and
 // what Receive purchase order or Correct receipt still needs (#1485).
 import { isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
@@ -11,13 +11,10 @@ export type ReceivePoLineView = {
   qty: number | string;
   cost?: string;
   warning?: boolean;
-  ok?: boolean;
   lot?: string;
-  lotOptions?: string[];
   bestBy?: string;
   /** The lot's crop year as typed, "2026"; blank records none. */
   cropYear?: string;
-  note?: string;
 };
 
 export type ReceivePoViewModel = {
@@ -38,7 +35,7 @@ export type ReceivePoViewModel = {
   locations?: { id: string; name: string }[];
   bins?: { id: string; name: string }[];
   sentVia?: string;
-  /** Where a draft's Edit draft goes (Edit PO); the inventory leaves it inert. */
+  /** The saved draft's edit route. */
   editHref?: string;
   history?: { key: string; label: string; detail: string; href?: string }[];
 };
@@ -52,7 +49,7 @@ export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (
 export const poLineDetail = (line: PoLineAmounts) =>
   `ordered ${poLineQty(line.qty_ordered, line.material)} · received ${poLineQty(line.qty_received, line.material)} · still due ${poLineQty(line.qty_open, line.material)}${line.expected_lot_code ? ` · PO lot ${line.expected_lot_code}` : ""}`;
 
-/** What a receipt correction does, shown on the live form and its inventory frame. */
+/** What a receipt correction does. */
 export const CORRECTION_INFO = "The original receipt remains in history. Its stock is compensated and the corrected count posts in the selected receiving bin. Used stock can be corrected if balances stay nonnegative; used lot identities and shared lot facts stay fixed.";
 
 /** The one mode a Receive PO state puts the form in: mark a draft sent,

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FermentationReadingView, readingIdentity } from "@/components/mgr/views/fermentation-reading";
-import { SCREENS } from "@/components/mgr/screens";
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
 
 const values = { observedAt: "", tempF: "", gravity: "", ph: "", note: "" };
@@ -16,14 +15,9 @@ describe("fermentation reading identity (#716)", () => {
     const html = render(readingIdentity({ vessel_name: "FV3", batch_no: 416, brand_name: "Hazy IPA" }));
     expect(html).toContain("FV3");
     expect(html).toContain("B-0416 · Hazy IPA");
-  });
-
-  it("uses the same canonical batch identity in the screen inventory (#1382)", () => {
-    const frame = SCREENS.find(screen => screen.name === "Fermentation reading")!;
-    const html = renderToStaticMarkup(createElement("div", null, frame.body));
-    expect(html).toContain("B-0416 · Hazy IPA");
     expect(html).not.toContain("Batch 416");
   });
+
 
   it("shows the vessel alone when no batch is known", () => {
     const html = render({ vessel: "FV3" });

@@ -361,7 +361,7 @@ describe("toRecipePageModel", () => {
     expect(current.history).toEqual([{ title: "B-0003", detail: "1 batch · Aug 2, 2026", href: "?v=1", selected: false }]);
     const currentHtml = renderToStaticMarkup(createElement(RecipeView, { model: current, readOnly: true }));
     expect(currentHtml).toMatch(/<h2[^>]*>As brewed<\/h2>/);
-    expect(currentHtml).toMatch(/<a\b(?=[^>]*href="\?v=1")[^>]*data-to="Recipe"/);
+    expect(currentHtml).toMatch(/<a\b(?=[^>]*href="\?v=1")[^>]*>/);
 
     const model = toRecipePageModel({ ...predicted, version: { ...version, version: 1 } }, { ...ctx, outcomes });
     expect(model.asBrewed).toBe("As brewed in B-0003 · read only");

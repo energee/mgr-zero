@@ -29,14 +29,6 @@ export const WORK_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(WORK_HREFS).map(([chip, href]) => [chip, chipLabel(chip, href)]),
 );
 
-/** Screen names, never shown as text (WORK_LABELS is the text): the inventory
- *  screen each chip opens (TabBar's `to`, the explorer's data-to and persona hiding). */
-export const WORK_TABS: Record<string, string> = {
-  all: "Work", orders: "Orders", transfers: "Transfers", batches: "Batches",
-  runs: "Packaging runs", POs: "Purchase orders", routes: "Routes",
-  pick: "Pick sheet", replenishment: "Pars and allocation",
-};
-
 /** What the Work list says when the chosen chip has no rows: the chip's name, so an
  *  empty Deliveries tab never reads as if nothing at all were in motion. */
 export function workEmpty(chip: string): EmptyState {
@@ -67,14 +59,13 @@ export type WorkViewModel = {
   /** Standalone task chips, separate from filters; inventory destinations stay inert. */
   workHrefs: Record<string, string>;
   workChipIndex: number;
-  workTabs: Record<string, string>;
   defaults?: WorkKind[];
 };
 
 export type WorkSnapshot = { rows: WorkRowView[] };
 
 export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
-  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0, workTabs: WORK_TABS };
+  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0 };
 }
 
 /** The brewery's time zone and its day (breweryDate), which the page reads once. */

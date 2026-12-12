@@ -33,7 +33,6 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
         rows: pos.map(po => ({ key: po.id, title: `${poNo(po.po_no)} · ${po.vendor_name ?? "—"}`, detail: poListStatus(po), ...purchaseOrderNext(po.status), href: `/purchase-orders/${po.id}`, warning: po.status === "partially_received" })),
       })}
       createAction={<Button size="sm" asChild><Link href="/purchase-orders/new">New PO</Link></Button>}
-      linkRows
       workHrefs={workHrefsFor(brewery.roles)}
       footer={
         <p className="text-sm text-muted-foreground">

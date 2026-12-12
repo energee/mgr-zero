@@ -51,7 +51,6 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
     rows={rows.map(row => ({
       key: row.id,
       href: row.href,
-      to: "Invoice",
       // INV- already says invoice; only the exception is labeled.
       note: row.document.kind === "credit_memo" ? "Credit memo" : undefined,
       cells: [
@@ -102,7 +101,7 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
     {/* A missing connection is a next step, so it leads; a healthy status follows the rows. */}
     {connection && !connection.connected && quickbooks}
     {(rows.length > 0 || status || customer) && <ScopePick label="Show" value={status ?? "all"} options={statusOptions} />}
-    {customer && <CustomerScope {...customer} to="Invoices" />}
+    {customer && <CustomerScope {...customer} />}
     {connection && !connection.connected && connection.reconnect && E.info("Payment status may be stale until QuickBooks is reconnected and synced.")}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name)}
     <HistoryNavigation {...pagination} />

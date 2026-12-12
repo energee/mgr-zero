@@ -460,7 +460,7 @@ export function RecipeView({
                     <span className="text-muted-foreground"><span className="text-foreground">{h.title}</span> · {h.detail}</span>
                     {/* The copy being shown is named, not linked to itself. */}
                     {h.selected ? <span className="ml-auto text-muted-foreground">Shown</span> : (
-                      <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} data-to="Recipe" className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
+                      <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
                         Open<span className="sr-only"> the recipe as brewed in {h.title}</span>
                       </Link>
                     )}

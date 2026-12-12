@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { NewTransferView } from "../components/mgr/views/new-transfer";
 import { countDefaultBin } from "../lib/mgr/cycle-count-view";
-import { newTransferDraft } from "../lib/mgr/fixtures/transfers";
+import { newTransferDraft } from "./fixtures/transfers";
 import { toNewTransferViewProps } from "../lib/mgr/new-transfer-view";
-import { transferDetailSubmitted } from "../lib/mgr/fixtures/transfers";
+import { transferDetailSubmitted } from "./fixtures/transfers";
 import { toTransferDetailViewProps, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { toTransfersViewProps } from "../lib/mgr/transfers-view";
 

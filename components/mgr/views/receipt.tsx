@@ -16,7 +16,7 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
   const corrected = bill?.action === "corrected";
   return (
     <>
-      {E.back(model.backTo ?? "Purchase orders", model.title, undefined, model.backHref)}
+      {E.back(model.backTo ?? "Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
       {E.fld("Status", model.status)}
       {E.fld("Still owed", model.stillOwed)}
       {E.tape(model.tape)}
@@ -37,8 +37,8 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
         <CommandFormMessage error={error} />
         {bill.action && <CommandForm open={confirming} onOpenChange={open => { if (!busy) setConfirming(open); }}
           title={retry ? "Reconcile receipt Bill in QuickBooks?" : corrected ? "Post corrected Bill to QuickBooks?" : "Post receipt Bill to QuickBooks?"}
-          trigger={E.btn(retry ? "Retry exact Bill" : corrected ? "Post corrected Bill" : "Post Bill to QuickBooks", busy || !onPostBill ? "p disabled" : "p", undefined, undefined, { "data-preview-action": true })}>
-          <form className="flex flex-col gap-3" data-preview-action onSubmit={event => event.preventDefault()}>
+          trigger={E.btn(retry ? "Retry exact Bill" : corrected ? "Post corrected Bill" : "Post Bill to QuickBooks", busy || !onPostBill ? "p disabled" : "p")}>
+          <form className="flex flex-col gap-3" onSubmit={event => event.preventDefault()}>
             {E.note(retry
               ? "Check QuickBooks for the original frozen Bill first. If it is absent, resend that exact saved snapshot with the same provider request ID. Do not create a new attempt, change its vendor or account, or include later receipt corrections."
               : corrected ? "QuickBooks definitively rejected the previous attempt. Create a corrected Bill using the verified current mappings and receipt details. This is a new attempt, not reconciliation of an unknown result."
@@ -51,8 +51,10 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
           </form>
         </CommandForm>}
       </>}
-      {model.revisions?.map(revision => <div key={revision.label}>{E.nav(revision.label, "Receipt history", "", undefined, revision.href, "Receipt")}</div>)}
-      {model.correction && E.act("Correct receipt", "attention", model.correction.href)}
+      {model.revisions?.map(revision => <div key={revision.label}>{revision.href
+        ? E.nav(revision.label, "Receipt history", "", undefined, revision.href)
+        : E.fld(revision.label, "Receipt history")}</div>)}
+      {model.correction?.href && E.act("Correct receipt", "attention", model.correction.href)}
     </>
   );
 }

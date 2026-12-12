@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { canReverseMovement, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
-import { INVENTORY_DETAIL } from "@/lib/mgr/fixtures/inventory-detail";
+import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
@@ -56,7 +56,7 @@ it("names the source document once: only where SKU detail's action is not alread
   const model = { ...INVENTORY_DETAIL, movements: [run] };
   const linked = renderToStaticMarkup(createElement(InventoryDetailView, { model, movementAction: () => "OPEN" })).replace(/<[^>]*>/g, "");
   expect(linked.match(/RUN-0001/g)).toBeNull();
-  // The inventory frame draws no action, so the meta line still names the run.
+  // Even without an action, the meta line still names the run.
   expect(renderToStaticMarkup(createElement(InventoryDetailView, { model })).replace(/<[^>]*>/g, "")).toContain("RUN-0001");
 });
 it("drops the bare package token and keeps a lot code on one line (inventory-L174, L204)", () => {

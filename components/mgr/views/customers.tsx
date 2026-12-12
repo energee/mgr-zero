@@ -40,7 +40,6 @@ export function CustomersView({
             rows={model.rows.map((row) => ({
               key: row.key,
               sheet: linkRows ? { param: CUSTOMER_SHEET_PARAM, id: row.key } : undefined,
-              to: "Customer detail",
               note: row.note && (row.warning ? E.status(row.note, "w") : row.note),
               cells: [row.title, row.type, row.region, row.channel, row.terms],
             }))}

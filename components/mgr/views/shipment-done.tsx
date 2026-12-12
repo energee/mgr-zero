@@ -21,8 +21,8 @@ export function ShipmentDoneView({
       {E.tape(tape ?? model.tape)}
       {model.warnings.map((warning) => <div key={warning}>{E.note(warning)}</div>)}
       {E.info(model.info)}
-      {model.routeHref && E.btn("Add to route", "p", model.routeHref, undefined, { "data-to": "Route" })}
-      {E.btn("Open order", "g", model.backHref, undefined, { "data-to": "Order" })}
+      {model.routeHref && E.btn("Add to route", "p", model.routeHref)}
+      {E.btn("Open order", "g", model.backHref)}
       {model.returnHref && <div className="flex justify-end">{E.act("Return shipment", "primary", model.returnHref)}</div>}
     </>
   );

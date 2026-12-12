@@ -9,7 +9,7 @@ import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings
 import { E } from "@/components/mgr/e";
 import { SettingsView } from "@/components/mgr/views/settings";
 import { PortalFulfillmentView } from "@/components/mgr/views/portal-fulfillment";
-import { settingsDemo } from "@/lib/mgr/fixtures/settings";
+import { settingsDemo } from "./fixtures/settings";
 import { SettingsForm } from "@/app/(app)/settings/settings-form";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/settings";
@@ -239,7 +239,6 @@ describe("Wholesale fulfillment with no warehouse (#1147)", () => {
     expect(text(html)).toContain("No location has Warehouse in its Uses. Add Warehouse to a location's Uses, then choose it here.");
     const link = /<a([^>]*)>Edit locations<\/a>/.exec(html)?.[1];
     expect(link).toContain('href="/locations"');
-    expect(link).toContain('data-to="Locations"');
     expect(/<button[^>]*id="portal-warehouse"[^>]*>/.exec(html)?.[0]).toMatch(/aria-describedby="portal-warehouse-empty"/);
   });
 

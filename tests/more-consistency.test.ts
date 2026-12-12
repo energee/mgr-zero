@@ -2,16 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CatalogView } from "../components/mgr/views/catalog";
-import { SCREENS } from "../components/mgr/screens";
-import { ScreenSheet } from "../components/mgr/screen-frame";
 import { ShipToView } from "../components/mgr/views/ship-to";
 import { ListControls, searchHref } from "../components/mgr/list-controls";
 import { toCatalogViewProps } from "../lib/mgr/catalog-view";
 import { toBrandViewProps } from "../lib/mgr/brand-view";
 import { toFormatsViewProps } from "../lib/mgr/formats-view";
 import { toCustomersViewProps } from "../lib/mgr/customers-view";
-import { brandHazy, catalogBrands, formatsInventory } from "../lib/mgr/fixtures/catalog";
-import { customersList, shipToMain } from "../lib/mgr/fixtures/customers";
+import { brandHazy, catalogBrands, formatsInventory } from "./fixtures/catalog";
+import { customersList, shipToMain } from "./fixtures/customers";
 import { toShipToViewProps } from "../lib/mgr/ship-to-view";
 
 const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
@@ -51,10 +49,6 @@ describe("More page consistency", () => {
     expect(toCustomersViewProps(customersList).rows[0]!.type).toBe("Retailer");
   });
 
-  it.each([["Vendor", "Edit vendor"], ["Contract", "Edit contract"], ["Ship-to form", "Edit ship-to"], ["License", "Edit license"]])("titles the %s inventory dialog by action", (name, title) => {
-    const screen = SCREENS.find(screen => screen.name === name)!;
-    expect(ScreenSheet({ screen }).props.title).toBe(title);
-  });
 
   it("leaves the ship-to heading to the shared dialog surface", () => {
     const markup = html(createElement(ShipToView, { model: toShipToViewProps(shipToMain) }));

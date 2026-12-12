@@ -18,9 +18,9 @@ import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 import { RepackView } from "@/components/mgr/views/repack";
-import { repackCase } from "@/lib/mgr/fixtures/packaging";
+import { repackCase } from "./fixtures/packaging";
 import { NewOrderView } from "@/components/mgr/views/new-order";
-import { newOrderDraft } from "@/lib/mgr/fixtures/orders";
+import { newOrderDraft } from "./fixtures/orders";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { routeReason } from "@/lib/mgr/route-view";
 import { repackReason } from "@/lib/mgr/repack-view";
@@ -29,9 +29,9 @@ import { pickSheetPrintReason } from "@/lib/mgr/pick-sheet-view";
 import { vesselCapacityError, vesselReason } from "@/lib/mgr/vessel-detail-view";
 import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
 import { VesselForm } from "@/app/(app)/batches/vessel-form";
-import { vesselFv3 } from "@/lib/mgr/fixtures/production";
+import { vesselFv3 } from "./fixtures/production";
 import { ContractView } from "@/components/mgr/views/contract";
-import { contractEdit } from "@/lib/mgr/fixtures/purchasing";
+import { contractEdit } from "./fixtures/purchasing";
 import { prepReason, timelineReason, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { kegEventReason } from "@/lib/mgr/keg-fleet-view";
@@ -312,14 +312,13 @@ describe("other withheld buttons", () => {
 });
 
 describe("E.pick and E.searchPick empty", () => {
-  const empty = { text: "No vendors yet.", label: "Add a vendor", href: "/vendors", to: "Vendors" };
+  const empty = { text: "No vendors yet.", label: "Add a vendor", href: "/vendors" };
 
   it("says so and links to where the record is made when only the placeholder is offered", () => {
     const markup = html(E.pick("Vendor", "", [{ value: "", label: "Select vendor" }], { id: "v", empty }));
     expect(markup).toContain("No vendors yet.");
     const link = markup.match(/<a [^>]*>Add a vendor<\/a>/)?.[0];
     expect(link).toContain('href="/vendors"');
-    expect(link).toContain('data-to="Vendors"');
     expect(markup).toMatch(/aria-describedby="v-empty"/);
   });
 
@@ -444,7 +443,6 @@ describe("line errors in the views", () => {
     expect(markup).toMatch(new RegExp(`aria-describedby="${materialEmpty}"`));
     const link = markup.match(/<a [^>]*>Add a material<\/a>/)?.[0];
     expect(link).toContain('href="/materials"');
-    expect(link).toContain('data-to="Materials on hand"');
     expect(html(createElement(ContractView, { model: contractEdit }))).not.toMatch(/No vendors yet|No materials yet/);
   });
 

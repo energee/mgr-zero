@@ -1,7 +1,6 @@
 // components/mgr/search-palette.tsx — the live Search sheet: role-visible pages
 // and registered search_entities results, grouped by kind. Arrow keys move
-// between matches; Enter or a tap opens the destination. SearchView also draws
-// the explorer's fixture palette.
+// between matches; Enter or a tap opens the destination.
 "use client";
 
 import { useRouter } from "next/navigation";

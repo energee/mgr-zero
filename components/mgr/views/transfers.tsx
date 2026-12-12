@@ -19,7 +19,7 @@ export function TransfersView({
   return (
     <>
       {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New transfer"))}
-      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} tabs={model.workTabs} hrefs={workHrefs} />
+      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} hrefs={workHrefs} />
       {model.empty
         ? E.blank(model.empty)
         : model.rows.map((row) => (

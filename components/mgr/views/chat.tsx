@@ -34,7 +34,7 @@ function ChatPreviewGallery({ fixtures }: { fixtures: readonly ChatPreviewFixtur
   </section>;
 }
 
-/** Admin Chat settings, shared by the app and the screen inventory. The
+/** Admin Chat settings. The
  *  `fields`, `connection` and `delivery` slots draw the built-in view when
  *  left undefined and draw nothing when given `null`. `people` is the Linked
  *  people section (ChatLinkedPeopleView), drawn while Slack is connected (#1509).
@@ -89,7 +89,7 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
     start: preferences.quietStart?.slice(0, 5) ?? "", end: preferences.quietEnd?.slice(0, 5) ?? "", timezone: preferences.timezone,
   });
   return <>
-    {E.back(back, "My notification preferences", undefined, backHref, undefined, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
+    {E.back(back, "My notification preferences", undefined, backHref, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
     {preferences.link ? E.row(`Slack user ${preferences.link.external_user_id}`, "Linked to your MGR account", <Button variant="outline" disabled={busy} onClick={onUnlink}>Unlink my Slack</Button>) : howToLink}
     <SettingsSaveStatus busy={busy} saved={saved} error={error} />
     {preferences.preferences.map(({ reason, enabled, personalDestinationId }) => {

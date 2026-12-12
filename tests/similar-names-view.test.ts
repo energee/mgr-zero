@@ -20,8 +20,8 @@ describe("the near-duplicate name warning", () => {
   });
 
   it("links customers and brands to their pages and leaves a material as plain text", () => {
-    expect(similarNamePage("customer", "c")).toEqual({ href: "/customers/c", screen: "Customer detail" });
-    expect(similarNamePage("brand", "b")).toEqual({ href: "/catalog/brands/b", screen: "Brand" });
+    expect(similarNamePage("customer", "c")).toEqual({ href: "/customers/c" });
+    expect(similarNamePage("brand", "b")).toEqual({ href: "/catalog/brands/b" });
     const html = renderToStaticMarkup(note("material", ["Citra T-90"]));
     expect(html).toContain("Similar: Citra T-90");
     expect(html).not.toContain("<a");

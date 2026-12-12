@@ -26,7 +26,7 @@ export function VendorDetailView({ model, editAction, linkRows }: {
       {purchaseOrders && (
         <>
           {E.group("Open purchase orders")}
-          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} linkRows={linkRows} />}
+          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} />}
         </>
       )}
       {E.group("Default materials")}

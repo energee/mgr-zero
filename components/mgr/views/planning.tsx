@@ -29,7 +29,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
     {model.releaseBatches?.length ? <section aria-label="Planned batches" className="flex flex-col gap-1">
       {E.ttl("Planned batches")}
       {model.releaseBatches.map((batch) => <Fragment key={batch.key}>{E.row(
-        batch.href ? E.link(batch.title, "Brew day", batch.href) : batch.title,
+        batch.href ? E.link(batch.title, batch.href) : batch.title,
         batch.detail, release(batch), batch.warning ? "w" : "")}</Fragment>)}
     </section> : null}
     {model.empty ? E.blank(model.empty, undefined, (

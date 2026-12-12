@@ -3,13 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { NOTIFICATION_REASON_LABEL } from "../lib/chat/contracts";
-import { personalChatPreferences } from "../lib/mgr/fixtures/chat";
+import { personalChatPreferences } from "./fixtures/chat";
 import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { chatSettingIsSaved, type ChatSettingSave } from "../lib/mgr/chat-save-feedback";
 import { ChatDisconnectView, ChatLinkedPeopleView, ChatLinkConsentView, ChatHealthView, ChatSettingsView, ChatPersonalPreferencesView, ChatQuietHoursView, ChatSettingsFieldsView } from "../components/mgr/views/chat";
-import { SCREENS } from "../components/mgr/screens";
 import { personalQuietHoursReason, breweryQuietHoursReason } from "../lib/chat/quiet-hours";
-import { chatConnected, chatRecovery } from "../lib/mgr/fixtures/chat";
+import { chatConnected, chatRecovery } from "./fixtures/chat";
 
 it("derives quiet-hours readiness from the saved window and timezone, including reverts", () => {
   const initial = { start: "22:00", end: "06:00", timezone: "America/New_York" };
@@ -85,7 +84,7 @@ it("guards brewery quiet-hours submits for pristine, invalid, busy and changed d
 // #1509 owner decision: Brewery details owns Reading overdue after, because it
 // drives Today as well as Slack. Chat shows the value and links there.
 it("shows reading cadence read-only on Chat, linked to Brewery details (#1509)", () => {
-  const markup = renderToStaticMarkup(SCREENS.find(screen => screen.name === "Chat settings")!.body);
+  const markup = renderToStaticMarkup(createElement(ChatSettingsView, { health: chatConnected, timezone: "America/New_York", readingDueHours: 24 }));
   expect(markup).not.toContain('aria-label="Reading overdue after (hours)"');
   expect(markup).not.toContain("Save reading cadence");
   expect(markup).toContain("Reading overdue after");

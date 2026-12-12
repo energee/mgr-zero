@@ -17,9 +17,8 @@ it("allows shared E fields", async () => {
   expect(result.errorCount).toBe(0);
 });
 
-// The two documented exceptions are line-level disables, not rule gaps:
-// each file lints clean as committed and fails once its disable lines are removed.
-it.each(["components/mgr/qty.tsx", "components/mgr/venue.tsx"])("keeps the documented native-control exception in %s", async file => {
+// The shared quantity control's native input is a line-level exception, not a rule gap.
+it.each(["components/mgr/qty.tsx"])("keeps the documented native-control exception in %s", async file => {
   const source = readFileSync(file, "utf8");
   const restricted = async (text: string) => (await eslint.lintText(text, { filePath: file }))[0].messages.filter(message => message.ruleId === "no-restricted-syntax" && message.message.includes("Use E."));
   expect(await restricted(source)).toEqual([]);

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WeeklyCountCorrectionView, WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountView } from "../components/mgr/views/weekly-count";
-import { weeklyCount } from "../lib/mgr/fixtures/taproom";
+import { weeklyCount } from "./fixtures/taproom";
 import { readFileSync } from "node:fs";
 import { countDraftFromSnapshot, correctionStateFromReceipt, updateCountQuantity, beginCountAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";

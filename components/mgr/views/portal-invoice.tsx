@@ -29,7 +29,7 @@ export function PortalInvoiceView({
   question?: ReactNode;
   /** Live POST broker; inventory leaves the payment control inert. */
   paymentAction?: string;
-  /** Live: the order row is a link. Inventory leaves the tap to the explorer. */
+  /** Link to the order when permitted. */
   linkRows?: boolean;
 }) {
   const kind = model.kind === "credit_memo" ? "credit" : resolveVariant(variant, model.paid, model.payable);
@@ -52,7 +52,7 @@ export function PortalInvoiceView({
             {model.due ? E.row("Due", model.due) : null}
           </>
         ) : null}
-      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined, "Order detail") : null}
+      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined) : null}
       {E.tbl(["Item", "Qty", "Each", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.each, l.amount]), ["l", "r", "r", "r"])}
       {E.fld("Total", model.total)}
       {kind === "pay" ? (

@@ -2,8 +2,6 @@
 
 // The Wholesale fulfillment section of Settings: the portal's warehouse picker.
 // Picking a warehouse is the save (#1509); a failed save puts the picker back.
-// Shared by the Settings inventory frame and the live form; live passes
-// onSave/busy/error, the fixture passes none.
 // Only a location whose Uses include Warehouse is offered, so an empty picker
 // says that and links Edit locations (#1147).
 
@@ -26,7 +24,7 @@ export function PortalFulfillmentView({ locations, currentId, onSave, busy = fal
   locationsHref?: string;
 }) {
   const [locationId, setLocationId] = useState(locations.find(location => location.id === currentId)?.id ?? "");
-  const empty: PickEmpty = { text: "No location has Warehouse in its Uses. Add Warehouse to a location's Uses, then choose it here.", label: "Edit locations", href: locationsHref, to: "Locations" };
+  const empty: PickEmpty = { text: "No location has Warehouse in its Uses. Add Warehouse to a location's Uses, then choose it here.", label: "Edit locations", href: locationsHref };
   const pick = (next: string) => {
     if (busy || next === locationId) return;
     const previous = locationId;

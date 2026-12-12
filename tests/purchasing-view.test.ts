@@ -1,22 +1,20 @@
-// tests/purchasing-view.test.ts — PO, materials, and vendor adapters plus
-// HTML. Views own no sample data. Live NewPoForm / ReceiveForm / CountForm /
-// MaterialForm / VendorForm / ContractForm stay wrappers.
+// Purchasing views and domain presentation rules.
+import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
+import { draftControls, receiptControls } from "./fixtures/purchase-controls";
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { ContractView } from "../components/mgr/views/contract";
 import { ContractsView } from "../components/mgr/views/contracts";
 import { CycleCountView, CycleCountFooter } from "../components/mgr/views/cycle-count";
-import { E, splitPinned } from "../components/mgr/e";
+import { E } from "../components/mgr/e";
 import { NONE } from "../components/ui/select";
 import { MaterialView } from "../components/mgr/views/material";
 import { MaterialsOnHandView } from "../components/mgr/views/materials-on-hand";
 import { NewPoView } from "../components/mgr/views/new-po";
 import { PurchaseOrderRows, PurchaseOrdersView } from "../components/mgr/views/purchase-orders";
 import { ReceiptView } from "../components/mgr/views/receipt";
-import { ReceiptFixture } from "../components/mgr/fixture-adapters";
 import { ReceivePoView } from "../components/mgr/views/receive-po";
 import { VendorView } from "../components/mgr/views/vendor";
 import { VendorsView } from "../components/mgr/views/vendors";
@@ -24,8 +22,8 @@ import { VendorDetailView } from "../components/mgr/views/vendor-detail";
 import { toVendorDetailViewProps } from "../lib/mgr/vendor-detail-view";
 import {
   contractEdit, contractsList, cycleCountCans, materialCitra, materialsOnHandList,
-  correctReceiptPo, draftPoCanSource, editPoCanSource, newPoDraft, purchaseOrdersWarehouse, receiptPoPartial, receivePoSent, vendorDetail, vendorEdit, vendorsList,
-} from "../lib/mgr/fixtures/purchasing";
+  correctReceiptPo, draftPoCanSource, editPoCanSource, newPoDraft, receiptPoPartial, receivePoSent, vendorDetail, vendorEdit, vendorsList,
+} from "./fixtures/purchasing";
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
@@ -39,14 +37,26 @@ import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Purchase orders", () => {
+  it("uses material IDs rather than row keys and never manufactures selectable materials", () => {
+    const pick = vi.spyOn(E, "pick");
+    try {
+      htmlOf(createElement(NewPoView, { controls: draftControls(), model: {
+        vendor: "vendor", vendors: [{ id: "vendor", name: "Vendor" }], expected: "", materials: [],
+        lines: [{ key: "row-0", materialId: "", qty: "1", cost: "" }],
+      } }));
+      expect(pick.mock.calls.find(([label]) => label === "Material")?.slice(1, 3)).toEqual([
+        "", [{ value: "", label: "Select material", disabled: true }],
+      ]);
+    } finally { pick.mockRestore(); }
+  });
+
   it("Vendor, Material, Received into and Bin prompts are unavailable choices (#1388)", () => {
     const pick = vi.spyOn(E, "pick");
-    htmlOf(createElement(NewPoView, { model: newPoDraft }));
-    htmlOf(createElement(ReceivePoView, { model: receivePoSent }));
+    htmlOf(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
+    htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     const calls = [...pick.mock.calls];
     pick.mockRestore();
     for (const label of ["Vendor", "Material", "Received into", "Bin"]) {
@@ -61,23 +71,21 @@ describe("Purchase orders", () => {
     const model = toPurchaseOrdersViewProps({ title: "Purchase orders", rows: [
       { key: "po", title: "PO-0012 · Hop Co", detail: "received", href: "/purchase-orders/po" },
     ] });
-    const markup = renderToStaticMarkup(createElement(PurchaseOrdersView, { model, linkRows: true, createAction: null }));
+    const markup = renderToStaticMarkup(createElement(PurchaseOrdersView, { model, createAction: null }));
     expect(markup).toContain('href="/purchase-orders/po"');
     expect(markup).toContain('aria-label="Open"');
     expect(markup).not.toMatch(/>Open</);
   });
 
   // #1586: the vendor page draws its open orders with the list's own rows.
-  it("PurchaseOrderRows draws a draft's Mark sent act, a received order as a plain nav, and links on request", () => {
+  it("PurchaseOrderRows links a draft's next action and a received order's plain navigation", () => {
     const rows = [
       { key: "draft", title: "PO-0001 · Hop Co", detail: "Draft", verb: "Mark sent", tone: "info" as const, href: "/purchase-orders/draft" },
       { key: "done", title: "PO-0002 · Hop Co", detail: "Received", href: "/purchase-orders/done" },
     ];
-    const inert = htmlOf(createElement(PurchaseOrderRows, { rows }));
-    expect(inert).toMatch(/>Mark sent</);
-    expect(inert).toContain("PO-0002 · Hop Co");
-    expect(inert).not.toContain("href=");
-    const linked = htmlOf(createElement(PurchaseOrderRows, { rows, linkRows: true }));
+    const linked = htmlOf(createElement(PurchaseOrderRows, { rows }));
+    expect(linked).toMatch(/>Mark sent</);
+    expect(linked).toContain("PO-0002 · Hop Co");
     expect(linked).toContain('href="/purchase-orders/draft"');
     expect(linked).toContain('href="/purchase-orders/done"');
   });
@@ -124,13 +132,6 @@ describe("Purchase orders", () => {
     expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 day", observed: "No received orders yet", contracts: 1 });
   });
 
-  it("the Purchase orders inventory record is PurchaseOrdersView", () => {
-    const body = screen("Purchase orders").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Purchase orders").body)).toBe(true);
-    expect(body.type).toBe(PurchaseOrdersView);
-    expect(body.props.model).toEqual(toPurchaseOrdersViewProps(purchaseOrdersWarehouse));
-  });
-
   it("the live POs list links to a full-page shared New PO form", () => {
     const page = src("app/(app)/purchase-orders/page.tsx");
     expect(page).toMatch(/<PurchaseOrdersView\b/);
@@ -141,17 +142,11 @@ describe("Purchase orders", () => {
     expect(form).not.toMatch(/<CommandForm\b/);
   });
 
-  it("the New PO inventory record is NewPoView", () => {
-    const body = screen("New PO").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(NewPoView);
-    expect(body.props.model).toEqual(newPoDraft);
-  });
-
   it("shares decimal counts, untracked lot omission, errors and disabled saving", () => {
     const pick = vi.spyOn(E, "pick");
-    const html = htmlOf(createElement(NewPoView, {
-      model: { vendor: "vendor-id", vendors: [{ id: "vendor-id", name: "Actual vendor" }], expected: "", lines: [
-        { key: "line", title: "Actual material", detail: "each", qty: "1.5", cost: "" },
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(),
+      model: { vendor: "vendor-id", vendors: [{ id: "vendor-id", name: "Actual vendor" }], materials: [], expected: "", lines: [
+        { key: "line", materialId: "", qty: "1.5", cost: "" },
       ] }, submitting: true, messages: "Request failed",
     }));
     // Radix mounts option DOM after hydration; assert the shared pick's identity contract.
@@ -163,21 +158,14 @@ describe("Purchase orders", () => {
     expect(html).toContain("Saving…");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Expected lot");
-    expect(html).not.toContain('href="/purchase-orders"');
-    expect(htmlOf(createElement(NewPoView, { model: newPoDraft, footer: null }))).not.toContain("Save draft");
+    expect(html).toContain('href="/purchase-orders"');
     const page = src("app/(app)/purchase-orders/new/page.tsx");
     expect(page.indexOf('requirePagePermission(ctx, "create_purchase_order"')).toBeLessThan(page.indexOf('runPageQuery("list_vendors_and_contracts"'));
   });
 
-  it("the Receive PO inventory record is ReceivePoView", () => {
-    const body = screen("Receive PO").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ReceivePoView);
-    expect(body.props.model).toEqual(receivePoSent);
-  });
-
   it("receiving and correction show editable actual unit costs and refuse invalid costs", () => {
     for (const model of [receivePoSent, correctReceiptPo]) {
-      const html = htmlOf(createElement(ReceivePoView, { model }));
+      const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
       expect(html).toContain('aria-label="2-row · 55 lb bags unit cost"');
       expect(html).toContain('value="28.50"');
       for (const cost of ["-1", "21474836.48", "1e3", "not a price"]) {
@@ -202,19 +190,19 @@ describe("Purchase orders", () => {
   });
 
   it("submits closure through its own form, so Enter in the reason never submits the receipt or send form", () => {
-    const html = htmlOf(createElement(ReceivePoView, { model: receivePoSent }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     expect(html).toMatch(new RegExp(`<input[^>]*aria-label="Closure reason"[^>]*form="${CLOSURE_FORM_ID}"|<input[^>]*form="${CLOSURE_FORM_ID}"[^>]*aria-label="Closure reason"`));
     expect(html).toMatch(new RegExp(`<button[^>]*type="submit"[^>]*form="${CLOSURE_FORM_ID}"|<button[^>]*form="${CLOSURE_FORM_ID}"[^>]*type="submit"`));
   });
 
   it("renders reason-bearing closure controls on the shared receive view", () => {
-    const cancel = htmlOf(createElement(ReceivePoView, { model: receivePoSent }));
+    const cancel = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     expect(cancel).toContain("Cancel purchase order");
     expect(cancel).toContain("Closure reason");
-    const short = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, state: "partially_received", closure: "short" } }));
+    const short = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, state: "partially_received", closure: "short" } }));
     expect(short).toContain("Close short");
     expect(short).not.toContain("Cancel purchase order");
-    const closed = htmlOf(createElement(ReceivePoView, { model: { title: "Closed PO", state: "received", status: "closed short · Vendor cancelled remainder" } }));
+    const closed = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { title: "Closed PO", state: "received", status: "closed short · Vendor cancelled remainder" } }));
     expect(closed).toContain("Vendor cancelled remainder");
     expect(closed).not.toContain("Close short");
     expect(closed).not.toContain("Receive purchase order");
@@ -246,25 +234,25 @@ describe("Purchase orders", () => {
   });
 
   it("prints Receive's reason beside its own button, apart from the closure reason (#1485)", () => {
-    const html = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, locationId: "" } }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, locationId: "" } }));
     const button = html.match(/<button[^>]*>Receive purchase order<\/button>/)?.[0];
     expect(button).toContain('disabled=""');
     const id = button?.match(/aria-describedby="([^"]+)"/)?.[1];
     expect(html).toMatch(new RegExp(`<p id="${id}"[^>]*>Still needed: a location\\.</p>`));
   });
 
-  it("renders Receive purchase order without leaking live hrefs", () => {
-    expect(htmlOf(createElement(ReceivePoView, { model: receivePoSent }))).toMatch(/>Receive purchase order</);
-    expect(htmlOf(createElement(ReceivePoView, { model: receivePoSent }))).not.toMatch(/href="\/purchase-orders"/);
+  it("offers Receive purchase order and a route back to the purchase list", () => {
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }))).toMatch(/>Receive purchase order</);
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }))).toContain('href="/purchase-orders"');
   });
 
   it("draft receiving keeps counts read-only and only offers the send attestation", () => {
-    const html = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, state: "draft" } }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, state: "draft" } }));
     expect(html).toContain("Mark sent");
     expect(html).toContain("nothing is emailed");
     expect(html).not.toContain("Receive purchase order");
     expect(html).not.toContain('type="number"');
-    const receiving = htmlOf(createElement(ReceivePoView, { model: { title: "Actual PO", lines: [{ key: "line-id", title: "Actual material", detail: "expected 4", qty: "5.5", lot: "" }] } }));
+    const receiving = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { title: "Actual PO", lines: [{ key: "line-id", title: "Actual material", detail: "expected 4", qty: "5.5", lot: "" }] } }));
     expect(receiving).toContain('value="5.5"');
     expect(receiving).toContain("Lot code off the package");
     expect(receiving).toContain("Best by");
@@ -281,23 +269,21 @@ describe("Purchase orders", () => {
   });
 
   it("#1584 a draft puts Mark sent before Cancel, which folds behind a disclosure", () => {
-    expect(screen("Draft PO").body).toEqual(createElement(ReceivePoView, { model: draftPoCanSource }));
-    const html = htmlOf(createElement(ReceivePoView, { model: draftPoCanSource }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: draftPoCanSource }));
     expect(html.indexOf(">Mark sent<")).toBeGreaterThan(-1);
     expect(html.indexOf(">Mark sent<")).toBeLessThan(html.indexOf("Closure reason"));
     expect(html).toMatch(/<details[^>]*><summary[^>]*>Cancel purchase order<\/summary>/);
     expect(html).not.toMatch(/<details[^>]*open/);
     // Close short folds the same way after the receive verb.
-    const short = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, state: "partially_received", closure: "short" } }));
+    const short = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, state: "partially_received", closure: "short" } }));
     expect(short.indexOf(">Receive purchase order<")).toBeLessThan(short.indexOf("Closure reason"));
     expect(short).toMatch(/<summary[^>]*>Close remaining quantity<\/summary>/);
   });
 
-  it("#1584 a draft links Edit draft to the shared New PO form; the inventory link stays inert", () => {
-    expect(htmlOf(createElement(ReceivePoView, { model: draftPoCanSource }))).toMatch(/<a[^>]*href="#"[^>]*>Edit draft<\/a>/);
-    expect(htmlOf(createElement(ReceivePoView, { model: receivePoSent }))).not.toContain("Edit draft");
-    expect(screen("Edit PO").body).toEqual(createElement(NewPoView, { model: editPoCanSource }));
-    const html = htmlOf(createElement(NewPoView, { model: editPoCanSource }));
+  it("#1584 a draft links to its edit form and sent orders do not offer editing", () => {
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, editHref: "/purchase-orders/draft/edit" } }))).toMatch(/<a[^>]*href="\/purchase-orders\/draft\/edit"[^>]*>Edit draft<\/a>/);
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }))).not.toContain("Edit draft");
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: editPoCanSource }));
     expect(html).toContain(">Edit PO-0143<");
     expect(html).toContain("Save draft");
     const page = src("app/(app)/purchase-orders/[id]/edit/page.tsx");
@@ -305,13 +291,6 @@ describe("Purchase orders", () => {
     expect(page).toContain("<NewPoForm");
     expect(src("app/(app)/purchase-orders/new-po-form.tsx")).toMatch(/"update_purchase_order"/);
     expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toMatch(/editHref: `\/purchase-orders\/\$\{po\.id\}\/edit`/);
-  });
-
-  it("the Receipt inventory adapter mounts the same ReceiptView as the live route", () => {
-    const body = screen("Receipt").body as { type: unknown; props: { children: { type: unknown; props: { model: unknown } } } };
-    expect(body.type).toBe(ReceiptFixture);
-    expect(body.props.children.type).toBe(ReceiptView);
-    expect(body.props.children.props.model).toEqual(receiptPoPartial);
   });
 
 });
@@ -372,7 +351,7 @@ describe("receipt Bill presentation", () => {
     expect(html).toContain("Posting result unknown");
     expect(html).toContain("Retry exact Bill");
     expect(html).toContain("original provider request ID");
-    expect(html).toContain('data-preview-action="true"');
+    expect(html).toContain('aria-haspopup="dialog"');
   });
 
   it("makes a rejected Bill an explicit corrected attempt against the latest receipt, not an unknown retry", () => {
@@ -428,19 +407,11 @@ describe("receipt Bill presentation", () => {
 });
 
 describe("Materials", () => {
-  it("the Materials on hand inventory record is MaterialsOnHandView", () => {
-    const body = screen("Materials on hand").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(MaterialsOnHandView);
-    expect(body.props.model).toEqual(toMaterialsOnHandViewProps(materialsOnHandList));
-  });
-
-  it("the Cycle count inventory shares the complete view including its footer", () => {
-    const { rest, pin } = splitPinned(screen("Cycle count").body);
-    expect((rest[0] as { props: { model: unknown } }).props.model).toEqual(cycleCountCans);
-    expect(htmlOf(rest)).toContain("Cans · 16 oz");
-    expect(htmlOf(rest)).not.toContain("Record count");
-    expect(htmlOf(pin)).toBe(htmlOf(E.pin(createElement(CycleCountFooter))));
-    expect(src("app/(app)/materials/count-form.tsx")).toContain("footer={E.pin(<CycleCountFooter");
+  it("cycle count keeps the confirmation separate from the editable count", () => {
+    const html = htmlOf(createElement(CycleCountView, { model: cycleCountCans, footer: null }));
+    expect(html).toContain("Cans · 16 oz");
+    expect(html).not.toContain("Record count");
+    expect(htmlOf(createElement(CycleCountFooter))).toContain("Record count");
   });
 
   // #1165: the definitions list was the same rows with Edit for Count, so each row now offers both.
@@ -450,7 +421,6 @@ describe("Materials", () => {
     expect(html.match(/>Edit</g)).toHaveLength(materialsOnHandList.rows!.length * 2);
     expect(html.match(/>Edit<[\s\S]*?>Count</g)).toHaveLength(materialsOnHandList.rows!.length * 2);
     expect(html).not.toContain("Material definitions");
-    expect(SCREENS.find((s) => s.name === "Materials")).toBeUndefined();
     expect(src("app/(app)/materials/page.tsx")).not.toMatch(/definitions/);
   });
 
@@ -471,8 +441,8 @@ describe("Materials", () => {
     expect(html).toContain("<table");
     for (const header of ["Material", "Type", "On hand", "Lot-tracked", "Status"]) expect(html).toContain(`>${header}<`);
     expect(html).toContain(">1,262.5 lb<");
-    // No material page exists, so the name is plain text, not a tap.
-    expect(html).not.toMatch(/data-tap[^>]*>Citra</);
+    // No material page exists, so the name is plain text.
+    expect(html).not.toMatch(/<a[^>]*>Citra</);
   });
 
   it("the live page slots MaterialForm and CountForm into each row", () => {
@@ -504,34 +474,23 @@ describe("Materials", () => {
     // One unit: the field's suffix names it, so the label does not repeat it.
     expect(html).toMatch(/<label[^>]*>Counted<\/label>/);
     expect(html).not.toContain("Counted (kg)");
-    // Material is a read-only fact, not a tap with an Open arrow.
-    expect(html).not.toContain("data-tap");
+    // The material name is read-only, not a navigation link.
+    expect(html).not.toMatch(/<a[^>]*>Actual material</);
     // Preview count is filled, never an outlined button.
     expect(html).toMatch(/data-variant="secondary"[^>]*>(<[^>]*>)*Preview count/);
     expect(html).not.toContain('data-variant="outline"');
     expect(html).not.toContain("L-0774");
   });
 
-  it("the material inventory records share MaterialView for create and edit", () => {
-    const edit = screen("Edit material").body;
-    const create = screen("Add material").body;
-    expect(isValidElement(edit) && edit.type).toBe(MaterialView);
-    if (!isValidElement<{ model: typeof materialCitra }>(create)) throw new Error("Add material must mount MaterialView");
-    expect(create.type).toBe(MaterialView);
-    expect(create.props.model).toMatchObject({ name: "", kind: "", baseUnits: "1", purchaseUnit: "lb", unit: "lb", lotTracked: false });
+  it("material editing offers Save material and Default vendor", () => {
     const html = htmlOf(createElement(MaterialView, { model: materialCitra }));
     expect(html).toMatch(/>Save material</);
     expect(html).toMatch(/Default vendor/);
   });
 
   // docs/plans/jev-suggestions.md Task 8: a suggested kind shows on the empty Kind pick; Tab accepts it.
-  it("the Kind suggested inventory record shows the suggestion on the empty Kind pick", () => {
-    const suggested = screen("Kind suggested");
-    expect(suggested.surface).toBe("sheet");
-    if (!isValidElement<{ model: typeof materialCitra }>(suggested.body)) throw new Error("Kind suggested must mount MaterialView");
-    expect(suggested.body.type).toBe(MaterialView);
-    expect(suggested.body.props.model).toMatchObject({ name: "Citra T-90", kind: "", kindSuggestion: "hop" });
-    const html = htmlOf(suggested.body);
+  it("shows a suggested kind while the Kind pick is empty", () => {
+    const html = htmlOf(createElement(MaterialView, { model: { ...materialCitra, name: "Citra T-90", kind: "", kindSuggestion: "hop" } }));
     expect(html).toContain('id="material-kind-suggestion"');
     expect(html).toContain("Suggested: Hop. Press Tab or choose it in the list to accept.");
   });
@@ -603,7 +562,7 @@ describe("Materials", () => {
     }
   });
 
-  it("#1516 offers a Type pick, All types first, each type linking live and inert in the inventory", () => {
+  it("#1516 offers a Type pick with All types first and links each choice", () => {
     const [type] = toMaterialsScopes({ category: "hop", href: patch => `/materials?category=${patch.category}` });
     expect(type).toMatchObject({ label: "Type", value: "hop" });
     expect(type!.options.slice(0, 3)).toEqual([
@@ -611,15 +570,12 @@ describe("Materials", () => {
       { value: "malt", label: "Malt", href: "/materials?category=malt" },
       { value: "hop", label: "Hop", href: "/materials?category=hop" },
     ]);
-    expect(toMaterialsScopes({ category: "" })[0]!.options.every(option => option.href === undefined)).toBe(true);
   });
 
-  it("links the unfiltered empty list to Purchase orders and keeps inventory links inert", () => {
+  it("links an unfiltered empty list to Purchase orders, except when denied", () => {
     const model = toMaterialsOnHandViewProps({ rows: [], purchaseOrdersHref: "/purchase-orders" });
     const html = htmlOf(createElement(MaterialsOnHandView, { model }));
     expect(html).toMatch(/href="\/purchase-orders"[^>]*>Purchase orders</);
-    const inventory = htmlOf(createElement(MaterialsOnHandView, { model: toMaterialsOnHandViewProps({ rows: [] }) }));
-    expect(inventory).toMatch(/href="#"[^>]*>Purchase orders</);
     const filtered = htmlOf(createElement(MaterialsOnHandView, { model: toMaterialsOnHandViewProps({ rows: [], filtered: true, purchaseOrdersHref: "/purchase-orders" }) }));
     expect(filtered).not.toContain("Purchase orders");
     const populated = htmlOf(createElement(MaterialsOnHandView, { model: toMaterialsOnHandViewProps(materialsOnHandList) }));
@@ -674,13 +630,6 @@ describe("Materials", () => {
       expect(html).toContain("Once saved, this word can be changed but not cleared.");
     });
 
-    it("the inventory draws a saved word on Edit material and none on Add material", () => {
-      expect(materialCitra).toMatchObject({ soldBy: "box", soldBySaved: true });
-      const create = screen("Add material").body;
-      if (!isValidElement<{ model: typeof materialCitra }>(create)) throw new Error("Add material must mount MaterialView");
-      expect(create.props.model).toMatchObject({ soldBy: "", soldBySaved: false });
-    });
-
     it("the live material form sends the picked word, none when nothing is picked, seeded from the saved row", () => {
       const form = src("app/(app)/materials/material-form.tsx");
       expect(form).toMatch(/useState<string>\(material\?\.pack_name \?\? ""\)/);
@@ -716,11 +665,6 @@ describe("Materials", () => {
 });
 
 describe("Vendors", () => {
-  it("the Vendors inventory record is VendorsView", () => {
-    expect((screen("Vendors").body as { type: unknown }).type).toBe(VendorsView);
-    expect((screen("Vendors").body as { props: { model: unknown } }).props.model).toEqual(toVendorsViewProps(vendorsList));
-  });
-
   // #1516 item 8: the shared RecordTable, with Edit kept on each row (#1586 assumption A).
   it("draws vendors through RecordTable with Edit on each row", () => {
     const html = htmlOf(createElement(VendorsView, { model: toVendorsViewProps(vendorsList) }));
@@ -731,20 +675,15 @@ describe("Vendors", () => {
   });
 
   // #1586: a vendor's name opens its page.
-  it("vendor names are inert taps to Vendor detail in inventory and links live", () => {
-    const html = htmlOf(createElement(VendorsView, { model: toVendorsViewProps(vendorsList) }));
-    expect(html).toMatch(/data-tap="true" data-to="Vendor detail"[^>]*>Fictional Hop Supply</);
+  it("vendor names link to their detail pages and keep Edit available", () => {
     const live = htmlOf(createElement(VendorsView, { model: toVendorsViewProps(vendorsList), linkRows: true }));
     for (const row of vendorsList.rows!) expect(live).toContain(`href="/vendors/${row.key}"`);
     expect(live.match(/>Edit</g)).toHaveLength(vendorsList.rows!.length * 2);
   });
 
   // #1586: one vendor's page, drawn once for the inventory and the live route.
-  it("the Vendor detail inventory record is VendorDetailView over the fixture", () => {
-    const body = screen("Vendor detail").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(VendorDetailView);
-    expect(body.props.model).toEqual(toVendorDetailViewProps(vendorDetail));
-    const html = htmlOf(body as ReactNode);
+  it("vendor detail shows contracts, open orders and default materials", () => {
+    const html = htmlOf(createElement(VendorDetailView, { model: toVendorDetailViewProps(vendorDetail) }));
     for (const heading of ["Contracts", "Open purchase orders", "Default materials"]) expect(html).toContain(`>${heading}</h2>`);
     expect(html).toMatch(/committed · .* received · .* on order · .* available/);
     expect(html).toContain(">PO-");
@@ -757,8 +696,7 @@ describe("Vendors", () => {
     expect(html).toContain(">Default materials</h2>");
   });
 
-  it("the Vendor inventory record is VendorView", () => {
-    expect((screen("Vendor").body as { type: unknown }).type).toBe(VendorView);
+  it("vendor editing explains lead time and offers contact fields", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
@@ -773,9 +711,10 @@ describe("Vendors", () => {
     expect(form).not.toMatch(/<Label\b|<Input\b|<Select\b/);
   });
 
-  it("the Contracts inventory record is ContractsView", () => {
-    expect((screen("Contracts").body as { type: unknown }).type).toBe(ContractsView);
-    expect((screen("Contracts").body as { props: { model: unknown } }).props.model).toEqual(toContractsViewProps(contractsList));
+  it("contracts show commitments and available amounts", () => {
+    const html = htmlOf(createElement(ContractsView, { model: toContractsViewProps(contractsList) }));
+    expect(html).toContain("400 committed");
+    expect(html).toContain("38 lb available");
   });
 
   // #1586: the Vendors list and the vendor page build a contract row once.
@@ -797,9 +736,11 @@ describe("Vendors", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("the Contract inventory record is ContractView", () => {
-    expect((screen("Contract").body as { type: unknown }).type).toBe(ContractView);
-    const html = htmlOf(createElement(ContractView, { model: contractEdit }));
+  it("contract editing offers Save and Delete, while creation omits Delete", () => {
+    const onDelete = vi.fn(async () => true);
+    const remove = createElement(ConfirmDeleteControl, { title: "Delete contract", name: "Delete this contract?", warning: "This is permanent.", onDelete });
+    const html = htmlOf(createElement(ContractView, { model: contractEdit, remove }));
+    expect(onDelete).not.toHaveBeenCalled();
     expect(html).toMatch(/>Save contract</);
     expect(html).toMatch(/Contract number/);
     expect(html).toContain('aria-haspopup="dialog"');
@@ -888,32 +829,26 @@ describe("New PO lines", () => {
   });
 
   it("every row is required, removable when there is more than one, and a zero quantity is flagged once left", () => {
-    const noop = () => {};
-    const remove = vi.fn();
     const model = {
-      backHref: "/purchase-orders", vendor: "vendor", vendors: [{ id: "vendor", name: "Fictional Malt Supply" }],
+      vendor: "vendor", vendors: [{ id: "vendor", name: "Fictional Malt Supply" }],
       materials: [{ id: "malt", name: "2-row", purchase_uom: "bag", lot_tracked: false }], expected: "",
       lines: [
-        { key: "0", materialId: "malt", title: "2-row", detail: "", qty: "4", cost: "" },
-        { key: "1", materialId: "malt", title: "2-row", detail: "", qty: "0", cost: "" },
+        { key: "0", materialId: "malt", qty: "4", cost: "" },
+        { key: "1", materialId: "malt", qty: "0", cost: "" },
       ],
     };
-    const html = renderToStaticMarkup(createElement(NewPoView, { model, controls: { material: noop, quantity: noop, remove } }));
+    const html = renderToStaticMarkup(createElement(NewPoView, { controls: draftControls(), model }));
     const line = (n: number) => html.slice(html.indexOf(`Line ${n} material`), html.indexOf(`Line ${n} unit cost`));
     expect(line(1)).toContain("required");
-    // A live line waits for its quantity's blur (useTouchedLines); a drawn one shows the state it depicts.
+    // Field errors wait for the quantity's blur.
     expect(html).not.toContain('aria-invalid="true"');
-    const drawn = renderToStaticMarkup(createElement(NewPoView, { model, controls: { remove } }));
-    const drawnLine = (n: number) => drawn.slice(drawn.indexOf(`Line ${n} material`), drawn.indexOf(`Line ${n} unit cost`));
-    expect(drawnLine(1)).not.toContain('aria-invalid="true"');
-    expect(drawnLine(2)).toContain('aria-invalid="true"');
     expect(html.match(/>Remove</g)).toHaveLength(2);
-    const single = renderToStaticMarkup(createElement(NewPoView, { model: { ...model, lines: model.lines.slice(0, 1) }, controls: { remove } }));
+    const single = renderToStaticMarkup(createElement(NewPoView, { controls: draftControls(), model: { ...model, lines: model.lines.slice(0, 1) } }));
     expect(single).not.toContain(">Remove<");
   });
 
-  it("the inventory New PO draws Remove on its lines too, and none is flagged", () => {
-    const html = htmlOf(createElement(NewPoView, { model: newPoDraft }));
+  it("a complete New PO offers Remove on every line without field errors", () => {
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
     expect(html.match(/>Remove</g)).toHaveLength(newPoDraft.lines.length);
     expect(html).not.toContain('aria-invalid="true"');
   });
@@ -937,7 +872,7 @@ describe("New PO lines", () => {
     expect(poLineCents({ qty: "-4", cost: "9.40" })).toBeUndefined();
     expect(poTotalCents([{ qty: "40", cost: "28.50" }, { qty: 4, cost: "9.40" }])).toBe(117760);
     expect(poTotalCents([{ qty: "40", cost: "28.50" }, { qty: 4, cost: "" }])).toBeUndefined();
-    const html = htmlOf(createElement(NewPoView, { model: newPoDraft }));
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
     expect(html).toContain("Line total $1,140.00");
     expect(html).toContain("PO total $1,181.32");
   });
@@ -949,7 +884,7 @@ describe("New PO lines", () => {
     expect(leadTimeNote("2026-12-10", "2026-12-20", vendor)).toBeUndefined();
     expect(leadTimeNote("2026-12-10", "", { ...vendor, lead_time_days: null })).toBeUndefined();
     expect(leadTimeNote("2026-12-10", "2026-12-17", undefined)).toBeUndefined();
-    const html = htmlOf(createElement(NewPoView, { model: { ...newPoDraft, expectedNote: "Today plus 7 days: the lead time set on Fictional Hops." } }));
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expectedNote: "Today plus 7 days: the lead time set on Fictional Hops." } }));
     expect(html).toContain("Today plus 7 days: the lead time set on Fictional Hops.");
     expect(html).toMatch(/aria-describedby="[^"]*expected-note/);
   });
@@ -1002,7 +937,7 @@ it("receipt history uses frozen units and names and exposes explicit revision li
 });
 
 describe("past PO Expected date (#1489)", () => {
-  const html = (expected: string) => htmlOf(createElement(NewPoView, { model: { ...newPoDraft, expected, today: "2026-10-23" } }));
+  const html = (expected: string) => htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expected, today: "2026-10-23" } }));
   it("warns before the brewery's today without blocking Save draft", () => {
     expect(html("2026-10-03")).toContain("This expected date is in the past for your brewery. You can still save the PO.");
     expect(html("2026-10-24")).not.toContain("in the past");

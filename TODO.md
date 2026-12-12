@@ -6,18 +6,14 @@ Refreshed 2026-10-10 against main at `b180c6e7`. Waves 1–4 and 6 are done:
 every issue they listed is closed. What is done is in `.agents/PROGRESS.md`;
 what is in flight is the open PR list.
 
-Every ungated MGR inventory screen maps to a live route.
-This describes route coverage, not finished workflow behavior.
-
 Local sources for implementation and verification:
 
 | Concern | Source |
 | --- | --- |
 | Product decisions | `.agents/superpowers/specs/2026-09-27-v1-completeness-audit.md` |
 | Concept ownership | `.agents/ARCHITECTURE.md` |
-| Inventory drawing | `components/mgr/screens.tsx` |
-| Live route mapping | `lib/mgr/screen-routes.ts` |
-| Executable inventory counts | `tests/app-screen-parity.test.ts` |
+| Live routes and actions | `app/(app)/layout.tsx` and `lib/mgr/nav.ts` |
+| UI verification | `tests/live-navigation.test.ts` and `tests/workflow-permissions.test.ts` |
 | Local reference validation | `tests/todo-links.test.ts` |
 
 The user merges green PRs. Hosted changes, dependencies and unresolved product

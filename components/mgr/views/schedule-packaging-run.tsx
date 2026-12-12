@@ -23,7 +23,7 @@ export function SchedulePackagingRunView({ model, controls = {}, messages, foote
     {E.ttl("Source")}
     {E.pick("Brand", model.brandId, model.brandOptions, { id: "schedule-run-brand", onChange: controls.brand, placeholder: "Brand", required: Boolean(controls.brand), empty: catalogHref === null
       ? { text: "No brands yet. An admin or sales member can add a brand in Catalog." }
-      : { text: "No brands yet.", label: "Add a brand in Catalog", to: "Catalog", href: catalogHref } })}
+      : { text: "No brands yet.", label: "Add a brand in Catalog", href: catalogHref } })}
     {E.pick("Source tank · optional", model.occupancyId, model.sourceOptions, { id: "schedule-run-source", onChange: controls.source, displayValue: model.source || undefined, empty: { text: "No occupied tanks yet. Leave the source blank and pick it before starting the run." } })}
     {model.sourceDetail ? E.fld("In the tank", model.sourceDetail) : null}
     {E.ttl("Planned outputs")}
@@ -40,7 +40,7 @@ export function SchedulePackagingRunView({ model, controls = {}, messages, foote
       </>)}</div>)
       : E.info(model.brandId ? <>This brand has no packages yet. {catalogHref === null
         ? "An admin or sales member can add a package in Catalog."
-        : <Link href={catalogHref ?? "#"} data-to="Catalog">Add a package in Catalog</Link>}</> : "Pick a brand to plan its packages.")}
+        : <Link href={catalogHref ?? "#"}>Add a package in Catalog</Link>}</> : "Pick a brand to plan its packages.")}
     {model.leftInSource ? E.fld(model.leftLabel, model.leftInSource) : null}
     {model.sourceWarning ? E.note(model.sourceWarning) : null}
     {E.ttl("Materials")}

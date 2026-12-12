@@ -57,7 +57,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
           {model.receipt.lines.length > 0 && <RecordTable sortable={false} headers={["Stock", "Recorded", "Counted", "Result"]} align={["l", "r", "r", "l"]}
             rows={model.receipt.lines.map(line => ({ key: line.key, href: null, note: line.detail || undefined, cells: [line.name, line.recorded, line.counted, line.result] }))} />}
           {hasAnyRole(model.roles, ["admin"]) && model.receipt.canCorrect && (correction !== undefined ? correction : model.receipt.correctionForm && <WeeklyCountCorrectionView state={model.receipt.correctionForm} />)}
-          <Button variant="outline" className="self-start" asChild><Link href={model.worksheetHref ?? "#"} data-to="Weekly count" onClick={onWorksheet ? event => { event.preventDefault(); event.stopPropagation(); onWorksheet(); } : undefined}>Count worksheet</Link></Button>
+          <Button variant="outline" className="self-start" asChild><Link href={model.worksheetHref ?? "#"} onClick={onWorksheet ? event => { event.preventDefault(); event.stopPropagation(); onWorksheet(); } : undefined}>Count worksheet</Link></Button>
         </section>}
         {E.ttl("Recent saved counts")}
         {model.history.length === 0 ? E.blank("No saved counts yet") : model.history.map(count => <div key={count.key}>{E.nav(count.date, count.detail, "", undefined, count.href)}</div>)}
@@ -159,7 +159,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)]">
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
         {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : state.attempt.kind === "submitting" ? "Recording…" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting",
-          reason: reason && next ? <button type="button" data-preview-action className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
+          reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
       </div>
       </div>
     </form>

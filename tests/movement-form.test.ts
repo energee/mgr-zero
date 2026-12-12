@@ -113,7 +113,7 @@ it("explains the disabled Bin and names untracked stock without migration jargon
   expect(noBins).toContain("No bins at this location");
 });
 
-it("Record movement carries the irreversible fill, as its inventory frame draws it: a movement is append-only (#1113)", () => {
+it("Record movement carries the irreversible fill: a movement is append-only (#1113)", () => {
   expect(render({ initial: { ...filled, type: "production_in" } })).toMatch(/<button[^>]*type="submit"[^>]*data-variant="irreversible"[^>]*>Record movement<\/button>|<button[^>]*data-variant="irreversible"[^>]*type="submit"[^>]*>Record movement<\/button>/);
 });
 

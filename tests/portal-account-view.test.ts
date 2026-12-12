@@ -1,14 +1,13 @@
 // tests/portal-account-view.test.ts — Account and Portal Me adapters plus
-// HTML. Views own no sample data; this file does not import SCREENS or app/.
+// HTML. Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PortalAccountView } from "../components/mgr/views/portal-account";
 import { PortalMeView } from "../components/mgr/views/portal-me";
-import { portalAccountRidgeline, portalMeRidgeline } from "../lib/mgr/fixtures/portal-account";
-import { RIDGELINE } from "../lib/mgr/fixtures/demo";
+import { portalAccountRidgeline, portalMeRidgeline } from "./fixtures/portal-account";
+import { RIDGELINE } from "./fixtures/demo";
 import { money } from "../lib/mgr/money";
 import { toPortalAccountViewProps } from "../lib/mgr/portal-account-view";
 import { toPortalMeViewProps } from "../lib/mgr/portal-me-view";
@@ -93,19 +92,8 @@ describe("Portal Me view", () => {
   });
 });
 
-describe("inventory and live Account", () => {
-  it("the Account inventory record is PortalAccountView", () => {
-    const body = SCREENS.find((s) => s.name === "Account")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Account")!.body)).toBe(true);
-    expect(body.type).toBe(PortalAccountView);
-    expect(body.props.model).toEqual(toPortalAccountViewProps(portalAccountRidgeline));
-  });
+describe("live Account", () => {
 
-  it("the Portal Me inventory record is PortalMeView", () => {
-    const body = SCREENS.find((s) => s.name === "Portal Me")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(PortalMeView);
-    expect(body.props.model).toEqual(toPortalMeViewProps(portalMeRidgeline));
-  });
 
   it("the live Account page mounts PortalAccountView with no second E.* tree", () => {
     const src = readFileSync("app/(portal)/portal/account/page.tsx", "utf8");

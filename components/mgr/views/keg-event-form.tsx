@@ -1,15 +1,14 @@
-// components/mgr/views/keg-event-form.tsx — the complete Record keg event
-// surface shared by the live command adapter and Keg fleet inventory fixture.
+// components/mgr/views/keg-event-form.tsx — Record keg event's fields and
+// command dialog/sheet.
 "use client";
 
 import { useId, useState, type FormEventHandler, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { KEG_EVENT_REASONS, KEG_SIZES } from "@/lib/mgr/enums";
 import { REASON_EFFECT, REASON_LABEL, SIZE_LABEL } from "@/lib/mgr/keg-labels";
-import { kegEventFieldErrors, kegEventReason, mayHaveKegCustomer, needsKegCustomer, withLocationBin, type KegEventOptions, type KegEventValue } from "@/lib/mgr/keg-fleet-view";
+import { kegEventFieldErrors, kegEventReason, mayHaveKegCustomer, needsKegCustomer, type KegEventOptions, type KegEventValue } from "@/lib/mgr/keg-fleet-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 const SIZE_OPTIONS = KEG_SIZES.map((value) => ({ value, label: SIZE_LABEL[value] }));
@@ -70,7 +69,7 @@ export function KegEventPresentation({ open, onOpenChange, trigger, value, optio
           {E.submit("Record keg event", { form: formId, reason, submitting, busy: "Recording…" })}
         </CommandFormFooter>
       </>}>
-      <form id={formId} data-preview-action onInvalidCapture={() => setAttempted(true)} onSubmit={(event) => {
+      <form id={formId} onInvalidCapture={() => setAttempted(true)} onSubmit={(event) => {
         setAttempted(true);
         if (reason) { event.preventDefault(); event.stopPropagation(); }
         else onSubmit(event);
@@ -79,22 +78,4 @@ export function KegEventPresentation({ open, onOpenChange, trigger, value, optio
       </form>
     </CommandForm>
   );
-}
-
-/** Inventory-only controlled fixture. It never submits a command and closing
- *  discards local edits. Its bins carry no location, so a changed location
- *  clears the bin rather than keep one from the old location. */
-export function KegEventFixtureForm({ initialValue, options }: { initialValue: KegEventValue; options: KegEventOptions }) {
-  const [open, setOpen] = useState(true);
-  const [value, setValue] = useState(initialValue);
-  const setOpenAndReset = (next: boolean) => {
-    setOpen(next);
-    if (!next) setValue(initialValue);
-  };
-  const submit: FormEventHandler<HTMLFormElement> = (event) => {
-    event.preventDefault();
-    setOpenAndReset(false);
-  };
-  return <KegEventPresentation open={open} onOpenChange={setOpenAndReset} trigger={<Button data-preview-action size="sm">Record keg event</Button>}
-    value={value} options={options} onChange={(next) => setValue(withLocationBin(value, next, () => ""))} onSubmit={submit} />;
 }

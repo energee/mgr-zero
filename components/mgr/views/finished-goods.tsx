@@ -25,7 +25,7 @@ function Available({ row, shortfallHref }: { row: FinishedGoodsRowView; shortfal
   return (
     <span className="inline-flex flex-col items-end text-destructive">
       {row.atp}
-      <Link href={shortfallHref} data-to="Pars and allocation" className={RECORD_LINK}>Shortfall</Link>
+      <Link href={shortfallHref} className={RECORD_LINK}>Shortfall</Link>
     </span>
   );
 }
@@ -37,37 +37,20 @@ export function FinishedGoodsView({
   countHref,
   movements,
   pagination,
-  linkRows,
 }: {
   model: FinishedGoodsViewModel;
-  /** Live: Record movement, or null for a user who may not record one; null
-   *  also drops each row's Record movement. The inventory leaves it out and
-   *  draws the header's and the rows' Record movement inert. */
   createAction?: ReactNode;
-  /** Where Add SKU in Catalog goes; null hides it for a user who may not
-   *  create a SKU. The inventory leaves it out and the button stays inert. */
   addSkuHref?: string | null;
-  /** Where the header's Record taproom count goes (Weekly count records
-   *  taproom stock only); null hides it when denied. The inventory leaves it
-   *  out and the button stays inert. */
   countHref?: string | null;
   /** Already-authorized history rows, never a second drawing. */
   movements: FinishedGoodsMovements;
-  /** The live page's movement pages; the inventory fixture leaves it out. */
   pagination?: HistoryNavigationProps;
-  /** Live: the name and Shortfall go to their pages. Inventory leaves the name
-   *  an inert tap and Shortfall "#". Each names its screen in data-to, because
-   *  tests/mgr-screens.test.ts requires it of every link whose text is not a
-   *  screen name. */
-  linkRows?: boolean;
 }) {
-  const to = (href: string) => (linkRows ? href : "#");
-  const record = createAction !== undefined ? createAction : E.btn("Record movement");
   const filtered = movements.type && movements.type.value !== "all" ? movements.type.options.find((option) => option.value === movements.type?.value)?.label : undefined;
   // A reader who may do none of them gets a bare title, not an empty action row.
   // On a phone the buttons share lines instead of taking one each.
-  const actions = record || countHref !== null || addSkuHref !== null
-    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{record}{countHref !== null && E.btn("Record taproom count", "g", countHref)}{addSkuHref !== null && E.btn("Add SKU in Catalog", "g", addSkuHref)}</div>
+  const actions = createAction || countHref || addSkuHref
+    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{createAction}{countHref && E.btn("Record taproom count", "g", countHref)}{addSkuHref && E.btn("Add SKU in Catalog", "g", addSkuHref)}</div>
     : undefined;
   return (
     <>
@@ -78,7 +61,7 @@ export function FinishedGoodsView({
         sortable={false}
         // The action column needs no visible header: its button names the verb.
         // The phone list leaves the column out; SKU detail has the same button.
-        headers={["SKU", "On hand", "Allocated", "Available", ...(record ? [<span key="action" className="sr-only max-md:hidden">Record movement</span>] : [])]}
+        headers={["SKU", "On hand", "Allocated", "Available", ...(createAction ? [<span key="action" className="sr-only max-md:hidden">Record movement</span>] : [])]}
         align={["l", "r", "r", "r", "l"]}
         rows={model.rows.map((row) => ({
           key: row.key,
@@ -88,12 +71,11 @@ export function FinishedGoodsView({
             <Fragment key="name">{row.brand && <span className="sr-only">{row.brand} · </span>}{row.name}</Fragment>, row.onHand,
             // A zero is quiet, so a real allocation stands out.
             row.allocated === "0" ? <span key="allocated" className="text-muted-foreground">0</span> : row.allocated,
-            <Available key="available" row={row} shortfallHref={to(row.shortfallHref)} />,
+            <Available key="available" row={row} shortfallHref={row.shortfallHref} />,
             // Rows offer Record movement whenever the header does.
-            ...(record ? [row.movementHref && <span key="action" className="max-md:hidden">{E.act("Record movement", "primary", linkRows ? row.movementHref : undefined)}</span>] : []),
+            ...(createAction ? [row.movementHref && <span key="action" className="max-md:hidden">{E.act("Record movement", "primary", row.movementHref)}</span>] : []),
           ],
-          href: linkRows ? row.href : undefined,
-          to: "SKU detail",
+          href: row.href,
         }))}
       />}
       {E.ttl("Movements")}

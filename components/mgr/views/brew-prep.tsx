@@ -16,10 +16,9 @@ import { materialSourceKey } from "@/lib/mgr/material-source";
 import { BREW_DAY_STAGES } from "@/lib/mgr/recipe-process-view";
 import { sentenceCase } from "@/lib/mgr/labels";
 
-/** The batch detail's two tabs; each names the screen it opens in the explorer.
- *  Live passes `hrefs` (the batch page's `?tab=` links), so a tab opens its page; the inventory's tabs stay inert. */
+/** Batch detail tabs use the page’s `?tab=` links. */
 export function BrewTabs({ on, hrefs }: { on: 0 | 1; hrefs?: Record<string, string> }) {
-  return <TabBar names={["Prep", "Brew day"]} on={on} cls="w-fit" to={{ Prep: "Brew prep", "Brew day": "Brew day timeline" }} hrefs={hrefs} label="Batch step" />;
+  return <TabBar names={["Prep", "Brew day"]} on={on} cls="w-fit" hrefs={hrefs} label="Batch step" />;
 }
 
 /** Pulled packs (decimals allowed) × pack size, plus loose base units from a partly used bag. A material with no pack
@@ -107,7 +106,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
   const reason = prepReason(value), noStock = noStockNote(value), unsourced = value.ingredients.find(needsSource);
   const lineId = (key: string) => `${id}-${key}-line`, qtyId = (key: string) => `${id}-${key}-qty`;
   const reasonTap = reason && unsourced
-    ? <button type="button" data-preview-action className="text-left underline underline-offset-2" onClick={() => { document.getElementById(lineId(unsourced.key))?.scrollIntoView({ block: "center" }); document.getElementById(qtyId(unsourced.key))?.focus({ preventScroll: true }); }}>{reason}</button>
+    ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { document.getElementById(lineId(unsourced.key))?.scrollIntoView({ block: "center" }); document.getElementById(qtyId(unsourced.key))?.focus({ preventScroll: true }); }}>{reason}</button>
     : reason;
   return <>
     {E.back("Batches", model.title, undefined, model.backHref)}
@@ -125,7 +124,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
             return <div key={row.key} id={lineId(row.key)}>
               {E.row(row.name, <DetailParts text={pullDetail(row)} />, "", pullTone(row), undefined, <div className="flex flex-wrap items-center gap-2">
                 <PackQuantity row={row} id={fieldId} onChange={patch => patchLine(row.key, patch)} disabled={submitting} />
-                {isShort(row) && <Button type="button" size="sm" variant="outline" data-preview-action onClick={() => document.getElementById(fieldId)?.focus()}>Short</Button>}
+                {isShort(row) && <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(fieldId)?.focus()}>Short</Button>}
                 {choosing === row.key
                   ? <SourcePick row={row} choices={choices} disabled={submitting} onChange={source => patchLine(row.key, { source })} />
                   : !row.source && (value.sources === undefined || choices.length > 0) && E.submit("Choose lot", { type: "button", size: "sm", variant: "outline", disabled: submitting, onClick: choices.length ? () => setChoosing(row.key) : undefined })}
@@ -137,7 +136,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
       <CellarPlan rows={model.later} />
       {messages}
       <BrewFooter>
-        <Button type="button" variant="outline" data-preview-action onClick={onPrint}>Print pull list</Button>
+        <Button type="button" variant="outline" onClick={onPrint}>Print pull list</Button>
         {E.submit("Done pulling", { reason: reasonTap, submitting })}
       </BrewFooter>
     </form>

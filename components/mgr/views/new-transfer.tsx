@@ -33,14 +33,14 @@ function Pick({ label, value, options, onChange, disabled, empty, placeholder }:
 
 /** A chosen location with no bins. Bins are added on Locations, by the same
  *  Admin and Warehouse who make transfers and repacks (RepackView shares it). */
-export const NO_BINS: PickEmpty = { text: "This location has no bins.", label: "Open Locations", href: "/locations", to: "Locations" };
+export const NO_BINS: PickEmpty = { text: "This location has no bins.", label: "Open Locations", href: "/locations" };
 
 /** An empty SKU picker's note. `href` is Catalog for a user who may create a
  *  SKU, undefined in the inventory (the link stays "#"), or null, and then the
  *  note names who can. RecordMovementView shares it. */
 export const noSkus = (href: string | null | undefined): PickEmpty => href === null
   ? { text: "No SKUs yet. An admin or sales member adds them in Catalog." }
-  : { text: "No SKUs yet.", label: "Add a SKU", href, to: "Catalog" };
+  : { text: "No SKUs yet.", label: "Add a SKU", href };
 
 export function NewTransferView({
   model,

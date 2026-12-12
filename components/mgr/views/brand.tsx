@@ -150,7 +150,7 @@ export function BrandView({
             </div>
             <div className="flex flex-col gap-1">
               <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
-              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", "Price groups", pricingHref)}</FieldDescription>
+              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", pricingHref)}</FieldDescription>
             </div>
           </div>
           {model.suggestion && (model.suggestion.kind === "group"
@@ -196,7 +196,7 @@ export function BrandView({
                 ? E.info("Choose a price group and save the brand before adding pours or setting prices.")
                 : <FieldDescription>
                   {model.sells.pours.length ? "Pours are servings from the tap, shared by every brand on this price group." : "No pours on this price group yet. Pours are servings from the tap, not SKUs."}
-                  {linkRows !== false && <> {E.link("Edit pours", "Price groups", linkRows ? model.sells.priceGroupHref : undefined)}</>}
+                  {linkRows !== false && <> {E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}</>}
                 </FieldDescription>}
               {E.ttl("Compliance", "compliance")}
               {model.compliance.map((row) => (

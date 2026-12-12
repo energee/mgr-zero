@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WorkList } from "../app/(app)/work/work-list";
-import { SCREENS } from "../components/mgr/screens";
+import { WorkView } from "../components/mgr/views/work";
+import { workWarehouse } from "./fixtures/work";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
 import { workHrefsFor } from "../components/mgr/work-tabs";
@@ -31,13 +32,6 @@ describe("Work task layout (#1259)", () => {
     expect(html).toContain('href="/replenishment"');
   });
 
-  it.each([["Pick sheet", "Pick"], ["Pars and allocation", "Replenishment"]])("keeps %s inventory on the same task view with inert navigation", (name, title) => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === name)!.body));
-    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-    expect(html).toContain('role="tablist"');
-    expect(html).not.toMatch(/href="\/(?:work|pick|replenishment)"/);
-  });
-
   it("keeps task navigation role-filtered without adding nonexistent Work result kinds", () => {
     expect(workHrefsFor(["warehouse"])).toMatchObject({ pick: "/pick", replenishment: "/replenishment" });
     expect(workHrefsFor(["sales"]).pick).toBeUndefined();
@@ -57,16 +51,17 @@ describe("Work task layout (#1259)", () => {
     expect(sales).toContain('href="/replenishment"');
   });
 
-  it("draws the inventory Work navigation in the shared filter bar without live destinations", () => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === "Work")!.body));
+  it("draws task destinations in the same Work filter bar", () => {
+    const html = renderToStaticMarkup(createElement(WorkView, {
+      model: { ...toWorkViewProps(workWarehouse), workHrefs: workHrefsFor(["warehouse"]) },
+    }));
     expect(html.match(/role="tablist"/g)).toHaveLength(1);
-    expect(html).toMatch(/<a\b[^>]*href="#"[^>]*>Pick<\/a>/);
-    expect(html).toMatch(/<a\b[^>]*href="#"[^>]*>Replenishment<\/a>/);
-    expect(html).not.toMatch(/href="\/(?:pick|replenishment)"/);
+    expect(html).toMatch(/<a\b[^>]*href="\/pick"[^>]*>Pick<\/a>/);
+    expect(html).toMatch(/<a\b[^>]*href="\/replenishment"[^>]*>Replenishment<\/a>/);
   });
 
   it("draws the Work rows as Today's dense queue table, one row per item with its verb (rows-like-today task 2)", () => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === "Work")!.body));
+    const html = renderToStaticMarkup(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     expect(html.match(/<table/g)).toHaveLength(1);
     expect(html).toContain("[&amp;_td]:py-1");
     expect(html).not.toContain('data-slot="item"');

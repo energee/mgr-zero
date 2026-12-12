@@ -1,15 +1,13 @@
 // tests/shop-view.test.ts — Shop and Review order adapters plus HTML.
-// Views own no sample data; this file does not import SCREENS or app/.
+// Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { ReviewOrderFooter, ReviewOrderView } from "../components/mgr/views/review-order";
-import { splitPinned } from "../components/mgr/e";
 import { ShopView } from "../components/mgr/views/shop";
 import { BrandHeading } from "../components/mgr/views/brand-heading";
-import { ridgelineReviewOrder, ridgelineShop } from "../lib/mgr/fixtures/portal";
+import { ridgelineReviewOrder, ridgelineShop } from "./fixtures/portal";
 import { toQuotedReviewOrderViewProps, toReviewOrderViewProps } from "../lib/mgr/review-order-view";
 import { effectiveRequestedDate, fillPallet, fitSuggestions, orderRequestedDate, shipGroups, toShopViewProps, type ShopCatalogItem } from "../lib/mgr/shop-view";
 
@@ -91,7 +89,7 @@ describe("Shop view", () => {
     expect(toQuotedReviewOrderViewProps(ridgelineReviewOrder.quote!, {}, ridgelineShop.catalog).lines.map((l) => l.qtyLabel)).toEqual(["Hazy IPA · ½ bbl keg quantity", "Pils · case · 24×16 oz quantity"]);
   });
 
-  it("null footer omits inventory Review and ship-to", () => {
+  it("null footer omits Review and ship-to", () => {
     const html = htmlOf(createElement(ShopView, {
       model: toShopViewProps(ridgelineShop),
       footer: null,
@@ -152,22 +150,7 @@ describe("Review order view", () => {
   });
 });
 
-describe("inventory and live Shop", () => {
-  it("the Shop inventory record is ShopView painted from that fixture", () => {
-    const body = SCREENS.find((s) => s.name === "Shop")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Shop")!.body)).toBe(true);
-    expect(body.type).toBe(ShopView);
-    expect(body.props.model).toEqual(toShopViewProps(ridgelineShop));
-  });
-
-  it("the Review order inventory record is ReviewOrderView painted from that fixture, with its actions pinned", () => {
-    const { rest, pin } = splitPinned(SCREENS.find((s) => s.name === "Review order")!.body);
-    const view = rest[0] as { type: unknown; props: { model: unknown } };
-    expect(view.type).toBe(ReviewOrderView);
-    expect(view.props.model).toEqual(toReviewOrderViewProps(ridgelineReviewOrder));
-    expect(htmlOf(pin)).toMatch(/Place order · \$948\.00 before tax/);
-  });
-
+describe("live Shop", () => {
   it("the live Shop delegates to Cart which mounts both shared views", () => {
     const src = readFileSync("app/(portal)/portal/page.tsx", "utf8");
     expect(src).toMatch(/<Cart\b/);

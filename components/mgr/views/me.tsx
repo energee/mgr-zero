@@ -1,6 +1,6 @@
 // components/mgr/views/me.tsx — shared staff Me drawing inside MeSheet: who
 // you are, your brewery, and your own settings, Chat and gravity unit (#1513).
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { BotIcon } from "@hugeicons/core-free-icons";
 import { E } from "@/components/mgr/e";
 import { SlackMark } from "@/components/mgr/brand-icons";
@@ -8,11 +8,10 @@ import { GravityUnitControls } from "@/components/mgr/views/units";
 import { navAbout } from "@/lib/mgr/nav";
 import type { MeViewModel } from "@/lib/mgr/me-view";
 
-export function MeView({ model, footer, switchAction, avatar, chatHref, agentsHref, units }: {
+export function MeView({ model, footer, switchAction, chatHref, agentsHref, units }: {
   model: MeViewModel;
   footer?: ReactNode;
   switchAction?: (formData: FormData) => void | Promise<void>;
-  avatar?: ReactElement;
   /** Live: /settings/chat. The inventory row stays inert. */
   chatHref?: string;
   /** Live: /settings/agents. The inventory row stays inert. */
@@ -22,7 +21,7 @@ export function MeView({ model, footer, switchAction, avatar, chatHref, agentsHr
 }) {
   return (
     <>
-      {model.name ? E.row(model.name, model.roles.join(", "), "", "", avatar ?? E.face({ className: "size-10" })) : null}
+      {model.name ? E.row(model.name, model.roles.join(", "), "", "", E.face({ name: model.name, className: "size-10" })) : null}
       {E.fld("Signed in as", model.email)}
       {E.ttl("Brewery")}
       {model.breweries.map((brewery) => <Fragment key={brewery.id ?? brewery.name}>{E.row(

@@ -66,14 +66,14 @@ describe("the reading sheet on a phone", () => {
     expect(input(view("sg"), "fr-gravity")).toContain('inputMode="decimal"');
     expect(input(view("plato"), "fr-gravity")).not.toContain("inputMode");
   });
-  it("opens a live sheet on Temperature, and leaves an inventory frame's focus alone", () => {
+  it("focuses Temperature only for editable readings", () => {
     expect(input(view("sg", () => {}), "fr-temp")).toContain("autofocus");
     expect(input(view("sg"), "fr-temp")).not.toContain("autofocus");
   });
   it("fills the field's width with a labelled stepper", () => {
     expect(view("sg")).toContain("_[data-slot=button-group]]:w-full");
   });
-  it("stacks its live actions full width, as the inventory frame does", () => {
+  it("stacks its actions full width", () => {
     expect(readFileSync("app/(app)/cellar/[occupancyId]/reading/reading-form.tsx", "utf8")).toMatch(/footer=\{E\.pin\(<FermentationReadingActionsView[^\n]*, READING_PIN\)\}/);
   });
   it("gives the reason its own line above the buttons on a desk row", () => {

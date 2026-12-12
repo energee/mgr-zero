@@ -97,7 +97,7 @@ export function CatalogView({
       {E.back("More", "Catalog", firstBrand ? null : <div className="flex flex-wrap gap-2 *:w-fit">
         {colaAction !== undefined ? colaAction : E.btn("Bulk process COLAs", "g")}
         {brandAction}
-      </div>, model.backHref, undefined, E.help("Catalog holds your brands, formats, and SKUs. Save a brand, then turn on its formats under Sells as to create the SKUs you sell."))}
+      </div>, model.backHref, E.help("Catalog holds your brands, formats, and SKUs. Save a brand, then turn on its formats under Sells as to create the SKUs you sell."))}
       {model.showControls && controls}
       {model.empty
         ? E.blank(model.empty, undefined, firstBrand ? brandAction : undefined)

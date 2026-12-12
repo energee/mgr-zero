@@ -49,7 +49,7 @@ export function OfflineOutboxView({ rows, busy = false, notice, onDismissNotice,
             <div className="min-w-0 flex-1"><p className="text-sm font-medium">{row.label}</p><p className="text-xs text-muted-foreground">{row.status}</p></div>
             <div className="flex flex-wrap gap-2">
               {row.retryable && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onRetry?.(row.id)}>Retry exact reading</Button>}
-              {row.fixHref && <Button asChild size="sm" variant="outline"><Link href={row.fixHref} data-to={row.fixTo}>Fix</Link></Button>}
+              {row.fixHref && <Button asChild size="sm" variant="outline"><Link href={row.fixHref}>Fix</Link></Button>}
               <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => onDiscard?.(row.id)}>Discard</Button>
             </div>
           </div>
@@ -73,12 +73,11 @@ function effectDescription(effect: ComposerEffect) {
   ].filter(Boolean).join(" · ");
 }
 
-export function ComposerProposalView({ query, effects, warnings, openHref, openTo, onOpen, onDismiss, onCommit, committing = false, locked = false }: {
+export function ComposerProposalView({ query, effects, warnings, openHref, onOpen, onDismiss, onCommit, committing = false, locked = false }: {
   query?: string;
   effects: ComposerEffect[];
   warnings: string[];
   openHref?: string;
-  openTo?: string;
   onOpen?: () => void;
   onDismiss?: () => void;
   onCommit?: () => void;
@@ -98,7 +97,7 @@ export function ComposerProposalView({ query, effects, warnings, openHref, openT
       {warnings.map((warning) => <Alert key={warning} className="mt-2"><AlertDescription>{warning}</AlertDescription></Alert>)}
       <p className="mt-2 text-xs text-muted-foreground">The server assigns document numbers on commit. Editing any field requires a fresh preview.</p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
-        {openHref && (locked ? <Button type="button" variant="outline" disabled>Open as form <DirectionIcon label="Open" /></Button> : <Button asChild variant="outline"><Link href={openHref} data-to={openTo} onClick={onOpen}>Open as form <DirectionIcon label="Open" /></Link></Button>)}
+        {openHref && (locked ? <Button type="button" variant="outline" disabled>Open as form <DirectionIcon label="Open" /></Button> : <Button asChild variant="outline"><Link href={openHref} onClick={onOpen}>Open as form <DirectionIcon label="Open" /></Link></Button>)}
         <Button type="button" variant="ghost" onClick={onDismiss} disabled={locked}>Dismiss</Button>
         <Button type="button" onClick={onCommit} disabled={!onCommit || committing}>{committing ? "Recording…" : "Commit movement"}</Button>
       </div>

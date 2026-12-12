@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { E } from "../components/mgr/e";
 import { ImportView } from "../components/mgr/views/import";
 import { IMPORT_FIELDS, validateImportRows, type ImportKind } from "../lib/import-csv";
-import { importPreview } from "../lib/mgr/fixtures/import";
+import { importPreview } from "./fixtures/import";
 
 it("keeps missing mappings and preview cells empty rather than undefined", () => {
   const pick = vi.spyOn(E, "pick");

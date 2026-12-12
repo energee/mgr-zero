@@ -8,8 +8,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
 
-/** The staff-facing movement kinds, in the staff guide's order. The live form
- *  and the inventory frame both list these (#1168). sale_removal and
+/** The staff-facing movement kinds, in the staff guide's order. sale_removal and
  *  taproom_transfer come from order flows, so they are not entered here. */
 export const MOVEMENT_TYPES = [
   "opening_balance", "production_in", "adjustment", "depletion",

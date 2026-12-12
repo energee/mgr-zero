@@ -41,7 +41,6 @@ export function VendorsView({
           rows={model.rows.map((row) => ({
             key: row.key,
             href: linkRows ? row.href : undefined,
-            to: "Vendor detail",
             cells: [
               row.name, row.status, row.leadTime, row.observed, row.contracts,
               <span key="action">{rowTrailing ? rowTrailing(row) : E.act("Edit")}</span>,

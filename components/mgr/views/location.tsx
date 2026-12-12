@@ -61,7 +61,7 @@ export function LocationView({
   return (
     <>
       {/* Read-only, the bins note is the page's ⓘ; editing, LocationFields shows it beside the fields. */}
-      {E.back("Locations", model.name, headerAction, model.backHref, undefined, readOnly ? E.help(BINS_NOTE) : undefined)}
+      {E.back("Locations", model.name, headerAction, model.backHref, readOnly ? E.help(BINS_NOTE) : undefined)}
       {readOnly ? (
         <>
           {E.fld("Uses", model.usesLabel)}

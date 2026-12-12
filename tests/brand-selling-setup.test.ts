@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { BrandView } from "@/components/mgr/views/brand";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
 import { toCatalogViewProps } from "@/lib/mgr/catalog-view";
-import { brandHazy } from "@/lib/mgr/fixtures/catalog";
+import { brandHazy } from "./fixtures/catalog";
 
 const emptyBrand = { ...brandHazy.brand, price_group_id: null, skus: [], pours: [] };
 

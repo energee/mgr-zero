@@ -71,7 +71,7 @@ export const addPourTrigger = (pour: string, group: string) => (
 export function PriceGroupsView({
   model,
   createAction,
-  renderGroup = (row) => E.link(row.name, "Price group"),
+  renderGroup = (row) => E.link(row.name),
   renderCell = (channel, row, col, value) => <PriceCellInput label={`${row.name} · ${model.formats[col]} on ${channel.name}`} value={value ?? ""} />,
   renderAddPour = (row, pour) => addPourTrigger(pour, row.name),
   back,
@@ -94,7 +94,7 @@ export function PriceGroupsView({
   const edge = channel?.folded.lastIndexOf(false);
   return (
     <>
-      {E.back(back?.label ?? "More", "Price groups", createAction !== undefined ? createAction : E.btn("New price group"), back?.href, undefined, E.help("Price groups down, formats across. A beer sits on one group and a customer on one channel; the cell where they meet is the price."))}
+      {E.back(back?.label ?? "More", "Price groups", createAction !== undefined ? createAction : E.btn("New price group"), back?.href, E.help("Price groups down, formats across. A beer sits on one group and a customer on one channel; the cell where they meet is the price."))}
       {model.groupCount === 0 ? E.blank("Add a price group, then put each brand on one from Catalog.")
         : !channel ? E.blank("No sale channels yet")
         : <ArrowKeyGrid data-price-grid className="group/grid flex shrink-0 flex-col gap-2">

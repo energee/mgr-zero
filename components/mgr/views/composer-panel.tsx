@@ -24,11 +24,10 @@ function subscribeToFocus(onChange: () => void) {
 /** Shared staff-shell entry point and overlay; live and inventory supply the conversation.
  *  One Ask MGR button opens and closes the panel; Back to page or Escape also
  *  closes it, and focus returns to Ask MGR (#1512). */
-export function ComposerPanelView({ children, open, onOpenChange, container }: {
+export function ComposerPanelView({ children, open, onOpenChange }: {
   children: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  container?: HTMLElement | null;
 }) {
   const isMobile = useIsMobile();
   // Radix forms own focus and accessibility while layered above this Base UI panel.
@@ -91,7 +90,7 @@ export function ComposerPanelView({ children, open, onOpenChange, container }: {
       changeOpen(nextOpen);
     }} modal={isMobile && !foregroundDialogOpen && panelHasFocus} disablePointerDismissal>
       <Button ref={askRef} type="button" variant={chatOpen ? "secondary" : "outline"} size="sm" onClick={() => changeOpen(!chatOpen)} aria-controls={panelId} aria-expanded={chatOpen} aria-keyshortcuts="Meta+K Control+K" title="Ask MGR (⌘K / Ctrl+K)">Ask MGR</Button>
-      <Dialog.Portal container={container} keepMounted>
+      <Dialog.Portal keepMounted>
         <Dialog.Popup
           id={panelId}
           ref={panelRef}
@@ -102,7 +101,7 @@ export function ComposerPanelView({ children, open, onOpenChange, container }: {
         >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
             <Dialog.Title className="font-semibold">Ask MGR</Dialog.Title>
-            <Button type="button" variant="ghost" size="sm" data-preview-action onClick={() => changeOpen(false)}>Back to page</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => changeOpen(false)}>Back to page</Button>
           </div>
           <Dialog.Description className="sr-only">Chat with your brewery data. Closing keeps your conversation and unsent message.</Dialog.Description>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
