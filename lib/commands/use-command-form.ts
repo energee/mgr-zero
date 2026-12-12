@@ -141,7 +141,9 @@ export const orUndef = (s: string) => s || undefined;
  * a reset, for a sheet prefilled from outside (a chat handoff, a deep link).
  */
 export function useCommandForm(name: string, opts: { build: () => unknown; reset: () => void; onSuccess?: (data: unknown) => void; defaultOpen?: boolean; target?: string; validationFields?: readonly string[] }) {
-  const { error, failure, fieldErrors, setError, run: runAction } = useCommandAction(undefined, opts.validationFields);
+  // A target locks the row across commands: a sheet that sends one of two commands (Cellar transfer) cannot
+  // send the other while the first one's outcome is unknown.
+  const { error, failure, fieldErrors, setError, run: runAction } = useCommandAction(opts.target, opts.validationFields);
   const [open, setOpenState] = useState(opts.defaultOpen ?? false);
   // The command in flight: `submitting` is the form's own verb, `busy` any.
   const [running, setRunning] = useState<string | null>(null);
