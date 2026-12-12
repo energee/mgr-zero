@@ -37,8 +37,8 @@ import Link from "next/link";
 import * as React from "react";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 
-/** Selected outline toggle painted with the primary pair instead of the faint
- *  bg-muted wash, for choices that must read at a glance (Location Uses, #493). */
+/** Selected toggle painted with the primary pair instead of the faint
+ *  bg-muted wash, for choices that must read at a glance (Location Uses, #493; E.chips). */
 export const BRIGHT_ON = "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground";
 
 /** Row modifiers from the wireframe: w = needs attention, ok = current, dis = gated. */
@@ -320,10 +320,12 @@ export const E = {
   ),
   /** A forward arrow read as "to"; null draws it decorative (aria-hidden). */
   arrow: (label: string | null = "to") => <DirectionIcon label={label} />,
+  /** One choice of a few, drawn borderless (the owner rejects bordered controls); the chosen chip
+   *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page. */
   chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string }) => (
-    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} variant="outline" size="sm" className="flex-wrap justify-start">
+    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
       {arr.map((c) => (
-        <ToggleGroupItem key={c} value={c}>{c}</ToggleGroupItem>
+        <ToggleGroupItem key={c} value={c} className={BRIGHT_ON}>{c}</ToggleGroupItem>
       ))}
     </ToggleGroup>
   ),
