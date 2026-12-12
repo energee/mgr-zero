@@ -4,6 +4,7 @@ import { z } from "zod";
 import { runCommand } from "@/lib/commands/registry";
 import { quotePortalOrder } from "@/lib/commands/portal";
 import { QboOAuthClient, refreshQboCredentials } from "@/lib/qbo";
+import type { PortalQuote } from "@/lib/mgr/review-order-view";
 import { readPortalQuoteTaxTokens } from "@/lib/supabase/integration-tokens";
 import "@/lib/commands/all";
 import {
@@ -68,6 +69,53 @@ describe("portal order quote", () => {
 
     expect(await orderCount(fixture.brewery.id)).toBe(before);
     await expect(submit()).resolves.toMatchObject({ order_id: expect.any(String) });
+  });
+
+  it("submits a saved draft at the newly reviewed channel price and one-way fee", async () => {
+    const f = await setup();
+    expect((await admin.from("skus").update({ container_source: null, keg_pool_id: null }).eq("id", f.catalog.skuId)).error).toBeNull();
+    expect((await admin.from("sale_channels").update({ one_way_keg_fee_cents: 100 }).eq("id", f.customer.saleChannelId)).error).toBeNull();
+    const draft = await runCommand("portal_create_order", quoteInput(f), f.ctx) as { order_id: string };
+    const channel = await admin.from("sale_channels").select("id").eq("brewery_id", f.brewery.id).eq("name", "DTC").single();
+    expect(channel.error).toBeNull();
+    expect((await admin.from("sale_channels").update({ one_way_keg_fee_cents: 900 }).eq("id", channel.data!.id)).error).toBeNull();
+    expect((await admin.from("customers").update({ sale_channel_id: channel.data!.id }).eq("id", f.customer.customerId)).error).toBeNull();
+
+    const quote = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+    expect(quote).toMatchObject({
+      subtotalCents: 19800, oneWayFeeCents: 1800,
+      lines: [{ unitPriceCents: 9900 }],
+    });
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const input = { quoteId: quote.quoteId, orderId: draft.order_id };
+    expect(await runCommand("portal_submit_quote", input, f.ctx, execution)).toEqual({ order_id: draft.order_id });
+    expect((await admin.from("orders").select("sale_channel_id,status").eq("id", draft.order_id).single()).data)
+      .toEqual({ sale_channel_id: channel.data!.id, status: "submitted" });
+    expect((await admin.from("order_lines").select("unit_price_cents,one_way_fee_cents").eq("order_id", draft.order_id)).data)
+      .toEqual([{ unit_price_cents: 9900, one_way_fee_cents: 900 }]);
+    expect(await runCommand("portal_submit_quote", input, f.ctx, execution)).toEqual({ order_id: draft.order_id });
+    expect(sql(`select count(*) from order_events where order_id='${draft.order_id}' and event='submitted'`)).toEqual(["1"]);
+  });
+
+  it("clears a saved draft's requested date when the reviewed quote asks for no date", async () => {
+    const f = await setup();
+    const draft = await runCommand("portal_create_order", quoteInput(f), f.ctx) as { order_id: string };
+    const quote = await runCommand("portal_quote_order", { ...quoteInput(f), requestedShipDate: null }, f.ctx) as PortalQuote;
+    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id }, f.ctx);
+    expect((await admin.from("orders").select("requested_ship_date,status").eq("id", draft.order_id).single()).data)
+      .toEqual({ requested_ship_date: null, status: "submitted" });
+  });
+
+  it("submits a saved draft from the fulfillment source shown on its new quote", async () => {
+    const f = await setup();
+    const draft = await runCommand("portal_create_order", quoteInput(f), f.ctx) as { order_id: string };
+    const source = await seedLocation(f.brewery.id, { name: "New portal warehouse" });
+    await runCommand("set_portal_fulfillment_source", { locationId: source.id }, f.adminCtx);
+    const quote = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+    expect(quote.source.id).toBe(source.id);
+    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id }, f.ctx);
+    expect((await admin.from("orders").select("from_location_id,status").eq("id", draft.order_id).single()).data)
+      .toEqual({ from_location_id: source.id, status: "submitted" });
   });
 
   it("replays a committed submit after quote expiry and catalog change without a duplicate", async () => {

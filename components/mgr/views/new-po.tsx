@@ -77,7 +77,7 @@ export function NewPoView({ model, controls = {}, messages, footer, submitting =
               {E.edit("Unit cost ($)", cost, "number", undefined, {
                 onChange: controls.cost ? value => controls.cost?.(index, value) : undefined,
                 onBlur: () => touched.touch(index),
-                min: "0", step: "0.01", placeholder: "Optional", id: `${id}-cost-${index}`, "aria-label": `Line ${index + 1} unit cost`,
+                min: "0", step: "any", placeholder: "Optional", id: `${id}-cost-${index}`, "aria-label": `Line ${index + 1} unit cost`,
                 error: errors.cost,
               })}
             </FieldGroup>

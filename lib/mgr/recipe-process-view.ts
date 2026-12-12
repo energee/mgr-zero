@@ -189,7 +189,7 @@ const durationOk = (s: string) => !numberNotationError(s) && isNumber(s) && isPo
 export const mashStepReason = (f: MashStepFields) => submitReason([
   ...(f.name.trim() ? [] : ["a step name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
-  ...(durationOk(f.minutes) ? [] : ["a duration above zero"]),
+  ...(durationOk(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
 ]);
 export type FermentationStageFields = { name: string; kind: string; tempF: string; days: string };
 export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });

@@ -151,6 +151,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     // What is still unordered, as each placed order's lines leave the cart.
     let left = qty;
     let placed = 0;
+    let stagedRest = false;
     const queue: (QuotedOrder | null)[] = !attempt && purpose === "submit" ? quotes! : [null];
     try {
       let id = "";
@@ -169,31 +170,29 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         // What is still unsent once this order is staged: the orders after it. A retried submit sent only its own request's lines.
         const sent = order?.lines ?? (purpose === "submit" ? active.fields.lines : null);
         const rest = sent ? unsentQty(left, sent) : {};
-        // A draft being submitted still holds every line until its order is placed, so the rest is saved only after.
         const fromDraft = Boolean(order && draftId && index === 0);
-        const keepRest = Object.keys(rest).length > 0 && !fromDraft;
+        const keepRest = Object.keys(rest).length > 0;
         id = await executePortalAttempt(active, sessionStorage, command, next => {
           active = next; setAttempt(next);
           if ("orderId" in next.input) setDraftId(next.input.orderId ?? null);
-          // Retire this request's lines from the browser-wide cart once it is staged, before it is
-          // sent: the exact request lives only in this tab's sessionStorage, so lines left
-          // behind would reopen elsewhere as unsent and invite a duplicate order. The
-          // orders after it are unsent, so they stay. `!initial`, not `keepWorking`: a request
-          // recovered after a reload came from a new cart too; a later order of a split cart has saved its rest.
-          if (keepRest) saveWorkingCart(() => localStorage, scope, { fields, qty: rest, offers, shipWith }, items);
-          // A retry was staged once already: what the browser cart holds now is the unsent rest.
+          // The exact request is durable in this tab. Keep only its unsent
+          // remainder in the browser-wide cart before transport: submitting a
+          // saved draft replaces its lines even when the response is lost.
+          if (keepRest) {
+            saveWorkingCart(() => localStorage, scope, { fields, qty: rest, offers, shipWith }, items);
+            stagedRest = true;
+          }
+          // A retry's browser cart already holds its unsent rest. A saved draft
+          // with no rest must leave an unrelated working cart alone.
           else if (!attempt && (!initial || index > 0)) clearWorkingCart(() => localStorage, scope);
         });
         setAttempt(null); active = null; placed += 1;
         // The cart on screen is left alone until the run ends: changing it here would re-save lines already ordered.
         if (sent) left = rest;
-        if (fromDraft) {
-          // The draft is now that order: the orders after it are new, and are an unsent cart until staged.
-          setDraftId(null);
-          if (Object.keys(rest).length) saveWorkingCart(() => localStorage, scope, { fields, qty: rest, offers, shipWith }, items);
-        }
+        // The draft is now that order; any later groups are a new cart.
+        if (fromDraft) setDraftId(null);
       }
-      if (attempt && Object.keys(left).length) {
+      if (attempt?.purpose === "submit" && Object.keys(left).length) {
         // The retried order was one of several: the rest was never sent, so it stays as a new cart to review.
         setDraftId(null); setQty(left); setReview(false); setQuotes(null);
         saveWorkingCart(() => localStorage, scope, { fields, qty: left, offers, shipWith }, items);
@@ -205,7 +204,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
       if (err instanceof CommandResponseError && canRetireCommandFailure(err.status, active?.requestId === attempt?.requestId, err.code)) {
         // A definitive refusal proves no order exists, so the unlocked cart is kept again.
         // After an order of a split cart was placed, what is left is a new cart even when it began as a draft.
-        try { sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null); if (keepWorking || placed) saveWorkingCart(() => localStorage, scope, { fields, qty: left, offers, shipWith }, items); }
+        try {
+          sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
+          if (keepWorking || placed) saveWorkingCart(() => localStorage, scope, { fields, qty: left, offers, shipWith }, items);
+          // A refused first submit leaves the saved draft intact, including its
+          // later groups. Do not also expose those groups as a new cart.
+          else if (stagedRest) clearWorkingCart(() => localStorage, scope);
+        }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
         // The orders already placed leave the cart; the refused one and those after it stay to be fixed.
         if (placed) setQty(left);
