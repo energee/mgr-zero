@@ -1,4 +1,5 @@
-// components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output and material history.
+// components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output and material history;
+// first, when its tank holds only a small heel, the prompt with the Complete batch slot.
 import type { ReactNode } from "react";
 import { PackagingMaterialHistory, PackagingMaterialCorrection } from "./packaging-materials";
 import { E } from "@/components/mgr/e";
@@ -10,13 +11,17 @@ export type { RunClosedViewModel };
 export function RunClosedView({
   model,
   action,
+  complete,
 }: {
   model: RunClosedViewModel;
   action?: ReactNode | null;
+  /** Complete batch for the run's batch, drawn under model.heel. */
+  complete?: ReactNode;
 }) {
   return (
     <>
       {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref, "Packaging runs")}
+      {model.heel ? <>{E.info(model.heel)}{complete}</> : null}
       {E.fld("Brand", model.brand)}
       {E.fld("Source", model.source)}
       {E.fld("Planned", formatDate(model.plannedOn))}

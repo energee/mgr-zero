@@ -537,8 +537,11 @@ describe("post-merge HTTP API maintainer", () => {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
       writeFileSync(join(repo, path), text);
     };
+    // The pre-push hook exports GIT_DIR and friends; strip them so git acts on
+    // the temp repository, not the real one.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))) as NodeJS.ProcessEnv;
     const git = (...args: string[]) => {
-      const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      const result = spawnSync("git", args, { cwd: repo, encoding: "utf8", env });
       if (result.status !== 0) throw new Error(result.stderr);
       return result.stdout;
     };
@@ -575,7 +578,7 @@ describe("post-merge HTTP API maintainer", () => {
       const workflow = parse(read(".github/workflows/http-api-agent.yml"));
       const validation = workflow.jobs.maintain.steps.find((step: { id?: string }) => step.id === "validate").run as string;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
-        cwd: repo, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: join(repo, ".git", "output") },
+        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(repo, ".git", "output") },
       });
       check(repo, result);
     } finally {

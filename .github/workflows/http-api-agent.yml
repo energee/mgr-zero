@@ -24,10 +24,12 @@ concurrency:
 
 jobs:
   maintain:
+    # Not after a bot's merge (Dependabot, dreaming, the documentation agent): none
+    # registers a command or declares a screen read. The weekly run still heals.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref != 'docs/http-api' && !contains(github.event.pull_request.body, 'API: none'))
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref != 'docs/http-api' && github.event.pull_request.user.type != 'Bot' && !contains(github.event.pull_request.body, 'API: none'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

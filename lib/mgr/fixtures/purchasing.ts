@@ -25,6 +25,7 @@ export const purchaseOrdersWarehouse: PurchaseOrdersSnapshot = {
 export const newPoDraft: NewPoViewModel = {
   vendor: "Fictional Malt Supply",
   expected: "2026-09-10",
+  expectedNote: "Today plus 7 days: the lead time set on Fictional Malt Supply.",
   lines: [
     { key: "malt", materialId: "malt", title: "2-row · 55 lb bags", detail: "lot-tracked", qty: 40, cost: "$28.50", lot: "CM-26-4410" },
     { key: "citra", materialId: "citra", title: "Citra · 44 lb boxes", detail: "lot-tracked", qty: 4, cost: "$9.40", lot: "2026-CIT-77" },
@@ -216,8 +217,8 @@ export const vendorDetail: VendorDetailSnapshot = {
   },
   purchaseOrders: [{ id: "po141", po_no: 141, status: "sent", closed_at: null, ordered_on: "2026-09-03", expected_on: "2026-09-10", lines_open: 1 }],
   materials: [
-    { id: "citra", name: "Citra 2026", category: "hop", purchase_uom: "each", active: true },
-    { id: "mosaic", name: "Mosaic 2025", category: "hop", purchase_uom: "each", active: false },
+    { id: "citra", name: "Citra 2026", category: "hop", purchase_uom: "each", pack_name: "box", active: true },
+    { id: "mosaic", name: "Mosaic 2025", category: "hop", purchase_uom: "each", pack_name: "box", active: false },
   ],
 };
 

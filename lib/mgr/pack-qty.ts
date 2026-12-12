@@ -44,6 +44,10 @@ const PACK_PLURALS: Record<PackName, string> = { bag: "bags", sack: "sacks", box
 /** What to call several packs: the pack word's plural ("bags"), or "packs" for a material with no word. */
 export const packNoun = (packName: PackName | null): string => (packName ? PACK_PLURALS[packName] : "packs");
 
+/** The word a material's unit reads as everywhere it is shown: the plural of its pack word when it is counted in
+ *  "each" and sold by a word (a bottle of hop kief reads "bottles"), else the unit itself ("lb"). */
+export const unitWord = (unit: string, packName: PackName | null | undefined): string => (unit === "each" && packName ? packNoun(packName) : unit);
+
 /** A material's pack: base units per pack, its base unit, and the word it is sold by. */
 export type Pack = { factor: number; unit: string; packName: PackName | null };
 

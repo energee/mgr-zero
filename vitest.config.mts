@@ -178,7 +178,8 @@ const pureTests = [
   "tests/orders-review-view.test.ts",
   "tests/pick-sheet-view.test.ts",
   "tests/mgr-nav.test.ts",
-  "tests/work-task-layout.test.ts"
+  "tests/work-task-layout.test.ts",
+  "tests/run-closed-heel.test.ts"
 ];
 
 export default defineConfig({

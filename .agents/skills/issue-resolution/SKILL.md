@@ -10,8 +10,8 @@ guessing which checkout, branch, or artifact the number names.
 
 ## Establish the target
 
-Run `.agents/skills/orient/SKILL.md` first and obey its confirmation pause. Do
-not work around changes in the current checkout. After confirmation:
+Run `.agents/skills/orient/SKILL.md` first. If it stops on a red flag, wait
+for the user. Do not work around changes in the current checkout. Then:
 
 1. Try `gh pr view <number>` first, then `gh issue view <number>` if it is not a
    PR. Read the title, body, base/head branches, merge state, and linked context.
@@ -55,7 +55,8 @@ Run `scripts/land-pr.sh <pr>` from the PR's worktree; never merge `main` by
 hand (AGENTS.md Negative 19). It merges `origin/main` and resolves only a
 `supabase/migrations.lock.json` conflict. On any other conflict it exits 2 and
 leaves the merge in progress: resolve those hunks as below, commit, and rerun
-it. Do not rebase a pushed branch to make history linear.
+it. Do not rebase a pushed branch to make history linear. Its other exit codes
+are in `.agents/skills/land/SKILL.md`.
 
 Resolve each hunk by intent:
 
