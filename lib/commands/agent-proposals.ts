@@ -95,7 +95,7 @@ defineCommand({
   agentHidden: true,
   compensation: "Cannot be undone; ask the agent to propose the change again.",
   handler: async (ctx, { proposalId: id }) => {
-    await unwrap(ctx.db.rpc("decline_agent_proposal", { p_proposal: id }));
+    await unwrap(ctx.db.rpc("decline_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id }));
     return { status: "declined" };
   },
 });

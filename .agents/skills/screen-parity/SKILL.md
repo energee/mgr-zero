@@ -64,7 +64,10 @@ for interface work. Schema, migrations, RPCs, and database-backed tests are
 normal work; run them on the throwaway `mgr_test` stack (`scripts/test-db.sh`;
 parallel sessions share it under a lock). A screen marked `SCHEMA-GATE` in its
 `writes` waits on a named product or schema decision: say what is missing and
-leave it gated; do not decide it inline. A screen-only change is proved by the
+leave it gated; do not decide it inline. The token alone is the gate
+(`lib/mgr/screen-routes.ts`), so a note in `writes` that merely mentions it
+silently drops that screen from the live inventory; put migration notes in
+`spec`. A screen-only change is proved by the
 command in `AGENTS.md` "Current focus: screens"; a change touching schema, RPCs, or commands
 runs the full `AGENTS.md` operating-loop step 4 proof.
 
