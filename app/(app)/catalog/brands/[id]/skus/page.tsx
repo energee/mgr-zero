@@ -16,12 +16,11 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { PourForm } from "../../../pour-form";
 import { SkuEditForm } from "../../../sku-form";
-import { navTitle } from "@/lib/mgr/nav";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getSkuListPageData(id);
-  return { title: navTitle("/catalog/brands") };
+  const { brand } = await getSkuListPageData(id);
+  return { title: `${brand.name} · SKUs` };
 }
 
 type Sku = { id: string; name: string; format_id: string; active: boolean; upc: string | null; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };

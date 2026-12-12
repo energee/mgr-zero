@@ -131,3 +131,11 @@ it("reads connection statuses, online payments and portal logins as sentences (#
   const achOnly = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1", allowAch: true, allowCard: false }));
   expect(achOnly).toContain("Through each invoice’s QuickBooks payment link");
 });
+
+it("names every mapping kind, and keeps portal logins out of Push defaults", () => {
+  const model = toAccountingViewProps({ connected: true, state: "connected", connectionId: "c1", realmLabel: "Test Company", realmId: "9341", lastError: null, accessExpiresAt: null }, 2);
+  const html = renderToStaticMarkup(createElement(AccountingView, { model, connection: null, defaults: null, sync: null }));
+  expect(html).toContain("Customers, SKUs, vendors, receipt Bills and keg items");
+  expect(html.indexOf(">Portal logins<")).toBeGreaterThan(html.indexOf(">Push defaults<"));
+  expect(html.indexOf(">Portal logins<")).toBeLessThan(html.indexOf("Customers missing a portal login email"));
+});
