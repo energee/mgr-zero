@@ -329,7 +329,9 @@ describe("production-readiness workflow contract", () => {
       .toContain('git show origin/main:.agents/skills/code-review/SKILL.md > "$RUNNER_TEMP/code-review.md"');
     const action = steps.find((step: { uses?: string }) => step.uses?.startsWith("anthropics/claude-code-action@"));
     expect(action.with.prompt).toContain("${{ runner.temp }}/code-review.md");
-    expect(landPr).toContain("= claude-review ]");
+    // A PR not yet synced with main still runs its old workflow (simplify plus claude-review);
+    // that run counts once claude-review succeeded, or land-pr could never sync it.
+    expect(landPr).toContain('select(.name=="claude-review" and .conclusion=="success")');
     expect(landPr).not.toContain("simplify");
     expect(landPr).toContain("gh pr ready");
   });
