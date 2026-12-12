@@ -191,7 +191,9 @@ export function ChatHealthView({ health, configured = true, connection, disable,
   const connected = installation && !["disconnected", "pending"].includes(installation.state);
   return <>
     {E.back("Chat", "Health", undefined, backHref)}
-    {installation?.state === "active" ? E.info("Slack delivery is enabled. Blocked channels do not receive team digests; eligible personal sends continue.") : E.note("Slack delivery is stopped. Your MGR work remains available.")}
+    {installation?.state === "active" ? E.info("Slack delivery is enabled. Blocked channels do not receive team digests; eligible personal sends continue.")
+      : installation ? E.note("Slack delivery is stopped. Your MGR work remains available.")
+      : E.note("Slack is not connected yet. Your MGR work remains available.")}
     {E.row("Connection", installation ? connectionStateLabel(installation.state) : "Not connected")}
     {E.row("Last successful message from Slack", health.lastCallback ?? "None yet", health.lastCallback ? E.status("Succeeded", "ok") : "")}
     {E.row("Last successful delivery", health.lastDelivery ?? "None yet", health.lastDelivery ? E.status("Succeeded", "ok") : "")}
@@ -199,7 +201,8 @@ export function ChatHealthView({ health, configured = true, connection, disable,
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
     {installation && ["active", "disabled", "needs_reauthorization"].includes(installation.state) && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize />)}
     {installation && ["active", "needs_reauthorization"].includes(installation.state) && (disable !== undefined ? disable : <ChatDisableView />)}
-    {E.btn("Manage delivery", "g", backHref)}
+    {/* Chat settings is where Slack is connected, and where delivery is managed once it is. */}
+    {E.btn(installation ? "Manage delivery" : "Connect Slack", "g", backHref)}
     {installation && E.btn(installation.lastError === "credential_delete_failed" ? "Retry credential cleanup" : "Disconnect Slack", "del", disconnectHref)}
   </>;
 }

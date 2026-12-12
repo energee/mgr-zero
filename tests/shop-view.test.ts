@@ -5,7 +5,8 @@ import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SCREENS } from "../components/mgr/screens";
-import { ReviewOrderView } from "../components/mgr/views/review-order";
+import { ReviewOrderFooter, ReviewOrderView } from "../components/mgr/views/review-order";
+import { splitPinned } from "../components/mgr/e";
 import { ShopView } from "../components/mgr/views/shop";
 import { BrandHeading } from "../components/mgr/views/brand-heading";
 import { ridgelineReviewOrder, ridgelineShop } from "../lib/mgr/fixtures/portal";
@@ -80,6 +81,16 @@ describe("Shop view", () => {
     expect(html).toMatch(/\$828\.00/);
   });
 
+  it("names each quantity and its steppers by brand and package, as the summary does", () => {
+    const html = htmlOf(createElement(ShopView, { model: toShopViewProps(ridgelineShop) }));
+    expect(html).toContain('aria-label="Hazy IPA ½ bbl keg"');
+    expect(html).toContain('aria-label="Decrease Hazy IPA ½ bbl keg"');
+    expect(html).toContain('aria-label="Increase Pils case · 24×16 oz"');
+    // Review tells two packages of one brand apart.
+    expect(toReviewOrderViewProps(ridgelineShop).lines.map((l) => l.qtyLabel)).toEqual(["Hazy IPA · ½ bbl keg quantity", "Pils · case · 24×16 oz quantity"]);
+    expect(toQuotedReviewOrderViewProps(ridgelineReviewOrder.quote!, {}, ridgelineShop.catalog).lines.map((l) => l.qtyLabel)).toEqual(["Hazy IPA · ½ bbl keg quantity", "Pils · case · 24×16 oz quantity"]);
+  });
+
   it("null footer omits inventory Review and ship-to", () => {
     const html = htmlOf(createElement(ShopView, {
       model: toShopViewProps(ridgelineShop),
@@ -106,7 +117,7 @@ describe("Review order view", () => {
     expect(model.placeVerb).toBe("Place order · $828.00");
     expect(model.tax).toBe("Pending; not included");
     expect(model.shipTo).toBe("Main · Phoenixville, PA");
-    expect(model.requestedDate).toBe("2026-09-09");
+    expect(model.requestedDate).toBe("Sep 9, 2026");
     expect(model.source).toBe("Warehouse");
     expect(model.po).toBe("optional");
   });
@@ -125,13 +136,17 @@ describe("Review order view", () => {
     expect(html).toMatch(/Cases of 24 cans/);
   });
 
-  it("renders Place order and Hazy IPA from the adapter", () => {
+  it("renders Hazy IPA from the adapter, and its footer says Place order with a borderless Back to edit", () => {
     const html = htmlOf(createElement(ReviewOrderView, { model: toReviewOrderViewProps(ridgelineReviewOrder) }));
     expect(html).toMatch(/Hazy IPA/);
-    expect(html).toMatch(/Place order · \$948\.00 before tax/);
+    const footer = htmlOf(createElement(ReviewOrderFooter, { label: toReviewOrderViewProps(ridgelineReviewOrder).placeVerb }));
+    expect(footer).toMatch(/Place order · \$948\.00 before tax/);
+    expect(footer).toMatch(/data-variant="ghost"[^>]*>Back to edit</);
+    expect(footer).not.toMatch(/data-variant="outline"/);
     expect(html).toMatch(/Keg deposit/);
     expect(html).toMatch(/Tax pending/);
-    expect(html).toMatch(/2026-09-09/);
+    expect(html).toMatch(/Sep 9, 2026/);
+    expect(html).not.toMatch(/2026-09-09/);
     expect(html).not.toMatch(/Wed 9\/9/);
     expect(html).not.toMatch(/→/);
   });
@@ -145,10 +160,12 @@ describe("inventory and live Shop", () => {
     expect(body.props.model).toEqual(toShopViewProps(ridgelineShop));
   });
 
-  it("the Review order inventory record is ReviewOrderView painted from that fixture", () => {
-    const body = SCREENS.find((s) => s.name === "Review order")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ReviewOrderView);
-    expect(body.props.model).toEqual(toReviewOrderViewProps(ridgelineReviewOrder));
+  it("the Review order inventory record is ReviewOrderView painted from that fixture, with its actions pinned", () => {
+    const { rest, pin } = splitPinned(SCREENS.find((s) => s.name === "Review order")!.body);
+    const view = rest[0] as { type: unknown; props: { model: unknown } };
+    expect(view.type).toBe(ReviewOrderView);
+    expect(view.props.model).toEqual(toReviewOrderViewProps(ridgelineReviewOrder));
+    expect(htmlOf(pin)).toMatch(/Place order · \$948\.00 before tax/);
   });
 
   it("the live Shop delegates to Cart which mounts both shared views", () => {
@@ -170,7 +187,9 @@ it("review preserves quoted amounts and identities without inventing missing tax
   expect(model.estimatedTotal).toBeUndefined();
   expect(model.placeVerb).toBe("Place order · $5.79 before tax");
   expect(model.lines[0].key).toBe(quote.lines[0].skuId);
-  expect(model.requestedDate).toBe("Not specified");
+  // The same words as the order summary when no date was asked for.
+  expect(model.requestedDate).toBe("as soon as possible");
+  expect(toReviewOrderViewProps({ ...ridgelineShop, requestedDate: "" }).requestedDate).toBe("as soon as possible");
 });
 
 it("review lists the quoted one-way keg fee, and omits the row when there is none", () => {
@@ -178,7 +197,7 @@ it("review lists the quoted one-way keg fee, and omits the row when there is non
     oneWayFees: [{ name: "Export Pils · one-way sixtel", qty: 3, unitPriceCents: 1000, amountCents: 3000 }] };
   const model = toQuotedReviewOrderViewProps(quote, {});
   expect(model.oneWayFees).toEqual([{ key: "0", name: "One-way keg fee", detail: "Export Pils · one-way sixtel · quantity 3 at $10.00", amount: "$30.00" }]);
-  const html = renderToStaticMarkup(createElement(ReviewOrderView, { model, footer: null }));
+  const html = renderToStaticMarkup(createElement(ReviewOrderView, { model }));
   expect(html).toContain("One-way keg fee");
   expect(toQuotedReviewOrderViewProps(ridgelineReviewOrder.quote!, {}).oneWayFees).toEqual([]);
 });
@@ -402,6 +421,26 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(toShopViewProps({ ...ridgelineShop, catalog: [cart[2]] })).toMatchObject({ shipsFromNote: "This order ships from Dec 9, 2026.", summary: { shipsOn: "Ships Dec 9, 2026" } });
   });
 
+  it("says in a split cart's delivery line that pre-orders keep their own dates, and keeps the date asked for stock", () => {
+    const line = (catalog: ShopCatalogItem[], requestedDate: string) => toShopViewProps({ ...ridgelineShop, catalog, requestedDate }).shipToLine;
+    expect(line(cart, "")).toBe("Main · as soon as possible; pre-orders on their ship dates");
+    expect(line(cart, "2026-12-20")).toBe("Main · Dec 20, 2026; pre-orders on their ship dates");
+    // With nothing shipping now, no order uses the buyer's date.
+    expect(line([cart[1], cart[2]], "2026-12-20")).toBe("Main · each order on its ship date");
+  });
+
+  it("counts the cart against the buyer's limit on a batch, and marks a cart over it", () => {
+    const saison = (qty: number) => [item("s3", "Sooner Saison", qty, { releases: [rel("r-soon", "2026-12-09", { limitLeftBbl: 1.5, limitLiftsOn: "2026-11-25" })], offer: "r-soon" })];
+    const group = (qty: number) => toShopViewProps({ ...ridgelineShop, catalog: saison(qty) }).preOrder?.groups[0];
+    expect(group(2)).toMatchObject({ limit: "You can order 0.5 bbl more of this batch until Nov 25" });
+    expect(group(2)?.overLimit).toBeUndefined();
+    expect(group(3)).toMatchObject({ limit: "You have reached your limit on this batch until Nov 25" });
+    expect(group(4)).toMatchObject({ limit: "Your order is 0.5 bbl over your limit on this batch until Nov 25", overLimit: true });
+    // Over the limit is an alert on the brand, where the quantity was typed.
+    const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: saison(4) }), section: "pre-order", footer: null }));
+    expect(html).toMatch(/role="alert"[^>]*>[\s\S]*?Your order is 0\.5 bbl over your limit/);
+  });
+
   it("lists each order with its own subtotal in the summary when the cart splits", () => {
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: cart }) }));
     expect(html).toMatch(/Ships now<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 9, 2026<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 16, 2026/);
@@ -594,7 +633,7 @@ describe("Shop brand alias", () => {
     const quote = { ...ridgelineReviewOrder.quote!, lines: [{ skuId: "g1", name: "Animal #31 · Sixtel", product: "Masai Giraffe", qty: 3, unitPriceCents: 6200, amountCents: 18600 }] };
     const review = toReviewOrderViewProps({ ...shop, quote });
     expect(review.lines[0]).toMatchObject({ name: "Masai Giraffe · Sixtel", alias: "Animal #31" });
-    expect(htmlOf(createElement(ReviewOrderView, { model: review, footer: null }))).toContain('<span>Masai Giraffe · Sixtel</span><span class="text-xs font-normal text-muted-foreground">Animal #31</span>');
+    expect(htmlOf(createElement(ReviewOrderView, { model: review }))).toContain('<span>Masai Giraffe · Sixtel</span><span class="text-xs font-normal text-muted-foreground">Animal #31</span>');
   });
 });
 

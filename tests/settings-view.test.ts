@@ -221,9 +221,10 @@ describe("Settings sections (#1025)", () => {
 });
 
 describe("Settings follow-up polish (#1147)", () => {
-  it("preserves the owner's read-only Deployment footer", () => {
+  it("names the read-only tenancy footer: shared or dedicated, not where the app runs", () => {
     const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
-    expect(html).toContain("Deployment");
+    expect(html).toContain("Tenancy");
+    expect(html).not.toContain("Deployment");
     expect(html).toContain(settingsDemo.deployment);
   });
 });

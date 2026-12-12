@@ -349,3 +349,31 @@ describe("portal invoice brand alias", () => {
     expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).toContain('<span>Masai Giraffe · Sixtel</span><span class="text-xs font-normal text-muted-foreground">Animal #31</span>');
   });
 });
+
+describe("portal invoice lines, order and total", () => {
+  const brand = (name: string, format: string) => ({ name: `${name} · ${format}`, brands: { name, alias: null }, formats: { name: format } });
+  const lines = [
+    { id: "fee", kind: "adjustment", qty: 1, unit_price_cents: 500, amount_cents: 500, description: "Delivery fee", skus: null },
+    { id: "wolf", kind: "sku", qty: 2, unit_price_cents: 10500, amount_cents: 21000, description: null, skus: brand("Gray Wolf", "Sixtel") },
+    { id: "boa", kind: "sku", qty: 3, unit_price_cents: 7500, amount_cents: 22500, description: null, skus: brand("Emerald Tree Boa", "Sixtel") },
+  ];
+
+  it("lists beer lines by brand, then other charges, each with its unit price", () => {
+    const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, lines });
+    expect(model.lines.map((l) => [l.item, l.qty, l.each, l.amount])).toEqual([
+      ["Emerald Tree Boa · Sixtel", "3", "$75.00", "$225.00"],
+      ["Gray Wolf · Sixtel", "2", "$105.00", "$210.00"],
+      ["Delivery fee", "1", "$5.00", "$5.00"],
+    ]);
+  });
+
+  it("links the order the invoice bills, and ends the lines with a labelled total", () => {
+    const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: { id: "o-1", order_no: 236 } });
+    expect(model.order).toEqual({ title: "ORD-0236", href: "/portal/orders/o-1" });
+    expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: null }).order).toBeUndefined();
+    const html = renderToStaticMarkup(createElement(PortalInvoiceView, { model, linkRows: true }));
+    expect(html).toContain('href="/portal/orders/o-1"');
+    expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).not.toContain('href="/portal/orders/o-1"');
+    expect(html).toMatch(/Amount[\s\S]*<dt[^>]*>Total<\/dt><dd[^>]*>\$948\.00</);
+  });
+});
