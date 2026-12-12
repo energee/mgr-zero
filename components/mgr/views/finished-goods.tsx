@@ -85,7 +85,7 @@ export function FinishedGoodsView({
           heading: row.group && <><span className="font-medium text-foreground">{row.group.brand}</span>{row.group.onHand && ` · ${row.group.onHand} on hand`}</>,
           cells: [
             // The brand heading is a table row a screen reader does not tie to this link.
-            <>{row.brand && <span className="sr-only">{row.brand} </span>}{row.name}</>, row.onHand,
+            <>{row.brand && <span className="sr-only">{row.brand} · </span>}{row.name}</>, row.onHand,
             // A zero is quiet, so a real allocation stands out.
             row.allocated === "0" ? <span key="allocated" className="text-muted-foreground">0</span> : row.allocated,
             <Available key="available" row={row} shortfallHref={to(row.shortfallHref)} />,

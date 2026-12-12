@@ -28,7 +28,7 @@ describe("Finished goods view", () => {
     ] });
     expect(model.rows.map((row) => [row.name, row.brand])).toEqual([["Case", "Lantern Pils"], ["Half", "Lantern Pils"]]);
     const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, linkRows: true }));
-    expect(html).toMatch(/<a [^>]*href="\/inventory\/b"[^>]*><span class="sr-only">Lantern Pils <\/span>Half<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/inventory\/b"[^>]*><span class="sr-only">Lantern Pils · <\/span>Half<\/a>/);
   });
   it("a filtered empty ledger names the type in sentence case (inventory-L179)", () => {
     const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [], type: { value: "sale_removal", options: [{ value: "all", label: "All" }, { value: "sale_removal", label: "Sale removal" }] } } }));
@@ -211,7 +211,7 @@ describe("Finished goods view", () => {
       movements: { rows: [] },
       linkRows: true,
     }));
-    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*><span class="sr-only">${SKU_HAZY.brand} </span>${SKU_HAZY.format}<`));
+    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*><span class="sr-only">${SKU_HAZY.brand} · </span>${SKU_HAZY.format}<`));
     expect(html).toMatch(new RegExp(`href="/replenishment\\?sku=${SKU_PILS.sku_id}#shortfalls"[^>]*>Shortfall<`));
     expect(html).not.toMatch(new RegExp(`/replenishment\\?sku=${SKU_HAZY.sku_id}`));
     expect(html).not.toMatch(/>Review</);

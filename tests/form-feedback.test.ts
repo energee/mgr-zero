@@ -472,12 +472,22 @@ describe("live forms withhold their submit with the reason", () => {
     withheld(html(createElement(VesselForm, { model })), "Still needed: a name and a valid capacity.");
   });
 
-  it("Create replenishment order, with no source and no lines", () => {
+  it("Create replenishment order, with no source and no quantity above zero", () => {
     withheld(html(createElement(ReplenishForm, {
-      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [], allocations: [], shortfalls: [], canEdit: true },
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
       skus: [],
       workHrefs: {},
     })), "Still needed: a location to send from and a transfer quantity above zero.");
+  });
+
+  it("an empty taproom names Set taproom par instead of a withheld Create replenishment order (inventory-L167)", () => {
+    const markup = html(createElement(ReplenishForm, {
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [], allocations: [], shortfalls: [], canEdit: true },
+      skus: [],
+      workHrefs: {},
+    }));
+    expect(markup).toContain("No pars set for this taproom. Set a taproom par to get suggestions.");
+    expect(markup).not.toMatch(/Create replenishment order|Still needed/);
   });
 });
 
