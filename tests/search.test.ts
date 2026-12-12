@@ -66,6 +66,8 @@ describe("search_entities", () => {
   it("a name matches on prefix across kinds", async () => {
     const hits = await search("Haz");
     expect(hits.map((h) => `${h.kind}:${h.id}`)).toContain(`sku:${skuId}`);
+    // A SKU hit opens that SKU's page, not the unfiltered Catalog.
+    expect(hits).toContainEqual(expect.objectContaining({ kind: "sku", id: skuId, href: `/inventory/${skuId}` }));
     expect((await search("ridge")).map((h) => h.id)).toContain(customerId);
     expect(await search("zzz-nothing")).toEqual([]);
   });
