@@ -237,6 +237,12 @@ describe("shipped date (portal-L317, portal-L318)", () => {
     expect(model.rows[0]?.detail).toBe("Shipped Oct 30, 2026");
   });
 
+  it("a short-shipped list row keeps its adjusted copy after its shipped day", () => {
+    const short = { ...row("shipped", "2026-10-31T02:00:00Z"), order_lines: [{ id: "l1", qty_ordered: 4, qty_shipped: 2 }] };
+    const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", timeZone, orders: [short] });
+    expect(model.rows[0]?.detail).toBe("Shipped Oct 30, 2026 · adjusted · 2 short");
+  });
+
   it("a cancelled list row does not say ships", () => {
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", timeZone, orders: [row("cancelled", null)] });
     expect(model.rows[0]?.detail).toBe("Cancelled");
