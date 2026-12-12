@@ -26,15 +26,21 @@ import { colaChoice, colaUrl } from "../lib/mgr/brand-approval-view";
 import { brandHazy } from "../lib/mgr/fixtures/catalog";
 import { toLotTraceViewProps, type LotTraceSnapshot } from "../lib/mgr/lot-trace-view";
 import { DEMO_TIME_ZONE } from "../lib/mgr/fixtures/settings";
+import type { StaffRole } from "../lib/commands/registry";
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Compliance months", () => {
   it("names the first period MGR will report when none is listed yet (#987)", () => {
-    expect(noPeriodsYet("month", "2026-10-15")).toEqual({ title: "First monthly period: November 2026" });
-    const html = renderToStaticMarkup(createElement(ComplianceMonthsView, { model: { ...complianceMonthsDemo, months: [], empty: noPeriodsYet("quarter", "2026-10-15") } }));
+    expect(noPeriodsYet("month", "2026-10-15", "2026-10-20")).toEqual({
+      title: "First monthly period: November 2026",
+      detail: "Books opened Oct 15, 2026. MGR reports from the first full month that starts on or after that day.",
+    });
+    expect(noPeriodsYet("year", "2026-10-15", "2026-10-01").detail).toBe("Books open Oct 15, 2026. MGR reports from the first full year that starts on or after that day.");
+    const html = renderToStaticMarkup(createElement(ComplianceMonthsView, { model: { ...complianceMonthsDemo, months: [], empty: noPeriodsYet("quarter", "2026-10-15", "2026-10-20") } }));
     expect(html).toMatch(/First quarterly period: Q1 2027/);
+    expect(html).toContain("MGR reports from the first full quarter that starts on or after that day.");
   });
 
 
@@ -462,7 +468,7 @@ describe("Lot trace", () => {
     const id = "53e1d7c9-e862-4de1-908c-5f1134c729ab";
     const movement = { ...lotTraceHazy.movements[1], id, type: "return_in", ref: id, source_movement_id: id };
     for (const [ref_kind, ref_label] of [["delivery", "Refused delivery · ORD-0001"], ["invoice", "CM-0001"], [null, null]] as const) {
-      const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [{ ...movement, ref_kind, ref_label }] }, DEMO_TIME_ZONE, "/compliance");
+      const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [{ ...movement, ref_kind, ref_label }] }, DEMO_TIME_ZONE, "/compliance", ["sales"]);
       const html = htmlOf(createElement(LotTraceView, { model, tape: null }));
       const text = html.replace(/<[^>]*>/g, "");
       expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27,}/i);
@@ -471,6 +477,15 @@ describe("Lot trace", () => {
       if (ref_kind === "invoice") expect(html).toContain(`href="/invoices/${id}"`);
       else expect(html).not.toContain('href="/invoices/');
     }
+  });
+
+  it("links a movement's source document by its kind, only for a role that can open it", () => {
+    const movement = { ...lotTraceHazy.movements[0], ref: "run-1", ref_kind: "run", ref_label: "RUN-1005" };
+    const href = (roles: StaffRole[]) => toLotTraceViewProps({ ...lotTraceHazy, movements: [movement] }, DEMO_TIME_ZONE, "/compliance", roles).movements?.[0].referenceHref;
+    expect(href(["admin"])).toBe("/packaging/run-1");
+    // Sales reads lot traces but cannot open a packaging run: the reference stays text.
+    expect(href(["sales"])).toBeUndefined();
+    expect(toLotTraceViewProps({ ...lotTraceHazy, movements: [movement] }, DEMO_TIME_ZONE).movements?.[0].referenceHref).toBeUndefined();
   });
 
   it("formats every date as a short calendar day and owns every movement SKU", () => {

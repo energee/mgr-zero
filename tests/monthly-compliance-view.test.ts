@@ -45,11 +45,19 @@ describe("compliance period status (#1310)", () => {
     expect(filed).not.toContain("Save filed snapshot");
   });
 
+  it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
+    const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
+    expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
+  });
+
   it("explains an empty state export and disables its download", () => {
     const report = { figures: { ...monthlyComplianceAugust.report.figures, stateTransactions: [] }, warnings: [] };
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, report });
     const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toContain("No transactions in this period. Nothing to export.");
+    // No state rows: no column headers over an empty body.
+    expect(html).not.toContain("Removed (bbl)");
+    expect(htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }))).toContain("Removed (bbl)");
     expect(html.match(/<button[^>]*>Export state transactions<\/button>/)?.[0]).toContain('disabled=""');
     const exportButton = DestinationStateExport(model.stateExport!).props.children[1];
     expect(exportButton.props.disabled).toBe(true);
