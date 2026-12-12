@@ -9,8 +9,11 @@ on:
   push:
     branches: [main]
   pull_request:
+# A PR's newer push cancels its older run. A push to main groups by its own sha,
+# so it is never cancelled: the migration-order step below compares each push
+# with the commit before it, and no later run re-checks a cancelled one's range.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
