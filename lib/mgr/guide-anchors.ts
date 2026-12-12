@@ -35,7 +35,7 @@ export const GUIDE_ANCHORS: Record<string, string> = {
   "/materials": `${STAFF}#purchasing`,
   "/vendors": `${STAFF}#purchasing`,
   "/purchase-orders": `${STAFF}#purchasing`,
-  "/planning": `${STAFF}#purchasing`,
+  "/planning": `${STAFF}#planning`,
   "/compliance": `${STAFF}#compliance`,
   "/proposals": `${STAFF}#agent-proposals`,
   "/settings": `${STAFF}#settings`,
