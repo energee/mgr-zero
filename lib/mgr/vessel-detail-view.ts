@@ -45,10 +45,12 @@ export function vesselCapacityError(capacity: string): string | undefined {
   return parsed.success ? undefined : parsed.error.issues[0].message;
 }
 
-/** What Save vessel waits for: a name and an exactly representable capacity. */
-export function vesselReason({ name, capacity }: { name: string; capacity: string }): string | null {
+/** What Save vessel waits for: a name and an exactly representable capacity, then, on a vessel already saved
+ *  (`saved`, its facts as loaded), a change to one of them. */
+export function vesselReason({ name, type, capacity }: { name: string; type?: string; capacity: string }, saved?: { name: string; type: string; capacity: string }): string | null {
   const missing: string[] = [];
   if (!name.trim()) missing.push("a name");
   if (capacity.trim() === "" || vesselCapacityError(capacity)) missing.push("a valid capacity");
-  return submitReason(missing);
+  const unchanged = saved && name === saved.name && type === saved.type && Number(capacity) === Number(saved.capacity);
+  return submitReason(missing.length || !unchanged ? missing : ["a change to the vessel"]);
 }
