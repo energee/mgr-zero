@@ -133,15 +133,12 @@ describe("dreaming workflow", () => {
   // waited on a person. Logs merge themselves once CI passes; a dream that touches the
   // rules agents follow (AGENTS.md, agent definitions, ARCHITECTURE.md) still waits.
   it("merges a log-only dream by itself and keeps rule changes for a person", () => {
-    const publish = (load(read(".github/workflows/dreaming.yml")) as {
-      jobs: { publish: { steps: { name?: string; run?: string }[] } };
-    }).jobs.publish.steps.find((step) => step.name === "Publish dream pull request")!.run!;
-    const logs = publish.match(/logs_only=true\n\s*while[\s\S]*?case "\$path" in\n\s+(\S+)\) ;;/)?.[1].split("|");
+    const logs = publication.match(/logs_only=true\n\s*while[\s\S]*?case "\$path" in\n\s+(\S+)\) ;;/)?.[1].split("|");
 
     expect(logs?.sort()).toEqual([".agents/DRIFT.md", ".agents/MEMORY.md", ".agents/PROGRESS.md", "TODO.md"]);
-    expect(publish).toContain('gh pr merge "$pr" --auto --merge');
+    expect(publication).toContain('gh pr merge "$pr" --auto --merge');
     // A PR armed by an earlier log-only run must be disarmed when a later run adds a rule change.
-    expect(publish).toContain('gh pr merge "$pr" --disable-auto');
+    expect(publication).toContain('gh pr merge "$pr" --disable-auto');
   });
 
   it("hardens the model job like the documentation agent", () => {
