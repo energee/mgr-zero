@@ -64,7 +64,10 @@ for interface work. Schema, migrations, RPCs, and database-backed tests are
 normal work; run them on the throwaway `mgr_test` stack (`scripts/test-db.sh`;
 parallel sessions share it under a lock). A screen marked `SCHEMA-GATE` in its
 `writes` waits on a named product or schema decision: say what is missing and
-leave it gated; do not decide it inline. A screen-only change is proved by the
+leave it gated; do not decide it inline. The token alone is the gate
+(`lib/mgr/screen-routes.ts`), so a note in `writes` that merely mentions it
+silently drops that screen from the live inventory; put migration notes in
+`spec`. A screen-only change is proved by the
 command in `AGENTS.md` "Current focus: screens"; a change touching schema, RPCs, or commands
 runs the full `AGENTS.md` operating-loop step 4 proof.
 
@@ -212,9 +215,3 @@ Screenshots and browser checks may satisfy the repository's visual smoke-test
 requirement, but never establish architectural parity. Report the shared view,
 surface, fixture adapter, live adapter, code-based evidence, and any remaining
 gap. Skill installation alone does not add a CI gate or repair existing UI.
-
-Track delivery pace in each PR: original engineering estimate, agent
-implementation elapsed time, full-CI cycles and duration, rework cause, and the
-number of parity-debt entries removed. After each completed slice, use the
-observed throughput to revise the remaining estimate. Keep CI wait separate
-from implementation time so a slow gate does not masquerade as slow conversion.

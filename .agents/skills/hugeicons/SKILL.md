@@ -65,24 +65,17 @@ Props:
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `icon` | `IconSvgElement` | Required | The main icon to display (a named export from an icon package) |
-| `altIcon` | `IconSvgElement` | - | Alternative icon for states, interactions, or dynamic swapping |
-| `showAlt` | `boolean` | false | When true, displays `altIcon` instead of `icon` |
 | `size` | `number \| string` | 24 | Icon size in pixels |
 | `color` | `string` | currentColor | Icon color (any CSS color value) |
 | `strokeWidth` | `number` | 1.5 | Width of the icon strokes |
 | `absoluteStrokeWidth` | `boolean` | false | When true, stroke width is scaled relative to icon size |
-| `primaryColor` | `string` | - | Primary color for multicolor Pro icons (Bulk, Duotone, Twotone) |
-| `secondaryColor` | `string` | - | Secondary color for multicolor Pro icons |
-| `disableSecondaryOpacity` | `boolean` | false | Disables default opacity applied to the secondary color |
 | `className` | `string` | - | Additional CSS classes |
 
-## Free vs Pro icons
+## Free icons only
 
-- **Free** (default): `@hugeicons/core-free-icons` — the 5,471 stroke-rounded icons in `references/icon-list.md`. Suggest only these
-  unless the user has a Pro license.
-- **Pro** (license required, authenticated install): `@hugeicons-pro/core-stroke-rounded`, `@hugeicons-pro/core-stroke-sharp`, `@hugeicons-pro/core-stroke-standard`, `@hugeicons-pro/core-solid-rounded`, `@hugeicons-pro/core-solid-sharp`, `@hugeicons-pro/core-solid-standard`, `@hugeicons-pro/core-bulk-rounded`, `@hugeicons-pro/core-duotone-rounded`, `@hugeicons-pro/core-duotone-standard`, `@hugeicons-pro/core-twotone-rounded`.
-
-Never suggest a Pro-only icon to a free user — the import will fail.
+MGR uses only `@hugeicons/core-free-icons`: the 5,471 stroke-rounded icons in
+`references/icon-list.md`. Never suggest a Pro icon; MGR has no Pro license, so
+its import fails.
 
 ## Troubleshooting
 
