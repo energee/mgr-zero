@@ -85,6 +85,20 @@ describe("Invoice view", () => {
     expect(model.questions[0]).toEqual({ key: "00000000-0000-4000-8000-000000001139", id: "00000000-0000-4000-8000-000000001139", body: "The Pils count looks short.", askedOn: "Sep 1, 2026", answered: false });
     expect(model.mappings).toEqual(invoiceFailedAls.mappings);
   });
+  // The order names a line by brand and format; its invoice says the same.
+  it("names a SKU line by brand and format, as the order does, keeping a different stored description under it", () => {
+    const line = { id: "il-frog", kind: "sku", qty: 2, unit_price_cents: 3800, amount_cents: 7600, description: "Amphibian #6 · Case", skus: { name: "Citronella Dyeing · Case", brands: { name: "Dart Frog #6", alias: "Amphibian #6" }, formats: { name: "Case" } } };
+    expect(toInvoiceViewProps({ ...invoiceFailedAls, lines: [line] }).lines[0]).toMatchObject({ name: "Dart Frog #6 · Case", description: "Amphibian #6 · Case" });
+    expect(toInvoiceViewProps({ ...invoiceFailedAls, lines: [{ ...line, description: "Dart Frog #6 · Case" }] }).lines[0].description).toBeUndefined();
+  });
+  // paid_at is a timestamp: the fact reads the brewery's day, and only while the invoice reads Paid.
+  it("shows the day a paid invoice was paid, in the brewery's time zone", () => {
+    const paid = { ...invoicePartlyPaid, invoice: { ...invoicePartlyPaid.invoice, paid_at: "2026-09-21T02:00:00Z", qbo_balance_cents: 0 } };
+    expect(toInvoiceViewProps(paid).facts).toContainEqual({ label: "Paid", value: "Sep 20, 2026" });
+    expect(toInvoiceViewProps(invoiceFailedAls).facts.map(f => f.label)).not.toContain("Paid");
+    const voided = { ...paid, invoice: { ...paid.invoice, qbo_remote_state: "voided" as const } };
+    expect(toInvoiceViewProps(voided).facts.map(f => f.label)).not.toContain("Paid");
+  });
   it("groups the summary by exact line kind, never by the wording of a description", () => {
     const { summary } = toInvoiceViewProps(invoiceFailedAls);
     expect(summary.rows).toEqual([
