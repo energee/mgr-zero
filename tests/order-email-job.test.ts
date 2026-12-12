@@ -3,6 +3,7 @@ const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
 import { runOrderEmailBatch } from "@/lib/email/jobs";
 import { POST } from "@/app/api/email/jobs/deliver/route";
+import { POST as digestPOST } from "@/app/api/email/jobs/digest/route";
 
 const delivery = { id: crypto.randomUUID(), lease_token: crypto.randomUUID(), lease_expires_at: new Date(Date.now() + 600_000).toISOString(), retry_before: new Date(Date.now() + 82_800_000).toISOString(), payload: { from: "MGR <orders@example.test>", to: "buyer@example.test", subject: "Order confirmed", text: "Confirmed" } };
 beforeEach(() => {
@@ -11,6 +12,16 @@ beforeEach(() => {
   vi.stubEnv("ORDER_EMAIL_FROM", "MGR <orders@example.test>");
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+// The digest route's RPCs: no digest rows, the next lease from `nextLease`, and finish_order_email keeping its lease.
+function digestRpc(nextLease: () => unknown) {
+  return async (name: string) => {
+    switch (name) {
+      case "release_digest_rows": return { data: [], error: null };
+      case "lease_order_emails": return { data: nextLease(), error: null };
+      default: return { data: true, error: null };
+    }
+  };
+}
 
 describe("order email job", () => {
   it.each([[401, "authentication", true], [403, "authentication", true], [429, "rate_limit", true], [503, "outage", true], [422, "rejected", false], [409, "concurrent_request", true], [409, "rejected", false]] as const)("logs sanitized provider category for HTTP %i without changing retry safety", async (status, category, retryable) => {
@@ -164,6 +175,27 @@ describe("email job admission", () => {
     const response = await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, deliveries: { accepted: 1, retry: 1, blocked: 0 } });
+  });
+  it("sends the digests it queues right away instead of leaving them for the hourly retry job", async () => {
+    vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
+    vi.stubEnv("APP_URL", "https://mgr.test");
+    const leases = [[delivery], [{ ...delivery, id: crypto.randomUUID() }], []];
+    rpc.mockImplementation(digestRpc(() => leases.shift()));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ id: "provider-id" })));
+    const response = await digestPOST(new Request("https://mgr.test/api/email/jobs/digest", { method: "POST", headers: { authorization: "Bearer email-only" } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, digests: 0, queued: 0, deliveries: { accepted: 2, retry: 0, blocked: 0 } });
+    expect(rpc.mock.calls.filter(([name]) => name === "lease_order_emails")).toHaveLength(3);
+  });
+  it.each([["keeps sending", 200, 10, 200],["stops after a batch the provider refuses", 401, 1, 503]] as const)("bounds the digest route's delivery loop: it %s", async (_, providerStatus, leaseCalls, status) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
+    vi.stubEnv("APP_URL", "https://mgr.test");
+    rpc.mockImplementation(digestRpc(() => [{ ...delivery, id: crypto.randomUUID() }]));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ id: "provider-id" }, { status: providerStatus })));
+    const response = await digestPOST(new Request("https://mgr.test/api/email/jobs/digest", { method: "POST", headers: { authorization: "Bearer email-only" } }));
+    expect(response.status).toBe(status);
+    expect(rpc.mock.calls.filter(([name]) => name === "lease_order_emails")).toHaveLength(leaseCalls);
   });
   it("requires its own configured bearer secret before touching the outbox", async () => {
     const call = async (token: string) => (await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: `Bearer ${token}` } }))).status;

@@ -110,8 +110,12 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             /simplify Scope: only the changes this PR makes, `git diff origin/main...HEAD`.
-            If files changed, `git add` them, commit with the message `refactor: apply /simplify`, and `git push origin HEAD`.
+            If files changed, `git add` them, commit with the message `refactor: apply /simplify` and no Co-Authored-By or other trailer, and `git push origin HEAD`.
             If nothing changed, do not commit.
+          # Its commits land on main, and the owner allows no co-author
+          # attribution; Claude Code otherwise adds a Co-Authored-By trailer.
+          # attribution is the current setting, includeCoAuthoredBy the older one.
+          settings: '{"attribution": {"commit": "", "pr": ""}, "includeCoAuthoredBy": false}'
           # Edit and git only, never a repo script: with Edit, any script it may
           # run (package.json, lint config) is code it can rewrite while holding
           # a push token. For the same reason it cannot edit .git (hooks, config

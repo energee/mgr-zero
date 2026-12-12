@@ -47,6 +47,11 @@ describe("toProposalViewProps", () => {
     expect(rows.map(({ label, value }) => [label, value])).toEqual([["Unit price", "$45.00"], ["Cost ceiling", "$1,234.56 per bbl"]]);
   });
 
+  it("keeps cents in the name of a value it cannot read as dollars, and edits it as a number", () => {
+    const [row] = toProposalViewProps({ ...proposal, rows: [{ field: "purchaseUnitCostCents", value: 25000, before: 1800 }] }).rows;
+    expect(row).toMatchObject({ label: "Purchase unit cost cents", value: "25000", was: "1800", edit: { kind: "number", text: "25000" } });
+  });
+
   it("on an edit, says what a changed field was, marks an unchanged one, and warns of one it could not compare", () => {
     const model = toProposalViewProps({ ...proposal, rows: [
       { field: "id", value: "Cooler A", before: undefined },
