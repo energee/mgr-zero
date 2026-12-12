@@ -74,6 +74,7 @@ export function OrderView({
   lineEdit,
   complianceNote,
   quantities,
+  quantityErrors,
   onQuantity,
   reason,
   onReason,
@@ -93,6 +94,8 @@ export function OrderView({
   complianceNote?: string;
   /** Edited Ordered quantities by line key; a line not in it shows its ordered qty. */
   quantities?: Record<string, string>;
+  /** Each edited quantity's correction (orderQtyError) by line key, drawn under its field. */
+  quantityErrors?: Record<string, string>;
   onQuantity?: (key: string, value: string) => void;
   /** Shown, and required, with onReason: adjust_order_lines records it. */
   reason?: string;
@@ -108,7 +111,7 @@ export function OrderView({
   reordering?: boolean;
 }) {
   const orderedField = (line: { key: string; name: string; ordered?: string }) => onQuantity
-    ? <div className="w-32 md:ml-auto pointer-coarse:w-38"><OrderQuantity label={`${line.name} ordered`} value={quantities?.[line.key] ?? line.ordered ?? ""} onChange={(value) => onQuantity(line.key, value)} /></div>
+    ? <div className="w-32 md:ml-auto pointer-coarse:w-38"><OrderQuantity label={`${line.name} ordered`} value={quantities?.[line.key] ?? line.ordered ?? ""} onChange={(value) => onQuantity(line.key, value)} error={quantityErrors?.[line.key]} /></div>
     : line.ordered;
   const added = lineEdit?.added ?? [];
   const lineCount = model.lines.length + added.length;

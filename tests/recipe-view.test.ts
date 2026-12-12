@@ -35,7 +35,7 @@ const version: NonNullable<RecipeSnapshot["version"]> = {
   fermentation_schedule: [{ name: "Primary", kind: "primary", tempF: 68, days: 7 }],
 };
 const snapshot: RecipeSnapshot = {
-  recipe: { id: "r1", name: "Pale", brand_id: null, note: null },
+  recipe: { id: "r1", name: "Pale", title: "Pale", description: null, brand_id: null, note: null },
   version,
   versions: [3, 2, 1],
   ingredients: [
@@ -250,6 +250,11 @@ describe("draftBlocker", () => {
     expect(draftBlocker({ ...ready, numbers: { knockoutTemp: "-300" } })).toBe("Still needed: a knockout temperature from 25 to 212 °F.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolMin: "1e1" } })).toBe("Still needed: a whirlpool time of zero or more whole minutes.");
     expect(draftBlocker({ ...ready, numbers: { whirlpoolRest: "-1" } })).toBe("Still needed: a whirlpool rest of zero or more whole minutes.");
+    // The water sheet's numbers, which the command refuses: a zero mash, a negative sparge, a pH off the scale.
+    expect(draftBlocker({ ...ready, water: { mashGal: "0", spargeGal: "0", targetMashPh: "" } })).toBe("Still needed: mash water above zero.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "", spargeGal: "-1", targetMashPh: "" } })).toBe("Still needed: sparge water of zero or more.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "351.35", targetMashPh: "8" } })).toBe("Still needed: a target mash pH from 4 to 7.");
+    expect(draftBlocker({ ...ready, water: { mashGal: "705.34", spargeGal: "0", targetMashPh: "5.4" } })).toBeNull();
     expect(draftBlocker({ ...ready, numbers: { preBoil: "7", boilMin: "60", whirlpoolTemp: "180", knockoutTemp: "66", whirlpoolMin: "" } })).toBeNull();
   });
   it("takes no batch size, or one above zero that the copy can store", () => {
@@ -393,6 +398,12 @@ describe("toRecipePageModel", () => {
     const model = toRecipePageModel({ ...snapshot, ingredients: [snapshot.ingredients[1]] }, ctx);
     expect(model.figures).toEqual([]);
     expect(model.figureNotes?.[0]).toBe("No mash ingredient, so nothing is predicted.");
+  });
+  it("names a kettle sugar stocked by volume as why nothing is predicted, and leaves it out of the grain bill", () => {
+    const syrup = { id: "i3", material_id: "m-malt", per_bbl_qty: 1, stage: "boil", timing_minutes: 15, sort: 2, extract_snapshot: 1.044, materials: { base_uom: "gal" } };
+    const model = toRecipePageModel({ ...snapshot, ingredients: [...snapshot.ingredients, syrup] }, ctx);
+    expect(model.figureNotes?.[0]).toBe("Fieldstone White Wheat is stocked in gal, which has no weight, so nothing is predicted.");
+    expect(model.ingredients?.map((i) => i.share)).toEqual([1, undefined, undefined]);
   });
   it("lists every copy's batches, marks an earlier copy's, and leaves a copy with another grain bill out of the summary", () => {
     const outcomes = [batch, { ...batch, batchId: "b2", batchNo: 8, brewhouseEfficiency: 0.71 }, { ...batch, batchId: "b3", batchNo: 7, version: 2, sameGrainBill: false }];

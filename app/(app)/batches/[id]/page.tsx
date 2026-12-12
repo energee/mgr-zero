@@ -11,6 +11,8 @@ import { isUuid } from "@/lib/uuid";
 // batch started from a transfer names the batch it came from there; the
 // timeline does not model corrections or turns. Every state is titled with the
 // batch number and brand (batchLabel), as the vessel page names the batch.
+// Until the batch is cancelled or completed, Admin and Brewer can pick its brand
+// (BatchBrand → set_batch_brand) under the planned line, or first on a recorded batch.
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
@@ -22,13 +24,14 @@ import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditio
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
-import { breweryToday } from "@/lib/commands/registry";
+import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { batchLabel } from "@/lib/mgr/doc-no";
 import { ChangePlan } from "../../plan-actions";
 import { PrepForm } from "./prep-form";
+import { BatchBrand } from "./batch-brand";
 import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { navTitle } from "@/lib/mgr/nav";
@@ -45,6 +48,7 @@ type Batch = {
 };
 type Occupancy = { id: string; vessel_id: string; initial_bbl: number; started_at: string; vessel_name: string };
 type StartedFrom = { batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
+type Brand = { id: string; name: string; alias: string | null };
 type Vessel = { id: string; name: string; kind: string; capacity_bbl: number };
 type Plan = { batch: { planned_vessel_id: string | null }; plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
 
@@ -60,12 +64,16 @@ const getBatchPageData = cache(async function getBatchPageData(id: string) {
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl } = await getBatchPageData(id);
-  const [vessels, today, plan, history] = (await Promise.all([
+  // set_batch_brand refuses a cancelled or completed batch, so neither offers the pick; a packaged one is refused on save.
+  const brandable = !batch.cancelled_at && !batch.closed_at && canRun(ctx, "set_batch_brand");
+  const [vessels, today, plan, history, brands] = (await Promise.all([
     runCommand("list_vessels", {}, ctx),
     breweryToday(ctx),
     runCommand("get_brew_day_plan", { batchId: id }, ctx),
     runCommand("get_brew_record", { batchId: id }, ctx),
-  ])) as [Vessel[], string, Plan, { records: BrewRecordView[] }];
+    brandable ? runCommand("list_brands", {}, ctx) : null,
+  ])) as [Vessel[], string, Plan, { records: BrewRecordView[] }, Brand[] | null];
+  const brand = brands && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brands} />;
 
   const recorded = Boolean(batch.brewed_on || occupancy);
   const plannedBbl = Number(batch.planned_bbl), planned = plannedBbl + " bbl · " + formatDate(batch.planned_on);
@@ -76,10 +84,10 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const tabHrefs = { Prep: `/batches/${batch.id}?tab=prep`, "Brew day": `/batches/${batch.id}?tab=brew-day` };
     const shared = { title, backHref: "/batches", overdue: batch.planned_on < today, ingredients: brewIngredients(plan.plan, plan.pulls, plan.sources, plannedBbl), sources: plan.sources, vesselId: plannedVessel, vessels, planned, note: batch.note ?? undefined, later: cellarPlanRows(plan.plan, plannedBbl) };
     const planActions = <ChangePlan kind="batch" id={batch.id} plannedOn={batch.planned_on} />;
-    if (openBrewTab(tab, plan.pulls.length > 0) === "prep") return <PrepForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} model={shared} />;
+    if (openBrewTab(tab, plan.pulls.length > 0) === "prep") return <PrepForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} model={shared} />;
     // Water additions are confirmed on Brew day only: Prep pulls recipe lines (#1508).
     const water = waterAdditionRows(plan.plan, plan.sources);
-    return <RecordBrewTimelineForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} model={{
+    return <RecordBrewTimelineForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} model={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan), waterAdditions: water.reminders, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
     }} />;
   }
@@ -99,6 +107,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     completion: batch.closed_at ? { on: formatDate(batch.closed_at, brewery.timeZone), writeOffBbl, packagedBbl: packagedBbl! } : undefined,
   };
   // A recorded batch still in a tank gets that tank's cellar verbs, so its page is not a dead end (#1508).
-  const actions = occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />;
+  // The brand pick comes first: it is the batch's identity, then the tank's cellar verbs.
+  const actions = <>{brand}{occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}</>;
   return <RecordBrewDayForm key={`${batch.id}:${history.records.length}`} batchId={batch.id} model={model} actions={actions} />;
 }

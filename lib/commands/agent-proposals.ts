@@ -2,7 +2,8 @@
 // approve, decline. A proposal holds a command and its input, so one flow serves
 // every command. Approving runs it through runCommand on the person's session.
 import { z } from "zod";
-import { CommandError, completeRows, defineCommand, defineQuery, listTools, PAGE_SIZE, runCommand, STAFF_ROLES, unwrap } from "./registry";
+import { isIdField } from "@/lib/mgr/field-vocabulary";
+import { CommandError, completeRows, defineCommand, defineQuery, getCommandDefinition, listTools, PAGE_SIZE, parseInput, runCommand, STAFF_ROLES, unwrap, type Ctx } from "./registry";
 
 const proposalId = z.uuid().describe("The proposal, from propose_command");
 
@@ -24,9 +25,9 @@ defineQuery({
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   handler: async (ctx, { proposalId: id }) => {
-    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, client_id, status, failure, expires_at").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
+    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, created_at, expires_at").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
     if (!row) throw new CommandError("No such proposal.", 404, "not_found");
-    return { command: row.command, input: row.input, clientId: row.client_id, status: shownStatus(row), failure: row.failure, expiresAt: row.expires_at };
+    return { command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, createdAt: row.created_at, expiresAt: row.expires_at };
   },
 });
 
@@ -41,15 +42,37 @@ defineQuery({
     .order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
 });
 
+/** A person's edits are checked before the proposal is begun, because once begun a refusal fails it for good.
+ *  An edit may change only a plain value the agent sent, as the card allows: never a record (so "Editing" stays
+ *  true and every record stays named as approved), a list or a nested object. This checks the value's form
+ *  only: a value the command itself refuses, such as a name already taken, still fails the proposal. */
+async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | number>) {
+  const row = await unwrap(ctx.db.from("agent_proposals").select("command, input").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
+  if (!row) throw new CommandError("No such proposal.", 404, "not_found");
+  const input = row.input as Record<string, unknown>;
+  const stray = Object.keys(edits).find(field => isIdField(field) || !Object.hasOwn(input, field) || typeof input[field] === "object");
+  if (stray) throw new CommandError(`You can only change a value the agent proposed, not ${stray}.`, 400, "invalid_input");
+  // An unknown command is refused by isProposable once begun, so there is no schema to check here.
+  const definition = getCommandDefinition(row.command);
+  if (definition) parseInput(definition.input, { ...input, ...edits });
+}
+
 defineCommand({
   name: "approve_agent_proposal",
   description: "Approve a change your agent proposed, which runs it now as you",
-  input: z.object({ proposalId }),
+  input: z.object({
+    proposalId,
+    edits: z.record(z.string(), z.union([z.string(), z.number()])).optional()
+      .describe("Values the person changed before approving; each must be a top-level text or number field the agent sent, not a record id, list or object"),
+  }),
   roles: STAFF_ROLES,
   agentHidden: true,
   compensation: "Undo the change itself, using the undo for the command that ran.",
-  handler: async (ctx, { proposalId: id }, execution) => {
-    const proposal = await unwrap(ctx.db.rpc("begin_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id })) as { command: string; input: unknown; requestId: string };
+  handler: async (ctx, { proposalId: id, edits }, execution) => {
+    // Empty edits are none, so the card does not say the person changed something.
+    const changed = edits && Object.keys(edits).length ? edits : undefined;
+    if (changed) await checkEdits(ctx, id, changed);
+    const proposal = await unwrap(ctx.db.rpc("begin_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id, p_edits: changed })) as { command: string; input: unknown; requestId: string };
     try {
       if (!isProposable(proposal.command)) throw new CommandError("Agents cannot propose this change.", 403, "agent_not_allowed");
       await runCommand(proposal.command, proposal.input, ctx, { requestId: proposal.requestId, correlationId: execution.correlationId });

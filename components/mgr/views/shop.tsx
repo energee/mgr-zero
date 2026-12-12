@@ -29,13 +29,15 @@ export type ShopControls = {
  *  controls on the right (stacked on a phone). Order lists what can ship now; the Pre-order
  *  page lists the packages released from a planned batch, then planned beers
  *  not open yet. Both pages fill the same order. */
-export function ShopView({ model, footer, controls = {}, quantities, locked = false, disabled = false, preparing = false, messages, brandHeading, section }: {
+export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section }: {
   model: ShopViewModel; footer?: ReactNode;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;
-  controls?: ShopControls; quantities?: Record<string, string>; locked?: boolean;
+  controls?: ShopControls; quantities?: Record<string, string>;
+  /** Why a typed quantity is refused, by SKU, drawn under its field (the live cart; the inventory has none). */
+  quantityErrors?: Record<string, string>; locked?: boolean;
   disabled?: boolean; preparing?: boolean; messages?: ReactNode;
 }) {
   // A focused quantity field means the phone keyboard is up: the bar steps aside.
@@ -62,7 +64,7 @@ export function ShopView({ model, footer, controls = {}, quantities, locked = fa
       {E.row(item.name, item.offers.length > 1
         ? <>{item.price} · {E.pick(`${item.name} · order from`, item.offer, item.offers, { inline: true, onChange: controls.offer && (value => controls.offer?.(item.skuId, value)) })}</>
         : item.price,
-      <OrderQuantity label={item.name} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} step="1" onChange={controls.quantity && (value => {
+      <OrderQuantity label={item.name} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
         // A cart holds one offer per SKU: a quantity typed in the other page's row moves the SKU to this row's offer.
         if (!item.active) controls.offer?.(item.skuId, item.offer);
         controls.quantity?.(item.skuId, value);

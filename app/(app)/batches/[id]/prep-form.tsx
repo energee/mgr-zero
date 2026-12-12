@@ -11,11 +11,11 @@ import { BrewPrepView } from "@/components/mgr/views/brew-prep";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { brewPullsPayload, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
 
-export function PrepForm({ batchId, model, planActions, tabHrefs }: { batchId: string; model: BrewPrepViewModel; planActions?: ReactNode; tabHrefs: { Prep: string; "Brew day": string } }) {
+export function PrepForm({ batchId, model, planActions, brand, tabHrefs }: { batchId: string; model: BrewPrepViewModel; planActions?: ReactNode; brand?: ReactNode; tabHrefs: { Prep: string; "Brew day": string } }) {
   const router = useRouter();
   const [values, setValues] = useState(model);
   const { busy, error, run } = useCommandAction();
-  return <BrewPrepView model={values} tabHrefs={tabHrefs} planActions={planActions} submitting={busy}
+  return <BrewPrepView model={values} tabHrefs={tabHrefs} planActions={planActions} brand={brand} submitting={busy}
     onChange={patch => setValues(current => ({ ...current, ...patch }))}
     onSave={() => { void run("save_batch_pulls", { batchId, ...brewPullsPayload(values) }, () => router.push(tabHrefs["Brew day"])); }}
     onPrint={() => window.print()} messages={<CommandFormMessage error={error} />} />;

@@ -7,6 +7,7 @@ import type { ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-v
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { figureStrip, gristShares, ingredientCells, ingredientPack, outcomeSummary, outcomeTable, recipeHistory, waterFacts, type RecipeOutcome, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import type { RecipesSnapshot } from "@/lib/mgr/recipes-view";
+import { brandPickOptions } from "@/lib/mgr/labels";
 import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { DEMO_TIME_ZONE } from "@/lib/mgr/fixtures/settings";
 import type { ScheduleBatchViewModel } from "@/lib/mgr/schedule-batch-view";
@@ -233,14 +234,15 @@ export const runClosedHazy: RunClosedViewModel = {
 };
 
 /** The brands a recipe can be brewed toward: what the Brand pick in Recipe's sentence offers. */
-const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils" }, { id: "stout", name: "Stout" }];
+const recipeBrandOptions = [{ id: "hazy", name: "Hazy IPA" }, { id: "pils", name: "Pils", alias: "Lager Series #3" }, { id: "stout", name: "Stout" }];
 
-/** list_recipes rows, drawn by the live adapter: two written recipes, and one saved by name with no sheet yet. */
+/** list_recipes rows, drawn by the live adapter: two written recipes titled by their brands (one with an alias, one
+ *  whose own name adds a description), and one saved by name with no brand and no sheet yet. */
 export const recipesList: RecipesSnapshot = {
   recipes: [
-    { id: "saison", name: "Farmhouse saison", brand: null, latest_version: null, added: "Nov 12, 2026" },
-    { id: "hazy", name: "Hazy IPA", brand: "Hazy IPA", latest_version: 4, added: "Oct 2, 2026" },
-    { id: "pils", name: "Pils", brand: "Pils", latest_version: 3, added: "Aug 18, 2026" },
+    { id: "saison", title: "Farmhouse saison", description: null, brand_id: null, latest_version: null, added: "Nov 12, 2026" },
+    { id: "hazy", title: "Hazy IPA", description: "Soft hazy", brand_id: "hazy", latest_version: 4, added: "Oct 2, 2026" },
+    { id: "pils", title: "Pils · Lager Series #3", description: null, brand_id: "pils", latest_version: 3, added: "Aug 18, 2026" },
   ],
 };
 
@@ -342,11 +344,13 @@ const HAZY_COST_MATERIAL = { name: (title: string) => title, unit: (title: strin
 /** Hazy IPA as saved (its fourth copy underneath, which the page never names), with no unsaved change. */
 export const recipeHazyV4: RecipeViewModel = {
   title: "Hazy IPA",
+  // The recipe's own name, which adds to its brand title.
+  description: "Soft hazy",
   // The saved date, and that save's change note for the Last change line.
   saved: "Aug 28, 2026",
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
-  brand: { value: "hazy", options: [{ value: "", label: "No brand yet" }, ...recipeBrandOptions.map((b) => ({ value: b.id, label: b.name }))] },
+  brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }) },
   priceGroup: "3",
   priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
