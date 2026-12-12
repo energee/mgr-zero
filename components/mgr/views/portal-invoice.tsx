@@ -20,6 +20,7 @@ export function PortalInvoiceView({
   variant,
   question,
   paymentAction,
+  linkRows,
 }: {
   model: PortalInvoiceViewModel;
   /** Explicit payment outcome; otherwise derive the current document state. */
@@ -28,6 +29,8 @@ export function PortalInvoiceView({
   question?: ReactNode;
   /** Live POST broker; inventory leaves the payment control inert. */
   paymentAction?: string;
+  /** Live: the order row is a link. Inventory leaves the tap to the explorer. */
+  linkRows?: boolean;
 }) {
   const kind = model.kind === "credit_memo" ? "credit" : resolveVariant(variant, model.paid, model.payable);
   const questionNav = E.nav("Question this invoice", `sends a note to ${model.breweryName}`);
@@ -35,7 +38,6 @@ export function PortalInvoiceView({
   return (
     <>
       {E.back("Invoices", model.title, undefined, model.backHref)}
-      {E.ttl(model.total)}
       {E.fld("Issued", model.issued)}
       {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
       {kind === "unavailable"
@@ -50,7 +52,9 @@ export function PortalInvoiceView({
             {model.due ? E.row("Due", model.due) : null}
           </>
         ) : null}
-      {E.tbl(["Item", "Qty", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.amount]), ["l", "r", "r"])}
+      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined, "Order detail") : null}
+      {E.tbl(["Item", "Qty", "Each", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.each, l.amount]), ["l", "r", "r", "r"])}
+      {E.fld("Total", model.total)}
       {kind === "pay" ? (
         <>
           {E.info("Pay by card or bank transfer through QuickBooks. You will not need an account.")}

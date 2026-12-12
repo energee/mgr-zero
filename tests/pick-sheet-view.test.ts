@@ -8,7 +8,7 @@ import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { pickSheet } from "../lib/mgr/fixtures/pick-sheet";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 
-const html = (model = toPickSheetViewProps(pickSheet), extra?: { filters?: ReactNode; linkRows?: boolean }) =>
+const html = (model = toPickSheetViewProps(pickSheet), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
   renderToStaticMarkup(createElement(PickSheetView, { model, ...extra }));
 
 describe("Pick sheet view loop", () => {
@@ -77,6 +77,14 @@ describe("Pick sheet view loop", () => {
     const model = toPickSheetViewProps({ orders: [] });
     expect(model.empty?.title).toBe("Nothing confirmed to pick");
     expect(model.groups).toEqual([]);
+  });
+
+  it("points an empty sheet to the submitted orders waiting to be confirmed", () => {
+    const empty = toPickSheetViewProps({ orders: [] });
+    expect(html(empty, { ordersHref: "/orders?status=submitted" })).toMatch(/<a[^>]*href="\/orders\?status=submitted"[^>]*>Orders to confirm<\/a>/);
+    const inventory = html(empty);
+    expect(inventory).toContain("Orders to confirm");
+    expect(inventory).not.toContain('href="/orders');
   });
 
   it("groups by requested_ship_date and keeps undated orders under Unscheduled", () => {

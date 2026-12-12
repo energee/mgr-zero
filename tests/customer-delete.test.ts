@@ -10,6 +10,7 @@ it("deletes an unused customer and its addresses, and safely replays", async () 
   const customer = await seedCustomer(brewery.id);
   const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
   const input = { customerId: customer.customerId };
+  expect(await runCommand("get_customer", input, ctx)).toMatchObject({ inUse: false });
   const result = await runCommand("delete_customer", input, ctx, execution);
   expect(await runCommand("delete_customer", input, ctx, execution)).toEqual(result);
   expect((await admin.from("customers").select("id").eq("id", customer.customerId)).data).toEqual([]);
@@ -50,6 +51,8 @@ it("preserves orders, lines and addresses when deleting a customer with history"
     kind: "wholesale", customerId: customer.customerId, shipToId: customer.shipToId,
     fromLocationId: location.id, lines: [{ skuId: catalog.skuId, qty: 1 }],
   }, ctx) as { order_id: string };
+  // The customer page reads this to withhold Delete customer.
+  expect(await runCommand("get_customer", { customerId: customer.customerId }, ctx)).toMatchObject({ inUse: true });
   await expect(runCommand("delete_customer", { customerId: customer.customerId }, ctx)).rejects.toThrow(/in use/);
   expect((await admin.from("orders").select("id").eq("id", order.order_id)).data).toHaveLength(1);
   expect((await admin.from("order_lines").select("id").eq("order_id", order.order_id)).data).toHaveLength(1);

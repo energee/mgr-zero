@@ -170,7 +170,19 @@ const pureTests = [
   "tests/client-bundle-imports.test.ts",
   "tests/guide-anchors.test.ts",
   "tests/api-backlog-empty.test.ts",
-  "tests/auth-email-templates.test.ts"
+  "tests/auth-email-templates.test.ts",
+  "tests/agent-activity-view.test.ts",
+  "tests/release-settings-view.test.ts",
+  "tests/today-view.test.ts",
+  "tests/order-form-rules.test.ts",
+  "tests/order-form-submission.test.ts",
+  "tests/order-sheet.test.ts",
+  "tests/work-filter-accessibility.test.ts",
+  "tests/orders-review-view.test.ts",
+  "tests/pick-sheet-view.test.ts",
+  "tests/mgr-nav.test.ts",
+  "tests/work-task-layout.test.ts",
+  "tests/run-closed-heel.test.ts"
 ];
 
 export default defineConfig({

@@ -27,21 +27,24 @@ export function pageNumber(value: unknown) {
 }
 
 const limitKeys = { page: "limit", completedPage: "completedLimit", cancelledPage: "cancelledLimit" };
+/** A page holding two paged groups (Batches' Completed and Cancelled) sends each group's links back to that group's
+ *  section, so paging does not land at the top of the page. */
+const groupAnchors = { page: "", completedPage: "#completed", cancelledPage: "#cancelled" };
 
 export function numberedHistoryPage<T>(result: NumberedHistoryPage<T>, path: string, currentPage: number, limit: number, filters: Record<string, string | undefined> = {}, pageKey: keyof typeof limitKeys = "page") {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
-  const limitKey = limitKeys[pageKey];
+  const limitKey = limitKeys[pageKey], anchor = groupAnchors[pageKey];
   const sizeHrefs: Record<string, string> = {};
   for (const size of historySizes) {
     params.set(limitKey, size);
-    sizeHrefs[size] = `${path}?${params}&${pageKey}=1`;
+    sizeHrefs[size] = `${path}?${params}&${pageKey}=1${anchor}`;
   }
   if (limit === HISTORY_PAGE_SIZE) params.delete(limitKey);
   else params.set(limitKey, String(limit));
   function href(number: number) {
     params.set(pageKey, String(number));
-    return `${path}?${params}`;
+    return `${path}?${params}${anchor}`;
   }
 
   const last = Math.max(1, Math.ceil(result.total / limit));

@@ -605,6 +605,7 @@ omitted. They have no roles until they are built.
 | `set_taproom_par` | Taproom & kegs | ✓ | ✓ |  |  |  |  |
 | `ship_order` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
 | `snooze_notification` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
+| `split_batch` | Production | ✓ |  |  | ✓ |  |  |
 | `submit_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
 | `suggest_material_category` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
 | `swap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
@@ -961,6 +962,12 @@ It runs nothing.
 
 Share `approveUrl` with the person. Only that person can approve, in their own
 signed-in session, within 24 hours. An agent's token cannot approve.
+
+One agent can have 50 proposals waiting at a brewery. A further one is refused
+with code `bad_request` until the person decides some. An input over 64 kB is
+refused the same way; propose it in smaller parts. An agent reads only the
+proposals it made itself; another agent's proposal for the same person answers
+`not_found`.
 
 To follow a proposal, call `get_proposal_status` with `run_query`. Its `status` is
 `pending`, `approved`, `declined`, `committed`, `failed` or `expired`. A `failed`

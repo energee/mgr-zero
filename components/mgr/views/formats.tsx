@@ -22,7 +22,7 @@ export function FormatsView({
   return (
     <>
       {header ?? E.back("Settings", "Formats", createAction !== undefined ? createAction : E.btn("Add format"), model.backHref)}
-      {model.empty ? E.blank(model.empty) : <RecordTable headers={model.headers} align={["l", "l", "r", "l"]} rows={model.rows} />}
+      {model.empty ? E.blank(model.empty) : <RecordTable headers={model.headers} align={model.headers.map(header => header === "Volume" ? "r" : "l")} rows={model.rows} />}
       {footer}
     </>
   );

@@ -24,13 +24,13 @@ import "@/lib/commands/all";
 import { getOrderPageData } from "../order-data";
 import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "./lifecycle-buttons";
 import { OrderLinesForm } from "./order-lines-form";
-import { toSkuOption } from "@/lib/order-form-rules";
+import { toSkuOptions } from "@/lib/order-form-rules";
 
 type Order = { id: string; order_no: number | null; customer_id: string | null; sale_channel_id: string; kind: "wholesale" | "taproom_transfer"; status: OrderStatus; po_number: string | null; requested_ship_date: string | null; note: string | null; needs_restock: boolean; pickup: boolean; repick_since: string | null; from_location_id?: string; customers: { name: string } | null; ship_tos: { label: string; country: string; city: string | null; state: string | null } | null };
 type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: number | null; qty_shipped: number | null; qty_refused: number; unit_price_cents: number; one_way_fee_cents: number | null; short_reason: string | null; skus: { name: string } | null };
 type OrderEvent = { id: string; event: string; actor: string; payload: Record<string, unknown>; created_at: string };
 type Atp = { sku_id: string; qty: number };
-type SkuRow = { id: string; name: string; brands: { name: string } | null };
+type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 export async function OrderDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getOrderPageData(id);
@@ -61,7 +61,7 @@ export async function OrderDetail({ id }: { id: string }) {
         orderId={order.id}
         lines={lines}
         editable={editable}
-        skus={skuRows.map(toSkuOption)}
+        skus={toSkuOptions(skuRows)}
         model={model}
         pickup={canRun(ctx, "set_order_pickup") && order.kind === "wholesale" && orderAllows("set_order_pickup", order.status) ? { value: order.pickup } : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}

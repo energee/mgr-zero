@@ -19,7 +19,7 @@ const snapshot: VendorDetailSnapshot = {
   ],
   materials: [
     { id: "m1", name: "Citra", category: "hop", purchase_uom: "lb", active: true },
-    { id: "m2", name: "Galaxy", category: "hop", purchase_uom: "each", active: false },
+    { id: "m2", name: "Galaxy & co", category: "hop", purchase_uom: "each", pack_name: "box", active: false },
   ],
 };
 
@@ -30,7 +30,7 @@ describe("toVendorDetailViewProps", () => {
     expect(model.backHref).toBe("/vendors");
     expect(model.facts).toEqual([
       ["Status", "Active"],
-      ["Email", "orders@hop-supply.example"],
+      ["Email", "orders@hop-supply.example", "mailto:orders@hop-supply.example"],
       ["Phone", "509-555-0142"],
       ["Terms", "Net 30"],
       ["Lead time", "7 days"],
@@ -43,7 +43,7 @@ describe("toVendorDetailViewProps", () => {
     expect(model.facts).toEqual([
       ["Status", "Inactive"],
       ["Terms", "Net 30"],
-      ["Lead time", "Not typed"],
+      ["Lead time", "Not set"],
       ["Observed lead time", "No received orders yet"],
     ]);
   });
@@ -64,10 +64,10 @@ describe("toVendorDetailViewProps", () => {
     expect(toVendorDetailViewProps({ ...snapshot, purchaseOrders: null }).purchaseOrders).toBeNull();
   });
 
-  it("names each default material's type and purchase unit, marking an inactive one", () => {
+  it("names each default material's type and purchase unit word, marking an inactive one and linking it on Materials", () => {
     expect(toVendorDetailViewProps(snapshot).materials.rows).toEqual([
-      { key: "m1", title: "Citra", detail: "Hop · lb" },
-      { key: "m2", title: "Galaxy", detail: "Hop · each · Inactive" },
+      { key: "m1", title: "Citra", detail: "Hop · lb", href: "/materials?q=Citra" },
+      { key: "m2", title: "Galaxy & co", detail: "Hop · boxes · Inactive", href: "/materials?q=Galaxy%20%26%20co" },
     ]);
   });
 

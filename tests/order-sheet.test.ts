@@ -45,7 +45,7 @@ describe("rows that open an order", () => {
     expect(model.rows.map((r) => r.orderId)).toEqual(["o1", undefined]);
   });
   it("Work passes the order id through to its row", () => {
-    const model = workFromQuery([{ kind: "orders", id: "o1", orderId: "o1", label: "ORD-1", detail: "", href: "/orders/o1/pick", verb: "Pick", tone: "info", dueAt: null }], ["orders"]);
+    const model = workFromQuery([{ kind: "orders", id: "o1", orderId: "o1", label: "ORD-1", detail: "", href: "/orders/o1/pick", verb: "Pick", tone: "info", dueAt: null }], ["orders"], { timeZone: "UTC", today: "2026-12-10" });
     expect(model.rows[0].orderId).toBe("o1");
   });
 });

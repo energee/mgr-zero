@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
+import { UNCATEGORIZED } from "@/lib/mgr/catalog-view";
 import { CommandQueryProvider } from "@/components/mgr/query-provider";
 import { BreweryProvider } from "@/lib/brewery-provider";
 // These pages live under app/(app), whose layout mounts BreweryProvider and
@@ -9,7 +10,7 @@ import { BreweryProvider } from "@/lib/brewery-provider";
 const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
-const state = vi.hoisted(() => ({ roles: ["admin"], calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
@@ -35,7 +36,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_releases": return [];
     case "list_release_batches": return [];
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
-    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }] };
+    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
     // One unpaid pushed invoice with a QuickBooks balance: Open balance reads $250.00 (#1585).
     case "list_invoices": return { rows: [{ id: "inv", kind: "invoice", qbo_invoice_id: "qbo", paid_at: null, qbo_balance_cents: 25000, has_pending_qbo_push: false, was_pushed_to_qbo: true, local_paid_cents: 0, local_credit_cents: 0, total_cents: 25000 }], nextCursor: null };
@@ -81,11 +82,11 @@ import PackagingPage from "@/app/(app)/packaging/page";
 import { ScheduleRunForm } from "@/app/(app)/packaging/schedule-run-form";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
 import { toSchedulePackagingRunView } from "@/lib/mgr/schedule-packaging-run-view";
-beforeEach(() => { state.roles = ["admin"]; state.calls = []; });
+beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; });
 it("assembles shared Catalog with the brand link and the shared format list", async () => {
   const page = await CatalogPage();
   expect(page.type).toBe(CatalogView);
-  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "" });
+  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "", uncategorized: false });
   const html = render(page);
   // Packages and pours are one tap further, on the brand's SKU list.
   // A brand opens in a sheet over Catalog (?brand=); a format opens its page.
@@ -109,8 +110,8 @@ it.each([
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
 // that page lets in (upsert_brand, the /pricing reads, list_water_profiles).
 it.each([
-  ["admin", ["/catalog?brand=brand", "/pricing", "/catalog/water-profiles"], []],
-  ["sales", ["/catalog?brand=brand", "/pricing"], ["/catalog/water-profiles"]],
+  ["admin", ["/catalog?brand=brand", "/pricing?from=catalog", "/catalog/water-profiles"], []],
+  ["sales", ["/catalog?brand=brand", "/pricing?from=catalog"], ["/catalog/water-profiles"]],
   ["warehouse", [], ["brand=", "/catalog/brands/", "/pricing", "/catalog/water-profiles"]],
 ])("Catalog links for %s only the pages that role may open", async (role, linked, inert) => {
   state.roles = [role];
@@ -140,7 +141,7 @@ it.each(STAFF_ROLES)("Catalog links Price groups for %s exactly when it may run 
   expect(reads).toContain("list_channel_prices");
   const ctx = { breweryId: "brewery", roles: [role] } as unknown as Parameters<typeof canRun>[0];
   const html = render(await CatalogPage());
-  expect(html.includes('href="/pricing"')).toBe(reads.every(name => canRun(ctx, name)));
+  expect(html.includes('href="/pricing?from=catalog"')).toBe(reads.every(name => canRun(ctx, name)));
 });
 it("assembles the shared SKU list with the brand's packages and the edit sheet, but no New SKU", async () => {
   const page = await SkuListPage({ params: Promise.resolve({ id: "brand" }) });
@@ -182,6 +183,14 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
+});
+// delete_customer refuses a customer anything references, so its page offers no Delete.
+it("offers Admin Delete customer only for a customer get_customer says is unused", async () => {
+  expect((await CustomerDetail({ id: "buyer" })).props.deleteAction.props).toMatchObject({ command: "delete_customer", input: { customerId: "buyer" } });
+  state.inUse = true;
+  const used = await CustomerDetail({ id: "buyer" });
+  expect(used.props.deleteAction).toBeNull();
+  expect(render(used)).not.toContain("Delete customer");
 });
 it("Location detail's Bins section retains actual stock move inputs and suppresses Warehouse-only queries for sales (#1507)", async () => {
   const page = await LocationPage({ params: Promise.resolve({ id: "location" }) });
@@ -282,7 +291,7 @@ it("says no contracts match when a vendor search finds none", async () => {
 // docs/plans/list-filters.md: the URL's search, sort and category reach list_brands; a bad or missing sort falls back to newest.
 it("passes Catalog's URL filters to list_brands", async () => {
   const page = await CatalogPage({ searchParams: Promise.resolve({ q: " hazy ", sort: "bogus", category: "Core" }) });
-  expect(state.brandInput).toEqual({ q: "hazy", sort: "newest", category: "Core" });
+  expect(state.brandInput).toEqual({ q: "hazy", sort: "newest", category: "Core", uncategorized: false });
   const html = render(page);
   expect(html).toContain('value="hazy"');
   // Sort and Category are ScopePick selects (#965): each option carries the
@@ -294,6 +303,12 @@ it("passes Catalog's URL filters to list_brands", async () => {
   expect(href("Sort", "name")).toBe("/catalog?q=hazy&sort=name&category=Core");
   expect(href("Sort", "newest")).toBe("/catalog?q=hazy&category=Core");
   expect(href("Category", "")).toBe("/catalog?q=hazy");
+  // Uncategorized drops the category, and picking a category drops Uncategorized.
+  expect(href("Category", UNCATEGORIZED)).toBe("/catalog?q=hazy&uncategorized=1");
+  const uncategorized = await CatalogPage({ searchParams: Promise.resolve({ uncategorized: "1" }) });
+  expect(state.brandInput).toEqual({ q: "", sort: "newest", category: "", uncategorized: true });
+  const picked = (uncategorized.props.controls.props.scopes as typeof scopes).find((s) => s.label === "Category")?.options.find((o) => o.value === "Core")?.href;
+  expect(picked).toBe("/catalog?category=Core");
 });
 it("routes list: an assigned route not yet departed is a row link; Resume and Assign stay verbs (#1026)", async () => {
   const html = render(await RoutesPage({ searchParams: Promise.resolve({}) }));

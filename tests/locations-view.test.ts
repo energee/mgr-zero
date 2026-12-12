@@ -47,10 +47,10 @@ describe("Locations list", () => {
     expect(model.rows).toEqual([]);
   });
 
-  it("the inventory drawing still offers Add location and Edit", () => {
+  it("the inventory drawing offers Add location, and each row opens its location with no Edit verb (inventory-L189)", () => {
     const html = htmlOf(createElement(LocationsView, { model: toLocationsViewProps(locationsList) }));
     expect(html).toMatch(/>Add location</);
-    expect(html).toMatch(/>Edit</);
+    expect(html).not.toMatch(/>Edit</);
     expect(html).toMatch(/Warehouse/);
     expect(html).toMatch(/Warehouse · 186 inventory units/);
     expect(html).toMatch(/Taproom/);
@@ -60,14 +60,14 @@ describe("Locations list", () => {
     expect(html).not.toMatch(/→/);
   });
 
-  it("linkRows turns Edit into the location link", () => {
+  it("linkRows makes each location row its link (inventory-L189)", () => {
     const html = htmlOf(createElement(LocationsView, {
       model: toLocationsViewProps(locationsList),
       linkRows: true,
     }));
     expect(html).toMatch(new RegExp(`href="/locations/${LOC_WAREHOUSE.id}"`));
-    expect(html).toMatch(new RegExp(`href="/locations/${LOC_TAPROOM.id}"`));
-    expect(html).toMatch(/>Edit</);
+    expect(html).toMatch(new RegExp(`href="/locations/${LOC_TAPROOM.id}"[^>]*>[\\s\\S]*?${LOC_TAPROOM.name}`));
+    expect(html).not.toMatch(/>Edit</);
   });
 
   it("createAction and footer slots replace Add location and take the inventory-by-location link", () => {
@@ -237,6 +237,18 @@ describe("Location bins section", () => {
     expect(model.moveUnavailable).toBeNull();
   });
 
+  it("lists what each bin holds, by stock and lot, for its folded Contents (inventory-L169)", () => {
+    const model = toLocationBinsViewProps(locationBinsTaproom);
+    expect(model.rows.map((r) => r.contents)).toEqual([
+      ["Lantern Pils · Case · Lot L-104 · 24 case", "Meadow Pale · ½ bbl keg · Untracked stock · 3 keg", "Lantern kegs · ⅙ bbl · 6 keg"],
+      ["Nightfall Stout · Case · Lot N-031 · 8 case"],
+      [],
+    ]);
+    const html = htmlOf(createElement(LocationBinsView, { model }));
+    expect(html.match(/<summary[^>]*>Contents<\/summary>/g)).toHaveLength(2);
+    expect(html).toContain("Nightfall Stout · Case · Lot N-031 · 8 case");
+  });
+
   it("says nothing about stock when the reader cannot see it", () => {
     const model = toLocationBinsViewProps({ bins: [{ id: "b1", name: "Walk-in" }] });
     expect(model.rows[0]?.detail).toBe("");
@@ -252,7 +264,7 @@ describe("Location bins section", () => {
   });
 
   it("stock in a lone bin says why Move stock is unavailable", () => {
-    const model = toLocationBinsViewProps({ bins: [twoBins[0]], stock: [{ bin_id: "b1" }] });
+    const model = toLocationBinsViewProps({ bins: [twoBins[0]], stock: [{ bin_id: "b1", kind: "sku" as const, name: "Lantern Pils · Case", keg_size: null, lot_code: null, qty: 1, unit: "case" }] });
     expect(model.empty).toBeUndefined();
     expect(model.moveUnavailable).toBe("Moving stock needs at least two bins at this location. Add a bin first.");
   });

@@ -1,4 +1,5 @@
-import { skuLabel } from "@/lib/mgr/finished-goods-view";
+import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
+import { nameWithAlias } from "@/lib/mgr/labels";
 import { isNumber, numberNotationError } from "@/lib/mgr/quantity-input";
 
 // lib/order-form-rules.ts — the pure "is this New order form submittable" rule
@@ -100,6 +101,8 @@ export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadine
     if (!i.customerId) needs.push("a customer");
     else if (!i.shipToId) needs.push("a ship-to");
   } else if (!i.toLocationId) needs.push("a destination location");
+  // create_order refuses a transfer to its own source (transfer_distinct_locations).
+  else if (i.toLocationId === i.fromLocationId) needs.push("a destination other than the source");
   if (!i.fromLocationId) needs.push("a source location");
   if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) needs.push("a SKU with a quantity above zero on each line");
   const availableSkuIds = i.availableSkuIds;
@@ -152,7 +155,9 @@ export function skuPickerChannel(kind: "wholesale" | "taproom_transfer", custome
   return kind === "wholesale" ? customer?.sale_channel_id : undefined;
 }
 
-/** A list_skus row as a picker option, using the shared inventory label. */
-export function toSkuOption(sku: { id: string; name: string; brands: { name: string } | null }) {
-  return { id: sku.id, label: skuLabel(sku) };
+/** list_skus rows as SKU picker options, named as order lines are ("Brand · Format",
+ *  lineLabel) with the brand's alias after so a search by series still finds it,
+ *  in the order of the names they show. */
+export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string })[]) {
+  return skus.map(sku => ({ id: sku.id, label: nameWithAlias(lineLabel(sku)) })).sort((a, b) => a.label.localeCompare(b.label));
 }
