@@ -17,6 +17,7 @@ const line = (
   id,
   kind: item.kind ?? "sku",
   qty: item.qty,
+  unit_price_cents: item.amount_cents / item.qty,
   amount_cents: item.amount_cents,
   description: item.name,
   skus: item.kind ? null : { name: item.name },
@@ -40,6 +41,7 @@ export const portalInvoiceUnpaid: PortalInvoiceSnapshot = {
     line("il-deposit", { name: "Keg deposit · NON", qty: 4, amount_cents: 12000, kind: "keg_deposit" }),
   ],
   brewery: DEMO_BREWERY,
+  order: { id: "00000000-0000-4000-8000-000000000231", order_no: 231 },
 };
 
 /** Paid INV-1037: paid 2026-08-29, $980.00. */
@@ -58,6 +60,7 @@ export const portalInvoicePaid: PortalInvoiceSnapshot = {
     line("il-pils-paid", { name: SKU_PILS.name, qty: 6, amount_cents: 6 * SKU_PILS.unit_price_cents }),
   ],
   brewery: DEMO_BREWERY,
+  order: { id: "00000000-0000-4000-8000-000000000225", order_no: 225 },
 };
 
 /** Ridgeline's portal_invoices list: unpaid INV-1042, paid INV-1037. */
