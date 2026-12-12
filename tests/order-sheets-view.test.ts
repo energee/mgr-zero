@@ -356,7 +356,7 @@ describe("Return and credit view", () => {
     const model = toReturnCreditViewProps({ ...orderReturnCredit, order: undefined, returnLocationId: "taproom", locations: [{ id: "taproom", name: "Taproom" }], lines: orderReturnCredit.lines.slice(0, 1) });
     expect(model.backTo).toBe("INV-1042");
     expect(model.tape[0]).toEqual(["+1 Hazy IPA · ½ bbl keg · return in", "Taproom"]);
-    expect(model.tape.at(-1)).toEqual(["credit memo number · on commit", "−$150.00"]);
+    expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$150.00"]);
   });
 
   it("sums individually rounded return credits using exact quantity hundredths", () => {
@@ -367,19 +367,19 @@ describe("Return and credit view", () => {
         { ...orderReturnCredit.lines[0], id: "second", qty_returning: 0.33, unit_price_cents: 150 },
       ],
     });
-    expect(model.tape.at(-1)).toEqual(["credit memo number · on commit", "−$1.08"]);
+    expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$1.08"]);
   });
   it("counts the one-way fee credited with refused beer in the preview total", () => {
     const line = { id: "keg", qty_shipped: 3, qty_returning: 1, unit_price_cents: 9000, skus: { name: "Keg" }, one_way_fee_cents: 1000 };
     const { tape } = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId: "stop", reason: "unsold", lines: [line] });
-    expect(tape).toEqual([["+1 Keg · return in", expect.any(String)], ["1 Keg · one-way keg fee", "−$10.00"], ["credit memo number · on commit", "−$100.00"]]);
+    expect(tape).toEqual([["+1 Keg · return in", expect.any(String)], ["1 Keg · one-way keg fee", "−$10.00"], ["Credit memo (number assigned on save)", "−$100.00"]]);
   });
 
   it("credits the beer and the refunded keg deposit in one memo, in whole kegs, with no stock for the deposit", () => {
     const model = toReturnCreditViewProps(orderReturnCredit);
     expect(model.title).toBe("Beer return");
-    expect(model.lines[0]).toMatchObject({ detail: "shipped 4 · returning", qty: 1, step: "0.01" });
-    expect(model.lines[1]).toMatchObject({ name: "Keg deposit · ½ bbl", detail: "deposit on 4 kegs · refunding", qty: 1, step: "1" });
+    expect(model.lines[0]).toMatchObject({ detail: "shipped 4", qty: 1, step: "0.01" });
+    expect(model.lines[1]).toMatchObject({ name: "Keg deposit · ½ bbl", detail: "deposit on 4 kegs", qty: 1, step: "1" });
     expect(model.reasons).toEqual(["Damaged · written to loss", "Wrong item · back to stock", "Unsold · back to stock"]);
     expect(model.returnTo).toBe("Warehouse · original fulfillment source");
     expect(model.creditInfo).toMatch(/INV-1042/);
@@ -387,14 +387,15 @@ describe("Return and credit view", () => {
       ["+1 Hazy IPA · ½ bbl keg · return in", "Warehouse"],
       ["−1 Hazy IPA · ½ bbl keg · loss · damaged", "not sellable"],
       ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],
-      ["credit memo number · on commit", "−$180.00"],
+      ["Credit memo (number assigned on save)", "−$180.00"],
     ]);
   });
 
   it("the drawing still shows Return shipment", () => {
     const markup = html(createElement(ReturnCreditView, { model: toReturnCreditViewProps(orderReturnCredit) }));
     expect(markup).toMatch(/Beer return/);
-    expect(markup).toMatch(/shipped 4 · returning/);
+    expect(markup).toMatch(/shipped 4</);
+    expect(markup).not.toMatch(/· returning/);
     expect(markup).toMatch(/Damaged · written to loss/);
     expect(markup).toMatch(/Wrong item · back to stock/);
     expect(markup).toMatch(/Unsold · back to stock/);
@@ -411,9 +412,22 @@ describe("Return and credit view", () => {
     expect(refund).not.toContain('aria-label="Reason"');
     expect(refund).not.toContain("Return to");
     expect(refund).toContain("Check in empty kegs with this refund");
-    expect(model.tape.at(-1)).toEqual(["credit memo number · on commit", "−$30.00"]);
+    expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$30.00"]);
     const checkIn = html(createElement(ReturnCreditView, { model, returnEmptyKegs: true, bins: [{ id: "cold", name: "Cold" }] }));
     expect(checkIn).toContain("Return to bin");
+  });
+
+  // A count above what shipped is wrong however the typing ends, so it is marked before the field is left (L24).
+  it("marks a live quantity above what shipped at once, and waits for blur on other errors", () => {
+    const model = toReturnCreditViewProps(orderReturnCredit);
+    const live = (value: string) => html(createElement(ReturnCreditView, { model, quantities: { [model.lines[0].key]: value }, onQuantity: () => {} }));
+    expect(live("99")).toContain("Enter a quantity from 0 to 4, with at most two decimal places.");
+    expect(live("1.234")).not.toContain("Enter a quantity from 0 to 4");
+  });
+
+  it("marks Return to as required, like Return to bin", () => {
+    const markup = html(createElement(ReturnCreditView, { model: toReturnCreditViewProps(orderReturnCredit) }));
+    expect(markup).toMatch(/<button[^>]*aria-label="Return to"[^>]*aria-required="true"|<button[^>]*aria-required="true"[^>]*aria-label="Return to"/);
   });
 });
 

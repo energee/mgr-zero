@@ -125,7 +125,7 @@ export function toReturnCreditViewProps({
     if (l.one_way_fee_cents) tape.push([`${qty} ${short} · one-way keg fee`, money(-orderLineCents(qty, l.one_way_fee_cents))]);
     if (reason === "damaged") tape.push([`−${qty} ${short} · loss · damaged`, "not sellable"]);
   }
-  tape.push(["credit memo number · on commit", money(-creditCents)]);
+  tape.push(["Credit memo (number assigned on save)", money(-creditCents)]);
   return {
     backTo: order ? docNo("ORD", order.order_no, "Order") : inv,
     backHref,
@@ -133,7 +133,7 @@ export function toReturnCreditViewProps({
     lines: lines.map((l) => ({
       key: l.id,
       name: l.skus?.name ?? "Line",
-      detail: l.kind === "keg_deposit" ? `deposit on ${Number(l.qty_shipped ?? 0)} kegs · refunding` : `shipped ${Number(l.qty_shipped ?? 0)} · returning`,
+      detail: l.kind === "keg_deposit" ? `deposit on ${Number(l.qty_shipped ?? 0)} kegs` : `shipped ${Number(l.qty_shipped ?? 0)}`,
       qty: Number(l.qty_returning),
       shipped: Number(l.qty_shipped ?? 0),
       maxReturning: Number(l.qty_returnable ?? l.qty_shipped ?? 0),

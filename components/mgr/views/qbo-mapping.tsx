@@ -11,7 +11,7 @@ export type { QboMappingKind };
 
 export function QboMappingSheetView({ context = "accounting", currentId, open, onOpenChange, children }: { context?: "accounting" | "invoice"; currentId?: string | null; open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const [localOpen, setLocalOpen] = useState(false);
-  return <CommandForm open={open ?? localOpen} onOpenChange={onOpenChange ?? setLocalOpen} title={context === "invoice" ? "Fix mapping" : "Map to QuickBooks"} trigger={<Button variant="outline" size="sm">{currentId ? "Change" : "Map"}</Button>}>{children}</CommandForm>;
+  return <CommandForm open={open ?? localOpen} onOpenChange={onOpenChange ?? setLocalOpen} title={context === "invoice" ? "Fix mapping" : "Map to QuickBooks"} trigger={<Button variant="ghost" size="sm">{currentId ? "Change" : "Map"}</Button>}>{children}</CommandForm>;
 }
 
 const recordNames: Record<QboMappingKind, string> = {

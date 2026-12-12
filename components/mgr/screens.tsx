@@ -258,7 +258,7 @@ import { toFormatViewProps } from "@/lib/mgr/format-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
 import { toWaterProfileFields, toWaterProfilesViewProps } from "@/lib/mgr/water-profiles-view";
 import { qboPushConfirmation } from "@/lib/mgr/qbo-ui";
-import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
+import { invoiceTitle, toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import { toKegFleetViewProps } from "@/lib/mgr/keg-fleet-view";
 import { toKegReportViewProps } from "@/lib/mgr/keg-report-view";
@@ -1488,7 +1488,7 @@ export const SCREENS: Screen[] = [
     reads: "get_invoice",
     writes: "set_qbo_customer_mapping · set_qbo_item_mapping",
     states: [["permission", "sales or admin required", 1], ["unmapped", "verify the provider ID", 1]],
-    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel="Invoice" context="invoice" sections={[
+    body: <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(invoiceFailedAls.invoice)} context="invoice" sections={[
       { rows: [{ id: "customer", label: "Oak and Barrel", kind: "customer", currentId: "184" }, { id: "sku", label: "Pils · case", kind: "item", detail: "Item mapping required" }] },
     ]} />,
   },
