@@ -94,8 +94,6 @@ const SETUP_LINKS = [
 ];
 
 const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 1 });
-/** A figure in the row's base unit: "44 lb", or the bare figure with no unit. */
-const inUnit = (value: string, uom: string | null) => (uom ? `${value} ${uom}` : value);
 /** The gap, which the row exists for: a short that rounds to 0 at one decimal still reads as short. */
 const shortText = (short: number) => (fmt(short) === "0" ? "<0.1" : fmt(short));
 
@@ -113,13 +111,14 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
     rows: rows.map((row): PlanningRowView => {
       const overdue = Boolean(snapshot.today && row.needed_by && row.needed_by < snapshot.today);
       const title = row.material_name ?? row.material_id;
+      // Every figure carries the base unit ("44 lb"), or stands bare without one.
+      const unit = (value: string) => (row.base_uom ? `${value} ${row.base_uom}` : value);
       return {
         key: row.material_id,
         title,
         detail: [
           overdue ? "overdue" : undefined,
-          [["need", fmt(row.required)], ["on hand", fmt(row.on_hand)], ["on order", fmt(row.on_order)], ["short", shortText(row.short)]]
-            .map(([label, value]) => `${label} ${inUnit(value, row.base_uom)}`).join(" · "),
+          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
           row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
           row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
           // The group heading names the vendor; a row keeps only its timing.
