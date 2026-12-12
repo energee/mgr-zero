@@ -740,7 +740,8 @@ describe("SCREENS", () => {
   it("draws Cellar transfer starting a planned batch in an empty tank", () => {
     const transfer = SCREENS.find((x) => x.name === "Cellar transfer")!;
     const html = renderToStaticMarkup(createElement("div", null, transfer.body));
-    expect(html).toContain("Start a planned batch");
+    expect(html).toContain("Split into another batch");
+    expect(html).toContain("Transferred on");
     expect(html).toContain("Dry-Hopped Pils · B-0420");
     expect(html).toContain("Transfer preview: BT2 0 + 3 = 3 / 10 bbl");
     expect(transfer.states?.map(([name]) => name)).toContain("planned batch");
