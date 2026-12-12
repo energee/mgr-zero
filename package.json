@@ -17,7 +17,7 @@
     "migrations:lock": "bun run scripts/lock-migrations.ts"
   },
   "dependencies": {
-    "@ai-sdk/react": "4.0.166",
+    "@ai-sdk/react": "4.0.192",
     "@ai-sdk/typesafe-ai": "3.0.41",
     "@base-ui/react": "^1.9.0",
     "@chat-adapter/slack": "^4.45.0",
