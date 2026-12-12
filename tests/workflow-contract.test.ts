@@ -323,6 +323,14 @@ describe("production-readiness workflow contract", () => {
     expect(landPr).toContain("gh pr ready");
   });
 
+  // The owner allows no co-author attribution in commits, and Claude Code adds a
+  // Co-Authored-By trailer by default; the simplify job's commits land on main.
+  it("the simplify commit carries no co-author trailer", () => {
+    const simplify = parse(review).jobs.simplify.steps.find((step: { name?: string }) => step.name === "Run Claude /simplify");
+    expect(JSON.parse(simplify.with.settings)).toEqual({ attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false });
+    expect(simplify.with.prompt).toContain("no Co-Authored-By");
+  });
+
   // #1930: claude-code-action restored main's AGENTS.md over the PR's own edit
   // before the agent ran, and the guard read that as an uncommitted simplify edit.
   it("the simplify guard ignores the config files the action restores from main, and nothing else", () => {
