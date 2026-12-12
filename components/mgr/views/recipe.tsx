@@ -1,6 +1,7 @@
 // components/mgr/views/recipe.tsx — Recipe: the brew sheet as the day at a
 // glance (the approved look is docs/plans/recipe-run-sheet-mock.html). Top to
-// bottom: the name; one sentence (the brand, the batch size, the recipe's
+// bottom: the title (the brand the recipe brews, else its name), and muted under
+// it the recipe's own name when it adds to that title; one sentence (the brand, the batch size, the recipe's
 // note and when it was saved), then that save's change note on a line of its
 // own, "Last change"; the predicted figures (OG, FG, ABV, IBU), four across at
 // every width, with the two assumptions under them; the band, one temperature
@@ -60,6 +61,7 @@ import type { RecipeCostTable } from "@/lib/mgr/recipe-cost-view";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { andList } from "@/lib/mgr/submit-reason";
 import { cn } from "@/lib/utils";
+import { AddBrandButton } from "./new-recipe";
 import { StepLine } from "./step-line";
 
 /** The fold line of Batch actuals when only other recipes have brewed this grain bill: the table then lists their
@@ -227,7 +229,7 @@ export type RecipeControls = {
   /** Opens the sheet that holds a fact drawn in a sentence or a row: the recipe's numbers, or its water. */
   onOpen?: (sheet: "numbers" | "water") => void;
   /** The brand pick, which saves on its own apart from the sheet; `error` is why that save failed. */
-  brand?: { onChange: (value: string) => void; error?: string | null };
+  brand?: { onChange: (value: string) => void; error?: string | null; /** Draws "+ Add" after the pick; opens the New brand sheet. */ onNew?: () => void };
 };
 /** The live editor's sheets. Each takes the action the view drew and returns the sheet that action opens:
  *  addIngredient for Add ingredient (with the stage a new line starts on), sheet for the action named by its key. */
@@ -293,13 +295,14 @@ export function RecipeView({
   const brewed = Boolean(brand?.value);
   const batch = model.batchBbl?.trim() ? `${model.batchBbl} bbl` : "";
   // With no brand the pick reads its own "" option, "No brand yet", and starts the sentence.
-  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}</Fragment>] : [];
+  const lead: ReactNode[] = brand ? [brewed ? "Brews " : "", <Fragment key="brand">{E.pick("Brand", brand.value, brand.options, { inline: true, ...(controls?.brand && { onChange: controls.brand.onChange }) })}{controls?.brand?.onNew ? <> <AddBrandButton onClick={controls.brand.onNew} className="h-auto items-baseline px-1 py-0 align-baseline [&_svg]:self-center" /></> : null}</Fragment>] : [];
   // The batch size keeps one key, so its sheet stays open while the words around it change.
   if (batch) lead.push(brand ? (brewed ? " at " : ", written for ") : "Written for ", fact(batch, "numbers", "batch"), ".");
   else if (!readOnly) lead.push(brand ? ", " : "", fact(brand ? "no batch size yet" : "No batch size yet", "numbers", "batch"), ".");
   const about = [model.recipeNote && sentence(model.recipeNote), model.saved && sentence(`Saved ${model.saved}`)].filter(Boolean).join(" ");
   // A saved recipe's name and note are edited in their own sheet, opened from the sentence that holds the brand pick.
-  const renameTrigger = <Button type="button" variant="link" className={FACT}>Edit name and note</Button>;
+  // A branded recipe's name is its optional description, so the action says so.
+  const renameTrigger = <Button type="button" variant="link" className={FACT}>{brewed ? "Edit description and note" : "Edit name and note"}</Button>;
   const rename = brand ? (slots.rename ? slots.rename(renameTrigger) : renameTrigger) : null;
 
   const figures = model.figures ?? [];
@@ -327,6 +330,8 @@ export function RecipeView({
 
   const sheetBody = (
     <div className="@container flex min-w-0 max-w-[67.5rem] flex-col">
+      {/* A branded recipe's own name, when it adds to the brand title. */}
+      {model.description ? <p className="mb-2 text-muted-foreground">{model.description}</p> : null}
       {/* The row under the title: an earlier copy's note, or the new recipe's fields side by side and the editor's notices. */}
       {model.asBrewed ? <div className="mb-3">{E.note(model.asBrewed)}</div> : parentForm ? (
         <div className="mb-3 flex flex-wrap items-start gap-x-6 gap-y-3 empty:hidden [&>[data-slot=field]]:w-full @md:[&>[data-slot=field]]:w-52">{parentForm}</div>

@@ -134,6 +134,17 @@ describe("Invoice history view", () => {
     expect(html).toMatch(/due Oct 3, 2026/);
     expect(html).not.toMatch(/due Oct 3, 2026 · \$948\.00/);
   });
+
+  it("linkRows opens every invoice from its row, as Order history opens orders", () => {
+    const html = htmlOf(createElement(PortalInvoicesView, {
+      model: toPortalInvoicesViewProps(portalInvoicesRidgeline),
+      linkRows: true,
+    }));
+    // The unpaid row's number is a link too, beside its total.
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/portal/invoices/${portalInvoiceUnpaid.invoice.id}"[^>]*>INV-1042</a>`));
+    // A paid row is one link to its invoice, still showing its total.
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/portal/invoices/${portalInvoicePaid.invoice.id}"[^>]*>[\\s\\S]*INV-1037[\\s\\S]*\\$980\\.00[\\s\\S]*?</a>`));
+  });
 });
 
 describe("Portal invoice view", () => {

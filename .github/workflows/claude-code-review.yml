@@ -62,7 +62,7 @@ jobs:
 
       - name: Run Claude Code Review
         id: claude-review
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: './.claude-review-marketplace'
@@ -105,7 +105,7 @@ jobs:
           persist-credentials: false
       - name: Run Claude /simplify
         id: simplify
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -119,13 +119,16 @@ jobs:
           # which land-pr.sh waits on.
           claude_args: '--model opus --allowedTools "Skill,Task,Read,Edit,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)" --disallowedTools "Edit(.git/**),Edit(.github/**)"'
       # The agent's run succeeds even when its push fails; fail the job instead,
-      # since land-pr.sh reads this job's success as "simplify applied".
+      # since land-pr.sh reads this job's success as "simplify applied". The action
+      # restores its SENSITIVE_PATHS (restore-config.ts) from main before the agent
+      # runs, so a PR whose AGENTS.md differs from main's looks dirty (#1930); the
+      # status check skips exactly those paths.
       - name: Simplify edits reached the PR branch
         id: simplify-guard
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          [ -z "$(git status --porcelain)" ] || { echo "::error::uncommitted simplify edits"; git status --short; exit 1; }
+          [ -z "$(git status --porcelain -- . ':!.claude' ':!.mcp.json' ':!.claude.json' ':!.gitmodules' ':!.ripgreprc' ':!CLAUDE.md' ':!CLAUDE.local.md' ':!AGENTS.md' ':!.husky')" ] || { echo "::error::uncommitted simplify edits"; git status --short; exit 1; }
           [ "$(git rev-parse HEAD)" = "$(git ls-remote origin "refs/heads/$HEAD_REF" | cut -f1)" ] || { echo "::error::simplify commit was not pushed"; exit 1; }
       # Preserve only tracked jobs.ts status/diff; README documents privacy and
       # retention. Collection/upload errors must leave the original failure fatal.

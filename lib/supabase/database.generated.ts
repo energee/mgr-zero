@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agent_proposals": {
                   Row: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Update: {
-                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
+                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -3243,14 +3243,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string,"note": string | null
+                    "brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name": string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string,"note"?: string | null
+                    "brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {
@@ -5151,7 +5151,7 @@ isOneToOne: false
 { Args: { "b": string }; Returns: undefined
                            },
 "begin_agent_proposal":
-{ Args: { "p_brewery": string,"p_proposal": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_edits"?: Json,"p_proposal": string }; Returns: Json
                            },
 "begin_chat_installation":
 { Args: { "p_brewery": string,"p_provider": string,"p_redirect_uri": string,"p_request_id": string,"p_state_hash": string }; Returns: Json
@@ -6125,6 +6125,9 @@ isOneToOne: false
                            },
 "send_purchase_order":
 { Args: { "p_brewery": string,"p_po": string,"p_request_id": string,"p_sent_via": string }; Returns: Json
+                           },
+"set_batch_brand":
+{ Args: { "p_batch": string,"p_brand": string,"p_brewery": string,"p_request_id": string }; Returns: Json
                            },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json

@@ -12,7 +12,7 @@ import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
 import { stepRedirect, type OrderStatus } from "@/lib/mgr/order-status";
 
-type Snapshot = { order: ShippingSnapshot["order"] & { status: OrderStatus; needs_restock: boolean }; lines: ShippingSnapshot["lines"]; events: { event: string; payload: { invoice_id?: string | null; warnings?: KegShortage[] } }[]; shipment: { id: string; invoice_timing: "now" | "on_delivery"; deliveries: unknown[] } | null };
+type Snapshot = { order: ShippingSnapshot["order"] & { status: OrderStatus; needs_restock: boolean }; lines: ShippingSnapshot["lines"]; events: { event: string; payload: { warnings?: KegShortage[] } }[]; shipment: { id: string; invoice_timing: "now" | "on_delivery"; deliveries: unknown[]; invoices: { id: string; invoice_no: number | null }[] } | null };
 
 const getShipPageData = cache(async function getShipPageData(id: string) {
   const brewery = await getActiveBrewery();
@@ -42,11 +42,12 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
   if (order.kind !== "wholesale") redirect(`/orders/${order.id}`);
   if (order.status === "shipped" && shipment) {
     const shipped = events.find(event => event.event === "shipped")?.payload;
-    const invoiceId = shipped?.invoice_id;
-    const detail = invoiceId ? await runPageQuery("get_invoice", { invoiceId }, ctx) as { invoice: { invoice_no: number | null } } : null;
+    // The shipment's own invoice (at most one: invoices.shipment_id is unique),
+    // as the order page reads it; an imported historical order has no shipped event to name it.
+    const invoice = shipment.invoices[0] ?? null;
     // A delivery order on no route yet offers Add to route; a pickup never goes on one.
     const routeHref = !order.pickup && shipment.deliveries.length === 0 ? `/routes/new?add=${shipment.id}` : undefined;
-    return <ShipmentDoneView model={toShipmentDoneViewProps({ order, lines, warnings: shipped?.warnings, invoice: detail?.invoice ?? null, invoiceTiming: shipment.invoice_timing, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined, routeHref, backHref: `/orders/${order.id}` })} />;
+    return <ShipmentDoneView model={toShipmentDoneViewProps({ order, lines, warnings: shipped?.warnings, invoice, invoiceTiming: shipment.invoice_timing, invoiceHref: invoice ? `/invoices/${invoice.id}` : undefined, routeHref, backHref: `/orders/${order.id}` })} />;
   }
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);

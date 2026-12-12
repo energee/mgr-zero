@@ -79,6 +79,11 @@ describe("order line edit submit boundaries", () => {
     expect(harness.setError).toHaveBeenCalledWith("Choose a SKU for each added line, or remove it.");
   });
 
+  it("holds a line with a zero, negative or blank quantity", () => {
+    for (const qty of ["0", "-3", ""]) submit({ qtys: { line: qty, gone: "1" }, reason: "Customer cut" });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+
   it("does not resend while busy", () => {
     harness.busy = true;
     submit({ reason: "Customer cut" });
