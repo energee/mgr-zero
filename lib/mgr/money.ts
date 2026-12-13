@@ -8,8 +8,8 @@ export const money = (cents: number) =>
 /** Cents as the text of a dollars input: "12.50", or "" for no value. */
 export const dollarsInput = (cents: number | null | undefined) => cents == null ? "" : (cents / 100).toFixed(2);
 
-/** The text of a dollars field as integer cents, or undefined for an empty field. */
-export const toCents = (dollars: string) => dollars === "" ? undefined : Math.round(Number(dollars) * 100);
+/** Shift the decimal point before parsing: multiplying a float can turn $1.005 into 100.499… cents. */
+export const toCents = (dollars: string) => dollars === "" ? undefined : Math.round(Number(`${dollars.trim()}e2`));
 
 /** Prices, costs, fees and deposits are stored as int cents, so a dollars field holds at most $21,474,836.47
  *  (PG_INT_MAX cents). Returns the field message naming that limit, or undefined within it. `what` reads

@@ -91,11 +91,26 @@ describe("Invoice view", () => {
     expect(toInvoiceViewProps({ ...invoiceFailedAls, lines: [line] }).lines[0]).toMatchObject({ name: "Dart Frog #6 · Case", description: "Amphibian #6 · Case" });
     expect(toInvoiceViewProps({ ...invoiceFailedAls, lines: [{ ...line, description: "Dart Frog #6 · Case" }] }).lines[0].description).toBeUndefined();
   });
-  // paid_at is a timestamp: the fact reads the brewery's day, and only while the invoice reads Paid.
-  it("shows the day a paid invoice was paid, in the brewery's time zone", () => {
+  it("never presents a QuickBooks sync confirmation as a payment date", () => {
     const paid = { ...invoicePartlyPaid, invoice: { ...invoicePartlyPaid.invoice, paid_at: "2026-09-21T02:00:00Z", qbo_balance_cents: 0 } };
+    expect(toInvoiceViewProps(paid).state.label).toBe("Paid");
+    expect(toInvoiceViewProps(paid).facts.map(f => f.label)).not.toContain("Paid");
+  });
+  it("shows only actual received dates or imported historical payment dates", () => {
+    const paid = {
+      ...invoiceLocalPartlyPaid, localPaidCents: 61500,
+      invoice: { ...invoiceLocalPartlyPaid.invoice, paid_at: "2026-09-25T02:00:00Z" },
+      payments: [
+        { ...invoiceLocalPartlyPaid.payments[1], received_on: "2026-09-24" },
+        { ...invoiceLocalPartlyPaid.payments[0], amount_cents: 61500 },
+      ],
+    };
     expect(toInvoiceViewProps(paid).facts).toContainEqual({ label: "Paid", value: "Sep 20, 2026" });
-    expect(toInvoiceViewProps(invoiceFailedAls).facts.map(f => f.label)).not.toContain("Paid");
+    const historical = { ...invoiceFailedAls, invoice: { ...invoiceFailedAls.invoice, qbo_sync_status: "not_synced" as const, paid_at: "2026-09-21T02:00:00Z" } };
+    expect(toInvoiceViewProps(historical).facts).toContainEqual({ label: "Paid", value: "Sep 20, 2026" });
+    const credited = { ...invoiceLocalPartlyPaid, invoice: paid.invoice, localCreditCents: 31500 };
+    expect(toInvoiceViewProps(credited).state.label).toBe("Settled");
+    expect(toInvoiceViewProps(credited).facts.map(f => f.label)).not.toContain("Paid");
     const voided = { ...paid, invoice: { ...paid.invoice, qbo_remote_state: "voided" as const } };
     expect(toInvoiceViewProps(voided).facts.map(f => f.label)).not.toContain("Paid");
   });

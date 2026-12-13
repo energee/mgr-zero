@@ -40,8 +40,8 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
   const reason = unsentId ? "The draft is saved. Open it to mark it sent." : newPoReason({ vendor: vendorId, lines });
   const action = useCommandAction();
   const set = (index: number, patch: Partial<PoFormLine>) => setLines(prev => prev.map((line, i) => i === index ? { ...line, ...patch } : line));
-  const contractFor = (materialId: string) => onlyActiveContract(contracts, vendorId, materialId, today);
-  const contractCost = (materialId: string) => dollarsInput(contractFor(materialId)?.unit_cost_cents);
+  const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
+  const contractCost = (materialId: string, vendor = vendorId) => dollarsInput(contractFor(materialId, vendor)?.unit_cost_cents);
   const input = () => ({
     ...(draft && { poId: draft.id }), vendorId, expectedOn: expectedOn || undefined,
     lines: lines.map(line => ({
@@ -53,6 +53,10 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
   });
   function pickVendor(id: string) {
     setVendorId(id);
+    setLines(prev => prev.map(line => {
+      const cost = costOnMaterialPick(line.cost, contractCost(line.materialId), contractCost(line.materialId, id));
+      return cost === line.cost ? line : { ...line, cost };
+    }));
     setExpectedOn(expectedFromLeadTime(today, vendors.find(vendor => vendor.id === id)?.lead_time_days ?? null));
   }
   const save = draft ? "update_purchase_order" : "create_purchase_order";
