@@ -973,14 +973,43 @@ describe("adjust after pick (#811)", () => {
     expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
   });
 
-  it("put-back clears an uncounted staged obligation before cancellation", async () => {
+  it.each(["reduce", "cancel"] as const)("putting back Pils preserves a pending IPA count for a later %s", async (change) => {
+    const id = await confirmedOrder(10);
+    const lines = (ipa: number, pils: number) => [{ sku_id: skuId, qty: ipa }, { sku_id: pilsSkuId, qty: pils }];
+    expect((await adjust(id, lines(10, 5))).error).toBeNull();
+    await pickAll(id);
+    expect((await adjust(id, lines(11, 3))).error).toBeNull();
+    const pils = await lineFor(id, pilsSkuId);
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    const first = await admin.from("order_events").select("payload").eq("order_id", id).eq("event", "restocked").single().throwOnError();
+    expect(first.data.payload).toEqual({ lines: [{ line_id: pils.id, qty: 2 }] });
+    expect((await lineFor(id, skuId)).qty_picked).toBeNull();
+    expect((await orderRow(id)).needs_restock).toBe(false);
+
+    const result = change === "reduce"
+      ? await adjust(id, lines(6, 3))
+      : await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() });
+    expect(result.error).toBeNull();
+    const snapshot = await runCommand("get_order", { orderId: id }, {
+      db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin"],
+    }) as OrderSnapshot;
+    const model = toPutBackViewProps(snapshot);
+    expect(model.lines).toContainEqual(expect.objectContaining({ name: "IPA 1/2bbl", staged: change === "reduce" ? "4" : "10" }));
+    expect(model.verb).toBe(change === "reduce" ? "Put back 4" : "Put back 13");
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await lineFor(id, skuId)).qty_picked).toBe(change === "reduce" ? 6 : 0);
+    expect((await lineFor(id, pilsSkuId)).qty_picked).toBe(change === "reduce" ? 3 : 0);
+  });
+
+  it("an empty put-back does not erase uncounted beer before cancellation", async () => {
     const id = await confirmedOrder(10);
     await pickAll(id);
     expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
     expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
     expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
     expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
-    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: false });
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+    expect((await lineOf(id)).qty_picked).toBe(10);
   });
 
   it("cancelling after put-back and a later raise still flags the beer that was kept", async () => {
