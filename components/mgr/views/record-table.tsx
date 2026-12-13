@@ -4,9 +4,7 @@
 // two-line card per record, separated by rules: the name, then its facts side
 // by side, each labeled by its column header (#1516). The first cell names the
 // record and is its one link; it covers each whole record, so no row repeats
-// an Open button. Without an href (the inventory) the name is an inert tap, the
-// way E.act draws one; an href of null (a live page withholding the link)
-// draws it as plain text. Other cells may hold any node, including their own
+// an Open button. Without an href the name is plain text. Other cells may hold any node, including their own
 // links and actions, which sit above the covering link. Headers sort the rows
 // (components/mgr/sort-head.tsx), and both surfaces draw the sorted order; the
 // last sort is remembered per browser.

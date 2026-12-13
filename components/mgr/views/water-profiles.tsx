@@ -1,6 +1,6 @@
 // components/mgr/views/water-profiles.tsx — Water profiles list. Live slots the
 // Add water profile sheet and one Edit sheet per row (keyed by profile id, as
-// keg-fleet keys poolActions); inventory draws the verbs unlinked.
+// keg-fleet keys poolActions).
 import { type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { WaterProfilesViewModel } from "@/lib/mgr/water-profiles-view";

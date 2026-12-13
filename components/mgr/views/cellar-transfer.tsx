@@ -1,7 +1,6 @@
 // components/mgr/views/cellar-transfer.tsx — Cellar transfer sheet: From
 // (an occupancy), To (a vessel), the planned or new batch an empty To tank may start, the day the beer moved,
-// the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. Inventory passes a
-// fixture with no onChange; live wraps it in cellar-transfer-form.tsx.
+// the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. The form wraps it in cellar-transfer-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";

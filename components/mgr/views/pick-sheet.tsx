@@ -1,6 +1,5 @@
 // components/mgr/views/pick-sheet.tsx — Work → Pick sheet. Live passes
-// PrintButton as printAction and its own filters (or null to hide chips);
-// inventory uses the weekday chips. Rows and totals come from the adapter;
+// PrintButton as printAction and its own filters (or null to hide chips). Rows and totals come from the adapter;
 // Totals is the Pick table (Format · Product · Qty, the format named once).
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -25,13 +24,13 @@ export function PickSheetView({
 }: {
   model: PickSheetViewModel;
   printAction?: ReactNode;
-  /** Omit for the inventory chips. Pass `null` on the live page, which has none. */
+  /** Pass null to hide the chips. */
   filters?: ReactNode;
-  /** Live list: the whole row is the order link. Inventory leaves taps unlabeled. */
+  /** Live list: the whole row is the order link. */
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;
-  /** Where an empty sheet's "Orders to confirm" goes on the live page; the inventory leaves it inert. */
+  /** Orders to confirm destination for an empty sheet. */
   ordersHref?: string;
 }) {
   return (

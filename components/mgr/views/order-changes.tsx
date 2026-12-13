@@ -2,13 +2,13 @@
 // report of order changes made after the brewery confirmed (Phase C of
 // docs/plans/portal-release-windows.md), newest first, filtered by Reason,
 // Staff and Customer picks (ScopePick, so the URL holds the filters). A row
-// opens its order on the live page. Inventory and the live page draw the same view.
+// opens its order on the live page.
 import { Fragment } from "react";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import type { OrderChangesViewModel } from "@/lib/mgr/order-changes-view";
 
-/** `pagination` is the live page's Newest and More links (historyPage); inventory draws one page. */
+/** `pagination` is the live page's Newest and More links (historyPage). */
 export function OrderChangesView({ model, pagination }: { model: OrderChangesViewModel; pagination?: { moreHref?: string; firstHref?: string } }) {
   return (
     <>

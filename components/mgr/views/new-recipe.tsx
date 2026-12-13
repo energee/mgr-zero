@@ -9,8 +9,7 @@
 // draws them there, above the blank sheet, so one save creates both. A saved
 // recipe has no such fields: its brand is a pick in the page's sentence, and
 // its name and note are edited in the Recipe name sheet (RecipeNameView): the
-// same two fields without the brand, over their Save. The inventory draws it
-// with no onSave; the live sheet (recipes/[id]/schedule-sheets.tsx) runs
+// same two fields without the brand, over their Save. The sheet (recipes/[id]/schedule-sheets.tsx) runs
 // update_recipe. NewBrandView is the New brand sheet's body: a name and an
 // optional alias, over Create brand (upsert_brand, live in schedule-sheets.tsx).
 "use client";

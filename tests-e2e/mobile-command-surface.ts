@@ -30,9 +30,12 @@ try {
         browser("set", "viewport", String(width), String(height));
         open(path);
         if (name === "Cycle count") {
-          wait("[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Count' && button.getClientRects().length > 0)");
-          const index = browser("eval", "[...document.querySelectorAll('button')].findIndex(button => button.textContent.trim() === 'Count' && button.getClientRects().length > 0)").result;
-          browser("find", "nth", String(index), "button", "click");
+          // Wait for the phone sheet to replace the server-rendered dialog before clicking.
+          const count = width < 768
+            ? 'main [role=listitem] dd button[data-slot=sheet-trigger]:last-child'
+            : 'main tbody td button[data-slot=dialog-trigger]:last-child';
+          wait(`document.querySelector('${count}')?.textContent.trim() === "Count"`);
+          browser("find", "first", count, "click");
         }
         browser("wait", "--text", action);
         wait("document.querySelector('[data-slot=sheet-content],[data-slot=dialog-content]')");

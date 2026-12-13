@@ -24,7 +24,7 @@ function EntrySubmit({ label, pendingLabel }: { label: string; pendingLabel: str
   return E.submit(label, { busy: pendingLabel, submitting: pending, "aria-busy": pending });
 }
 
-/** A live text link, or the inventory's inert one naming its screen. */
+/** Use the destination supplied by the entry flow. */
 function textLink(link: { label: string }, href?: string) {
   return href ? <Link href={href} className="text-sm underline">{link.label}</Link> : E.link(link.label);
 }
@@ -48,7 +48,7 @@ export function EntryView({
   primaryHref?: string | null;
   secondaryHref?: string;
   linkHref?: string;
-  /** Where model.switchLink goes live; without it the inventory link is inert. */
+  /** Destination of model.switchLink. */
   switchHref?: string;
   hidden?: ReactNode;
   defaults?: Record<string, string | undefined>;

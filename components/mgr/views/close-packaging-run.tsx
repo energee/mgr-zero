@@ -1,7 +1,7 @@
 "use client";
 
 // components/mgr/views/close-packaging-run.tsx — Close packaging run.
-// Shared planned facts and copper review; live supplies only the next action.
+// The page supplies the action for the run's current state.
 import type { ReactNode } from "react";
 import { PlanCancelled } from "./plan-actions";
 import { E } from "@/components/mgr/e";
@@ -31,7 +31,6 @@ export function ClosePackagingRunView({
       {header}
       {model.cancelled ? <PlanCancelled /> : <>
         {planActions}
-        {model.showCloseReview !== false && model.closeFields ? <PackagingCloseFields model={model.closeFields} /> : null}
         {action}
       </>}
     </>

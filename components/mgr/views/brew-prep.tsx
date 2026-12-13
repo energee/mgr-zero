@@ -81,8 +81,7 @@ export function SourcePick({ row, choices, onChange, disabled = false }: {
 
 /** Short and Choose lot act in place: Short moves to the line's first amount field to enter what was pulled (Pick's Short
  *  opens the same amount entry); Choose lot opens the line's source pick when `sources` holds stock of its material.
- *  A material with no stock gets no Choose lot: one note above the list (noStockNote) names them all. Without `sources`
- *  (the inventory) Choose lot stays a plain verb. Done pulling is withheld with prepReason beside it; while a line needs
+ *  A material with no stock gets no Choose lot: one note above the list (noStockNote) names them all. Done pulling is withheld with prepReason beside it; while a line needs
  *  a source, tapping the reason scrolls to the first one and focuses its amount field, as Weekly count's does (#1508). */
 export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, brand, submitting = false, tabHrefs }: {
   model: BrewPrepViewModel;
@@ -90,7 +89,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
   brand?: ReactNode;
   onChange?: (patch: Partial<BrewPrepViewModel>) => void;
   onPrint?: () => void;
-  /** Done pulling submits the pull form; without it (the inventory) submitting does nothing. */
+  /** Done pulling submits the pull form. */
   onSave?: () => void;
   /** Reschedule / cancel, folded at the foot (ChangePlanFold), outside the pull form. */
   planActions?: ReactNode;

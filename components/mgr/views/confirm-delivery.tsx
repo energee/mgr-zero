@@ -1,5 +1,5 @@
 // components/mgr/views/confirm-delivery.tsx — Confirm delivery. Live slots
-// DeliveredForm; inventory and live share the outcome controls. Both outcome
+// DeliveredForm. Both outcome
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
 "use client";
 

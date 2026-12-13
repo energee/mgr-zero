@@ -10,8 +10,7 @@ import { E, type PickEmpty } from "@/components/mgr/e";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 
-/** `locationsHref` is the Edit locations link target; the inventory leaves it
- *  out. A saved `currentId` that is no longer offered (its location lost the
+/** `locationsHref` is the Edit locations link target. A saved `currentId` that is no longer offered (its location lost the
  *  Warehouse use) starts unchosen, so the picker asks for a warehouse instead
  *  of showing a source the server refuses. `onSave` resolves false when the
  *  save failed. */

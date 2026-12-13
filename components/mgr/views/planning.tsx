@@ -1,8 +1,7 @@
 // components/mgr/views/planning.tsx — Planning: material shortages grouped by
 // the vendor they resolve to (#1516). Each vendor group ends with its own
 // Create purchase order; a row with no vendor offers Set vendor. Live passes
-// groupAction (DraftButton, or null for a role that cannot draft); the
-// inventory leaves it out and draws an inert Create purchase order.
+// groupAction (DraftButton, or null for a role that cannot draft).
 // Planned batches sit above the shortages, each offering Release for ordering (portal releases)
 // to admin and sales, or reading Released; live passes releaseAction (the form). A batch's
 // title links its page for a role that can open Batches; Set vendor covers its whole row.
@@ -13,10 +12,10 @@ import type { PlanningGroupView, PlanningReleaseView, PlanningViewModel } from "
 export function PlanningView({ model, groupAction, releaseAction }: {
   model: PlanningViewModel;
   groupAction?: ((group: PlanningGroupView) => ReactNode) | null;
-  /** Live: the Release for ordering form for one batch. The inventory draws an inert button. */
+  /** Release for ordering form for one batch. */
   releaseAction?: (batch: PlanningReleaseView) => ReactNode;
 }) {
-  // Released reads as text; otherwise admin and sales get the verb (inert in the inventory).
+  // Released reads as text; otherwise admin and sales get the action.
   const release = (batch: PlanningReleaseView) =>
     batch.released ? <span className="text-sm text-muted-foreground">Released</span>
       : batch.canRelease ? releaseAction?.(batch) ?? E.btn("Release for ordering", "g") : null;

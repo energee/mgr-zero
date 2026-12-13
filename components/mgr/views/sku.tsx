@@ -1,5 +1,4 @@
-// components/mgr/views/sku.tsx — SKU sheet drawing, shared by the inventory
-// record, sku-form.tsx (create), SkuEditForm (edit) and pour-form.tsx (a pour, locked). The live forms
+// components/mgr/views/sku.tsx — SKU sheet drawing, shared by sku-form.tsx (create), SkuEditForm (edit) and pour-form.tsx (a pour, locked). The live forms
 // pass `controls` to take the fields over; everything visible is drawn here.
 // Help is a short description under its own field, never a standing note (#1518).
 "use client";
@@ -85,7 +84,7 @@ const OUNCES = 0;
 
 /** A pour's serving size and optional name. Its own component, so the touched
  *  state lives with the pour fields alone. The serving-size error waits until
- *  the field is left; an inventory fixture shows it at once. */
+ *  the field is left. */
 function PourFields({ model, controls }: { model: SkuViewModel; controls: Controls }) {
   const touched = useTouchedLines(!controls.ounces);
   const ouncesError = touched.shown(OUNCES) ? pourOuncesError(model.ounces ?? "") : undefined;

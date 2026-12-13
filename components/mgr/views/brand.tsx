@@ -1,6 +1,4 @@
-// components/mgr/views/brand.tsx — Brand page body, shared by the inventory
-// (fixture values, uncontrolled) and app/(app)/catalog/brands/[id] (controlled
-// through `controls`, bound to upsert_brand). Two columns from 48rem, stacked
+// components/mgr/views/brand.tsx — Brand page body, controlled through `controls`, bound to upsert_brand. Two columns from 48rem, stacked
 // below, as on Customer: the left is the form Save brand commits (identity,
 // then style, ABV, category and price group on one row, then the sell sheet);
 // the right is what saves on its own (Sells as, compliance sheets and saved
@@ -47,7 +45,7 @@ function sellsDetail(row: SellsAsRow, details?: (row: SellsAsRow) => ReactNode):
   return details ? details(row) : <>{E.act("Edit SKU")}{row.on ? E.act("Release") : null}</>;
 }
 
-/** Use fills the select from the live control; the inventory draws the verb. Only a banded suggestion has anything to use. */
+/** Only a banded suggestion can fill the select. */
 function suggestionAction(suggestion: PriceGroupSuggestion, priceGroup?: (id: string) => void): ReactNode {
   if (suggestion.kind !== "group") return "";
   return priceGroup
@@ -96,11 +94,11 @@ export function BrandView({
   /** Live: the Add approval / Add registration sheets; null hides them. */
   addCompliance?: ReactNode;
   categoryAction?: ReactNode;
-  /** Live: a Sells as switch was flipped; without it the inventory draws uncontrolled switches. */
+  /** Called when a Sells as switch changes. */
   onSellsAs?: (row: SellsAsRow, on: boolean) => void;
-  /** Live: the SKU sheet (and Release) for a row that has a SKU; without it the inventory draws Edit SKU and Release. */
+  /** SKU sheet and Release controls for a row with a SKU. */
   sellsDetails?: (row: SellsAsRow) => ReactNode;
-  /** Live: Edit and Withdraw for one open release, by release id; without it the inventory draws both verbs. */
+  /** Edit and Withdraw for one open release, keyed by release id. */
   releaseActions?: (releaseKey: string) => ReactNode;
   /** Live: no permission to switch, or a switch is saving. */
   sellsDisabled?: boolean;

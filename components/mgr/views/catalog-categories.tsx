@@ -35,7 +35,7 @@ function CategoryRow({ name, busy, onSave, onDelete }: CategoryActions & { name:
   </form>;
 }
 
-/** Controlled: the caller owns the list, error, and save/delete (live commands or the inventory adapter). */
+/** The caller owns the list, errors and save/delete actions. */
 export function CatalogCategoriesControl({ categories, busy = false, error, onSave, onDelete }: {
   categories: string[];
   error?: string | null;

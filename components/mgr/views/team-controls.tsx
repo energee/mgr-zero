@@ -26,7 +26,7 @@ function StaffRoleField({ value, onChange, disabled }: { value: string; onChange
 
 /** The invite form shared by Team, first-run and customer detail (InviteForm).
  *  Email and role are controlled when their props are passed (InviteForm) and kept in local state
- *  otherwise (the frames). The local role starts at Warehouse, the same default InviteForm resets to. */
+ *  otherwise. The local role starts at Warehouse, the same default InviteForm resets to. */
 export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChange, onRoleChange, onSubmit, busy = false, error, emailError: serverEmailError, validationAttempted = false }: {
   buyer: boolean; email?: string; defaultEmail?: string; role?: string; onEmailChange?: (value: string) => void; onRoleChange?: (value: string) => void;
   onSubmit?: FormEventHandler<HTMLFormElement>; busy?: boolean; error?: string | null; validationAttempted?: boolean;

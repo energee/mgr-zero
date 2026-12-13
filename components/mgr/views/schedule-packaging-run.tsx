@@ -1,6 +1,4 @@
-// components/mgr/views/schedule-packaging-run.tsx — the Schedule packaging run
-// sheet body, one drawing for the inventory and the live form: the live form
-// passes callbacks in `controls` and its error and submit in `messages`/`footer`.
+// The scheduling form supplies callbacks, errors and the submit action.
 "use client";
 
 import { useState, type ReactNode } from "react";

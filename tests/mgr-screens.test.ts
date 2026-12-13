@@ -73,7 +73,7 @@ import { ShortPickView } from "../components/mgr/views/short-pick";
 import { ShipView } from "../components/mgr/views/ship";
 import { ReturnCreditView } from "../components/mgr/views/return-credit";
 import { ReceivePoView } from "../components/mgr/views/receive-po";
-import { ClosePackagingRunView } from "../components/mgr/views/close-packaging-run";
+import { ClosePackagingRunView, PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
 import { ConfirmDeliveryView } from "../components/mgr/views/confirm-delivery";
 import { EntryView } from "../components/mgr/views/entry";
 import { ComposerConversationView } from "../components/mgr/views/composer-conversation";
@@ -124,7 +124,7 @@ import { toReturnCreditViewProps } from "../lib/mgr/return-credit-view";
 import { toAcceptInviteViewProps } from "../lib/mgr/entry-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
 import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
-import { recipeHazyV4, recipesList, MASH_STEPS, FERM_STAGES, WATER_HAZY, batchesBrewer, brewDayTurnsHazy, scheduleBatchHazy, cellarTransferPlannedBatch, cellarAdditionCitra, cellarMapBrewer, closePackagingRunHazy } from "./fixtures/production";
+import { recipeHazyV4, recipesList, MASH_STEPS, FERM_STAGES, WATER_HAZY, batchesBrewer, brewDayTurnsHazy, scheduleBatchHazy, cellarTransferPlannedBatch, cellarAdditionCitra, cellarMapBrewer, hazyCloseFields } from "./fixtures/production";
 import { weeklyCount, tapBoard, tapBoardSkus, taproomVariance } from "./fixtures/taproom";
 import { waterProfiles, catalogBrands, skuHazyHalf, formatsInventory, formatCan } from "./fixtures/catalog";
 import { settingsDemo, DEMO_TIME_ZONE } from "./fixtures/settings";
@@ -491,7 +491,11 @@ describe("Product views and shared controls", () => {
     expect(deliveryStatus).not.toContain('data-direction="forward"');
     const receive = markup(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     expect(receive).not.toMatch(/Send PO/);
-    const close = markup(createElement(ClosePackagingRunView, { model: closePackagingRunHazy }));
+    const close = markup(createElement(ClosePackagingRunView, {
+      model: { title: "RUN-0031 · started", source: "FV3 · B-0416" },
+      action: createElement(PackagingCloseFields, { model: hazyCloseFields }),
+    }));
+    expect(close).toContain("Close packaging run");
     expect(close).not.toMatch(/Print labels/);
     expect(close).toMatch(/started/);
     const delivery = markup(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }));

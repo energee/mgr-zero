@@ -1,6 +1,5 @@
 // components/mgr/views/mash-schedule.tsx — Mash schedule (the ordered rests)
-// and Mash step (one rest). Inventory draws fixtures with no onChange; the
-// live sheet (recipes/[id]/mash-schedule-sheet.tsx) edits a draft version.
+// and Mash step (one rest). The sheet (recipes/[id]/mash-schedule-sheet.tsx) edits a draft version.
 "use client";
 import { Fragment, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,8 +12,7 @@ import { mashStepDetail, mashSummary, type MashStep, type MashStepFields } from 
 export type ListRowProps = { onEdit?: (index: number) => void; onMove?: (index: number, by: -1 | 1) => void };
 
 /** One row of an ordered list. Live (`onEdit`), a tap anywhere on the row opens its editor, except a tap on one of its
- *  buttons; the arrows and Edit carry the row title so a screen reader hears which row they move or open. Inventory
- *  draws a plain Edit. `data-row-index` on the row and `data-move` on each arrow let the sheet put focus back on the
+ *  buttons; the arrows and Edit carry the row title so a screen reader hears which row they move or open. `data-row-index` on the row and `data-move` on each arrow let the sheet put focus back on the
  *  moved row's arrow after a move. */
 export function listRow(title: string, detail: string, index: number, count: number, { onEdit, onMove }: ListRowProps) {
   if (!onEdit) return E.row(title, detail, E.act("Edit"));

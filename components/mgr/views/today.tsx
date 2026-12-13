@@ -1,5 +1,5 @@
 // components/mgr/views/today.tsx — Today and persona landings. Live maps
-// get_today / taproomTodayRows onto rows with linkRows; inventory uses fixtures.
+// get_today / taproomTodayRows onto rows with linkRows.
 // The role's quick actions (model.actions) sit under the header, above the rows,
 // which are the shared queue table (queue-table.tsx) in get_today's order.
 import type { ReactNode } from "react";

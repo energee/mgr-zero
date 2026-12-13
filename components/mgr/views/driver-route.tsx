@@ -1,5 +1,5 @@
 // components/mgr/views/driver-route.tsx — Driver route (departed run). Live
-// supplies stop-action hrefs and ReturnRoute; inventory keeps its actions inert.
+// supplies stop-action hrefs and ReturnRoute.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { DriverRouteViewModel } from "@/lib/mgr/driver-route-view";

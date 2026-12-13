@@ -9,7 +9,7 @@ import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../compon
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
 import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "./fixtures/packaging";
-import { closePackagingRunHazy } from "./fixtures/production";
+import { hazyCloseFields } from "./fixtures/production";
 import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toPackagingRunsViewProps, toReadyToPackage } from "../lib/mgr/packaging-runs-view";
 import { scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
@@ -176,7 +176,7 @@ describe("packaging views", () => {
   });
 
   it("withholds closing for missing actual outputs and permits recovery of the saved close", () => {
-    const model = { ...closePackagingRunHazy.closeFields!, outputs: [{ id: "cases", name: "Hazy cases", qty: "" }] };
+    const model = { ...hazyCloseFields, outputs: [{ id: "cases", name: "Hazy cases", qty: "" }] };
     const incomplete = htmlOf(createElement(PackagingCloseFields, { model }));
     expect(incomplete).toContain("an actual count for every output");
     expect(incomplete).toMatch(/<button\b[^>]*disabled=""[^>]*>Close packaging run<\/button>/);
@@ -186,7 +186,7 @@ describe("packaging views", () => {
   });
 
   it("requires a correction reason and complete replacement material actuals", () => {
-    const { plan, actuals: rows, locations, bins } = closePackagingRunHazy.closeFields!;
+    const { plan, actuals: rows, locations, bins } = hazyCloseFields;
     const complete = { plan, rows, locations, bins, reason: "Counted damaged cans" };
     expect(htmlOf(createElement(PackagingMaterialCorrection, complete))).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct material actuals<\/button>/);
     for (const props of [{ ...complete, reason: " " }, { ...complete, rows: [] }]) {

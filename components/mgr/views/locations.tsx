@@ -19,7 +19,7 @@ export function LocationsView({
   createAction?: ReactNode;
   /** Live supplies an authorized destination or null to hide the inventory link. */
   footer?: ReactNode;
-  /** Live list: each row links its location. Inventory leaves the rows inert taps. */
+  /** Live list: each row links its location. */
   linkRows?: boolean;
   backLabel?: string;
 }) {

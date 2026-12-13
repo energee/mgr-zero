@@ -17,9 +17,8 @@ export const WORK_CHIPS = Object.keys(WORK_HREFS);
 
 /** What each chip shows: "All", then the sidebar's name for the page the chip
  *  opens, so a tab never names its page differently from the sidebar (#1104).
- *  A chip whose page is not in the sidebar keeps its identity as a label. Live
- *  pages never show it (workHrefsFor drops such a chip); the inventory draws
- *  every chip, and work-filter-accessibility.test.ts pins each to a sidebar name. */
+ *  A chip whose page is not in the sidebar keeps its identity as a label. workHrefsFor drops
+ *  such chips; work-filter-accessibility.test.ts pins each to a sidebar name. */
 const WORK_NAV = STAFF_NAV.find(item => item.href === "/work")?.children ?? [];
 function chipLabel(chip: string, href: string): string {
   if (chip === "all") return "All";
@@ -56,7 +55,7 @@ export type WorkRowView = {
 export type WorkViewModel = {
   rows: WorkRowView[];
   workChips: string[];
-  /** Standalone task chips, separate from filters; inventory destinations stay inert. */
+  /** Standalone task chips, separate from filters. */
   workHrefs: Record<string, string>;
   workChipIndex: number;
   defaults?: WorkKind[];

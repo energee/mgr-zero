@@ -13,7 +13,7 @@ export function TransfersView({
   model: TransfersViewModel;
   createAction?: ReactNode;
   workHrefs?: Record<string, string>;
-  /** Live: verbs and verb-less rows are links. Inventory leaves them unlabeled taps. */
+  /** Live: verbs and verb-less rows are links. */
   linkRows?: boolean;
 }) {
   return (

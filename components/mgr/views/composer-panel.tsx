@@ -21,7 +21,7 @@ function subscribeToFocus(onChange: () => void) {
   return () => document.removeEventListener("focusin", onChange);
 }
 
-/** Shared staff-shell entry point and overlay; live and inventory supply the conversation.
+/** Shared staff-shell entry point and overlay.
  *  One Ask MGR button opens and closes the panel; Back to page or Escape also
  *  closes it, and focus returns to Ask MGR (#1512). */
 export function ComposerPanelView({ children, open, onOpenChange }: {

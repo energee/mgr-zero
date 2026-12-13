@@ -1,8 +1,7 @@
 // components/mgr/views/package-bom.tsx — Package BOM section of the Format
 // page: one row per packaging material. The page header already names the
 // format, so no row repeats it (#1517). Rows carry no verb unless the caller
-// passes `rowAction` (the inventory passes Edit); inventory draws Replace BOM,
-// live suppresses it with footer={null}.
+// passes `rowAction`.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { PackageBomViewModel } from "@/lib/mgr/package-bom-view";

@@ -1,5 +1,4 @@
-// components/mgr/views/shipment-done.tsx — post-commit of Ship. Inventory and
-// the live page both pass toShipmentDoneViewProps(get_order + get_invoice).
+// components/mgr/views/shipment-done.tsx — post-commit of Ship. The page uses toShipmentDoneViewProps(get_order + get_invoice).
 // Ship stays here, since only this page shows the shipped tape and keg-shell
 // warnings; Open order (the model's backHref) goes on to the order (#1489).
 import type { ReactNode } from "react";

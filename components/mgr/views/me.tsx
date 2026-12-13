@@ -12,11 +12,11 @@ export function MeView({ model, footer, switchAction, chatHref, agentsHref, unit
   model: MeViewModel;
   footer?: ReactNode;
   switchAction?: (formData: FormData) => void | Promise<void>;
-  /** Live: /settings/chat. The inventory row stays inert. */
+  /** Chat settings destination. */
   chatHref?: string;
-  /** Live: /settings/agents. The inventory row stays inert. */
+  /** Agent settings destination. */
   agentsHref?: string;
-  /** Live: GravityUnitForm part="mine", or null when its read failed. Inventory draws model.units. */
+  /** Live: GravityUnitForm part="mine", or null when its read failed. */
   units?: ReactNode;
 }) {
   return (

@@ -39,7 +39,7 @@ function ContractSelect({ id, label, value, options, onChange, empty }: {
 }
 
 /** An optional date. The calendar cannot return to blank, so a set date offers
- * Clear; the server stores the blank as no date. Inventory has no onChange and no Clear. */
+ * Clear; the server stores the blank as no date. */
 function ContractDate({ id, label, clearLabel, value, onChange, error }: {
   id: string;
   label: string;

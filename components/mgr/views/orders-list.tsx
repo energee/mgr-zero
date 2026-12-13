@@ -1,9 +1,8 @@
-// components/mgr/views/orders-list.tsx — the Work → Orders register. One
-// drawing for inventory and live: the shared WorkKindTabs, a labeled Status
+// components/mgr/views/orders-list.tsx — the Work → Orders register: the shared WorkKindTabs, a labeled Status
 // pick (ScopePick, so the URL holds it), the customer scope line, and a
 // RecordTable whose order number is the one link to the order (no Customer
 // column while the scope line names the customer). Live passes
-// OrderForm as createAction and the adapter's hrefs; the inventory's stay inert.
+// OrderForm as createAction and the adapter's hrefs.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";

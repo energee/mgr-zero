@@ -38,7 +38,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;
   controls?: ShopControls; quantities?: Record<string, string>;
-  /** Why a typed quantity is refused, by SKU, drawn under its field (the live cart; the inventory has none). */
+  /** Quantity errors by SKU, displayed under the field. */
   quantityErrors?: Record<string, string>; locked?: boolean;
   disabled?: boolean; preparing?: boolean; messages?: ReactNode;
 }) {

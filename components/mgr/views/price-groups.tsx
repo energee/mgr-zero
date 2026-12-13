@@ -3,8 +3,7 @@ import { TabBar } from "@/components/mgr/qty";
 // both surfaces: one tab per sale channel over that channel's table. Every
 // cell is an inline dollars field (PriceCellInput); emptying a priced one
 // clears it. A pour column on a group without that pour shows the add-pour
-// trigger instead. Inventory draws the
-// fields inert and E.link for the group; live hands in GroupForm,
+// trigger instead. The page hands in GroupForm,
 // PriceCellForm and PourForm through the renderGroup / renderCell /
 // renderAddPour slots and keeps the same table around them.
 // The one table is drawn two ways by CSS, so each cell mounts once: a grid
@@ -84,7 +83,7 @@ export function PriceGroupsView({
   renderCell?: (channel: PriceGroupsChannelView, row: PriceGroupsRowView, col: number, value: string | null) => ReactNode;
   /** A pour column's cell on a group that has no pour of that name. */
   renderAddPour?: (row: PriceGroupsRowView, pour: string) => ReactNode;
-  /** Where the back link goes and what it says (pricingBack); the inventory's reads More and stays inert. */
+  /** Back link and label from pricingBack. */
   back?: { label: string; href: string };
 }) {
   const channel = model.channel;

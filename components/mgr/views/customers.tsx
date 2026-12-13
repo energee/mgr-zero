@@ -2,7 +2,7 @@
 // is: the name (with alias), then Type, Region, Channel and Terms. Live passes
 // CustomerForm as createAction and linkRows, so a name opens that customer in
 // a sheet over the list (?customer=, lib/mgr/order-sheet.ts), and the page
-// passes the open sheet; inventory uses New customer and inert names.
+// passes the open sheet.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { CUSTOMER_SHEET_PARAM } from "@/lib/mgr/order-sheet";
@@ -19,7 +19,7 @@ export function CustomersView({
 }: {
   model: CustomersViewModel;
   createAction?: ReactNode;
-  /** The search strip (components/mgr/list-controls.tsx), in live and inventory alike. */
+  /** The search strip (components/mgr/list-controls.tsx). */
   search?: ReactNode;
   linkRows?: boolean;
   backHref?: string;

@@ -1,6 +1,5 @@
 // Pay invoice, Payment unavailable and Paid invoice share this drawing.
-// Live supplies the POST action and question form; inventory uses the same
-// payment control without an active submission target.
+// Live supplies the POST action and question form.
 import { type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { BrandedName } from "@/components/mgr/views/branded-name";
@@ -25,9 +24,9 @@ export function PortalInvoiceView({
   model: PortalInvoiceViewModel;
   /** Explicit payment outcome; otherwise derive the current document state. */
   variant?: PortalInvoiceVariant;
-  /** Live: QuestionForm. Inventory default is the Question this invoice nav. */
+  /** Live: QuestionForm. */
   question?: ReactNode;
-  /** Live POST broker; inventory leaves the payment control inert. */
+  /** Live POST broker. */
   paymentAction?: string;
   /** Link to the order when permitted. */
   linkRows?: boolean;

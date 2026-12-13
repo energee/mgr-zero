@@ -24,7 +24,7 @@ export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
 
 /** `reason` is the selected chip; `blockedReason` (returnCreditReason) says why
  *  Return shipment is withheld. A bad quantity is marked under its field once
- *  the field is left, or at once in the inventory or when it is above what can
+ *  the field is left, or immediately when it is above what can
  *  be returned, which further typing cannot fix. */
 export function ReturnCreditView({ model, sources, footer, tape, reason, quantities, onQuantity, onReason, onReturnTo, bins, binId = "", onBin, returnEmptyKegs = false, onReturnEmptyKegs, messages, submitting = false, blockedReason }: {
   model: ReturnCreditViewModel; sources?: ReactNode; footer?: ReactNode;

@@ -1,7 +1,7 @@
 import type { BatchesSnapshot } from "@/lib/mgr/batches-view";
 import type { BrewDayViewModel } from "@/lib/mgr/brew-day-view";
 import { cellarPlanRows, startAtPlan, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import type { ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
+import type { PackagingCloseFieldsModel } from "@/lib/mgr/close-packaging-run-view";
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { figureStrip, gristShares, ingredientCells, ingredientPack, outcomeSummary, outcomeTable, recipeHistory, waterFacts, type RecipeOutcome, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import type { RecipesSnapshot } from "@/lib/mgr/recipes-view";
@@ -193,13 +193,12 @@ const packagingPlan = {
   sources: [{ materialId: "cans", locationId: "warehouse", binId: "dry", lotId: null, qty: 3100 }],
 };
 
-export const closePackagingRunHazy: ClosePackagingRunViewModel = {
-  title: "RUN-0031 · started",
-  closeFields: { bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118" }], lotCode: "L-260905-HZ", packagedOn: "2026-09-05", bestBy: "", locationId: "warehouse", binId: "dry",
-    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }], plan: packagingPlan,
-    actuals: [{ key: "cans", materialId: "cans", locationId: "warehouse", binId: "dry", lotId: null, used: "2832", loss: "6", unused: "12" }] },
-  source: "FV3 · B-0416",
-
+export const hazyCloseFields: PackagingCloseFieldsModel = {
+  bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118" }],
+  lotCode: "L-260905-HZ", packagedOn: "2026-09-05", bestBy: "", locationId: "warehouse", binId: "dry",
+  locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }],
+  plan: packagingPlan,
+  actuals: [{ key: "cans", materialId: "cans", locationId: "warehouse", binId: "dry", lotId: null, used: "2832", loss: "6", unused: "12" }],
 };
 
 export const runClosedHazy: RunClosedViewModel = {
@@ -209,9 +208,9 @@ export const runClosedHazy: RunClosedViewModel = {
   plannedOn: "2026-09-04",
   closedAt: "2026-09-05T20:00:00Z",
   records: [{ id: "material-record", created_at: "2026-09-05", corrects_id: null, correction_reason: null, planned: packagingPlan.planned, actuals: [{ material_id: "cans", material_name: "Cans", unit: "each", location_id: "warehouse", location_name: "Warehouse", bin_id: "dry", bin_name: "Dry", lot_id: null, lot_code: null, qty_used: 2832, qty_loss: 6, qty_unused: 12 }] }],
-  correction: { plan: packagingPlan, locations: closePackagingRunHazy.closeFields!.locations, bins: closePackagingRunHazy.closeFields!.bins, rows: closePackagingRunHazy.closeFields!.actuals, reason: "" },
+  correction: { plan: packagingPlan, locations: hazyCloseFields.locations, bins: hazyCloseFields.bins, rows: hazyCloseFields.actuals, reason: "" },
   bblDrawn: 40,
-  // The run left FV3 a small heel, so the frame draws the Complete batch prompt.
+  // The small heel in FV3 qualifies the batch for the Complete batch prompt.
   heel: heelPrompt("fv3-hazy", [{ occupancy_id: "fv3-hazy", vessel_name: "FV3", batch_id: "batch-0416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 }], [])?.text,
   lot: { id: "lot-hazy", code: "L-260905-HZ", packaged_on: "2026-09-05", best_by: null },
   outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118 }],

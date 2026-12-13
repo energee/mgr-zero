@@ -1,6 +1,5 @@
 // components/mgr/views/new-transfer.tsx — shared New transfer sheet body. It
-// draws no title: the sheet it opens in (CommandForm live, ScreenSheet in the
-// inventory) already names it (#1120). An
+// draws no title: the sheet it opens in (CommandForm) already names it (#1120). An
 // entered line that cannot be sent marks its SKU or its quantity, with the
 // message under that field once the user leaves the quantity (#1121). An empty
 // SKU list says where SKUs are made, or who makes them, and a chosen location
@@ -35,9 +34,7 @@ function Pick({ label, value, options, onChange, disabled, empty, placeholder }:
  *  Admin and Warehouse who make transfers and repacks (RepackView shares it). */
 export const NO_BINS: PickEmpty = { text: "This location has no bins.", label: "Open Locations", href: "/locations" };
 
-/** An empty SKU picker's note. `href` is Catalog for a user who may create a
- *  SKU, undefined in the inventory (the link stays "#"), or null, and then the
- *  note names who can. RecordMovementView shares it. */
+/** Link to Catalog if the user can create a SKU; otherwise name who can. Shared with RecordMovementView. */
 export const noSkus = (href: string | null | undefined): PickEmpty => href === null
   ? { text: "No SKUs yet. An admin or sales member adds them in Catalog." }
   : { text: "No SKUs yet.", label: "Add a SKU", href };

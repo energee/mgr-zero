@@ -1,6 +1,5 @@
 // components/mgr/views/team.tsx — Team roster and pending invitations. Live
-// slots MemberForm rows, InvitationActions and InviteForm; inventory draws
-// unlabeled navs, inert Resend/Cancel and Invite staff.
+// slots MemberForm rows, InvitationActions and InviteForm.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { PendingInvitationActionsView } from "@/components/mgr/views/team-controls";

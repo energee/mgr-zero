@@ -1,8 +1,4 @@
-// components/mgr/views/location.tsx — Location detail drawing, and the
-// location fields it shares with the live Add/Edit location dialog
-// (LocationForm) and the first-run Add location step. Inventory paints the
-// fields + Save. Live is read-only flds with LocationForm in the header. Both
-// draw the location's bins (LocationBinsView) below, through `bins` (#1507).
+// LocationForm and first-run setup share location fields. Location detail shows bins below the facts (#1507).
 import { useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";

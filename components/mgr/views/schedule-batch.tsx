@@ -1,6 +1,6 @@
 // components/mgr/views/schedule-batch.tsx — shared New batch sheet body; its
 // one verb is Schedule batch. It draws no title: the sheet it opens in
-// (CommandForm live, ScreenSheet in the inventory) already names it (#1120).
+// (CommandForm) already names it (#1120).
 "use client";
 import { useId, useState, type ReactNode } from "react";
 import { DatePicker } from "@/components/mgr/date-picker";

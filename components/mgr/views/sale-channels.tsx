@@ -1,6 +1,5 @@
 // components/mgr/views/sale-channels.tsx — Sale channels list. Live passes
-// ChannelForm as createAction and ChannelForm + DeleteChannelControl (delete-channel.tsx) via rowTrailing;
-// inventory uses Add channel and unlabeled nav. The tax-change rule is on the Channel sheet (channel.tsx);
+// ChannelForm as createAction and ChannelForm + DeleteChannelControl (delete-channel.tsx) via rowTrailing. The tax-change rule is on the Channel sheet (channel.tsx);
 // the in-use rule is stated only in the delete confirmation (delete-channel.tsx, #1518).
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -17,9 +16,9 @@ export function SaleChannelsView({
   /** Live: "More" for a role that cannot open Settings. */
   backLabel?: string;
   createAction?: ReactNode;
-  /** Live: ChannelForm + DeleteChannelControl where row.deletable. Inventory draws E.nav. */
+  /** Live: ChannelForm + DeleteChannelControl where row.deletable. */
   rowTrailing?: (row: SaleChannelsRowView) => ReactNode;
-  /** Live list: nav rows are links. Inventory leaves them unlabeled taps. */
+  /** Live list: nav rows are links. */
   linkRows?: boolean;
 }) {
   return (
