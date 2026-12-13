@@ -463,7 +463,7 @@ describe("Product views and shared controls", () => {
     expect(confirmOrderHtml).toMatch(/Submitted · ships Sep 10, 2026/);
     expect(confirmOrderHtml).not.toMatch(/Next: confirm/);
     const empty = markup(createElement(TodayView, { model: toTodayViewProps(todayEmpty) }));
-    expect(empty).toMatch(/Nothing waiting/);
+    expect(empty).toMatch(/No tasks due in your queue/);
     expect(empty).toMatch(/>Record movement</);
   });
 

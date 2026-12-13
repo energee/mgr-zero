@@ -19,6 +19,7 @@ The task is always due, survives route return, and clears only as those refused
 units are physically returned and credited. Work places it under Orders.
 On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
 Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
+Purchase order rows also expose `poNumber` and `supplierName` separately from the display label.
 
 Notification `reason` is `submitted_order`, `pick_due`, `restock_due`,
 `delivery_next`, `fermentation_reading_overdue`, `invoice_question`, or
@@ -32,6 +33,7 @@ of the personal ones.
 array is rejected before any search reads, and repeats count toward that limit.
 A repeated kind is searched once. Omit `kinds` or pass an empty array to search
 every kind your roles can open.
+Exact document numbers rank before prefix matches. A name or alias can also match the beginning of a later word. Those matches come last and carry `wordMatch`. Each record appears once.
 
 {/* ops:today */}
 
@@ -336,7 +338,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Everything in motion for the Work landing: Today's rows plus the open purchase orders and routes the caller may open, each tagged with its Work chip and sorted by due date
+Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: packaging runs and stock transfers are in their own lists. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
 
 Takes no input.
 
@@ -370,7 +372,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles by name prefix or exact document number (ORD-, INV-, PO-, B-, RUN-, TRF-, L-); a bare number matches every numbered kind; exact numbers sort first; kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
+Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
 
 | Field | Type | Required |
 | --- | --- | --- |

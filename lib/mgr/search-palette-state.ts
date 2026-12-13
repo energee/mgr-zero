@@ -25,7 +25,7 @@ export type SearchStatus = "idle" | "loading" | "ready" | "error" | "offline";
  * loads, fails or is offline (the palette shows those states itself).
  */
 export function searchEmptyMessage(term: string, status: SearchStatus) {
-  const what = "a page name, record name, or document number";
+  const what = "a page name, any word in a record name or alias, or a document number";
   if (!term) return `Type ${what}.`;
   if (status !== "ready") return "";
   return `No pages or records found · Try ${what}.`;

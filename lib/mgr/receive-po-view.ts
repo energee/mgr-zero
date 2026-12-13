@@ -1,6 +1,6 @@
 // lib/mgr/receive-po-view.ts — view-model for Receive PO, and
 // what Receive purchase order or Correct receipt still needs (#1485).
-import { isNumber, numberNotationError } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 import { poLineErrors } from "./new-po-view";
 
@@ -9,6 +9,10 @@ export type ReceivePoLineView = {
   title: string;
   detail: string;
   qty: number | string;
+  ordered?: number;
+  received?: number;
+  due?: number;
+  unit?: string;
   cost?: string;
   warning?: boolean;
   lot?: string;
@@ -48,6 +52,13 @@ export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (
 /** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot. */
 export const poLineDetail = (line: PoLineAmounts) =>
   `ordered ${poLineQty(line.qty_ordered, line.material)} · received ${poLineQty(line.qty_received, line.material)} · still due ${poLineQty(line.qty_open, line.material)}${line.expected_lot_code ? ` · PO lot ${line.expected_lot_code}` : ""}`;
+
+/** Remaining purchase units after this count; an excess stays explicit, never a negative balance. */
+export function receiptLineBalance(due: number, count: string): { remaining: number; excess: number } | null {
+  if (!isCount(count)) return null;
+  const balance = toTicks(due) - toTicks(Number(count));
+  return { remaining: fromTicks(Math.max(0, balance)), excess: fromTicks(Math.max(0, -balance)) };
+}
 
 /** What a receipt correction does. */
 export const CORRECTION_INFO = "The original receipt remains in history. Its stock is compensated and the corrected count posts in the selected receiving bin. Used stock can be corrected if balances stay nonnegative; used lot identities and shared lot facts stay fixed.";

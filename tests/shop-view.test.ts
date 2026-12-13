@@ -61,10 +61,13 @@ describe("Shop view", () => {
     expect(html).not.toMatch(/Current catalog subtotal/);
   });
 
-  it("hides the phone bar with an empty cart", () => {
+  it("keeps the empty phone bar with quiet guidance and a disabled review action", () => {
     const empty = { ...ridgelineShop, catalog: ridgelineShop.catalog.map((i) => ({ ...i, qty: 0 })) };
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps(empty) }));
-    expect(html).not.toMatch(/aria-label="Order summary"/);
+    expect(html).toMatch(/aria-label="Order summary"/);
+    expect(html).toMatch(/Your cart is empty/);
+    expect(html).toMatch(/Use \+ or type a quantity/);
+    expect(html).toMatch(/disabled=""[^>]*>Review order/);
     expect(html).toMatch(/aria-label="Your order"/);
   });
 
@@ -132,6 +135,8 @@ describe("Review order view", () => {
     const html = htmlOf(createElement(ReviewOrderView, { model: toReviewOrderViewProps(ridgelineReviewOrder) }));
     expect(html).toMatch(/Layers/);
     expect(html).toMatch(/Cases of 24 cans/);
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>Loading guide · optional/);
+    expect(html.indexOf("Tax pending")).toBeLessThan(html.indexOf("Loading guide"));
   });
 
   it("renders Hazy IPA from the adapter, and its footer says Place order with a borderless Back to edit", () => {
@@ -143,6 +148,9 @@ describe("Review order view", () => {
     expect(footer).not.toMatch(/data-variant="outline"/);
     expect(html).toMatch(/Keg deposit/);
     expect(html).toMatch(/Tax pending/);
+    expect(html).toContain("Before tax");
+    expect(html).toContain("Edit delivery");
+    expect(html).not.toContain("Change delivery details");
     expect(html).toMatch(/Sep 9, 2026/);
     expect(html).not.toMatch(/2026-09-09/);
     expect(html).not.toMatch(/Wed 9\/9/);
@@ -169,6 +177,8 @@ it("review preserves quoted amounts and identities without inventing missing tax
   expect(model.tax).toBe("Tax pending");
   expect(model.estimatedTotal).toBeUndefined();
   expect(model.placeVerb).toBe("Place order · $5.79 before tax");
+  expect(model.amountBeforeTax).toBe("$5.79");
+  expect(model.info).toContain("Tax and the final payable total");
   expect(model.lines[0].key).toBe(quote.lines[0].skuId);
   // The same words as the order summary when no date was asked for.
   expect(model.requestedDate).toBe("as soon as possible");
@@ -368,9 +378,14 @@ describe("Shop Pre-order page", () => {
     expect(order).not.toMatch(/From Dec 4, 2026|Planned for the week/);
   });
 
-  it("says so when a page has nothing to list", () => {
-    const stockOnly = shop([sku("2", "Stout")]);
-    expect(htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order", footer: null }))).toMatch(/Nothing open for pre-order yet/);
+  it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {
+    const stockOnly = shop([sku("2", "Stout", { qty: 1 })]);
+    const preOrder = htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order" }));
+    expect(preOrder).toMatch(/Nothing open for pre-order yet/);
+    expect(preOrder).toContain("Your cart is shared.");
+    expect(preOrder).toContain("Stock beer · Ships now");
+    expect(preOrder).toContain("1 item · $100.00");
+    expect(preOrder).not.toContain("Your cart is empty");
     const plannedOnly = shop([sku("1", "Pils", { badge: null, releases: [batch] })]);
     expect(htmlOf(createElement(ShopView, { model: plannedOnly, footer: null }))).toMatch(/Nothing available to ship now/);
   });

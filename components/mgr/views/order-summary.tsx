@@ -22,17 +22,17 @@ function ReviewButton({ disabled, preparing, onClick, className }: { disabled: b
   return <Button type="button" className={className} disabled={disabled} onClick={onClick}>{preparing ? "Preparing review…" : <>Review order<Icon icon={ArrowRight02Icon} data-icon="inline-end" /></>}</Button>;
 }
 
-/** Delivery details held open by the caller, so Review's Change can open it. */
+/** Delivery details held open by the caller, so Review's Edit delivery can open it. */
 export type DeliveryDetailsOpen = { open: boolean; onOpenChange: (open: boolean) => void };
 
 /** Ship-to, requested date, PO and note, edited in their own small form. `details` controls whether it is open;
- *  absent, it opens on its own Change. */
+ *  absent, it opens from its own Edit delivery button. */
 function DeliveryDetails({ model, controls, locked, details }: Omit<SummaryProps, "disabled" | "preparing"> & { details?: DeliveryDetailsOpen }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const { open, onOpenChange } = details ?? { open: ownOpen, onOpenChange: setOwnOpen };
   return E.row("Ship-to · requested date", model.shipToLine,
     <CommandForm title="Delivery details" open={open} onOpenChange={onOpenChange}
-      trigger={<Button type="button" variant="ghost" disabled={locked} aria-label="Change delivery details">Change</Button>}>
+      trigger={<Button type="button" variant="ghost" disabled={locked}>Edit delivery</Button>}>
       <fieldset disabled={locked} className="flex flex-col gap-2">
         {E.pick("Ship to", model.shipToId, [{ value: "", label: "Select a ship-to", disabled: true }, ...(model.shipTos.map(shipTo => ({ value: shipTo.id, label: shipTo.label })))], { onChange: controls.shipTo })}
         {E.edit("Requested date (optional)", model.requestedDate, "date", undefined, { onChange: controls.requestedDate, id: "requested-date", error: model.requestedDateError })}
@@ -117,23 +117,28 @@ function OrderSummaryPanel({ model, controls, locked, disabled, preparing, messa
 
 /** The phone bar: items and total (announced politely), the ship date and a
  *  pallet hint when there is one, and Review. Tapping the totals opens the
- *  summary sheet. Hidden with an empty cart and while a quantity is typed. */
+ *  summary sheet. Empty carts keep the bar; typing a quantity hides it for the keyboard. */
 function OrderSummaryBar({ model, controls, locked, disabled, preparing, typing }: SummaryProps & { typing: boolean }) {
   const [open, setOpen] = useState(false);
   const { summary } = model;
-  // An open sheet stays up when its last line is removed, so Undo is still there.
-  if ((!summary.lines.length && !open) || typing) return null;
-  const facts = [summary.shipsOn, summary.palletHint].filter(Boolean).join(" · ");
+  if (typing) return null;
+  const empty = summary.lines.length === 0;
+  const facts = [
+    ...summary.shipments.map(shipment => shipment.key === "now" && summary.shipments.length === 1
+      ? `Stock beer · ${summary.shipsOn ?? shipment.title}`
+      : shipment.title),
+    summary.palletHint,
+  ].filter(Boolean).join(" · ");
   const review = () => { setOpen(false); controls.review?.(); };
   return <section aria-label="Order summary" className="sticky -bottom-4 z-10 -mx-4 flex items-center gap-3 border-t bg-background px-4 py-2 md:hidden">
     <CommandForm title="Your order" open={open} onOpenChange={setOpen}
-      trigger={<button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={`Show your order: ${summary.items}, ${model.subtotal}`}>
-        <span aria-live="polite" className="text-sm font-medium tabular-nums">{`${summary.items} · ${model.subtotal}`}</span>
-        {facts ? <span className="truncate text-xs text-muted-foreground">{facts}</span> : null}
+      trigger={<button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={empty ? "Show your empty order" : `Show your order: ${summary.items}, ${model.subtotal}`}>
+        <span aria-live="polite" className="text-sm font-medium tabular-nums">{empty ? "Your cart is empty" : `${summary.items} · ${model.subtotal}`}</span>
+        {facts ? <span className="text-xs text-muted-foreground">{facts}</span> : null}
       </button>}
       footer={<div className="flex flex-col gap-2 pb-2">
-        <ReviewButton className="w-full" disabled={disabled} preparing={preparing} onClick={review} />
-        <Button type="button" variant="ghost" className="w-full" disabled={disabled} onClick={() => { setOpen(false); controls.saveDraft?.(); }}>Save draft</Button>
+        <ReviewButton className="w-full" disabled={disabled || empty} preparing={preparing} onClick={review} />
+        <Button type="button" variant="ghost" className="w-full" disabled={disabled || empty} onClick={() => { setOpen(false); controls.saveDraft?.(); }}>Save draft</Button>
       </div>}>
       <div className="flex flex-col gap-1">
         <SummaryLines model={model} controls={controls} locked={locked} onLine={() => setOpen(false)} />
@@ -142,7 +147,7 @@ function OrderSummaryBar({ model, controls, locked, disabled, preparing, typing 
         <DeliveryDetails model={model} controls={controls} locked={locked} />
       </div>
     </CommandForm>
-    <ReviewButton className="shrink-0" disabled={disabled} preparing={preparing} onClick={review} />
+    <ReviewButton className="shrink-0" disabled={disabled || empty} preparing={preparing} onClick={review} />
   </section>;
 }
 
