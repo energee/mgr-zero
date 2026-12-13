@@ -1,5 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BaseSequencer, type TestSpecification, type Vitest } from "vitest/node";
 import { expect, it } from "vitest";
 import { databaseShard } from "../scripts/database-shard.mjs";
+import snapshot from "./database-shard-times.json";
 
 const times = { medianMs: 4, filesMs: { "tests/heavy": 10, "tests/medium": 6, "tests/small": 2 } };
 
@@ -30,4 +37,44 @@ it("looks up backslash paths using the same snapshot keys", () => {
 
 it("allows empty shards for a filtered selection", () => {
   expect(shards(["small"], 4)).toEqual([["tests/small"], [], [], []]);
+});
+
+it("uses weighted shards only for database-only selections", async () => {
+  const { default: config } = createRequire(import.meta.url)("../vitest.config.mts");
+  const Sequencer: typeof BaseSequencer = config.test.sequence.sequencer;
+  const root = process.cwd();
+  const shard = { index: 1, count: 2 };
+  const ctx = { config: { root, shard } } as Vitest;
+  const sequencer = new Sequencer(ctx);
+  const defaults = new BaseSequencer(ctx);
+  const files = Object.keys(snapshot.filesMs).slice(0, 12).map(key => ({
+    moduleId: join(root, key), project: { name: "database" },
+  })) as TestSpecification[];
+  expect(await sequencer.shard(files)).toEqual(databaseShard(files, root, shard, snapshot));
+  const pure = files.map(file => ({ ...file, project: { name: "pure" } })) as TestSpecification[];
+  for (const selection of [pure, [...files.slice(0, 6), ...pure.slice(6)]]) {
+    expect(await sequencer.shard(selection)).toEqual(await defaults.shard(selection));
+  }
+});
+
+it("refreshes rounded medians from serial completions after database setup", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mgr-shard-times-"));
+  try {
+    const [first, second] = Object.keys(snapshot.filesMs);
+    const logs = [100, 101, 102].map((ms, i) => {
+      const log = join(dir, `${i}.log`);
+      writeFileSync(log, [
+        "2026-12-12T12:00:00.000Z RUN v5.1.2",
+        "2026-12-12T12:00:04.000Z test-db: locked {}",
+        `2026-12-12T12:00:04.${ms}Z  \x1b[32m✓\x1b[39m  database  ${first} (1 test) 10ms`,
+        `2026-12-12T12:00:04.200Z stderr | ${second} > logs`,
+        `2026-12-12T12:00:04.${ms + 200}Z  ✓  database  ${second} (1 test) 20ms`,
+      ].join("\n"));
+      return log;
+    });
+    const output = execFileSync(process.execPath, ["scripts/refresh-database-shard-times.mts", ...logs], { encoding: "utf8" });
+    expect(JSON.parse(output)).toEqual({ medianMs: 151, filesMs: { [first]: 101, [second]: 200 } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

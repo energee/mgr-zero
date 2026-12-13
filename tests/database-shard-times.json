@@ -1,5 +1,5 @@
 {
-  "medianMs": 1870,
+  "medianMs": 1871,
   "filesMs": {
     "tests/agent-access.test.ts": 3154,
     "tests/agent-activity.test.ts": 2117,

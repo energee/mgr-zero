@@ -20,10 +20,12 @@ for (const log of process.argv.slice(2)) {
   let previous: number | undefined;
   let measured = 0;
   for (const line of stripVTControlCharacters(readFileSync(log, "utf8")).split("\n")) {
-    const match = /^(\S+Z)\s+(?:RUN\s+v\d|✓\s+database\s+(tests\/.+?\.test\.ts)\s+\()/.exec(line);
+    // Start after the lock and identity checks, not at Vitest's RUN banner.
+    const match = /^(\S+Z)\s+(?:test-db: locked |✓\s+database\s+(tests\/.+?\.test\.ts)\s+\()/.exec(line);
     if (!match) continue;
     const [, timestamp, file] = match;
     const end = Date.parse(timestamp);
+    if (file && previous === undefined) throw new Error(`Missing test-db: locked before ${file} in ${log}`);
     // Serial completion gaps include worker startup and imports, unlike Vitest's test-body times.
     if (file && previous !== undefined && end > previous) {
       const durations = samples.get(file) ?? [];
