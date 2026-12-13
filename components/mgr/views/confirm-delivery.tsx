@@ -18,7 +18,7 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; invoice: string; refused: boolean; checkInHref?: string };
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; invoice: string | null; refused: boolean; checkInHref?: string };
 
 export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
   return <>
@@ -28,7 +28,7 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
       {E.fld("Received by", state.receivedBy)}
       {E.fld("Outcome", state.outcome)}
       {state.refused && !state.transfer && E.btn("Check in refused beer", "p", state.checkInHref)}
-      {E.status(state.transfer ? "Transfer remains in transit until received or cancelled" : state.invoice, "ok")}
+      {state.transfer ? E.status("Transfer remains in transit until received or cancelled", "ok") : state.invoice && E.status(state.invoice, "ok")}
     </>}
   </>;
 }

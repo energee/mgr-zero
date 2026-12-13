@@ -21,8 +21,52 @@ describe("cellar transfer preview", () => {
     expect(transferPreview(12.8, "3", "2")).toEqual({ moving: 3, loss: 2, remainder: 7.8, valid: true });
     expect(transferPreview(12.8, "3", "9.8").remainder).toBe(0);
   });
+  it.each([
+    ["9.4994", 9.499, 0.501],
+    ["9.4995", 9.5, 0.5],
+    ["9.4996", 9.5, 0.5],
+    ["4.0005", 4.001, 5.999],
+  ])("records the remainder of rounded movement %s as exactly conserving loss", (volume, moving, loss) => {
+    const held = transferPreview(10, volume, "").remainder;
+    expect(held).toBe(loss);
+    expect(transferPreview(10, volume, String(held))).toEqual({ moving, loss, remainder: 0, valid: true });
+    for (const toBatchId of ["", "b-0420", NEW_BATCH]) {
+      const model = {
+        ...cellarTransferPlannedBatch, volume, loss: String(held), toBatchId, newBrandId: "fruited",
+        occupancies: cellarTransferPlannedBatch.occupancies.map(o => o.occupancy_id === cellarTransferPlannedBatch.fromId ? { ...o, bbl: 10 } : o),
+      };
+      expect(transferReason(model)).toBeNull();
+      expect(transferSubmission(model).input).toMatchObject({ volumeBbl: Number(volume), lossBbl: loss });
+    }
+  });
+  it("refuses explicit rounded overdraw and still enforces raw source and destination limits", () => {
+    const model = {
+      ...cellarTransferPlannedBatch, volume: "9.4995", loss: "0.5005",
+      occupancies: cellarTransferPlannedBatch.occupancies.map(o => o.occupancy_id === cellarTransferPlannedBatch.fromId ? { ...o, bbl: 10 } : o),
+    };
+    expect(transferPreview(10, model.volume, model.loss)).toMatchObject({ remainder: -0.001, valid: false });
+    expect(transferReason(model)).toContain("at most 10 bbl moving and loss combined");
+    // Rounded movement plus loss fits, but the raw total exceeds the half-tick allowance.
+    expect(transferPreview(10, "9.49949", "0.50102").valid).toBe(false);
+    expect(transferReason({ ...model, volume: "9.49949", loss: "0.50102" })).toContain("at most 10 bbl moving and loss combined");
+    expect(transferReason({ ...cellarTransferPils, volume: "3.0004" })).toContain("at most 3 bbl into BT1");
+  });
+  it("keeps explicit unrounded movement and loss in the submitted request", () => {
+    const model = { ...cellarTransferPlannedBatch, volume: "9.4994", loss: "0.5006" };
+    expect(transferSubmission(model).input).toMatchObject({ volumeBbl: 9.4994, lossBbl: 0.5006 });
+  });
+  it("previews the stored movement and exact remainder for a fourth-decimal entry", () => {
+    const model = {
+      ...cellarTransferPlannedBatch, volume: "9.4995",
+      occupancies: cellarTransferPlannedBatch.occupancies.map(o => o.occupancy_id === cellarTransferPlannedBatch.fromId ? { ...o, bbl: 10 } : o),
+    };
+    const html = renderToStaticMarkup(createElement(CellarTransferView, { model, footer: null }));
+    expect(html).toContain("BT2 0 + 9.5 = 9.5 / 10 bbl");
+    expect(html).toContain("0.5 bbl");
+    expect(html).not.toContain("0.5005 bbl");
+  });
   it("rejects missing, nonfinite, negative and overdrawn quantities", () => {
-    for (const [available, moving, loss] of [[undefined, "3", ""], [12, "", ""], [12, "Infinity", ""], [12, "3", "-1"], [12, "3", "10"], [12, "-3", ""]] as const) {
+    for (const [available, moving, loss] of [[undefined, "3", ""], [12, "", ""], [12, "Infinity", ""], [12, "3", "-1"], [12, "3", "-0.0001"], [12, "3", "10"], [12, "-3", ""]] as const) {
       expect(transferPreview(available, moving, loss).valid).toBe(false);
     }
   });

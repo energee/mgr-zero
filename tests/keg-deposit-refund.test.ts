@@ -253,6 +253,22 @@ describe("keg deposit refund credit memo", () => {
     // The last keg is lost at the customer: its deposit is kept, so still no flag.
     await keg(1, "lost");
     expect(await flagged()).toEqual({ balance: [[0, 1, false]], report: [] });
+    // Refunding that lost shell leaves both balances at zero, but the loss still needs review.
+    await runCommand("return_shipment", { invoiceId, lines: [{ invoiceLineId: deposit.id, qty: 1 }] }, f.adminCtx);
+    expect(await flagged()).toEqual({ balance: [[0, 0, true]], report: [[f.customer.customerId, 0, 0]] });
+  });
+
+  it("drops a fully returned and refunded pool and size from reconciliation", async () => {
+    const invoiceId = await shipTwoKegs(f);
+    const deposit = (await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single().throwOnError()).data!;
+    await runCommand("return_shipment", {
+      invoiceId, returnEmptyKegs: true, locationId: f.source.id, binId: f.source.binId,
+      lines: [{ invoiceLineId: deposit.id, qty: 2 }],
+    }, f.adminCtx);
+    const customer = await runCommand("get_customer_keg_balance", { customerId: f.customer.customerId }, f.adminCtx) as { rows: unknown[]; kegs_out: number; deposit_cents: number };
+    const report = await runCommand("get_keg_report", {}, f.adminCtx) as { mismatches: unknown[] };
+    expect(customer).toEqual({ rows: [], kegs_out: 0, deposit_cents: 0 });
+    expect(report.mismatches).toEqual([]);
   });
 });
 
@@ -304,20 +320,48 @@ describe("keg deposit balance on voided and written-off invoices", () => {
         ...(reason === "returned" ? { customerId: f.customer.customerId } : {}),
       }, f.adminCtx);
     }
-    const mismatch = async () => ((await runCommand("get_customer_keg_balance", { customerId: f.customer.customerId }, f.adminCtx)) as { rows: { mismatch: boolean }[] }).rows.map((r) => r.mismatch);
+    const reconciliation = async () => {
+      const customer = await runCommand("get_customer_keg_balance", { customerId: f.customer.customerId }, f.adminCtx) as { rows: { mismatch: boolean }[] };
+      const report = await runCommand("get_keg_report", {}, f.adminCtx) as { mismatches: unknown[] };
+      return { flags: customer.rows.map((r) => r.mismatch), mismatches: report.mismatches };
+    };
     const memo = await refundOne(invoiceId);
-    expect(await mismatch()).toEqual([false]); // 1 out, 1 on deposit
+    expect(await reconciliation()).toEqual({ flags: [false], mismatches: [] }); // 1 out, 1 on deposit
     await setState(memo, { qbo_remote_state: "voided" });
     // 1 out, 2 on deposit again, but no live refund: not flagged, like before any refund.
-    expect(await mismatch()).toEqual([false]);
+    expect(await balance(f)).toEqual({ kegs: 2, cents: 5000 });
+    expect(await reconciliation()).toEqual({ flags: [false], mismatches: [] });
   });
 
-  it("drops a refund whose source deposit invoice was voided after the refund", async () => {
-    const invoiceId = await shipTwoKegs(f);
-    await refundOne(invoiceId);
-    await setState(invoiceId, { qbo_remote_state: "voided" });
-    expect(await balance(f)).toEqual({ kegs: 0, cents: 0 });
-  });
+  it.each(["voided", "deleted", "written off"] as const)(
+    "ignores a live refund when its source deposit invoice is %s",
+    async (state) => {
+      const invoiceId = await shipTwoKegs(f);
+      const memo = await refundOne(invoiceId);
+      const reconciliation = async () => {
+        const customer = await runCommand("get_customer_keg_balance", { customerId: f.customer.customerId }, f.adminCtx) as { rows: { kegs_out: number; kegs_on_deposit: number; mismatch: boolean }[] };
+        const report = await runCommand("get_keg_report", {}, f.adminCtx) as { mismatches: { customer_id: string; kegs_out: number; kegs_on_deposit: number }[] };
+        return {
+          balance: customer.rows.map((r) => [r.kegs_out, r.kegs_on_deposit, r.mismatch]),
+          report: report.mismatches.map((r) => [r.customer_id, r.kegs_out, r.kegs_on_deposit]),
+        };
+      };
+      expect(await balance(f)).toEqual({ kegs: 1, cents: 2500 });
+      expect(await reconciliation()).toEqual({ balance: [[2, 1, true]], report: [[f.customer.customerId, 2, 1]] });
+
+      if (state === "written off") {
+        await runCommand("write_off_invoice", { invoiceId, reason: "Uncollectable keg deposit invoice" }, f.adminCtx);
+      } else {
+        // Provider states are synthetic fixtures; no QuickBooks calls are made.
+        await setState(invoiceId, { qbo_remote_state: state });
+      }
+
+      expect((await admin.from("invoices").select("qbo_remote_state,written_off_at").eq("id", memo).single().throwOnError()).data)
+        .toEqual({ qbo_remote_state: "live", written_off_at: null });
+      expect(await balance(f)).toEqual({ kegs: 0, cents: 0 });
+      expect(await reconciliation()).toEqual({ balance: [[2, 0, false]], report: [] });
+    },
+  );
 });
 
 async function setup() {

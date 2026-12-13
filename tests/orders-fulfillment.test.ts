@@ -839,6 +839,141 @@ describe("adjust after pick (#811)", () => {
     expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: true });
   });
 
+  it.each(["lower", "remove"] as const)("a second edit to %s staged beer while re-pick is pending flags put-back", async (change) => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    const pending = await orderRow(id);
+    expect(pending).toMatchObject({ status: "confirmed", needs_restock: false });
+    expect(pending.repick_since).not.toBeNull();
+
+    const lines = change === "lower"
+      ? [{ sku_id: skuId, qty: 6 }, { sku_id: pilsSkuId, qty: 1 }]
+      : [{ sku_id: pilsSkuId, qty: 1 }];
+    expect((await adjust(id, lines)).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ ...pending, needs_restock: true });
+    const pils = await lineFor(id, pilsSkuId);
+    const blocked = await staffDb.rpc("record_pick", {
+      p_order: id, p_picks: [{ line_id: pils.id, qty_picked: 1 }], p_request_id: crypto.randomUUID(),
+    });
+    expect(blocked.error?.message).toMatch(/put back staged beer/);
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    await pickAll(id);
+    expect(await orderRow(id)).toMatchObject({ status: "picked", needs_restock: false, repick_since: null });
+  });
+
+  it("raising a retained staged line during pending re-pick clears its count without requiring put-back", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    const pending = await orderRow(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    expect(await lineFor(id, skuId)).toMatchObject({ qty_ordered: 11, qty_picked: null });
+    expect(await orderRow(id)).toEqual(pending);
+    await pickAll(id);
+    expect(await orderRow(id)).toMatchObject({ status: "picked", needs_restock: false, repick_since: null });
+  });
+
+  it("cancelling after lowering then raising preserves the outstanding put-back obligation", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect(await lineOf(id)).toMatchObject({ qty_picked: null });
+    expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: true });
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: false });
+  });
+
+  it("cancelling after replacing every picked line preserves put-back even with no surviving counts", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    expect(await lineOf(id)).toMatchObject({ sku_id: pilsSkuId, qty_picked: null });
+    expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: true });
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+  });
+
+  it.each(["pick", "short pick"] as const)("cancelling a raised line recovers a positive %s after its count was cleared", async (method) => {
+    const id = await confirmedOrder(10);
+    if (method === "pick") {
+      await pickAll(id);
+    } else {
+      const line = await lineOf(id);
+      expect((await staffDb.rpc("resolve_short_pick", {
+        p_order: id, p_line: line.id, p_qty_picked: 7, p_reason: "dented", p_resolution: "adjust_down", p_request_id: crypto.randomUUID(),
+      })).error).toBeNull();
+    }
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect(await lineOf(id)).toMatchObject({ qty_picked: null });
+    expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: false });
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+  });
+
+  it.each(["never picked", "zero pick", "positive then zero pick"] as const)("cancelling a raised line with %s does not invent put-back", async (history) => {
+    const id = await confirmedOrder(10);
+    if (history === "positive then zero pick") await pickAll(id);
+    if (history !== "never picked") {
+      const line = await lineOf(id);
+      expect((await staffDb.rpc("record_pick", {
+        p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID(),
+      })).error).toBeNull();
+    }
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    if (history === "never picked") expect((await orderRow(id)).repick_since).toBeNull();
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: false });
+  });
+
+  it("a later adjustment preserves the positive staged count already cleared for re-pick", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    expect(await lineFor(id, skuId)).toMatchObject({ qty_picked: null });
+    expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: false });
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+  });
+
+  it("put-back clears an uncounted staged obligation before cancellation", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: false });
+  });
+
+  it("cancelling after put-back and a later raise still flags the beer that was kept", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await lineOf(id)).toMatchObject({ qty_picked: 6 });
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: true });
+  });
+
+  it("a zero re-pick replaces an earlier staged-positive fact even while another line remains uncounted", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    const ipa = await lineFor(id, skuId);
+    expect((await staffDb.rpc("record_pick", {
+      p_order: id, p_picks: [{ line_id: ipa.id, qty_picked: 0 }], p_request_id: crypto.randomUUID(),
+    })).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 12 }, { sku_id: pilsSkuId, qty: 1 }])).error).toBeNull();
+    expect((await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect(await orderRow(id)).toMatchObject({ status: "cancelled", needs_restock: false });
+  });
+
   it("dropping a counted line flags restock and stays picked", async () => {
     const id = await confirmedOrder(10);
     const base = await lineOf(id);

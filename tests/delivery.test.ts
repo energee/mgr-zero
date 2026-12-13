@@ -648,6 +648,12 @@ describe("route edges", () => {
     expect(await runCommand("get_invoice_return_sources", { deliveryId: stop!.id }, adminCtx)).toEqual([expect.objectContaining({ id: source!.id, location_id: whId })]);
     const warehouse = await makeStaffCtx(b.id, "warehouse");
     const input = { deliveryId: stop!.id, locationId: whId, lines: [{ orderLineId, sources: [{ movementId: source!.id, binId: whBinId, qty: 1, damaged: true }] }] };
+    await expect(runCommand("check_in_refused_return", { ...input, lines: [{ orderLineId, sources: [{ movementId: source!.id, binId: whBinId, qty: 0.5, damaged: false }] }] }, warehouse)).rejects.toThrow(/whole keg/i);
+    const fractionalKeg = await warehouse.db.rpc("check_in_refused_return", {
+      p_delivery: stop!.id, p_location: whId, p_request_id: crypto.randomUUID(),
+      p_lines: [{ order_line_id: orderLineId, sources: [{ movement_id: source!.id, bin_id: whBinId, qty: 0.5, damaged: false }] }],
+    });
+    expect(fractionalKeg.error?.message).toMatch(/whole keg/i);
     const requestId = crypto.randomUUID();
     const checked = await runCommand("check_in_refused_return", input, warehouse, { requestId, correlationId: requestId });
     expect(await runCommand("check_in_refused_return", input, warehouse, { requestId, correlationId: requestId })).toEqual(checked);
@@ -669,6 +675,97 @@ describe("route edges", () => {
     await expect(runCommand("check_in_refused_return", { ...input, lines: [{ orderLineId, sources: [{ movementId: source!.id, binId: whBinId, qty: 2, damaged: false }] }] }, warehouse)).rejects.toThrow(/outstanding/i);
     const sales = await makeStaffCtx(b.id, "sales");
     await expect(runCommand("check_in_refused_return", input, sales)).rejects.toThrow(/permission|allowed/i);
+  });
+
+  it("checks in a whole refused case from fractional sources, preserving provenance, caps and replay", async () => {
+    const cat = await seedCatalog(b.id, { product: "Split case", sku: "Split case", packageType: "can" });
+    await priceSku(b.id, { saleChannelId: await channelId(b.id, "Wholesale"), brandId: cat.brandId, formatId: cat.formatId, cents: 6000 });
+    const run = await ins("packaging_runs", { brewery_id: b.id, brand_id: cat.brandId, planned_on: "2026-09-01", created_by: adminCtx.userId });
+    const lot = await ins("lots", { brewery_id: b.id, packaging_run_id: run.id, brand_id: cat.brandId, code: "SPLIT-CASE", packaged_on: "2026-09-01" });
+    const bins = await Promise.all(["Left half", "Right half"].map(name => ins("bins", { brewery_id: b.id, location_id: whId, name })));
+    const opening = await Promise.all(bins.map(bin => ins("inventory_movements", {
+      brewery_id: b.id, sku_id: cat.skuId, location_id: whId, bin_id: bin.id, lot_id: lot.id,
+      qty: 0.5, type: "opening_balance", created_by: adminCtx.userId,
+    })));
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId: cat.skuId, qty: 1 }],
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    await runCommand("confirm_order", { orderId }, adminCtx);
+    const { data: line } = await admin.from("order_lines").select("id").eq("order_id", orderId).single();
+    const orderLineId = line!.id;
+    await runCommand("record_pick", { orderId, picks: [{ lineId: orderLineId, qty: 1 }] }, adminCtx);
+    await runCommand("ship_order", { orderId, invoiceTiming: "on_delivery", ship: [{
+      lineId: orderLineId, qty: 1, sources: bins.map(bin => ({ binId: bin.id, lotId: lot.id, qty: 0.5 })),
+    }] }, adminCtx);
+    const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh!.id, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    await runCommand("confirm_delivery", { deliveryId: stop!.id, refused: [{ orderLineId, qty: 1 }], reason: "customer_refused" }, adminCtx);
+    await runCommand("return_route", { routeId }, adminCtx);
+    const { data: removals } = await admin.from("inventory_movements").select("id,bin_id").eq("ref", orderId).eq("type", "sale_removal");
+    const first = removals!.find(m => m.bin_id === bins[0].id)!.id;
+    const second = removals!.find(m => m.bin_id === bins[1].id)!.id;
+    const input = (sources: { movementId: string; qty: number; damaged?: boolean; binId?: string }[]) => ({
+      deliveryId: stop!.id, locationId: whId, lines: [{ orderLineId, sources: sources.map(s => ({ binId: whBinId, damaged: false, ...s })) }],
+    });
+    const raw = (movementId: string, qty: number | string) => adminCtx.db.rpc("check_in_refused_return", {
+      p_delivery: stop!.id, p_location: whId, p_request_id: crypto.randomUUID(),
+      p_lines: [{ order_line_id: orderLineId, sources: [{ movement_id: movementId, bin_id: whBinId, qty, damaged: false }] }],
+    });
+    await expect(runCommand("check_in_refused_return", input([{ movementId: first, qty: 0.001 }]), adminCtx)).rejects.toThrow();
+    for (const qty of [0.001, "NaN", "Infinity", "-Infinity"]) {
+      expect((await raw(first, qty)).error?.message).toMatch(/invalid return quantity/i);
+    }
+    expect((await raw(opening[0].id, 0.5)).error?.message).toMatch(/shipped source/i);
+    await expect(runCommand("check_in_refused_return", input([{ movementId: first, qty: 0.5, binId: storageBinId }]), adminCtx)).rejects.toThrow(/bin/i);
+    await expect(runCommand("check_in_refused_return", input([{ movementId: first, qty: 0.51 }]), adminCtx)).rejects.toThrow(/compensation|source|shipment/i);
+    const requestId = crypto.randomUUID();
+    const partial = input([{ movementId: first, qty: 0.25, damaged: true }]);
+    const checked = await runCommand("check_in_refused_return", partial, adminCtx, { requestId, correlationId: requestId });
+    expect(await runCommand("check_in_refused_return", partial, adminCtx, { requestId, correlationId: requestId })).toEqual(checked);
+    expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toMatchObject([{ outstanding_qty: 0.75 }]);
+    await expect(runCommand("check_in_refused_return", input([{ movementId: first, qty: 0.26 }]), adminCtx)).rejects.toThrow(/shipment|source/i);
+    await expect(runCommand("check_in_refused_return", input([{ movementId: second, qty: 0.76 }]), adminCtx)).rejects.toThrow(/outstanding/i);
+    await runCommand("check_in_refused_return", input([{ movementId: first, qty: 0.25 }, { movementId: second, qty: 0.5 }]), adminCtx);
+    expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toEqual([]);
+    const { data: returned } = await admin.from("inventory_movements").select("id,qty,lot_id,source_movement_id").eq("ref", stop!.id).eq("type", "return_in");
+    expect(returned).toEqual(expect.arrayContaining([
+      expect.objectContaining({ qty: 0.25, lot_id: lot.id, source_movement_id: first }),
+      expect.objectContaining({ qty: 0.5, lot_id: lot.id, source_movement_id: second }),
+    ]));
+    expect(returned!.reduce((sum, m) => sum + Number(m.qty), 0)).toBe(1);
+    const { data: losses } = await admin.from("inventory_movements").select("qty,lot_id,source_movement_id").eq("ref", stop!.id).eq("type", "loss");
+    expect(losses).toEqual([{ qty: -0.25, lot_id: lot.id, source_movement_id: expect.any(String) }]);
+    expect(returned).toContainEqual(expect.objectContaining({ id: losses![0].source_movement_id, qty: 0.25, source_movement_id: first }));
+    expect((await admin.from("invoices").select("id").eq("shipment_id", sh!.id)).data).toEqual([]);
+    expect((await admin.from("keg_events").select("id").eq("shipment_id", sh!.id)).data).toEqual([]);
+  });
+
+  it.each(["now", "on_delivery"] as const)("confirms and replays an empty %s shipment without creating an invoice", async invoiceTiming => {
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId, qty: 4 }],
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    await runCommand("confirm_order", { orderId }, adminCtx);
+    const { data: line } = await admin.from("order_lines").select("id").eq("order_id", orderId).single();
+    await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
+    await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
+    const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh!.id, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    expect(await runCommand("get_delivery_stop", { deliveryId: stop!.id }, adminCtx)).toMatchObject({ lines: [], invoice: null });
+    const requestId = crypto.randomUUID();
+    const input = { deliveryId: stop!.id, signedBy: "Pat" };
+    const result = await runCommand("confirm_delivery", input, adminCtx, { requestId, correlationId: requestId });
+    expect(result).toMatchObject({ outcome: "delivered", invoice_id: null });
+    expect(await runCommand("confirm_delivery", input, adminCtx, { requestId, correlationId: requestId })).toEqual(result);
+    expect((await admin.from("invoices").select("id").eq("shipment_id", sh!.id)).data).toEqual([]);
+    expect((await admin.from("inventory_movements").select("id").eq("ref", orderId)).data).toEqual([]);
+    await runCommand("return_route", { routeId }, adminCtx);
+    expect((await admin.from("routes").select("returned_at").eq("id", routeId).single()).data?.returned_at).not.toBeNull();
   });
 
   it("closes a refused stop without invoicing or restoring stock, then returns the route", async () => {

@@ -252,6 +252,28 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect((await admin.from("material_lots").select("id").eq("material_id", hop.id)).data).toEqual([]);
   });
 
+  it("fills a missing crop year but keeps the receiver's override on the next delivery of that lot", async () => {
+    const wh = await seedLocation(b.id, { name: "Harvest dock" });
+    const vendor = await runCommand("upsert_vendor", { name: "Harvest Hops" }, ctx) as { id: string };
+    const hop = await runCommand("upsert_material", {
+      name: "Harvest Cascade", category: "hop", baseUom: "lb", purchaseUom: "lb", lotTracked: true,
+    }, ctx) as { id: string };
+    const po = await runCommand("create_purchase_order", {
+      vendorId: vendor.id, lines: [{ materialId: hop.id, qtyOrdered: 3, unitCostCents: 1200 }],
+    }, ctx) as { id: string };
+    await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, ctx);
+    const { lines } = await runCommand("get_purchase_order", { poId: po.id }, ctx) as { lines: { id: string }[] };
+    for (const cropYear of [undefined, 2025, 2026]) {
+      await runCommand("receive_purchase_order", {
+        poId: po.id, locationId: wh.id, binId: wh.binId,
+        lines: [{ poLineId: lines[0].id, qtyCounted: 1, lotCode: "NL26-M123-RWA", cropYear }],
+      }, ctx);
+    }
+    expect(await runCommand("list_material_lots", { materialId: hop.id }, ctx)).toEqual([
+      expect.objectContaining({ lot_code: "NL26-M123-RWA", crop_year: 2025 }),
+    ]);
+  });
+
   it("draft → sent (mailto) → partial receipt → received; open balance and status derive from counts", async () => {
     const wh = await seedLocation(b.id);
     const vendor = (await runCommand("upsert_vendor", { name: "Fieldstone Malt", leadTimeDays: 7 }, ctx)) as { id: string };

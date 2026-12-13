@@ -3,6 +3,7 @@
 import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement } from "./helpers";
 import { closeWithConfirmedMaterials } from "./packaging-fixture";
 import { runCommand } from "@/lib/commands/registry";
+import { breweryDate } from "@/lib/date-format";
 import "@/lib/commands/all";
 
 export async function costedBatch(receiptCost: number | null = 100) {
@@ -20,9 +21,12 @@ export async function costedBatch(receiptCost: number | null = 100) {
   await runCommand("record_brew_day", { ...turn, brewedOn: "2026-10-02" }, ctx);
   /** Packages `qty` kegs from `draw` barrels of the brewed batch's tank, or of `occupancyId` (a batch split off it). */
   async function close(qty = 4, draw = 2, actuals?: { materialId: string; locationId: string; binId: string; lotId: string | null; used: number; loss: number; unused: number }[], occupancyId = brewed.occupancy.id) {
-    const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, occupancyId, plannedOn: "2026-10-03", outputs: [{ skuId: catalog.skuId, qtyPlanned: qty }] }, ctx) as { id: string };
-    await runCommand("update_packaging_run", { runId: run.id, startedAt: "2026-10-03T12:00:00Z" }, ctx);
-    const input = { runId: run.id, bblDrawn: draw, outputs: [{ skuId: catalog.skuId, qtyActual: qty }], lotCode: `COST-${run.id}`, packagedOn: "2026-10-03", locationId: location.id, binId: location.binId };
+    // A split tank receives its beer today, not on the original brew's packaging date.
+    const split = occupancyId !== brewed.occupancy.id;
+    const packagedOn = split ? breweryDate(brewery.timezone) : "2026-10-03";
+    const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, occupancyId, plannedOn: packagedOn, outputs: [{ skuId: catalog.skuId, qtyPlanned: qty }] }, ctx) as { id: string };
+    await runCommand("update_packaging_run", { runId: run.id, startedAt: split ? new Date().toISOString() : "2026-10-03T12:00:00Z" }, ctx);
+    const input = { runId: run.id, bblDrawn: draw, outputs: [{ skuId: catalog.skuId, qtyActual: qty }], lotCode: `COST-${run.id}`, packagedOn, locationId: location.id, binId: location.binId };
     const requestId = crypto.randomUUID();
     const execution = { requestId, correlationId: requestId };
     const receipt = actuals

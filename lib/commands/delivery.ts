@@ -168,7 +168,7 @@ defineCommand({
   compensation: "Cannot be undone; no command reverses a refused-beer check-in.",
   roles: [...ROLES],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop the refused beer came back from"), locationId: z.string().uuid(), lines: z.array(z.object({
-    orderLineId: z.string().uuid(), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().int().positive().describe("Whole units checked in from this shipped movement"), damaged: z.boolean() })).min(1),
+    orderLineId: z.string().uuid(), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units checked in from this shipped movement, up to two decimals; kegs must be whole"), damaged: z.boolean() })).min(1),
   })).min(1) }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("check_in_refused_return", {
     p_delivery: i.deliveryId, p_location: i.locationId, p_request_id: execution.requestId,

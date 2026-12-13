@@ -4300,7 +4300,7 @@ isOneToOne: false
                   ]
                 },"keg_deposit_balances": {
                   Row: {
-                    "brewery_id": string,"customer_id": string,"deposit_cents": number | null,"keg_pool_id": string | null,"keg_size": Database["public"]['Enums']["keg_size"] | null,"kegs_on_deposit": number | null
+                    "brewery_id": string,"customer_id": string,"deposit_cents": number | null,"keg_pool_id": string | null,"keg_size": Database["public"]['Enums']["keg_size"] | null,"kegs_on_deposit": number | null,"refunded": boolean | null
                   }
                   ComputedFields: never
                   Relationships: [

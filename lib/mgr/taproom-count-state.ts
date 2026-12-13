@@ -138,6 +138,7 @@ export function completeCorrectionAttempt(state: TaproomCorrectionState): Taproo
 const bucketKey = (line: Pick<TaproomCountSnapshotLine, "bin_id" | "sku_id" | "lot_id">) =>
   `${line.bin_id}:${line.sku_id}:${line.lot_id ?? "untracked"}`;
 const baselineChangedMessage = "A newer saved count changed the comparison baseline. Start a fresh recount.";
+const savedCountMessage = "A count is already saved for this date. Open the saved count instead.";
 
 export function countDraftFromSnapshot(snapshot: TaproomCountSnapshot, projection: unknown): TaproomCountState {
   const state: TaproomCountState = {
@@ -216,6 +217,7 @@ export function countQuantityError(line: Pick<CountDraftLine, "quantity" | "qtyB
 export function countSubmitReason(state: TaproomCountState): string | null {
   if (state.attempt.kind === "unknown") return null;
   if (state.attempt.kind === "submitting") return submitReason(["the current count to finish recording"]);
+  if (state.draft.priorCount?.counted_on === state.draft.countedOn) return savedCountMessage;
   if (state.attempt.kind === "stale" || !projectionMatchesCountDraft(state)) return submitReason(["a fresh recount"]);
   // Each row says what is wrong with its own entry, so the reason only counts the buckets left.
   const lines = state.draft.lines;
@@ -319,6 +321,7 @@ function payload(state: TaproomCountState): TaproomCountInput {
 export function beginCountAttempt(state: TaproomCountState, requestId: string): TaproomCountState {
   if (state.attempt.kind === "submitting" || state.attempt.kind === "stale") return state;
   if (state.attempt.kind === "unknown") return { ...state, attempt: { ...state.attempt, kind: "submitting", message: undefined } };
+  if (state.draft.priorCount?.counted_on === state.draft.countedOn) throw new Error(savedCountMessage);
   if (!projectionMatchesCountDraft(state)) throw new Error(baselineChangedMessage);
   return { ...state, attempt: { kind: "submitting", requestId, payload: payload(state) } };
 }

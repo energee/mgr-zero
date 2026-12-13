@@ -494,6 +494,54 @@ describe("closing the run", () => {
     }, ctx, { requestId, correlationId: crypto.randomUUID() })).resolves.toMatchObject({ bbl_drawn: 3 });
   });
 
+  it.each([
+    ...[1, 1.001].flatMap(available => [1, 1.0004, 1.00049999, 1.0005, 1.00050001, 1.0006].map(draw => ({
+      available, draw, accepted: available > 1 || draw < 1.0005, stored: draw < 1.0005 ? 1 : 1.001,
+    }))),
+    { available: 1.0005, draw: 1.0005, accepted: false, stored: 1.001 },
+  ])("checks raw and rounded first-close draw $draw against $available bbl", async ({ available, draw, accepted, stored }) => {
+    const { occupancyId, batchId } = await brewInto(`FV-TANK-LIMIT-${crypto.randomUUID()}`, stout.brandId, 1, fixtureDate);
+    if (available > 1) await insert("volume_adjustments", {
+      brewery_id: b.id, occupancy_id: occupancyId, bbl: Number((available - 1).toFixed(8)), reason: "measurement", at: `${fixtureDate}T12:00:00Z`, created_by: ctx.userId,
+    });
+    const run = await runCommand("schedule_packaging_run", {
+      brandId: stout.brandId, plannedOn: fixtureDate, occupancyId, outputs: [{ skuId: kegSkuId, qtyPlanned: 2 }],
+    }, ctx) as { id: string };
+    await runCommand("update_packaging_run", { runId: run.id, startedAt: `${fixtureDate}T14:00:00Z` }, ctx);
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const input = {
+      runId: run.id, bblDrawn: draw, outputs: [{ skuId: kegSkuId, qtyActual: 2 }],
+      lotCode: `TANK-LIMIT-${crypto.randomUUID()}`, packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId,
+    };
+    if (!accepted) {
+      await expect(closeWithConfirmedMaterials(input, ctx, execution)).rejects.toThrow(/only .* bbl in that tank; asked to draw/);
+      expect(sql(`select (closed_at is null and bbl_drawn is null)::text from packaging_runs where id='${run.id}'`, true)).toEqual(["true"]);
+      expect(sql(`select count(*) from lots where packaging_run_id='${run.id}'`, true)).toEqual(["0"]);
+      expect(sql(`select count(*) from inventory_movements where ref='${run.id}'`, true)).toEqual(["0"]);
+      expect(sql(`select count(*) from packaging_run_outputs where run_id='${run.id}' and (qty_actual is not null or movement_id is not null)`, true)).toEqual(["0"]);
+      expect(sql(`select count(*) from packaging_material_records where run_id='${run.id}'`, true)).toEqual(["0"]);
+      expect(sql(`select count(*) from packaging_run_consumptions where run_id='${run.id}'`, true)).toEqual(["0"]);
+      expect(sql(`select count(*) from private.command_requests where request_id='${execution.requestId}'`, true)).toEqual(["0"]);
+      expect(sql(`select bbl from occupancy_volumes where occupancy_id='${occupancyId}'`, true).map(Number)).toEqual([available]);
+      // A rejected request can be corrected without a poisoned request claim.
+      await expect(closeWithConfirmedMaterials({ ...input, bblDrawn: 1 }, ctx, execution)).resolves.toMatchObject({ bbl_drawn: 1 });
+      return;
+    }
+    const saved = await closeWithConfirmedMaterials(input, ctx, execution);
+    expect(saved).toMatchObject({ bbl_drawn: stored });
+    expect(await closeWithConfirmedMaterials(input, ctx, execution)).toEqual(saved);
+    await expect(closeWithConfirmedMaterials({ ...input, bblDrawn: draw + 0.00001 }, ctx, execution)).rejects.toMatchObject({ code: "conflict" });
+    expect(Number(sql(`select bbl from occupancy_volumes where occupancy_id='${occupancyId}'`, true)[0])).toBeCloseTo(available - stored, 8);
+    expect(sql(`select sum(bbl) from inventory_movements where ref='${run.id}'`, true).map(Number)).toEqual([1]);
+    const balance = await runCommand("get_batch_completion_preview", { batchId }, ctx) as { residualBbl: number; inTankBbl: number; inTankRequiresConfirmation: boolean };
+    expect(Number(balance.residualBbl)).toBeCloseTo(available - 1, 8);
+    expect(Number(balance.inTankBbl)).toBeCloseTo(available - stored, 8);
+    const completed = await runCommand("complete_batch", {
+      batchId, ...(balance.inTankRequiresConfirmation ? { confirmInTankBbl: Number(balance.inTankBbl) } : {}),
+    }, ctx) as { closedAt: string };
+    expect(completed.closedAt).toBeTruthy();
+  });
+
   it.each([0, 0.0005, 0.00050001])("checks each run's frozen output against draw with excess %s bbl (#723)", async (excess) => {
     const cat = await seedCatalog(b.id, { product: `Precision ${excess}`, format: `Precision ${excess}`, bblPerUnit: 1 + excess });
     const { occupancyId } = await brewInto(`FV-PRECISION-${excess}`, cat.brandId, 10, "2026-11-10");
