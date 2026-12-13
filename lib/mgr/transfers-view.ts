@@ -4,16 +4,8 @@ import { plural } from "./plural";
 import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
 import { WORK_CHIPS } from "./work-view";
-
-// A transfer's next action by status. Received and cancelled transfers have
-// none: their row is a plain link, because "Open" on a closed record reads as
-// reopen (#996, #1026). A submitted transfer skips the pick step, so it is
-// received directly (#1507).
-const VERB: Record<string, { label: string; tone: "info" | "success" }> = {
-  submitted: { label: "Receive", tone: "success" },
-  picked: { label: "Receive", tone: "success" },
-  in_transit: { label: "Receive", tone: "success" },
-};
+import { stockTransferWorkflow } from "./fulfillment-workflow";
+import { hasAnyRole } from "./roles";
 
 export type TransfersRowView = {
   key: string;
@@ -44,24 +36,26 @@ export type TransfersRowSnapshot = {
 
 export type TransfersSnapshot = {
   transfers: TransfersRowSnapshot[];
+  roles?: readonly string[];
 };
 
-export function toTransfersViewProps({ transfers }: TransfersSnapshot): TransfersViewModel {
+export function toTransfersViewProps({ transfers, roles }: TransfersSnapshot): TransfersViewModel {
+  const canReceive = roles === undefined || hasAnyRole(roles, ["admin", "warehouse"]);
   return {
     title: "Transfers",
     empty: transfers.length === 0 ? { title: "No transfers yet: New transfer moves stock between locations" } : undefined,
     workChips: WORK_CHIPS,
     workChipIndex: 2,
     rows: transfers.map((t) => {
-      const verb = VERB[t.status];
+      const verb = stockTransferWorkflow(t.status).actions?.find(action => action.command === "receive_stock_transfer");
       const open = t.status !== "received" && t.status !== "cancelled";
       return {
         key: t.id,
         title: trfNo(t.transfer_no),
         detail: `${t.from_name} to ${t.to_name} · ${plural(t.line_count, "line")} · ${sentenceCase(t.status)}`,
         href: `/transfers/${t.id}`,
-        verb: verb?.label,
-        tone: verb?.tone,
+        verb: canReceive ? verb?.label : undefined,
+        tone: canReceive && verb ? "success" : undefined,
         warning: open,
       };
     }),

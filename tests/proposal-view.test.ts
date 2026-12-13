@@ -177,7 +177,7 @@ describe("toProposalViewProps", () => {
 
   it("says why it failed", () => {
     expect(toProposalViewProps({ ...proposal, status: "failed", failure: "That bin exists." }).note)
-      .toEqual({ text: "This change was not saved. That bin exists.", role: "alert" });
+      .toEqual({ text: "This change did not complete. That bin exists.", role: "alert" });
   });
 
   it("lets a person edit a top-level text, number or money field, but not a record, a nested field or an empty one", () => {
@@ -209,11 +209,17 @@ describe("toProposalViewProps", () => {
     const model = toProposalViewProps({ ...proposal, rows: [], unrecognised: true });
     expect(model.note).toEqual({ text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" });
     expect(model.canDecide).toBe(true);
+    expect(model.canApprove).toBe(false);
+    expect(model.canEdit).toBe(false);
+    const html = renderToStaticMarkup(createElement(ProposalView, { model }));
+    expect(html).toContain("Decline");
+    expect(html).not.toMatch(/>Approve</);
+    expect(html).not.toMatch(/>Edit</);
   });
 
   it("says a failed change ran with the person's edits", () => {
     expect(toProposalViewProps({ ...proposal, status: "failed", failure: "That name is taken.", edited: true }).note?.text)
-      .toBe("This change was not saved. That name is taken. It ran with your changes.");
+      .toBe("This change did not complete. That name is taken. It ran with your changes.");
   });
 });
 

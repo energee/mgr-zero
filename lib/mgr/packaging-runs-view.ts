@@ -3,6 +3,7 @@ import { bblExact } from "@/lib/volume";
 import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
+import { packagingPhase } from "./production-workflow";
 
 export type PackagingRunSnapshot = {
   id: string;
@@ -128,16 +129,17 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
     quantity: outputWords(run.planned ?? []) ?? String(run.qty_planned),
     href,
   };
+  const phase = packagingPhase(run, Boolean(run.vessel_name));
   // Finished runs open their record without suggesting they can be reopened.
-  if (run.cancelled_at) return { ...common, status: "Cancelled" };
-  if (run.closed_at) return {
+  if (phase === "cancelled") return { ...common, status: "Cancelled" };
+  if (phase === "closed") return {
     ...common,
     status: "Closed",
     output: outputWords(run.outputs ?? []),
     kegPercent: kegPercent(run.outputs ?? []),
     ...againstPlan(run),
   };
-  const verb = shortfall ? "Resolve" : run.started_at ? "Close" : run.vessel_name ? "Start" : "Pick source";
+  const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,
     overdue: !run.started_at && run.planned_on < today,

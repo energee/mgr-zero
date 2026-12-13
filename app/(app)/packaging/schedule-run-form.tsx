@@ -11,6 +11,7 @@
 
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import type { PackagingRequirement } from "@/lib/mgr/packaging-actuals";
+import { packagingMaterialsWorkflow } from "@/lib/mgr/production-workflow";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
@@ -34,12 +35,13 @@ export function ScheduleRunForm({ catalogHref, today, sourceOccupancyId, ...data
     defaultOpen: source !== undefined,
   });
   const materials = useCommandQuery<{ planned: PackagingRequirement[] }>("get_packaging_material_plan", { outputs }, form.open && outputs.length > 0);
+  const materialWorkflow = materials.data && packagingMaterialsWorkflow(materials.data.planned);
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title="Schedule run" trigger={<Button size="sm">Schedule run</Button>}>
       <form onSubmit={(event) => { if (scheduleRunReason(model)) event.preventDefault(); else void form.submit(event); }} className="flex flex-col gap-4">
         <SchedulePackagingRunView
           catalogHref={catalogHref}
-          model={{ ...model, materials: materials.data?.planned.map(row => [row.name, `${row.qty} ${row.unit}`, row.onHand ?? "—", row.short === undefined ? "—" : Math.max(0, row.short)]), materialsMessage: outputs.length ? "Loading material requirements…" : "Choose planned outputs to preview materials.", warning: materials.data?.planned.some(row => row.short !== undefined && row.short > 0) ? "Shortages do not prevent saving this plan. Closing requires enough stock for confirmed used plus lost quantities." : undefined }}
+          model={{ ...model, materials: materials.data?.planned.map(row => [row.name, `${row.qty} ${row.unit}`, row.onHand ?? "—", row.short === undefined ? "—" : Math.max(0, row.short)]), materialsMessage: outputs.length ? "Loading material requirements…" : "Choose planned outputs to preview materials.", warning: materialWorkflow?.recovery }}
           controls={{
             plannedOn: (plannedOn) => change({ plannedOn }),
             brand: (brandId) => change({ brandId }),

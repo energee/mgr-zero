@@ -6,13 +6,7 @@ import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { dollarsInput, money, optionalMoneyError, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
-
-const CLOSED_NOTES: Record<string, string> = {
-  expired: "This request has expired. Ask your agent to propose it again.",
-  declined: "You declined this change.",
-  committed: "Approved and saved.",
-  approved: "This change was approved, but its result is unknown. Check the record before trying again.",
-};
+import { proposalWorkflow, type ProposalBlock } from "@/lib/mgr/administration-workflow";
 
 /** `unit` is the field's vocabulary unit: only a cents unit shows as dollars, so only it drops "cents". */
 function fieldLabel(field: string, unit?: string) {
@@ -77,6 +71,8 @@ export type ProposalViewModel = {
   /** `field` is the row's place in the input, which also keys it: two fields can share a label. */
   rows: { field: string; label: string; value: string; was?: string; unchanged?: true; edit?: FieldEdit }[];
   canDecide: boolean;
+  /** An unknown command can still be declined, but never approved or edited. */
+  canApprove: boolean;
   /** Some field can be changed before approving. */
   canEdit: boolean;
   note: { text: string; role: "note" | "alert" } | null;
@@ -85,9 +81,12 @@ export type ProposalViewModel = {
 function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: {
   status: string; failure: string | null; hasWarning: boolean; unread: string[]; edited: boolean; unrecognised: boolean;
 }): ProposalViewModel["note"] {
-  if (status === "failed") return { text: `This change was not saved. ${failure}${edited ? " It ran with your changes." : ""}`, role: "alert" };
+  if (status === "failed") return { text: `This change did not complete.${failure ? ` ${failure}` : ""}${edited ? " It ran with your changes." : ""}`, role: "alert" };
   if (status === "committed" && edited) return { text: "Approved with your changes and saved.", role: "note" };
-  if (status !== "pending") return { text: CLOSED_NOTES[status], role: "note" };
+  if (status !== "pending") {
+    const text = proposalWorkflow(status)?.recovery;
+    return text ? { text, role: "note" } : null;
+  }
   if (unrecognised) return { text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" };
   if (hasWarning) return { text: "Some records could not be named. Check them before you approve.", role: "alert" };
   return unread.length ? { text: `MGR could not read what ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} now. Check ${unread.length === 1 ? "it" : "them"} before you approve.`, role: "note" } : null;
@@ -96,12 +95,16 @@ function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: 
 /** `edited` says the person changed values before approving, so `rows` hold their version.
  *  `unrecognised` says the change names a command MGR no longer has, so it has no rows and cannot run.
  *  `proposed` is the proposal's creation instant and the brewery's time zone. */
-export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed, slackChannel, slackThreadTs, slackRequesterName }: {
+export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed, slackChannel, slackThreadTs, slackRequesterName, block }: {
+  block?: ProposalBlock;
   agentName: string; description: string; undo: string; status: string; failure: string | null; rows: ProposalRow[]; edited?: boolean; unrecognised?: boolean;
   proposed?: { at: string; timeZone: string };
   slackChannel?: string | null; slackThreadTs?: string | null; slackRequesterName?: string | null;
 }): ProposalViewModel {
   const viewRows = rows.map(fieldRow);
+  const decision = proposalWorkflow(status, block);
+  const pending = decision?.state === "pending";
+  const canApprove = pending && !unrecognised && !block;
   return {
     agentName, description,
     ...(slackRequesterName && { requesterName: slackRequesterName }),
@@ -110,9 +113,12 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     // compensation text is written for agents, so it names commands like delete_bin.
     undo: undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => name.replaceAll("_", " ")),
     rows: viewRows,
-    canDecide: status === "pending",
-    canEdit: viewRows.some(row => row.edit),
-    note: noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
+    canDecide: pending,
+    canApprove,
+    canEdit: canApprove && viewRows.some(row => row.edit),
+    note: pending && block && !unrecognised && decision.recovery
+      ? { text: decision.recovery, role: "alert" }
+      : noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
   };
 }
 

@@ -10,6 +10,7 @@ import { compareSortValues } from "@/lib/mgr/table-sort";
 import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { WorkKindTabs } from "@/components/mgr/views/work-kind-tabs";
+import { replenishmentWorkflow, shortfallsWorkflow } from "@/lib/mgr/fulfillment-workflow";
 
 export type ReplenishmentViewProps = {
   model: ReplenishmentViewModel;
@@ -57,6 +58,8 @@ export function ReplenishmentView({
   workHrefs,
 }: ReplenishmentViewProps) {
   const sourceId = useId();
+  const workflow = replenishmentWorkflow(model.suggestions);
+  const stockWorkflow = shortfallsWorkflow(model.shortfalls);
   const suggestions = useMemo(() => [...model.suggestions].sort((a, b) => compareSortValues(a.sku, b.sku)), [model.suggestions]);
   const allocations = useMemo(() => [...model.allocations].sort((a, b) => compareSortValues(a.sku, b.sku)), [model.allocations]);
   const shortfalls = useMemo(() => [...model.shortfalls].sort((a, b) => compareSortValues(a.detail.title, b.detail.title)), [model.shortfalls]);
@@ -102,6 +105,7 @@ export function ReplenishmentView({
             };
           })}
         /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
+        {workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
         {feedback}
         {/* With no pars there is nothing to order, so no withheld button or reason either. */}
         {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {
@@ -126,7 +130,7 @@ export function ReplenishmentView({
     {E.ttl("Shortfalls across all locations", "shortfalls")}
     <p className="text-sm text-muted-foreground">Inventory and reservations across all locations, independent of the selected taproom.</p>
     {model.skuFilter && model.allShortfallsHref && <Link href={model.allShortfallsHref} className="text-sm text-muted-foreground underline">All shortfalls</Link>}
-    {shortfalls.length ? <RecordTable
+    {stockWorkflow.state === "stock_shortfalls" ? <RecordTable
       headers={["SKU", "On hand", "Reserved", "Available", <span key="detail" className="sr-only">Reservations</span>]}
       align={["l", "r", "r", "r", "l"]}
       rows={shortfalls.map((shortfall) => ({

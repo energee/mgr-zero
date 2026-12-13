@@ -16,6 +16,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
 import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, tapSheetNeeds, tapSheetReason, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory } from "@/lib/mgr/tap-board-state";
 import { TAP_NUMBER_MAX_DIGITS } from "@/lib/tap-number";
+import { tapIntervalWorkflow } from "@/lib/mgr/supply-workflow";
 
 export type TapSku = { id: string; name: string; nominalBbl: number };
 const volume = (value: number) => bblExact(value, 4);
@@ -123,7 +124,7 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>
     <div aria-busy={Boolean(state.refreshing)}>
       {navigation.locations.length === 0 ? noTaproomLocations(navigation.locationsHref) : state.snapshot.open.length === 0 ? E.polite("No kegs are on tap.") :
-        E.tiles(state.snapshot.open.map(tap => [tap.tap_number ?? "unnumbered", `${tapLabel(tap)}${tap.sku_id ? "" : " · keg"}`, <>{volume(tap.nominal_bbl)} · on <time dateTime={tap.opened_at} title={formatDateTime(tap.opened_at, timeZone)}>{formatDayHeader(tap.opened_at, timeZone)}</time> by {actor(tap.opened_by_label)} · {opened(tap)}{tap.not_in_inventory ? " · not in taproom stock · excluded from variance" : ""}{!tap.sku_id && " · no guest yield"}</>, tap.not_in_inventory ? 1 : 0, undefined, undefined, actions(tap)]))}
+        E.tiles(state.snapshot.open.map(tap => [tap.tap_number ?? "unnumbered", `${tapLabel(tap)}${tap.sku_id ? "" : " · keg"}`, <>{volume(tap.nominal_bbl)} · on <time dateTime={tap.opened_at} title={formatDateTime(tap.opened_at, timeZone)}>{formatDayHeader(tap.opened_at, timeZone)}</time> by {actor(tap.opened_by_label)} · {opened(tap)}{tap.not_in_inventory ? " · not in taproom stock · excluded from variance" : ""}{!tap.sku_id && " · no guest yield"}</>, tapIntervalWorkflow(tap).state === "tap_stock_missing" ? 1 : 0, undefined, undefined, actions(tap)]))}
     </div>
     {state.snapshot.open.some(tap => tap.tap_number === null) && E.info("Unnumbered kegs sort last.")}
     {E.ttl("Recent history")}

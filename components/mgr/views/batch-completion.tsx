@@ -9,6 +9,7 @@ import { batchCompletionAcknowledgement, completionLoss, type BatchCompletionPha
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { bblExact } from "@/lib/volume";
+import { batchCompletionWorkflow } from "@/lib/mgr/production-workflow";
 
 export type BatchCompletionPreview = {
   batchId: string; closedAt: string | null; baselineBbl: number; packagedBbl: number;
@@ -27,11 +28,14 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
   const none = batches.length === 0;
   const frozen = phase === "loading" || phase === "submitting" || phase === "unknown" || phase === "saved";
   // Saved pre-upgrade receipts deliberately retain their original shape without tank metadata.
-  const acknowledgement = preview && phase !== "saved" && batchCompletionAcknowledgement(preview);
+  const reviewed = preview?.batchId === batchId ? preview : null;
+  const workflow = batchCompletionWorkflow(reviewed, confirmInTank);
+  const acknowledgement = reviewed && phase !== "saved" && batchCompletionAcknowledgement(reviewed);
   // A batch, then the write-off switch. Nothing while the preview loads: the loading line already says so.
   const missing: string[] = [];
   if (!batchId) missing.push("a batch");
-  else if (acknowledgement && !confirmInTank) missing.push(`the “${acknowledgement}” switch turned on`);
+  else if (workflow.state === "review_required") missing.push("a current completion preview");
+  else if (workflow.state === "acknowledgement_required") missing.push(`the “${acknowledgement}” switch turned on`);
   const reason = phase === "loading" ? null : submitReason(missing);
   return <div className="flex flex-col items-start gap-2"><CommandForm open={open} title="Complete batch"
     onOpenChange={next => { onOpenChange(next); if (next && batches.length === 1 && !batchId) onReview(batches[0].id); }}
@@ -39,21 +43,22 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       {E.pick("Batch", batchId, [{ value: "", label: "Batch to complete" }, ...batches.map(batch => ({ value: batch.id, label: batch.label }))], { onChange: onReview, disabled: frozen })}
       {phase === "loading" && <p className="text-sm text-muted-foreground">Calculating from the cellar ledger...</p>}
-      {preview && <p className="text-sm font-medium">{completionLoss(preview)}</p>}
-      {preview && <details className="text-sm"><summary>Details</summary><dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
-        <dt>Baseline</dt><dd className="text-right">{bblExact(preview.baselineBbl, 8)}</dd>
-        <dt>Frozen packaged</dt><dd className="text-right">{bblExact(preview.packagedBbl, 8)}</dd>
-        <dt>Prior attributed</dt><dd className="text-right">{bblExact(preview.attributedBbl, 8)}</dd>
-        <dt>Threshold</dt><dd className="text-right">{bblExact(preview.thresholdBbl, 8)}</dd>
-        <dt>Predicted residual</dt><dd className="text-right">{bblExact(preview.residualBbl, 8)}</dd>
+      {batchId && phase === "idle" && <Button type="button" variant="outline" onClick={() => onReview(batchId)}>Review completion again</Button>}
+      {reviewed && <p className="text-sm font-medium">{completionLoss(reviewed)}</p>}
+      {reviewed && <details className="text-sm"><summary>Details</summary><dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
+        <dt>Baseline</dt><dd className="text-right">{bblExact(reviewed.baselineBbl, 8)}</dd>
+        <dt>Frozen packaged</dt><dd className="text-right">{bblExact(reviewed.packagedBbl, 8)}</dd>
+        <dt>Prior attributed</dt><dd className="text-right">{bblExact(reviewed.attributedBbl, 8)}</dd>
+        <dt>Threshold</dt><dd className="text-right">{bblExact(reviewed.thresholdBbl, 8)}</dd>
+        <dt>Predicted residual</dt><dd className="text-right">{bblExact(reviewed.residualBbl, 8)}</dd>
       </dl></details>}
-      {preview && phase !== "saved" && <p className="text-xs text-muted-foreground">Completing closes every open occupancy. A residual at or above the threshold becomes one automatic loss reconciliation.</p>}
+      {reviewed && phase !== "saved" && <p className="text-xs text-muted-foreground">Completing closes every open occupancy. A residual at or above the threshold becomes one automatic loss reconciliation.</p>}
       {acknowledgement && <div className="flex items-center justify-between gap-3"><span>{acknowledgement}</span><fieldset disabled={frozen}>{E.sw(confirmInTank, acknowledgement, onConfirmInTank)}</fieldset></div>}
       {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The batch and request are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
       <div role="status">{E.polite(phase === "saved" ? "Batch completed and saved." : null)}</div>
       <CommandFormMessage error={error} />
       <CommandFormFooter><IrreversibleSubmit label={phase === "unknown" ? "Retry unchanged completion" : phase === "saved" ? "Batch completed" : "Complete batch"}
-        reason={reason} submitting={phase === "submitting"} busy="Completing..." disabled={!preview || phase === "saved"} /></CommandFormFooter>
+        reason={reason} submitting={phase === "submitting"} busy="Completing..." disabled={!reviewed || workflow.state === "completed" || phase === "saved"} /></CommandFormFooter>
     </form>
   </CommandForm>{none && <p id="completion-none" className="text-xs text-muted-foreground">No brewed batch is open to complete.</p>}</div>;
 }

@@ -7,6 +7,7 @@
 import { formatDate } from "@/lib/date-format";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { sentenceCase } from "@/lib/mgr/labels";
+import { orderNextStep, type OrderNextStep } from "./fulfillment-workflow";
 
 /** Every lifecycle state in order, so a status filter cannot drift from the type.
  *  tests/order-status.test.ts pins this to the database's order_status enum. */
@@ -25,10 +26,15 @@ export function parseOrderStatus(value: string | string[] | undefined): OrderFil
 }
 
 /** verb, tone, and the path under the order that finishes it. */
-const ACTION: Record<OrderStatus, [string, ActionTone, string]> = {
-  draft: ["Finish", "primary", ""], submitted: ["Confirm", "success", "/confirm"],
-  confirmed: ["Pick", "info", "/pick"], picked: ["Ship", "info", "/ship"],
-  shipped: ["Open", "primary", ""], cancelled: ["Open", "primary", ""],
+const ACTION: Record<OrderNextStep, [string, ActionTone, string]> = {
+  submit: ["Finish", "primary", ""],
+  confirm: ["Confirm", "success", "/confirm"],
+  pick: ["Pick", "info", "/pick"],
+  ship: ["Ship", "info", "/ship"],
+  "complete transfer": ["Complete transfer", "info", "/complete"],
+  "put back": ["Put back", "attention", "/restock"],
+  none: ["Open", "primary", ""],
+  "delivered or returned": ["Open", "primary", ""],
 };
 
 /** Who may run the order commands. lib/commands/orders.ts gates each command
@@ -76,19 +82,10 @@ export function stepRedirect(command: OrderMove, order: { id: string; status: Or
 export function nextAction(status: OrderStatus, needsRestock: boolean, id: string, heldRoles: readonly string[], transfer = false): { verb: string; tone: ActionTone; href: string } {
   const roles = !needsRestock && (status === "draft" || status === "submitted") ? salesRoles : warehouseRoles;
   if (!hasAnyRole(heldRoles, roles)) return { verb: "Open", tone: "primary", href: `/orders/${id}` };
-  if (needsRestock) return { verb: "Put back", tone: "attention", href: `/orders/${id}/restock` };
-  if (status === "picked" && transfer) return { verb: "Complete transfer", tone: "info", href: `/orders/${id}/complete` };
-  const [verb, tone, path] = ACTION[status];
+  const next = orderNextStep({ status, needs_restock: needsRestock, kind: transfer ? "taproom_transfer" : "wholesale" });
+  const [verb, tone, path] = ACTION[next];
   return { verb, tone, href: `/orders/${id}${path}` };
 }
-
-const NEXT_STATE: Record<OrderStatus, string> = {
-  draft: "submit", submitted: "confirm", confirmed: "pick", picked: "ship", shipped: "delivered or returned", cancelled: "none",
-};
-
-/** What the next lifecycle step is called, for the order page's state row. */
-export const nextState = (status: OrderStatus, needsRestock: boolean) =>
-  (needsRestock ? "put back" : NEXT_STATE[status]);
 
 /** What a delivery stop recorded; deliveries.outcome. */
 export type DeliveryOutcome = "delivered" | "partial" | "refused";
@@ -102,11 +99,10 @@ export const deliveryOutcomeLabel = (outcome?: DeliveryOutcome | null) => OUTCOM
  *  so a closed delivery stop names what happened there. A closed stop or a
  *  shipped pickup (which never gets a stop) has no next step, unless beer it
  *  left behind still waits for Put back. */
-export function shownState(status: OrderStatus, needsRestock: boolean, outcome: DeliveryOutcome | null, pickup: boolean): { label: string; next: string } {
-  const closed = status === "shipped" && (outcome !== null || pickup);
+export function shownState(status: OrderStatus, needsRestock: boolean, outcome: DeliveryOutcome | null, pickup: boolean, kind?: string): { label: string; next: string } {
   return {
     label: status === "shipped" && outcome ? OUTCOME[outcome] : sentenceCase(status),
-    next: closed && !needsRestock ? "none" : nextState(status, needsRestock),
+    next: orderNextStep({ status, needs_restock: needsRestock, pickup, kind }, outcome),
   };
 }
 

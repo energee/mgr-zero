@@ -7,6 +7,7 @@ import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
 import { SIZE_LABEL } from "./keg-labels";
 import { money } from "./money";
+import { kegReportWorkflow } from "./supply-workflow";
 
 export type KegReport = {
   fleet: { out: number; total: number; utilization: number | null };
@@ -53,7 +54,7 @@ export function toKegReportViewProps(r: KegReport, timeZone: string, backHref?: 
       detail: `${m.pool_name} ${SIZE_LABEL[m.keg_size] ?? m.keg_size} · ${m.kegs_out} out · ${m.kegs_on_deposit} on deposit`,
     })),
     sizes: r.bySize.map((s) => ({ key: `${s.pool_id}-${s.keg_size}`, title: `${s.pool_name} ${SIZE_LABEL[s.keg_size] ?? s.keg_size}`, detail: `${s.out} of ${s.total} out`, trailing: `${pct(s.out, s.total)} utilized` })),
-    empty: r.bySize.length ? undefined : r.activePools
+    empty: r.bySize.length ? undefined : kegReportWorkflow(r).state === "no_kegs_recorded"
       ? { title: "No kegs recorded yet", action: "Record keg event", href: backHref && `${backHref}?recordEvent=1` }
       : { title: "No keg pools", action: "Open Keg fleet", href: backHref },
   };

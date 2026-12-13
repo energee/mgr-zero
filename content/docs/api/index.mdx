@@ -707,10 +707,14 @@ request is built. `lib/commands/client.ts` does this in the app: each call to `c
 one id, unless the caller passes its own. It never retries a write by itself,
 so a retry is a new call that passes the same id.
 
-Timeouts, `5xx` responses, and `429` (after waiting for `Retry-After`) are the
-cases worth retrying, with the same id. Any other `4xx` will not change on
-retry until its cause is fixed: sign in again for `401`, return to the original
-context for `409 context_changed`, and correct the request for the rest.
+Timeouts, `5xx` responses, `429` (after waiting for `Retry-After`), and any
+error with `error.outcomeUnknown: true`, whatever its status, are the cases
+worth retrying. Keep the same id and input, and restore the original account
+and brewery before retrying. Any other `4xx` will not change on retry until its
+cause is fixed: sign in again for `401`, return to the original context for
+`409 context_changed`, and correct the request for the rest. A later refusal
+cannot prove the first attempt did not commit. Only change the input after a
+definitive refusal or reconciliation.
 
 ## Errors [#errors]
 
@@ -750,7 +754,7 @@ one value that ties what your client saw to what the server recorded.
 | 403 | `permission_denied` | A member of the brewery, but the operation does not admit that role; or `provision_brewery` on a dedicated deployment (`MGR_DEDICATED=1`), which refuses brewery creation. | Each operation lists the roles allowed to call it; the role matrix collects them. |
 | 404 | `not_found` | An id in the input matches no record the caller may see. | Confirm the id belongs to this brewery. Row-level security makes another tenant's row indistinguishable from a missing one. |
 | 404 | `unknown_command` | No operation is registered under that `name`. | Check the spelling. |
-| 409 | `conflict` | A `requestId` was reused with a different payload, a confirmed preview changed before its first commit, the write would duplicate a record that must be unique (such as a second location with the same name; a duplicate name also carries an `error.issues` entry at path `["name"]` with code `duplicate`), or a long list read saw rows added or removed between its pages (message: "… changed while loading. Reload and try again."). | Reuse a requestId only to retry the identical write. Preview current data again after a stale refusal; generate a new requestId for the newly confirmed proposal. For a duplicate, change the name or value, or edit the existing record. For a list that changed while loading, repeat the read. |
+| 409 | `conflict` | A `requestId` was reused with a different payload, a confirmed preview changed before its first commit, the write would duplicate a record that must be unique (such as a second location with the same name; a duplicate name also carries an `error.issues` entry at path `["name"]` with code `duplicate`), or a long list read saw rows added or removed between its pages (message: "… changed while loading. Reload and try again."). | Reuse a requestId only to retry the identical write. If error.outcomeUnknown is true, reconcile the original request before making changes. Preview current data again after a stale refusal; generate a new requestId for the newly confirmed proposal. For a duplicate, change the name or value, or edit the existing record. For a list that changed while loading, repeat the read. |
 | 409 | `context_changed` | The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation. | Return to the original signed-in context to retry the unchanged action; otherwise review the current state before starting a new request. |
 | 409 | `duplicate_channel_name` | A sale channel in this brewery already has that name after trimming whitespace and ignoring case. No channel was created or changed. | Choose a different channel name, or edit the existing channel. Send the corrected input with a new requestId. |
 | 409 | `stale_plan` | The packaging material plan changed after `get_packaging_close_plan`; `close_packaging_run` wrote nothing. | Call `get_packaging_close_plan` again, review the actuals, and close with the new `planRevision` and a new requestId. |
@@ -769,6 +773,11 @@ one value that ties what your client saw to what the server recorded.
 | 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (today: TTB's public COLA registry for `search_colas`). | Retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |
 | 503 | `admission_unavailable` | The authenticated admission check was unavailable, so the operation did not run. | Retry later with the same `requestId` for an unchanged write. Report persistent failures with the `correlationId`. |
 {/* end ops:errors */}
+
+`error.outcomeUnknown: true` means the operation may have taken effect, even
+on a `409 conflict`. For a QuickBooks Bill, reconcile the original request
+with its exact input and `requestId`. Do not start a corrected Bill unless
+QuickBooks definitively rejected the previous attempt.
 
 ### Validation failures name their fields [#validation]
 
@@ -947,6 +956,21 @@ provider or chat history. Calling one returns `agent_not_allowed`.
 result over 20,000 characters comes back empty, with a message to narrow the
 request. Agents share the person's request budget with `/api/command`.
 
+For a single accessible brewery, `get_started` returns `todayTruncated`
+beside `today`. If true, the rows are only a sample or the result was too
+large to return. Do not infer that there is no work. An untruncated Today
+result can include the same `workflow` as `run_query`.
+
+Some complete `run_query` results include `workflow` alongside `data`. Its
+`state` describes the result. `attention` lists conditions to review, and
+`recovery` explains what to do next. Suggested `actions` have a label and a
+mode: `read` names a query, `propose` requires human approval, and `blocked`
+names a prerequisite in `blockedBy`. Use `describe_operation` on the named
+`command` before supplying inputs. For writes, it also describes approval,
+compensation and offline replay. These hints are not authorization or a
+promise that the operation will succeed. MGR checks the current facts again
+when you act. Truncated results omit workflow guidance.
+
 The 90-day Agent activity log records tool names, outcomes and failing input
 paths, not input or output values. The separate Slack audit records messages,
 automatic runs, tool calls, replies and proposal IDs. Post records include the
@@ -1063,6 +1087,11 @@ proposal also gives the reason in `failure`. `createdAt` is when it was proposed
 `edits` holds the values the person changed before approving, or `null` when
 they approved it as proposed. `approved` that stays `approved` means the result
 is unknown, so check the record before proposing it again.
+A rejected or superseded Square publication or a superseded sync is not a
+commit. Review the provider's current state before proposing a correction.
+A pending proposal with `proposal_role_required` needs the person's current
+permissions checked. `proposal_unavailable` means the operation can no
+longer be proposed. Neither is an instruction to bypass approval.
 
 ## Operations [#operations]
 

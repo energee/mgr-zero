@@ -3,6 +3,7 @@ import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
 import { cartLineLabel, cartPalletFit, requestedDateText, shopCartTotals, type ShopCatalogItem, type ShopSnapshot } from "./shop-view";
 import type { PalletFitGroup } from "./pallet-fit";
+import { buyerQuoteWorkflow } from "./commerce-workflow";
 
 export type ReviewOrderSnapshot = ShopSnapshot & {
   poNumber?: string;
@@ -102,7 +103,8 @@ export function toReviewOrderViewProps({
 /** Quote amounts and identities are server facts, never estimates from SKU names. A line is named from its
  *  catalog item (brand, alias, format) when `catalog` holds it; the quote carries only the SKU and brand names. */
 export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNumber?: string; requestedShipDate?: string | null; note?: string }, catalog: ShopCatalogItem[] = []): ReviewOrderViewModel {
-  const calculated = quote.taxStatus === "calculated" && quote.taxCents != null && quote.totalCents != null;
+  const workflow = buyerQuoteWorkflow(quote);
+  const calculated = workflow.state === "tax_calculated" && quote.taxCents != null && quote.totalCents != null;
   return {
     lines: quote.lines.map(line => ({
       key: line.skuId, ...lineNames(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,
@@ -118,7 +120,7 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
     estimatedTotal: calculated && quote.totalCents != null ? money(quote.totalCents) : undefined,
     shipTo: [quote.destination.label, quote.destination.address1, quote.destination.address2, quote.destination.city, quote.destination.state, quote.destination.zip].filter(Boolean).join(" · "),
     requestedDate: requestedDateText(fields.requestedShipDate), source: quote.source.name, po: fields.poNumber || "optional", note: fields.note || undefined,
-    info: "Order number is assigned when you place the order." + (calculated ? "" : " Tax and the final payable total will be set on the payment invoice."),
+    info: "Order number is assigned when you place the order." + (workflow.recovery ? ` ${workflow.recovery}` : ""),
     placeVerb: calculated && quote.totalCents != null ? `Place order · ${money(quote.totalCents)}` : `Place order · ${money(quote.amountBeforeTaxCents)} before tax`,
   };
 }

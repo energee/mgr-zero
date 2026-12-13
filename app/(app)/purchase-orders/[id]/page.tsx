@@ -15,7 +15,8 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { poNo } from "@/lib/mgr/doc-no";
-import { OPEN_PO_STATUSES, receiveMode } from "@/lib/mgr/receive-po-view";
+import { receiveMode } from "@/lib/mgr/receive-po-view";
+import { purchaseOrderWorkflow } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
 import { ReceiveForm, ReceiptBillAdapter, type PoLine } from "./po-actions";
 import { navTitle } from "@/lib/mgr/nav";
@@ -65,7 +66,13 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   const { id } = await params;
   const { receipt, correctReceipt } = await searchParams;
   const { ctx, po, receiptModel } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
+  const workflow = purchaseOrderWorkflow(po);
   if (correctReceipt && po.correction_receipt) {
+    if (workflow.actions?.[0].blockedBy) {
+      const posted = toPostedReceiptViewProps(po, correctReceipt, `/purchase-orders/${po.id}`);
+      if (!posted) notFound();
+      return <ReceiptBillAdapter model={{ ...posted, info: `${posted.info} ${workflow.recovery}` }} />;
+    }
     const [locations, bins] = await Promise.all([
       runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx),
     ]) as [Location[], Bin[]];
@@ -85,8 +92,8 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     title: `${poNo(po.po_no)} · ${po.vendor?.name ?? "—"}`,
     backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
-    closure: (OPEN_PO_STATUSES as readonly string[]).includes(po.status)
-      ? po.receipts.length ? "short" : "cancel" : undefined,
+    closure: workflow.actions?.some(action => action.command === "close_purchase_order_short") ? "short"
+      : workflow.actions?.some(action => action.command === "cancel_purchase_order") ? "cancel" : undefined,
     history: po.receipts.map(receipt => ({
       key: receipt.id, label: `${receipt.corrects_receipt_id ? "Corrected" : "Received"} ${formatDate(receipt.received_on)}${receipt.corrected_by_receipt_id ? " · superseded" : ""}`, href: receiptHref(`/purchase-orders/${po.id}`, receipt.id),
       detail: receipt.receipt_lines.map(count => {

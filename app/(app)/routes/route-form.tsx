@@ -19,8 +19,10 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { StopDoc } from "@/lib/commands/delivery";
 import { routePlanEdited } from "@/lib/mgr/route-view";
 import { driverOptions, type Driver, type Route } from "./labels";
+import { routeWorkflow, type WorkflowActor } from "@/lib/mgr/fulfillment-workflow";
+import { hasAnyRole } from "@/lib/mgr/roles";
 
-export function RouteForm({ route, candidates, drivers, today, add }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string }) {
+export function RouteForm({ route, candidates, drivers, today, add, actor }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string; actor?: WorkflowActor }) {
   const router = useRouter();
   const [deliveryDate, setDeliveryDate] = useState(route?.delivery_date ?? today);
   const [driverUserId, setDriverUserId] = useState(route?.driver_user_id ?? "");
@@ -31,8 +33,12 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
     // ?add= ticks a document only when this route can take it.
     return add && candidates.some((c) => c.id === add) ? { [add]: 1 } : {};
   });
-  const { busy, error, run } = useCommandAction();
+  const { busy, blocked, error, run } = useCommandAction(route?.id ?? "new-route");
   const delivered = new Set((route?.stops ?? []).filter((s) => s.delivered_at).map((s) => s.shipment_id ?? s.stock_transfer_id));
+  const departure = route ? routeWorkflow(route, actor) : undefined;
+  const departureBlocked = departure?.actions?.find(action => action.command === "depart_route")?.blockedBy;
+  const departReason = departureBlocked ? departure?.recovery : null;
+  const readOnly = actor !== undefined && !hasAnyRole(actor.roles, ["admin", "warehouse"]);
 
   const input = () => ({
     id: route?.id, name: name || undefined, deliveryDate, driverUserId: driverUserId || undefined, vehicle: vehicle || undefined, note: route?.note ?? undefined,
@@ -57,9 +63,10 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
     // Shipped delivery orders become stops, so the empty builder points to orders waiting to ship.
     ordersHref: "/orders?status=picked",
     ...plan, saved: Boolean(route), savedDriverId: route?.driver_user_id, edited,
+    departReason, readOnly,
     driverOptions: driverOptions(drivers, route),
     stops: candidates.map(candidate => ({ key: candidate.id, title: candidate.label, detail: "Shipped · no route", locked: delivered.has(candidate.id), warning: !(candidate.id in stops) })),
-  }} controls={{ date: setDeliveryDate, driverId: setDriverUserId, vehicle: setVehicle, name: setName, selection: setStops }} busy={busy} error={error}
+  }} controls={{ date: setDeliveryDate, driverId: setDriverUserId, vehicle: setVehicle, name: setName, selection: setStops }} busy={busy} blocked={blocked} error={error}
     onSave={save} onDepart={() => { if (route) void run("depart_route", { routeId: route.id }); }}
   />;
 }

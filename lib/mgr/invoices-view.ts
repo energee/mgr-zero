@@ -2,8 +2,7 @@ import { breweryDate, formatDate } from "@/lib/date-format";
 import type { StaffRole } from "@/lib/commands/registry";
 import { docNo } from "./doc-no";
 import { money } from "./money";
-import { invoicePaymentBalanceCents } from "./invoice-view";
-import { invoiceBalanceCents, invoiceCurrentState, invoiceLedgerOwnsBalance, type InvoiceCurrentState } from "./invoice-state";
+import { invoiceBalanceCents, invoiceCurrentState, invoiceLedgerOwnsBalance, invoicePaymentBalanceCents, type InvoiceCurrentState } from "./invoice-state";
 import { qboInvoicePresentation, type QboStaffInvoiceLink } from "./qbo-ui";
 import { hasAnyRole } from "./roles";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -78,10 +77,10 @@ function ledgerPaymentFact(inv: InvoiceListRecord, state: InvoiceCurrentState): 
 }
 
 function paymentFact(inv: InvoiceListRecord, state: InvoiceCurrentState): string {
-  if (inv.kind === "credit_memo") return "Credit memo";
   if (state === "written_off") return "Written off";
   if (state === "voided") return "Voided";
   if (state === "deleted") return "Payment status unavailable";
+  if (inv.kind === "credit_memo") return "Credit memo";
   if (state === "paid" && inv.qbo_sync_status === "not_synced") return "Paid";
   if (invoiceLedgerOwnsBalance(inv)) return ledgerPaymentFact(inv, state);
   if (inv.qbo_balance_cents == null) return "Payment status unavailable";

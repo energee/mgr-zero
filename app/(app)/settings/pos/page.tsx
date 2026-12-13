@@ -10,6 +10,7 @@ import "@/lib/commands/all";
 import { SquareConnectControl, SquareDisconnectControl, SquareSyncControls } from "@/components/mgr/views/pos-controls";
 import { navTitle } from "@/lib/mgr/nav";
 import { isSquareConfigured } from "@/lib/pos";
+import { providerConnectionWorkflow } from "@/lib/mgr/connections-workflow";
 
 export const metadata = { title: navTitle("/settings/pos") };
 
@@ -38,16 +39,18 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   );
   const mapped = locations.filter(location => location.mgrLocationId).length;
   const status = disconnectStatus(health);
+  const workflow = providerConnectionWorkflow("square", health);
   // An unresolved revocation keeps Disconnect: its dialog offers Retry revocation (#640).
   const disconnect = (status === "available" || status === "unresolved") && health.connectionId
     ? <SquareDisconnectControl connectionId={health.connectionId} status={status} /> : undefined;
   return <PointOfSaleView sales={sales} coverage={coverage} model={{
-    connected: health.connected, configured: isSquareConfigured(), canDisconnect: Boolean(disconnect), merchant: health.merchantLabel ?? "Square seller", state: connectionStateLabel(health.state),
+    connected: workflow.state === "connected", configured: isSquareConfigured(), canDisconnect: Boolean(disconnect), merchant: health.merchantLabel ?? "Square seller", state: connectionStateLabel(health.state),
+    recovery: workflow.state === "revocation_pending" || workflow.state === "revocation_unresolved" ? workflow.recovery : undefined,
     locations: locations.length ? `${mapped} mapped · ${locations.length - mapped} need mapping` : "No locations synced",
     lastSync: health.salesSyncedThrough ? formatDateTime(health.salesSyncedThrough, brewery.timeZone) : "No complete sales coverage yet",
     error: health.lastError, oauthFailed,
   }} syncAction={health.connected ? <SquareSyncControls /> : undefined}
-    connection={<SquareConnectControl configured={isSquareConfigured()} reconnect={Boolean(health.connectionId)} />}
+    connection={<SquareConnectControl configured={isSquareConfigured()} reconnect={Boolean(health.connectionId)} blockedReason={workflow.actions?.find(action => action.command === "connect_square")?.blockedBy ? workflow.recovery : undefined} />}
     disconnect={disconnect}
     paths={{ back: "/settings", locations: "/settings/pos/locations", menu: "/menu", accounting: "/settings/accounting" }} />;
 }

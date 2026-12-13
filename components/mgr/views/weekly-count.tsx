@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
-import { varianceBbl, varianceReason } from "@/lib/mgr/taproom-variance-view";
+import { varianceBbl } from "@/lib/mgr/taproom-variance-view";
+import { taproomCountWorkflow, taproomExpectationWorkflow } from "@/lib/mgr/supply-workflow";
 import { countBrandComparison, countLocked, countQuantityError, countSubmitReason, isShortage, projectionExpectedText, projectionMatchesCountDraft, updateCountDisposition, updateCountQuantity, updateCorrectionQuantity, updateCorrectionReason, packageName, savedLineDetail, worksheetGroups, type TaproomCountState } from "@/lib/mgr/taproom-count-state";
 import type { TaproomCorrectionState } from "@/lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
@@ -59,6 +60,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
           {model.receipt.lines.length > 0 && <RecordTable sortable={false} headers={["Stock", "Recorded", "Counted", "Result"]} align={["l", "r", "r", "l"]}
             rows={model.receipt.lines.map(line => ({ key: line.key, href: null, note: line.detail || undefined, cells: [line.name, line.recorded, line.counted, line.result] }))} />}
           {hasAnyRole(model.roles, ["admin"]) && model.receipt.canCorrect && (correction !== undefined ? correction : model.receipt.correctionForm && <WeeklyCountCorrectionView state={model.receipt.correctionForm} />)}
+          {hasAnyRole(model.roles, ["admin"]) && !model.receipt.canCorrect && E.info(taproomCountWorkflow({ correction_eligible: model.receipt.canCorrect }).recovery)}
           <Button variant="outline" className="self-start" asChild><Link href={model.worksheetHref ?? "#"} onClick={onWorksheet ? event => { event.preventDefault(); event.stopPropagation(); onWorksheet(); } : undefined}>Count worksheet</Link></Button>
         </section>}
         {E.ttl("Recent saved counts")}
@@ -102,6 +104,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const aligned = projectionMatchesCountDraft(state);
   const projection = state.projection as { expected_bbl: number | null; starts_at?: string | null; as_of?: string; reason?: string | null; unmapped_lines?: number; ignored_lines?: number; excluded_bbl?: number; unattributed_bbl?: number; coverage_complete?: boolean } | null;
   const expected = projectionExpectedText(projection ?? { expected_bbl: null });
+  const expectationWorkflow = projection && taproomExpectationWorkflow(projection);
   // A brand with no expectation has nothing to compare, so it draws no row (#1516).
   const comparison = countBrandComparison(state).filter(row => row.expectedBbl !== null);
   // With no expectation the block has nothing to compare, so it follows the count inputs; a changed baseline stays on top (#1516).
@@ -117,7 +120,8 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
     {E.ttl("Expected consumption")}
     {prior && <p className="text-xs text-muted-foreground">Last count {priorHref ? <Link href={priorHref}>{formatDate(prior.counted_on)}</Link> : formatDate(prior.counted_on)}</p>}
     {!aligned ? <CommandFormMessage tone="warning">Expected comparison unavailable because a newer saved count changed its baseline. {state.attempt.kind === "unknown" || state.attempt.kind === "submitting" ? "Recover the frozen submission before starting a fresh recount." : "Start a fresh recount."}</CommandFormMessage>
-      : expected ? <p className="text-sm">Expected total {expected}</p> : <p className="text-sm">Expected consumption unavailable.{projection?.reason && ` ${varianceReason(projection.reason)}.`}</p>}
+      : expected ? <><p className="text-sm">Expected total {expected}</p>{expectationWorkflow?.state === "partial_comparison" && expectationWorkflow.recovery && <p className="text-sm text-muted-foreground">{expectationWorkflow.recovery}</p>}</>
+        : <p className="text-sm">Expected consumption unavailable.{expectationWorkflow?.recovery && ` ${expectationWorkflow.recovery}`}</p>}
     {aligned && projection?.starts_at && projection.as_of && <p className="text-xs text-muted-foreground">{formatDateTime(projection.starts_at, timeZone)} through {formatDateTime(projection.as_of, timeZone)}</p>}
     {comparison.map(row => <div key={row.brandId}>{E.row(row.brandName, `expected ${bbl(row.expectedBbl)} · draft actual ${row.complete ? bbl(row.actualBbl) : "Enter all buckets"}`, `difference ${bbl(row.differenceBbl)}`)}</div>)}
     {comparison.length > 0 && <p className="text-xs text-muted-foreground">Draft actual is an estimate from this snapshot&apos;s package volumes. Expected minus actual is a comparison only; the saved receipt is authoritative.</p>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SquareMark } from "@/components/mgr/brand-icons";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
@@ -8,11 +8,12 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
+import { posLocationsWorkflow, posMenuItemWorkflow, posSaleWorkflow } from "@/lib/mgr/connections-workflow";
 import { reconcileBooleanChange, type PosLocationRow, type PosMenuModel, type PosSaleRow, type PosVariationRow } from "@/lib/mgr/pos-view";
 
-const SelectField = ({ id, label, value, options, onChange }: {
-  id: string; label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void;
-}) => E.pick(label, value, [{ value: "", label: "Select " + (label.toLowerCase()), disabled: true }, ...(options.map(option => ({ value: option.value, label: option.label })))], { onChange: (nextValue: string) => onChange(nextValue), id });
+const SelectField = ({ id, label, value, options, onChange, disabled }: {
+  id: string; label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; disabled?: boolean;
+}) => E.pick(label, value, [{ value: "", label: "Select " + (label.toLowerCase()), disabled: true }, ...(options.map(option => ({ value: option.value, label: option.label })))], { onChange: (nextValue: string) => onChange(nextValue), id, disabled });
 
 /** Point of sale's one Sync Square button and its feedback slot (#1509); SquareSyncControls runs the catalog and sales syncs behind it. */
 export function PosSyncActions({ busy = false, label = "Sync Square", feedback, onSync }: {
@@ -28,7 +29,7 @@ export function PosSyncActions({ busy = false, label = "Sync Square", feedback, 
 
 /** Disconnect uses a confirmation dialog (#1509). Show the intro only until Square is connected (#1518). */
 export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, connection, disconnect, paths }: {
-  model: { connected: boolean; configured?: boolean; canDisconnect?: boolean; merchant: string; state: string; locations?: string; lastSync?: string; error?: string | null; oauthFailed?: boolean };
+  model: { connected: boolean; configured?: boolean; canDisconnect?: boolean; merchant: string; state: string; locations?: string; lastSync?: string; error?: string | null; oauthFailed?: boolean; recovery?: string };
   sales?: PosSaleRow[]; coverage?: string[];
   syncAction?: ReactNode; connection?: ReactNode; disconnect?: ReactNode; paths?: { back?: string; locations?: string; menu?: string; accounting?: string };
 }) {
@@ -42,6 +43,7 @@ export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, 
     {model.oauthFailed && E.note("Square authorization was cancelled or could not finish. The existing connection was not replaced.", "alert")}
     {(!model.connected || model.oauthFailed) && (connection ?? <ConnectSquareView configured={model.configured} reconnect={model.connected} />)}
     {model.error && E.note(`Last connection error: ${model.error}`, "alert")}
+    {model.recovery && E.note(model.recovery, "alert")}
     {model.connected && <>
       {E.nav("Square locations", model.locations, "", undefined, paths?.locations)}
       {E.fld("Last complete sales sync", model.lastSync)}
@@ -60,24 +62,27 @@ export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, 
 }
 
 /** Point of sale's Connect Square control, drawn on the page itself (#1509). */
-export function ConnectSquareView({ configured = true, reconnect = false, busy = false, error, onConnect }: {
-  configured?: boolean; reconnect?: boolean; busy?: boolean; error?: string | null; onConnect?: () => void;
+export function ConnectSquareView({ configured = true, reconnect = false, blockedReason, busy = false, error, onConnect }: {
+  configured?: boolean; reconnect?: boolean; blockedReason?: string; busy?: boolean; error?: string | null; onConnect?: () => void;
 }) {
   return <div className="flex flex-col gap-2">
     {E.note("Connecting does not publish a menu, import old sales, or change inventory.")}
-    <Button disabled={!configured || busy} onClick={onConnect}>{busy ? "Opening Square…" : reconnect ? "Reconnect Square" : "Connect Square"}</Button>
-    {!configured && <p className="text-sm text-muted-foreground">{integrationUnavailableReason.square}</p>}
+    {E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect })}
     <CommandFormMessage error={error ?? null} />
   </div>;
 }
 
 /** A mapping row's pick, saved at once; a failed save puts the pick back (#1509). */
-function useSavedPick<Row>(row: Row, saved: string, onSave?: (row: Row, value: string) => Promise<boolean>) {
+function useSavedPick<Row>(row: Row, saved: string, onSave?: (row: Row, value: string) => Promise<boolean>, busy = false) {
   const [value, setValue] = useState(saved);
+  const inFlight = useRef(false);
   const pick = (next: string) => {
-    if (next === value) return;
+    if (busy || inFlight.current || next === value) return;
     setValue(next);
-    void onSave?.(row, next).then(ok => { if (!ok) setValue(value); });
+    if (onSave) {
+      inFlight.current = true;
+      void onSave(row, next).then(ok => { if (!ok) setValue(value); }).finally(() => { inFlight.current = false; });
+    }
   };
   return [value, pick] as const;
 }
@@ -88,11 +93,11 @@ function LocationMappingRow({ row, locations, onSave, onRetire, busy }: {
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
   busy?: boolean;
 }) {
-  const [locationId, pick] = useSavedPick(row, row.mgrLocationId, onSave);
+  const [locationId, pick] = useSavedPick(row, row.mgrLocationId, onSave, busy);
   return <div className="flex flex-col gap-3 rounded-lg border p-3">
     {E.group(row.name)}
     <SelectField id={`pos-location-${row.externalLocationId}`} label="MGR location" value={locationId}
-      options={locations.map(location => ({ value: location.id, label: location.name }))} onChange={pick} />
+      options={locations.map(location => ({ value: location.id, label: location.name }))} onChange={pick} disabled={busy} />
     {row.mgrLocationId && <details>
       <summary className="cursor-pointer text-sm">Retire mapping</summary>
       {E.info("Keep existing sales at their saved location. Remove this menu and release the mapping so an Admin can map it correctly for future sales.")}
@@ -111,7 +116,7 @@ export function SquareLocationsView({ rows, locations, busy, error, onSave, onRe
 }) {
   return <>
     {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
-    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank("Connect and sync Square on Point of sale to load locations", undefined, E.btn("Point of sale", "p", posHref))}
+    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
   </>;
@@ -138,16 +143,16 @@ export function DisconnectSquareView({ status = "available", busy = false, error
   </>;
 }
 
-function VariationMappingRow({ row, targets, busy, onSave }: {
-  row: PosVariationRow; targets: { value: string; label: string }[]; busy?: boolean;
+function VariationMappingRow({ row, targets, busy, saving, onSave }: {
+  row: PosVariationRow; targets: { value: string; label: string }[]; busy?: boolean; saving?: boolean;
   onSave?: (row: PosVariationRow, target: string) => Promise<boolean>;
 }) {
-  const [target, pick] = useSavedPick(row, row.target, onSave);
+  const [target, pick] = useSavedPick(row, row.target, onSave, busy);
   return <div className="flex flex-col gap-3 rounded-lg border p-3">
     {E.group(row.label)}
     <SelectField id={`pos-variation-${row.externalVariationId}`} label="Mapping" value={target}
-      options={[...targets, { value: "ignore", label: "Ignore this variation" }]} onChange={pick} />
-    {busy && <p role="status" className="text-sm text-muted-foreground">Saving…</p>}
+      options={[...targets, { value: "ignore", label: "Ignore this variation" }]} onChange={pick} disabled={busy} />
+    {saving && <p role="status" className="text-sm text-muted-foreground">Saving…</p>}
   </div>;
 }
 
@@ -155,12 +160,14 @@ export function PosSaleDetailView({ title, sale, revisions, backHref, backLabel 
   title: string; sale: PosSaleRow & { location: string; soldAt: string; quantity: string; expected: string; source: string };
   revisions: { label: string; detail: string; current: boolean }[]; backHref?: string; backLabel?: string;
 }) {
+  const workflow = posSaleWorkflow({ mappingStatus: sale.status });
   return <>
     {E.back(backLabel, title, undefined, backHref)}
     {E.row(`${sale.location} · ${sale.soldAt}`, sale.detail, sale.amount, sale.status === "mapped" ? "ok" : "w", SquareMark)}
     {E.fld("Source identity", sale.source)}
     {E.fld("Quantity", sale.quantity)}
     {E.fld("Expected consumption", sale.expected)}
+    {workflow.recovery && E.note(workflow.recovery)}
     {E.ttl("Source revisions")}
     {revisions.map(revision => <div key={revision.label}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
     {E.info("Square supplied expected consumption only. No inventory movement was posted by this sale or return.")}
@@ -185,7 +192,7 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
   const mapped = Boolean(model.selectedLocationId);
   const mappingRow = (row: PosVariationRow) => {
     const key = `${row.externalItemId}:${row.externalVariationId}`;
-    return <VariationMappingRow key={key} row={row} targets={targets} busy={busy && savingKey === key} onSave={onMap} />;
+    return <VariationMappingRow key={`${key}:${row.target}`} row={row} targets={targets} busy={busy} saving={busy && savingKey === key} onSave={onMap} />;
   };
   return <>
     {E.back("More", model.title ?? "Menu", undefined, backHref)}
@@ -219,20 +226,24 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
 }
 
 /** One menu item. Save and publish saves the price override, then publishes the item to Square (#1509). */
-export function PosItemView({ item, price, busy, error, notice, onSave, onWebsite }: {
-  item: { brand: string; format: string; sources: string; serving: string; price: string; override: string; websitePublished: boolean; available: boolean };
-  price?: string; busy?: boolean; error?: string | null; notice?: ReactNode;
+export function PosItemView({ item, price, busy, blockedReason, error, notice, onSave, onWebsite }: {
+  item: { brand: string; format: string; sources: string; serving: string; price: string; priceCents: number | null; override: string; websitePublished: boolean; available: boolean };
+  price?: string; busy?: boolean; blockedReason?: string; error?: string | null; notice?: ReactNode;
   onSave?: (value: string) => void; onWebsite?: (published: boolean) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(price ?? item.override), [website, setWebsite] = useState(item.websitePublished);
+  const workflow = posMenuItemWorkflow({ available: item.available, priceCents: item.priceCents, websitePublished: website });
+  const websiteAction = workflow.actions?.find(action => action.command === "set_pos_website_publication");
   return <>
     {E.fld("Brand", item.brand)}{E.fld("Format", item.format)}{E.fld("Pours from", item.sources || "No stocked keg in this menu bin")}
     {E.fld("Serving", item.serving)}{E.fld("Format price", item.price)}{E.fld("Availability", item.available ? "In the selected bin" : "Off register · no selected-bin stock")}
-    <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); onSave?.(value); }}>
-      {E.edit("Price override", value, "number", undefined, { onChange: (nextValue: string) => setValue(nextValue), id: "pos-price-override", min: "0", step: "0.01", placeholder: "Follow format price" })}
-      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
+    <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && !blockedReason) onSave?.(value); }}>
+      {E.edit("Price override", value, "number", undefined, { onChange: (nextValue: string) => setValue(nextValue), id: "pos-price-override", min: "0", step: "0.01", placeholder: "Follow format price", disabled: busy || Boolean(blockedReason) })}
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
     </form>
-    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || !item.available} /></label>
+    {blockedReason && E.note(blockedReason)}
+    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || Boolean(websiteAction?.blockedBy)} /></label>
+    {websiteAction?.blockedBy && workflow.recovery && E.note(workflow.recovery)}
     {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
     {notice}<CommandFormMessage error={error ?? null} />
   </>;

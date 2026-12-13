@@ -3,25 +3,30 @@
 import { useState } from "react";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
-import { transferReceiveSources, transferSourceQty, type TransferReceiveLine, type TransferSourceLine } from "@/lib/mgr/transfer-detail-view";
+import { transferReceiveReason, transferReceiveSources, transferSourceQty, type TransferReceiveLine, type TransferSourceLine } from "@/lib/mgr/transfer-detail-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type TransferActionBindings = {
   busy?: boolean;
+  blocked?: boolean;
+  cancelBlockedReason?: string;
   error?: string | null;
   onReceive?: (lines: TransferReceiveLine[]) => void;
   onCancel?: (reason: string) => Promise<boolean>;
 };
 
 /** The lot quantities, next verb, and cancellation surface have one drawing. */
-export function TransferActionsView({ lines, busy = false, error, onReceive, onCancel }: TransferActionBindings & { lines: TransferSourceLine[] }) {
+export function TransferActionsView({ lines, busy = false, blocked = false, cancelBlockedReason, error, onReceive, onCancel }: TransferActionBindings & { lines: TransferSourceLine[] }) {
   const [quantities, setQuantities] = useState<Record<string, Record<string, string>>>({});
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
   const trimmedReason = reason.trim();
   const reasonMissing = !trimmedReason;
+  const disabled = busy || blocked;
+  const receiveReason = transferReceiveReason(lines, quantities);
 
   function changeCancelOpen(next: boolean) {
+    if (!next && disabled) return;
     setCancelOpen(next);
     if (!next) setReason("");
   }
@@ -36,26 +41,30 @@ export function TransferActionsView({ lines, busy = false, error, onReceive, onC
             return <div key={sourceKey}>
               {E.edit(`${source.name} · ${source.lotCode ?? "Untracked / legacy stock"} · ${source.qty} available`, transferSourceQty(quantities[line.id]?.[sourceKey], line.sources.length, line.qty), "number", undefined, {
                 min: 0,
+                max: source.qty,
                 step: line.step,
-                disabled: busy,
+                disabled,
                 onChange: qty => setQuantities(previous => ({ ...previous, [line.id]: { ...previous[line.id], [sourceKey]: qty } })),
               })}
             </div>;
           })}
         </div>
       ))}
-      {E.btn("Receive", busy ? "irr disabled" : "irr", undefined, () => onReceive?.(transferReceiveSources(lines, quantities)))}
-      <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", busy ? "g disabled" : "g")}>
+      {blocked && E.note("An earlier transfer action may have completed. Use Retry saved request before receiving or cancelling.")}
+      {receiveReason && E.note(receiveReason)}
+      {E.btn("Receive", disabled || receiveReason ? "irr disabled" : "irr", undefined, () => { if (!disabled && !receiveReason) onReceive?.(transferReceiveSources(lines, quantities)); })}
+      {cancelBlockedReason && E.note(cancelBlockedReason)}
+      <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", disabled || cancelBlockedReason ? "g disabled" : "g")}>
         <form className="flex flex-col gap-4" onSubmit={async event => {
           event.preventDefault();
           event.stopPropagation();
-          if (busy || reasonMissing) return;
+          if (disabled || cancelBlockedReason || reasonMissing) return;
           if (onCancel && await onCancel(trimmedReason)) changeCancelOpen(false);
         }}>
-          {E.edit("Reason", reason, "text", undefined, { required: true, maxLength: 500, disabled: busy, onChange: setReason })}
+          {E.edit("Reason", reason, "text", undefined, { required: true, maxLength: 500, disabled, onChange: setReason })}
           <p className="text-sm text-muted-foreground">Nothing has left the source bin, so no stock moves.</p>
           <CommandFormMessage error={error} />
-          <CommandFormFooter>{E.submit("Cancel transfer", { variant: "destructive", submitting: busy, busy: "Cancelling…", reason: submitReason(reasonMissing ? ["a reason"] : []) })}</CommandFormFooter>
+          <CommandFormFooter>{E.submit("Cancel transfer", { variant: "destructive", submitting: busy, busy: "Cancelling…", reason: blocked ? "Resolve the saved request first." : submitReason(reasonMissing ? ["a reason"] : []) })}</CommandFormFooter>
         </form>
       </CommandForm>
       {!cancelOpen && <CommandFormMessage error={error} />}

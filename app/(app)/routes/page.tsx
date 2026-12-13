@@ -14,6 +14,7 @@ import { RoutesView } from "@/components/mgr/views/routes";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 import { ROUTE_STATUSES, routeNext, toRoutesViewProps } from "@/lib/mgr/routes-view";
@@ -31,13 +32,14 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const { routes, unassigned, anyReturned } = (await runCommand("list_routes", { status }, ctx)) as RouteList;
+  const canPlan = canRun(ctx, "save_route");
   return <RoutesView model={toRoutesViewProps({ title: "Deliveries", status, anyReturned, linked: true, rows: [
     ...routes.map(route => ({
       key: route.id, title: (route.name ?? "Route") + " · " + formatDate(route.delivery_date),
       detail: route.departed_at ? (route.returned_at ? "Returned · " : "Departed · ") + route.stops.filter(stop => stop.delivered_at).length + " of " + route.stops.length + " delivered" : route.stops.length + (route.stops.length === 1 ? " stop · " : " stops · ") + driverLabel(route),
-      ...routeNext(route),
+      ...routeNext(route, ctx),
       href: "/routes/" + route.id, warning: !route.driver_user_id,
     })),
-    ...(status === "open" ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: "Shipped · no route", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
-  ] })} createAction={<Button size="sm" asChild><Link href="/routes/new">New route</Link></Button>} workHrefs={workHrefsFor(brewery.roles)} />;
+    ...(status === "open" && canPlan ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: "Shipped · no route", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
+  ] })} createAction={canPlan ? <Button size="sm" asChild><Link href="/routes/new">New route</Link></Button> : null} workHrefs={workHrefsFor(brewery.roles)} />;
 }

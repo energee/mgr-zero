@@ -1,13 +1,15 @@
 import { RefusedReturnStatusView } from "@/components/mgr/views/refused-return";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery } from "@/lib/mgr/page-query";
+import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
+import { canRun } from "@/lib/commands/registry";
 import { orNotFound } from "@/lib/mgr/not-found";
 import type { ReturnSource } from "@/lib/commands/orders";
 import "@/lib/commands/all";
 import { RefusedReturnForm } from "./return-form";
 import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
+import { refusedReturnsWorkflow } from "@/lib/mgr/fulfillment-workflow";
 
 const getReturnData = cache(async function getReturnData(id: string) {
   const brewery = await getActiveBrewery();
@@ -26,16 +28,18 @@ type Outstanding = { order_line_id: string; sku_id: string; sku_name: string; ou
 export default async function ReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, stop } = await getReturnData(id);
-  const [lines, sources, locations, bins] = await Promise.all([
-    runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Promise<Outstanding[]>,
+  const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Outstanding[];
+  const workflow = refusedReturnsWorkflow(lines);
+  if (workflow.state === "no_outstanding_returns") return <RefusedReturnStatusView />;
+  if (workflow.actions?.some(action => action.command === "return_shipment")) return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
+  requirePagePermission(ctx, "check_in_refused_return");
+  const [sources, locations, bins] = await Promise.all([
     runPageQuery("get_invoice_return_sources", { deliveryId: id }, ctx) as Promise<ReturnSource[]>,
     runPageQuery("list_locations", {}, ctx) as Promise<{ id: string; name: string }[]>,
     runPageQuery("list_bins", {}, ctx) as Promise<{ id: string; name: string; location_id: string }[]>,
   ]);
-  if (!lines.length) return <RefusedReturnStatusView />;
   // Refused beer usually returns to where it shipped from; preselect that location when every source agrees.
   const shippedFrom = [...new Set(sources.map((s) => s.location_id))];
-  if (lines[0].invoice_timing === "now") return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
   return <RefusedReturnForm deliveryId={id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref: `/work/deliveries/${id}`, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
     locations: locations.map((l) => ({ value: l.id, label: l.name })), bins: bins.map((b) => ({ value: b.id, label: b.name, locationId: b.location_id })),
     lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty), packageType: s.package_type })) })),

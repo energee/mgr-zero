@@ -41,6 +41,14 @@ export const proposalSource = (lead: string, { agentName, proposed }: ProposalVi
 /** `title` replaces the description row, so the list can link it to the change's own page. With `editing`,
  *  each field the person may change is an input in its row's place; the rest still read as proposed. */
 export function ProposalCard({ model, actions, title, editing }: { model: ProposalViewModel; actions?: ReactNode; title?: ReactNode; editing?: ProposalEditing }) {
+  let decisions = actions;
+  if (model.canDecide && decisions === undefined) {
+    const buttons: Parameters<typeof E.btns>[0] = [];
+    if (model.canApprove) buttons.push(["Approve", "p"]);
+    if (model.canEdit) buttons.push(["Edit", "g"]);
+    buttons.push(["Decline", "g"]);
+    decisions = E.btns(buttons, "c3");
+  }
   return <>
     {title ?? E.row(model.description, proposalSource("Proposed by", model))}
     {model.requesterName && E.row("Requested by", model.requesterName)}
@@ -48,9 +56,7 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
     {model.note && E.note(model.note.text, model.note.role)}
     {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
-    {model.canDecide && (actions ?? E.btns(model.canEdit
-      ? [["Approve", "p"], ["Edit", "g"], ["Decline", "g"]]
-      : [["Approve", "p"], ["Decline", "g"]], "c3"))}
+    {model.canDecide && decisions}
   </>;
 }
 

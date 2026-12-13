@@ -9,6 +9,7 @@ import { useState } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { portalFulfillmentWorkflow } from "@/lib/mgr/administration-workflow";
 
 /** `locationsHref` is the Edit locations link target. A saved `currentId` that is no longer offered (its location lost the
  *  Warehouse use) starts unchosen, so the picker asks for a warehouse instead
@@ -33,6 +34,7 @@ export function PortalFulfillmentView({ locations, currentId, onSave, busy = fal
   return <FieldSet className="min-w-0">
     <FieldLegend><h2 className="font-heading text-xl font-semibold">Wholesale fulfillment</h2></FieldLegend>
     {E.pick("Portal fulfillment warehouse", locationId, [{ value: "", label: "Choose warehouse", disabled: true }, ...locations.map(location => ({ value: location.id, label: location.name }))], { id: "portal-warehouse", required: true, disabled: busy || !locations.length, onChange: pick, empty })}
+    {!locationId && E.info(portalFulfillmentWorkflow(null).recovery)}
     <CommandFormMessage error={error} />
   </FieldSet>;
 }

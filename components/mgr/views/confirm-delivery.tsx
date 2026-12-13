@@ -17,18 +17,23 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 };
 
 export type DeliveryReadout =
-  | { kind: "not_departed" | "not_assigned" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; invoice: string | null; refused: boolean; checkInHref?: string };
+  | { kind: "not_departed" | "not_assigned" | "no_permission" }
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
 
 export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
+  let transferStatus = "Transfer remains in transit until received or cancelled";
+  if (state.kind === "delivered" && state.transferStatus === "received") transferStatus = "Transfer received";
+  if (state.kind === "delivered" && state.transferStatus === "cancelled") transferStatus = "Transfer cancelled · no stock moved";
   return <>
     {state.kind === "not_departed" && E.status("The route has not departed", "w")}
     {state.kind === "not_assigned" && E.status("Only the route's assigned driver or an admin may confirm this stop", "w")}
+    {state.kind === "no_permission" && E.status("Only Warehouse or Admin may confirm delivery stops", "w")}
     {state.kind === "delivered" && <>
       {E.fld("Received by", state.receivedBy)}
       {E.fld("Outcome", state.outcome)}
-      {state.refused && !state.transfer && E.btn("Check in refused beer", "p", state.checkInHref)}
-      {state.transfer ? E.status("Transfer remains in transit until received or cancelled", "ok") : state.invoice && E.status(state.invoice, "ok")}
+      {state.refused && !state.transfer && state.checkInHref !== null && E.btn("Check in refused beer", "p", state.checkInHref)}
+      {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
+      {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
     </>}
   </>;
 }

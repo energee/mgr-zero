@@ -70,8 +70,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {!record.additions.length && E.polite("No ingredients recorded for this turn.")}
         {processFields.map(([key, label]) => record.process[key] === undefined ? null : <Fragment key={key}>{E.fld(label, String(record.process[key]))}</Fragment>)}
       </section>)}
-      {currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{E.act(`Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
-      {model.vesselId && model.records?.length ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
+      {!model.completion && model.vesselId && currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{E.act(`Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
+      {!model.completion && model.vesselId && model.records?.length ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
       {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
 

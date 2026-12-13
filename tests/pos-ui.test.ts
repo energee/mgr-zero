@@ -92,7 +92,7 @@ describe("POS UI truth", () => {
     // The excluded item only navigates: a row link, not an Open verb (#1026).
     expect(menu).toMatch(/<a[^>]*href="#"[^>]*>(?:(?!<\/a>)[\s\S])*Hazy · Pint/);
     expect(menu).not.toMatch(/>Open</);
-    const item = renderToStaticMarkup(createElement(PosItemView, { item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", override: "", websitePublished: false, available: false } }));
+    const item = renderToStaticMarkup(createElement(PosItemView, { item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: false } }));
     expect(item).not.toMatch(/<button[^>]*disabled=""[^>]*>Save and publish/);
   });
 

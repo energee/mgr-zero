@@ -5,14 +5,15 @@ import type { BinMoveStock } from "@/lib/commands/inventory";
 import { TransferDetailView } from "@/components/mgr/views/transfer-detail";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { TransferDetailViewModel, TransferReceiveLine, TransferSourceLine } from "@/lib/mgr/transfer-detail-view";
+import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
 
 type Line = { id: string; skuId: string | null; materialId: string | null; fromBinId: string; qty: number; qtyPicked: number | null };
 
 export function TransferActions({ model, transferId, status, lines, stock }: { model: TransferDetailViewModel; stock: BinMoveStock[]; transferId: string; status: string; lines: Line[] }) {
-  const { busy, error, run } = useCommandAction();
+  const { busy, blocked, error, run } = useCommandAction(`stock-transfer:${transferId}`);
   const sourceLines: TransferSourceLine[] = lines.filter(line => line.skuId || line.materialId).map(line => ({
     id: line.id,
-    qty: line.qtyPicked ?? line.qty,
+    qty: stockTransferReceiptQty(line.qty, line.qtyPicked),
     step: line.skuId ? 0.01 : 0.0001,
     sources: stock.filter(source => source.bin_id === line.fromBinId && (
       (source.kind === "sku" && source.stock_id === line.skuId) || (source.kind === "material" && source.stock_id === line.materialId)
@@ -26,7 +27,7 @@ export function TransferActions({ model, transferId, status, lines, stock }: { m
       transferId,
       lines: lines.map(line => ({
         lineId: line.id,
-        qty: line.qtyPicked ?? line.qty,
+        qty: stockTransferReceiptQty(line.qty, line.qtyPicked),
         ...(line.skuId || line.materialId ? { sources: sourcesByLine.get(line.id) ?? [] } : {}),
       })),
     });
@@ -34,6 +35,7 @@ export function TransferActions({ model, transferId, status, lines, stock }: { m
 
   return <TransferDetailView model={{ ...model, sources: sourceLines }} actions={{
     busy,
+    blocked,
     error,
     onReceive: receivedSources => void receive(receivedSources),
     onCancel: reason => run("cancel_stock_transfer", { transferId, reason }),

@@ -60,6 +60,14 @@ export function invoiceBalanceCents(invoice: LedgerInvoice, totalCents: number):
   return invoice.qbo_balance_cents ?? null;
 }
 
+/** Only a ledger-owned invoice still owing money can take a local payment. */
+export function invoicePaymentBalanceCents(invoice: LedgerInvoice & { written_off_at?: string | null }, totalCents: number): number | null {
+  const balance = invoiceBalanceCents(invoice, totalCents);
+  const takes = invoiceLedgerOwnsBalance(invoice) && !invoice.written_off_at && invoice.paid_at == null
+    && balance != null && balance > 0;
+  return takes ? balance : null;
+}
+
 export function invoiceCurrentTotalCents(
   invoice: { kind: "invoice" | "credit_memo"; qbo_total_cents?: number | null },
   localTotalCents: number,

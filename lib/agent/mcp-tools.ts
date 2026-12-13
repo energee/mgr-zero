@@ -6,6 +6,7 @@ import { z } from "zod";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "@/lib/agent/operations";
 import { type AgentStep, failureOf, recordAgentStep } from "@/lib/agent/sessions";
 import { boundToolResult } from "@/lib/chat/agent";
+import { WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { prepareSlackProposal } from "@/lib/chat/jobs";
 import { handleSlackMessage, mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { requireAdmission } from "@/lib/commands/admission";
@@ -49,7 +50,7 @@ const contextFor = async (token: string, { breweryId }: BreweryChoice) =>
 async function runQuery(token: string, { name, input, ...choice }: BreweryChoice & { name: string; input?: Record<string, unknown> }) {
   const ctx = await contextFor(token, choice);
   await requireAdmission(ctx.db);
-  return boundToolResult(await runCommand(name, input ?? {}, ctx));
+  return boundToolResult(await runCommand(name, input ?? {}, ctx), { name, ctx });
 }
 
 /** What this person's agent may read or propose at one brewery. */
@@ -90,8 +91,9 @@ async function getStarted(token: string) {
   const breweries = await breweriesOf(token);
   const withRoles = await Promise.all(breweries.map(async ({ id, name, timezone }) =>
     ({ id, name, timezone, roles: (await buildContextFromBearer(id, token)).roles })));
-  const today = breweries.length === 1 ? (await runQuery(token, { name: "get_today" })).data : undefined;
-  return { breweries: withRoles, today };
+  if (breweries.length !== 1) return { breweries: withRoles };
+  const today = await runQuery(token, { name: "get_today", breweryId: breweries[0].id });
+  return { breweries: withRoles, today: today.data, todayTruncated: today.truncated, workflow: today.workflow };
 }
 
 async function leaveNote(token: string, { kind, text, ...choice }: BreweryChoice & { kind: string; text: string }) {
@@ -196,7 +198,7 @@ export function registerAgentTools(server: McpServer) {
   }, (input, ctx) => answer(tokenOf(ctx), input, { tool: "mark_slack_message_handled" },
     async () => handleSlackMessage(await slackContext(tokenOf(ctx), input), input.messageId)));
   server.registerTool("run_query", {
-    description: "Run one MGR read by name, such as get_today. Name a breweryId when get_started lists more than one.",
+    description: `Run one MGR read by name, such as get_today. Name a breweryId when get_started lists more than one. ${WORKFLOW_GUIDE}`,
     inputSchema: z.object({
       name: z.string().describe("The query to run"),
       breweryId,

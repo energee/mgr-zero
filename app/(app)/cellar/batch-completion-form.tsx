@@ -4,8 +4,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { BatchCompletionView, type BatchCompletionPreview } from "@/components/mgr/views/batch-completion";
-import { command, CommandResponseError } from "@/lib/commands/client";
-import { canRetireCommandFailure } from "@/lib/commands/failure";
+import { classifyCommandFailure, command } from "@/lib/commands/client";
+import { batchCompletionWorkflow } from "@/lib/mgr/production-workflow";
 import {
   canCloseBatchCompletion,
   isCurrentBatchCompletionReview,
@@ -27,17 +27,20 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
   const [phase, setPhase] = useState<BatchCompletionPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef<string | null>(null);
+  const inFlight = useRef(false);
   const reviewSequence = useRef(0);
   const selectedBatchId = useRef("");
 
   async function review(id: string) {
+    if (inFlight.current || phase === "unknown" || phase === "saved") return;
     const startedReview = ++reviewSequence.current;
     selectedBatchId.current = id;
     setBatchId(id);
     setPreview(null);
     setConfirmInTank(false);
     setError(null);
-    setPhase("loading");
+    setPhase(id ? "loading" : "idle");
+    if (!id) return;
     try {
       const next = await command(breweryId, "get_batch_completion_preview", { batchId: id }) as BatchCompletionPreview;
       if (!isCurrentBatchCompletionReview(startedReview, reviewSequence.current, id, selectedBatchId.current)) return;
@@ -52,7 +55,9 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!preview || preview.batchId !== batchId) return;
+    event.stopPropagation();
+    if (inFlight.current || (phase !== "ready" && phase !== "unknown") || !preview || preview.batchId !== batchId || batchCompletionWorkflow(preview, confirmInTank).state !== "ready") return;
+    inFlight.current = true;
     const reviewedBatchId = preview.batchId;
     const retrying = phase === "unknown";
     if (!requestId.current) requestId.current = crypto.randomUUID();
@@ -70,17 +75,21 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not complete this batch";
       setError(message);
-      if (cause instanceof CommandResponseError && canRetireCommandFailure(cause.status, retrying, cause.code)) {
+      if (classifyCommandFailure(cause, retrying).kind === "definitive") {
         requestId.current = null;
-        setPhase("ready");
+        setPreview(null);
+        setConfirmInTank(false);
+        setPhase("idle");
       } else {
         setPhase("unknown");
       }
+    } finally {
+      inFlight.current = false;
     }
   }
 
   function changeOpen(next: boolean) {
-    if (!next && !canCloseBatchCompletion(phase)) return;
+    if (!next && (inFlight.current || !canCloseBatchCompletion(phase))) return;
     setOpen(next);
     if (next) { setListed(batches); return; }
     reviewSequence.current += 1;

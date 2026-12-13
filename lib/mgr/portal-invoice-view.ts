@@ -6,7 +6,8 @@ import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { byBrand, lineLabel, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
-import { invoiceCurrentState, invoiceCurrentTotalCents, invoiceIsSettledWithoutPayment, type InvoiceCurrentState } from "./invoice-state";
+import { invoiceCurrentState, invoiceCurrentTotalCents } from "./invoice-state";
+import { buyerInvoicePayable, buyerInvoiceState, type BuyerInvoiceState } from "./commerce-workflow";
 
 export type PortalInvoiceLineView = {
   key: string;
@@ -32,7 +33,7 @@ export type PortalInvoiceViewModel = {
   payable: boolean;
   kind: "invoice" | "credit_memo";
   issued: string;
-  status: "Credit" | "Paid" | "Unpaid" | "Settled" | "Voided" | "Deleted" | "Written off" | "Review";
+  status: "Credit" | "Credit balance" | "Paid" | "Unpaid" | "Settled" | "Voided" | "Deleted" | "Written off" | "Review";
   breweryName: string;
   breweryPhone: string | null;
   lines: PortalInvoiceLineView[];
@@ -40,16 +41,13 @@ export type PortalInvoiceViewModel = {
   order?: { title: string; href: string };
 };
 
-const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Deleted", written_off: "Written off" } as const satisfies Record<InvoiceCurrentState, PortalInvoiceViewModel["status"]>;
+const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Deleted", written_off: "Written off", credit_memo: "Credit", review: "Review", settled: "Settled", credit_balance: "Credit balance" } as const satisfies Record<BuyerInvoiceState, PortalInvoiceViewModel["status"]>;
 
 /** The one status word a buyer reads for an invoice: the invoice list, the
  *  invoice page and the order page all ask here, so they cannot disagree.
  *  An unpaid invoice an accountant edited in QuickBooks reads Review. */
 export function portalInvoiceStatus(invoice: Parameters<typeof invoiceCurrentState>[0] & { kind: "invoice" | "credit_memo"; qbo_accountant_drift?: boolean }): PortalInvoiceViewModel["status"] {
-  if (invoice.kind === "credit_memo") return "Credit";
-  const state = invoiceCurrentState(invoice);
-  if (state === "unpaid" && invoice.qbo_accountant_drift) return "Review";
-  return invoiceIsSettledWithoutPayment(invoice) ? "Settled" : STATUS[state];
+  return STATUS[buyerInvoiceState(invoice)];
 }
 
 /** Financial state, not payment availability or provider-sync success. */
@@ -62,6 +60,7 @@ export const portalInvoiceStatusTone = {
   Deleted: "",
   "Written off": "",
   Credit: "",
+  "Credit balance": "ok",
 } as const satisfies Record<PortalInvoiceViewModel["status"], "" | "ok" | "w">;
 
 export type PortalInvoiceSnapshot = {
@@ -108,7 +107,7 @@ export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backH
     // Legacy paid_at may be an invoice edit or sync confirmation, not settlement.
     paidOn: undefined,
     paid: status === "Paid",
-    payable: status === "Unpaid" && typeof invoice.qbo_balance_cents === "number" && invoice.qbo_balance_cents > 0,
+    payable: buyerInvoicePayable(invoice),
     kind: invoice.kind,
     issued: formatDate(invoice.issued_on),
     status,

@@ -14,12 +14,11 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { useRouter } from "next/navigation";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { beginRecovery, finishRecovery, inFlightRequests, readRecoveries, RECOVERY_CHANGED, type RecoveryAttempt } from "./recovery";
-import { classifyCommandFailure, command, type CommandFailureDetail } from "./client";
-import { canRetireCommandFailure } from "./failure";
+import { classifyCommandFailure, command, type CommandFailureDetail, type CommandProvenance } from "./client";
 import { inputErrorPresentation, type FieldErrors } from "./field-errors";
 
 /** Options for useCommandAction's run; see the comment on run. */
-export type CommandRunOptions = { requestId?: string; refresh?: boolean; target?: string; durable?: boolean; owner?: RecoveryAttempt["owner"]; onSent?: (requestId: string) => void };
+export type CommandRunOptions = { requestId?: string; refresh?: boolean; target?: string; durable?: boolean; owner?: RecoveryAttempt["owner"]; provenance?: CommandProvenance; onSent?: (requestId: string) => void; onFailure?: (failure: CommandFailureDetail) => void };
 export type CommandAction = {
   busy: boolean;
   succeeded: string | null;
@@ -40,6 +39,7 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
   const [failure, setFailure] = useState<CommandFailureDetail | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+  const activeSends = useRef(0);
   const [succeeded, setSucceeded] = useState<string | null>(null);
   const clearFailure: Dispatch<SetStateAction<string | null>> = useCallback(next => {
     setError(next);
@@ -83,7 +83,8 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
   // the id actually sent (it may be a resumed saved attempt) from `onSent`.
   // `durable: false` skips the saved request for a read or a one-time secret.
   // `owner` marks a saved request that its own screen recovers (see recovery.ts).
-  async function run(name: string, input: unknown, onSuccess?: (data: unknown) => void, { requestId, refresh = true, target = actionTarget, durable = true, owner, onSent }: CommandRunOptions = {}) {
+  async function run(name: string, input: unknown, onSuccess?: (data: unknown) => void, { requestId, refresh = true, target = actionTarget, durable = true, owner, provenance, onSent, onFailure }: CommandRunOptions = {}) {
+    activeSends.current += 1;
     setBusy(true);
     setError(null);
     setFailure(null);
@@ -91,30 +92,41 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
     setSucceeded(null);
     let saved: ReturnType<typeof beginRecovery> | undefined;
     try {
-      if (durable) saved = beginRecovery(sessionStorage, expectedContext, location.pathname, name, input, { requestId, target, owner, exclusiveTarget: actionTarget !== undefined });
-      const sent = saved?.attempt ?? { name, input, requestId: requestId ?? crypto.randomUUID(), expectedContext };
-      onSent?.(sent.requestId);
+      if (durable) saved = beginRecovery(sessionStorage, expectedContext, location.pathname, name, input, { requestId, target, owner, provenance, exclusiveTarget: actionTarget !== undefined });
+      const sent = saved?.attempt ?? { name, input, requestId: requestId ?? crypto.randomUUID(), expectedContext, provenance };
       inFlightRequests.add(sent.requestId);
       let data: unknown;
-      try { data = await command(sent.expectedContext.breweryId ?? breweryId, sent.name, sent.input, sent.requestId, sent.expectedContext); }
-      finally { inFlightRequests.delete(sent.requestId); }
+      try {
+        if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED));
+        onSent?.(sent.requestId);
+        data = await command(sent.expectedContext.breweryId ?? breweryId, sent.name, sent.input, sent.requestId, sent.expectedContext, sent.provenance);
+      } finally { inFlightRequests.delete(sent.requestId); }
       if (saved) finishRecovery(sessionStorage, saved.attempt);
       onSuccess?.(data);
       if (refresh) router.refresh();
       setSucceeded(sent.name);
       return true;
     } catch (err) {
-      const detail = classifyCommandFailure(err);
-      // A resumed attempt may already have applied, so only a first send's rejection clears it.
-      if (saved && canRetireCommandFailure(detail.status ?? 0, saved.resumed, detail.code)) finishRecovery(sessionStorage, saved.attempt);
-      else if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED)); // finishRecovery already notifies.
+      let detail = classifyCommandFailure(err, saved?.resumed);
+      try {
+        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt);
+        else if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED)); // finishRecovery already notifies.
+      } catch (cause) {
+        detail = { kind: "unknown", message: cause instanceof Error ? cause.message : "The saved request could not be updated." };
+      }
       setFailure(detail);
-      const presentation = inputErrorPresentation(detail, validationFields);
+      // A refusal on retry says nothing about the original write. Do not
+      // invite edits to fields that must stay frozen until recovery.
+      const presentation = saved?.resumed
+        ? { error: `${detail.message} The original result is still unknown. Check the record before starting over.`, fieldErrors: {} }
+        : inputErrorPresentation(detail, validationFields);
       setFieldErrors(presentation.fieldErrors);
       setError(presentation.error);
+      onFailure?.(detail);
       return false;
     } finally {
-      setBusy(false);
+      activeSends.current -= 1;
+      setBusy(activeSends.current > 0);
     }
   }
 
@@ -152,6 +164,7 @@ export function useCommandForm(name: string, opts: { build: () => unknown; reset
 
   /** Runs a secondary verb (Remove, Delete, Clear) in this sheet's error slot; options as in useCommandAction's run. */
   async function run(command: string, input: unknown, onSuccess?: (data: unknown) => void, options?: CommandRunOptions) {
+    if (inFlight.current) return false;
     setRunning(command);
     inFlight.current = true;
     // The command has answered once onSuccess runs, so a callback that closes the sheet is let through.

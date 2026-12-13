@@ -11,6 +11,7 @@ import "@/lib/commands/all";
 import { TaproomCountCorrection, TaproomCountForm, TaproomPrintWorksheet, type DraftProjection, type PrintLabel } from "./count-form";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
 import { navTitle } from "@/lib/mgr/nav";
+import { taproomCountWorkflow } from "@/lib/mgr/supply-workflow";
 
 export const metadata = { title: navTitle("/taproom") };
 
@@ -43,6 +44,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
     selected.count ? null : loadDraft(),
   ]);
   const shownReceipt = receipt?.location_id === location.id ? receipt : null;
+  const canCorrect = shownReceipt !== null && taproomCountWorkflow(shownReceipt).state === "count_correctable";
   // A count id from another taproom shows the worksheet instead, so it loads then.
   const draft = shownReceipt ? null : eagerDraft ?? await loadDraft();
   const lotLabels = Object.fromEntries((draft?.[0].printLabels ?? []).filter((row) => row.lot_id && row.lot_code).map((row) => [key(row.bin_id, row.sku_id, row.lot_id), row.lot_code!]));
@@ -54,7 +56,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
     backHref: "/beer", boardHref: `/taproom/board?location=${location.id}`, varianceHref: `/taproom/variance?location=${location.id}`, worksheetHref: `/taproom?location=${location.id}`,
     locations: locations.map(item => ({ value: item.id, label: item.name, href: `/taproom?location=${item.id}` })), location: location.id, roles, lotLabels, timeZone: brewery.timeZone,
     receipt: shownReceipt ? {
-      date: formatDate(shownReceipt.counted_on), canCorrect: shownReceipt.correction_eligible,
+      date: formatDate(shownReceipt.counted_on), canCorrect,
       recorded: `Recorded by ${shownReceipt.counted_by === ctx.userId ? "you" : "staff"} at ${formatDateTime(shownReceipt.created_at, brewery.timeZone)}${shownReceipt.prior_count_id ? "" : `. ${varianceReason("missing_baseline")}.`}`,
       priorHref: shownReceipt.prior_count_id ? `/taproom?location=${location.id}&count=${shownReceipt.prior_count_id}#saved-count` : undefined,
       correction: shownReceipt.corrected_at ? `Corrected by ${shownReceipt.corrected_by === ctx.userId ? "you" : "Admin"} at ${formatDateTime(shownReceipt.corrected_at, brewery.timeZone)} · ${shownReceipt.correction_reason}` : undefined,
@@ -72,6 +74,6 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
   }}
     draft={draft && <TaproomCountForm key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} snapshot={draft[0].snapshot} projection={draft[1]} lotLabels={lotLabels} roles={roles} timeZone={brewery.timeZone}
       print={<TaproomPrintWorksheet key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} locationId={location.id} locationName={location.name} revision={draft[0].snapshot.revision} initialLabels={draft[0].printLabels} />} />}
-    correction={shownReceipt && hasAnyRole(roles, ["admin"]) && shownReceipt.correction_eligible ? <TaproomCountCorrection breweryId={brewery.id} locationId={location.id} countId={shownReceipt.root_id} lines={shownReceipt.lines} /> : null}
+    correction={shownReceipt && hasAnyRole(roles, ["admin"]) && canCorrect ? <TaproomCountCorrection locationId={location.id} countId={shownReceipt.root_id} lines={shownReceipt.lines} /> : null}
   />;
 }

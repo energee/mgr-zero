@@ -8,6 +8,7 @@ import { money } from "./money";
 import { orderLineCents } from "./order-view";
 import { buyerStatus } from "./order-status";
 import { formatDate } from "@/lib/date-format";
+import { buyerOrderAction } from "./commerce-workflow";
 
 export type PortalOrdersRowView = {
   key: string;
@@ -85,14 +86,16 @@ export function toPortalOrdersViewProps({ breweryName, breweryPhone, timeZone, o
       const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
         : buyerStatus(o.status, o.requested_ship_date, shippedOn, o.order_lines.some((l) => l.release_id));
       const total = lineTotal(o.order_lines);
-      const reorder = o.status === "shipped";
+      const action = buyerOrderAction(o);
+      const reorder = action === "reorder";
+      const editable = action === "edit";
       return {
         key: o.id,
         title: docNo("ORD", o.order_no, "Order"),
         detail: total === undefined ? status : `${status} · ${money(total)}`,
         href: `/portal/orders/${o.id}`,
-        actionHref: reorder ? `/portal?reorder=${o.id}` : o.status === "draft" ? `/portal?draft=${o.id}` : undefined,
-        verb: reorder ? "Reorder" : o.status === "draft" ? "Continue / edit" : undefined,
+        actionHref: reorder ? `/portal?reorder=${o.id}` : editable ? `/portal?draft=${o.id}` : undefined,
+        verb: reorder ? "Reorder" : editable ? "Continue / edit" : undefined,
         warning: Boolean(adjusted),
       };
     }),

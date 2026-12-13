@@ -10,6 +10,7 @@ import { FermentationReadingActionsView, FermentationReadingView } from "@/compo
 import { dateTimeInput, dateTimeInputInstant } from "@/lib/date-format";
 import {
   createReadingAttempt,
+  readingOutboxRow,
   discardOutbox,
   dismissOutboxQuarantine,
   flushOutbox,
@@ -35,6 +36,22 @@ const ids = {
 const scope: OfflineScope = { actorId: ids.actor, breweryId: ids.brewery, roles: ["brewer"] };
 const input = { occupancyId: ids.occupancy, at: "2026-09-10T14:15:16.000Z", tempF: 68, gravityPlato: 4.2, ph: 4.1, note: "steady" };
 
+it("offers an exact retry or a reviewed new reading only when the saved state permits it", () => {
+  const entry = createReadingAttempt(scope, input, "FV3", { requestId: ids.request });
+  const fixHref = `/cellar/${ids.occupancy}/reading?fixReading=${ids.request}`;
+  expect(readingOutboxRow({ ...entry, state: "uncertain" })).toMatchObject({ retryable: true, fixHref });
+  expect(readingOutboxRow({ ...entry, state: "fix" })).toMatchObject({ retryable: false, fixHref });
+  const denied = readingOutboxRow({ ...entry, state: "permission_changed" });
+  expect(denied.retryable).toBe(false);
+  expect(denied.fixHref).toBeUndefined();
+  expect(readingOutboxRow({ ...entry, input: { ...input, occupancyId: undefined, batchId: ids.request } }).fixHref).toBeUndefined();
+  for (const state of ["queued", "uncertain", "fix", "permission_changed"] as const) {
+    const demoted = readingOutboxRow({ ...entry, state }, ["sales"]);
+    expect(demoted.retryable).toBe(false);
+    expect(demoted.fixHref).toBeUndefined();
+    expect(demoted.status).toBe("Your current roles cannot send this reading.");
+  }
+});
 class MemoryStorage implements Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length"> {
   values = new Map<string, string>();
   get length() { return this.values.size; }
@@ -298,6 +315,34 @@ describe("action-specific offline outbox", () => {
 
     storage.values.set("mgr-offline-outbox:v2:88888888-8888-4888-8888-888888888888", "{broken");
     expect(readOutbox(storage)).toEqual([frozen]);
+    expect(outboxQuarantineNotice(storage)).toContain("1 unreadable offline reading was set aside and not sent");
+    expect(JSON.parse(storage.getItem(OUTBOX_QUARANTINE_KEY)!)).toEqual(["{broken"]);
+    expect(readOutbox(storage)).toEqual([frozen]);
+    expect(JSON.parse(storage.getItem(OUTBOX_QUARANTINE_KEY)!)).toEqual(["{broken"]);
+  });
+
+  it("quarantines a mismatched row key without hiding its valid sibling", () => {
+    const storage = new MemoryStorage();
+    const original = attempt();
+    storeOutboxAttempt(storage, original);
+    const wrongKey = `${OUTBOX_ENTRY_PREFIX}55555555-5555-4555-8555-555555555555`;
+    storage.setItem(wrongKey, JSON.stringify(original));
+    expect(readOutbox(storage)).toEqual([original]);
+    expect(storage.getItem(wrongKey)).toBeNull();
+    expect(JSON.parse(storage.getItem(OUTBOX_QUARANTINE_KEY)!)).toEqual([JSON.stringify(original)]);
+  });
+
+  it("retains a malformed reading when it cannot durably set the row aside", () => {
+    const storage = new MemoryStorage();
+    const key = `${OUTBOX_ENTRY_PREFIX}${ids.request}`;
+    storage.setItem(key, "{broken");
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key === OUTBOX_QUARANTINE_KEY) throw new Error("quota");
+      setItem(key, value);
+    };
+    expect(() => readOutbox(storage)).toThrow("saved requests were retained");
+    expect(storage.getItem(key)).toBe("{broken");
   });
 
   it("does not replace immutable observation data for an existing request ID", () => {
@@ -378,6 +423,29 @@ describe("action-specific offline outbox", () => {
     expect(readOutbox(storage)[0]).toMatchObject({ id: ids.request, state: "permission_changed" });
   });
 
+  it("replays the same uncertain reading after the original actor regains an eligible role", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    await sendOutboxAttempt(storage, ids.request, scope, async () => { throw new Error("response lost"); });
+    const send = vi.fn(async () => ({}));
+    await flushOutbox(storage, { ...scope, roles: ["sales"] }, send);
+    const [denied] = readOutbox(storage);
+    expect(denied).toMatchObject({ state: "permission_changed", hadUncertainOutcome: true });
+    expect(readingOutboxRow(denied, ["admin"])).toMatchObject({ retryable: true, status: "Your permission is restored. Retry the exact saved reading." });
+    await flushOutbox(storage, { ...scope, roles: ["admin"] }, send);
+    expect(send).toHaveBeenCalledExactlyOnceWith(ids.brewery, denied.name, input, ids.request, { actorId: ids.actor, breweryId: ids.brewery });
+    expect(readOutbox(storage)).toEqual([]);
+  });
+
+  it("preserves a first provider-declared uncertain 4xx instead of offering a corrected copy", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    await expect(sendOutboxAttempt(storage, ids.request, scope, async () => {
+      throw new CommandResponseError("The provider may have saved it", 422, "provider_unconfirmed", undefined, true);
+    })).resolves.toMatchObject({ status: "uncertain" });
+    expect(readOutbox(storage)[0]).toMatchObject({ state: "uncertain", hadUncertainOutcome: true, requestId: ids.request });
+  });
+
   it("leaves A's queue untouched for B and retries it when A returns", async () => {
     const storage = new MemoryStorage();
     storeOutboxAttempt(storage, attempt());
@@ -440,6 +508,63 @@ describe("action-specific offline outbox", () => {
     expect(readOutbox(storage)).toEqual([]);
   });
 
+  it("reserves an exact send before synchronous storage notifications can start another", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    const send = vi.fn(async () => ({ id: "reading" }));
+    const target = new EventTarget();
+    vi.stubGlobal("window", target);
+    let reentered: Promise<unknown> | undefined;
+    target.addEventListener("mgr-outbox-change", () => {
+      reentered ??= sendOutboxAttempt(storage, ids.request, scope, send);
+    }, { once: true });
+    try {
+      await sendOutboxAttempt(storage, ids.request, scope, send);
+      await reentered;
+      expect(send).toHaveBeenCalledOnce();
+      expect(readOutbox(storage)).toEqual([]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("does not share another account's in-flight outcome with a stale retry", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const send = vi.fn(async () => { await promise; throw new Error("response lost"); });
+    const sending = sendOutboxAttempt(storage, ids.request, scope, send);
+    try {
+      await expect(sendOutboxAttempt(storage, ids.request, { ...scope, actorId: "66666666-6666-4666-8666-666666666666" }, send))
+        .resolves.toEqual({ status: "not_current" });
+      await expect(sendOutboxAttempt(storage, ids.request, { ...scope, breweryId: "66666666-6666-4666-8666-666666666666" }, send))
+        .resolves.toEqual({ status: "not_current" });
+    } finally { resolve(); await sending; }
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("does not let an expired successful send retire a newly stored observation with the same identity", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-10T15:00:00.000Z"));
+    try {
+      const backing = new Map<string, string>();
+      const bootstrap = new TabStorage(backing);
+      const frozen = attempt();
+      storeOutboxAttempt(bootstrap, frozen);
+      const staleTab = new TabStorage(backing);
+      const currentTab = new TabStorage(backing);
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const late = sendOutboxAttempt(staleTab, frozen.id, scope, async () => { await promise; return {}; });
+      await sendOutboxAttempt(currentTab, frozen.id, scope, async () => ({}));
+      vi.setSystemTime(Date.now() + OUTBOX_RETIREMENT_MAX_AGE_MS + 1);
+      const newTab = new TabStorage(backing);
+      readOutbox(newTab);
+      const fresh = createReadingAttempt(scope, { ...input, tempF: 72 }, "Reviewed reading", { requestId: frozen.id });
+      storeOutboxAttempt(newTab, fresh);
+      resolve();
+      await late;
+      expect(readOutbox(new TabStorage(backing))).toEqual([fresh]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("lets a retained reading form observe exact-attempt retirement by the shell flusher", async () => {
     const storage = new MemoryStorage();
     const frozen = attempt();
@@ -453,6 +578,23 @@ describe("action-specific offline outbox", () => {
     expect(form).toContain('addEventListener("mgr-outbox-change", reconcileAttempt)');
     expect(form).toContain('addEventListener("storage", onStorage)');
     expect(form).toMatch(/function reconcileAttempt[\s\S]{0,500}readOutboxAttempt\(localStorage, attempt!?\.id\)[\s\S]{0,500}router\.refresh\(\)/);
+  });
+
+  it("refuses to discard an in-flight reading without partially discarding its siblings", async () => {
+    const storage = new MemoryStorage();
+    const first = attempt();
+    const second = attempt("77777777-7777-4777-8777-777777777777");
+    storeOutboxAttempt(storage, first);
+    storeOutboxAttempt(storage, second);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const sending = sendOutboxAttempt(storage, first.id, scope, async () => { await promise; throw new Error("response lost"); });
+    const pending = readOutbox(storage);
+    try {
+      expect(() => discardOutbox(storage, scope, [second.id, first.id], outboxDiscardConfirmation(pending))).toThrow("still being sent");
+      expect(readOutbox(storage).map(row => row.id)).toEqual(pending.map(row => row.id));
+    } finally { resolve(); await sending; }
+    discardOutbox(storage, scope, [first.id], outboxDiscardConfirmation([first]));
+    expect(readOutbox(storage).map(row => row.id)).toEqual([second.id]);
   });
 
   it("requires named discard confirmation and preserves siblings", () => {

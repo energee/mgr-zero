@@ -9,6 +9,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
+import { complianceWarning, filingDecision, lossReattributionDecision, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -16,6 +17,7 @@ export type MonthlyComplianceSnapshot = {
   today: string;
   report: Report;
   filing?: Filing;
+  filings?: Filing[];
   losses: LossReview[];
   backHref?: string;
 };
@@ -26,14 +28,14 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
   periodStatus: PeriodStatus;
   periodStart: string;
   backHref?: string;
-  filingDate?: string;
+  filing?: { state: "filed" | "needs_amendment"; date?: string };
   amendments?: { id: string; oldBasis: string; newBasis: string; actor: string; at: string; reason: string; invalidPeriod: boolean; figures: ComplianceFiguresViewModel }[];
-  /** The report's warnings in staff words (plainWarning), drawn under step 2's figures. */
+  /** The report's warnings in staff words, drawn under step 2's figures. */
   warnings: string[];
   /** Why Save filed snapshot is off, printed beside it: the blocking warnings in the same
    *  words as step 2 (#1143, #1122); null when the report balances. */
   fileReason: string | null;
-  losses: { source: LossReview; key: string; title: string; detail: string; allocations: { key: string; title: string; detail: string; bbl: string }[] }[];
+  losses: { source: LossReview; key: string; title: string; detail: string; reason?: string; allocations: { key: string; title: string; detail: string; bbl: string }[] }[];
 };
 
 export type ComplianceFiguresViewModel = {
@@ -56,23 +58,6 @@ const REMOVAL_LABEL: Record<string, string> = {
 const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
 const removalBbl = (key: string, value: number) => key === "loss" ? bblExact(value, 8) : bblFixed(value);
 const label = (value: string) => REMOVAL_LABEL[value] ?? sentenceCase(value);
-
-/** generate_compliance_report's one warning that does not block filing; its other
- *  warnings are the reasons `balances` is false. This must match the SQL literal
- *  exactly (supabase/migrations/20261013100000_file_cellar_taproom_removals.sql);
- *  if the SQL wording changes, the note leaks into the Save-off reason. */
-const UNASSIGNED_WARNING = "Some supporting facts have no recorded destination. Review Unassigned; MGR does not infer a state.";
-
-/** One report warning in staff words (#1143). The SQL writes three shapes; any
- *  other warning is shown as written, so a new one is never hidden. */
-function plainWarning(warning: string): string {
-  if (warning === UNASSIGNED_WARNING) return "Some transactions have no recorded destination. Check the Unassigned row; MGR does not guess a state.";
-  const unbalanced = /^(keg|can|bottle) does not balance$/.exec(warning)?.[1] as keyof typeof CLASS_LABEL | undefined;
-  if (unbalanced) return `${CLASS_LABEL[unbalanced]} do not balance.`;
-  const unclassified = /^unclassified movement type (.+)$/.exec(warning)?.[1];
-  if (unclassified) return `${sentenceCase(unclassified)} movements have no report column.`;
-  return warning;
-}
 
 function toComplianceFigures(figures: Report["figures"]): ComplianceFiguresViewModel {
   return {
@@ -98,7 +83,10 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     periodStatus: periodStatus(figures, snapshot.today),
     periodStart: formatDate(figures.periodStart),
     backHref: snapshot.backHref,
-    filingDate: snapshot.filing?.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
+    filing: snapshot.filing ? {
+      state: filingDecision(snapshot.filing).state,
+      date: snapshot.filing.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
+    } : undefined,
     amendments: snapshot.filing?.basis_amendments?.map(row => ({
       id: row.correction_id,
       oldBasis: row.correction.old_basis ? formatDate(row.correction.old_basis) : "Not set",
@@ -109,22 +97,24 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
       invalidPeriod: row.correction.new_basis !== null && figures.periodStart < row.correction.new_basis,
       figures: toComplianceFigures(row.new_figures),
     })),
-    warnings: snapshot.report.warnings.map(plainWarning),
-    // The SQL sets `balances` to "no blocking warnings" and appends the Unassigned note after,
-    // so a false `balances` always leaves at least one warning for the reason to name.
-    fileReason: figures.balances ? null : `Save is off: ${snapshot.report.warnings.filter((warning) => warning !== UNASSIGNED_WARNING).map(plainWarning).join(" ")}`,
-    losses: snapshot.losses.map((loss) => ({
-      source: loss,
-      key: loss.adjustment_id,
-      title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-      detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
-      allocations: loss.allocations.map((allocation) => ({
-        key: allocation.id,
-        title: sentenceCase(allocation.classification),
-        detail: `${allocation.destination_state ? `Destination ${allocation.destination_state}` : allocation.tax_treatment ? `Reported as ${label(allocation.tax_treatment)}` : ""} · reattributed earlier`.replace(/^ · /, ""),
-        bbl: bblExact(Number(allocation.bbl), 8),
-      })),
-    })),
+    warnings: snapshot.report.warnings.map(complianceWarning),
+    fileReason: reportFilingReason(snapshot.report, snapshot.filings),
+    losses: snapshot.losses.map((loss) => {
+      const decision = lossReattributionDecision(loss);
+      return {
+        source: loss,
+        key: loss.adjustment_id,
+        title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
+        detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+        reason: decision.state === "loss_fully_allocated" ? decision.recovery : undefined,
+        allocations: loss.allocations.map((allocation) => ({
+          key: allocation.id,
+          title: sentenceCase(allocation.classification),
+          detail: `${allocation.destination_state ? `Destination ${allocation.destination_state}` : allocation.tax_treatment ? `Reported as ${label(allocation.tax_treatment)}` : ""} · reattributed earlier`.replace(/^ · /, ""),
+          bbl: bblExact(Number(allocation.bbl), 8),
+        })),
+      };
+    }),
   };
 }
 
