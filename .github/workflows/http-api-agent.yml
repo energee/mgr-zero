@@ -199,8 +199,7 @@ jobs:
           done
 
           open_pr=$(gh pr list --base main --head docs/http-api --state open --json number --jq '.[0].number // empty')
-          # The count is the point of the YAGNI stance, so the description carries
-          # it and a reviewer sees at a glance whether the surface grew.
+          # Name the triggering PR or audit even when refreshing an existing docs PR.
           body=$(printf 'Updates the HTTP API reference after %s. Prose was checked against registered operations. Generated blocks are rendered by `bun run docs:api`.' "$api_source")
           if [ -n "$open_pr" ]; then
             gh pr edit "$open_pr" --title "docs: refresh HTTP API reference" --body "$body"
