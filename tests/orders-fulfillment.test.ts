@@ -6,6 +6,11 @@ import { admin, ins, makeBrewery, makeStaff, asUser, seedCatalog, seedLocation, 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PutBackView } from "@/components/mgr/views/put-back";
+import { toPutBackViewProps } from "@/lib/mgr/put-back-view";
+import { toOrderViewProps, type OrderSnapshot } from "@/lib/mgr/order-view";
 
 let b: { id: string }, staffDb: SupabaseClient<Database>, staffId: string, staffEmail: string;
 let customerId: string, shipToId: string, whId: string, whBinId: string, tapId: string, skuId: string, saleChannelId: string;
@@ -872,6 +877,34 @@ describe("adjust after pick (#811)", () => {
     expect(await orderRow(id)).toEqual(pending);
     await pickAll(id);
     expect(await orderRow(id)).toMatchObject({ status: "picked", needs_restock: false, repick_since: null });
+  });
+
+  it.each([6, 0])("shows and records the staged excess when a raised order keeps %i", async (kept) => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    expect((await lineOf(id)).qty_picked).toBeNull();
+    const change = kept
+      ? await adjust(id, [{ sku_id: skuId, qty: kept }])
+      : await staffDb.rpc("cancel_order", { p_order: id, p_reason: "customer closed", p_request_id: crypto.randomUUID() });
+    expect(change.error).toBeNull();
+    const snapshot = await runCommand("get_order", { orderId: id }, {
+      db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin"],
+    }) as OrderSnapshot;
+    expect(snapshot.order.status).toBe(kept ? "confirmed" : "cancelled");
+    const qty = 10 - kept;
+    const html = renderToStaticMarkup(createElement(PutBackView, { model: toPutBackViewProps(snapshot) }));
+    expect(html).toContain("IPA 1/2bbl");
+    expect(html).toContain(`Put back ${qty}`);
+    expect(toOrderViewProps({ ...snapshot, timeZone: "America/New_York" }).restockNote).toContain(`Put back ${qty} `);
+
+    const request = { p_order: id, p_request_id: crypto.randomUUID() };
+    expect((await staffDb.rpc("confirm_restock", request)).error).toBeNull();
+    expect((await staffDb.rpc("confirm_restock", request)).error).toBeNull();
+    expect((await lineOf(id)).qty_picked).toBe(kept);
+    expect((await orderRow(id)).needs_restock).toBe(false);
+    const event = await admin.from("order_events").select("payload").eq("order_id", id).eq("event", "restocked").single().throwOnError();
+    expect(event.data.payload).toEqual({ lines: [{ line_id: snapshot.lines[0].id, qty }] });
   });
 
   it("cancelling after lowering then raising preserves the outstanding put-back obligation", async () => {
