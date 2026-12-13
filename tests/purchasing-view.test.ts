@@ -864,6 +864,15 @@ describe("New PO lines", () => {
     expect(form).toMatch(/costOnMaterialPick\(/);
   });
 
+  it("allows a fractional-cent cost on Save draft and previews the rounded unit cost", () => {
+    const html = htmlOf(createElement(NewPoView, {
+      controls: draftControls(),
+      model: { ...newPoDraft, lines: [{ ...newPoDraft.lines[0], qty: 100, cost: "1.005" }] },
+    }));
+    expect(html.match(/<input[^>]*aria-label="Line 1 unit cost"[^>]*>/)?.[0]).toContain('step="any"');
+    expect(html).toContain("PO total $101.00");
+  });
+
   it("a line's amount is quantity times unit cost; the PO total needs every line priced", () => {
     expect(poLineCents({ qty: "40", cost: "28.50" })).toBe(114000);
     expect(poLineCents({ qty: 0.5, cost: "9.41" })).toBe(471);

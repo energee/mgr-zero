@@ -49,6 +49,26 @@ vi.mock("@/lib/commands/use-command-form", () => ({
 
 const html = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
+it("changing PO vendors replaces contract prices, clears unmatched ones and keeps overrides", () => {
+  const vendors = ["old", "new"].map(id => ({ id, name: id, lead_time_days: null }));
+  const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", lot_tracked: false, default_vendor_id: null }));
+  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200 };
+  const contracts = [contract, { ...contract, id: "old-hops", material_id: "hops" }, { ...contract, id: "new-malt", vendor_id: "new", unit_cost_cents: 300 }];
+  const line = { materialId: "malt", cost: "2.00", qty: "10", lot: "" };
+  const draft = { id: "po", title: "Edit PO", vendorId: "old", expectedOn: "", lines: [line, { ...line, materialId: "hops" }, { ...line, cost: "4.00" }] };
+  function ChangeVendor() {
+    const form = NewPoForm({ vendors, materials, contracts, today: "2026-10-23", draft });
+    const { model, controls } = form.props.children.props;
+    if (model.vendor === "old") controls.vendor("new");
+    return form;
+  }
+  const markup = html(createElement(ChangeVendor));
+  expect(markup).toContain("Line total $30.00");
+  expect(markup).toContain("Line total $40.00");
+  expect(markup).not.toContain("Line total $20.00");
+  expect(markup).not.toContain("PO total");
+});
+
 describe("submitReason", () => {
   it("names what is missing as one sentence, or null when nothing is", () => {
     expect(submitReason([])).toBeNull();
@@ -242,7 +262,7 @@ describe("per-form reasons", () => {
   it("the recipe schedule sheets name a blank name, temperature, duration or amount (#1122)", () => {
     expect(stageReason({ name: "", kind: "primary", tempF: "", days: "0" })).toBe("Still needed: a stage name, a temperature from 25 to 212 °F, and a duration above zero.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "66", days: "7" })).toBeNull();
-    expect(mashStepReason({ name: " ", kind: "infusion", tempF: "152", minutes: "" })).toBe("Still needed: a step name and a duration above zero.");
+    expect(mashStepReason({ name: " ", kind: "infusion", tempF: "152", minutes: "" })).toBe("Still needed: a step name and a whole number of minutes above zero.");
     expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "60" })).toBeNull();
     expect(additionReason({ materialId: "", qty: "", unit: "g", stage: "mash" })).toBe("Still needed: a material and an amount above zero.");
     expect(additionReason({ materialId: "gypsum", qty: "5", unit: "g", stage: "mash" })).toBeNull();
