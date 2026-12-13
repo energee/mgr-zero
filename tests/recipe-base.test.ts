@@ -150,4 +150,12 @@ describe("the recipe of a split batch", () => {
     const planned = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 6 }, ctx) as { id: string };
     await expect(runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: baseVersionId }, ctx)).rejects.toThrow(refused);
   });
+
+  it("set_batch_recipe refuses a batch brewed before brew records existed: its tank opened with a knockout", async () => {
+    const legacy = await brewBase();
+    sql(`set session_replication_role = replica; delete from brew_records where batch_id='${legacy.batchId}'`);
+    expect(sql(`select count(*) from brew_records where batch_id='${legacy.batchId}'`, true)[0]).toBe("0");
+    await expect(runCommand("set_batch_recipe", { batchId: legacy.batchId, recipeVersionId: baseVersionId }, ctx))
+      .rejects.toThrow("only a batch that started from a transfer can change its recipe");
+  });
 });

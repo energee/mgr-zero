@@ -69,7 +69,7 @@ base" is read from being pointed at, not stored.
    follow-up (`recipeCostTable` for the base plus the additions). ABV is not: fruit adds
    fermentable sugar and MGR has no figure for it.
 3. **Dating an addition on an earlier day.** `record_batch_addition` has no date, and the
-   Jellyfish fruit went in before today. Shipped as its own PR, #2010 (`addedOn`, with the
+   Jellyfish fruit went in before today. Built as its own PR, #2010 (`addedOn`, with the
    filed-period and tank-held-beer checks of `transferredOn`, and a refusal on or before the
    day beer last left the tank). Note that a backdated
    split is refused once ingredients were added to the source after that day.
