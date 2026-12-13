@@ -12,7 +12,7 @@ import { ColaLabelChoices } from "@/components/mgr/views/cola-label-choices";
 import { ColaLabelImageView } from "@/components/mgr/views/cola-label-image";
 
 type Controls = Partial<Record<"kind" | "number" | "serialNumber" | "approvedOn", (value: string) => void>> & {
-  /** Runs search_colas for the brand; absent in the inventory, so the button is inert. */
+  /** Runs search_colas for the brand. */
   findCola?: () => void;
   /** Copies a found COLA's TTB ID, serial and approval date into the sheet (colaChoice). */
   useCola?: (record: ColaRecord) => void;

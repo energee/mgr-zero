@@ -6,6 +6,6 @@ export function RouteErrorView({ reference, onRetry }: { reference?: string; onR
   return <div className="flex flex-col gap-2 text-sm">
     <p role="alert" className="text-destructive">Something went wrong loading this page.</p>
     {reference && <p className="text-muted-foreground">Reference: {reference}</p>}
-    {E.btn("Try again", "g", undefined, onRetry, { "data-preview-action": onRetry ? true : undefined })}
+    {E.btn("Try again", "g", undefined, onRetry)}
   </div>;
 }

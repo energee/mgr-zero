@@ -178,7 +178,7 @@ export type ProcessColumns = {
 
 // Sheet field shapes (strings, as typed) and why each Save is withheld (null when
 // ready; ingredientReason's pattern), named beside the button. Pure, so a
-// server component (the inventory frame) can call them: a "use client" module
+// server component can call them: a "use client" module
 // cannot export a function the server invokes.
 export type MashStepFields = { name: string; kind: string; tempF: string; minutes: string };
 export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });

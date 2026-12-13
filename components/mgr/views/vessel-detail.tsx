@@ -33,7 +33,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
   // A drawn fixture (no onCapacity) shows its capacity error at once; a live one waits until the field is left.
   const [showCapacityError, setShowCapacityError] = useState(!onCapacity);
   return <>
-    {E.back("Cellar", model.title, undefined, model.backHref, "Cellar map")}
+    {E.back("Cellar", model.title, undefined, model.backHref)}
     {model.retired && E.info("This vessel is retired. It is out of the cellar and takes no new beer; its batch history stays.")}
     {model.readings && <>
       {model.occupancy ? E.nav(model.occupancy.title, model.occupancy.detail, model.occupancy.warning ? "w" : "", undefined, model.occupancy.href) : E.blank("Empty")}

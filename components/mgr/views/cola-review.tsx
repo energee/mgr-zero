@@ -39,7 +39,7 @@ export type ColaReviewProps = {
   };
 };
 
-/** The same brand selection and per-brand review body in inventory and Catalog. */
+/** Catalog brand selection and per-brand review. */
 export function ColaReviewView({ brands, single = false, selected, missing, queue, index, saved, candidates, ttbId, details, imageUrl, showAll, busy, messages, images, controls }: ColaReviewProps) {
   const brand = queue?.[index];
   return <div className="flex flex-col gap-4">

@@ -1,13 +1,12 @@
 // components/mgr/views/keg-fleet.tsx — Keg fleet: Record keg event as the
 // header action, pool rows with Add keg pool below them, navigation, and
 // shared pool fields. The complete Record keg event surface lives in
-// keg-event-form.tsx, mounted by both the inventory fixture and live adapter.
+// keg-event-form.tsx, mounted by the live command adapter.
 "use client";
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";
-import { KegEventFixtureForm } from "@/components/mgr/views/keg-event-form";
 import { KEG_POOL_KINDS } from "@/lib/mgr/enums";
 import { KIND_LABEL } from "@/lib/mgr/keg-labels";
 import { kegPoolFieldErrors, type KegFleetViewModel, type KegOption, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
@@ -16,9 +15,8 @@ import { useTouchedLines } from "@/lib/mgr/touched-lines";
 const KIND_OPTIONS = KEG_POOL_KINDS.map((value) => ({ value, label: KIND_LABEL[value] }));
 
 /** Add/Edit keg pool. `editing` fixes the kind (it cannot change after
- *  creation) and offers In service. Without onChange the fields draw the
- *  value uncontrolled, as the inventory does. Each money field says which
- *  pools it applies to (#1119). */
+ *  creation) and offers In service. Each money field says which pools it
+ *  applies to (#1119). */
 export function KegPoolFields({ value, vendors, editing = false, onChange, attempted = false }: {
   value: KegPoolValue; vendors: KegOption[]; editing?: boolean; onChange?: (next: KegPoolValue) => void; attempted?: boolean;
 }) {
@@ -63,43 +61,23 @@ export function KegFleetView({
   model: KegFleetViewModel;
   createAction?: ReactNode;
   poolActions?: Record<string, ReactNode>;
-  /** Live: the complete Record keg event presentation, drawn as the header action. `model.eventUnavailable` replaces it with the reason under the header. */
+  /** The Record keg event form; `model.eventUnavailable` replaces it with the reason under the header. */
   eventForm?: ReactNode;
   note?: ReactNode;
 }) {
-  // Recording an event is the daily verb, so it is the header action: the live
-  // form, else the inventory's fixture form, and nothing while eventUnavailable
-  // names why. Adding a pool is rare and sits below the pools (#1584).
-  const fixtureEvent = model.eventForm && model.eventOptions ? <KegEventFixtureForm initialValue={model.eventForm} options={model.eventOptions} /> : null;
-  const liveOrFixtureEvent = eventForm !== undefined ? eventForm : fixtureEvent;
-  const recordEvent = model.eventUnavailable ? null : liveOrFixtureEvent;
+  // Recording an event is the daily verb; adding a pool sits below the pools.
+  const recordEvent = model.eventUnavailable ? null : eventForm;
   return (
     <>
       {E.back("Beer", "Keg fleet", recordEvent, model.backHref)}
       {model.eventUnavailable && E.gated("Record keg event", model.eventUnavailable)}
       {(model.shortages ?? []).map((shortage) => <div key={shortage}>{E.note(shortage)}</div>)}
-      {model.pools ? <>
-        {model.pools.length ? model.pools.map((pool) => <div key={pool.key}>
-          {E.row(pool.title, pool.detail, poolActions?.[pool.key])}
-          {pool.bins.map((row) => <div key={row.key}>{E.row(row.title, row.detail, row.qty)}</div>)}
-        </div>) : E.blank(model.empty)}
-        {createAction && <div className="flex md:justify-end">{createAction}</div>}
-      </> : (
-        <>
-          {model.poolForm && <KegPoolFields value={model.poolForm} vendors={model.vendors ?? []} editing />}
-          {E.btns([["Add keg pool", "g"], ["Save keg pool", "g"]])}
-          {(model.bins ?? []).map((row) => (
-            <Fragment key={row.key}>{E.row(row.title, row.detail, row.qty)}</Fragment>
-          ))}
-        </>
-      )}
-      {model.navRows ? model.navRows.map((row) => <Link key={row.key} href={row.href}>{E.nav(row.title, row.detail)}</Link>) : (
-        <>
-          {E.nav("Customer keg balance", model.customerBalance ?? "")}
-          {E.nav("Keg report", model.report ?? "")}
-          {E.nav("Keg event history", model.history ?? "")}
-        </>
-      )}
+      {model.pools.length ? model.pools.map((pool) => <div key={pool.key}>
+        {E.row(pool.title, pool.detail, poolActions?.[pool.key])}
+        {pool.bins.map((row) => <div key={row.key}>{E.row(row.title, row.detail, row.qty)}</div>)}
+      </div>) : E.blank(model.empty)}
+      {createAction && <div className="flex md:justify-end">{createAction}</div>}
+      {model.navRows.map((row) => <Link key={row.key} href={row.href}>{E.nav(row.title, row.detail)}</Link>)}
       {note}
     </>
   );

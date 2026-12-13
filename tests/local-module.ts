@@ -1,6 +1,6 @@
 // tests/local-module.ts — resolve an `@/` or relative import specifier to the
 // file on disk, for the structural tests that walk the import graph as source
-// text (screen-view-composition, boundary). Paths are relative to the repo root.
+// text (boundary). Paths are relative to the repo root.
 import { existsSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 

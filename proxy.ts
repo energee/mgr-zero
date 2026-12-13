@@ -18,11 +18,10 @@ export async function proxy(req: NextRequest) {
   let res = NextResponse.next({ request: { headers: req.headers } });
   res.headers.set("Content-Security-Policy", csp);
 
-  // Public guides, frames and asset paths need no session refresh. Unknown
+  // Public guides and static assets need no session refresh. Unknown
   // asset paths can still render HTML, so they receive the document CSP above.
   const pathname = req.nextUrl.pathname;
-  if (pathname === "/docs" || pathname.startsWith("/docs/") || pathname.startsWith("/screens/frame/") ||
-      pathname.startsWith("/mock/") || pathname.startsWith("/_next/static/")) return res;
+  if (pathname === "/docs" || pathname.startsWith("/docs/") || pathname.startsWith("/_next/static/")) return res;
   const supabase = createServerClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     cookies: {
       getAll: () => req.cookies.getAll(),

@@ -5,8 +5,7 @@
 // them as text. One read in a sentence opens this sheet. The boil time and the
 // two whirlpool times are written on the band, which is not tappable; Edit
 // recipe numbers under the band opens the sheet for them.
-// Each is a small field under its label. The inventory draws a fixture with no
-// onChange; the live sheet (recipes/[id]/schedule-sheets.tsx) edits the
+// Each is a small field under its label. The sheet (recipes/[id]/schedule-sheets.tsx) edits the
 // recipe's unsaved sheet as each field is typed, so there is no Save here.
 // Under the two assumptions the sheet may offer the number the brewery's own
 // batches measured (docs/plans/derived-assumptions.md): a sentence and a Use

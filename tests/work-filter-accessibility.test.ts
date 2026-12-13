@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { WorkList } from "../app/(app)/work/work-list";
 import { TabBar } from "../components/mgr/qty";
 import { WorkView } from "../components/mgr/views/work";
-import { workWarehouse } from "../lib/mgr/fixtures/work";
+import { workWarehouse } from "./fixtures/work";
 import { toWorkViewProps, WORK_FILTER_CHIPS } from "../lib/mgr/work-view";
 import type { WorkRow } from "../lib/commands/landings";
 

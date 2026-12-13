@@ -141,7 +141,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
       {result && E.tbl(["Row", "Record", "Result"], result.outcomes.map(row => {
         const previewRow = model.previewRows?.[row.row - 1] ?? row.row;
         const name = recordName(rows[previewRow - 1]), href = recordHref(kind, row.result);
-        return [String(previewRow), name && href ? E.link(name, undefined, href) : name, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
+        return [String(previewRow), name && href ? E.link(name, href) : name, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
       }), ["r", "l", "l"])}
       {!result && <Button variant="outline" disabled={busy} onClick={onCommit}>Retry same batch</Button>}
       {!!result?.blocked && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}

@@ -51,7 +51,7 @@ function SummaryLines({ model, controls, locked, onLine, steppers }: Omit<Summar
   // The last line removed here, offered back until it is in the cart again.
   const [removed, setRemoved] = useState<{ key: string; name: string; qty: number } | null>(null);
   const undo = removed && !summary.lines.some(line => line.key === removed.key) ? removed : null;
-  const tap = { type: "button", variant: "ghost", size: "icon", className: "size-7 shrink-0", disabled: locked, "data-preview-action": true } as const;
+  const tap = { type: "button", variant: "ghost", size: "icon", className: "size-7 shrink-0", disabled: locked } as const;
   const split = summary.shipments.length > 1;
   return <>{undo ? <p role="status" className="flex items-center justify-between gap-3 text-sm text-muted-foreground">Removed {undo.name}<Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => controls.quantity?.(undo.key, String(undo.qty))}>Undo</Button></p> : null}{!summary.lines.length ? <p className="py-2 text-sm text-muted-foreground">Nothing in your order yet.</p> : summary.shipments.map(shipment => <section key={shipment.key} aria-label={shipment.title} data-shipment={shipment.key} className="flex flex-col">
     <h3 className="flex justify-between gap-3 pt-2 text-sm font-semibold"><span>{shipment.title}</span>{split && shipment.parts.length === 1 ? <span className="tabular-nums">{shipment.subtotal}</span> : null}</h3>
@@ -60,7 +60,7 @@ function SummaryLines({ model, controls, locked, onLine, steppers }: Omit<Summar
     {shipWith ? <fieldset disabled={locked}>{E.pick(shipWith.label, shipWith.value, shipWith.options, { onChange: date => controls.shipWith?.(from, date) })}</fieldset> : null}
     <ul className="flex flex-col divide-y">
       {[...Map.groupBy(lines, line => line.anchor)].map(([anchor, lines]) => <li key={anchor} className="flex flex-col gap-0.5 py-2 text-sm">
-        <a href={`#${anchor}`} data-to="Shop" onClick={onLine} className="font-medium"><BrandedName name={lines[0].brand} alias={lines[0].alias} /></a>
+        <a href={`#${anchor}`} onClick={onLine} className="font-medium"><BrandedName name={lines[0].brand} alias={lines[0].alias} /></a>
         {lines.map(line => <span key={line.key} className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1">{line.pack} · {steppers ? line.each : line.detail}</span>
           {/* ponytail: − and + only; typing a quantity stays in the catalog, since a line cleared to retype would vanish at 0. */}
@@ -127,7 +127,7 @@ function OrderSummaryBar({ model, controls, locked, disabled, preparing, typing 
   const review = () => { setOpen(false); controls.review?.(); };
   return <section aria-label="Order summary" className="sticky -bottom-4 z-10 -mx-4 flex items-center gap-3 border-t bg-background px-4 py-2 md:hidden">
     <CommandForm title="Your order" open={open} onOpenChange={setOpen}
-      trigger={<button type="button" data-preview-action className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={`Show your order: ${summary.items}, ${model.subtotal}`}>
+      trigger={<button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={`Show your order: ${summary.items}, ${model.subtotal}`}>
         <span aria-live="polite" className="text-sm font-medium tabular-nums">{`${summary.items} · ${model.subtotal}`}</span>
         {facts ? <span className="truncate text-xs text-muted-foreground">{facts}</span> : null}
       </button>}

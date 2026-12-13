@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CustomerView } from "../components/mgr/views/customer";
 import { InvoicesView } from "../components/mgr/views/invoices";
-import { customerRidgeline } from "../lib/mgr/fixtures/customers";
+import { customerRidgeline } from "./fixtures/customers";
 import { toCustomerViewProps } from "../lib/mgr/customer-view";
 import { invoicesHref, invoiceStatusOptions, unpaidBalance, type InvoiceListRecord } from "../lib/mgr/invoices-view";
 

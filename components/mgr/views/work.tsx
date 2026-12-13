@@ -39,7 +39,7 @@ export function WorkView({
       {/* Only filter chips control row panels; standalone task chips navigate
           through the same TabBar without changing the selected filter. */}
       <div data-work-filter className="flex flex-1 flex-col">
-        <TabBar names={names} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" to={model.workTabs} hrefs={model.workHrefs} labels={WORK_LABELS} onChange={changeChip} label="Filter work" panel={list} />
+        <TabBar names={names} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" hrefs={model.workHrefs} labels={WORK_LABELS} onChange={changeChip} label="Filter work" panel={list} />
       </div>
     </>
   );

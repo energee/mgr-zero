@@ -39,7 +39,7 @@ function WaterVolumes({ water, onChange }: { water: Pick<WaterDraft, VolumeKey>;
     <div role="group" aria-label="Water volume unit">
       <TabBar names={[...WATER_VOLUME_UNITS]} on={WATER_VOLUME_UNITS.indexOf(unit)} cls="w-fit" onChange={(name) => setUnit(name as typeof unit)} />
     </div>
-    {/* Keyed by unit: the inventory's fields are uncontrolled, so a new unit needs new fields to show its numbers. */}
+    {/* Remount uncontrolled fields when the unit changes so they show the converted values. */}
     <Fragment key={unit}>{E.cols(field("mashGal", "Mash water"), field("spargeGal", "Sparge water"))}</Fragment>
   </>;
 }
@@ -49,7 +49,7 @@ export function WaterView({ title = "Water", water, profiles, materials, header,
   /** Replaces the whole header row: undefined keeps the default E.back, null draws none
    *  (the live sheet passes null because the sheet already says Water). */
   header?: ReactNode;
-  /** Live: the Water profiles page, opened in a new tab so the unsaved version draft survives. Brewer has no Catalog, so this row and the one on Recipes are Brewer's way in; inventory leaves it unlinked. */
+  /** Live: the Water profiles page, opened in a new tab so the unsaved version draft survives. Brewer has no Catalog, so this row and the one on Recipes are Brewer's way in. */
   profilesHref?: string;
   /** The adapter's call: materials carry a salt identity (the fixture always; live once the schema has the field). Never inferred from a name. */
   chemistryKnown?: boolean;

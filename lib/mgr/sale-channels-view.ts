@@ -32,8 +32,7 @@ export type SaleChannelsViewModel = {
 
 export type SaleChannelsSnapshot = {
   backHref?: string;
-  /** A role that may run delete_sale_channel. Live sets it from canRun; the
-   *  inventory frame sets it to show the Admin persona. */
+  /** Set by canRun for delete_sale_channel. */
   canDelete?: boolean;
   channels: {
     id: string;

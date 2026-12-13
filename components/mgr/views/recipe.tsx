@@ -31,7 +31,7 @@
 // line's name opens its Ingredient sheet. Link style is for names and values
 // only: every action (Add ingredient, the Edit actions, a Round choice) is a
 // quiet outline button.
-// The inventory draws it static from a fixture. The live editor
+// The editor
 // (recipes/[id]/recipe-version-form.tsx) passes `controls` and `slots`: the
 // sheets open through them, the brand pick saves on its own, and a save bar
 // (what is still needed, the change note, Discard, Save changes) sticks to
@@ -265,7 +265,7 @@ export function RecipeView({
   ));
   const facts = (parts: Fact[]) => parts.map((part, i) => (typeof part === "string" ? part : fact(part.text, part.opens, String(i))));
   // An action under a block: a quiet button, as Refresh from Materials is. `said` names what it acts on after its
-  // words, for a screen reader and the inventory's tap map.
+  // words, for a screen reader.
   const act = (label: string, said = "") => <Button type="button" variant="outline" size="sm">{label}{said ? <span className="sr-only"> {said}</span> : null}</Button>;
   const sheet = (key: SheetKey, trigger: ReactNode) => (slots.sheet ? slots.sheet(key, trigger) : trigger);
   const add = (stage: IngredientStage, said: string) => {
@@ -460,7 +460,7 @@ export function RecipeView({
                     <span className="text-muted-foreground"><span className="text-foreground">{h.title}</span> · {h.detail}</span>
                     {/* The copy being shown is named, not linked to itself. */}
                     {h.selected ? <span className="ml-auto text-muted-foreground">Shown</span> : (
-                      <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} data-to="Recipe" className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
+                      <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
                         Open<span className="sr-only"> the recipe as brewed in {h.title}</span>
                       </Link>
                     )}

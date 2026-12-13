@@ -1,7 +1,6 @@
 // lib/mgr/schedule-packaging-run-view.ts — the Schedule packaging run sheet's
 // model, and the pure adapter that builds it from the packaging page's reads
-// (list_brands, list_occupancies, list_skus) plus the form's draft. The
-// inventory fixture is lib/mgr/fixtures/packaging.ts.
+// (list_brands, list_occupancies, list_skus) plus the form's draft.
 import { nameWithAlias } from "./labels";
 import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
 import { formatVolume } from "@/lib/volume";

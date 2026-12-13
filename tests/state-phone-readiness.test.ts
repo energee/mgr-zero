@@ -6,7 +6,7 @@ import { VendorView } from "@/components/mgr/views/vendor";
 import { vendorFieldErrors } from "@/lib/mgr/vendor-view";
 import { CustomerView } from "@/components/mgr/views/customer";
 import { customerStateReason, toCustomerViewProps } from "@/lib/mgr/customer-view";
-import { customerRidgeline } from "@/lib/mgr/fixtures/customers";
+import { customerRidgeline } from "./fixtures/customers";
 import { UsStateField } from "@/components/mgr/us-state-field";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { shipToReason, toShipToViewProps, type ShipToSnapshot } from "@/lib/mgr/ship-to-view";

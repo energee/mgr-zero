@@ -28,7 +28,7 @@ and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
 `bunx tsc --noEmit` uses TypeScript 7 through the `@typescript/native` alias.
-ESLint, Next.js tooling, and screen-composition tests still need the TypeScript
+ESLint and Next.js tooling still need the TypeScript
 6 compiler API, supplied by Microsoft's `@typescript/typescript6` compatibility
 package under the `typescript` name. It uses the official npm tarball because
 Bun 1.3.10 resolves the nested npm alias back to the compatibility package
@@ -83,17 +83,29 @@ host needs no matching `APP_URL`.
 `development` (`lib/env/server-parser.ts`). Vercel sets it on deploys; locally
 it is normally absent.
 
-Apply migrations and seed a dev user/brewery:
+For local development, confirm the dev stack (API `:54341`, database `:54342`) with
+`docker ps`. On a new installation apply migrations first. To populate or resume
+the fictional brewery without resetting an existing database:
 
 ```bash
-bunx supabase db reset             # applies supabase/migrations/*.sql
-bun --env-file=.env.local scripts/seed-dev.ts   # idempotent; creates "Demo Brewing" + dev@mgr.local
+bun --env-file=.env.local scripts/seed-dev.ts
+bun run dev
 ```
 
-Seeded dev login: `dev@mgr.local` / `dev-password-1` (dev-only credential —
-never used outside local development). A customer-only account (a
-`customer_users` row with no `brewery_users` row) lands on `/portal` instead
-of `/` after login — that's the wholesale customer portal, not a bug.
+Use the port printed by Next. All accounts below use `dev-password-1` locally
+only. The original `dev@mgr.local` account is separate from these walkthroughs.
+
+| Login | Where to start |
+| --- | --- |
+| `demo-admin@mgr.local` | Purchase orders: open a draft, a sent order or a partial receipt. Follow lots into Materials, then review Compliance. |
+| `demo-brewer@mgr.local` | Recipes, Batches, Cellar and Packaging: inspect the active tank and packaging runs. |
+| `demo-warehouse@mgr.local` | Finished goods, picking and delivery routes. |
+| `demo-sales@mgr.local` | Customers, Orders and Invoices for Demo Juniper Bottle Shop. |
+| `demo-taproom@mgr.local` | Taproom stock and counts. |
+| `demo-customer@mgr.local` | Sign in at `/portal/login` for the buyer’s shop, order history and invoices. |
+
+Staff sign in at `/login`. These are real memberships. Changes persist; seeding
+again does not rewind a walkthrough. The seed does not connect external providers.
 
 Working in a worktree: create it with `scripts/worktree.sh <branch> [base]`.
 It checks out `.agents/worktrees/<branch>`, symlinks the gitignored
@@ -124,7 +136,7 @@ bun run lint       # eslint, incl. the admin-client import guard
 bunx tsc --noEmit  # typecheck
 bun run build      # production build
 bun run test:e2e   # agent-browser smoke — local only, not run in CI
-bun tests-e2e/mobile-command-surface.ts # fixture-only overlay regression; no seed or writes
+bun tests-e2e/mobile-command-surface.ts "$LOCAL_ORIGIN" # see E2E runners for local record IDs
 ```
 
 Each `tests/*.test.ts` opens with a header comment stating what it gates; `ls tests/` is the index. The `rls-*` and `schema-*` suites read pg_catalog and are the schema's merge gate; `commands-import` and `commands-invites` cover staged import rows and staff/buyer invitations. The docs path check recognizes tracked repository roots, not generated build directories, so it does not require a dev-server run after a production build.
@@ -158,8 +170,7 @@ The exhaustive service-RPC RLS matrix admits only the exact verified reset probe
 checks its signature and grants, and still exercises anonymous/authenticated denial
 plus a service-role identity positive control. Unexpected RPCs remain failures.
 
-The explicit pure project in `vitest.config.mts` keeps the existing screen-only
-gates and pure harness regressions independent of the running database. Vitest
+The explicit pure project in `vitest.config.mts` keeps UI tests and pure harness regressions independent of the running database. Vitest
 routes the actual selected files: any mixed selection or unlisted/DB file still
 initializes the database project's lock and identity guard. There is no user-set
 flag to skip that protection.
@@ -228,7 +239,7 @@ Enable the tracked pre-push check once per clone:
 git config core.hooksPath .githooks
 ```
 
-For code changes it runs lint, the typecheck, and the pure-screen vitest
+For code changes it runs lint, the typecheck, and the pure UI vitest
 files — about a minute. `next build` and the database-backed suites are left
 to CI, which runs them in parallel jobs against a database built from scratch
 and is the merge gate; locally they took ten minutes and reset a database
@@ -331,7 +342,6 @@ Screen redesigns keep their mockups and rendered synthetic captures in `docs/des
 
 Public fixtures use fictional customers, suppliers and permit `BR-PA-12345`.
 The COLA HTML fixture is generated sample data, not a downloaded brewery roster.
-`public/mock/*.jpg` are generated geometric avatars, not photographs.
 Keep tenant workbooks, CSV exports, backups, keys and local agent state untracked.
 The refreshed packaging screenshot shows seeded Demo Brewing's empty live page;
 COLA screenshots show that tenant's live brand page and approval editor.

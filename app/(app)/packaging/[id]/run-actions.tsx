@@ -39,7 +39,7 @@ export function StartRunButton({ runId }: { runId: string }) {
   );
 }
 
-/** The binding supplies live state to the inventory's exact close controls. */
+/** Recheck the material plan before submitting the close. */
 export function CloseRunForm({ runId, outputs, locations, bins, today, initialPlan }: { runId: string; outputs: Output[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan }) {
   const breweryId = useBrewery();
   const context = useCommandContext();

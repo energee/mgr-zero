@@ -5,7 +5,7 @@ import type * as React from "react";
 import { SkuEditForm } from "@/app/(app)/catalog/sku-form";
 import { CommandForm } from "@/components/mgr/command-form";
 import { SkuView } from "@/components/mgr/views/sku";
-import { skuHazyHalf } from "@/lib/mgr/fixtures/catalog";
+import { skuHazyHalf } from "./fixtures/catalog";
 import { toSkuViewProps } from "@/lib/mgr/sku-view";
 
 const state = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], sent: [] as { name: string; input: unknown }[] }));

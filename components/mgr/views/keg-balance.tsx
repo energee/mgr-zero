@@ -1,7 +1,6 @@
 // components/mgr/views/keg-balance.tsx — Customer keg balance. Live maps
 // get_customer_keg_balance and passes each row's Record return (a prefilled
-// Record keg event) as rowActions; inventory draws the row verbs inert and
-// includes the overdue row.
+// Record keg event) as rowActions.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { KegBalanceViewModel } from "@/lib/mgr/keg-balance-view";

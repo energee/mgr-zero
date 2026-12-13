@@ -1,7 +1,6 @@
 // components/mgr/views/water-profile.tsx — Water profile sheet: a name, six
 // required, nonnegative ions in ppm, then optional alkalinity as CaCO3, water
-// pH (0–14, the water's own, not mash pH) and notes (#1205). Inventory passes
-// a fixture with no onChange; live wraps it in water-profile-form.tsx around
+// pH (0–14, the water's own, not mash pH) and notes (#1205). The form wraps it in water-profile-form.tsx around
 // upsert_water_profile.
 "use client";
 import { E } from "@/components/mgr/e";

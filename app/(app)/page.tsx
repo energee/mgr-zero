@@ -1,6 +1,4 @@
-// app/(app)/page.tsx — Today: the role-filtered work list from get_today,
-// drawn to the Today screen record (components/mgr/screens.tsx) in the E
-// vocabulary. The row verb is the action and opens the item's href; an order
+// app/(app)/page.tsx — Today: the role-filtered work list from get_today. The row verb is the action and opens the item's href; an order
 // row opens the order sheet (?order=, OrderSheetFromAddress) from anywhere else
 // on its line; the role's quick actions (todayActions) sit above the rows. An admin on a
 // brewery without both a location and a brand sees the First-run checklist (first-run.tsx) instead.

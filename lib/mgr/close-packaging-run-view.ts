@@ -12,10 +12,7 @@ export type ClosePackagingRunViewModel = {
   /** A cancelled plan shows only its planned facts and the cancelled notice. */
   cancelled?: boolean;
   plannedOutputs?: [string, string | number, string | number][];
-  showCloseReview?: boolean;
-  closeFields?: PackagingCloseFieldsModel;
   source?: string;
-
 };
 
 export type PackagingCloseFieldsModel = {

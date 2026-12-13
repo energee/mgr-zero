@@ -1,16 +1,15 @@
 // tests/portal-invoices-view.test.ts — Portal invoice views share adapters
 // with portal_invoices / portal_invoice. Views own no sample data. Tests
-// paint the views; they do not import SCREENS or app/.
+// paint the views.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { E } from "../components/mgr/e";
 import { PortalInvoiceView } from "../components/mgr/views/portal-invoice";
 import { PortalInvoicesView } from "../components/mgr/views/portal-invoices";
 import { QuestionInvoiceView } from "../components/mgr/views/question-invoice";
-import { portalInvoicePaid, portalInvoiceUnpaid, portalInvoicesRidgeline } from "../lib/mgr/fixtures/portal-invoices";
+import { portalInvoicePaid, portalInvoiceUnpaid, portalInvoicesRidgeline } from "./fixtures/portal-invoices";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "../lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps } from "../lib/mgr/portal-invoices-view";
 import { toQuestionInvoiceViewProps } from "../lib/mgr/question-invoice-view";
@@ -304,32 +303,7 @@ describe("Question invoice view", () => {
   });
 });
 
-describe("inventory and live portal invoices", () => {
-  it("the Invoice history inventory record is PortalInvoicesView", () => {
-    const body = SCREENS.find((s) => s.name === "Invoice history")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Invoice history")!.body)).toBe(true);
-    expect(body.type).toBe(PortalInvoicesView);
-    expect(body.props.model).toEqual(toPortalInvoicesViewProps(portalInvoicesRidgeline));
-  });
-
-  it("Pay / unavailable / paid inventory records share PortalInvoiceView", () => {
-    const pay = SCREENS.find((s) => s.name === "Pay invoice")!.body as { type: unknown; props: { model: unknown; variant?: string } };
-    const unavailable = SCREENS.find((s) => s.name === "Payment unavailable")!.body as { type: unknown; props: { variant?: string } };
-    const paid = SCREENS.find((s) => s.name === "Paid invoice")!.body as { type: unknown; props: { variant?: string } };
-    expect(pay.type).toBe(PortalInvoiceView);
-    expect(pay.props.model).toEqual(toPortalInvoiceViewProps(portalInvoiceUnpaid));
-    expect(pay.props.variant).toBe("pay");
-    expect(unavailable.type).toBe(PortalInvoiceView);
-    expect(unavailable.props.variant).toBe("unavailable");
-    expect(paid.type).toBe(PortalInvoiceView);
-    expect(paid.props.variant).toBe("paid");
-  });
-
-  it("the Question invoice inventory record is QuestionInvoiceView", () => {
-    const body = SCREENS.find((s) => s.name === "Question invoice")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(QuestionInvoiceView);
-    expect(body.props.model).toEqual(toQuestionInvoiceViewProps(portalInvoiceUnpaid));
-  });
+describe("live portal invoices", () => {
 
   it("the live portal invoice pages mount the views with no second E.* tree", () => {
     const list = readFileSync("app/(portal)/portal/invoices/page.tsx", "utf8");

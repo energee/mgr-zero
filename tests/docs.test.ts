@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 
 const root = resolve(__dirname, "..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
@@ -44,10 +43,10 @@ describe("customer guides (MDX)", () => {
     expect(master).toContain('href="/docs/portal-guide"');
     expect(staff).not.toContain("[#customer-portal]");
     expect(portal).not.toContain("Record Movement");
-    for (const section of ["sign-in", "roles", "navigation", "catalog", "inventory", "customers", "pricing", "orders", "pick-sheet", "invoices", "locations", "transfers", "replenishment", "team", "slack", "errors-corrections", "unavailable"]) {
+    for (const section of ["sign-in", "roles", "navigation", "catalog", "inventory", "customers", "pricing", "orders", "pick-sheet", "invoices", "locations", "transfers", "replenishment", "team", "slack", "errors-corrections", "unavailable", "walkthrough", "portal-fulfillment-warehouse"]) {
       expect(staff).toContain(`[#${section}]`);
     }
-    for (const section of ["access", "shop", "statuses", "orders", "invoices", "account", "help"]) {
+    for (const section of ["access", "shop", "statuses", "orders", "invoices", "account", "help", "walkthrough"]) {
       expect(portal).toContain(`[#${section}]`);
     }
   });
@@ -109,21 +108,22 @@ describe("How MGR works guide", () => {
   });
 });
 
-// A guide section that describes a screen embeds it: <Screen name="…" /> draws
-// the inventory frame (components/mgr/screen-embed.tsx) under the prose.
-describe("guide screen embeds", () => {
-  it("names only screens the inventory has, and covers the main sections", () => {
-    const names = new Set(SCREENS.filter((s) => !s.venue).map((s) => s.name));
-    const embeds = (guide: string) => [...read(`content/docs/${guide}.mdx`).matchAll(/<Screen name="([^"]+)" \/>/g)].map((m) => m[1]);
-    for (const guide of ["staff-guide", "portal-guide"]) {
-      const found = embeds(guide);
-      expect(found.length, `${guide} has no embeds`).toBeGreaterThan(0);
-      expect(found.filter((n) => !names.has(n)), `${guide} names unknown screens`).toEqual([]);
+describe("guide illustrations", () => {
+  it("uses no simulated frames or links to retired walkthroughs", () => {
+    for (const guide of CUSTOMER_GUIDES) {
+      const mdx = read(`content/docs/${guide}.mdx`);
+      expect(mdx).not.toMatch(/<Screen(?:Index|Explorer)?\b|\/docs\/screens\b|\/screens\/frame\//);
     }
-    expect(embeds("staff-guide")).toEqual(expect.arrayContaining(["Sign in", "Today", "Orders", "Pick sheet", "Invoices", "Team"]));
-    expect(embeds("portal-guide")).toEqual(expect.arrayContaining(["Portal sign in", "Shop", "Order history", "Account"]));
-    // The maintainer must know the component exists, or it will strip them.
-    expect(read(".agents/agents/documentation-maintainer.md")).toContain("<Screen name=");
+  });
+
+  it("gives each local screenshot alt text and an existing reviewed asset", () => {
+    for (const guide of CUSTOMER_GUIDES) {
+      const mdx = read(`content/docs/${guide}.mdx`);
+      for (const image of mdx.matchAll(/!\[([^\]]*)\]\((\/[^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+        expect(image[1].trim(), `${guide}: ${image[2]} needs alt text`).not.toBe("");
+        expect(existsSync(resolve(root, "public", image[2].slice(1))), `${guide}: missing ${image[2]}`).toBe(true);
+      }
+    }
   });
 });
 
@@ -175,7 +175,7 @@ for (const key of Object.keys(gitEnv)) if (key.startsWith("GIT_")) delete gitEnv
 const gitFiles = (pattern: string) =>
   execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8", env: gitEnv })
     .split("\n")
-    .filter(Boolean);
+    .filter((path) => path && existsSync(resolve(root, path)));
 
 describe("agent entry docs", () => {
   // Backticked text that is not a file path, or a path another lane must fix.
@@ -234,12 +234,12 @@ describe(".env.example", () => {
 });
 
 describe("docs sidebar", () => {
-  // Developer pages stay published and linked, but leave the sidebar staff browse (#1517).
-  it("leaves Screen inventory, Screen explorer and the HTTP API out of the sidebar", async () => {
+  // The API stays published and linked, but leaves the sidebar staff browse (#1517).
+  it("keeps integrations in the staff sidebar and the HTTP API on the chooser", async () => {
     const { staffSidebar } = await import("../lib/docs-sidebar");
     const page = (name: string, url: string) => ({ type: "page" as const, name, url });
     const tree = { name: "MGR guides", children: [
-      page("Staff guide", "/docs/staff-guide"), page("Screen inventory", "/docs/screens"), page("Screen explorer", "/docs/screens-explore"),
+      page("Staff guide", "/docs/staff-guide"),
       page("Integrations", "/docs/integrations"),
       { type: "folder" as const, name: "HTTP API", index: page("HTTP API", "/docs/api"), children: [page("Today", "/docs/api/today")] },
     ] };
@@ -247,7 +247,9 @@ describe("docs sidebar", () => {
     // content/docs/api/meta.json lists its index as the folder's first page.
     const listed = { name: "MGR guides", children: [{ type: "folder" as const, name: "HTTP API", children: [page("HTTP API", "/docs/api"), page("Today", "/docs/api/today")] }] };
     expect(staffSidebar(listed).children).toEqual([]);
-    // The routes still exist: the chooser keeps linking the API reference.
-    expect(GUIDES).toEqual(expect.arrayContaining(["screens", "screens-explore", "api"]));
+    expect(GUIDES).toEqual(expect.arrayContaining(["integrations", "api"]));
+    expect(GUIDES).not.toContain("screens");
+    expect(GUIDES).not.toContain("screens-explore");
+    expect(read("content/docs/index.mdx")).toContain('href="/docs/integrations"');
   });
 });

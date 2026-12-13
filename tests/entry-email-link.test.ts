@@ -3,7 +3,7 @@ import { createElement, isValidElement, type ComponentProps, type ReactElement, 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { EntryView } from "../components/mgr/views/entry";
-import { signIn, portalSignIn } from "../lib/mgr/fixtures/entry";
+import { signInModel as signIn, portalSignInModel as portalSignIn } from "@/lib/mgr/entry-view";
 import { expiredInviteModel, expiredResetModel, noMembershipModel, pageNotFoundModel, portalStaffOnlyModel, toPasswordSavedViewProps, toSetPasswordViewProps } from "../lib/mgr/entry-view";
 
 type NodeProps = { children?: ReactNode; type?: string; action?: (form: FormData) => void; formNoValidate?: boolean; onClick?: (event: unknown) => void; onSubmit?: (event: unknown) => void };
@@ -102,12 +102,11 @@ describe("entry message tones (#1401)", () => {
 });
 
 describe("#1517 staff and portal sign-in link each other", () => {
-  it("each sign-in names the other one's screen", () => {
-    expect(signIn.switchLink).toEqual({ label: "Customer? Sign in to the portal", to: "Portal sign in" });
-    expect(portalSignIn.switchLink).toEqual({ label: "Brewery staff? Sign in to MGR", to: "Sign in" });
+  it("each sign-in labels the audience switch", () => {
+    expect(signIn.switchLink).toEqual({ label: "Customer? Sign in to the portal" });
+    expect(portalSignIn.switchLink).toEqual({ label: "Brewery staff? Sign in to MGR" });
   });
-  it("draws an inert link in the inventory and the live route when given one", () => {
-    expect(renderToStaticMarkup(createElement(EntryView, { model: signIn }))).toMatch(/<a href="#" data-to="Portal sign in"[^>]*>Customer\? Sign in to the portal<\/a>/);
+  it("opens the customer sign-in route", () => {
     expect(renderToStaticMarkup(createElement(EntryView, { model: signIn, switchHref: "/portal/login" }))).toMatch(/<a[^>]*href="\/portal\/login"[^>]*>Customer\? Sign in to the portal<\/a>/);
   });
   it("the live sign-in form links /login and /portal/login", async () => {

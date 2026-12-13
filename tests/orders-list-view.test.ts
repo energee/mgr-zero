@@ -1,6 +1,5 @@
-// tests/orders-list-view.test.ts — Orders list and New order inventory share
-// adapters with list_orders / form snapshots. Views own no sample data.
-import { createElement, isValidElement } from "react";
+// Orders list and New order render list_orders and form snapshots.
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 // The live Status pick navigates with the app router; outside Next it needs a stand-in.
@@ -14,16 +13,13 @@ import OrdersPage from "@/app/(app)/orders/page";
 import { OrdersClient } from "@/app/(app)/orders/orders-client";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { useCommandQuery } from "@/components/mgr/query-provider";
-import { SCREENS } from "../components/mgr/screens";
 import { NewOrderView } from "../components/mgr/views/new-order";
 import { OrdersView } from "../components/mgr/views/orders-list";
-import { newOrderDraft, ordersWorkList } from "../lib/mgr/fixtures/orders";
+import { newOrderDraft, ordersWorkList } from "./fixtures/orders";
 import { toNewOrderViewProps } from "../lib/mgr/new-order-view";
 import { toOrdersListViewProps } from "../lib/mgr/orders-list-view";
 import { ORDER_FILTERS, parseOrderStatus } from "../lib/mgr/order-status";
 
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
-const html = (name: string) => renderToStaticMarkup(createElement("div", null, screen(name).body));
 
 describe("Orders list view loop", () => {
   const verb = (row: { action?: { verb: string } }) => row.action?.verb ?? "Open";
@@ -220,20 +216,15 @@ describe("Orders list view loop", () => {
     expect(html.match(/Ridgeline Tap Room/g)).toHaveLength(1);
   });
 
-  it("the Orders inventory record is OrdersView painted from that fixture", () => {
-    const body = screen("Orders").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Orders").body)).toBe(true);
-    expect(body.type).toBe(OrdersView);
-    expect(body.props.model).toEqual(toOrdersListViewProps(ordersWorkList));
-  });
 
-  it("the inventory list offers New order, the Status pick and the sales verbs only", () => {
-    expect(html("Orders")).toMatch(/>Orders</);
-    expect(html("Orders")).toMatch(/>New order</);
-    expect(html("Orders")).toMatch(/>Status</);
-    expect(html("Orders")).toMatch(/>Confirm</);
-    expect(html("Orders")).not.toMatch(/>Put back</);
-    expect(html("Orders")).toMatch(/>Finish</);
+  it("offers New order, the Status pick and the sales verbs only", () => {
+    const html = renderToStaticMarkup(createElement(OrdersView, { model: toOrdersListViewProps(ordersWorkList) }));
+    expect(html).toMatch(/>Orders</);
+    expect(html).toMatch(/>New order</);
+    expect(html).toMatch(/>Status</);
+    expect(html).toMatch(/>Confirm</);
+    expect(html).not.toMatch(/>Put back</);
+    expect(html).toMatch(/>Finish</);
   });
 
   it("the live Orders page delegates to the shared view and freshness component", async () => {
@@ -245,8 +236,6 @@ describe("Orders list view loop", () => {
     expect(renderToStaticMarkup(list.props.createAction)).toContain('href="/orders/new"');
     expect(list.props.feedback.type).toBe(QueryFeedback);
     expect(list.props.feedback.props.timeZone).toBe("America/Los_Angeles");
-    const inventory = screen("Orders").body as typeof list;
-    expect(inventory.props.feedback.type).toBe(QueryFeedback);
   });
 });
 
@@ -258,16 +247,12 @@ describe("New order view loop", () => {
     expect(model.lines[0]?.qty).toBe(4);
   });
 
-  it("the New order inventory record is NewOrderView painted from that fixture", () => {
-    const body = screen("New order").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(NewOrderView);
-    expect(body.props.model).toEqual(toNewOrderViewProps(newOrderDraft));
-  });
 
-  it("the inventory sheet still uses the date picker and Save draft", () => {
-    expect(html("New order")).toContain('data-slot="popover-trigger"');
-    expect(html("New order")).toMatch(/>Save draft</);
-    expect(html("New order")).toMatch(/>Add line</);
-    expect(html("New order")).not.toContain("Last checked");
+  it("uses the date picker and Save draft", () => {
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }));
+    expect(html).toContain('data-slot="popover-trigger"');
+    expect(html).toMatch(/>Save draft</);
+    expect(html).toMatch(/>Add line</);
+    expect(html).not.toContain("Last checked");
   });
 });

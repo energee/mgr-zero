@@ -3,8 +3,7 @@
 // (the material's definition) beside Count (stock at one bin). No material
 // page exists, so the name is plain text. The live page passes MaterialForm and
 // CountForm as rowEdit and rowCount, and CountForm as countSheet (every listed
-// material in one bin, #1583); without them (the screen inventory) the row and
-// header draw plain buttons.
+// material in one bin, #1583).
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";

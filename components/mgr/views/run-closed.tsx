@@ -20,7 +20,7 @@ export function RunClosedView({
 }) {
   return (
     <>
-      {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref, "Packaging runs")}
+      {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref)}
       {model.heel ? <>{E.info(model.heel)}{complete}</> : null}
       {E.fld("Brand", model.brand)}
       {E.fld("Source", model.source)}

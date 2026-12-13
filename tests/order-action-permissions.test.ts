@@ -9,7 +9,7 @@ vi.mock("@/lib/brewery-provider", () => ({
 import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "@/app/(app)/orders/[id]/lifecycle-buttons";
 import { readFileSync } from "node:fs";
 import { OrderView } from "@/components/mgr/views/order";
-import { orderPickedRestock } from "@/lib/mgr/fixtures/orders";
+import { orderPickedRestock } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 import { canRun, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";

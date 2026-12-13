@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import { SCREENS } from "@/components/mgr/screens";
+import { OfflineOutboxView } from "@/components/mgr/views/composer";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
 import { dateTimeInput, dateTimeInputInstant } from "@/lib/date-format";
 import {
@@ -442,9 +442,10 @@ describe("action-specific offline outbox", () => {
   });
 
   it("shares the truthful reading-only outbox view and wires capture before send", () => {
-    const screen = SCREENS.find((candidate) => candidate.name === "Offline outbox")!;
-    expect(screen.gatedBy).toBeUndefined();
-    const markup = renderToStaticMarkup(createElement("div", null, screen.body));
+    const markup = renderToStaticMarkup(createElement(OfflineOutboxView, { rows: [
+      { id: "reading-fv3", label: "Record fermentation reading · FV3", status: "response not confirmed", retryable: true, fixHref: "/cellar/fv3/reading" },
+      { id: "reading-fv2", label: "Record fermentation reading · FV2", status: "your role changed from brewer · this will not be sent" },
+    ] }));
     expect(markup).toContain("Only exact fermentation readings can wait here");
     expect(markup).toContain("Record fermentation reading · FV3");
     expect(markup).not.toMatch(/Record movement ·|Record pick ·|Record cellar transfer ·/);

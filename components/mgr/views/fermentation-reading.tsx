@@ -76,7 +76,7 @@ export function FermentationReadingView({
           {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true })}
         </details>
         {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
-            A live sheet opens on Temperature, the first value to type; an inventory frame takes no focus. */}
+            Focus Temperature when the sheet opens for input. */}
         {E.edit("Temperature (°F)", values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: Boolean(onChange), required: true, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
         <div className="flex flex-col gap-2">
           {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}

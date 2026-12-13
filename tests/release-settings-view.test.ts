@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReleaseSettingsFormView } from "../components/mgr/views/release-settings-form";
 import { releaseDefaultsCommand, releaseShareLine, toReleaseSettingsValues } from "../lib/mgr/release-settings-view";
-import { settingsDemo } from "../lib/mgr/fixtures/settings";
+import { settingsDemo } from "./fixtures/settings";
 
 const brewery = { release_open_pct: 75, release_order_by_days: 7, release_cap_lift_days: 14, release_digest_dow: null, release_share_window_days: null, release_stock_multiplier: 2, release_max_share_pct: 50 };
 const initial = toReleaseSettingsValues(brewery);

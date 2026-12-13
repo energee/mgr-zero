@@ -1,20 +1,18 @@
 // tests/pricing-view.test.ts — Price groups and Price group adapters plus
 // HTML. Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PriceGroupView } from "../components/mgr/views/price-group";
 import { PriceCellInput, PriceGroupsView } from "../components/mgr/views/price-groups";
-import { priceGroupTwo, pricingGrid } from "../lib/mgr/fixtures/pricing";
+import { priceGroupTwo, pricingGrid } from "./fixtures/pricing";
 import { money } from "../lib/mgr/money";
 import { priceGroupFieldErrors, priceGroupReason, toPriceGroupViewProps } from "../lib/mgr/price-group-view";
 import { cellCommit, pricingBack, stepCell, toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
 import { toCatalogViewProps } from "../lib/mgr/catalog-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Price groups view", () => {
   const [wholesale, taproom] = pricingGrid.channels;
@@ -84,7 +82,7 @@ describe("Price groups view", () => {
     expect(html).toMatch(/>Wholesale</);
     expect(html).toMatch(/>Taproom</);
     expect(html.match(/<table\b/g)).toHaveLength(1);
-    expect(html).toMatch(/data-to="Price group"/);
+    expect(html).toContain(">2</");
     expect(html).toContain('value="150.00"');
     expect(html).toContain('aria-label="2 · case · 24×16oz on Wholesale"');
     expect(html).toMatch(/placeholder="—"/);
@@ -150,7 +148,6 @@ describe("Price groups view", () => {
     expect(html).toMatch(/CREATE/);
     expect(html).not.toMatch(/New price group/);
     expect(html).toMatch(/G:2/);
-    expect(html).not.toMatch(/data-to="Price group"/);
     expect(html).toContain("<b>Taproom/2/3/8.00</b>");
     expect(html).toContain("<b>Taproom/3/4/none</b>");
   });
@@ -221,12 +218,6 @@ describe("Price groups view", () => {
     expect(cell).toMatch(/<PriceCellInput\b/);
   });
 
-  it("the Price groups inventory record is PriceGroupsView", () => {
-    const body = screen("Price groups").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Price groups").body)).toBe(true);
-    expect(body.type).toBe(PriceGroupsView);
-    expect(body.props.model).toEqual(toPriceGroupsViewProps(pricingGrid));
-  });
 
   it("goes back to Catalog when opened from Catalog, and to More otherwise", () => {
     expect(pricingBack("catalog")).toEqual({ label: "Catalog", href: "/catalog" });
@@ -355,11 +346,6 @@ describe("Price group view", () => {
     expect(note.split(/\. /).length).toBeLessThanOrEqual(2);
   });
 
-  it("the Price group inventory record is PriceGroupView", () => {
-    const body = screen("Price group").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(PriceGroupView);
-    expect(body.props.model).toEqual(toPriceGroupViewProps(priceGroupTwo));
-  });
 });
 
 it("bounds Position as the command does: a required whole number from 1 (#447)", () => {

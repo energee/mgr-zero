@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // explicitly — a permanent redirect is browser-cached, so an open :guide
   // would cache /docs/anything.html onto a 404.
   redirects: async () => [
+    // Old frame numbers were array positions, not stable record identifiers.
+    { source: "/docs/screens", destination: "/docs", permanent: false },
+    { source: "/docs/screens-explore", destination: "/docs", permanent: false },
+    { source: "/screens/frame/:s", destination: "/docs", permanent: false },
     { source: "/packaging/repack", destination: "/packaging?repack=1", permanent: false },
     { source: "/transfers/new", destination: "/transfers?newTransfer=1", permanent: false },
     { source: "/catalog/skus", destination: "/catalog", permanent: false },

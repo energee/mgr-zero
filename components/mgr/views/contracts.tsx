@@ -1,5 +1,4 @@
-// components/mgr/views/contracts.tsx — Contracts list shared by inventory, the
-// live Vendors page and one vendor's page, whose rows carry no verb (#1586).
+// components/mgr/views/contracts.tsx — Contracts list shared by the Vendors page and one vendor's page, whose rows carry no verb (#1586).
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { ContractsViewModel } from "@/lib/mgr/contracts-view";

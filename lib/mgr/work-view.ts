@@ -17,9 +17,8 @@ export const WORK_CHIPS = Object.keys(WORK_HREFS);
 
 /** What each chip shows: "All", then the sidebar's name for the page the chip
  *  opens, so a tab never names its page differently from the sidebar (#1104).
- *  A chip whose page is not in the sidebar keeps its identity as a label. Live
- *  pages never show it (workHrefsFor drops such a chip); the inventory draws
- *  every chip, and work-filter-accessibility.test.ts pins each to a sidebar name. */
+ *  A chip whose page is not in the sidebar keeps its identity as a label. workHrefsFor drops
+ *  such chips; work-filter-accessibility.test.ts pins each to a sidebar name. */
 const WORK_NAV = STAFF_NAV.find(item => item.href === "/work")?.children ?? [];
 function chipLabel(chip: string, href: string): string {
   if (chip === "all") return "All";
@@ -28,14 +27,6 @@ function chipLabel(chip: string, href: string): string {
 export const WORK_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(WORK_HREFS).map(([chip, href]) => [chip, chipLabel(chip, href)]),
 );
-
-/** Screen names, never shown as text (WORK_LABELS is the text): the inventory
- *  screen each chip opens (TabBar's `to`, the explorer's data-to and persona hiding). */
-export const WORK_TABS: Record<string, string> = {
-  all: "Work", orders: "Orders", transfers: "Transfers", batches: "Batches",
-  runs: "Packaging runs", POs: "Purchase orders", routes: "Routes",
-  pick: "Pick sheet", replenishment: "Pars and allocation",
-};
 
 /** What the Work list says when the chosen chip has no rows: the chip's name, so an
  *  empty Deliveries tab never reads as if nothing at all were in motion. */
@@ -64,17 +55,16 @@ export type WorkRowView = {
 export type WorkViewModel = {
   rows: WorkRowView[];
   workChips: string[];
-  /** Standalone task chips, separate from filters; inventory destinations stay inert. */
+  /** Standalone task chips, separate from filters. */
   workHrefs: Record<string, string>;
   workChipIndex: number;
-  workTabs: Record<string, string>;
   defaults?: WorkKind[];
 };
 
 export type WorkSnapshot = { rows: WorkRowView[] };
 
 export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
-  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0, workTabs: WORK_TABS };
+  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0 };
 }
 
 /** The brewery's time zone and its day (breweryDate), which the page reads once. */

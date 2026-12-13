@@ -1,5 +1,5 @@
 import { isUuid } from "@/lib/uuid";
-// app/(app)/inventory/page.tsx — Finished goods (screen record): sellable
+// app/(app)/inventory/page.tsx — Finished goods: sellable
 // beer by SKU with on hand, allocated and ATP, plus frozen-cost value for Admin/Sales, then the
 // movement ledger. Record movement opens movement-form.tsx, the one
 // append-only inventory write; on hand is read at bin grain (get_bin_on_hand),
@@ -83,7 +83,6 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       createAction={canMove ? <MovementForm key={movementFormInstanceKey(handoffId)} initial={initial} initialLot={initialLot} skus={skus.map((s) => ({ id: s.id, label: skuLabel(s), bblPerUnit: s.format_volume?.bbl_per_unit == null ? null : Number(s.format_volume.bbl_per_unit) }))} locations={locations} bins={bins} channels={channels} onHand={onHand} skusHref={skusHref} /> : null}
       addSkuHref={skusHref}
       countHref={canRun(ctx, "record_taproom_count") ? "/taproom" : null}
-      linkRows
       movements={{
         rows: movements.map(m => ({
           key: m.id,

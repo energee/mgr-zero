@@ -10,7 +10,7 @@ import type { ProposalViewModel } from "@/lib/mgr/proposal-view";
 
 export function ProposalsView({ rows, backHref, agentAccessOff = false, decide }: {
   rows: { id: string; href?: string; model: ProposalViewModel }[]; backHref?: string; agentAccessOff?: boolean;
-  /** One change's live card, with its decision and editing, under `title`; the inventory frame leaves it out. */
+  /** One change's live card, with its decision and editing, under `title`. */
   decide?: (id: string, model: ProposalViewModel, title: ReactNode) => ReactNode;
 }) {
   return <>
@@ -18,7 +18,7 @@ export function ProposalsView({ rows, backHref, agentAccessOff = false, decide }
     {agentAccessOff && E.note(AGENT_ACCESS_UNAVAILABLE)}
     {rows.length
       ? rows.map(({ id, href, model }) => {
-        const title = E.nav(model.description, proposalSource("From", model), "", undefined, href, "Review change");
+        const title = E.nav(model.description, proposalSource("From", model), "", undefined, href);
         return <section key={id} aria-label={model.description} className="mt-4">
           {decide ? decide(id, model, title) : <ProposalCard model={model} title={title} />}
         </section>;

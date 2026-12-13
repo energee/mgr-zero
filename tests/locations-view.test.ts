@@ -2,23 +2,21 @@
 // section, and Bin share adapters with list_locations / list_bins snapshots. Views
 // own no sample data.
 import { existsSync, readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { BinView, RemoveBinControl } from "../components/mgr/views/bin";
 import { LocationFields, LocationView } from "../components/mgr/views/location";
 import { LocationBinsView } from "../components/mgr/views/location-bins";
 import { LocationsView } from "../components/mgr/views/locations";
-import { LOC_TAPROOM, LOC_WAREHOUSE } from "../lib/mgr/fixtures/demo";
-import { binCold, locationBinsTaproom, locationTaproom, locationsList } from "../lib/mgr/fixtures/locations";
+import { LOC_TAPROOM, LOC_WAREHOUSE } from "./fixtures/demo";
+import { binCold, locationBinsTaproom, locationTaproom, locationsList } from "./fixtures/locations";
 import { toBinViewProps } from "../lib/mgr/bin-view";
 import { toLocationViewProps } from "../lib/mgr/location-view";
 import { toLocationBinsViewProps } from "../lib/mgr/location-bins-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const BINS_NOTE = "Bins are the rooms and racks inside a location where stock sits. Every new location starts with Cold, Dry and Walk-in. Admin and Warehouse add, rename or remove bins on the location page.";
 
 describe("Locations list", () => {
@@ -47,8 +45,8 @@ describe("Locations list", () => {
     expect(model.rows).toEqual([]);
   });
 
-  it("the inventory drawing offers Add location, and each row opens its location with no Edit verb (inventory-L189)", () => {
-    const html = htmlOf(createElement(LocationsView, { model: toLocationsViewProps(locationsList) }));
+  it("offers Add location and location facts without an Edit verb", () => {
+    const html = htmlOf(createElement(LocationsView, { model: toLocationsViewProps(locationsList), linkRows: true }));
     expect(html).toMatch(/>Add location</);
     expect(html).not.toMatch(/>Edit</);
     expect(html).toMatch(/Warehouse/);
@@ -56,7 +54,7 @@ describe("Locations list", () => {
     expect(html).toMatch(/Taproom/);
     expect(html).toMatch(/Storage · Taproom · Warehouse · 11 taps · 3 bins/);
     expect(html).toMatch(/Settings/);
-    expect(html).not.toMatch(/href="\/locations\//);
+    expect(html).toContain(`href="/locations/${LOC_WAREHOUSE.id}"`);
     expect(html).not.toMatch(/→/);
   });
 
@@ -89,12 +87,6 @@ describe("Locations list", () => {
     expect(html).not.toMatch(/Add location/);
   });
 
-  it("the Locations inventory record is LocationsView", () => {
-    const body = screen("Locations").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Locations").body)).toBe(true);
-    expect(body.type).toBe(LocationsView);
-    expect(body.props.model).toEqual(toLocationsViewProps(locationsList));
-  });
 
   it("the live Locations page mounts LocationsView with no second E.* tree", () => {
     const src = readFileSync("app/(app)/locations/page.tsx", "utf8");
@@ -193,14 +185,6 @@ describe("Location detail", () => {
     expect(html).not.toMatch(/>Save location</);
   });
 
-  it("the Location detail inventory record is LocationView with LocationBinsView as its Bins section (#1507)", () => {
-    const body = screen("Location detail").body as { type: unknown; props: { model: unknown; bins: { type: unknown; props: { model: unknown } } } };
-    expect(body.type).toBe(LocationView);
-    expect(body.props.model).toEqual(toLocationViewProps(locationTaproom));
-    expect(body.props.bins.type).toBe(LocationBinsView);
-    expect(body.props.bins.props.model).toEqual(toLocationBinsViewProps(locationBinsTaproom));
-    expect(SCREENS.some((s) => s.name === "Location bins")).toBe(false);
-  });
 
   it("the live location page mounts LocationView readOnly", () => {
     const src = readFileSync("app/(app)/locations/[id]/page.tsx", "utf8");
@@ -380,9 +364,4 @@ describe("Bin sheet", () => {
     expect(src).toMatch(/remove=\{bin \? <RemoveBinControl/);
   });
 
-  it("the Bin inventory record is BinView", () => {
-    const body = screen("Bin").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(BinView);
-    expect(body.props.model).toEqual(toBinViewProps(binCold));
-  });
 });

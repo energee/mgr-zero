@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { AccountInvitationsView } from "../components/mgr/views/account-invitations";
 import { EntryView } from "../components/mgr/views/entry";
 import { passwordReturnHref, portalForgotPasswordModel, resetPasswordModel, toAcceptInviteViewProps, toSetPasswordViewProps } from "../lib/mgr/entry-view";
-import { expiredInvite } from "../lib/mgr/fixtures/entry";
+import { expiredInviteModel as expiredInvite } from "@/lib/mgr/entry-view";
 import NotFound, { metadata as notFoundMetadata } from "../app/not-found";
 
 it("keeps fixture dependencies out of live password and account entry pages", () => {

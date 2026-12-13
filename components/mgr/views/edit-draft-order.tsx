@@ -1,4 +1,4 @@
-// Shared saved-draft editor; inventory supplies fixtures, staff supplies authorized save effects.
+// Shared saved-draft editor; staff supplies authorized save effects.
 // A line it cannot save marks its SKU or quantity after blur (#1121).
 "use client";
 

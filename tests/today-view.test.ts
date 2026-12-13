@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
-import { todayWarehouse } from "../lib/mgr/fixtures/today";
+import { todayWarehouse } from "./fixtures/today";
 
 const item = (subjectId: string, dueAt: string | null, reason: TodayItem["reason"] = "fermentation_reading_overdue"): TodayItem => ({
   reason,
@@ -79,8 +79,8 @@ describe("Today due times", () => {
     ]);
   });
 
-  it("the warehouse inventory frame draws an overdue pick row with the attention dot (#1037)", () => {
-    // lib/mgr/fixtures/today.ts builds this row through toTodayViewProps from a get_today item.
+  it("Warehouse Today draws an overdue pick row with the attention dot (#1037)", () => {
+    // The test input builds this row through toTodayViewProps from a get_today item.
     const row = todayWarehouse.rows.find((r) => r.title === "ORD-0228");
     expect(row).toMatchObject({ customer: "Hillside Tavern", state: "Pick due", overdue: true, ships: "Sep 2", amount: "$1,240.00", detail: "", verb: "Pick", warning: true, icon: "package" });
     expect(row?.href).toBeUndefined();
@@ -123,7 +123,7 @@ describe("Today table", () => {
     const { createElement } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { TodayView } = await import("../components/mgr/views/today");
-    const { todaySales } = await import("../lib/mgr/fixtures/today");
+    const { todaySales } = await import("./fixtures/today");
     const markup = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
     const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));
     expect(body.match(/<tr\b/g)).toHaveLength(todaySales.rows.length);
@@ -134,7 +134,7 @@ describe("Today table", () => {
     const { createElement } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { TodayView } = await import("../components/mgr/views/today");
-    const { todaySales, todayTaproom } = await import("../lib/mgr/fixtures/today");
+    const { todaySales, todayTaproom } = await import("./fixtures/today");
     const heads = (model: typeof todaySales) => [...renderToStaticMarkup(createElement(TodayView, { model })).matchAll(/<th [^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<span class="sr-only">.*?<\/span>/g, ""));
     expect(heads(todaySales)).toEqual(["", "Item", "Customer", "State", "Ships", "Amount", "Detail", ""]);
     expect(heads(todayTaproom)).toEqual(["", "Item", "Detail", ""]);

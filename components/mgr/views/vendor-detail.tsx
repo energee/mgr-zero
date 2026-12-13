@@ -1,9 +1,8 @@
-// components/mgr/views/vendor-detail.tsx — one vendor's page (#1586), drawn
-// once for the inventory and the live route: its facts, its contracts
+// components/mgr/views/vendor-detail.tsx — one vendor's page (#1586): its facts, its contracts
 // read-only with the four drawdown numbers, its open purchase orders (left
 // out when the viewer's role cannot read orders), and its default materials.
 // Live passes VendorForm as the Edit action and links the email, each order and
-// each material; the inventory draws an Edit button, plain text and inert rows.
+// each material.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ContractsView } from "@/components/mgr/views/contracts";
@@ -26,7 +25,7 @@ export function VendorDetailView({ model, editAction, linkRows }: {
       {purchaseOrders && (
         <>
           {E.group("Open purchase orders")}
-          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} linkRows={linkRows} />}
+          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} />}
         </>
       )}
       {E.group("Default materials")}

@@ -26,10 +26,7 @@ export function PosSyncActions({ busy = false, label = "Sync Square", feedback, 
   </div>;
 }
 
-/** `connection` is the Connect Square control and `disconnect` the row's
- *  Disconnect; the app page passes working controls (a confirming dialog for
- *  Disconnect) and the inventory draws the plain views (#1509). The intro
- *  note shows only until Square is connected (#1518). */
+/** Disconnect uses a confirmation dialog (#1509). Show the intro only until Square is connected (#1518). */
 export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, connection, disconnect, paths }: {
   model: { connected: boolean; configured?: boolean; canDisconnect?: boolean; merchant: string; state: string; locations?: string; lastSync?: string; error?: string | null; oauthFailed?: boolean };
   sales?: PosSaleRow[]; coverage?: string[];

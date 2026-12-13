@@ -2,11 +2,63 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
-import { replenishmentDemo } from "../lib/mgr/fixtures/replenishment";
+import { replenishmentDemo } from "./fixtures/replenishment";
 import type { ReplenishmentViewModel } from "../lib/mgr/replenishment-view";
-import { parsPils } from "../lib/mgr/fixtures/pars";
+import { LOC_TAPROOM, RIDGELINE, SKU_PILS, TERESA } from "./fixtures/demo";
+import type { ParsSnapshot } from "@/lib/mgr/pars-view";
 import { toParsViewProps } from "../lib/mgr/pars-view";
 import { OUNCES_PER_BBL } from "../lib/volume";
+
+const ORDER_231 = "00000000-0000-4000-8000-000000000231";
+
+const ORDER_234 = "00000000-0000-4000-8000-000000000234";
+
+const CASE_BBL = (24 * 16) / OUNCES_PER_BBL;
+
+const parsPils: ParsSnapshot = {
+  shortfall: {
+    skuId: SKU_PILS.sku_id,
+    skuName: SKU_PILS.name,
+    atp: -6,
+    onHand: 22,
+    allocated: 28,
+  },
+  bblPerUnit: CASE_BBL,
+  unit: "case",
+  orderAllocations: [
+    {
+      id: "a-231",
+      qty: 10,
+      order_id: ORDER_231,
+      order_no: 231,
+      customers: { name: RIDGELINE.name },
+      write: "adjust_order_lines",
+    },
+    {
+      id: "a-234",
+      qty: 12,
+      order_id: ORDER_234,
+      order_no: 234,
+      customers: { name: TERESA.name },
+      write: "release_allocation",
+    },
+  ],
+  standing: [
+    {
+      id: "a-standing",
+      sku_id: SKU_PILS.sku_id,
+      qty: 6,
+      ref: LOC_TAPROOM.id,
+      skus: { name: SKU_PILS.name },
+      locations: { name: LOC_TAPROOM.name },
+    },
+  ],
+  par: {
+    location_id: LOC_TAPROOM.id,
+    location_name: LOC_TAPROOM.name,
+    par_qty: 8,
+  },
+};
 
 describe("Pars view", () => {
   it("maps signed ATP and reservation priority from the shortfall snapshot", () => {

@@ -52,8 +52,7 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
   </>;
 }
 
-/** `decide` is the live card, with its decision and editing. The inventory frame leaves it out, and so does
- *  the page of a change that is already decided, which passes false. */
+/** `decide` is the live card, with its decision and editing. Pass false for a change that has already been decided. */
 export function ProposalView({ model, decide, backHref }: { model: ProposalViewModel; decide?: ReactNode; backHref?: string }) {
   return <>
     {E.back("Changes to approve", "Review change", undefined, backHref)}

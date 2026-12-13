@@ -1,6 +1,5 @@
 // components/mgr/views/more.tsx — More landing. The model supplies role-filtered
-// live navs with hrefs, grouped under their area headings; inventory draws the
-// designed list unlinked.
+// live navs with hrefs, grouped under their area headings.
 import { Fragment } from "react";
 import { E } from "@/components/mgr/e";
 import { QuickBooksMark } from "@/components/mgr/brand-icons";

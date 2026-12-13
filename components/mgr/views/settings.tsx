@@ -4,8 +4,7 @@
 // three independently saved forms, unboxed and split by rules; the brewery's
 // gravity unit saves on tap under Brewery details.
 // Live slots SettingsForm / GravityUnitForm / AiModelSettingsForm / AgentsSettingsForm /
-// SuggestionSettingsForm / PortalFulfillmentForm; inventory paints the same form views
-// with fixture values.
+// SuggestionSettingsForm / PortalFulfillmentForm.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { QuickBooksMark, SlackMark, SquareMark } from "@/components/mgr/brand-icons";
@@ -39,11 +38,11 @@ export function SettingsView({
 }: {
   model: SettingsViewModel;
   breweryForm?: ReactNode;
-  /** Live: ReleaseSettingsForm. Inventory draws the section from model.releases. */
+  /** Live: ReleaseSettingsForm. */
   releaseForm?: ReactNode;
-  /** Live: PalletRulesForm. Inventory draws the section from model.pallets. */
+  /** Live: PalletRulesForm. */
   palletForm?: ReactNode;
-  /** Live: GravityUnitForm part="brewery". Inventory draws the chips from model.units. */
+  /** Live: GravityUnitForm part="brewery". */
   unitsForm?: ReactNode;
   fulfillmentForm?: ReactNode;
   aiModelForm?: ReactNode;

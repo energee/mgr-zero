@@ -14,7 +14,7 @@ const processor = createProcessor({ remarkPlugins: [remarkGfm] });
 // Explicit JSX only. Markdown headings, links, tables and fenced examples remain prose.
 // Keep this deliberately narrower than Fumadocs' complete component registry.
 const components: Record<string, true> = {
-  Screen: true, Card: true, Cards: true, Callout: true, DocIcon: true, ScreenExplorer: true, ScreenIndex: true,
+  Card: true, Cards: true, Callout: true, DocIcon: true,
 };
 const markdown: Record<string, true> = {
   root: true, paragraph: true, text: true, heading: true, thematicBreak: true, blockquote: true,
@@ -104,7 +104,10 @@ describe("non-evaluating MDX publication boundary", () => {
     "export const value = 1",
     '<Card title={x} />',
     '<Card title={"literal"} />',
-    '<Screen {...props} />',
+    '<Card {...props} />',
+    '<Screen name="Orders" />',
+    '<ScreenIndex kind="venues" />',
+    '<ScreenExplorer />',
     '<Card icon={<DocIcon name={process.env.X} />} />',
     '<Card icon={<DocIcon name="staff" {...props} />} />',
     '<Card icon={<DocIcon name="staff">{process.env.X}</DocIcon>} />',
@@ -112,7 +115,7 @@ describe("non-evaluating MDX publication boundary", () => {
     '<Card icon={(() => <DocIcon name="staff" />)()} />',
     '<Card icon={<Other name="staff" />} />',
     '<Card title={<DocIcon name="staff" />} />',
-    '<Screen icon={<DocIcon name="staff" />} />',
+    '<Callout icon={<DocIcon name="staff" />} />',
     '<include>../../.env</include>',
     '<include src="../../.env" />',
     '<script>alert(1)</script>',
@@ -179,11 +182,7 @@ description: |
   </Card>
 </Cards>
 
-<Screen name="Orders" />
-
-<ScreenIndex kind="venues" />
-
-<ScreenExplorer />
+![Order summary beside the catalog](/docs/images/order-summary.png)
 
 <DocIcon name="api" />
 

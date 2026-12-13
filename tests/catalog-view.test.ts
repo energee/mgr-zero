@@ -2,15 +2,13 @@ import { nameWithAlias } from "../lib/mgr/labels";
 // tests/catalog-view.test.ts — Catalog family adapters plus HTML.
 // Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { E } from "../components/mgr/e";
 import { BrandView } from "../components/mgr/views/brand";
 import { CatalogView } from "../components/mgr/views/catalog";
 import { FormatView } from "../components/mgr/views/format";
-import { FormatFixture } from "../components/mgr/fixture-adapters";
 import { FormatsView } from "../components/mgr/views/formats";
 import { ListControls } from "../components/mgr/list-controls";
 import { PackageBomView } from "../components/mgr/views/package-bom";
@@ -24,8 +22,8 @@ import {
   packageBomCase,
   skuHazyHalf,
   skuListHazy,
-} from "../lib/mgr/fixtures/catalog";
-import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "../lib/mgr/fixtures/demo";
+} from "./fixtures/catalog";
+import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "./fixtures/demo";
 import { toBrandViewProps, UNPRICED } from "../lib/mgr/brand-view";
 import { toCatalogScopes, toCatalogViewProps, UNCATEGORIZED } from "../lib/mgr/catalog-view";
 import "../lib/commands/all";
@@ -36,7 +34,6 @@ import { toPackageBomViewProps } from "../lib/mgr/package-bom-view";
 import { toSkuListViewProps } from "../lib/mgr/sku-list-view";
 import { barcodeOf } from "../lib/mgr/price-groups-view";
 import { toSkuViewProps, skuUpdateCommand, skuCreateCommand } from "../lib/mgr/sku-view";
-import { resolveTap } from "../lib/mgr/screen-links";
 import { formatVolume } from "../lib/volume";
 
 // A live brand name is a SheetLink, which reads the current address.
@@ -44,7 +41,6 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/catalog", useSearchPara
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const brandOf = (sku: { name: string }) => sku.name.split(" · ")[0];
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Catalog view", () => {
   it("maps list_brands onto separate style, ABV and SKU count fields", () => {
@@ -167,11 +163,6 @@ describe("Catalog view", () => {
   it("draws brands as whole-linked table rows with the alias under Brand", () => {
     const [first, ...rest] = catalogBrands.brands;
     const model = toCatalogViewProps({ ...catalogBrands, brands: [{ ...first!, alias: "Field Notes #14" }, ...rest] });
-    // Inventory brand rows are taps, never Catalog links (tests/mgr-screens.test.ts
-    // resolves the tap), and the table preserves horizontal containment.
-    const inert = htmlOf(createElement(CatalogView, { model }));
-    expect(inert).not.toMatch(/href="\/catalog\/brands\//);
-    expect(inert.match(/<button\b[^>]*data-tap[^>]*>Hazy IPA<\/button>/g)).toHaveLength(2);
     const html = htmlOf(createElement(CatalogView, { model, links: { brands: true, priceGroups: true, waterProfiles: true } }));
     expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""))).toEqual(["Brand", "Style", "ABV", "SKUs", "COLA"]);
     // One link per brand in the desktop table, then one in the phone list; each
@@ -259,8 +250,6 @@ describe("Catalog view", () => {
     expect(toCatalogScopes({ sort: "name", category: "", categories: [] }).map((s) => s.label)).toEqual(["Sort"]);
     const [, category] = toCatalogScopes({ sort: "name", category: "Gone", categories: ["Core"] });
     expect(category?.value).toBe("");
-    // The inventory passes no href, so its picks stay inert.
-    expect(category?.options.every((o) => o.href === undefined)).toBe(true);
   });
 
   it("draws search, then labeled Sort and Category selects, not tab rows", () => {
@@ -394,25 +383,12 @@ describe("Catalog view", () => {
     expect(html).not.toMatch(/POUR SLOT/);
   });
 
-  it("the Catalog inventory record is CatalogView", () => {
-    const body = screen("Catalog").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Catalog").body)).toBe(true);
-    expect(body.type).toBe(CatalogView);
-    expect(body.props.model).toEqual(toCatalogViewProps(catalogBrands));
-  });
 
-  it("the format create verb reads New format in sentence case, inventory and live alike (#1026)", () => {
-    expect(htmlOf(screen("Catalog").body)).toMatch(/>New format</);
-    expect(resolveTap(screen("Catalog"), "New format")).toBe("Format");
+  it("the format create verb reads New format in sentence case (#1026)", () => {
+    expect(htmlOf(createElement(CatalogView, { model: toCatalogViewProps(catalogBrands), formats: toFormatsViewProps(formatsInventory) }))).toMatch(/>New format</);
     expect(readFileSync("app/(app)/catalog/format-form.tsx", "utf8")).not.toMatch(/New Format/);
   });
 
-  it("a brand or format name opens its screen in the explorer", () => {
-    const packaged = formatsInventory.formats.filter((format) => format.basis === "packaged");
-    for (const row of toFormatsViewProps({ ...formatsInventory, formats: packaged }).rows) expect(resolveTap(screen("Catalog"), row.cells[0]!), row.cells[0]).toBe("Format");
-    for (const row of toFormatsViewProps(formatsInventory).rows) expect(resolveTap(screen("Formats"), row.cells[0]!), row.cells[0]).toBe("Format");
-    for (const brand of toCatalogViewProps(catalogBrands).brands) expect(resolveTap(screen("Catalog"), brand.name), brand.name).toBe("Brand");
-  });
 
 });
 
@@ -420,7 +396,6 @@ describe("Brand view", () => {
   it("uses brewery categories without supplying hardcoded choices", () => {
     expect(toBrandViewProps({ ...brandHazy, categories: ["Taproom only"] }).categoryOptions).toEqual(["Taproom only"]);
     expect(toBrandViewProps({ ...brandHazy, categories: undefined }).categoryOptions).toEqual([]);
-    expect(htmlOf(screen("Brand").body as ReactNode)).toContain("Manage categories");
   });
   it("maps list_brands onto style, ABV, category, price group, and Sells as", () => {
     const model = toBrandViewProps(brandHazy);
@@ -609,11 +584,6 @@ describe("Brand view", () => {
     expect(html).toMatch(/<details[^>]*><summary[^>]*><img alt="label"/);
   });
 
-  it("the Brand inventory record is BrandView", () => {
-    const body = screen("Brand").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(BrandView);
-    expect(body.props.model).toEqual(toBrandViewProps(brandHazy));
-  });
 });
 
 describe("SKU view", () => {
@@ -710,11 +680,6 @@ describe("SKU view", () => {
     expect(form).not.toMatch(/aria-label="UPC/);
   });
 
-  it("the SKU inventory record is SkuView", () => {
-    const body = screen("SKU").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(SkuView);
-    expect(body.props.model).toEqual(toSkuViewProps(skuHazyHalf));
-  });
 });
 
 describe("SKU list view", () => {
@@ -803,12 +768,6 @@ describe("SKU list view", () => {
     expect(page).toMatch(/backHref: `\/catalog\/brands\/\$\{id\}#sells-as`/);
   });
 
-  it("the SKU list inventory record is SkuListView", () => {
-    const body = screen("SKU list").body as { type: unknown; props: { model: unknown; createAction: unknown } };
-    expect(body.type).toBe(SkuListView);
-    expect(body.props.createAction).toBeNull();
-    expect(body.props.model).toEqual(toSkuListViewProps(skuListHazy));
-  });
 });
 
 describe("Formats view", () => {
@@ -861,11 +820,6 @@ describe("Formats view", () => {
     expect(html).not.toMatch(/→|Open format/);
   });
 
-  it("the Formats inventory record is FormatsView", () => {
-    const body = screen("Formats").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(FormatsView);
-    expect(body.props.model).toEqual(toFormatsViewProps(formatsInventory));
-  });
 });
 
 describe("Format view", () => {
@@ -899,12 +853,8 @@ describe("Format view", () => {
     expect(html).toContain("How many of this package fill one layer or pallet the way you load. Leave blank to skip. Advisory only.");
   });
 
-  it("the Format inventory record is FormatView through its fixture adapter", () => {
-    const body = screen("Format").body as { type: unknown; props: { children: { type: unknown; props: { model: unknown } } } };
-    expect(body.type).toBe(FormatFixture);
-    expect(body.props.children.type).toBe(FormatView);
-    expect(body.props.children.props.model).toEqual(toFormatViewProps(formatCan));
-    expect(htmlOf(body as ReactNode)).toMatch(/>Save format</);
+  it("shows Save format on the format form", () => {
+    expect(htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan) }))).toMatch(/>Save format</);
   });
 
   it("FormatView and CatalogCategoriesControl keep no fixture state", () => {
@@ -960,15 +910,10 @@ describe("Package BOM view", () => {
   it("draws no row verb unless the caller passes one", () => {
     const model = toPackageBomViewProps(packageBomCase);
     expect(htmlOf(createElement(PackageBomView, { model }))).not.toMatch(/data-row-action/);
-    expect(htmlOf(screen("Package BOM").body)).toMatch(/data-row-action[^>]*>Edit</);
+    expect(htmlOf(createElement(PackageBomView, { model, rowAction: E.act("Edit") }))).toMatch(/data-row-action[^>]*>Edit</);
     expect(readFileSync("app/(app)/catalog/formats/[id]/page.tsx", "utf8")).not.toMatch(/rowAction=/);
   });
 
-  it("the Package BOM inventory record is PackageBomView", () => {
-    const body = screen("Package BOM").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(PackageBomView);
-    expect(body.props.model).toEqual(toPackageBomViewProps(packageBomCase));
-  });
 
   it("the live format page mounts the shared PackageBomView", () => {
     const page = readFileSync("app/(app)/catalog/formats/[id]/page.tsx", "utf8");

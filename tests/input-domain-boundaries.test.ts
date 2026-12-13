@@ -9,10 +9,10 @@ import { pastPlanWarning } from "@/lib/mgr/schedule-batch-view";
 import { breweryDate } from "@/lib/date-format";
 import { WaterProfileView } from "@/components/mgr/views/water-profile";
 import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
-import { scheduleBatchHazy } from "@/lib/mgr/fixtures/production";
+import { scheduleBatchHazy } from "./fixtures/production";
 import { approvalNumberError, colaUrl } from "@/lib/mgr/brand-approval-view";
 import { BrandApprovalView } from "@/components/mgr/views/brand-approval";
-import { brandApprovalStout } from "@/lib/mgr/fixtures/compliance";
+import { brandApprovalStout } from "./fixtures/compliance";
 describe("typed decimal notation", () => {
   it.each(["1e3", "1E3", "1e-3"])("rejects %s before numeric conversion", value => {
     expect(isNumber(value)).toBe(false);

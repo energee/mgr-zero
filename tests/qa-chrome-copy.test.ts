@@ -15,8 +15,8 @@ import { LicensesView } from "@/components/mgr/views/licenses";
 import { toContractsViewProps } from "@/lib/mgr/contracts-view";
 import { toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
 import { toLicensesViewProps } from "@/lib/mgr/licenses-view";
-import { licensesDemo } from "@/lib/mgr/fixtures/compliance";
-import { pricingGrid } from "@/lib/mgr/fixtures/pricing";
+import { licensesDemo } from "./fixtures/compliance";
+import { pricingGrid } from "./fixtures/pricing";
 import { taproomTodayRows } from "@/lib/mgr/taproom-today";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));

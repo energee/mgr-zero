@@ -1,7 +1,7 @@
 // lib/mgr/batches-view.ts — view-model for the Batches Work list: one structured
 // row per batch (BatchesView draws the register from these fields) and one per vessel.
 import type { EmptyState } from "./empty-state";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { batNo } from "@/lib/mgr/doc-no";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { formatLatestReading, type VesselReading } from "./vessel-detail-view";
@@ -56,7 +56,6 @@ export type BatchesViewModel = {
   empty?: EmptyState;
   workChips: string[];
   workChipIndex: number;
-  workTabs: Record<string, string>;
 };
 
 export type BatchesSnapshot = {
@@ -82,7 +81,6 @@ export function toBatchesViewProps(s: BatchesSnapshot): BatchesViewModel {
     empty: s.empty ?? ([planned, active, s.completed, s.cancelled].every(rows => !rows?.length) ? { title: "No batches yet" } : undefined),
     workChips: WORK_CHIPS,
     workChipIndex: 3,
-    workTabs: WORK_TABS,
   };
 }
 

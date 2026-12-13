@@ -1,7 +1,6 @@
 // components/mgr/views/invoices.tsx — the staff Invoices register, drawn by the
 // shared RecordTable from structured invoice facts; financial detail is never
-// recovered from display text. The document number is each row's one link; a
-// row without an href (the inventory) draws it as an inert tap. Filters and
+// recovered from display text. The document number is each row's one link. Filters and
 // invoices lead; healthy QuickBooks status follows. Eligible rows carry Record payment.
 // A customer filter (from the customer page's Open balance) names the customer with Clear.
 import { Fragment, type ReactNode } from "react";
@@ -33,8 +32,7 @@ function accounting(row: InvoiceListRow) {
   </div>;
 }
 
-/** A row's Record payment control: the live form from the caller; null for a
- *  viewer who may not record payments; undefined (the inventory) the inert button. */
+/** Pass null for viewers who may not record payments. */
 type RecordPaymentSlot = null | ((row: InvoiceListRow) => ReactNode);
 
 /** The Payment fact, with Record payment under it on a row that takes one. */
@@ -51,7 +49,6 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
     rows={rows.map(row => ({
       key: row.id,
       href: row.href,
-      to: "Invoice",
       // INV- already says invoice; only the exception is labeled.
       note: row.document.kind === "credit_memo" ? "Credit memo" : undefined,
       cells: [
@@ -78,12 +75,7 @@ function emptyRegister(status: InvoiceFilter | undefined, customer: string | und
   return E.blank({ title: "No invoices yet" });
 }
 
-/** The staff Invoices register. `sync` is the manual sync control: the live
- *  page passes its QboSyncButton, the inventory a QboSyncView with fixture
- *  status; omitted, a static QboSyncView is drawn. `statusOptions` supplies
- *  linked live filters or inert fixture choices. `recordPayment` supplies
- *  the live payment form; omitted draws the inert button, null hides it.
- *  `customer` names the customer list_invoices was filtered to. */
+/** The register receives its sync control, status filters and payment forms. `customer` identifies the list_invoices filter. */
 export function InvoicesView({ rows, backHref, connection, sync, pagination, status, statusOptions = invoiceStatusOptions(false), recordPayment, customer }: { pagination?: HistoryNavigationProps; rows: InvoiceListRow[]; backHref?: string; connection?: { connected: boolean; configured?: boolean; reconnect?: boolean; detail: string; connectHref?: string; canConnect: boolean }; sync?: ReactNode; status?: InvoiceFilter; statusOptions?: ScopeOption[]; recordPayment?: RecordPaymentSlot; customer?: { name: string; clearHref?: string } }) {
   let connectAction: ReactNode = null;
   if (connection && !connection.connected) {
@@ -102,7 +94,7 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
     {/* A missing connection is a next step, so it leads; a healthy status follows the rows. */}
     {connection && !connection.connected && quickbooks}
     {(rows.length > 0 || status || customer) && <ScopePick label="Show" value={status ?? "all"} options={statusOptions} />}
-    {customer && <CustomerScope {...customer} to="Invoices" />}
+    {customer && <CustomerScope {...customer} />}
     {connection && !connection.connected && connection.reconnect && E.info("Payment status may be stale until QuickBooks is reconnected and synced.")}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name)}
     <HistoryNavigation {...pagination} />

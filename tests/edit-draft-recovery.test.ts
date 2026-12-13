@@ -5,7 +5,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ run, busy: false, error: null }) }));
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
-import { editDraftOrder } from "@/lib/mgr/fixtures/edit-draft-order";
+import { editDraftOrder } from "./fixtures/edit-draft-order";
 it("mounts the shared editor and scopes its command recovery to the saved order", () => {
   const node = EditDraftForm({ orderId: "saved-order", model: editDraftOrder });
   expect(node.type).toBe(EditDraftOrderView);

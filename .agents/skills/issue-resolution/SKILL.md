@@ -38,8 +38,7 @@ TDD skill: add the smallest regression that fails for the reported behavior,
 observe RED, fix the shared root cause, then observe GREEN. Update customer docs
 when the visible behavior changes.
 
-For screen work, also use `.agents/skills/screen-parity/SKILL.md`; it owns the
-inventory/live composition contract and exact proof suite.
+For UI work, use the live route and the proof in AGENTS.md “Live UI development”.
 
 ### Address review findings
 
@@ -82,7 +81,7 @@ a RED test for equivalent-history bookkeeping.
 Run the repository-prescribed tests for the affected area, then typecheck and
 lint. For UI changes, use `.agents/skills/browse/SKILL.md` against the port
 printed by this worktree's dev server, with the branch-derived browser session;
-inspect the relevant live route and inventory frame, then close the session and
+inspect the relevant live route on phone and desktop, then close the session and
 server.
 
 Before committing, inspect `git status`, `git diff`, and `git diff --check`.
