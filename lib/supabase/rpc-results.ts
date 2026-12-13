@@ -3,6 +3,7 @@
 import type { Database } from "./database.generated";
 import type { TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import type { CommandPreview } from "@/lib/commands/registry";
+import type { SlackBotSettings } from "@/lib/commands/chat";
 
 // A saved count line's effective ledger movement type; null when the line matched stock.
 export type TaproomLineMovementType = Database["public"]["Enums"]["movement_type"] | null;
@@ -23,6 +24,12 @@ export type TaproomCount = {
 type InvoicePaymentResult = { paymentId: string; invoiceId: string; balanceCents: number };
 
 export type RpcResults = {
+  get_slack_bot_settings: SlackBotSettings;
+  set_slack_bot_settings: SlackBotSettings;
+  list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];
+  reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
+  claim_slack_run: { id: string; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
+  lease_slack_grant: { accessToken: string } | { lease: string; refreshToken: string | null } | null;
   get_keg_report_aging: {
     aging: { bucket: string; kegs: number; deposit_cents: number }[];
     bySize: { pool_id: string; keg_size: string; qty: number }[];

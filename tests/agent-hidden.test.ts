@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import "@/lib/commands/all";
 import { isProposable } from "@/lib/commands/agent-proposals";
-import { listTools } from "@/lib/commands/registry";
+import { getCommandDefinition, listTools } from "@/lib/commands/registry";
 
 // Credential and provider code is always imported dynamically, so the registry stays
 // provider-free (lib/commands/portal.ts). TTB's registry is the one static exception.
@@ -41,6 +41,29 @@ describe("what agents cannot reach", () => {
 
   it("hides every query that reaches beyond the database", () => {
     expect(queriesReachingOutside().filter(name => !hidden.has(name))).toEqual([]);
+  });
+
+  it("reserves MGR bot settings for admins and hides them from agent tools and proposals", () => {
+    for (const name of ["get_slack_bot_settings", "set_slack_bot_settings"]) {
+      expect(hidden).toContain(name);
+      expect(getCommandDefinition(name)?.roles).toEqual(["admin"]);
+      expect(isProposable(name)).toBe(false);
+    }
+  });
+
+  it("requires a real Slack channel ID and explicit disconnection with both switches off", () => {
+    const schema = getCommandDefinition("set_slack_bot_settings")!.input;
+    expect(schema.parse({ connected: true, channel: "C0123456789" })).toEqual({
+      connected: true, channel: "C0123456789", repliesEnabled: false, agentEnabled: false,
+    });
+    expect(schema.safeParse({ connected: true, channel: "G1234567", agentEnabled: true, repliesEnabled: false }).success).toBe(true);
+    for (const channel of ["", "#general", "D0123456789", "C123456", "C123456789012345678901", "Cabcdefg", "C1234567\n"]) {
+      expect(schema.safeParse({ connected: true, channel }).success, channel).toBe(false);
+    }
+    expect(schema.safeParse({ connected: false, channel: "" }).success).toBe(true);
+    expect(schema.safeParse({ connected: false, channel: "C0123456789" }).success).toBe(false);
+    expect(schema.safeParse({ connected: false, channel: "", repliesEnabled: true }).success).toBe(false);
+    expect(schema.safeParse({ connected: false, channel: "", agentEnabled: true }).success).toBe(false);
   });
 
   it("hides a person's Ask MGR history and Slack link details", () => {

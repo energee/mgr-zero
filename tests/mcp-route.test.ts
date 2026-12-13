@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as resourceMetadata } from "@/app/.well-known/oauth-protected-resource/api/mcp/route";
 import { POST } from "@/app/api/mcp/route";
 import { API, client, connectAgent } from "./agent-oauth";
-import { makeBrewery, makeStaff, sql } from "./helpers";
+import { admin, asUser, makeBrewery, makeStaff, sql } from "./helpers";
 
 const call = (method: string, params: unknown, token?: string) => POST(new Request("http://localhost/api/mcp", {
   method: "POST",
@@ -66,7 +66,45 @@ describe("/api/mcp", () => {
 
   it("offers the agent tools", async () => {
     const { tools } = await resultOf(await call("tools/list", {}, token));
-    expect(tools.map((t: { name: string }) => t.name).sort()).toEqual(["describe_operation", "find_operations", "get_started", "leave_note", "propose_command", "run_query", "search_guide"]);
+    expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      "describe_operation", "find_operations", "get_started", "leave_note", "list_slack_messages",
+      "mark_slack_message_handled", "propose_command", "react_to_slack_message", "reply_in_slack_thread", "run_query", "search_guide",
+    ]);
+  });
+
+  it("binds Slack MCP tools and a pending proposal to the admin's configured channel", async () => {
+    const channel = "C0123456789";
+    const ts = "1800000000.123456";
+    vi.stubEnv("SLACK_MGR_TEAM_ID", "T1");
+    vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-test");
+    vi.stubEnv("SLACK_MGR_SIGNING_SECRET", "fixture");
+    vi.stubEnv("SLACK_MGR_BREWERY_ID", breweryId);
+    vi.stubEnv("SLACK_MGR_CHANNEL_ID", channel);
+    vi.stubEnv("APP_URL", "https://mgr.test");
+    try {
+      const db = await asUser(email);
+      expect((await db.rpc("set_slack_bot_settings", { p_brewery: breweryId, p_channel: channel, p_connected: true,
+        p_replies_enabled: false, p_agent_enabled: false, p_request_id: crypto.randomUUID() })).error).toBeNull();
+      expect((await admin.rpc("enqueue_slack_message", { p_brewery: breweryId, p_channel: channel, p_ts: ts,
+        p_thread: ts, p_user: "U1", p_text: "Add storage" })).error).toBeNull();
+      const warehouse = await connectAgent((await makeStaff(breweryId, "warehouse")).email);
+      expect((await tool(warehouse.token, "list_slack_messages")).body.code).toBe("permission_denied");
+      const [message] = (await tool(token, "list_slack_messages")).body.messages;
+      const { messageId } = message;
+      expect(message).toMatchObject({ ts, thread_ts: ts, text: "Add storage" });
+      expect((await tool(token, "reply_in_slack_thread", { messageId, purpose: "confirm", text: "Add storage" })).isError).toBe(true);
+      expect((await tool(token, "react_to_slack_message", { messageId, emoji: "eyes" })).isError).toBe(true);
+      const { body } = await tool(token, "propose_command", {
+        name: "create_location", input: { name: "West", uses: ["storage"] }, slackMessageId: messageId,
+      });
+      expect(body.status).toBe("awaiting_approval");
+      expect((await tool(token, "run_query", { name: "get_proposal_status", input: { proposalId: body.proposalId } })).body.data)
+        .toMatchObject({ status: "pending", slackChannel: channel, slackThreadTs: ts });
+      expect((await tool(token, "mark_slack_message_handled", { messageId })).isError).toBe(false);
+      expect((await tool(token, "list_slack_messages")).body.messages).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("tells a fresh agent who it acts for and where", async () => {
