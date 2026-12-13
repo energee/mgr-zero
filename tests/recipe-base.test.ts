@@ -104,6 +104,10 @@ describe("a final recipe's version", () => {
       .rejects.toThrow("a recipe version needs brewhouse efficiency and yeast attenuation");
   });
 
+  it("takes no efficiency or attenuation", async () => {
+    await expect(finalVersion(finalId, { brewhouseEfficiency: 0.75, yeastAttenuation: 0.78 })).rejects.toThrow("a recipe that starts from a base has no brew day");
+  });
+
   it("cannot be scheduled for a brew day", async () => {
     const version = await finalVersion(finalId);
     await expect(runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: "2026-09-01", plannedBbl: 6 }, ctx))

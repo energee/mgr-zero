@@ -242,12 +242,14 @@ const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r),
 /** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive), at most `limit` of each:
  *  what the title and description show. Postgres filters both reads; the brand one embeds the brand !inner, so only
  *  recipes whose brand matched come back. A recipe found by both is returned once. */
-export async function recipesMatching(ctx: Ctx, regex: string, limit: number): Promise<RecipeRow[]> {
+export async function recipesMatching(ctx: Ctx, regex: string, limit: number, bases = false): Promise<RecipeRow[]> {
   const pattern = quotedRegex(regex);
+  // bases: only recipes that start from no base.
+  const only = <Q extends { is(column: string, value: null): Q }>(q: Q) => bases ? q.is("base_recipe_id", null) : q;
   const [byName, byBrand] = await Promise.all([
-    rows<RecipeRow>(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId).regexIMatch("name", regex).limit(limit)),
-    rows<RecipeRow>(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
-      .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" }).limit(limit)),
+    rows<RecipeRow>(only(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId).regexIMatch("name", regex)).limit(limit)),
+    rows<RecipeRow>(only(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
+      .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" })).limit(limit)),
   ]);
   return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
 }
@@ -263,9 +265,7 @@ defineQuery({
   }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const all = ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId);
-    const matched = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000) : await rows<RecipeRow>(i.bases ? all.is("base_recipe_id", null) : all);
-    // recipesMatching also serves search, so with q the bases filter is applied to the rows it found.
-    const found = i.q && i.bases ? matched.filter((r) => r.base_recipe_id === null) : matched;
+    const found = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000, i.bases) : await rows<RecipeRow>(i.bases ? all.is("base_recipe_id", null) : all);
     if (found.length === 0) return [];
     // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
     const recipes = found.map(titled).sort((a, b) =>

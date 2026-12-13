@@ -38,7 +38,7 @@ export type SplitRecipeChoice = { id: string; brand_id: string | null; title: st
  *  version (the batch takes the latest). With no such recipe, several, or one with no version, none: the same rule as
  *  split_batch in 20261212230000_recipe_base.sql. `recipes` is the brewery's whole list_recipes (no q), so a recipe's
  *  base is in it too; baseTitle is that base's title, null for a recipe with no base. */
-export function splitRecipe<T extends SplitRecipeChoice>(brandId: string, recipes: T[]): (T & { baseTitle: string | null }) | null {
+export function splitRecipe(brandId: string, recipes: SplitRecipeChoice[]): (SplitRecipeChoice & { baseTitle: string | null }) | null {
   const brewing = recipes.filter(recipe => recipe.brand_id === brandId);
   const [recipe] = brewing;
   if (brewing.length !== 1 || !recipe.latest_version_id) return null;

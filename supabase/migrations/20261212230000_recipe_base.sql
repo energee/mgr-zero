@@ -103,9 +103,10 @@ begin
     -- A final recipe is what goes in after the split. batch_bbl is the size it is written for, and
     -- water_additions is always sent, so neither counts as brew-day process.
     if jsonb_array_length(p_mash_schedule) > 0 or p_boil_minutes is not null
+      or p_brewhouse_efficiency is not null or p_yeast_attenuation is not null
       or jsonb_strip_nulls(p_process) - 'batch_bbl' - 'water_additions' <> '{}'::jsonb
       or jsonb_array_length(coalesce(p_process->'water_additions', '[]'::jsonb)) > 0 then
-      raise exception 'a recipe that starts from a base has no brew day: leave out the mash, boil and water';
+      raise exception 'a recipe that starts from a base has no brew day: leave out the mash, boil, water and assumptions';
     end if;
     if exists (select 1 from jsonb_array_elements(p_ingredients) line where line->>'stage' in ('mash', 'boil', 'whirlpool')) then
       raise exception 'a recipe that starts from a base takes only additions after knockout';
@@ -249,8 +250,10 @@ begin
   perform private.lock_cellar_workflow(p_brewery);
   select * into v_row from public.batches where id = p_batch and brewery_id = p_brewery for update;
   if v_row.id is null then raise exception 'batch not found'; end if;
-  -- A transfer stamps brewed_on on the batch it starts; a brew day also writes a brew record.
-  if v_row.brewed_on is null or exists (select 1 from public.brew_records where batch_id = p_batch) then
+  -- A transfer stamps brewed_on on the batch it starts; a brew day also writes a brew record. A batch
+  -- brewed before brew records existed has none either, but its tank opened with its knockout.
+  if v_row.brewed_on is null or exists (select 1 from public.brew_records where batch_id = p_batch)
+    or exists (select 1 from public.vessel_occupancies where batch_id = p_batch and initial_bbl > 0) then
     raise exception 'only a batch that started from a transfer can change its recipe';
   end if;
   if v_row.closed_at is not null or v_row.cancelled_at is not null then

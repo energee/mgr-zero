@@ -109,11 +109,11 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     }} />;
   }
   const confirmedBbl = currentBrewRecords(history.records).reduce((sum, record) => sum + record.initial_bbl, 0);
-  // A batch started from a transfer has no knockout: its volume is the barrels transferred in.
   // A batch started from a transfer: its recipe (plan.version is the batch's recipe version), and the pick that changes it.
   const batchRecipe = recipes?.find(recipe => recipe.id === plan.plan.version?.recipe_id);
   const recipeOptions = recipes && canRun(ctx, "set_batch_recipe") ? batchRecipeOptions(batch, startedFrom, recipes) : null;
   const recipePick = recipeOptions && <BatchRecipe batchId={batch.id} recipeId={batchRecipe?.id ?? ""} options={recipeOptions} />;
+  // A batch started from a transfer has no knockout: its volume is the barrels transferred in.
   const initialBbl = history.records.length ? String(confirmedBbl) : startedFrom ? String(startedFrom.bbl) : occupancy ? String(Number(occupancy.initial_bbl)) : recorded ? "" : String(plannedBbl);
   const brewedOn = batch.brewed_on ?? (recorded ? "" : today);
   const model = {

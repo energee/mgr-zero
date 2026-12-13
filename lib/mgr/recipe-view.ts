@@ -280,7 +280,7 @@ export function draftBlocker(input: {
   return submitReason([...needs.filter(([missing]) => missing).map(([, need]) => need), ...timings]);
 }
 
-const pctToFraction = (s: string) => Number(s) / 100;
+export const pctToFraction = (s: string) => Number(s) / 100;
 
 /** What Save sends to create_recipe_version for this draft: the ready lines, the schedules, the batch size, the
  *  process numbers and water, and the two assumptions typed as percents, sent as fractions. A final recipe (one that
