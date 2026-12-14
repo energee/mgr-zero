@@ -13,7 +13,8 @@ import { sha256 } from "@/lib/hash";
 import { connectAgent } from "./agent-oauth";
 import { asUser, makeBrewery, makeStaff, sql } from "./helpers";
 
-const { scheduled } = vi.hoisted(() => ({ scheduled: vi.fn() }));
+const { scheduled, cooldown } = vi.hoisted(() => ({ scheduled: vi.fn(), cooldown: vi.fn() }));
+vi.mock("node:timers/promises", async importOriginal => ({ ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: cooldown }));
 vi.mock("next/server", async importOriginal => ({ ...await importOriginal<typeof import("next/server")>(), after: scheduled }));
 const channel = "C12345678";
 const root = "1800000000.000001";
@@ -30,6 +31,22 @@ function signed(payload: unknown, offset = 0, key = secret) {
 function deliver(event: Record<string, unknown> = {}, team = "T1") {
   return POST(signed({ type: "event_callback", team_id: team, authorizations: [{ user_id: "UBOT", is_bot: true }],
     event: { type: "message", channel_type: "channel", channel, ts: root, user: "U1", text: "Add a warehouse", ...event } }));
+}
+function interceptProviders(tools: { name: string; input: Record<string, unknown> }[]) {
+  const original = fetch;
+  const posts: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) === "https://api.anthropic.com/v1/messages") {
+      const tool = tools.shift();
+      return Response.json({ content: [{ type: "tool_use", id: tool?.name, ...tool }], stop_reason: "tool_use", usage: { input_tokens: 22, output_tokens: 3 } });
+    }
+    if (String(url) === "https://slack.com/api/chat.postMessage") {
+      posts.push(JSON.parse(String(init?.body)));
+      return Response.json({ ok: true, channel, ts: `1800000001.00000${posts.length}` });
+    }
+    return original(url, init);
+  });
+  return posts;
 }
 async function setup(automatic = false) {
   const breweryId = (await makeBrewery()).id;
@@ -57,7 +74,7 @@ async function setup(automatic = false) {
   return { agent, ctx, owner, settings, breweryId, pending, age };
 }
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); scheduled.mockClear(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); scheduled.mockClear(); cooldown.mockReset(); });
 
 describe("MGR bot", () => {
   it("verifies the exact signed challenge, rejects stale, future and forged requests, and protects recovery", async () => {
@@ -178,28 +195,38 @@ describe("MGR bot", () => {
     expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["completed", "completed"]);
   });
 
+  it.each(["resume", "cancel"])("respects another invocation's reply limit and the kill switch: %s", async mode => {
+    const { breweryId, ctx, age, pending, settings } = await setup(true);
+    const posts = interceptProviders([
+      { name: "reply_in_slack_thread", input: { purpose: "confirm", text: "West is the corrected name." } },
+      { name: "mark_slack_message_handled", input: {} },
+    ]);
+    await deliver();
+    const first = (await pending())[0];
+    await deliver({ ts: reply, thread_ts: root, text: "I meant West" });
+    await postInSlack(ctx, first.messageId, { purpose: "clarify", text: "Which name?" });
+    await unwrap(ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: first.messageId }));
+    age();
+    cooldown.mockImplementationOnce(async () => {
+      sql(`update private.slack_posts set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
+      if (mode === "cancel") await settings(false);
+    });
+    await processSlackThread(root);
+    expect(cooldown).toHaveBeenCalledOnce();
+    expect(posts).toHaveLength(mode === "resume" ? 2 : 1);
+    expect(await pending()).toHaveLength(mode === "resume" ? 0 : 1);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([mode === "resume" ? "completed" : "cancelled"]);
+  });
+
   it("runs one agent for the burst, proposes but never executes, and records usage and the actual reply", async () => {
     const { breweryId, age, pending } = await setup(true);
     await deliver(); await deliver({ ts: reply, thread_ts: root, text: "Call it West" }); age();
-    const tools = [
+    const posts = interceptProviders([
       { name: "run_query", input: { name: "get_today", input: {} } },
       { name: "propose_command", input: { name: "create_location", input: { name: "West", uses: ["warehouse"] } } },
       { name: "reply_in_slack_thread", input: { purpose: "proposal", text: "adding West as a warehouse" } },
       { name: "mark_slack_message_handled", input: {} },
-    ];
-    const original = fetch;
-    const posts: unknown[] = [];
-    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) === "https://api.anthropic.com/v1/messages") {
-        const tool = tools.shift();
-        return Response.json({ content: [{ type: "tool_use", id: tool?.name, ...tool }], stop_reason: "tool_use", usage: { input_tokens: 22, output_tokens: 3 } });
-      }
-      if (String(url) === "https://slack.com/api/chat.postMessage") {
-        posts.push(JSON.parse(String(init?.body)));
-        return Response.json({ ok: true, channel, ts: "1800000001.000001" });
-      }
-      return original(url, init);
-    });
+    ]);
     await processSlackThread(root); await deliver(); await processSlackThread(root);
     const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
     expect(run.status, JSON.stringify(run.events)).toBe("completed");

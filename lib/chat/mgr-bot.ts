@@ -63,13 +63,20 @@ export async function handleSlackMessage(ctx: Ctx, messageId: string) {
 }
 
 /** Channel and timestamps are derived exclusively from a stored human message. */
-export async function postInSlack(ctx: Ctx, messageId: string, action: Reply | z.infer<typeof slackReaction>) {
+export async function postInSlack(ctx: Ctx, messageId: string, action: Reply | z.infer<typeof slackReaction>, waitForReplySlot?: () => Promise<void>) {
   const reaction = "emoji" in action;
   const text = reaction ? action.emoji : replyText(action);
-  const target = (await unwrap(ctx.db.rpc("reserve_slack_post", {
+  const reserve = () => unwrap(ctx.db.rpc("reserve_slack_post", {
     p_brewery: ctx.breweryId, p_message: messageId, p_text: text, p_reaction: reaction,
     p_proposal: !reaction && action.purpose === "proposal" ? action.proposalId : undefined,
-  })))!;
+  }));
+  // Only the pre-send reservation can be retried. Never replay a Slack request
+  // or a later audit write, even if the provider's response was lost.
+  const target = (await reserve().catch(async (error: unknown) => {
+    if (!waitForReplySlot || reaction || !(error instanceof CommandError) || error.code !== "conflict") throw error;
+    await waitForReplySlot();
+    return reserve();
+  }))!;
   const method = reaction ? "reactions.add" : "chat.postMessage";
   const response = await fetch(`https://slack.com/api/${method}`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
