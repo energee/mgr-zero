@@ -257,8 +257,11 @@ describe("what goes in on brew day", () => {
     // A liquid in whole packs reads its volume the same way.
     const [bottles] = brewDayMoments([{ ...citra, pack: { perBbl: 1 / 22, factor: 0.5, unit: "L", packName: "bottle" } }], undefined, 22)[0].rows;
     expect(bottles).toMatchObject({ amount: "2 bottles", inUnit: "1 L" });
-    // A material counted in each has no unit amount to add: "1 bottle" says all that "1 each" would.
+    // A pack of one unit has no unit amount to add: "1 bottle" says all that "1 each" would.
     expect(rows["Hop extract"]).toMatchObject({ amount: "1 bottle", inUnit: undefined, share: undefined });
+    // A pack of many does: two boxes of 500 are 1,000 each.
+    const [labels] = brewDayMoments([{ ...extract, pack: { perBbl: 1000 / 22, factor: 500, unit: "each", packName: "box" } }], undefined, 22)[0].rows;
+    expect(labels).toMatchObject({ amount: "2 boxes", inUnit: "1,000 each" });
     // Not whole packs: the amount is already in its unit.
     expect(rows["Citra"].amount).toBe("8.8 lb");
     expect(rows["Citra"].inUnit).toBeUndefined();

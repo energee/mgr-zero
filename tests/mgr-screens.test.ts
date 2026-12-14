@@ -194,7 +194,7 @@ describe("Product views and shared controls", () => {
     // reads its amount in its unit too, written twice as a grain's is.
     expect(recipe).toMatch(/Boil, 60 min\s+Edit\s+Magnum\s+2\.2 lb\s+Boil, 10 min\s+Edit\s+Citra\s+8\.8 lb\s+Whirlpool\s+Edit\s+Citra\s+44 lb\s+1 box\s+44 lb/);
     // The cellar: the pitch, the dry hops by day, then packaging. A box and a quarter offers Round down and up, named in the pack word.
-    // A pitch is counted in each, so it reads its count alone.
+    // A pitch is one each, so it reads its count alone.
     expect(recipe).toMatch(/18 days from pitch to package\./);
     expect(recipe).toMatch(/Pitch\s+Edit\s+House ale yeast\s+1 pitch\s+Day 3\s+Edit\s+Citra\s+88 lb\s+2 boxes\s+88 lb\s+Day 3\s+Edit\s+Mosaic\s+55 lb\s+Round to 1 box\s+Round to 2 boxes\s+Packaging\s+Edit\s+Biofine\s+2 L/);
     const at = (label: string) => recipe.indexOf(label);

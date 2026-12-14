@@ -218,8 +218,8 @@ export function cellarProfile(stages: readonly FermentationStage[], lines: reado
 
 /** One thing that goes in. `amount` is for the batch once the recipe has a batch size ("23 bags"), else per bbl
  *  ("57.5 lb / bbl"); the recipe's water is its own amount ("600 gal"). A grain line also reads its `share` of the
- *  grain bill. `inUnit` is the batch amount in the material's unit, a weight or a volume ("1,265 lb", "2 L"), set
- *  when `amount` reads in packs and the unit is not "each". `line` is the ingredient line the row reads; a row without one is the recipe's water. */
+ *  grain bill. `inUnit` is the batch amount in the material's unit, a weight, volume or count ("1,265 lb", "2 L",
+ *  "1,000 each"), set when `amount` reads in packs, unless a pack is one each. `line` is the ingredient line the row reads; a row without one is the recipe's water. */
 export type GoesInRow = { key: string; title: string; amount: string; inUnit?: string; share?: string; line?: RecipeIngredientView };
 /** The rows that go in at one moment ("Mash-in", "Boil, 10 min", "Day 3"). */
 export type GoesInMoment = { when: string; rows: GoesInRow[] };
@@ -237,9 +237,10 @@ function lineRow(line: RecipeIngredientView, bbl: number): GoesInRow {
   // batchTotalText leaves an amount that is not whole packs in its unit. Then the unit reading is the row's amount.
   const inPacks = amount !== `${qty} ${line.pack.unit}`;
   if (!inPacks) return { key: line.key, title: line.title, amount: inUnit, share, line };
-  // A count of packs also reads the amount in its unit: "2 boxes" with "88 lb". A material counted in each has
-  // nothing to add: "1 bottle" says all that "1 each" would.
-  return { key: line.key, title: line.title, amount, inUnit: line.pack.unit === "each" ? undefined : inUnit, share, line };
+  // A count of packs also reads the amount in its unit: "2 boxes" with "88 lb". A pack of one each has nothing to
+  // add: "1 bottle" says all that "1 each" would.
+  const oneEach = line.pack.unit === "each" && line.pack.factor === 1;
+  return { key: line.key, title: line.title, amount, inUnit: oneEach ? undefined : inUnit, share, line };
 }
 
 /** The moments that are worth saying: those with a row. */
