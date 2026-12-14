@@ -89,7 +89,9 @@ links the proposal to the thread and adds the approval reminder.
 Do not include links, mentions, private records or query results in Slack.
 Use one plain line under 400 characters. An eyes reaction is optional.
 After success, call mark_slack_message_handled once for the entire batch.
-On failure, stop and report the error in the task session. Do not retry.
+Correct a rejected input or purpose only when MGR confirms no action
+occurred. If replies are disabled, skip reactions and leave requests for
+manual review. On uncertain delivery, stop and report it. Never replay.
 ```
 
 3. Save the [Fire URL and one-time token](https://code.claude.com/docs/en/routines#add-an-api-trigger)

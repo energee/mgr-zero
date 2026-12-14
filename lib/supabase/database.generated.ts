@@ -6273,7 +6273,7 @@ isOneToOne: false
             }[]
                            },
 "slack_routine_step":
-{ Args: { "p_brewery": string,"p_run": string,"p_tool": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_command"?: string,"p_input"?: Json,"p_purpose"?: string,"p_run": string,"p_tool": string }; Returns: Json
                            },
 "snooze_notification":
 { Args: { "p_brewery": string,"p_delivery": string,"p_request_id": string,"p_until": string }; Returns: Json

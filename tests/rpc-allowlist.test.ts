@@ -53,7 +53,7 @@ const AUTHENTICATED_RPCS = [
   "list_slack_messages(uuid)",
   "mark_slack_message_handled(uuid,uuid)",
   "reserve_slack_post(uuid,uuid,text,boolean,uuid)",
-  "slack_routine_step(uuid,uuid,text)",
+  "slack_routine_step(uuid,uuid,text,text,text,jsonb)",
   "decline_agent_proposal(uuid,uuid)",
   "finish_agent_proposal(uuid,text,text)",
   "leave_agent_note(uuid,text,text)",
@@ -307,7 +307,7 @@ it("grants the caller-RLS Beer aggregate only to authenticated callers", () => {
 it("grants the Slack routine step only to authenticated callers", () => {
   expect(sql(`select r.role from pg_proc p
     cross join (values ('anon'),('authenticated'),('service_role')) r(role)
-    where p.oid='public.slack_routine_step(uuid,uuid,text)'::regprocedure
+    where p.oid='public.slack_routine_step(uuid,uuid,text,text,text,jsonb)'::regprocedure
       and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["authenticated"]);
 });
 

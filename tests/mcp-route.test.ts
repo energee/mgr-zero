@@ -133,8 +133,8 @@ describe("/api/mcp", () => {
     const root = "1900000000.000001";
     const other = "1900000000.000003";
     const db = await asUser(email);
-    const configure = (enabled: boolean) => db.rpc("set_slack_bot_settings", {
-      p_brewery: breweryId, p_channel: channel, p_connected: true, p_replies_enabled: true,
+    const configure = (enabled: boolean, replies = true) => db.rpc("set_slack_bot_settings", {
+      p_brewery: breweryId, p_channel: channel, p_connected: true, p_replies_enabled: replies,
       p_agent_enabled: enabled, p_request_id: crypto.randomUUID(),
     }).throwOnError();
     const second = await connectAgent(email);
@@ -173,10 +173,19 @@ describe("/api/mcp", () => {
       const proposal = { name: "create_location", input: { name: "West", uses: ["warehouse"] } };
       expect((await invoke("run_query", proposal)).isError).toBe(true);
       expect((await invoke("propose_command", { ...proposal, slackMessageId: another.messages[0].messageId })).isError).toBe(true);
+      await configure(true, false);
+      expect((await invoke("react_to_slack_message", { emoji: "eyes" })).isError).toBe(true);
+      expect((await invoke("reply_in_slack_thread", { purpose: "confirm", text: "Add storage" })).isError).toBe(true);
+      expect((await invoke("propose_command", proposal)).isError).toBe(true);
+      await configure(true);
+      expect((await invoke("propose_command", { name: "get_today" })).isError).toBe(true);
+      expect((await invoke("propose_command", { name: proposal.name, input: {} })).isError).toBe(true);
+      expect((await invoke("reply_in_slack_thread", { purpose: "proposal", text: "no proposal yet" })).isError).toBe(true);
       const proposals = await Promise.all([invoke("propose_command", proposal), invoke("propose_command", proposal)]);
       expect(proposals.filter(r => !r.isError)).toHaveLength(1);
       expect((await invoke("mark_slack_message_handled")).isError).toBe(true);
       const reply = { purpose: "proposal", text: "adding West as a warehouse" };
+      expect((await invoke("reply_in_slack_thread", { ...reply, purpose: "confirm" })).isError).toBe(true);
       expect((await invoke("reply_in_slack_thread", { ...reply, messageId: another.messages[0].messageId })).isError).toBe(true);
       expect((await invoke("reply_in_slack_thread", reply)).isError).toBeFalsy();
       expect((await invoke("reply_in_slack_thread", reply)).isError).toBe(true);

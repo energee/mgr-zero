@@ -196,7 +196,11 @@ describe("Slack routine run boundary", () => {
   }
 
   function step(id: string, tool: string, token = agent.token, tenant = brewery) {
-    return client(token).rpc("slack_routine_step", { p_brewery: tenant, p_run: id, p_tool: tool });
+    return client(token).rpc("slack_routine_step", {
+      p_brewery: tenant, p_run: id, p_tool: tool,
+      p_purpose: tool === "reply_in_slack_thread" ? "confirm" : undefined,
+      p_command: tool === "propose_command" ? "create_location" : undefined, p_input: { name: "West", uses: ["warehouse"] },
+    });
   }
 
   async function success(id: string, event: Record<string, string>) {
@@ -283,9 +287,11 @@ describe("Slack routine run boundary", () => {
     expect(attempts.find(result => result.error)?.error?.code).toBe("MG409");
     expect((await step(run.id, "reply_in_slack_thread")).error?.code).toBe("MG409");
     expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
-    const proposalId = crypto.randomUUID();
-    await success(run.id, { proposalId });
-    expect(await step(run.id, "reply_in_slack_thread")).toMatchObject({ error: null, data: { proposalId } });
+    const proposalId = attempts.find(result => !result.error)!.data!.proposal!.id;
+    expect(sql(`select status,slack_thread_ts from public.agent_proposals where id='${proposalId}'`)).toEqual([`pending|${run.thread}`]);
+    expect(await client(agent.token).rpc("slack_routine_step", {
+      p_brewery: brewery, p_run: run.id, p_tool: "reply_in_slack_thread", p_purpose: "proposal",
+    })).toMatchObject({ error: null, data: { proposalId } });
     expect((await step(run.id, "reply_in_slack_thread")).error?.code).toBe("MG409");
     expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
     await success(run.id, { replyTs: "1800000001.000001" });
@@ -373,7 +379,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     begin_chat_installation: [B,"slack","https://example.test/chat/callback","state",R()], begin_chat_reauthorization: [B,I,"https://example.test/chat/callback","state",R()],
     get_slack_bot_settings: [B], set_slack_bot_settings: [B,"C12345678",true,false,false,R()],
     list_slack_messages: [B], mark_slack_message_handled: [B,R()], reserve_slack_post: [B,R(),"Question?",false,null],
-    slack_routine_step: [B,R(),"list_slack_messages"],
+    slack_routine_step: [B,R(),"list_slack_messages",null,null,null],
     begin_qbo_oauth: [B,"https://example.test/qbo/callback","state","connect",R(),["com.intuit.quickbooks.accounting"]], begin_qbo_invoice_sync: [B,R()], get_qbo_sync_status: [B],
     begin_square_oauth: [B,"https://example.test/square/callback","state","connect",R(),["ITEMS_READ","ITEMS_WRITE","MERCHANT_PROFILE_READ","ORDERS_READ"]],
     begin_square_catalog_sync: [B,R()],

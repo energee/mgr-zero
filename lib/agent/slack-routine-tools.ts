@@ -20,18 +20,28 @@ const operation = batch.extend({ name: z.string(), input: z.record(z.string(), z
 type Step = RpcResults["slack_routine_step"];
 
 /** The trigger is a locator, not authorization. Recheck the grant and reserve each effect in the active batch. */
-function step(request: { http?: { authInfo?: AuthInfo } }, id: string, name: Parameters<typeof answer>[2],
-  run: (ctx: Ctx, target: Step) => object | Promise<object>) {
+type RequestContext = { http?: { authInfo?: AuthInfo } };
+type StepName = Parameters<typeof answer>[2];
+
+function routineAnswer(request: RequestContext, name: StepName, run: (ctx: Ctx) => Promise<object>) {
   const token = request.http!.authInfo!.token;
   const breweryId = process.env.SLACK_MGR_BREWERY_ID;
   return answer(token, { breweryId }, name, async () => {
     if (!breweryId || !slackRoutineConfig()) throw new CommandError("Slack routine unavailable.", 403, "permission_denied");
     const ctx = await buildContextFromBearer(breweryId, token);
     if (!ctx.breweryId) throw new CommandError("No Slack brewery.", 403, "permission_denied");
+    return run(ctx);
+  });
+}
+
+function step(request: RequestContext, id: string, name: StepName & { purpose?: string },
+  run: (ctx: Ctx, target: Step) => object | Promise<object>) {
+  return routineAnswer(request, name, async ctx => {
     requireSlackAgent(ctx);
-    // proposeCommand spends admission itself, before creating the proposal.
-    if (name.tool !== "propose_command") await requireAdmission(ctx.db);
-    const target = await unwrap(ctx.db.rpc("slack_routine_step", { p_brewery: breweryId, p_run: id, p_tool: name.tool }));
+    await requireAdmission(ctx.db);
+    const target = await unwrap(ctx.db.rpc("slack_routine_step", {
+      p_brewery: ctx.breweryId, p_run: id, p_tool: name.tool, p_purpose: name.purpose,
+    }));
     return run(ctx, target!);
   });
 }
@@ -56,16 +66,12 @@ export function registerSlackRoutineTools(server: McpServer) {
     async ctx => boundToolResult(await runCommand(name, input ?? {}, ctx))));
   server.registerTool("propose_command", {
     description: "Propose one change from this thread for human approval in MGR. Never executes it.", inputSchema: operation,
-  }, ({ slackRunId, name, input }, req) => step(req, slackRunId, { tool: "propose_command", operation: name, kind: "command" }, async (ctx, target) => {
-    const proposal = await proposeCommand(ctx, { name, input, slackMessageId: target.messageId });
-    await audit(slackRunId, { proposalId: proposal.proposalId });
-    return proposal;
-  }));
+  }, ({ slackRunId, name, input }, req) => routineAnswer(req, { tool: "propose_command", operation: name, kind: "command" },
+    ctx => proposeCommand(ctx, { name, input }, slackRunId)));
   server.registerTool("reply_in_slack_thread", {
     description: "One plain-text clarification or confirmation. Use purpose proposal after proposing. MGR adds the approval reminder. No mentions, links or formatting.",
     inputSchema: slackReply.omit({ proposalId: true }).extend({ slackRunId }),
-  }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread" }, async (ctx, target) => {
-    if ((reply.purpose === "proposal") !== Boolean(target.proposalId)) throw new CommandError("Reply must match the proposal state.");
+  }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread", purpose: reply.purpose }, async (ctx, target) => {
     const post = await postInSlack(ctx, target.messageId, { ...reply, proposalId: target.proposalId ?? undefined }, async () => {
       await delay(30_000);
       await audit(slackRunId);
