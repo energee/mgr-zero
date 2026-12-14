@@ -44,33 +44,45 @@ export async function processSlackThread(thread?: string) {
   }
 }
 
-const routineResponse = z.object({
-  type: z.literal("routine_fire"),
-  claude_code_session_id: z.string().regex(/^session_[A-Za-z0-9_-]+$/).refine(id => id === id.trim()),
+const routineReceipt = z.object({
+  claude_code_session_id: z.string().max(256).regex(/^session_[A-Za-z0-9_-]+$/).refine(id => id === id.trim()),
 });
 
 async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
+  if (!await recordSlackRun(runId, { provider: "routine" })) return false;
+  let response: Response;
   try {
-    const signal = AbortSignal.timeout(10_000);
-    if (!await recordSlackRun(runId, { provider: "routine" })) return false;
-    const response = await fetch(config.url, {
-      method: "POST", redirect: "error", signal,
+    response = await fetch(config.url, {
+      // Inspect 3xx as explicit refusal without following it or forwarding the token.
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(10_000),
       headers: {
         authorization: `Bearer ${config.token}`, "content-type": "application/json",
         "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({ text: JSON.stringify({ slackRunId: runId }) }),
     });
-    if (!response.ok) throw new Error("Routine trigger rejected");
-    const result = routineResponse.parse(await response.json());
-    // Acceptance is not completion. Only the scoped MCP session finishes this run.
-    return Boolean(await recordSlackRun(runId, { sessionId: result.claude_code_session_id }));
   } catch {
-    // A lost response may already have started a session. Never retry this batch.
-    const code = "slack_routine_failed";
-    if (await recordSlackRun(runId, { error: code }, "failed")) console.error(code, { runId, code });
+    // A lost response may already have started Claude. Leave the original
+    // claim open for its authenticated callback, never issue a second Fire.
+    const error = "slack_routine_unconfirmed";
+    if (await recordSlackRun(runId, { error })) console.warn(error, { runId });
     return false;
   }
+  const httpStatus = response.status;
+  if (!response.ok) {
+    const error = "slack_routine_failed";
+    if (await recordSlackRun(runId, { error, httpStatus }, "failed")) console.error(error, { runId, httpStatus });
+    return false;
+  }
+
+  // HTTP acceptance starts the session. The body is optional audit metadata,
+  // never a reason to revoke the MCP claim. Never persist an opaque response.
+  const receipt = routineReceipt.safeParse(await response.json().catch(() => null));
+  if (receipt.success) {
+    return Boolean(await recordSlackRun(runId, { sessionId: receipt.data.claude_code_session_id, httpStatus }));
+  }
+  console.warn("slack_routine_receipt_missing", { runId, httpStatus });
+  return Boolean(await recordSlackRun(runId, { httpStatus, receipt: "missing_session_id" }));
 }
 
 async function processBatch(breweryId: string, clientId: string, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
