@@ -216,6 +216,7 @@ describe("/api/mcp", () => {
       const { id: slackRunId } = (await claimSlackRun(breweryId, silent))!;
       await recordSlackRun(slackRunId, { provider: "routine" });
       expect((await invoke(list, { slackRunId })).isError).toBeFalsy();
+      await configure(true, false);
       expect((await invoke("mark_slack_message_handled", { slackRunId })).isError).toBeFalsy();
       expect(indicators.slice(1)).toEqual(["is working…", ""].map(status => ({ channel_id: channel, thread_ts: silent, status })));
       expect(posts).toHaveLength(1);

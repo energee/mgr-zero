@@ -96,8 +96,8 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
     const ctx = await buildContextFromBearer(breweryId, await slackAgentToken(breweryId));
     if (!ctx.breweryId || ctx.agent?.clientId !== clientId) throw new Error("Wrong Slack agent grant");
     requireSlackAgent(ctx);
-    if (run.indicator) await requireAdmission(ctx.db);
     await audit({ actorId: ctx.userId, clientId });
+    // Like the routine's batch read, status is not an additional agent tool call.
     if (run.indicator) {
       indicator = run.indicator;
       await setSlackWorking(indicator, true);

@@ -460,6 +460,17 @@ describe("MGR bot", () => {
     expect(await claimSlackRun(breweryId)).toBeNull();
   });
 
+  it("leaves the last command slot for the agent, not the working indicator", async () => {
+    const { ctx, age, pending } = await setup(true);
+    await ctx.db.rpc("consume_command_admission").throwOnError();
+    sql(`update private.command_admissions set request_count=119 where user_id='${ctx.userId}'`);
+    interceptProviders([{ name: "mark_slack_message_handled", input: {} }]);
+    await deliver(); age();
+    await processSlackThread(root);
+    expect(await pending()).toEqual([]);
+    expect(sql(`select request_count from private.command_admissions where user_id='${ctx.userId}'`)).toEqual(["120"]);
+  });
+
   it.each(["off", "not supported", "timeout"])("does not lose a reply when the thread indicator is %s", async mode => {
     const { settings, age, pending } = await setup(true);
     if (mode === "off") await settings(true, channel, false);
