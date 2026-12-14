@@ -737,11 +737,12 @@ describe("batch amounts in packs", () => {
     expect(read).not.toContain("Round to");
     // Off a read-out, an amount that is not whole packs offers Round under its row, down and up.
     expect(rowText(draw({ ...model, batchBbl: "22" }, false))).toBe("Mash-in Edit 2-row 220 lb Round to 4 × 50 lb Round to 5 × 50 lb");
-    // Whole packs read as a count, with nothing to round.
+    // Whole packs read as a count with the amount in its unit, and nothing to round. That is written twice, once for a
+    // wide list and once for a narrow one; each width shows one.
     const whole = draw({ ...model, batchBbl: "22", ingredients: [{ ...row, pack: { ...malt, perBbl: 9.090909 } }] }, false);
-    expect(rowText(whole)).toBe("Mash-in Edit 2-row 4 × 50 lb");
-    // A grain in whole bags also reads its weight and its share.
-    expect(rowText(draw({ ...model, batchBbl: "22", ingredients: [{ ...row, pack: bagged, share: 1 }] }, true))).toBe("Mash-in 2-row 1,265 lb, 100% of the grain bill 23 bags");
+    expect(rowText(whole)).toBe("Mash-in Edit 2-row 200 lb 4 × 50 lb 200 lb");
+    // A grain in whole bags reads its share after its weight.
+    expect(rowText(draw({ ...model, batchBbl: "22", ingredients: [{ ...row, pack: bagged, share: 1 }] }, true))).toBe("Mash-in 2-row 1,265 lb, 100% of the grain bill 23 bags 1,265 lb");
   });
   it("#1479 reads an exponent batch size as no size: rows stay per bbl, and the Recipe numbers sheet marks the field", () => {
     const model = { title: "Pale", ingredients: [{ key: "i1", title: "2-row", ...ingredientCells("mash", null, 10, "lb"), pack: malt }], batchBbl: "1e1" };
