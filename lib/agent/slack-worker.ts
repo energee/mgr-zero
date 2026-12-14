@@ -11,12 +11,15 @@ import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
 import { runSlackClaude } from "./slack-claude";
 import { slackAgentToken } from "./slack-grant";
+import { slackRoutineConfig, type SlackRoutineConfig } from "./slack-routine";
 
 const operation = z.strictObject({ name: z.string(), input: z.record(z.string(), z.unknown()).optional() });
 
 export async function processSlackThread(thread?: string) {
   const { SLACK_MGR_BREWERY_ID: breweryId, ANTHROPIC_API_KEY: apiKey, SLACK_AGENT_CLIENT_ID: clientId } = process.env;
-  if (!breweryId || !apiKey || !clientId || !mgrBotConfig(breweryId)?.agentConfigured) return;
+  const routine = slackRoutineConfig();
+  if (!breweryId || !mgrBotConfig(breweryId)?.agentConfigured || routine === null) return;
+  if (routine === undefined && (!apiKey || !clientId)) return;
   // A follow-up's own wakeup may have lost the claim to an active run.
   // Drain ready batches until another 110s run would risk the route deadline
   // (300s including debounce for Slack, 240s for recovery).
@@ -24,7 +27,40 @@ export async function processSlackThread(thread?: string) {
   while (Date.now() < stopClaimingAt) {
     const run = await claimSlackRun(breweryId, thread);
     if (!run) return;
-    await processBatch(breweryId, clientId, apiKey, run);
+    if (routine) {
+      if (!await processRoutineBatch(routine, run.id)) return;
+    } else {
+      await processBatch(breweryId, clientId!, apiKey!, run);
+    }
+  }
+}
+
+const routineResponse = z.object({
+  type: z.literal("routine_fire"),
+  claude_code_session_id: z.string().regex(/^session_[A-Za-z0-9_-]+$/).refine(id => id === id.trim()),
+});
+
+async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
+  try {
+    const signal = AbortSignal.timeout(10_000);
+    if (!await recordSlackRun(runId, { provider: "routine" })) return false;
+    const response = await fetch(config.url, {
+      method: "POST", redirect: "error", signal,
+      headers: {
+        authorization: `Bearer ${config.token}`, "content-type": "application/json",
+        "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({ text: JSON.stringify({ slackRunId: runId }) }),
+    });
+    if (!response.ok) throw new Error("Routine trigger rejected");
+    const result = routineResponse.parse(await response.json());
+    // Acceptance is not completion. Only the scoped MCP session finishes this run.
+    return Boolean(await recordSlackRun(runId, { sessionId: result.claude_code_session_id }));
+  } catch {
+    // A lost response may already have started a session. Never retry this batch.
+    const code = "slack_routine_failed";
+    if (await recordSlackRun(runId, { error: code }, "failed")) console.error(code, { runId, code });
+    return false;
   }
 }
 

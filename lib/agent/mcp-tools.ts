@@ -106,7 +106,7 @@ async function logStep(token: string, choice: BreweryChoice, step: AgentStep) {
 type StepName = Pick<AgentStep, "tool" | "operation" | "kind">;
 
 /** Answers with the JSON a model reads, turns a refusal into a result it can correct, and logs the step. */
-async function answer(token: string, choice: BreweryChoice, name: StepName, run: () => Promise<object>) {
+export async function answer(token: string, choice: BreweryChoice, name: StepName, run: () => Promise<object>) {
   const started = performance.now();
   const durationMs = () => performance.now() - started;
   try {
