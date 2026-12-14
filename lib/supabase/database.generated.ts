@@ -5281,6 +5281,9 @@ isOneToOne: false
               "brewery_id": string,"intent_id": string,"provider_intent": string,"requested_scopes": (string)[]
             }[]
                            },
+"claim_slack_routine":
+{ Args: { "p_brewery": string,"p_thread"?: string }; Returns: Json
+                           },
 "claim_slack_run":
 { Args: { "p_brewery": string,"p_thread"?: string }; Returns: Json
                            },
@@ -6271,6 +6274,9 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_exclude"?: string,"p_kind": string,"p_name": string }; Returns: {
               "id": string,"name": string
             }[]
+                           },
+"slack_routine_step":
+{ Args: { "p_brewery": string,"p_command"?: string,"p_input"?: Json,"p_purpose"?: string,"p_run": string,"p_tool": string }; Returns: Json
                            },
 "snooze_notification":
 { Args: { "p_brewery": string,"p_delivery": string,"p_request_id": string,"p_until": string }; Returns: Json

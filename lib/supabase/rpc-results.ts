@@ -28,7 +28,13 @@ export type RpcResults = {
   set_slack_bot_settings: SlackBotSettings;
   list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];
   reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
+  slack_routine_step: {
+    messageId: string; thread: string; proposalId: string | null;
+    proposal?: { id: string; expiresAt: string };
+    messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
+  };
   claim_slack_run: { id: string; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
+  claim_slack_routine: { id: string } | { waitMs: number } | null;
   lease_slack_grant: { accessToken: string } | { lease: string; refreshToken: string | null } | null;
   get_keg_report_aging: {
     aging: { bucket: string; kegs: number; deposit_cents: number }[];
