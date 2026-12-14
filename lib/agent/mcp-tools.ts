@@ -56,15 +56,17 @@ async function agentOperations(token: string, choice: BreweryChoice) {
   return operationsFor(await contextFor(token, choice));
 }
 
-export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: { name: string; input?: Record<string, unknown>; slackMessageId?: string }) {
+export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: { name: string; input?: Record<string, unknown>; slackMessageId?: string }, slackRunId?: string) {
   await requireAdmission(ctx.db);
-  if (slackMessageId) requireSlackAgent(ctx);
+  if (slackMessageId || slackRunId) requireSlackAgent(ctx);
   if (!isProposable(name)) throw new CommandError(`agents cannot propose ${name}`, 403, "agent_not_allowed");
   if (!canRun(ctx, name)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const parsed = parseInput(getCommandDefinition(name)!.input, input ?? {});
-  const proposal = await unwrap(ctx.db.rpc("create_agent_proposal", {
-    p_brewery: ctx.breweryId, p_command: name, p_input: parsed as never, p_slack_message: slackMessageId,
-  })) as { id: string; expiresAt: string };
+  const args = { p_brewery: ctx.breweryId, p_command: name, p_input: parsed as never };
+  // Only a validated proposal may reserve the routine's single proposal slot.
+  const proposal = slackRunId
+    ? (await unwrap(ctx.db.rpc("slack_routine_step", { ...args, p_run: slackRunId, p_tool: "propose_command" })))!.proposal!
+    : await unwrap(ctx.db.rpc("create_agent_proposal", { ...args, p_slack_message: slackMessageId })) as { id: string; expiresAt: string };
   return { status: "awaiting_approval", proposalId: proposal.id, approveUrl: `${readAppUrl()}/proposals/${proposal.id}`, expiresAt: proposal.expiresAt };
 }
 
@@ -106,7 +108,7 @@ async function logStep(token: string, choice: BreweryChoice, step: AgentStep) {
 type StepName = Pick<AgentStep, "tool" | "operation" | "kind">;
 
 /** Answers with the JSON a model reads, turns a refusal into a result it can correct, and logs the step. */
-async function answer(token: string, choice: BreweryChoice, name: StepName, run: () => Promise<object>) {
+export async function answer(token: string, choice: BreweryChoice, name: StepName, run: () => Promise<object>) {
   const started = performance.now();
   const durationMs = () => performance.now() - started;
   try {

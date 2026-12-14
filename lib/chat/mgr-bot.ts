@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommandError, type Ctx, unwrap } from "@/lib/commands/registry";
 import { isUuid } from "@/lib/uuid";
+import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { finishSlackPost } from "./jobs";
 
 export function mgrSigningSecret() {
@@ -12,9 +13,12 @@ export function mgrBotConfig(breweryId: string) {
   const { SLACK_MGR_BREWERY_ID, SLACK_MGR_TEAM_ID, SLACK_MGR_CHANNEL_ID, SLACK_BOT_TOKEN } = process.env;
   if (!isUuid(breweryId) || breweryId !== SLACK_MGR_BREWERY_ID || !SLACK_MGR_TEAM_ID || !SLACK_MGR_CHANNEL_ID
     || !SLACK_BOT_TOKEN?.startsWith("xoxb-") || !mgrSigningSecret()) return null;
+  const routine = slackRoutineConfig();
   return {
     defaultChannel: SLACK_MGR_CHANNEL_ID,
-    agentConfigured: Boolean(process.env.ANTHROPIC_API_KEY && process.env.SLACK_AGENT_CLIENT_ID && process.env.SLACK_AGENT_REFRESH_TOKEN),
+    agentConfigured: routine === undefined
+      ? Boolean(process.env.ANTHROPIC_API_KEY && process.env.SLACK_AGENT_CLIENT_ID && process.env.SLACK_AGENT_REFRESH_TOKEN)
+      : routine !== null,
   };
 }
 
@@ -40,7 +44,9 @@ export function humanSlackMessage(payload: unknown) {
 
 export const slackReply = z.strictObject({
   purpose: z.enum(["clarify", "confirm", "proposal"]),
-  text: z.string().trim().min(1).max(430).regex(/^(?!.*https?:\/\/)[^@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/iu, "Use one line of plain text without mentions or links."),
+  // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
+  text: z.string().trim().min(1).max(430).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
+    "Use one line of plain text without mentions or links."),
   proposalId: z.uuid().optional(),
 });
 export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_check_mark"]) });

@@ -1,12 +1,15 @@
 // Real signed ingress, agent OAuth, queue, approval and audit. Only the external
 // provider endpoints and Next's post-response scheduler are intercepted.
 import { createHmac } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/slack/mgr/route";
 import { POST as recover } from "@/app/api/chat/jobs/slack-agent/route";
 import { processSlackThread } from "@/lib/agent/slack-worker";
+import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { claimSlackRun, leaseSlackGrant, saveSlackGrant } from "@/lib/chat/jobs";
-import { postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { runCommand, unwrap } from "@/lib/commands/registry";
 import { sha256 } from "@/lib/hash";
@@ -20,6 +23,12 @@ const channel = "C12345678";
 const root = "1800000000.000001";
 const reply = "1800000000.000002";
 const secret = "fixture-signing-key";
+const routineUrl = "https://api.anthropic.com/v1/claude_code/routines/trig_fixture-123_abc/fire";
+const routineToken = "sk-ant-oat01-routine-fixture";
+const routineAcceptance = {
+  type: "routine_fire", claude_code_session_id: "session_fixture-123",
+  claude_code_session_url: "https://claude.ai/code/session_fixture-123",
+};
 function signed(payload: unknown, offset = 0, key = secret) {
   const ts = Math.floor(Date.now() / 1000) + offset;
   const body = JSON.stringify(payload);
@@ -48,7 +57,7 @@ function interceptProviders(tools: { name: string; input: Record<string, unknown
   });
   return posts;
 }
-async function setup(automatic = false) {
+async function setup(automatic = false, routine = false) {
   const breweryId = (await makeBrewery()).id;
   const person = await makeStaff(breweryId);
   const agent = await connectAgent(person.email);
@@ -59,12 +68,13 @@ async function setup(automatic = false) {
   const seed = crypto.randomUUID();
   for (const [name, value] of Object.entries({ SLACK_MGR_BREWERY_ID: breweryId, SLACK_MGR_TEAM_ID: "T1", SLACK_MGR_CHANNEL_ID: channel,
     SLACK_BOT_TOKEN: "xoxb-fixture", SLACK_MGR_SIGNING_SECRET: secret, SLACK_AGENT_CLIENT_ID: agent.clientId,
-    SLACK_AGENT_REFRESH_TOKEN: seed, ANTHROPIC_API_KEY: "fixture", APP_URL: "https://mgr.test" })) vi.stubEnv(name, value);
+    SLACK_AGENT_REFRESH_TOKEN: seed, ANTHROPIC_API_KEY: "fixture", APP_URL: "https://mgr.test",
+    CLAUDE_ROUTINE_URL: routine ? routineUrl : undefined, CLAUDE_ROUTINE_TOKEN: routine ? routineToken : undefined })) vi.stubEnv(name, value);
   const settings = (agentEnabled: boolean, destination = channel, repliesEnabled = true) => runCommand("set_slack_bot_settings", {
     channel: destination, connected: !!destination, agentEnabled, repliesEnabled,
   }, owner);
   await settings(automatic);
-  if (automatic) {
+  if (automatic && !routine) {
     const grant = await leaseSlackGrant(breweryId, sha256(seed));
     if (!grant || !("lease" in grant)) throw new Error("No grant");
     await saveSlackGrant(breweryId, grant.lease, agent.token, seed, 3600);
@@ -74,7 +84,286 @@ async function setup(automatic = false) {
   return { agent, ctx, owner, settings, breweryId, pending, age };
 }
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); scheduled.mockClear(); cooldown.mockReset(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); scheduled.mockClear(); cooldown.mockReset(); });
+
+describe("Slack routine configuration", () => {
+  it("distinguishes absent configuration from valid routine credentials", () => {
+    vi.stubEnv("CLAUDE_ROUTINE_URL", undefined);
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", undefined);
+    expect(slackRoutineConfig()).toBeUndefined();
+    vi.stubEnv("CLAUDE_ROUTINE_URL", routineUrl);
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", routineToken);
+    expect(slackRoutineConfig()).toEqual({ url: routineUrl, token: routineToken });
+  });
+
+  it.each([
+    [undefined, routineToken], [routineUrl, undefined], ["", ""], [routineUrl, ""],
+    [routineUrl, "token\nsecret"], [routineUrl, " token "], [routineUrl, "token\n"],
+    [`${routineUrl}\n`, routineToken], [` ${routineUrl}`, routineToken],
+    [routineUrl.replace("https:", "http:"), routineToken],
+    [routineUrl.replace("api.anthropic.com", "api.anthropic.com.evil.test"), routineToken],
+    [routineUrl.replace("api.anthropic.com", "api.anthropic.com@evil.test"), routineToken],
+    [routineUrl.replace("api.anthropic.com", "api.anthropic.com:443"), routineToken],
+    [routineUrl.replace("api.anthropic.com", "evil.test"), routineToken],
+    [routineUrl.replace("trig_fixture-123_abc", "trig_"), routineToken],
+    [routineUrl.replace("trig_fixture-123_abc", "trig_bad%2Fid"), routineToken],
+    [`${routineUrl}?token=secret`, routineToken], [`${routineUrl}#secret`, routineToken],
+    [`${routineUrl}/`, routineToken], [routineUrl.replace("/fire", "/other"), routineToken],
+  ])("rejects incomplete credentials or an unsafe destination: %s", (url, token) => {
+    vi.stubEnv("CLAUDE_ROUTINE_URL", url);
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", token);
+    expect(slackRoutineConfig()).toBeNull();
+  });
+});
+
+describe("Slack routine dispatch", () => {
+  it("keeps the original API and grant configuration when no routine variable is present", async () => {
+    const { breweryId } = await setup(true);
+    expect(slackRoutineConfig()).toBeUndefined();
+    expect(mgrBotConfig(breweryId)).toEqual({ defaultChannel: channel, agentConfigured: true });
+    vi.stubEnv("SLACK_AGENT_REFRESH_TOKEN", undefined);
+    expect(mgrBotConfig(breweryId)?.agentConfigured).toBe(false);
+  });
+
+  it("uses only subscription credentials and exposes only a configured flag", async () => {
+    const { breweryId } = await setup(true, true);
+    for (const name of ["ANTHROPIC_API_KEY", "SLACK_AGENT_CLIENT_ID", "SLACK_AGENT_REFRESH_TOKEN"]) vi.stubEnv(name, undefined);
+    expect(mgrBotConfig(breweryId)).toEqual({ defaultChannel: channel, agentConfigured: true });
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", undefined);
+    expect(mgrBotConfig(breweryId)).toEqual({ defaultChannel: channel, agentConfigured: false });
+    vi.stubEnv("CLAUDE_ROUTINE_URL", undefined);
+    expect(mgrBotConfig(breweryId)).toEqual({ defaultChannel: channel, agentConfigured: false });
+  });
+
+  it("coalesces signed webhook bursts and parallel after/recovery jobs into one fire without completing the run", async () => {
+    const { breweryId, age, pending } = await setup(true, true);
+    for (const name of ["ANTHROPIC_API_KEY", "SLACK_AGENT_CLIENT_ID", "SLACK_AGENT_REFRESH_TOKEN"]) vi.stubEnv(name, undefined);
+    vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    const original = fetch;
+    const fires = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe("POST");
+      expect(init?.redirect).toBe("manual");
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      expect(init?.signal?.aborted).toBe(false);
+      expect(Object.fromEntries(new Headers(init?.headers).entries())).toEqual({
+        authorization: `Bearer ${routineToken}`, "content-type": "application/json",
+        "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
+      });
+      const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+      expect(JSON.parse(String(init?.body))).toEqual({ text: JSON.stringify({ slackRunId: run.id }) });
+      expect(run.status).toBe("running");
+      expect(run.events).toEqual([{ provider: "routine" }]);
+      expect(run.messages.map((m: { ts: string }) => m.ts)).toEqual([root, reply]);
+      return Response.json(routineAcceptance);
+    });
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === routineUrl) return fires(url, init);
+      if (String(url).startsWith("https://api.anthropic.com/")) throw new Error("Paid API must not be called");
+      return original(url, init);
+    });
+    expect((await deliver()).status).toBe(200);
+    await deliver({ ts: reply, thread_ts: root, text: "Call it West" });
+    await deliver({ ts: reply, thread_ts: root, text: "Call it West" });
+    expect(scheduled).toHaveBeenCalledTimes(2);
+    await Promise.all(scheduled.mock.calls.map(([job]) => job()));
+    expect(fires).not.toHaveBeenCalled();
+    age();
+    const response = await Promise.all([
+      ...scheduled.mock.calls.map(([job]) => job()),
+      recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } })),
+    ]);
+    expect(response.at(-1)?.status).toBe(204);
+    await deliver();
+    await processSlackThread(root);
+    expect(fires).toHaveBeenCalledOnce();
+    expect(timeouts).toHaveBeenCalledWith(10_000);
+    expect(await pending()).toHaveLength(2);
+    const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+    expect(run.status).toBe("running");
+    expect(run.finished_at).toBeNull();
+    expect(run.events).toEqual([{ provider: "routine" }, { sessionId: routineAcceptance.claude_code_session_id, httpStatus: 200 }]);
+    expect(sql(`select brewery_id from private.slack_agent_grants where brewery_id='${breweryId}'`)).toEqual([]);
+  });
+
+  it.each(["url only", "token only", "empty url", "empty token", "unsafe url"])("does not claim or fall back with %s", async mode => {
+    const { breweryId, age, pending } = await setup(true, true);
+    if (mode === "url only") vi.stubEnv("CLAUDE_ROUTINE_TOKEN", undefined);
+    if (mode === "token only") vi.stubEnv("CLAUDE_ROUTINE_URL", undefined);
+    if (mode === "empty url") vi.stubEnv("CLAUDE_ROUTINE_URL", "");
+    if (mode === "empty token") vi.stubEnv("CLAUDE_ROUTINE_TOKEN", "");
+    if (mode === "unsafe url") vi.stubEnv("CLAUDE_ROUTINE_URL", "https://evil.test/fire");
+    const original = fetch;
+    const external = vi.fn();
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).startsWith("https://api.anthropic.com/") || String(url).startsWith("https://evil.test/")) {
+        external();
+        throw new Error("No provider should be called");
+      }
+      return original(url, init);
+    });
+    await deliver();
+    age();
+    await Promise.all(scheduled.mock.calls.map(([job]) => job()));
+    await processSlackThread();
+    expect(mgrBotConfig(breweryId)?.agentConfigured).toBe(false);
+    expect(external).not.toHaveBeenCalled();
+    expect(await pending()).toHaveLength(1);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([]);
+    expect(sql(`select queued from private.slack_messages where brewery_id='${breweryId}'`)).toEqual(["t"]);
+    expect(sql(`select brewery_id from private.slack_agent_grants where brewery_id='${breweryId}'`)).toEqual([]);
+  });
+
+  it.each(["empty", "invalid json", "unknown id", "changed type", "network", "timeout"])(
+    "allows a real connector callback after %s without refiring or disclosing the response", async mode => {
+      const { ctx, breweryId, age, pending } = await setup(true, true);
+      const original = fetch;
+      const fire = vi.fn(async () => {
+        if (mode === "network") throw new TypeError(`Lost response ${routineToken}`);
+        if (mode === "timeout") throw new DOMException(`Timed out ${routineToken}`, "TimeoutError");
+        if (mode === "empty") return new Response(null, { status: 204 });
+        if (mode === "invalid json") return new Response(routineToken);
+        if (mode === "unknown id") return Response.json({ claude_code_session_id: routineToken });
+        return Response.json({ ...routineAcceptance, type: "session", detail: routineToken });
+      });
+      const logs = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => String(url) === routineUrl ? fire() : original(url, init));
+      await deliver(); age();
+      await processSlackThread(root);
+      await deliver();
+      await processSlackThread();
+      expect(fire).toHaveBeenCalledOnce();
+      const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+      expect(JSON.stringify([run.events, logs.mock.calls])).not.toContain(routineToken);
+      if (mode === "changed type") expect(run.events).toContainEqual(expect.objectContaining({ sessionId: routineAcceptance.claude_code_session_id }));
+      else if (mode === "timeout" || mode === "network") expect(run.events).toContainEqual({ error: "slack_routine_unconfirmed" });
+      else expect(run.events).toContainEqual({ httpStatus: mode === "empty" ? 204 : 200, receipt: "missing_session_id" });
+      const step = (tool: string) => ctx.db.rpc("slack_routine_step", { p_brewery: breweryId, p_run: run.id, p_tool: tool }).throwOnError();
+      const { data } = await step("list_slack_messages");
+      expect(data.messages).toMatchObject([{ ts: root, context: false }]);
+      await step("mark_slack_message_handled");
+      expect(await pending()).toEqual([]);
+    },
+  );
+
+  it("refuses a real redirect without forwarding the trigger or waiting on an uncertain claim", async () => {
+    const { breweryId, age } = await setup(true, true);
+    const paths: string[] = [];
+    const server = createServer((req, res) => {
+      paths.push(req.url!);
+      req.resume();
+      if (req.url === "/fire") res.writeHead(302, { location: "/other" });
+      res.end();
+    });
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a loopback server");
+      const original = fetch;
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+        original(String(url) === routineUrl ? `http://127.0.0.1:${address.port}/fire` : url, init));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await deliver(); age();
+      await processSlackThread(root);
+      expect(paths).toEqual(["/fire"]);
+      expect(sql(`select status,events->-1->>'httpStatus' from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["failed|302"]);
+    } finally {
+      await server[Symbol.asyncDispose]();
+    }
+  });
+
+  it.each(["rejected", "rate limited"])(
+    "fails safely once without draining queued batches after %s", async mode => {
+      const { breweryId, age, pending } = await setup(true, true);
+      const original = fetch;
+      const fires = vi.fn(async () => {
+        return Response.json({ error: routineToken }, { status: mode === "rate limited" ? 429 : 401 });
+      });
+      const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => String(url) === routineUrl ? fires() : original(url, init));
+      await deliver();
+      await deliver({ ts: reply });
+      age();
+      await processSlackThread();
+      expect(fires).toHaveBeenCalledOnce();
+      const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+      expect(run.status).toBe("failed");
+      const httpStatus = mode === "rate limited" ? 429 : 401;
+      expect(run.events).toEqual([{ provider: "routine" }, { error: "slack_routine_failed", httpStatus }]);
+      expect(JSON.stringify(logs.mock.calls)).not.toContain(routineToken);
+      expect(logs).toHaveBeenCalledWith("slack_routine_failed", { runId: run.id, httpStatus });
+      expect(await pending()).toHaveLength(2);
+      expect(sql(`select queued,count(*) from private.slack_messages where brewery_id='${breweryId}' group by queued order by queued`)).toEqual(["f|1", "t|1"]);
+      await processSlackThread(run.thread_ts);
+      expect(fires).toHaveBeenCalledOnce();
+      // Recovery may claim untouched work, but never the failed trigger's batch.
+      fires.mockImplementationOnce(async () => Response.json(routineAcceptance));
+      vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+      expect((await recover(new Request("https://mgr.test", {
+        method: "POST", headers: { authorization: "Bearer recovery-test" },
+      }))).status).toBe(204);
+      expect(fires).toHaveBeenCalledTimes(2);
+      expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}' order by created_at`)).toEqual(["failed", "running"]);
+      expect(await pending()).toHaveLength(2);
+    },
+  );
+
+  it.each(["expiry", "completed first", "cancelled"])("keeps a follow-up's wakeup when the routine is busy: %s", async mode => {
+    const { breweryId, age, settings } = await setup(true, true);
+    const original = fetch;
+    const fired: string[] = [];
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== routineUrl) return original(url, init);
+      fired.push(JSON.parse(JSON.parse(String(init?.body)).text).slackRunId);
+      return Promise.resolve(Response.json(routineAcceptance));
+    });
+    await deliver(); age();
+    await processSlackThread(root);
+    await deliver({ ts: reply, thread_ts: root, text: "Correction" });
+    await processSlackThread(root);
+    age();
+    await processSlackThread(); // Recovery scans must not wait for an active thread.
+    expect(cooldown).not.toHaveBeenCalled();
+    expect(fired).toHaveLength(1);
+    cooldown.mockImplementationOnce(async (ms: number) => {
+      expect(ms).toBeGreaterThan(0);
+      expect(ms).toBeLessThanOrEqual(180_000);
+      if (mode === "cancelled") return settings(false);
+      if (mode === "expiry") {
+        sql(`update private.slack_agent_runs set created_at=now()-interval '181 seconds' where id='${fired[0]}'`);
+      } else {
+        sql(`update private.slack_agent_runs set status='completed',finished_at=now() where id='${fired[0]}'`);
+        await processSlackThread(root);
+      }
+    });
+    await processSlackThread(root);
+    expect(cooldown).toHaveBeenCalledOnce();
+    expect(fired).toHaveLength(mode === "cancelled" ? 1 : 2);
+    const assigned = sql(`select ts,run_id from private.slack_messages where brewery_id='${breweryId}' order by ts`);
+    expect(assigned).toEqual([`${root}|${fired[0]}`, `${reply}|${fired[1] ?? ""}`]);
+  });
+
+  it("honors a cancellation after claim and immediately before the provider call", async () => {
+    const { breweryId, age, settings, pending } = await setup(true, true);
+    const original = fetch;
+    const fires = vi.fn();
+    let cancelled = false;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === routineUrl) { fires(); return Response.json(routineAcceptance); }
+      if (String(url).endsWith("/rpc/record_slack_run") && JSON.parse(String(init?.body)).p_event?.provider === "routine") {
+        cancelled = true;
+        await settings(false);
+      }
+      return original(url, init);
+    });
+    await deliver(); age();
+    await processSlackThread(root);
+    expect(cancelled).toBe(true);
+    expect(fires).not.toHaveBeenCalled();
+    expect(await pending()).toHaveLength(1);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["cancelled"]);
+  });
+});
 
 describe("MGR bot", () => {
   it("verifies the exact signed challenge, rejects stale, future and forged requests, and protects recovery", async () => {

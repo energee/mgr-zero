@@ -181,6 +181,7 @@ describe("agent tokens", () => {
       "finish_agent_proposal", "get_brew_day_plan", "get_brew_record",
       "get_material_count_preview", "get_order_email_status", "get_qbo_sync_status", "leave_agent_note", "mark_slack_message_handled", "preview_inventory_movement",
       "record_agent_step", "record_invite_failure", "record_submitted_order_occurrence", "reserve_slack_post",
+      "slack_routine_step",
     ]);
   });
 });

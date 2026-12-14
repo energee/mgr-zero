@@ -5,27 +5,84 @@ import "@/lib/commands/all";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
-import { claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
+import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
 import { handleSlackMessage, mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
 import { runSlackClaude } from "./slack-claude";
 import { slackAgentToken } from "./slack-grant";
+import { slackRoutineConfig, type SlackRoutineConfig } from "./slack-routine";
 
 const operation = z.strictObject({ name: z.string(), input: z.record(z.string(), z.unknown()).optional() });
 
 export async function processSlackThread(thread?: string) {
   const { SLACK_MGR_BREWERY_ID: breweryId, ANTHROPIC_API_KEY: apiKey, SLACK_AGENT_CLIENT_ID: clientId } = process.env;
-  if (!breweryId || !apiKey || !clientId || !mgrBotConfig(breweryId)?.agentConfigured) return;
+  const routine = slackRoutineConfig();
+  if (!breweryId || !mgrBotConfig(breweryId)?.agentConfigured || routine === null) return;
+  if (routine === undefined && (!apiKey || !clientId)) return;
   // A follow-up's own wakeup may have lost the claim to an active run.
   // Drain ready batches until another 110s run would risk the route deadline
   // (300s including debounce for Slack, 240s for recovery).
   const stopClaimingAt = Date.now() + (thread ? 120_000 : 110_000);
   while (Date.now() < stopClaimingAt) {
-    const run = await claimSlackRun(breweryId, thread);
-    if (!run) return;
-    await processBatch(breweryId, clientId, apiKey, run);
+    if (routine) {
+      let claim = await claimSlackRoutine(breweryId, thread);
+      if (claim && "waitMs" in claim) {
+        // Only a thread-specific wakeup can wait. One lease (≤180s) plus Fire
+        // fits the route budget. Completion may win the claim while we wait.
+        await delay(claim.waitMs);
+        claim = await claimSlackRoutine(breweryId, thread);
+      }
+      if (!claim || !("id" in claim)) return;
+      const accepted = await processRoutineBatch(routine, claim.id);
+      if (thread || !accepted) return;
+    } else {
+      const run = await claimSlackRun(breweryId, thread);
+      if (!run) return;
+      await processBatch(breweryId, clientId!, apiKey!, run);
+    }
   }
+}
+
+const routineReceipt = z.object({
+  claude_code_session_id: z.string().max(256).regex(/^session_[A-Za-z0-9_-]+$/).refine(id => id === id.trim()),
+});
+
+async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
+  if (!await recordSlackRun(runId, { provider: "routine" })) return false;
+  let response: Response;
+  try {
+    response = await fetch(config.url, {
+      // Inspect 3xx as explicit refusal without following it or forwarding the token.
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(10_000),
+      headers: {
+        authorization: `Bearer ${config.token}`, "content-type": "application/json",
+        "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({ text: JSON.stringify({ slackRunId: runId }) }),
+    });
+  } catch {
+    // A lost response may already have started Claude. Leave the original
+    // claim open for its authenticated callback, never issue a second Fire.
+    const error = "slack_routine_unconfirmed";
+    if (await recordSlackRun(runId, { error })) console.warn(error, { runId });
+    return false;
+  }
+  const httpStatus = response.status;
+  if (!response.ok) {
+    const error = "slack_routine_failed";
+    if (await recordSlackRun(runId, { error, httpStatus }, "failed")) console.error(error, { runId, httpStatus });
+    return false;
+  }
+
+  // HTTP acceptance starts the session. The body is optional audit metadata,
+  // never a reason to revoke the MCP claim. Never persist an opaque response.
+  const receipt = routineReceipt.safeParse(await response.json().catch(() => null));
+  if (receipt.success) {
+    return Boolean(await recordSlackRun(runId, { sessionId: receipt.data.claude_code_session_id, httpStatus }));
+  }
+  console.warn("slack_routine_receipt_missing", { runId, httpStatus });
+  return Boolean(await recordSlackRun(runId, { httpStatus, receipt: "missing_session_id" }));
 }
 
 async function processBatch(breweryId: string, clientId: string, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
