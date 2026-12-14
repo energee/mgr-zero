@@ -54,6 +54,13 @@ describe("HTTP API reference", () => {
       .toThrow("api-schema: no sample number satisfies this field's checks");
   });
 
+  it("describes both connecting and disconnecting the Slack bot, not just the last variant", () => {
+    const fields = fieldsOf(getCommandDefinition("set_slack_bot_settings")!.input);
+    expect(Object.fromEntries(fields.map(field => [field.name, field.type]))).toEqual({
+      connected: "boolean", channel: "string", repliesEnabled: "boolean", agentEnabled: "boolean",
+    });
+  });
+
   it("renders taproom descriptions with literal braces in MDX", async () => {
     const source = renderArea("taproom");
     expect(source).toContain("keg is &#123;skuId&#125;");

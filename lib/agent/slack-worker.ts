@@ -1,4 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import type { RpcResults } from "@/lib/supabase/rpc-results";
 import "@/lib/commands/all";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
@@ -15,8 +17,23 @@ const operation = z.strictObject({ name: z.string(), input: z.record(z.string(),
 export async function processSlackThread(thread?: string) {
   const { SLACK_MGR_BREWERY_ID: breweryId, ANTHROPIC_API_KEY: apiKey, SLACK_AGENT_CLIENT_ID: clientId } = process.env;
   if (!breweryId || !apiKey || !clientId || !mgrBotConfig(breweryId)?.agentConfigured) return;
-  const run = await claimSlackRun(breweryId, thread);
-  if (!run) return;
+  // A follow-up's own wakeup may have lost the claim to an active run.
+  // Drain ready batches until another 110s run would risk the route deadline
+  // (300s including debounce for Slack, 240s for recovery).
+  const stopClaimingAt = Date.now() + (thread ? 120_000 : 110_000);
+  let replyAfter = 0;
+  while (Date.now() < stopClaimingAt) {
+    const run = await claimSlackRun(breweryId, thread);
+    if (!run) return;
+    // Keep a back-to-back follow-up out of the prior reply's rate-limit window.
+    if (replyAfter > Date.now()) await delay(replyAfter - Date.now());
+    const postedAt = await processBatch(breweryId, clientId, apiKey, run);
+    if (thread && postedAt) replyAfter = postedAt + 30_000;
+  }
+}
+
+async function processBatch(breweryId: string, clientId: string, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
+  let postedAt: number | undefined;
   const signal = AbortSignal.timeout(110_000);
   const audit = async (entry?: Record<string, unknown>) => {
     signal.throwIfAborted();
@@ -45,8 +62,11 @@ export async function processSlackThread(thread?: string) {
             const query = operation.parse(input);
             return runCommand(query.name, query.input ?? {}, ctx);
           }
-          case "reply_in_slack_thread":
-            return postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId }));
+          case "reply_in_slack_thread": {
+            const reply = await postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId }));
+            postedAt = Date.now();
+            return reply;
+          }
           case "react_to_slack_message":
             return postInSlack(ctx, messageId, slackReaction.parse(input));
           case "mark_slack_message_handled":
@@ -62,4 +82,5 @@ export async function processSlackThread(thread?: string) {
     const code = error instanceof CommandError ? error.code : "slack_agent_failed";
     if (await recordSlackRun(run.id, { error: code }, "failed")) console.error("slack_agent_failed", { runId: run.id, code });
   }
+  return postedAt;
 }

@@ -471,10 +471,10 @@ Connect or disconnect the MGR channel bot, change its channel, or control replie
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `connected` | false | yes |
-| `channel` |  | yes |
-| `repliesEnabled` | false | no |
-| `agentEnabled` | false | no |
+| `connected` | boolean | yes |
+| `channel` | string | yes |
+| `repliesEnabled` | boolean | no |
+| `agentEnabled` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

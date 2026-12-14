@@ -47,9 +47,14 @@ async function setup(automatic = false) {
     channel: destination, connected: !!destination, agentEnabled, repliesEnabled,
   }, owner);
   await settings(automatic);
+  if (automatic) {
+    const grant = await leaseSlackGrant(breweryId, sha256(seed));
+    if (!grant || !("lease" in grant)) throw new Error("No grant");
+    await saveSlackGrant(breweryId, grant.lease, agent.token, seed, 3600);
+  }
   const pending = async () => (await unwrap(ctx.db.rpc("list_slack_messages", { p_brewery: breweryId })))!;
   const age = () => sql(`update private.slack_messages set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
-  return { agent, ctx, owner, settings, breweryId, pending, age, seed };
+  return { agent, ctx, owner, settings, breweryId, pending, age };
 }
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); scheduled.mockClear(); });
@@ -144,11 +149,37 @@ describe("MGR bot", () => {
     expect(await claimSlackRun(breweryId)).toBeNull();
   });
 
+  it.each(["overlapping follow-up", "hourly recovery"])("drains ready batches once: %s", async mode => {
+    const { breweryId, age, pending } = await setup(true);
+    await deliver();
+    if (mode === "hourly recovery") await deliver({ ts: reply });
+    age();
+    const original = fetch;
+    let calls = 0;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== "https://api.anthropic.com/v1/messages") return original(url, init);
+      if (++calls === 1 && mode === "overlapping follow-up") {
+        await deliver({ ts: reply, thread_ts: root, text: "One correction" });
+        age();
+        await processSlackThread(root);
+      }
+      return Response.json({ content: [{ type: "tool_use", id: "handled", name: "mark_slack_message_handled", input: {} }],
+        stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 2 } });
+    });
+    if (mode === "hourly recovery") {
+      vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+      const response = await recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } }));
+      expect(response.status).toBe(204);
+    } else {
+      await processSlackThread(root);
+    }
+    expect(await pending()).toEqual([]);
+    expect(calls).toBe(2);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["completed", "completed"]);
+  });
+
   it("runs one agent for the burst, proposes but never executes, and records usage and the actual reply", async () => {
-    const { breweryId, seed, agent, age, pending } = await setup(true);
-    const grant = await leaseSlackGrant(breweryId, sha256(seed));
-    if (!grant || !("lease" in grant)) throw new Error("No grant");
-    await saveSlackGrant(breweryId, grant.lease, agent.token, seed, 3600);
+    const { breweryId, age, pending } = await setup(true);
     await deliver(); await deliver({ ts: reply, thread_ts: root, text: "Call it West" }); age();
     const tools = [
       { name: "run_query", input: { name: "get_today", input: {} } },

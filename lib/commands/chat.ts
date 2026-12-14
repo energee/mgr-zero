@@ -25,20 +25,16 @@ defineCommand({
   description: "Connect or disconnect the MGR channel bot, change its channel, or control replies/reactions and automatic Claude processing",
   compensation: "Reverse with set_slack_bot_settings and the previous connection and switches.",
   idempotency: "dedupe",
-  input: z.discriminatedUnion("connected", [
-    z.object({
-      connected: z.literal(true).describe("Connect the MGR channel bot to this brewery"),
-      channel: z.string().regex(/^[CG][A-Z0-9]{7,20}(?![\s\S])/, "Enter a Slack channel ID starting with C or G, followed by 7–20 uppercase letters or digits.").describe("The Slack channel ID, not its name or URL"),
-      repliesEnabled: z.boolean().default(false).describe("Allow the bot to post replies and reactions; reading remains available when off"),
-      agentEnabled: z.boolean().default(false).describe("Send new channel messages to Claude automatically after 30 seconds of quiet; changes still need human approval"),
-    }),
-    z.object({
-      connected: z.literal(false).describe("Disconnect the MGR channel bot from this brewery"),
-      channel: z.literal("").describe("Empty string when disconnecting"),
-      repliesEnabled: z.literal(false).default(false).describe("Replies and reactions are off when disconnected"),
-      agentEnabled: z.literal(false).default(false).describe("Automatic processing is off when disconnected"),
-    }),
-  ]),
+  input: z.object({
+    connected: z.boolean().describe("Connect the MGR channel bot, or disconnect with an empty channel and both switches off"),
+    channel: z.string().regex(/^(?:[CG][A-Z0-9]{7,20})?(?![\s\S])/, "Enter a Slack channel ID starting with C or G, followed by 7–20 uppercase letters or digits.").describe("Slack channel ID when connecting; empty string when disconnecting"),
+    repliesEnabled: z.boolean().default(false).describe("Allow the bot to post replies and reactions; reading remains available when off"),
+    agentEnabled: z.boolean().default(false).describe("Send new channel messages to Claude automatically after 30 seconds of quiet; changes still need human approval"),
+  }).refine(i => i.connected === (i.channel !== ""), {
+    path: ["channel"], message: "Provide a channel ID to connect or an empty channel to disconnect.",
+  }).refine(i => i.connected || (!i.repliesEnabled && !i.agentEnabled), {
+    message: "Turn off replies and automatic processing when disconnecting.",
+  }),
   roles: ["admin"],
   handler: async (ctx, i, execution) => {
     if (i.connected) {

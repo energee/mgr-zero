@@ -6,7 +6,7 @@ import { validSlackSignature } from "@/lib/chat/slack-adapter";
 import { humanSlackMessage, mgrBotConfig, mgrSigningSecret } from "@/lib/chat/mgr-bot";
 import { enqueueSlackMessage } from "@/lib/chat/jobs";
 
-export const maxDuration = 180;
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   const deadline = AbortSignal.timeout(2200);
