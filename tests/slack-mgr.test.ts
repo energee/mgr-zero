@@ -415,9 +415,9 @@ describe("MGR bot", () => {
     const results = await Promise.allSettled(messages.map(m => postInSlack(ctx, m.messageId, { purpose: "clarify", text: "Which location?" })));
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
     expect(results.find(r => r.status === "rejected")?.reason.code).toBe("conflict");
-    expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, reply_broadcast: false, mrkdwn: false, text: "Could you clarify: Which location?" })]);
+    expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, reply_broadcast: false, mrkdwn: false, text: "Which location?" })]);
     expect(sql(`select actor_id,client_id,text,ts from private.slack_posts where brewery_id='${breweryId}'`)).toEqual([
-      `${agent.userId}|${agent.clientId}|Could you clarify: Which location?|1800000001.000001`,
+      `${agent.userId}|${agent.clientId}|Which location?|1800000001.000001`,
     ]);
     await postInSlack(ctx, messages[0].messageId, { emoji: "eyes" });
     expect(posts[1]).toEqual({ channel, timestamp: reply, name: "eyes" });
@@ -493,7 +493,7 @@ describe("MGR bot", () => {
     await deliver();
     const first = (await pending())[0];
     await deliver({ ts: reply, thread_ts: root, text: "I meant West" });
-    await postInSlack(ctx, first.messageId, { purpose: "clarify", text: "Which name?" });
+    await postInSlack(ctx, first.messageId, { purpose: "clarify", text: "Please send the location name." });
     await unwrap(ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: first.messageId }));
     age();
     cooldown.mockImplementationOnce(async () => {
@@ -503,17 +503,19 @@ describe("MGR bot", () => {
     await processSlackThread(root);
     expect(cooldown).toHaveBeenCalledOnce();
     expect(posts).toHaveLength(mode === "resume" ? 2 : 1);
+    expect(posts[0]).toMatchObject({ text: "Please send the location name." });
+    if (mode === "resume") expect(posts[1]).toMatchObject({ text: "West is the corrected name." });
     expect(await pending()).toHaveLength(mode === "resume" ? 0 : 1);
     expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([mode === "resume" ? "completed" : "cancelled"]);
   });
 
-  it("runs one agent for the burst, proposes but never executes, and records usage and the actual reply", async () => {
+  it.each([".", "!", "?", "…"])("runs one agent for the burst and posts a pending proposal with clean punctuation: %s", async ending => {
     const { breweryId, age, pending } = await setup(true);
     await deliver(); await deliver({ ts: reply, thread_ts: root, text: "Call it West" }); age();
     const posts = interceptProviders([
       { name: "run_query", input: { name: "get_today", input: {} } },
       { name: "propose_command", input: { name: "create_location", input: { name: "West", uses: ["warehouse"] } } },
-      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: "adding West as a warehouse" } },
+      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: `adding West as a warehouse${ending}` } },
       { name: "mark_slack_message_handled", input: {} },
     ]);
     await processSlackThread(root); await deliver(); await processSlackThread(root);
@@ -525,7 +527,7 @@ describe("MGR bot", () => {
     expect(proposal).toContain(`|pending|${channel}|${root}`);
     expect(JSON.stringify(run.events)).toContain(proposal.split("|")[0]);
     expect(sql(`select name from public.locations where brewery_id='${breweryId}'`)).toEqual([]);
-    expect(posts).toEqual([expect.objectContaining({ thread_ts: root, text: "I proposed: adding West as a warehouse — awaiting approval in MGR." })]);
+    expect(posts).toEqual([expect.objectContaining({ thread_ts: root, text: "I proposed adding West as a warehouse. It needs approval in MGR." })]);
     expect(await pending()).toEqual([]);
   });
 });

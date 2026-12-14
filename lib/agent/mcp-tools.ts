@@ -175,7 +175,7 @@ export function registerAgentTools(server: McpServer) {
     return { messages: await unwrap(agent.db.rpc("list_slack_messages", { p_brewery: agent.breweryId })) };
   }));
   server.registerTool("reply_in_slack_thread", {
-    description: "Ask for clarification or confirm understanding only. For a proposed change, supply its proposalId and purpose proposal. MGR adds the framing and approval reminder. Plain text, no mentions.",
+    description: "Ask for clarification or confirm what you understood. For a proposed change, supply its proposalId and purpose proposal. MGR adds the approval reminder. Plain text, no mentions.",
     inputSchema: slackReply.extend({ breweryId, messageId }),
   }, ({ breweryId, messageId, ...reply }, ctx) => answer(tokenOf(ctx), { breweryId }, { tool: "reply_in_slack_thread" },
     async () => postInSlack(await slackContext(tokenOf(ctx), { breweryId }), messageId, reply)));

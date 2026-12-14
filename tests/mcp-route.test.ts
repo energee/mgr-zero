@@ -189,7 +189,7 @@ describe("/api/mcp", () => {
       expect((await invoke("reply_in_slack_thread", { ...reply, messageId: another.messages[0].messageId })).isError).toBe(true);
       expect((await invoke("reply_in_slack_thread", reply)).isError).toBeFalsy();
       expect((await invoke("reply_in_slack_thread", reply)).isError).toBe(true);
-      expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, text: "I proposed: adding West as a warehouse — awaiting approval in MGR." })]);
+      expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, text: "I proposed adding West as a warehouse. It needs approval in MGR." })]);
       expect((await invoke("mark_slack_message_handled")).isError).toBeFalsy();
       expect((await invoke(list)).isError).toBe(true);
       expect(sql(`select status,slack_thread_ts from public.agent_proposals where brewery_id='${breweryId}' and slack_thread_ts='${root}'`)).toEqual([`pending|${root}`]);
