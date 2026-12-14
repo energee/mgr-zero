@@ -11,7 +11,10 @@
 // shares, which sits on the grain's rows because they lead the list. "In the
 // cellar" draws the temperature by day over the pitch,
 // the dry hops and any packaging or other additions. A row is when, what, and
-// how much for the batch; without a batch size it reads per bbl. Under the
+// how much for the batch; without a batch size it reads per bbl. An amount in
+// whole packs also reads its weight: beside the count where its list is wide
+// (a grain's before its share), under the count where it is narrow, as on a
+// phone. Under the
 // sheet sit Ingredient cost (the cost by ingredient with its total, open under
 // its summary line), Batch actuals, folded to its summary line over the table, and As
 // brewed, one row per earlier copy. The table has a row per batch, a row per
@@ -170,6 +173,8 @@ function Actuals({ actuals }: { actuals: RecipeActuals }) {
 
 /** What goes in, one row each: when, what, and how much. The moment is drawn on its first row only; the rows after it
  *  say it to a screen reader alone. `name` draws a row's name, and `under` what sits under the row (its Round choices).
+ *  A row's weight is written twice and shown once: in the share column where the list's own section is @md wide,
+ *  under its amount where it is narrower (a phone, and the cellar's column beside the brew day's).
  *  The rows are one flat list keyed by row, so a line that moves to another moment keeps its row and its open sheet. */
 function GoesIn({ moments, name, under }: { moments: GoesInMoment[]; name: (row: GoesInRow) => ReactNode; under: (row: GoesInRow) => ReactNode }) {
   return (
@@ -179,11 +184,14 @@ function GoesIn({ moments, name, under }: { moments: GoesInMoment[]; name: (row:
           <span className="text-muted-foreground">{i ? <span className="sr-only">{moment.when}</span> : moment.when}</span>
           <span className="min-w-0">{name(row)}</span>
           <span className="text-right text-muted-foreground tabular-nums">
-            {/* A grain's weight gives way to its share where the column is narrow. */}
-            {row.weight ? <span className="hidden @md:inline">{row.weight}, </span> : null}
+            {/* In this column a weight would narrow every row's name in a narrow list, so there it drops under the amount. */}
+            {row.weight ? <span className="hidden @md:inline">{row.weight}{row.share ? ", " : null}</span> : null}
             {row.share ? <>{row.share}<span className="sr-only"> of the grain bill</span></> : null}
           </span>
-          <span className="text-right tabular-nums">{row.amount}</span>
+          <span className="text-right tabular-nums">
+            {row.amount}
+            {row.weight ? <span className="block text-muted-foreground text-xs @md:hidden">{row.weight}</span> : null}
+          </span>
           {under(row)}
         </li>
       )))}

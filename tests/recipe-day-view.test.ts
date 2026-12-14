@@ -247,10 +247,14 @@ describe("what goes in on brew day", () => {
     expect(brewDayMoments(timed, undefined, 0).map((m) => m.when)).toEqual(["Mash-in", "Mash, 15 min", "Mash, 45 min", "Boil, 60 min", "Boil, 5 min"]);
   });
 
-  it("reads each amount for the batch: packs where they are whole, the grain with its weight and its share", () => {
+  it("reads each amount for the batch: packs where they are whole, with the weight they come to, and the grain with its share", () => {
     const rows = Object.fromEntries(moments.flatMap((m) => m.rows).map((r) => [r.title, r]));
     expect(rows["Pilsner malt"]).toMatchObject({ amount: "23 bags", weight: "1,265 lb", share: "81%", line: pils });
     expect(rows["Flaked oats"]).toMatchObject({ amount: "6 × 50 lb", weight: "300 lb", share: "19%" });
+    // A hop in whole boxes reads its weight too, with no share.
+    const [boxes] = brewDayMoments([{ ...citra, pack: { ...citra.pack!, perBbl: 4 } }], undefined, 22)[0].rows;
+    expect(boxes).toMatchObject({ amount: "2 boxes", weight: "88 lb", share: undefined });
+    // A material counted in each has no weight to read: "1 bottle" says all that "1 each" would.
     expect(rows["Hop extract"]).toMatchObject({ amount: "1 bottle", weight: undefined, share: undefined });
     // Not whole packs: the amount in its unit, which is already its weight.
     expect(rows["Citra"].amount).toBe("8.8 lb");

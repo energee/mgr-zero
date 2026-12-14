@@ -186,14 +186,17 @@ describe("Product views and shared controls", () => {
     expect(recipe).toMatch(/Hazy target\s*, edit water\s*, mash pH 5\.35\. Boil from\s+24\.5 bbl\s*, edit recipe numbers\s*\. Whirlpool at\s+180 °F\s*, edit recipe numbers\s*, knock out at\s+65 °F/);
     // Each row is when, what, how much for the batch. The grain comes first, under the bar of its shares, with its
     // weight and share: in bags where the material has a pack word, as a count of the pack size where it has none.
-    // The mash water and its salts follow.
-    expect(recipe).toMatch(/Mash-in\s+Edit\s+2-row\s+990 lb,\s+83%\s+of the grain bill\s+18 bags\s+Mash-in\s+Edit\s+Flaked oats\s+200 lb,\s+17%\s+of the grain bill\s+4 × 50 lb\s+Mash-in\s+Edit\s+Mash water\s+450 gal\s+Mash-in\s+Edit\s+Gypsum\s+200 g/);
+    // The weight is written twice: before the share for a wide list, and under the count for a narrow one, which
+    // hides the first. The mash water and its salts follow.
+    expect(recipe).toMatch(/Mash-in\s+Edit\s+2-row\s+990 lb,\s+83%\s+of the grain bill\s+18 bags\s+990 lb\s+Mash-in\s+Edit\s+Flaked oats\s+200 lb,\s+17%\s+of the grain bill\s+4 × 50 lb\s+200 lb\s+Mash-in\s+Edit\s+Mash water\s+450 gal\s+Mash-in\s+Edit\s+Gypsum\s+200 g/);
     expect(recipe).toMatch(/Sparge\s+Edit\s+Sparge water\s+600 gal\s+Sparge\s+Edit\s+Lactic acid\s+150 mL/);
-    // Boil additions run by minutes remaining. Part of one box stays in its unit and offers no Round.
-    expect(recipe).toMatch(/Boil, 60 min\s+Edit\s+Magnum\s+2\.2 lb\s+Boil, 10 min\s+Edit\s+Citra\s+8\.8 lb\s+Whirlpool\s+Edit\s+Citra\s+1 box/);
+    // Boil additions run by minutes remaining. Part of one box stays in its unit and offers no Round. A whole box
+    // reads its weight too, written twice as a grain's is.
+    expect(recipe).toMatch(/Boil, 60 min\s+Edit\s+Magnum\s+2\.2 lb\s+Boil, 10 min\s+Edit\s+Citra\s+8\.8 lb\s+Whirlpool\s+Edit\s+Citra\s+44 lb\s+1 box\s+44 lb/);
     // The cellar: the pitch, the dry hops by day, then packaging. A box and a quarter offers Round down and up, named in the pack word.
+    // A pitch is counted in each, so it reads no weight.
     expect(recipe).toMatch(/18 days from pitch to package\./);
-    expect(recipe).toMatch(/Pitch\s+Edit\s+House ale yeast\s+1 pitch\s+Day 3\s+Edit\s+Citra\s+2 boxes\s+Day 3\s+Edit\s+Mosaic\s+55 lb\s+Round to 1 box\s+Round to 2 boxes\s+Packaging\s+Edit\s+Biofine\s+2 L/);
+    expect(recipe).toMatch(/Pitch\s+Edit\s+House ale yeast\s+1 pitch\s+Day 3\s+Edit\s+Citra\s+88 lb\s+2 boxes\s+88 lb\s+Day 3\s+Edit\s+Mosaic\s+55 lb\s+Round to 1 box\s+Round to 2 boxes\s+Packaging\s+Edit\s+Biofine\s+2 L/);
     const at = (label: string) => recipe.indexOf(label);
     expect(at("Goes in on brew day")).toBeLessThan(at("In the cellar"));
     expect(at("House ale yeast")).toBeGreaterThan(at("In the cellar"));
