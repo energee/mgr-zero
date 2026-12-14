@@ -20,6 +20,12 @@ units are physically returned and credited. Work places it under Orders.
 On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
 Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
 
+The MGR channel bot is separate from Slack notifications. Admins can set
+`connected: true` with a public or private channel ID and the two independent
+switches `repliesEnabled` and `agentEnabled` (both default off). To disconnect,
+send `connected: false` and an empty `channel` with both switches off.
+The channel bot does not receive approvals.
+
 Notification `reason` is `submitted_order`, `pick_due`, `restock_due`,
 `delivery_next`, `fermentation_reading_overdue`, `invoice_question`, or
 `operations_digest`. A preference enables or mutes one reason for the calling
@@ -268,6 +274,21 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_shortfalls", "input": {} }'
 ```
 
+## get_slack_bot_settings [#get_slack_bot_settings]
+
+`query` · admin
+
+Read the MGR channel bot connection, replies and automatic agent settings; separate from Slack notifications
+
+Takes no input.
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_slack_bot_settings", "input": {} }'
+```
+
 ## get_today [#get_today]
 
 `query` · admin, sales, warehouse, brewer, taproom
@@ -440,6 +461,26 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_personal_quiet_hours", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "start": null, "end": null } }'
+```
+
+## set_slack_bot_settings [#set_slack_bot_settings]
+
+`command` · admin
+
+Connect or disconnect the MGR channel bot, change its channel, or control replies/reactions and automatic Claude processing
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `connected` | boolean | yes |
+| `channel` | string | yes |
+| `repliesEnabled` | boolean | no |
+| `agentEnabled` | boolean | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_slack_bot_settings", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "connected": true, "channel": "C0123456789" } }'
 ```
 
 ## snooze_notification [#snooze_notification]

@@ -56,6 +56,7 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
 export function ProposalView({ model, decide, backHref }: { model: ProposalViewModel; decide?: ReactNode; backHref?: string }) {
   return <>
     {E.back("Changes to approve", "Review change", undefined, backHref)}
+    {model.slackThreadHref && E.row("Conversation", <a href={model.slackThreadHref} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
     {decide || <ProposalCard model={model} />}
   </>;
 }

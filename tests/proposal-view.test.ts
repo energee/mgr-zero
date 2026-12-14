@@ -25,6 +25,38 @@ describe("when a change was proposed (#1966)", () => {
   });
 });
 
+describe("proposal Slack thread", () => {
+  it.each(["C0123456789", "G0123456789"])("links the detail page to the root message in %s", channel => {
+    const model = toProposalViewProps({ ...proposal, slackChannel: channel, slackThreadTs: "1700000000.000006" });
+    const href = `https://slack.com/archives/${channel}/p1700000000000006`;
+    expect(model.slackThreadHref).toBe(href);
+    const html = renderToStaticMarkup(createElement(ProposalView, { model, decide: createElement("p", null, "Approval remains in MGR") }));
+    expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
+    expect(html).toContain("View Slack thread");
+    expect(html).toContain("Approval remains in MGR");
+    expect(model.canDecide).toBe(true);
+  });
+
+  it.each([
+    {}, { slackChannel: null, slackThreadTs: null },
+    { slackChannel: "C0123456789", slackThreadTs: null },
+    { slackChannel: null, slackThreadTs: "1700000000.123456" },
+  ])("omits the link without both stored Slack identifiers: %j", source => {
+    const model = toProposalViewProps({ ...proposal, ...source });
+    expect(model.slackThreadHref).toBeUndefined();
+    expect(renderToStaticMarkup(createElement(ProposalView, { model }))).not.toContain("View Slack thread");
+    expect(model.canDecide).toBe(true);
+  });
+
+  it.each(["committed", "declined", "expired", "failed"])("keeps the conversation accessible after %s without offering approval", status => {
+    const model = toProposalViewProps({ ...proposal, status, slackChannel: "C0123456789", slackThreadTs: "1700000000.123456" });
+    const html = renderToStaticMarkup(createElement(ProposalView, { model }));
+    expect(html).toContain('href="https://slack.com/archives/C0123456789/p1700000000123456"');
+    expect(model.canDecide).toBe(false);
+    expect(html).not.toContain(">Approve<");
+  });
+});
+
 describe("toProposalViewProps", () => {
   it("offers a decision while it is waiting, and says how to undo it", () => {
     const model = toProposalViewProps(proposal);

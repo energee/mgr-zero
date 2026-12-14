@@ -11,6 +11,51 @@ import { notificationQuietHoursSchema, personalQuietHoursSchema, quietHoursWindo
 
 const REASONS = ["submitted_order", "pick_due", "restock_due", "delivery_next", "fermentation_reading_overdue", "invoice_question", "operations_digest"] as const;
 
+export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean };
+
+defineQuery({
+  name: "get_slack_bot_settings", agentHidden: true,
+  description: "Read the MGR channel bot connection, replies and automatic agent settings; separate from Slack notifications",
+  input: z.object({}), roles: ["admin"],
+  handler: (ctx) => unwrap(ctx.db.rpc("get_slack_bot_settings", { p_brewery: ctx.breweryId })) as Promise<SlackBotSettings>,
+});
+
+defineCommand({
+  name: "set_slack_bot_settings", agentHidden: true,
+  description: "Connect or disconnect the MGR channel bot, change its channel, or control replies/reactions and automatic Claude processing",
+  compensation: "Reverse with set_slack_bot_settings and the previous connection and switches.",
+  idempotency: "dedupe",
+  input: z.object({
+    connected: z.boolean().describe("Connect the MGR channel bot, or disconnect with an empty channel and both switches off"),
+    channel: z.string().regex(/^(?:[CG][A-Z0-9]{7,20})?(?![\s\S])/, "Enter a Slack channel ID starting with C or G, followed by 7–20 uppercase letters or digits.").describe("Slack channel ID when connecting; empty string when disconnecting"),
+    repliesEnabled: z.boolean().default(false).describe("Allow the bot to post replies and reactions; reading remains available when off"),
+    agentEnabled: z.boolean().default(false).describe("Send new channel messages to Claude automatically after 30 seconds of quiet; changes still need human approval"),
+  }).refine(i => i.connected === (i.channel !== ""), {
+    path: ["channel"], message: "Provide a channel ID to connect or an empty channel to disconnect.",
+  }).refine(i => i.connected || (!i.repliesEnabled && !i.agentEnabled), {
+    message: "Turn off replies and automatic processing when disconnecting.",
+  }),
+  roles: ["admin"],
+  handler: async (ctx, i, execution) => {
+    if (i.connected) {
+      // Keep the registry provider-free; mgr-bot is a server-only credential boundary.
+      const { mgrBotConfig } = await import("@/lib/chat/mgr-bot");
+      const config = mgrBotConfig(ctx.breweryId);
+      if (!config || (i.agentEnabled && !config.agentConfigured)) {
+        const current = await unwrap(ctx.db.rpc("get_slack_bot_settings", { p_brewery: ctx.breweryId })) as SlackBotSettings;
+        // Missing configuration must never prevent stopping already-enabled processing.
+        if (current.channel !== i.channel || (!config && i.repliesEnabled && !current.repliesEnabled) || (i.agentEnabled && !current.agentEnabled)) {
+          throw new CommandError("The MGR channel bot is not configured for this brewery. You can still turn it off or disconnect.", 400, "invalid_input");
+        }
+      }
+    }
+    return await unwrap(ctx.db.rpc("set_slack_bot_settings", {
+      p_brewery: ctx.breweryId, p_channel: i.channel, p_connected: i.connected,
+      p_replies_enabled: i.repliesEnabled, p_agent_enabled: i.agentEnabled, p_request_id: execution.requestId,
+    })) as SlackBotSettings;
+  },
+});
+
 defineCommand({
   name: "set_notification_preference",
   description: "Mute/unmute one notification reason for yourself and optionally override your quiet hours (chat delivery only; MGR Today is unaffected)",
