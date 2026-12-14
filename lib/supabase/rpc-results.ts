@@ -34,6 +34,7 @@ export type RpcResults = {
     messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
   };
   claim_slack_run: { id: string; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
+  claim_slack_routine: { id: string } | { waitMs: number } | null;
   lease_slack_grant: { accessToken: string } | { lease: string; refreshToken: string | null } | null;
   get_keg_report_aging: {
     aging: { bucket: string; kegs: number; deposit_cents: number }[];

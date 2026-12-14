@@ -5,7 +5,7 @@ import "@/lib/commands/all";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
-import { claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
+import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
 import { handleSlackMessage, mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
@@ -25,11 +25,20 @@ export async function processSlackThread(thread?: string) {
   // (300s including debounce for Slack, 240s for recovery).
   const stopClaimingAt = Date.now() + (thread ? 120_000 : 110_000);
   while (Date.now() < stopClaimingAt) {
-    const run = await claimSlackRun(breweryId, thread);
-    if (!run) return;
     if (routine) {
-      if (!await processRoutineBatch(routine, run.id)) return;
+      let claim = await claimSlackRoutine(breweryId, thread);
+      if (claim && "waitMs" in claim) {
+        // Only a thread-specific wakeup can wait. One lease (≤180s) plus Fire
+        // fits the route budget. Completion may win the claim while we wait.
+        await delay(claim.waitMs);
+        claim = await claimSlackRoutine(breweryId, thread);
+      }
+      if (!claim || !("id" in claim)) return;
+      const accepted = await processRoutineBatch(routine, claim.id);
+      if (thread || !accepted) return;
     } else {
+      const run = await claimSlackRun(breweryId, thread);
+      if (!run) return;
       await processBatch(breweryId, clientId!, apiKey!, run);
     }
   }

@@ -5281,6 +5281,9 @@ isOneToOne: false
               "brewery_id": string,"intent_id": string,"provider_intent": string,"requested_scopes": (string)[]
             }[]
                            },
+"claim_slack_routine":
+{ Args: { "p_brewery": string,"p_thread"?: string }; Returns: Json
+                           },
 "claim_slack_run":
 { Args: { "p_brewery": string,"p_thread"?: string }; Returns: Json
                            },

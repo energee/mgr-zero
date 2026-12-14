@@ -253,6 +253,41 @@ describe("Slack routine dispatch", () => {
     },
   );
 
+  it.each(["expiry", "completed first", "cancelled"])("keeps a follow-up's wakeup when the routine is busy: %s", async mode => {
+    const { breweryId, age, settings } = await setup(true, true);
+    const original = fetch;
+    const fired: string[] = [];
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== routineUrl) return original(url, init);
+      fired.push(JSON.parse(JSON.parse(String(init?.body)).text).slackRunId);
+      return Promise.resolve(Response.json(routineAcceptance));
+    });
+    await deliver(); age();
+    await processSlackThread(root);
+    await deliver({ ts: reply, thread_ts: root, text: "Correction" });
+    await processSlackThread(root);
+    age();
+    await processSlackThread(); // Recovery scans must not wait for an active thread.
+    expect(cooldown).not.toHaveBeenCalled();
+    expect(fired).toHaveLength(1);
+    cooldown.mockImplementationOnce(async (ms: number) => {
+      expect(ms).toBeGreaterThan(0);
+      expect(ms).toBeLessThanOrEqual(180_000);
+      if (mode === "cancelled") return settings(false);
+      if (mode === "expiry") {
+        sql(`update private.slack_agent_runs set created_at=now()-interval '181 seconds' where id='${fired[0]}'`);
+      } else {
+        sql(`update private.slack_agent_runs set status='completed',finished_at=now() where id='${fired[0]}'`);
+        await processSlackThread(root);
+      }
+    });
+    await processSlackThread(root);
+    expect(cooldown).toHaveBeenCalledOnce();
+    expect(fired).toHaveLength(mode === "cancelled" ? 1 : 2);
+    const assigned = sql(`select ts,run_id from private.slack_messages where brewery_id='${breweryId}' order by ts`);
+    expect(assigned).toEqual([`${root}|${fired[0]}`, `${reply}|${fired[1] ?? ""}`]);
+  });
+
   it("honors a cancellation after claim and immediately before the provider call", async () => {
     const { breweryId, age, settings, pending } = await setup(true, true);
     const original = fetch;

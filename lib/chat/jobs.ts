@@ -42,6 +42,10 @@ export function claimSlackRun(breweryId: string, thread?: string) {
   return unwrap(serviceClient().rpc("claim_slack_run", { p_brewery: breweryId, p_thread: thread }));
 }
 
+export function claimSlackRoutine(breweryId: string, thread?: string) {
+  return unwrap(serviceClient().rpc("claim_slack_routine", { p_brewery: breweryId, p_thread: thread }));
+}
+
 export function recordSlackRun(id: string, event?: Record<string, unknown>, status?: "completed" | "failed") {
   return unwrap(serviceClient().rpc("record_slack_run", { p_id: id, p_event: event as Json, p_status: status }));
 }
