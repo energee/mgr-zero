@@ -108,8 +108,11 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    Active batches expire after three minutes. A follow-up in the same thread
    can start once the previous batch finishes or expires. If Claude does not
    finish, its messages remain available for manual handling. Never replay a partial run.
-5. The run audit stores the Claude session ID, not an inference token count:
-   the Fire endpoint does not return usage. Check usage in Claude. Turn off
+5. The audit records Fire's HTTP status and the Claude session ID when
+   available. A missing ID or lost response does not prove the task failed.
+   Check Claude's task history before acting manually. MGR keeps the original
+   claim open for the authenticated callback and never fires that batch again.
+   The Fire endpoint does not return token usage. Check usage in Claude. Turn off
    **Automatic Claude agent** to cancel the queue and refuse further routine
    steps. This does not terminate an already started Claude cloud session.
    To retire the integration, also disable its trigger and revoke the grant.

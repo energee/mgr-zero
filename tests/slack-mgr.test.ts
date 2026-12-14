@@ -180,7 +180,7 @@ describe("Slack routine dispatch", () => {
     const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
     expect(run.status).toBe("running");
     expect(run.finished_at).toBeNull();
-    expect(run.events).toEqual([{ provider: "routine" }, { sessionId: routineAcceptance.claude_code_session_id }]);
+    expect(run.events).toEqual([{ provider: "routine" }, { sessionId: routineAcceptance.claude_code_session_id, httpStatus: 200 }]);
     expect(sql(`select brewery_id from private.slack_agent_grants where brewery_id='${breweryId}'`)).toEqual([]);
   });
 
@@ -212,16 +212,43 @@ describe("Slack routine dispatch", () => {
     expect(sql(`select brewery_id from private.slack_agent_grants where brewery_id='${breweryId}'`)).toEqual([]);
   });
 
-  it.each(["rejected", "rate limited", "redirect", "network", "timeout", "invalid json", "invalid acceptance", "wrong response type"])(
+  it.each(["empty", "invalid json", "unknown id", "changed type", "network", "timeout"])(
+    "allows a real connector callback after %s without refiring or disclosing the response", async mode => {
+      const { ctx, breweryId, age, pending } = await setup(true, true);
+      const original = fetch;
+      const fire = vi.fn(async () => {
+        if (mode === "network") throw new TypeError(`Lost response ${routineToken}`);
+        if (mode === "timeout") throw new DOMException(`Timed out ${routineToken}`, "TimeoutError");
+        if (mode === "empty") return new Response(null, { status: 204 });
+        if (mode === "invalid json") return new Response(routineToken);
+        if (mode === "unknown id") return Response.json({ claude_code_session_id: routineToken });
+        return Response.json({ ...routineAcceptance, type: "session", detail: routineToken });
+      });
+      const logs = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => String(url) === routineUrl ? fire() : original(url, init));
+      await deliver(); age();
+      await processSlackThread(root);
+      await deliver();
+      await processSlackThread();
+      expect(fire).toHaveBeenCalledOnce();
+      const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+      expect(JSON.stringify([run.events, logs.mock.calls])).not.toContain(routineToken);
+      if (mode === "changed type") expect(run.events).toContainEqual(expect.objectContaining({ sessionId: routineAcceptance.claude_code_session_id }));
+      else if (mode === "timeout" || mode === "network") expect(run.events).toContainEqual({ error: "slack_routine_unconfirmed" });
+      else expect(run.events).toContainEqual({ httpStatus: mode === "empty" ? 204 : 200, receipt: "missing_session_id" });
+      const step = (tool: string) => ctx.db.rpc("slack_routine_step", { p_brewery: breweryId, p_run: run.id, p_tool: tool }).throwOnError();
+      const { data } = await step("list_slack_messages");
+      expect(data.messages).toMatchObject([{ ts: root, context: false }]);
+      await step("mark_slack_message_handled");
+      expect(await pending()).toEqual([]);
+    },
+  );
+
+  it.each(["rejected", "rate limited", "redirect"])(
     "fails safely once without draining queued batches after %s", async mode => {
       const { breweryId, age, pending } = await setup(true, true);
       const original = fetch;
       const fires = vi.fn(async () => {
-        if (mode === "network") throw new Error(`Lost response ${routineToken}`);
-        if (mode === "timeout") throw new DOMException(`Timed out ${routineToken}`, "TimeoutError");
-        if (mode === "invalid json") return new Response(routineToken, { status: 200 });
-        if (mode === "invalid acceptance") return Response.json({ ...routineAcceptance, claude_code_session_id: routineToken });
-        if (mode === "wrong response type") return Response.json({ ...routineAcceptance, type: "message" });
         if (mode === "redirect") return new Response(null, { status: 302, headers: { location: "https://evil.test/steal" } });
         return Response.json({ error: routineToken }, { status: mode === "rate limited" ? 429 : 401 });
       });
@@ -234,9 +261,10 @@ describe("Slack routine dispatch", () => {
       expect(fires).toHaveBeenCalledOnce();
       const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
       expect(run.status).toBe("failed");
-      expect(run.events).toEqual([{ provider: "routine" }, { error: "slack_routine_failed" }]);
+      const httpStatus = mode === "redirect" ? 302 : mode === "rate limited" ? 429 : 401;
+      expect(run.events).toEqual([{ provider: "routine" }, { error: "slack_routine_failed", httpStatus }]);
       expect(JSON.stringify(logs.mock.calls)).not.toContain(routineToken);
-      expect(logs).toHaveBeenCalledWith("slack_routine_failed", { runId: run.id, code: "slack_routine_failed" });
+      expect(logs).toHaveBeenCalledWith("slack_routine_failed", { runId: run.id, httpStatus });
       expect(await pending()).toHaveLength(2);
       expect(sql(`select queued,count(*) from private.slack_messages where brewery_id='${breweryId}' group by queued order by queued`)).toEqual(["f|1", "t|1"]);
       await processSlackThread(run.thread_ts);
