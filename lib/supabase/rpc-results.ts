@@ -22,6 +22,7 @@ export type TaproomCount = {
 // record_invoice_payment and void_invoice_payment: the payment, its invoice, and
 // the signed balance after the write (total minus live credits and unvoided payments).
 type InvoicePaymentResult = { paymentId: string; invoiceId: string; balanceCents: number };
+type SlackIndicator = { channel: string; thread: string };
 
 export type RpcResults = {
   get_slack_bot_settings: SlackBotSettings;
@@ -30,10 +31,11 @@ export type RpcResults = {
   reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
   slack_routine_step: {
     messageId: string; thread: string; proposalId: string | null;
+    indicator?: SlackIndicator;
     proposal?: { id: string; expiresAt: string };
     messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
   };
-  claim_slack_run: { id: string; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
+  claim_slack_run: { id: string; indicator?: SlackIndicator; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
   claim_slack_routine: { id: string } | { waitMs: number } | null;
   lease_slack_grant: { accessToken: string } | { lease: string; refreshToken: string | null } | null;
   get_keg_report_aging: {

@@ -6,7 +6,7 @@ import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
 import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
-import { handleSlackMessage, mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { handleSlackMessage, mgrBotConfig, postInSlack, setSlackWorking, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
 import { runSlackClaude } from "./slack-claude";
@@ -87,6 +87,7 @@ async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
 
 async function processBatch(breweryId: string, clientId: string, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
   const signal = AbortSignal.timeout(110_000);
+  let indicator: typeof run.indicator;
   const audit = async (entry?: Record<string, unknown>) => {
     signal.throwIfAborted();
     if (!await recordSlackRun(run.id, entry)) throw new Error("Slack run cancelled");
@@ -96,6 +97,11 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
     if (!ctx.breweryId || ctx.agent?.clientId !== clientId) throw new Error("Wrong Slack agent grant");
     requireSlackAgent(ctx);
     await audit({ actorId: ctx.userId, clientId });
+    // Like the routine's batch read, status is not an additional agent tool call.
+    if (run.indicator) {
+      indicator = run.indicator;
+      await setSlackWorking(indicator, true);
+    }
     const ids = run.messages.flatMap(m => !m.context && m.messageId ? [m.messageId] : []);
     const messageId = ids[ids.length - 1];
     let proposalId: string | undefined;
@@ -114,13 +120,16 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
             const query = operation.parse(input);
             return runCommand(query.name, query.input ?? {}, ctx);
           }
-          case "reply_in_slack_thread":
-            return postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId }), async () => {
+          case "reply_in_slack_thread": {
+            const post = await postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId }), async () => {
               // Another invocation may have posted while this message was settling.
               await delay(30_000, undefined, { signal });
               await audit();
               await requireAdmission(ctx.db);
             });
+            indicator = undefined; // Slack clears the status when it posts the reply.
+            return post;
+          }
           case "react_to_slack_message":
             return postInSlack(ctx, messageId, slackReaction.parse(input));
           case "mark_slack_message_handled":
@@ -135,5 +144,7 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
     // No replay after a possible external effect. Unhandled messages remain in the MCP inbox.
     const code = error instanceof CommandError ? error.code : "slack_agent_failed";
     if (await recordSlackRun(run.id, { error: code }, "failed")) console.error("slack_agent_failed", { runId: run.id, code });
+  } finally {
+    if (indicator) await setSlackWorking(indicator, false);
   }
 }

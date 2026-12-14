@@ -49,7 +49,7 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
     </>}
     {connected && <>
       {E.row("Bot replies and reactions", "When off, agents can still read messages.", E.sw(saved.repliesEnabled, "Bot replies and reactions", repliesEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled, agentEnabled: saved.agentEnabled }), action.busy || (!configured && !saved.repliesEnabled)))}
-      {E.row("Automatic Claude agent", "Send messages to Claude after 30 seconds of quiet.", E.sw(saved.agentEnabled, "Automatic Claude agent", agentEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled: saved.repliesEnabled, agentEnabled }), action.busy || (!agentConfigured && !saved.agentEnabled)))}
+      {E.row("Automatic Claude agent", "Send messages to Claude after 10 seconds of quiet.", E.sw(saved.agentEnabled, "Automatic Claude agent", agentEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled: saved.repliesEnabled, agentEnabled }), action.busy || (!agentConfigured && !saved.agentEnabled)))}
       {agentConfigured ? E.info("Claude can propose changes. You approve them in MGR. Turn this off to stop automatic work.") : E.note("Automatic Claude processing is not configured.", "alert")}
     </>}
     <SettingsSaveStatus busy={action.busy} saved={action.succeeded === "set_slack_bot_settings"} error={action.error} />

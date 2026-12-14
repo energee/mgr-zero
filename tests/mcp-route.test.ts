@@ -139,8 +139,13 @@ describe("/api/mcp", () => {
     }).throwOnError();
     const second = await connectAgent(email);
     const posts: unknown[] = [];
+    const indicators: unknown[] = [];
     const original = fetch;
     vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "https://slack.com/api/assistant.threads.setStatus") {
+        indicators.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }
       if (String(url) !== "https://slack.com/api/chat.postMessage") return original(url, init);
       posts.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true, channel, ts: "1900000001.000001" });
@@ -156,7 +161,7 @@ describe("/api/mcp", () => {
         await admin.rpc("enqueue_slack_message", { p_brewery: breweryId, p_channel: channel,
           p_ts: ts, p_thread: thread, p_user: "U1", p_text: text }).throwOnError();
       }
-      sql(`update private.slack_messages set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
+      sql(`update private.slack_messages set created_at=now()-interval '10 seconds' where brewery_id='${breweryId}'`);
       const run = (await claimSlackRun(breweryId, root))!;
       const another = (await claimSlackRun(breweryId, other))!;
       const invoke = (name: string, args = {}, bearer = token) => call("tools/call", {
@@ -167,13 +172,18 @@ describe("/api/mcp", () => {
       await recordSlackRun(run.id, { provider: "routine" });
       await recordSlackRun(another.id, { provider: "routine" });
       expect((await invoke(list, { slackRunId: crypto.randomUUID() })).isError).toBe(true);
+      expect(indicators).toEqual([]);
       const batch = JSON.parse((await invoke(list)).content[0].text);
       expect(batch.messages.map((m: { text: string }) => m.text)).toEqual(["New warehouse", "Call it West"]);
       expect((await invoke(list, {}, second.token)).isError).toBe(true);
+      expect((await invoke(list)).isError).toBeFalsy();
+      expect(indicators).toEqual([{ channel_id: channel, thread_ts: root, status: "is working…" }]);
       const proposal = { name: "create_location", input: { name: "West", uses: ["warehouse"] } };
       expect((await invoke("run_query", proposal)).isError).toBe(true);
       expect((await invoke("propose_command", { ...proposal, slackMessageId: another.messages[0].messageId })).isError).toBe(true);
       await configure(true, false);
+      expect((await invoke(list, { slackRunId: another.id })).isError).toBeFalsy();
+      expect(indicators).toHaveLength(1);
       expect((await invoke("react_to_slack_message", { emoji: "eyes" })).isError).toBe(true);
       expect((await invoke("reply_in_slack_thread", { purpose: "confirm", text: "Add storage" })).isError).toBe(true);
       expect((await invoke("propose_command", proposal)).isError).toBe(true);
@@ -191,6 +201,7 @@ describe("/api/mcp", () => {
       expect((await invoke("reply_in_slack_thread", reply)).isError).toBe(true);
       expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, text: "I proposed adding West as a warehouse. It needs approval in MGR." })]);
       expect((await invoke("mark_slack_message_handled")).isError).toBeFalsy();
+      expect(indicators).toHaveLength(1);
       expect((await invoke(list)).isError).toBe(true);
       expect(sql(`select status,slack_thread_ts from public.agent_proposals where brewery_id='${breweryId}' and slack_thread_ts='${root}'`)).toEqual([`pending|${root}`]);
       expect(sql(`select name from public.locations where brewery_id='${breweryId}'`)).toEqual([]);
@@ -198,6 +209,17 @@ describe("/api/mcp", () => {
       await configure(true);
       expect((await invoke("mark_slack_message_handled", { slackRunId: another.id })).isError).toBe(true);
       expect((await tool(token, list)).body.messages.map((m: { ts: string }) => m.ts)).toEqual([other]);
+      const silent = "1900000000.000004";
+      await admin.rpc("enqueue_slack_message", { p_brewery: breweryId, p_channel: channel,
+        p_ts: silent, p_thread: silent, p_user: "U1", p_text: "Never mind" }).throwOnError();
+      sql(`update private.slack_messages set created_at=now()-interval '10 seconds' where brewery_id='${breweryId}' and ts='${silent}'`);
+      const { id: slackRunId } = (await claimSlackRun(breweryId, silent))!;
+      await recordSlackRun(slackRunId, { provider: "routine" });
+      expect((await invoke(list, { slackRunId })).isError).toBeFalsy();
+      await configure(true, false);
+      expect((await invoke("mark_slack_message_handled", { slackRunId })).isError).toBeFalsy();
+      expect(indicators.slice(1)).toEqual(["is working…", ""].map(status => ({ channel_id: channel, thread_ts: silent, status })));
+      expect(posts).toHaveLength(1);
     } finally {
       await configure(false);
       vi.unstubAllGlobals();
