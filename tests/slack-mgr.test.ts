@@ -412,7 +412,7 @@ describe("MGR bot", () => {
       posts.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true, channel, ts: "1800000001.000001" });
     });
-    const results = await Promise.allSettled(messages.map(m => postInSlack(ctx, m.messageId, { purpose: "clarify", text: "Which location?" })));
+    const results = await Promise.allSettled(messages.map(m => postInSlack(ctx, m.messageId, { purpose: "clarify", text: "Which location…?" })));
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
     expect(results.find(r => r.status === "rejected")?.reason.code).toBe("conflict");
     expect(posts).toEqual([expect.objectContaining({ channel, thread_ts: root, reply_broadcast: false, mrkdwn: false, text: "Which location?" })]);
@@ -508,13 +508,13 @@ describe("MGR bot", () => {
     expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([mode === "resume" ? "completed" : "cancelled"]);
   });
 
-  it("runs one agent for the burst, proposes but never executes, and records usage and the actual reply", async () => {
+  it.each([".", "!", "?", "…"])("runs one agent for the burst and posts a pending proposal with clean punctuation: %s", async ending => {
     const { breweryId, age, pending } = await setup(true);
     await deliver(); await deliver({ ts: reply, thread_ts: root, text: "Call it West" }); age();
     const posts = interceptProviders([
       { name: "run_query", input: { name: "get_today", input: {} } },
       { name: "propose_command", input: { name: "create_location", input: { name: "West", uses: ["warehouse"] } } },
-      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: "adding West as a warehouse." } },
+      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: `adding West as a warehouse${ending}` } },
       { name: "mark_slack_message_handled", input: {} },
     ]);
     await processSlackThread(root); await deliver(); await processSlackThread(root);

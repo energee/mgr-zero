@@ -54,14 +54,11 @@ export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_chec
 
 type Reply = z.infer<typeof slackReply>;
 function replyText(reply: Reply) {
-  const text = reply.text;
-  switch (reply.purpose) {
-    case "clarify": return `${text.replace(/\?+$/, "")}?`;
-    case "confirm": return text;
-    case "proposal":
-      if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
-      return `I proposed ${text.replace(/\.+$/, "")}. It needs approval in MGR.`;
-  }
+  if (reply.purpose === "confirm") return reply.text;
+  const text = reply.text.replace(/[.!?…]+$/, "");
+  if (reply.purpose === "clarify") return `${text}?`;
+  if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
+  return `I proposed ${text}. It needs approval in MGR.`;
 }
 
 export async function handleSlackMessage(ctx: Ctx, messageId: string) {
