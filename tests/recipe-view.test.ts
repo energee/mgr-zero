@@ -737,7 +737,7 @@ describe("batch amounts in packs", () => {
     expect(read).not.toContain("Round to");
     // Off a read-out, an amount that is not whole packs offers Round under its row, down and up.
     expect(rowText(draw({ ...model, batchBbl: "22" }, false))).toBe("Mash-in Edit 2-row 220 lb Round to 4 × 50 lb Round to 5 × 50 lb");
-    // Whole packs read as a count with their weight, and nothing to round. The weight is written twice, once for a
+    // Whole packs read as a count with the amount in its unit, and nothing to round. That is written twice, once for a
     // wide list and once for a narrow one; each width shows one.
     const whole = draw({ ...model, batchBbl: "22", ingredients: [{ ...row, pack: { ...malt, perBbl: 9.090909 } }] }, false);
     expect(rowText(whole)).toBe("Mash-in Edit 2-row 200 lb 4 × 50 lb 200 lb");
