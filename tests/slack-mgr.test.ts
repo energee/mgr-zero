@@ -1,6 +1,8 @@
 // Real signed ingress, agent OAuth, queue, approval and audit. Only the external
 // provider endpoints and Next's post-response scheduler are intercepted.
 import { createHmac } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/slack/mgr/route";
 import { POST as recover } from "@/app/api/chat/jobs/slack-agent/route";
@@ -141,7 +143,7 @@ describe("Slack routine dispatch", () => {
     const original = fetch;
     const fires = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
-      expect(init?.redirect).toBe("error");
+      expect(init?.redirect).toBe("manual");
       expect(init?.signal).toBeInstanceOf(AbortSignal);
       expect(init?.signal?.aborted).toBe(false);
       expect(Object.fromEntries(new Headers(init?.headers).entries())).toEqual({
@@ -244,12 +246,37 @@ describe("Slack routine dispatch", () => {
     },
   );
 
-  it.each(["rejected", "rate limited", "redirect"])(
+  it("refuses a real redirect without forwarding the trigger or waiting on an uncertain claim", async () => {
+    const { breweryId, age } = await setup(true, true);
+    const paths: string[] = [];
+    const server = createServer((req, res) => {
+      paths.push(req.url!);
+      req.resume();
+      if (req.url === "/fire") res.writeHead(302, { location: "/other" });
+      res.end();
+    });
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a loopback server");
+      const original = fetch;
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+        original(String(url) === routineUrl ? `http://127.0.0.1:${address.port}/fire` : url, init));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await deliver(); age();
+      await processSlackThread(root);
+      expect(paths).toEqual(["/fire"]);
+      expect(sql(`select status,events->-1->>'httpStatus' from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["failed|302"]);
+    } finally {
+      await server[Symbol.asyncDispose]();
+    }
+  });
+
+  it.each(["rejected", "rate limited"])(
     "fails safely once without draining queued batches after %s", async mode => {
       const { breweryId, age, pending } = await setup(true, true);
       const original = fetch;
       const fires = vi.fn(async () => {
-        if (mode === "redirect") return new Response(null, { status: 302, headers: { location: "https://evil.test/steal" } });
         return Response.json({ error: routineToken }, { status: mode === "rate limited" ? 429 : 401 });
       });
       const logs = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -261,7 +288,7 @@ describe("Slack routine dispatch", () => {
       expect(fires).toHaveBeenCalledOnce();
       const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
       expect(run.status).toBe("failed");
-      const httpStatus = mode === "redirect" ? 302 : mode === "rate limited" ? 429 : 401;
+      const httpStatus = mode === "rate limited" ? 429 : 401;
       expect(run.events).toEqual([{ provider: "routine" }, { error: "slack_routine_failed", httpStatus }]);
       expect(JSON.stringify(logs.mock.calls)).not.toContain(routineToken);
       expect(logs).toHaveBeenCalledWith("slack_routine_failed", { runId: run.id, httpStatus });

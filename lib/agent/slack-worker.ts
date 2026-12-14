@@ -53,7 +53,8 @@ async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
   let response: Response;
   try {
     response = await fetch(config.url, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
+      // Inspect 3xx as explicit refusal without following it or forwarding the token.
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(10_000),
       headers: {
         authorization: `Bearer ${config.token}`, "content-type": "application/json",
         "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
