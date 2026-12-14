@@ -23,6 +23,7 @@ const channel = "C12345678";
 const root = "1800000000.000001";
 const reply = "1800000000.000002";
 const secret = "fixture-signing-key";
+const statusUrl = "https://slack.com/api/assistant.threads.setStatus";
 const routineUrl = "https://api.anthropic.com/v1/claude_code/routines/trig_fixture-123_abc/fire";
 const routineToken = "sk-ant-oat01-routine-fixture";
 const routineAcceptance = {
@@ -49,6 +50,7 @@ function interceptProviders(tools: { name: string; input: Record<string, unknown
       const tool = tools.shift();
       return Response.json({ content: [{ type: "tool_use", id: tool?.name, ...tool }], stop_reason: "tool_use", usage: { input_tokens: 22, output_tokens: 3 } });
     }
+    if (String(url) === statusUrl) return Response.json({ ok: true });
     if (String(url) === "https://slack.com/api/chat.postMessage") {
       posts.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true, channel, ts: `1800000001.00000${posts.length}` });
@@ -80,7 +82,7 @@ async function setup(automatic = false, routine = false) {
     await saveSlackGrant(breweryId, grant.lease, agent.token, seed, 3600);
   }
   const pending = async () => (await unwrap(ctx.db.rpc("list_slack_messages", { p_brewery: breweryId })))!;
-  const age = () => sql(`update private.slack_messages set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
+  const age = () => sql(`update private.slack_messages set created_at=now()-interval '10 seconds' where brewery_id='${breweryId}'`);
   return { agent, ctx, owner, settings, breweryId, pending, age };
 }
 
@@ -163,10 +165,13 @@ describe("Slack routine dispatch", () => {
       return original(url, init);
     });
     expect((await deliver()).status).toBe(200);
+    age();
     await deliver({ ts: reply, thread_ts: root, text: "Call it West" });
     await deliver({ ts: reply, thread_ts: root, text: "Call it West" });
     expect(scheduled).toHaveBeenCalledTimes(2);
+    sql(`update private.slack_messages set created_at=now()-interval '8 seconds' where brewery_id='${breweryId}' and ts='${reply}'`);
     await Promise.all(scheduled.mock.calls.map(([job]) => job()));
+    expect(cooldown.mock.calls).toEqual([[10_000], [10_000]]);
     expect(fires).not.toHaveBeenCalled();
     age();
     const response = await Promise.all([
@@ -455,6 +460,35 @@ describe("MGR bot", () => {
     expect(await claimSlackRun(breweryId)).toBeNull();
   });
 
+  it.each(["off", "not supported", "timeout"])("does not lose a reply when the thread indicator is %s", async mode => {
+    const { settings, age, pending } = await setup(true);
+    if (mode === "off") await settings(true, channel, false);
+    const posts = interceptProviders(mode === "off" ? [{ name: "mark_slack_message_handled", input: {} }] : [
+      { name: "reply_in_slack_thread", input: { purpose: "confirm", text: "I'm here." } },
+      { name: "mark_slack_message_handled", input: {} },
+    ]);
+    const original = fetch;
+    const indicators: unknown[] = [];
+    const logs = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== statusUrl) return original(url, init);
+      indicators.push(JSON.parse(String(init?.body)));
+      if (mode === "timeout") throw new DOMException("status timeout", "TimeoutError");
+      return Response.json({ ok: false, error: "method_not_supported_for_channel_type" });
+    });
+    await deliver({ ts: reply, thread_ts: root }); age();
+    await processSlackThread();
+    expect(await pending()).toEqual([]);
+    if (mode === "off") {
+      expect(indicators).toEqual([]);
+      expect(posts).toEqual([]);
+    } else {
+      expect(indicators).toEqual([{ channel_id: channel, thread_ts: root, status: "is working…" }]);
+      expect(logs).toHaveBeenCalledOnce();
+      expect(posts).toEqual([expect.objectContaining({ thread_ts: root, text: "I'm here." })]);
+    }
+  });
+
   it.each(["overlapping follow-up", "hourly recovery"])("drains ready batches once: %s", async mode => {
     const { breweryId, age, pending } = await setup(true);
     await deliver();
@@ -462,7 +496,12 @@ describe("MGR bot", () => {
     age();
     const original = fetch;
     let calls = 0;
+    const indicators: unknown[] = [];
     vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === statusUrl) {
+        indicators.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }
       if (String(url) !== "https://api.anthropic.com/v1/messages") return original(url, init);
       if (++calls === 1 && mode === "overlapping follow-up") {
         await deliver({ ts: reply, thread_ts: root, text: "One correction" });
@@ -481,6 +520,10 @@ describe("MGR bot", () => {
     }
     expect(await pending()).toEqual([]);
     expect(calls).toBe(2);
+    const threads = mode === "hourly recovery" ? [root, reply] : [root, root];
+    expect(indicators).toHaveLength(4);
+    expect(indicators).toEqual(expect.arrayContaining(threads.flatMap(thread_ts =>
+      ["is working…", ""].map(status => ({ channel_id: channel, thread_ts, status })))));
     expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["completed", "completed"]);
   });
 
@@ -496,6 +539,7 @@ describe("MGR bot", () => {
     await postInSlack(ctx, first.messageId, { purpose: "clarify", text: "Please send the location name." });
     await unwrap(ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: first.messageId }));
     age();
+    sql(`update private.slack_posts set created_at=now()-interval '15 seconds' where brewery_id='${breweryId}'`);
     cooldown.mockImplementationOnce(async () => {
       sql(`update private.slack_posts set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
       if (mode === "cancel") await settings(false);

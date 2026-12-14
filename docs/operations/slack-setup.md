@@ -135,7 +135,7 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    before replacing it; authorize a fresh grant, not a reused refresh token.
 3. Enable **Bot replies and reactions** and **Automatic Claude agent**. Tell the
    team that Claude receives messages, recent thread context and authorized
-   query results. Send a test question followed by a correction within 30 seconds.
+   query results. Send a test question followed by a correction within 10 seconds.
    Expect one thread reply from MGR. Check a clear change request appears as a
    pending proposal with a Slack link. Do not approve a test change.
 4. Turn off **Automatic Claude agent** to cancel queued work and stop further
@@ -143,7 +143,11 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    Neither switch revokes the Slack installation or the OAuth grant.
 
 The signed endpoint stores and queues each human message once. A background
-function claims a thread after 30 seconds of quiet. The hosted jobs workflow
+function claims a thread after 10 seconds of quiet. With replies on, MGR uses
+Slack's `assistant.threads.setStatus` with `chat:write` to show a temporary
+working indicator in that thread. This is not a message or a reply slot.
+Slack clears it on reply or after two minutes. MGR clears it when finishing
+without a reply. Unsupported indicators do not block replies. The hosted jobs workflow
 checks hourly for a missed wakeup. A claimed run is not retried after an uncertain side
 effect. Check the thread and pending proposals before manually handling a failed
 run. Database operators can correlate `private.slack_agent_runs` (inputs, tool

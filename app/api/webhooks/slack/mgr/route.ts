@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     if (await enqueueSlackMessage(breweryId, message, deadline)) {
       // The durable queue also has a cron consumer if this invocation stops.
       after(async () => {
-        await delay(30_000);
+        await delay(10_000);
         await processSlackThread(message.thread_ts ?? message.ts);
       });
     }

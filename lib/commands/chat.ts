@@ -29,7 +29,7 @@ defineCommand({
     connected: z.boolean().describe("Connect the MGR channel bot, or disconnect with an empty channel and both switches off"),
     channel: z.string().regex(/^(?:[CG][A-Z0-9]{7,20})?(?![\s\S])/, "Enter a Slack channel ID starting with C or G, followed by 7–20 uppercase letters or digits.").describe("Slack channel ID when connecting; empty string when disconnecting"),
     repliesEnabled: z.boolean().default(false).describe("Allow the bot to post replies and reactions; reading remains available when off"),
-    agentEnabled: z.boolean().default(false).describe("Send new channel messages to Claude automatically after 30 seconds of quiet; changes still need human approval"),
+    agentEnabled: z.boolean().default(false).describe("Send new channel messages to Claude automatically after 10 seconds of quiet; changes still need human approval"),
   }).refine(i => i.connected === (i.channel !== ""), {
     path: ["channel"], message: "Provide a channel ID to connect or an empty channel to disconnect.",
   }).refine(i => i.connected || (!i.repliesEnabled && !i.agentEnabled), {

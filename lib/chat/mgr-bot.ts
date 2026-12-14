@@ -65,6 +65,26 @@ export async function handleSlackMessage(ctx: Ctx, messageId: string) {
   return { status: "handled" };
 }
 
+const statusReceipt = z.object({ ok: z.boolean(), error: z.string().regex(/^[a-z_]{1,64}$/).optional() });
+
+// This channel-only app has chat:write, not an agent installation. Thread
+// status clears on reply or after two minutes, even if Claude stops calling.
+export async function setSlackWorking(target: { channel: string; thread: string }, working: boolean) {
+  try {
+    const response = await fetch("https://slack.com/api/assistant.threads.setStatus", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(1500),
+      headers: { authorization: `Bearer ${process.env.SLACK_BOT_TOKEN}`, "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ channel_id: target.channel, thread_ts: target.thread, status: working ? "is working…" : "" }),
+    });
+    const receipt = statusReceipt.safeParse(await response.json());
+    if (response.ok && receipt.data?.ok) return;
+    console.warn("slack_thread_status_rejected", { httpStatus: response.status, working, code: receipt.data?.error });
+  } catch {
+    // An unavailable loading indicator must not interrupt or retry the actual reply.
+    console.warn("slack_thread_status_unavailable", { working });
+  }
+}
+
 /** Channel and timestamps are derived exclusively from a stored human message. */
 export async function postInSlack(ctx: Ctx, messageId: string, action: Reply | z.infer<typeof slackReaction>, waitForReplySlot?: () => Promise<void>) {
   const reaction = "emoji" in action;
