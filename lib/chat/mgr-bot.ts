@@ -47,17 +47,16 @@ export const slackReply = z.strictObject({
   // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
   text: z.string().trim().min(1).max(430).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
     "Use one line of plain text without mentions or links.")
-    .describe("Keep it short and conversational. Skip labels and sign-offs. For a listening check, “Yes, I’m here.” is enough. For proposals, give only the words after “I proposed”, like “adding West as a warehouse”."),
+    .describe("Keep it short and conversational. Skip labels and sign-offs. Ask one question or confirm what you heard, never that a change was made. For a listening check, “Yes, I’m here.” is enough. For proposals, give only the words after “I proposed”, like “adding West as a warehouse”."),
   proposalId: z.uuid().optional(),
 });
 export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_check_mark"]) });
 
 type Reply = z.infer<typeof slackReply>;
 function replyText(reply: Reply) {
-  if (reply.purpose === "confirm") return reply.text;
-  const text = reply.text.replace(/[.!?…]+$/, "");
-  if (reply.purpose === "clarify") return `${text}?`;
+  if (reply.purpose !== "proposal") return reply.text;
   if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
+  const text = reply.text.replace(/[.!?…]+$/, "");
   return `I proposed ${text}. It needs approval in MGR.`;
 }
 
