@@ -34,7 +34,7 @@ export async function OccupancyActions({ ctx, occupancyId, batch, readingHref, s
     <div className="flex flex-wrap gap-2">
       {readingHref && E.btn("Reading", "g", readingHref)}
       <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} today={today} fromId={occupancyId} />
-      <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} occupancyId={occupancyId} />
+      <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} today={today} occupancyId={occupancyId} />
       {!separateCompletion && completion}
     </div>
     {separateCompletion && <section className="mt-5 flex flex-col items-start gap-3 border-t pt-5" aria-label="Batch completion">
