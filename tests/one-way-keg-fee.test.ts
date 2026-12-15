@@ -121,7 +121,7 @@ describe("one-way keg fee", () => {
     await expect(ship(f, [{ skuId: f.oneWaySku, qty: 1.5 }])).rejects.toThrow(/whole kegs/i);
   });
 
-  it("credits the fee for kegs refused at the stop when the invoice was written at ship", async () => {
+  it("reserves refused kegs for their fee credit after the accepted kegs are returned, and replays once", async () => {
     const f = await setup(1000);
     const s = await ship(f, [{ skuId: f.oneWaySku, qty: 3 }], "now");
     const shipment = await admin.from("shipments").select("id").eq("order_id", s.orderId).single();
@@ -131,23 +131,68 @@ describe("one-way keg fee", () => {
     await runCommand("confirm_delivery", {
       deliveryId: stop.data!.id, signedBy: "Pat", reason: "customer_refused", refused: [{ orderLineId: s.lineFor(f.oneWaySku), qty: 1 }],
     }, f.adminCtx);
-    const beer = await admin.from("invoice_lines").select("id").eq("invoice_id", s.invoiceId!).eq("kind", "sku").single();
+    const readInvoice = async () => await runCommand("get_invoice", { invoiceId: s.invoiceId }, f.adminCtx) as {
+      lines: { id: string; kind: string; qty_returnable: number; qty_creditable: number; order_lines: { sku_id: string } | null }[];
+    };
+    const { lines } = await readInvoice();
+    const beer = lines.find(line => line.kind === "sku")!;
+    expect(beer).toMatchObject({ qty_returnable: 2, qty_creditable: 3 });
     // The return form matches a fee to its beer through the fee line's order line.
-    const { lines } = await runCommand("get_invoice", { invoiceId: s.invoiceId }, f.adminCtx) as { lines: { kind: string; order_lines: { sku_id: string } | null }[] };
     expect(lines.find(line => line.kind === "one_way_keg_fee")?.order_lines?.sku_id).toBe(f.oneWaySku);
-    const { credit_memo_id: memo } = await runCommand("return_shipment", {
-      invoiceId: s.invoiceId, refusedDeliveryId: stop.data!.id, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: beer.data!.id, qty: 1 }],
-    }, f.adminCtx) as { credit_memo_id: string };
-    // The customer now pays the fee only for the two kegs kept, as an on-delivery invoice would bill.
+    const ordinaryInput = { invoiceId: s.invoiceId, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: beer.id, qty: 3 }] };
+    await expect(runCommand("return_shipment", ordinaryInput, f.adminCtx)).rejects.toThrow(/outstanding refusal/i);
+    await expect(runCommand("create_credit_memo", ordinaryInput, f.adminCtx)).rejects.toThrow(/outstanding refusal/i);
+    const ordinary = await runCommand("return_shipment", { ...ordinaryInput, lines: [{ invoiceLineId: beer.id, qty: 2 }] }, f.adminCtx) as { credit_memo_id: string };
+    expect((await invoiceLines(ordinary.credit_memo_id)).map(l => [l.kind, l.qty])).toEqual([["sku", -2]]);
+    expect((await readInvoice()).lines.find(line => line.id === beer.id)).toMatchObject({ qty_returnable: 0, qty_creditable: 1 });
+    expect(await runCommand("list_refused_returns", { deliveryId: stop.data!.id }, f.adminCtx)).toMatchObject([{ outstanding_qty: 1 }]);
+
+    const input = { ...ordinaryInput, refusedDeliveryId: stop.data!.id, lines: [{ invoiceLineId: beer.id, qty: 1 }] };
+    const requestId = crypto.randomUUID();
+    const result = await runCommand("return_shipment", input, f.adminCtx, { requestId, correlationId: requestId }) as { credit_memo_id: string };
+    expect(await runCommand("return_shipment", input, f.adminCtx, { requestId, correlationId: requestId })).toEqual(result);
+    const memo = result.credit_memo_id;
     expect((await invoiceLines(memo)).map(l => [l.kind, l.qty, l.unit_price_cents])).toEqual([["sku", -1, 9000], ["one_way_keg_fee", -1, 1000]]);
+    expect((await readInvoice()).lines.find(line => line.id === beer.id)).toMatchObject({ qty_returnable: 0, qty_creditable: 0 });
+    expect(await runCommand("list_refused_returns", { deliveryId: stop.data!.id }, f.adminCtx)).toEqual([]);
     const totals = await admin.from("invoice_totals").select("local_credit_cents").eq("invoice_id", s.invoiceId!).single();
-    expect(totals.data).toEqual({ local_credit_cents: 10000 });
+    expect(totals.data).toEqual({ local_credit_cents: 28000 });
     expect((await admin.from("qbo_connections").insert({ brewery_id: f.brewery.id, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Books", state: "connected" })).error).toBeNull();
     await runCommand("set_qbo_customer_mapping", { customerId: f.customer.customerId, qboCustomerId: "customer-1" }, f.adminCtx);
     await runCommand("set_qbo_item_mapping", { skuId: f.oneWaySku, qboItemId: "item-1" }, f.adminCtx);
     await runCommand("set_qbo_one_way_fee_mapping", { qboItemId: "fee-item" }, f.adminCtx);
     const pushed = await f.adminCtx.db.rpc("start_qbo_push", { p_brewery: f.brewery.id, p_invoice: memo, p_new_attempt_reason: null as never, p_request_id: crypto.randomUUID() });
     expect(pushed.error).toBeNull();
+  });
+
+  it("does not let a later refusal spend units already credited by an ordinary credit memo", async () => {
+    const f = await setup(1000);
+    const s = await ship(f, [{ skuId: f.oneWaySku, qty: 3 }]);
+    const beer = (await admin.from("invoice_lines").select("id").eq("invoice_id", s.invoiceId!).eq("kind", "sku").single().throwOnError()).data!;
+    await runCommand("create_credit_memo", {
+      invoiceId: s.invoiceId, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: beer.id, qty: 2 }],
+    }, f.adminCtx);
+    const shipment = (await admin.from("shipments").select("id").eq("order_id", s.orderId).single().throwOnError()).data!;
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-10-20", stops: [{ shipmentId: shipment.id, stopNo: 1 }],
+    }, f.adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, f.adminCtx);
+    const stop = (await admin.from("deliveries").select("id").eq("route_id", routeId).single().throwOnError()).data!;
+    const input = {
+      deliveryId: stop.id, signedBy: "Pat", reason: "customer_refused",
+      refused: [{ orderLineId: s.lineFor(f.oneWaySku), qty: 2 }],
+    };
+    await expect(runCommand("confirm_delivery", input, f.adminCtx)).rejects.toThrow(/already credited/i);
+    expect((await admin.from("deliveries").select("outcome,delivered_at").eq("id", stop.id).single().throwOnError()).data)
+      .toEqual({ outcome: null, delivered_at: null });
+    expect((await admin.from("order_lines").select("qty_refused").eq("id", s.lineFor(f.oneWaySku)).single().throwOnError()).data)
+      .toEqual({ qty_refused: 0 });
+    await runCommand("confirm_delivery", { ...input, refused: [{ orderLineId: s.lineFor(f.oneWaySku), qty: 1 }] }, f.adminCtx);
+    const { lines } = await runCommand("get_invoice", { invoiceId: s.invoiceId }, f.adminCtx) as {
+      lines: { id: string; qty_returnable: number; qty_creditable: number }[];
+    };
+    expect(lines.find(line => line.id === beer.id)).toMatchObject({ qty_returnable: 0, qty_creditable: 1 });
+    expect(await runCommand("list_refused_returns", { deliveryId: stop.id }, f.adminCtx)).toMatchObject([{ outstanding_qty: 1 }]);
   });
 
   it("gives no fee to an order on a $0 channel", async () => {

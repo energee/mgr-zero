@@ -39,7 +39,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
   const touched = useTouchedLines(!onQuantity);
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
-    {model.lines.length === 0 && E.info("No returnable lines")}
+    {model.lines.every(line => line.maxReturning === 0) && E.info("No quantities remaining to return or refund")}
     {model.lines.map((line, index) => {
       const value = quantities?.[line.key] ?? String(line.qty);
       const shown = touched.shown(index) || Number(value) > line.maxReturning;
@@ -48,7 +48,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
           error={shown ? returnQuantityError(value, line) : undefined} onBlur={() => touched.touch(index)}
           onChange={onQuantity && (next => onQuantity(line.key, next))} />)}</div>;
     })}
-    {!model.returningBeer && model.lines.some(line => line.step === "1") && E.row("Check in empty kegs with this refund", "Leave off if the empty kegs were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
+    {!model.returningBeer && model.lines.some(line => line.step === "1" && line.maxReturning > 0) && E.row("Check in empty kegs with this refund", "Leave off if the empty kegs were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
     {model.returningBeer && <>
       <ToggleGroup type="single" aria-label="Reason" size="sm" className="flex-wrap justify-start"
         value={onReason ? String(selectedReason) : undefined} defaultValue={onReason ? undefined : String(selectedReason)}
@@ -61,7 +61,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
       {bins !== undefined && E.pick("Return to bin", binId, [{ value: "", label: "Choose bin" }, ...(bins.map(bin => ({ value: bin.id, label: bin.name })))], { onChange: onBin, required: true })}
     </>}
     {E.info(model.creditInfo)}
-    {E.tape(tape ?? model.tape)}
+    {E.tape(tape ?? model.tape.map(([label, value]) => [label, <span key={label} className="inline-block min-w-20 text-right">{value}</span>]))}
     {E.note(model.note)}
     {sources}
     {messages}

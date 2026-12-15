@@ -130,15 +130,21 @@ export function toReturnCreditViewProps({
     backTo: order ? docNo("ORD", order.order_no, "Order") : inv,
     backHref,
     title: "Beer return",
-    lines: lines.map((l) => ({
-      key: l.id,
-      name: l.skus?.name ?? "Line",
-      detail: l.kind === "keg_deposit" ? `deposit on ${Number(l.qty_shipped ?? 0)} kegs` : `shipped ${Number(l.qty_shipped ?? 0)}`,
-      qty: Number(l.qty_returning),
-      shipped: Number(l.qty_shipped ?? 0),
-      maxReturning: Number(l.qty_returnable ?? l.qty_shipped ?? 0),
-      step: l.kind === "keg_deposit" ? "1" : "0.01",
-    })),
+    lines: lines.map((l) => {
+      const shipped = Number(l.qty_shipped ?? 0);
+      const maxReturning = Number(l.qty_returnable ?? shipped);
+      const deposit = l.kind === "keg_deposit";
+      const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
+      return {
+        key: l.id,
+        name: l.skus?.name ?? "Line",
+        detail: `${original} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
+        qty: Number(l.qty_returning),
+        shipped,
+        maxReturning,
+        step: deposit ? "1" : "0.01",
+      };
+    }),
     reasons: RETURN_REASONS.map(entry => entry.label),
     returnTo: returnToOptions.find(option => option.id === destinationId)?.label ?? destName,
     returnToId: destinationId,

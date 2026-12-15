@@ -252,7 +252,7 @@ defineQuery({
 });
 
 defineCommand({
-  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically. With refusedDeliveryId, the credit memo also credits the one-way keg fee for the refused kegs",
+  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment, including the one-way keg fee. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically",
   compensation: "Cannot be undone; bill the beer again on a new order.",
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({
@@ -275,7 +275,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "create_credit_memo", description: "Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not. Credit an invoice: negative lines at original prices + return_in movements",
+  name: "create_credit_memo", description: "Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not",
   compensation: "Cannot be undone; bill the beer again on a new order.",
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({
@@ -527,13 +527,13 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
       unwrap(ctx.db.from("invoices").select("*, customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
-      completeRows("Invoice lines", start => ctx.db.from("invoice_lines").select("*, skus(name, qbo_item_id, qbo_realm_id, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
+      completeRows("Invoice lines", start => ctx.db.from("invoice_lines_with_returns").select("*, skus(name, qbo_item_id, qbo_realm_id, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),
       // A void is its own row. PostgREST embeds it as one object or null, since
