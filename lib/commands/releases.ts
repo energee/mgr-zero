@@ -102,7 +102,9 @@ defineQuery({
   handler: async (ctx) => {
     const rows = await completeRows("Customer limits", start =>
       ctx.db.rpc("release_share_rows", { p_brewery: ctx.breweryId }, { count: "exact" })
-        .order("customer_name").order("customer_id").range(start, start + PAGE_SIZE - 1));
+        .order("customer_id").range(start, start + PAGE_SIZE - 1), row => row.customer_id);
+    // A rename must not move an account across a page boundary.
+    rows.sort((a, b) => a.customer_name.localeCompare(b.customer_name));
     return rows.map((r) => ({ ...r, manual_pct: num(r.manual_pct), base_pct: num(r.base_pct), pct: num(r.pct) }));
   },
 });
