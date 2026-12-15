@@ -223,6 +223,7 @@ Merging to `main` deploys Production, so each merge is ask-first.
 
 **D1. Turn off prefetch for navigation links?**
 Decided 2026-11-13: yes, on the condition below.
+Confirmed 2026-12-15: fully off, knowing the hover finding in the [second pass](#second-pass-2026-12-15).
 Recommended: yes, if task 5 confirms the click is not slower.
 It removes about 60 server requests from every full page load.
 The alternative is to prefetch a navigation link only on hover or touch, which this Next.js version documents; it keeps a head start on desktop and costs one small wrapper component.
@@ -307,7 +308,7 @@ What is lost is at most the time between the hover and the click, out of a cold 
 It applies to a first click after about five idle minutes, made with a mouse.
 None of this was measured on hosted, because a local build has no cold start.
 D1's alternative, prefetch on hover only, keeps that head start for one small wrapper component.
-The choice is put to the owner with this change.
+The owner kept prefetch fully off on 2026-12-15, knowing this.
 
 ### Fixed: the rate-limit check runs beside the membership read
 
@@ -338,11 +339,14 @@ What a caller can notice:
 - The response codes and their order of precedence are the same. A membership refusal (403, 409) still wins over a rate-limit refusal (429, 503).
 - A signed-in request that is refused for membership now counts against that caller's limit. Before, it was refused before it was counted.
 - The browser does not repeat a refused read. A 403 or 409 is not retried (`lib/commands/query-cache.ts`), and it replaces the page with the error screen, which ends that page's refresh timer. A reading kept in the offline outbox after a 409 is sent once more on each full page load or reconnect.
-- This changes what the rate limit counts, which the owner settled in the [request-overhead decisions](../operations/request-overhead-decisions.md). It is put to the owner with this change.
+- This changes what the rate limit counts, which the owner settled in the [request-overhead decisions](../operations/request-overhead-decisions.md). The owner accepted it on 2026-12-15.
 - A request with no valid session or token (401) still costs no database read and no slot.
 - The `Server-Timing` header keeps its three names and their order. `auth` and `admission` now overlap, so the three no longer add up.
 
 ### Decisions still open
+
+On 2026-12-15 the owner asked for D5, D6 and D7 to be prepared next.
+D4 was not chosen.
 
 **D4. Keep the functions warm?**
 A cold start adds about 0.85 s to the first request after a quiet spell.

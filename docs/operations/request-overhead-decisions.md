@@ -13,6 +13,7 @@ It fails closed: if the RPC fails, the request gets 503 `admission_unavailable`.
 Since 2026-12-15 `/api/command` runs it beside the membership read instead of after it ([`hosted-latency.md`](../plans/hosted-latency.md), second pass).
 The row and the limit are unchanged.
 A request refused for membership (403) or a changed context (409) now counts against the caller's limit; a request with no session (401) still does not.
+The owner accepted that on 2026-12-15.
 
 | Option | Effect |
 | --- | --- |
