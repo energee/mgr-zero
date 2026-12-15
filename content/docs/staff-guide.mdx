@@ -1293,6 +1293,8 @@ A sent order's page is the receiving form. Choose the location and bin everythin
 
 **Expected lot** stays visible beside the ordered amounts even if you change the package lot code.
 
+Clearing a count makes that line’s cost and lot details inactive. Enter a count again to edit them.
+
 ![The receiving form shows 20 lb received, 60 lb still due, and where to enter the lot code before posting.](/guides/partial-receipt.png)
 
 Receipt counts, including corrections, accept at most four decimal places in purchase units. If a count needs more, correct it before MGR previews that line or lets you post the receipt. The converted base-unit amount must also fit four decimal places. Because a material's **Base units per purchase unit** is itself kept to four decimal places, a whole-unit count always fits; only a fractional count of a material with a fractional conversion can fall outside. MGR refuses a count that would need rounding, so the receipt, remaining order quantity, and material stock stay in agreement.
