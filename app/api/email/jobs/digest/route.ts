@@ -1,6 +1,6 @@
 // POST /api/email/jobs/digest — queues today's release digests, then sends them.
 // Called once a day by .github/workflows/hosted-jobs.yml with the order email
-// job's bearer secret; a brewery is included only on its chosen weekday.
+// job's bearer secret; a missed digest can catch up the following day.
 // Sending reuses the order email batch (ten per lease), so the route needs the
 // Resend configuration too. It leases batches while the provider accepts mail,
 // up to MAX_BATCHES; what is left goes out on the hourly order email run.
