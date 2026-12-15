@@ -489,6 +489,31 @@ describe("Brew day view", () => {
 });
 
 describe("Vessel detail view", () => {
+  it("puts the latest observation and overdue state immediately before Add reading, with routine cellar work after history", () => {
+    const html = htmlOf(createElement(VesselDetailView, {
+      model: { ...vesselFv3, readingHref: "/cellar/o1/reading", readingOverdueSince: "Dec 3, 2026, 7:00 AM" },
+      editable: false, actions: "Transfer and Addition",
+    }));
+    expect(html).toContain("Reading overdue since Dec 3, 2026, 7:00 AM");
+    expect(html).toMatch(/Last reading[\s\S]*Sep 2, 2026, 7:10 AM[\s\S]*5.2 °P · 68.2 °F[\s\S]*href="\/cellar\/o1\/reading"[^>]*>Add reading/);
+    expect(html.indexOf(">Add reading<")).toBeLessThan(html.indexOf("Reading history"));
+    expect(html.indexOf("Reading history")).toBeLessThan(html.indexOf("Transfer and Addition"));
+    expect(html).not.toContain("<input");
+  });
+
+  it("can be overdue without a prior reading and does not manufacture an observation", () => {
+    const model = { ...vesselFv3, readingHref: "/cellar/o1/reading", readings: { history: [] }, readingOverdueSince: "Dec 3, 2026, 7:00 AM" };
+    const html = htmlOf(createElement(VesselDetailView, { model, editable: false }));
+    expect(html).toContain("Reading overdue since");
+    expect(html).toContain("No readings yet.");
+    expect(html).toContain(">Add reading<");
+    expect(html).not.toContain("Last reading");
+    expect(html).not.toContain("°F");
+    const current = htmlOf(createElement(VesselDetailView, { model: { ...model, readingOverdueSince: null }, editable: false }));
+    expect(current).toContain("No reading overdue.");
+    expect(current).not.toContain("Reading overdue since");
+  });
+
   it("the occupancy row is a link to its batch, not an Open batch verb (#1026)", () => {
     const html = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: { title: "Stout · BATCH-0168", detail: "13.5 / 15 bbl", href: "/batches/b1" } } }));
     expect(html).toMatch(/<a[^>]*href="\/batches\/b1"[^>]*>(?:(?!<\/a>)[\s\S])*Stout · BATCH-0168/);
@@ -500,15 +525,15 @@ describe("Vessel detail view", () => {
     const html = htmlOf(createElement(VesselDetailView, { model: vesselNew }));
     for (const gone of [">Empty<", "Reading history", "No readings yet", "<details"]) expect(html).not.toContain(gone);
     expect(html).toContain("Vessel facts");
-    // A saved vessel leads with its beer and readings: the same reading is not repeated above its history, and the admin's facts form is folded.
+    // A saved vessel leads with the latest observation; history and the admin's facts form are folded.
     const saved = htmlOf(createElement(VesselDetailView, { model: vesselFv3 }));
     expect(saved).not.toContain("Current reading");
     expect(saved).toMatch(/<details[^>]*><summary[^>]*><h2[^>]*>Vessel facts<\/h2><\/summary>[\s\S]*Save vessel/);
     // A brewer's read-only facts are three lines, so they stay open.
-    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3, editable: false }))).not.toContain("<details");
+    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3, editable: false }))).not.toMatch(/<summary[^>]*><h2[^>]*>Vessel facts/);
     // An existing empty vessel still says it is empty and has no readings.
     const empty = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: undefined, readings: { history: [] } } }));
-    for (const shown of [">Empty<", "Reading history", "No readings yet"]) expect(empty).toContain(shown);
+    for (const shown of [">Empty<", "No readings yet"]) expect(empty).toContain(shown);
   });
 
   it("a not-yet-saved vessel starts blank with Save withheld (#1116)", () => {

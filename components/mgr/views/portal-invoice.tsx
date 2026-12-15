@@ -32,45 +32,41 @@ export function PortalInvoiceView({
   linkRows?: boolean;
 }) {
   const kind = model.kind === "credit_memo" ? "credit" : resolveVariant(variant, model.paid, model.payable);
-  const questionNav = E.nav("Question this invoice", `sends a note to ${model.breweryName}`);
+  const questionNav = E.nav("Ask about this invoice", `sends a note to ${model.breweryName}`);
   const questionSlot = question !== undefined ? question : questionNav;
   return (
     <>
       {E.back("Invoices", model.title, undefined, model.backHref)}
       {E.fld("Issued", model.issued)}
-      {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
-      {kind === "unavailable"
-        ? E.info("Online payment isn’t available for this invoice right now.")
-        : null}
-      {kind === "nonpayable" ? E.info(model.status === "Unpaid" ? "Online payment isn’t available for this invoice right now." : model.status === "Review" ? "QuickBooks changes need review before online payment is available." : "This invoice is not payable.") : null}
-      {/* Optional paidOn slot remains compatible; the current adapter supplies no settlement date. */}
-      {kind === "paid"
-        ? (model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null)
-        : kind === "pay" || kind === "unavailable" ? (
-          <>
-            {model.due ? E.row("Due", model.due) : null}
-          </>
-        ) : null}
-      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined) : null}
-      {E.tbl(["Item", "Qty", "Each", "Amount"], model.lines.map((l) => [<BrandedName key="item" name={l.item} alias={l.alias} />, l.qty, l.each, l.amount]), ["l", "r", "r", "r"])}
-      {E.fld("Total", model.total)}
-      {kind === "pay" ? (
-        <>
-          {E.info("Pay by card or bank transfer through QuickBooks. You will not need an account.")}
+      <section aria-label="Invoice payment" className="flex flex-col gap-2">
+        {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
+        {E.fld(model.balanceDue ? "Balance due" : "Invoice total", <span className="font-medium tabular-nums">{model.balanceDue ?? model.total}</span>)}
+        {model.due ? E.fld("Due", model.due) : null}
+        {kind === "paid" && model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null}
+        {kind === "unavailable" || (kind === "nonpayable" && model.status === "Unpaid")
+          ? E.info(<>Online payment isn’t available for this invoice right now. Ask {model.breweryName} how to pay this invoice.{model.breweryPhone && <> Call <a href={`tel:${model.breweryPhone}`} className="underline">{model.breweryPhone}</a>.</>}</>)
+          : null}
+        {kind === "nonpayable" && model.status === "Review" ? E.info("QuickBooks changes need review before online payment is available. Ask the brewery about this invoice.") : null}
+        {kind === "nonpayable" && model.status !== "Unpaid" && model.status !== "Review" ? E.polite("This invoice is not payable.") : null}
+        {kind === "pay" ? <>
           {/* Keep Origin on the same-origin POST; the broker response removes the external referrer. */}
           <form method="post" action={paymentAction} target="_blank" rel="noopener" className="flex flex-col">
             {E.btn("Pay invoice", "p", undefined, undefined, { type: paymentAction ? "submit" : "button" })}
           </form>
-          {E.info("Opens QuickBooks in a new tab after you choose Pay invoice. Availability is re-checked on every payment attempt.")}
-        </>
-      ) : null}
-      {kind === "unavailable" ? (
-        <>
-          {E.note(`Contact ${model.breweryName} to arrange payment. The invoice above is unchanged and still due.`)}
-          {E.nav(model.breweryName, model.breweryPhone ?? "")}
-        </>
-      ) : null}
-      {questionSlot}
+          {E.polite("Pay by card or bank transfer through QuickBooks; no account needed. Opens in a new tab. Availability is re-checked when you choose Pay invoice.")}
+        </> : null}
+        {questionSlot}
+      </section>
+      <section aria-label="Invoice lines" className="flex min-w-0 flex-col">
+        {E.group("What you ordered")}
+        <ul className="flex min-w-0 flex-col divide-y">
+          {model.lines.map(line => <li key={line.key}>
+            {E.row(<BrandedName name={line.item} alias={line.alias} />, line.each ? `${line.qty} × ${line.each}` : `Quantity ${line.qty}`, <span className="shrink-0 whitespace-nowrap text-sm tabular-nums">{line.amount}</span>)}
+          </li>)}
+        </ul>
+        {E.fld("Invoice total", model.total)}
+      </section>
+      {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined) : null}
     </>
   );
 }

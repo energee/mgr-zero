@@ -60,7 +60,7 @@ describe("shared order-entry controls", () => {
     }); }
     const markup = renderToStaticMarkup(createElement(Harness));
     const nodes = elements(node);
-    const shipTo = nodes.find(element => element.type === Select)!;
+    const shipTo = nodes.find(element => element.type === Select && element.props.value === "s2")!;
     expect(shipTo.props.value).toBe("s2");
     expect(nodes.find(element => element.type === SelectItem && element.props.value === "s2")?.props.children).toBe("Dock");
     invoke(shipTo, "onValueChange", "s3");
@@ -103,6 +103,25 @@ function invoke(node: ReactElement<Record<string, unknown>> | undefined, prop: s
   assert(typeof callback === "function", `Expected ${prop} callback`);
   Reflect.apply(callback, undefined, args);
 }
+
+describe("staff order entry hierarchy", () => {
+  it("starts with customer and beer, keeps fulfillment visible, and tucks references into a disclosure", () => {
+    const model = { ...toNewOrderViewProps(newOrderDraft), customer: "", shipTo: "", po: "", note: "" };
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model }));
+    expect(html).toContain("Choose a customer to see their ship-to addresses and priced beer.");
+    expect(html.indexOf(">Customer<")).toBeLessThan(html.indexOf(">Beer<"));
+    expect(html.indexOf(">Beer<")).toBeLessThan(html.indexOf(">Fulfillment<"));
+    expect(html.indexOf(">Fulfillment<")).toBeLessThan(html.indexOf("Customer PO and note"));
+    expect(html).toMatch(/<details><summary[^>]*>Customer PO and note/);
+    expect(html).toMatch(/data-pin="true"[\s\S]*Save draft/);
+  });
+
+  it("opens optional references when the order already has one", () => {
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), po: "PO-572" } }));
+    expect(html).toMatch(/<details open=""><summary[^>]*>Customer PO and note/);
+    expect(html).toContain("PO-572");
+  });
+});
 
 describe("past Requested ship date (#1489)", () => {
   const draft = toNewOrderViewProps(newOrderDraft);

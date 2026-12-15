@@ -8,6 +8,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database";
+import { completeRows, PAGE_SIZE } from "@/lib/commands/registry";
 import { buildReleaseDigests, type DigestRow } from "@/lib/mgr/release-digest";
 
 const num = (value: unknown) => (value == null ? null : Number(value));
@@ -16,10 +17,18 @@ const num = (value: unknown) => (value == null ? null : Number(value));
 export async function queueReleaseDigests(db: SupabaseClient<Database>, portalUrl: string) {
   let stage = "read";
   try {
-    const rows = await db.rpc("release_digest_rows");
-    if (rows.error) throw rows.error;
+    // A buyer can span pages. Finish the read before freezing any weekly emails.
+    const rows = await completeRows<DigestRow>("Release digest", start =>
+      db.rpc("release_digest_rows", {}, { count: "exact" })
+        .order("customer_id").order("user_id").order("release_id")
+        .range(start, start + PAGE_SIZE - 1)
+        .throwOnError(), // Keep raw errors out of the command registry's logs.
+      row => `${row.customer_id}|${row.user_id}|${row.release_id}`);
     stage = "build";
-    const digests = buildReleaseDigests((rows.data ?? []).map((row): DigestRow => ({ ...row, bbl_per_unit: num(row.bbl_per_unit), limit_left_bbl: num(row.limit_left_bbl), suggested_qty: num(row.suggested_qty) })), portalUrl);
+    // Names and ship dates can change while paging. Use them only for presentation.
+    rows.sort((a, b) => a.customer_id.localeCompare(b.customer_id) || a.user_id.localeCompare(b.user_id)
+      || a.ships_from.localeCompare(b.ships_from) || a.brand.localeCompare(b.brand) || a.package.localeCompare(b.package));
+    const digests = buildReleaseDigests(rows.map(row => ({ ...row, bbl_per_unit: num(row.bbl_per_unit), limit_left_bbl: num(row.limit_left_bbl), suggested_qty: num(row.suggested_qty) })), portalUrl);
     stage = "queue";
     let queued = 0;
     for (const digest of digests) {

@@ -11,8 +11,9 @@ leases batches of ten while the provider accepts mail, up to ten batches; the
 hourly worker run sends anything left. It takes the same bearer token
 (`ORDER_EMAIL_JOB_SECRET`), the worker's `RESEND_API_KEY` and `ORDER_EMAIL_FROM`,
 and `APP_URL` for the link in the email. `.github/workflows/hosted-jobs.yml` calls it once a day at 13:07 UTC.
-A brewery is included only on the weekday an admin chose under **Settings →
-Releases → Weekly digest**; the default is **Off**, which queues nothing.
+A brewery is included on the weekday an admin chose under **Settings →
+Releases → Weekly digest** and the following day for catch-up. The default
+is **Off**, which queues nothing.
 
 - One delivery is queued per portal user per week (the key is the Monday of
   that week). Calling the job again, or changing the digest day mid-week,
@@ -21,8 +22,9 @@ Releases → Weekly digest**; the default is **Off**, which queues nothing.
   in an order's confirmation status.
 - A user with nothing to read (no new release, no limit lifting within a week,
   no beer open to everyone) is skipped.
-- A skipped GitHub schedule on the digest day means that week's digest is not
-  sent. Re-dispatch `hosted jobs` the same day to send it.
+- If the scheduled run is missed, the next day's run catches up automatically.
+  A failed read queues no partial digests. Re-dispatch `hosted jobs` on the
+  chosen day or the following day to retry.
 - Failures log `Release digest failure` with a `stage` of `configuration`,
   `read`, `build` or `queue`, and never an address or message body. The
   route answers a generic HTTP 500.
@@ -91,7 +93,8 @@ Use the log category to recover before the saved 23-hour cutoff:
 - `authentication` with HTTP 401/403: investigate the Resend key and sending
   domain authorization. Fix approved configuration promptly; these still retry.
 - `rate_limit` (429), `outage` (5xx), `concurrent_request` (idempotent 409),
-  `network`, or `malformed_response` at send: investigate provider health or
+  `network` (including HTTP 408), or `malformed_response` (including an
+  unreadable 409 conflict) at send: investigate provider health or
   response handling and let scheduled retries reuse the frozen request.
 - `rejected` at send: investigate the definitive provider rejection using its
   HTTP status and delivery identity; the existing delivery stays blocked.

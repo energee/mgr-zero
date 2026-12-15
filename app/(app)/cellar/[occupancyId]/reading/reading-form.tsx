@@ -33,13 +33,15 @@ import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import type { StaffRole } from "@/lib/commands/registry";
 import { dateTimeInput, dateTimeInputInstant } from "@/lib/date-format";
 
-export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prior, openByDefault = false, returnHref, nextHref }: {
+export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prior, priorAt, overdueSince, openByDefault = false, returnHref, nextHref }: {
   occupancyId: string;
   identity: FermentationReadingIdentity;
   unit: GravityUnit;
   timeZone: string;
   roles: readonly StaffRole[];
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
+  priorAt?: string;
+  overdueSince?: string | null;
   openByDefault?: boolean;
   returnHref?: string;
   /** The next occupied tank's reading sheet; given, the footer offers Save and next tank (#1508). */
@@ -211,6 +213,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         unit={unit}
         timeZone={timeZone}
         prior={prior}
+        priorAt={priorAt}
+        overdueSince={overdueSince}
         locked={attempt !== null}
         busy={submitting}
         error={error}

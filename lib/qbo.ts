@@ -1052,10 +1052,21 @@ export class QboOAuthClient {
       const key = `${realmId}:${paymentId}`;
       let allocations = paymentCache.get(key);
       if (!allocations) {
-        allocations = this.readPaymentCashAllocations(realmId, paymentId, accessToken, signal);
+        allocations = this.readPaymentCashAllocations(realmId, paymentId, accessToken, signal)
+          .catch((error: unknown) => {
+            paymentCache.delete(key);
+            throw error;
+          });
         paymentCache.set(key, allocations);
       }
-      cashCollectedCents += (await allocations).get(remoteId) ?? 0;
+      try {
+        cashCollectedCents += (await allocations).get(remoteId) ?? 0;
+      } catch (error) {
+        // Only authorization uses the invoice's once-only refresh path.
+        // Missing or invalid payment evidence must not mark an invoice deleted.
+        if (error instanceof QboHttpError && error.status === 401) return { ok: false, status: 401, definitive: false };
+        throw error;
+      }
     }
     return {
       ok: true, syncToken: invoice.SyncToken, totalCents, balanceCents: entityType === "Invoice" ? balanceCents : null, taxCents,

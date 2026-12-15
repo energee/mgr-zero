@@ -15,6 +15,16 @@ describe("route error reference (#1299)", () => {
     expect(html).not.toContain("secret");
   });
 
+  it("offers customer read recovery without revealing the server message", () => {
+    const error = Object.assign(new Error("secret"), { digest: "4012345678" });
+    const html = renderToStaticMarkup(createElement(RouteError, { error, retry: vi.fn(), customerListHref: "/customers?q=al" }));
+    expect(html).toContain("Back to customers");
+    expect(html).toContain("Try again");
+    expect(html).toContain("4012345678");
+    expect(html).not.toContain("secret");
+    expect(render(error)).not.toContain("Back to customers");
+  });
+
   it("shows no reference line when there is no digest", () => {
     expect(render(new Error("client render failed"))).not.toContain("Reference");
     expect(render("thrown string")).not.toContain("Reference");

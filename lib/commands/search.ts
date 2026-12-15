@@ -3,13 +3,14 @@ import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // record kinds staff may read (SEARCH_KINDS). A document number (ORD-0231,
 // INV-1042, PO-0142, B-0012, RUN-0007, TRF-0003, L-240831-HZ) matches exactly
 // and sorts first; a bare number ("0199") matches every numbered kind; names
-// match on prefix. A kind with no detail page links to its list page.
+// match on prefix, then at the beginning of another word in names and aliases.
+// A kind with no detail page links to its list page.
 // Reads go through the RLS-bound ctx.db, so RLS decides the rows either way
 // and `kinds` only narrows. A kind whose page the caller's role cannot open is
 // not searched at all (openableKinds), so no hit links to No access (#478).
 // Each kind's select and label come from lib/mgr/record-labels.ts.
-// ponytail: one prefix query per kind in parallel rather than one definer SQL function; a trigram index is the upgrade path if a
-// brewery's catalog outgrows prefix matching.
+// Prefix reads run in parallel; only spare result slots need a second,
+// word-start pass. Both passes filter in Postgres, through the same RLS client.
 import { z } from "zod";
 import { canRun, defineQuery, unwrap, type Ctx } from "./registry";
 import { formatDate } from "@/lib/date-format";
@@ -25,9 +26,13 @@ export const SEARCH_KINDS = [
   "recipe", "vessel", "vendor", "ship_to", "material", "keg_pool", "bin", "license", "water_profile",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
-export type SearchHit = { kind: SearchKind; id: string; label: string; detail: string; href: string; exact: boolean };
+export type SearchHit = { kind: SearchKind; id: string; label: string; detail: string; href: string; exact: boolean; wordMatch?: boolean };
 
 const LIMIT = 25;
+const PREFIX_ONLY_KINDS: Partial<Record<SearchKind, true>> = {
+  order: true, invoice: true, po: true, batch: true, packaging_run: true,
+  transfer: true, lot: true, material_lot: true, license: true,
+};
 /** A document number, with or without its prefix, and the kind it names. */
 const DOC: [RegExp, SearchKind][] = [
   [/^(?:ORD-?)?(\d+)$/i, "order"], [/^(?:INV-?)?(\d+)$/i, "invoice"], [/^(?:PO-?)?(\d+)$/i, "po"],
@@ -63,20 +68,23 @@ const PAGE_READS: Record<SearchKind, readonly string[]> = {
 export const openableKinds = (ctx: Ctx, kinds: readonly SearchKind[]) =>
   kinds.filter((k) => PAGE_READS[k].every((name) => canRun(ctx, name)));
 
-async function byKind(ctx: Ctx, kind: SearchKind, q: string): Promise<SearchHit[]> {
+async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false): Promise<SearchHit[]> {
+  // Document identifiers keep their existing exact/prefix rules.
+  if (wordMatch && PREFIX_ONLY_KINDS[kind]) return [];
   const b = ctx.breweryId;
-  const prefix = `^${escapeRegex(q)}`; // an anchored imatch: case-insensitive prefix
+  const prefix = `${wordMatch ? "\\m" : "^"}${escapeRegex(q)}`;
   const doc = DOC.find(([re, k]) => k === kind && re.test(q));
   // The prefixes accept unbounded digits; a value past int4 would make Postgres
   // raise rather than simply not match, so it is no match here.
   const parsed = doc ? Number(q.match(doc[0])![1]) : null;
   const n = parsed !== null && Number.isInteger(parsed) && parsed > 0 && parsed <= PG_INT_MAX ? parsed : null;
-  const hit = (id: string, label: string, detail: string, href: string, exact = false): SearchHit => ({ kind, id, label, detail, href, exact });
+  const hit = (id: string, label: string, detail: string, href: string, exact = false): SearchHit =>
+    ({ kind, id, label, detail, href, exact, ...(wordMatch ? { wordMatch: true } : {}) });
   const name = (embed: unknown) => (embed as { name: string } | null)?.name ?? "";
   switch (kind) {
     case "sku": {
       // A SKU matches on its own name or its brand's alias ("Field Notes #14").
-      // PostgREST cannot `or` a column with an embedded one, so two prefix reads merge.
+      // PostgREST cannot `or` a column with an embedded one, so two reads merge.
       const [byName, byAlias] = await Promise.all([
         unwrap(ctx.db.from(L.sku.table).select(L.sku.select).eq("brewery_id", b).regexIMatch("name", prefix).limit(LIMIT)),
         unwrap(ctx.db.from(L.sku.table).select("id, name, brands!inner(name)").eq("brewery_id", b).regexIMatch("brands.alias", prefix).limit(LIMIT)),
@@ -174,12 +182,19 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string): Promise<SearchHit[
 
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles by name prefix or exact document number (ORD-, INV-, PO-, B-, RUN-, TRF-, L-); a bare number matches every numbered kind; exact numbers sort first; kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
   roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx, i): Promise<SearchHit[]> => {
     const kinds = openableKinds(ctx, [...new Set(i.kinds?.length ? i.kinds : SEARCH_KINDS)]);
     const hits = (await Promise.all(kinds.map((k) => byKind(ctx, k, i.q)))).flat();
-    return hits.sort((a, b) => Number(b.exact) - Number(a.exact) || a.label.localeCompare(b.label)).slice(0, LIMIT);
+    hits.sort((a, b) => Number(b.exact) - Number(a.exact) || a.label.localeCompare(b.label));
+    if (hits.length >= LIMIT) return hits.slice(0, LIMIT);
+
+    const seen = new Set(hits.map(hit => `${hit.kind}:${hit.id}`));
+    const words = (await Promise.all(kinds.map(k => byKind(ctx, k, i.q, true)))).flat()
+      .filter(hit => !seen.has(`${hit.kind}:${hit.id}`))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return [...hits, ...words].slice(0, LIMIT);
   },
 });
