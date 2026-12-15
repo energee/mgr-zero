@@ -569,15 +569,17 @@ defineQuery({
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [pars, onHand] = await Promise.all([
-      unwrap(ctx.db.from("taproom_pars").select("*, skus(name)").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)),
-      unwrap(ctx.db.from("on_hand").select().eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)),
-    ]);
-    const oh = new Map((onHand ?? []).map((r: { sku_id: string; qty: number }) => [r.sku_id, Number(r.qty)]));
-    return (pars ?? []).map((p: { sku_id: string; par_qty: number; skus: { name: string } }) => ({
-      skuId: p.sku_id, sku: p.skus.name, par: Number(p.par_qty), onHand: oh.get(p.sku_id) ?? 0,
-      suggested: Math.max(0, Number(p.par_qty) - (oh.get(p.sku_id) ?? 0)),
-    }));
+    const pars = await completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
+      .select("sku_id, par_qty, skus(name)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+      .order("sku_id").range(start, start + PAGE_SIZE - 1));
+    const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
+      .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
+    const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
+    return pars.map(p => {
+      const onHand = bySku.get(p.sku_id) ?? 0;
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+    });
   },
 });
 
