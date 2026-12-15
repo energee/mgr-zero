@@ -70,11 +70,16 @@ An offering removed from a location leaves the register without deleting the cat
 
 ## Slack [#slack]
 
-Admin connects the workspace and manages shared delivery in Chat settings. Each staff member links their own identity and controls the personal settings their role permits. Customer accounts cannot link as staff. See [Link your Slack account](/docs/staff-guide#slack) for setup, privacy, and recovery.
+MGR uses two separate Slack apps. Connecting one does not connect the other.
+
+- **MGR channel bot** reads new human messages in one channel and replies in threads as MGR. It can propose a change, but only the assigned person can approve it in MGR. See [MGR Slack Assistant](/docs/slack-assistant) for examples, [Admin controls](/docs/slack-assistant#admin) and [missing replies](/docs/slack-assistant#no-reply).
+- The **Slack notifications** app delivers reminders, the personal queue and team digests. An Admin connects the workspace and manages shared delivery in Chat settings. Staff link their own accounts. Customer accounts cannot link as staff.
+
+To [receive your own proposals](/docs/slack-assistant#approval), link through the notifications app in the same workspace as the channel bot. See [Link your Slack account](/docs/staff-guide#slack) for setup, privacy and recovery.
 
 ### Link identity [#screen-link-identity]
 
-Open the MGR app's **Home** tab in Slack and choose **Link MGR account**. Sign in to MGR normally. Check both identities, the brewery, and workspace before choosing **Link these accounts**. Matching emails or display names never link accounts automatically.
+Open the MGR notifications app's **Home** tab in Slack and choose **Link MGR account**. Sign in to MGR normally. Check both identities, the brewery, and workspace before choosing **Link accounts**. Matching emails or display names never link accounts automatically.
 
 A missing, used, expired, or wrong-brewery link must be restarted from Slack Home. Removing staff access also removes access to that brewery's work; an old link is not continuing permission.
 

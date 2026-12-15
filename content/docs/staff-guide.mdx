@@ -1512,7 +1512,7 @@ Choose **My timezone** from the searchable timezone picker when setting personal
 
 To connect or reauthorize a workspace, finish while signed in as the same MGR administrator who started the connection. That person must still be an administrator. If another administrator takes over, they must start a new connection attempt from Chat settings rather than finish the earlier link.
 
-To link, open the MGR notifications app in Slack, go to its **Home** tab, and choose **Link MGR account**. This is the notifications app, not the separate MGR channel bot. Sign in to MGR if asked. Before anything changes, MGR shows the brewery, your current MGR name and email, and the Slack workspace and user identity. Choose **Link these accounts** only when both identities are yours. Your Slack and MGR emails can differ: MGR never links by matching email, profile name, or workspace domain. A missing, expired, used, or wrong-brewery link must be restarted from the notifications app's **Home** tab in Slack. Until an admin connects Slack for your brewery, My notification preferences says so in place of these steps.
+To link, open the MGR notifications app in Slack, go to its **Home** tab, and choose **Link MGR account**. This is the notifications app, not the separate MGR channel bot. Sign in to MGR if asked. Before anything changes, MGR shows the brewery, your current MGR name and email, and the Slack workspace and user identity. Choose **Link accounts** only when both identities are yours. Your Slack and MGR emails can differ: MGR never links by matching email, profile name, or workspace domain. A missing, expired, used, or wrong-brewery link must be restarted from the notifications app's **Home** tab in Slack. Until an admin connects Slack for your brewery, My notification preferences says so in place of these steps.
 
 The Slack consent screen shows the Slack display name and user id beside the
 workspace name and workspace id. If Slack cannot supply the person's profile,
@@ -1618,7 +1618,9 @@ Check the page before you choose **Connect**:
 
 To see your connected agents, open **Me → Agents**. **Remove** stops an agent at once. To use it again, connect it again. If agent access is turned off for your MGR, **Agents** says so in place of the list, and **Changes to approve** says so above any changes still waiting, which you can still decide. Ask MGR support to turn it on.
 
-### MGR in a Slack channel
+### MGR in a Slack channel [#mgr-in-a-slack-channel]
+
+See [MGR Slack Assistant](/docs/slack-assistant) for example requests, [corrections and cancellations](/docs/slack-assistant#corrections) and [what to check if MGR doesn't reply](/docs/slack-assistant#no-reply).
 
 An Admin can connect **MGR channel bot** in Chat settings. This is separate from Slack notifications. Copy the channel ID from Slack, invite MGR to that channel, then connect. Choose a channel whose members agree to share their messages with the brewery's Admin-authorized agents. New human messages and thread replies are saved, not earlier history or direct messages.
 
@@ -1654,7 +1656,7 @@ Agents cannot propose changes to who has access, or to your QuickBooks, Square o
 
 Admins can open **Agent activity** from **Agents** in **Settings**. It lists the latest 100 sessions of outside agents and Ask MGR, with who each one acted for and how many steps had a problem.
 
-Open a session to see its steps. Each step shows what the agent reached and how it ended, in words: *Get today*, *Done*, or *Refused: Invalid input at skuId*. MGR records names and outcomes, never what was read or typed. The log lasts 90 days.
+Open a session to see its steps. Each step shows what the agent reached and how it ended, in words: *Get today*, *Done*, or *Refused: Invalid input at skuId*. This activity log records names and outcomes, not what was read or typed. It lasts 90 days. The [Slack Assistant audit](/docs/slack-assistant#admin) is separate and includes message text.
 
 An agent can leave a note about what got in its way. A note is text the agent wrote, so it always shows under the agent's name. Treat it as a claim, not as a fact from MGR.
 
