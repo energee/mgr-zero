@@ -25,7 +25,7 @@ export function ReplenishForm({ model, skus, workHrefs }: {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
     reset: () => setQtys(initialQtys()),
     // Suggestions come from taproom stock, which an unshipped order leaves alone:
-    // the page looks the same after a create, and a second tap made a duplicate.
+    // the page looks the same after a create, so this message is the only sign one exists.
     onSuccess: data => toast.success("Replenishment order created", {
       description: "Confirmed and ready to pick.",
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },
