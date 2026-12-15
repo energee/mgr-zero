@@ -68,6 +68,10 @@ describe("request authentication", () => {
     expect(html).toContain("Wholesale buyer sign in");
     expect(html).toContain('href="/reset?portal=1"');
     expect(html).not.toContain("Email me a link");
+    // A lapsed portal session lands here with error=expired (lib/commands/client.ts).
+    const expired = renderToStaticMarkup(await PortalLoginPage({ searchParams: Promise.resolve({ error: "expired" }) }));
+    expect(expired).toContain("Your session expired. Sign in again.");
+    expect(expired).not.toContain("Sign-in failed.");
   });
 
   it("distinguishes an unauthenticated request from a valid identity without brewery membership", async () => {
