@@ -20,20 +20,27 @@ export async function sendOrderEmail(deliveryId: string, message: OrderEmail, ap
     body: JSON.stringify(message),
     signal: AbortSignal.timeout(15_000),
   });
+  // Only a conflict needs its body to distinguish a concurrent send from a
+  // rejected key. Losing that distinction is not a definitive rejection.
+  const { status } = response;
+  const result: unknown = await response.json().catch((error: unknown) => {
+    if (!response.ok && status !== 409) return null; // Status alone decides these errors.
+    const category = error instanceof SyntaxError ? "malformed_response" : "network";
+    throw new EmailProviderError("Email provider response could not be read", true, category, status);
+  });
   if (!response.ok) {
-    const error: unknown = await response.json().catch(() => null);
-    const concurrent = response.status === 409 && (error as { name?: unknown } | null)?.name === "concurrent_idempotent_requests";
+    const name = (result as { name?: unknown } | null)?.name;
     // 401/403 are our key or sending domain, not this buyer: retry until the
     // configuration is fixed rather than permanently blocking the confirmation.
-    const ours = response.status === 401 || response.status === 403;
-    const category = ours ? "authentication" : response.status === 429 ? "rate_limit" : response.status >= 500 ? "outage" : concurrent ? "concurrent_request" : "rejected";
-    throw new EmailProviderError(`Email provider rejected request (${response.status})`, concurrent || ours || response.status === 429 || response.status >= 500, category, response.status);
+    let category: EmailFailureCategory = "rejected";
+    if (status === 401 || status === 403) category = "authentication";
+    else if (status === 408) category = "network";
+    else if (status === 429) category = "rate_limit";
+    else if (status >= 500) category = "outage";
+    else if (status === 409 && name === "concurrent_idempotent_requests") category = "concurrent_request";
+    else if (status === 409 && (typeof name !== "string" || !name)) category = "malformed_response";
+    throw new EmailProviderError(`Email provider rejected request (${status})`, category !== "rejected", category, status);
   }
-  const result: unknown = await response.json().catch((error: unknown) => {
-    // Invalid JSON is a malformed reply; an interrupted body is a lost outcome.
-    const category = error instanceof SyntaxError ? "malformed_response" : "network";
-    throw new EmailProviderError("Email provider response could not be read", true, category, response.status);
-  });
   if (!result || typeof result !== "object" || !("id" in result) || typeof result.id !== "string" || !result.id) {
     throw new EmailProviderError("Email provider response has no id", true, "malformed_response", response.status);
   }

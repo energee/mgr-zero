@@ -115,14 +115,26 @@ const BUYER: Record<OrderStatus, string> = {
   draft: "Draft", submitted: "Placed", confirmed: "Confirmed", picked: "Being picked", shipped: "Shipped", cancelled: "Cancelled",
 };
 
-/** "Placed · ships Sep 10, 2026" or "Shipped Oct 30, 2026" — the one line both
- *  portal order surfaces print. requested_ship_date is a date column, so it
- *  needs no time zone; shippedOn is the shipped day, already formatted in the
- *  brewery's zone. Only an open order says when it ships: a shipped order says
- *  when it shipped, and a cancelled one says neither. */
-export const buyerStatus = (status: string, requestedShipDate?: string | null, shippedOn?: string) => {
+/** " · requested Sep 10, 2026" or " · ships Sep 10, 2026": an open order's date
+ *  in buyer words, empty without one. The date is the buyer's request until the
+ *  brewery confirms the order, so a draft and a placed order say "requested".
+ *  requested_ship_date is a date column, so it needs no time zone. */
+const buyerShipDate = (status: string, requestedShipDate?: string | null) => {
+  if (!requestedShipDate) return "";
+  const word = status === "draft" || status === "submitted" ? "requested" : "ships";
+  return ` · ${word} ${formatDate(requestedShipDate)}`;
+};
+
+/** "Placed · requested Sep 10, 2026", "Confirmed · ships Sep 10, 2026" or
+ *  "Shipped Oct 30, 2026" — the one line both portal order surfaces print.
+ *  shippedOn is the shipped day, already formatted in the brewery's zone. Only
+ *  an open order carries its date: a shipped order says when it shipped, and a
+ *  cancelled one says neither. A placed order with a line from a release is a
+ *  pre-order: the brewery may trim it before confirming, so the line says so. */
+export const buyerStatus = (status: string, requestedShipDate?: string | null, shippedOn?: string, ordersFromRelease = false) => {
   const label = BUYER[status as OrderStatus] ?? status;
   if (status === "shipped") return shippedOn ? `${label} ${shippedOn}` : label;
   if (status === "cancelled") return label;
-  return `${label}${requestedShipDate ? ` · ships ${formatDate(requestedShipDate)}` : ""}`;
+  const opening = status === "submitted" && ordersFromRelease ? "Pre-order: may change until the brewery confirms" : label;
+  return `${opening}${buyerShipDate(status, requestedShipDate)}`;
 };

@@ -29,12 +29,14 @@ export type ShopControls = {
  *  controls on the right (stacked on a phone). Order lists what can ship now; the Pre-order
  *  page lists the packages released from a planned batch, then planned beers
  *  not open yet. Both pages fill the same order. */
-export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section, details }: {
+export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section, details, sharedCart = true }: {
   model: ShopViewModel; footer?: ReactNode;
   /** The live cart opens Delivery details from Review; absent, the summary's Edit delivery opens it alone. */
   details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
+  /** Whether Order now and Pre-order fill this same cart. False for a draft, reorder or pending-request cart: this browser does not keep those between the two pages, so the row that says the cart is shared is not drawn. */
+  sharedCart?: boolean;
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;
   controls?: ShopControls; quantities?: Record<string, string>;
@@ -117,9 +119,9 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
         <fieldset disabled={locked} className="contents" onFocusCapture={event => { setTyping(event.target instanceof HTMLInputElement); showOrder(event.target); }} onBlurCapture={() => setTyping(false)}>
           {body}
         </fieldset>
-        {section === "pre-order"
+        {sharedCart && (section === "pre-order"
           ? E.nav("Order now", "Your cart is shared. Stock beer and pre-orders keep the ship dates shown in your order summary.", "", undefined, "/portal")
-          : E.nav("Pre-order", "Browse planned beer by ship date. Your cart is shared with Order now.", "", undefined, "/portal/pre-order")}
+          : E.nav("Pre-order", "Browse planned beer by ship date. Your cart is shared with Order now.", "", undefined, "/portal/pre-order"))}
       </div>
       {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>
