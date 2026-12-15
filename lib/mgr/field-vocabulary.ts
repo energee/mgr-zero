@@ -167,6 +167,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   toVesselId: { meaning: "The vessel the beer moves into.", entity: "vessel" },
   toBatchId: { meaning: "The planned batch this beer starts.", entity: "batch" },
   transferredOn: { meaning: "The day the beer moved, when it was not today." },
+  addedOn: { meaning: "The day the material went in; left out means today." },
   completedOn: { meaning: "The day the batch's tanks were emptied, when it was not today." },
   occupancyId: { meaning: "One stay of a batch in a vessel.", entity: "occupancy" },
   fromOccupancyId: { meaning: "The occupancy the beer moves out of.", entity: "occupancy" },

@@ -5,6 +5,7 @@ import { plural } from "@/lib/mgr/plural";
 import type { EmptyState } from "./empty-state";
 import { docNo } from "./doc-no";
 import { money } from "./money";
+import { orderLineCents } from "./order-view";
 import { buyerStatus } from "./order-status";
 import { formatDate } from "@/lib/date-format";
 
@@ -54,8 +55,13 @@ export type PortalOrdersSnapshot = {
 };
 
 function lineTotal(lines: PortalOrdersLineSnapshot[]): number | undefined {
-  if (lines.length === 0 || lines.some((l) => typeof l.unit_price_cents !== "number")) return undefined;
-  return lines.reduce((sum, l) => sum + l.unit_price_cents! * Number(l.qty_shipped ?? l.qty_ordered), 0);
+  if (!lines.length) return undefined;
+  let total = 0;
+  for (const line of lines) {
+    if (typeof line.unit_price_cents !== "number") return undefined;
+    total += orderLineCents(line.qty_shipped ?? line.qty_ordered, line.unit_price_cents);
+  }
+  return total;
 }
 
 function shortCopy(lines: PortalOrdersLineSnapshot[]): string | undefined {
@@ -74,12 +80,10 @@ export function toPortalOrdersViewProps({ breweryName, breweryPhone, timeZone, o
     breweryPhone,
     rows: orders.map((o) => {
       const adjusted = shortCopy(o.order_lines);
-      // A submitted order ordering from a release is a pre-order until the brewery confirms it.
-      const preOrder = o.status === "submitted" && o.order_lines.some((l) => l.release_id);
       const shippedOn = o.shipped_at ? formatDate(o.shipped_at, timeZone) : undefined;
       // A short line has shipped, so its adjusted copy follows the shipped day.
       const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
-        : preOrder ? `Pre-order: may change until the brewery confirms${o.requested_ship_date ? ` · ships ${formatDate(o.requested_ship_date)}` : ""}` : buyerStatus(o.status, o.requested_ship_date, shippedOn);
+        : buyerStatus(o.status, o.requested_ship_date, shippedOn, o.order_lines.some((l) => l.release_id));
       const total = lineTotal(o.order_lines);
       const reorder = o.status === "shipped";
       return {

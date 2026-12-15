@@ -27,8 +27,8 @@ describe("cellar action triggers (#1115)", () => {
   });
 
   it("turns Addition off when the map says no tank holds beer", () => {
-    expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies: [], materials, lotsByMaterial, disabled: true }))).toMatch(off("Addition"));
-    expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials, lotsByMaterial, disabled: false }))).not.toMatch(off("Addition"));
+    expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies: [], materials, lotsByMaterial, today: "2026-09-08", disabled: true }))).toMatch(off("Addition"));
+    expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials, lotsByMaterial, today: "2026-09-08", disabled: false }))).not.toMatch(off("Addition"));
   });
 
   it("the page hands both forms the map's one flag", () => {

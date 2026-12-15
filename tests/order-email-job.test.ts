@@ -14,9 +14,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 // The digest route's RPCs: no digest rows, the next lease from `nextLease`, and finish_order_email keeping its lease.
 function digestRpc(nextLease: () => unknown) {
-  return async (name: string) => {
+  return (name: string) => {
     switch (name) {
-      case "release_digest_rows": return { data: [], error: null };
+      case "release_digest_rows": return {
+        order() { return this; },
+        range() { return this; },
+        async throwOnError() { return { data: [], count: 0, error: null }; },
+      };
       case "lease_order_emails": return { data: nextLease(), error: null };
       default: return { data: true, error: null };
     }

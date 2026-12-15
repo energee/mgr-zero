@@ -3,6 +3,9 @@
 // with new releases, limits about to lift and beer open to everyone, nothing
 // for a user with none of those, and a job route that only its secret opens.
 import { describe, expect, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database";
+import { queueReleaseDigests } from "@/lib/email/digest";
 import { buildReleaseDigests, type DigestRow } from "../lib/mgr/release-digest";
 
 const row = (over: Partial<DigestRow> = {}): DigestRow => ({
@@ -68,6 +71,48 @@ describe("release digest", () => {
 });
 
 describe("release digest job route", () => {
+  it.each(["complete", "duplicate", "failed"])("queues only complete weekly digests across pages (%s)", async scenario => {
+    const rows = [
+      row({ package: "Keg" }),
+      row({ package: "Case", release_id: scenario === "duplicate" ? "r1" : "r2", sku_id: "s2" }),
+      row({ customer_id: "c2", user_id: "u2", brand: "Priam" }),
+    ];
+    const queued: { p_user: string; p_text: string }[] = [];
+    const db = createClient<Database>("https://digest.test", "test-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+        if (url.pathname.endsWith("/queue_release_digest")) {
+          queued.push(JSON.parse(String(init?.body)));
+          return Response.json(true);
+        }
+        const start = Number(url.searchParams.get("offset"));
+        if (scenario === "failed" && start > 0) return Response.json({ message: "buyer@example.test" }, { status: 400 });
+        return Response.json(rows.slice(start, start + 1), {
+          headers: { "content-range": `${start}-${start}/${rows.length}` },
+        });
+      } },
+    });
+    if (scenario !== "complete") {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(queueReleaseDigests(db, "https://mgr.test")).rejects.toMatchObject(
+          scenario === "duplicate" ? { status: 409 } : { message: "buyer@example.test" },
+        );
+        expect(queued).toEqual([]);
+        expect(log.mock.calls).toEqual([["Release digest failure", { stage: "read" }]]);
+      } finally {
+        log.mockRestore();
+      }
+      return;
+    }
+    await expect(queueReleaseDigests(db, "https://mgr.test")).resolves.toEqual({ digests: 2, queued: 2 });
+    expect(queued.map(({ p_user }) => p_user)).toEqual(["u1", "u2"]);
+    expect(queued[0].p_text).toContain("Case, Keg");
+    expect(queued[0].p_text).not.toContain("Priam");
+    expect(queued[1].p_text).toContain("Priam");
+  });
+
   it("answers 401 without the order email job's secret, before any work", async () => {
     vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
     const { POST } = await import("../app/api/email/jobs/digest/route");

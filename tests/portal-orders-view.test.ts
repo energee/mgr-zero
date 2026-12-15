@@ -50,6 +50,16 @@ describe("Order history view", () => {
     expect(bare.rows[0]?.detail).not.toMatch(/\$/);
   });
 
+  it("adds rounded merchandise lines using the quantities shipped, even when zero", () => {
+    const order = { ...portalOrdersList.orders[1], order_lines: [
+      { id: "a", qty_ordered: 2, qty_shipped: 1.15, unit_price_cents: 50 },
+      { id: "b", qty_ordered: 0.5, qty_shipped: 0.5, unit_price_cents: 1 },
+      { id: "c", qty_ordered: 1, qty_shipped: 0, unit_price_cents: 500 },
+    ] };
+    const { rows } = toPortalOrdersViewProps({ ...portalOrdersList, orders: [order] });
+    expect(rows[0].detail).toMatch(/\$0\.59$/);
+  });
+
   it("names an empty list without inventing rows", () => {
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", orders: [] });
     expect(model.empty?.title).toBe("No orders yet");
@@ -270,6 +280,29 @@ describe("shipped date (portal-L317, portal-L318)", () => {
   });
 });
 
+describe("Order date wording before and after the brewery confirms", () => {
+  const listed = (status: string) => toPortalOrdersViewProps({
+    breweryName: "Demo Brewing",
+    orders: [{ id: "o1", order_no: 231, status, requested_ship_date: "2026-09-10", order_lines: [{ id: "l1", qty_ordered: 4, qty_shipped: null }] }],
+  }).rows[0]?.detail;
+  it("calls the date requested on a draft and a placed order", () => {
+    expect(listed("draft")).toBe("Draft · requested Sep 10, 2026");
+    expect(listed("submitted")).toBe("Placed · requested Sep 10, 2026");
+  });
+  it("says when the order ships once the brewery has confirmed it", () => {
+    expect(listed("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
+    expect(listed("picked")).toBe("Being picked · ships Sep 10, 2026");
+  });
+  it("uses the same wording on the order page", () => {
+    const page = (status: string) => toPortalOrderViewProps({
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-09-10" },
+      lines: portalOrderShipped.lines, events: [], shipment: null,
+    }).status;
+    expect(page("submitted")).toBe("Placed · requested Sep 10, 2026");
+    expect(page("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
+  });
+});
+
 describe("Order history pre-orders (portal releases)", () => {
   const order = (status: string, releaseId: string | null) => ({
     id: `o-${status}-${releaseId ?? "stock"}`, order_no: 300, status, requested_ship_date: "2026-12-04",
@@ -277,8 +310,17 @@ describe("Order history pre-orders (portal releases)", () => {
   });
   it("labels a submitted order with a release line a pre-order, and nothing else", () => {
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", orders: [order("submitted", "r1"), order("submitted", null), order("confirmed", "r1")] });
-    expect(model.rows[0]?.detail).toMatch(/^Pre-order: may change until the brewery confirms · ships Dec 4, 2026/);
+    expect(model.rows[0]?.detail).toMatch(/^Pre-order: may change until the brewery confirms · requested Dec 4, 2026/);
     expect(model.rows[1]?.detail).not.toMatch(/Pre-order/);
     expect(model.rows[2]?.detail).not.toMatch(/Pre-order/);
+  });
+  it("gives the order page the same pre-order line as Order history", () => {
+    const page = (status: string, releaseId: string | null) => toPortalOrderViewProps({
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-12-04" },
+      lines: portalOrderShipped.lines.map((line) => ({ ...line, release_id: releaseId })), events: [], shipment: null,
+    }).status;
+    expect(page("submitted", "r1")).toBe("Pre-order: may change until the brewery confirms · requested Dec 4, 2026");
+    expect(page("submitted", null)).toBe("Placed · requested Dec 4, 2026");
+    expect(page("confirmed", "r1")).toBe("Confirmed · ships Dec 4, 2026");
   });
 });
