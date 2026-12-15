@@ -36,6 +36,18 @@ without one has none, whatever the version before it had. `get_recipe` returns
 it as `version.batch_bbl`, which is `null` when the version has none. Ingredient
 amounts stay per barrel in `perBblQty`.
 
+`record_batch_addition` takes `addedOn`, the brewery-local day a material went
+in. Leave it out, or send today, and the addition is timed now. An earlier day
+times the addition at the end of that day. The consumption movement always keeps
+the time it was recorded.
+
+A day is refused with `400 bad_request` in four cases:
+
+- it is in the future;
+- it is before the day the tank took the beer;
+- it is earlier than today and a filed compliance report's period ends on or after it;
+- it is earlier than today and beer left the tank on or after it, by a transfer out or a closed packaging run.
+
 {/* ops:production */}
 
 ## cancel_batch [#cancel_batch]
