@@ -25,7 +25,7 @@ regenerates the lock.
 | 1 | No such PR, wrong branch, dirty tree, or a `gh` call failed | Fix, rerun; after "CI green", check `gh pr view <n> --json state`: it may have merged |
 | 2 | Conflict with `origin/main` or the PR's own remote branch; merge left in progress | Resolve by intent, commit, rerun |
 | 3 | Local proof failed (lock, API docs, migration order, tsc, lint, tests, DB lock wait) | Read the printed log, fix, rerun |
-| 4 | CI failed for a real reason (infra failures were rerun twice) | Read the run, fix, push; do not rerun |
+| 4 | CI failed for a real reason (infra failures were rerun twice) | Read the run, fix, push, rerun land-pr.sh; do not rerun the failed CI job |
 | 5 | Push did not land | Rerun |
 | 6 | Main gained `supabase/` changes since the sync | Rerun |
 | 7 | The Claude Code Review run did not pass | Read it, fix, rerun |
