@@ -36,6 +36,40 @@ without one has none, whatever the version before it had. `get_recipe` returns
 it as `version.batch_bbl`, which is `null` when the version has none. Ingredient
 amounts stay per barrel in `perBblQty`.
 
+A recipe can start from a base recipe. Set it with `baseRecipeId` on
+`create_recipe`, or with `set_recipe_base` while the recipe has no version. Such
+a recipe is a final recipe: it has no brew day of its own, and `schedule_batch`
+refuses its versions. Its versions take only a fermentation schedule, the batch
+size it is written for (`process.batchBbl`), and ingredients in the stages after
+knockout. A mash schedule, boil minutes, water, brewhouse efficiency, yeast
+attenuation, other `process` fields, or an ingredient in the mash, boil or
+whirlpool stage is refused.
+
+A base cannot start from a base. A recipe that other recipes start from cannot
+take one.
+
+`list_recipes` with `bases: true` returns only the recipes a final recipe can
+start from. `get_recipe` returns `startsFrom`, the base with its id and title or
+`null`, and `madeFromThis`, the final recipes that start from this one.
+
+`split_batch` without `recipeVersionId` gives the new batch the latest version of
+the one recipe that brews its brand. With no such recipe, or with several, the
+batch gets none. `set_batch_recipe` changes the recipe version of a batch that
+started from a transfer. It is refused for any other batch, and for a batch that
+is completed or cancelled.
+
+`record_batch_addition` takes `addedOn`, the brewery-local day a material went
+in. Leave it out, or send today, and the addition is timed now. An earlier day
+times the addition at the end of that day. The consumption movement always keeps
+the time it was recorded.
+
+A day is refused with `400 bad_request` in four cases:
+
+- it is in the future;
+- it is before the day the tank took the beer;
+- it is earlier than today and a filed compliance report's period ends on or after it;
+- it is earlier than today and beer left the tank on or after it, by a transfer out or a closed packaging run.
+
 {/* ops:production */}
 
 ## cancel_batch [#cancel_batch]
