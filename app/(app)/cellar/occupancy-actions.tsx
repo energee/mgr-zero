@@ -23,17 +23,18 @@ export function additionChoices(materials: AdditionMaterial[], lots: (AdditionLo
 export async function OccupancyActions({ ctx, occupancyId, batch, readingHref, separateCompletion = false }: {
   ctx: Ctx; occupancyId: string; batch: { id: string; label: string }; readingHref?: string; separateCompletion?: boolean;
 }) {
-  const [occupancies, vessels, materials, lots, planned, brands, today] = await Promise.all([
+  const [occupancies, vessels, materials, lots, planned, brands, recipes, today] = await Promise.all([
     runPageQuery("list_occupancies", {}, ctx), runPageQuery("list_vessels", {}, ctx),
     runPageQuery("list_materials", {}, ctx), runPageQuery("list_material_lots", {}, ctx),
-    runPageQuery("list_batches", { open: false }, ctx), runPageQuery("list_brands", {}, ctx), breweryToday(ctx),
-  ]) as [TransferOccupancy[], TransferVessel[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], string];
+    runPageQuery("list_batches", { open: false }, ctx), runPageQuery("list_brands", {}, ctx),
+    runPageQuery("list_recipes", {}, ctx), breweryToday(ctx),
+  ]) as [TransferOccupancy[], TransferVessel[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], CellarTransferViewModel["recipes"], string];
   const choices = additionChoices(materials, lots);
   const completion = <BatchCompletionForm batches={[batch]} />;
   return <>
     <div className="flex flex-wrap gap-2">
       {readingHref && E.btn("Reading", "g", readingHref)}
-      <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} today={today} fromId={occupancyId} />
+      <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={today} fromId={occupancyId} />
       <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} today={today} occupancyId={occupancyId} />
       {!separateCompletion && completion}
     </div>

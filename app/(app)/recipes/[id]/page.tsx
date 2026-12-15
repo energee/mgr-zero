@@ -17,7 +17,11 @@
 // read-out or load the copy again. A ?v= or ?from= that names no saved copy is
 // not found. The page only fetches and renders. Schedule batch opens
 // /batches?recipe=<id>, whose New batch sheet starts on the saved recipe
-// (schedule_batch).
+// (schedule_batch). A recipe that starts from a base (a final recipe) has no
+// brew day and no Schedule batch; its page links the base under Starts from,
+// and a base's page lists Beers made from this. Before the first save, and
+// when no recipe starts from this one, Starts from is a pick (set_recipe_base)
+// over the recipes that start from no base (list_recipes with bases).
 import { redirect } from "next/navigation";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { canRun } from "@/lib/commands/registry";
@@ -27,7 +31,7 @@ import "@/lib/commands/all";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { shouldKeepDraft } from "@/lib/mgr/recipe-draft";
 import { toRecipeMaterial, toWaterProfileOption, type RecipeMaterial, type WaterProfileRow } from "@/lib/mgr/recipe-process-view";
-import { loadedNotice, recipePageTitle, toRecipePageModel, versionToDraft, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { basePickOptions, loadedNotice, recipePageTitle, toRecipePageModel, versionToDraft, type RecipeOutcome } from "@/lib/mgr/recipe-view";
 import { toMaterialCosts } from "@/lib/mgr/recipe-cost-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { getRecipePageData } from "../recipe-data";
@@ -64,6 +68,10 @@ export default async function RecipePage({ params, searchParams }: Props) {
   ])) as [RecipeMaterial[], { effective: GravityUnit }, WaterProfileRow[], { id: string; name: string; alias: string | null }[], { batches: RecipeOutcome[] }, Parameters<typeof toMaterialCosts>[0], BatchMeasurement[]];
   const { recipe, version } = snapshot;
   const latest = snapshot.versions[0];
+  // The base may change only before the first save, and not on a recipe others start from (set_recipe_base refuses both).
+  const bases = !version && snapshot.madeFromThis.length === 0
+    ? basePickOptions(await runCommand("list_recipes", { bases: true }, ctx) as { id: string; title: string }[], recipe.id)
+    : undefined;
   if (v !== undefined && version?.version === latest) redirect(`/recipes/${id}`);
   const model = toRecipePageModel(snapshot, { materials, profiles, unit: gravityUnit.effective, timeZone: brewery.timeZone, outcomes: outcomes.batches });
   // An earlier copy is read as brewed; only the current one is edited.
@@ -77,14 +85,15 @@ export default async function RecipePage({ params, searchParams }: Props) {
     ? { draft, notice: loadedNotice(outcomes.batches, earlier.version.version, latest) }
     : undefined;
   if (from !== undefined && !loaded) redirect(`/recipes/${id}`);
-  const { description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes } = model;
+  const { description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis } = model;
   return (
     <RecipeEditor
       // A save makes a new current copy, so the editor remounts on it with nothing unsaved.
       key={version?.id ?? "unsaved"}
       recipeId={recipe.id} title={model.title} backHref="/recipes"
       brandId={recipe.brand_id} brands={brands} canCreateBrand={canRun(ctx, "upsert_brand")} storedName={recipe.name} storedNote={recipe.note}
-      page={{ description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes }}
+      bases={bases} baseId={recipe.base_recipe_id}
+      page={{ description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis }}
       // What get_recipe predicted for the saved copy; the editor compares its live preview against these.
       savedFigures={version ? { ogPlato: snapshot.ogPlato, fgPlato: snapshot.fgPlato, abv: snapshot.abv, ibu: snapshot.ibu } : undefined}
       initial={initial} baseVersionId={version?.id ?? null} loaded={loaded}

@@ -1,6 +1,7 @@
 // components/mgr/views/new-recipe.tsx — the recipe parent fields: what a
 // recipe is before its sheet is saved. The brand it brews, then its name and a
-// note. A recipe with a brand is titled by it (recipeTitle), so its name is
+// note, then Starts from when there are recipes it may start from (a final
+// recipe, with no brew day of its own). A recipe with a brand is titled by it (recipeTitle), so its name is
 // then an optional Description; without a brand the Name is required. The
 // brand's hint sits under its picker, with a "+ Add" button beside it when the
 // caller can create a brand (AddBrandButton; onNewBrand opens the New brand sheet). Fields only,
@@ -25,16 +26,19 @@ import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";
 import { NONE } from "@/components/ui/select";
 
-export type NewRecipeValues = { name: string; brandId: string; note: string };
+/** `baseId` is the recipe the new one starts from, "" for none. */
+export type NewRecipeValues = { name: string; brandId: string; note: string; baseId: string };
 export type NewRecipeBrand = { id: string; name: string; alias?: string | null };
-export const BLANK_RECIPE: NewRecipeValues = { name: "", brandId: "", note: "" };
+export const BLANK_RECIPE: NewRecipeValues = { name: "", brandId: "", note: "", baseId: "" };
 
 /** The recipe's own name field: a Description under a brand's title, else the required Name. */
 const nameLabel = (branded: boolean) => (branded ? "Description · optional" : "Name");
 
-export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBrand, busy = false }: {
+export function NewRecipeFieldsView({ brands, bases = [], branded, values, onChange, onNewBrand, busy = false }: {
   /** The brands to pick from; omitted, there is no Brand field (the Recipe name sheet). */
   brands?: NewRecipeBrand[];
+  /** The recipes the new one may start from (basePickOptions); with none there is no Starts from field. */
+  bases?: { value: string; label: string }[];
   /** Without a Brand field: whether the recipe brews a brand, which makes its name an optional Description. */
   branded?: boolean;
   values?: NewRecipeValues;
@@ -63,6 +67,10 @@ export function NewRecipeFieldsView({ brands, branded, values, onChange, onNewBr
       ) : null}
       {E.edit(nameLabel(hasBrand), v.name, "text", undefined, { onChange: (nextValue: string) => set({ name: nextValue }), id: `${id}-name`, disabled: busy, required: !hasBrand })}
       {E.edit("Note · optional", v.note, "text", undefined, { onChange: (nextValue: string) => set({ note: nextValue }), id: `${id}-note`, disabled: busy })}
+      {bases.length ? E.pick("Starts from · optional", v.baseId || NONE, [{ value: NONE, label: "No base recipe" }, ...bases], {
+        onChange: (x) => set({ baseId: x === NONE ? "" : x }), disabled: busy,
+        description: <FieldDescription>A beer made from another recipe&apos;s batch has no brew day of its own. Its recipe lists only what goes in after the split.</FieldDescription>,
+      }) : null}
     </>
   );
 }
