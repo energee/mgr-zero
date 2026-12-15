@@ -7,7 +7,7 @@ import type * as CommandClient from "@/lib/commands/client";
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
 const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[] }));
-const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn() }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
@@ -26,6 +26,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: transport.push }) }));
+vi.mock("sonner", () => ({ toast: { success: transport.toast } }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
 
 import { Cart } from "@/app/(portal)/portal/cart";
@@ -85,7 +86,7 @@ async function place() {
 
 beforeEach(() => {
   hooks.cursor = 0; hooks.values = [];
-  transport.send.mockReset(); transport.push.mockReset();
+  transport.send.mockReset(); transport.push.mockReset(); transport.toast.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
@@ -122,6 +123,7 @@ describe("portal cart draft retry", () => {
     await retry(input);
     expect(transport.send.mock.calls[1]).toEqual(first);
     expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
+    expect(transport.toast).toHaveBeenCalledWith("Draft saved", { description: "Not ordered yet. Use Continue / edit to place it." });
     expect(working()).toBeNull();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
   });
@@ -141,6 +143,7 @@ describe("portal cart split draft recovery", () => {
       name === "portal_quote_order" ? quote(input) : { order_id: orderId });
     await place();
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith("/portal/orders"));
+    expect(transport.toast).toHaveBeenCalledWith("2 orders placed", { description: "One for each ship date. The brewery will confirm each one." });
     hooks.values = [];
     expect(render({ ...props, initial: undefined }).shop.props.quantities).toEqual({ [stockId]: "9" });
   });

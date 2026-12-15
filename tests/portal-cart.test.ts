@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useSyncExternalStore: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { Cart, submissionFailureMessage } from "@/app/(portal)/portal/cart";
-import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentQty, workingCartKey } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentQty, workingCartKey } from "@/lib/portal-cart";
 
 describe("portal cart recovery", () => {
   it("does not claim an order is still a draft when submission may have committed", () => {
@@ -38,6 +38,14 @@ describe("portal cart draft sync", () => {
     expect(cartActionsDisabled({ shipToId: "", lineCount: 1, busy: false })).toBe(true);
     expect(cartActionsDisabled({ shipToId: "s", lineCount: 0, busy: false })).toBe(true);
     expect(cartActionsDisabled({ shipToId: "s", lineCount: 1, busy: true })).toBe(true);
+  });
+});
+
+describe("portal cart confirmation", () => {
+  it("says what happened once the request succeeds: a draft saved, one order placed, or one per ship date", () => {
+    expect(cartDoneMessage("draft", 1)).toEqual({ title: "Draft saved", description: "Not ordered yet. Use Continue / edit to place it." });
+    expect(cartDoneMessage("submit", 1)).toEqual({ title: "Order placed", description: "The brewery will confirm it." });
+    expect(cartDoneMessage("submit", 3)).toEqual({ title: "3 orders placed", description: "One for each ship date. The brewery will confirm each one." });
   });
 });
 

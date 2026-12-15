@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useSyncExternalStore, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
@@ -15,7 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { cartActionsDisabled, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
@@ -206,7 +207,12 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         // The retried order was one of several: the rest was never sent, so it stays as a new cart to review.
         setDraftId(null); setQty(left); setReview(false); setQuotes(null);
         setError("1 order placed; the rest of the cart was not. Review it to place it.");
-      } else router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
+      } else {
+        // The next page shows the order; the toast says what just happened to it.
+        const done = cartDoneMessage(attempt?.purpose ?? purpose, placed);
+        toast.success(done.title, { description: done.description });
+        router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
+      }
     } catch (err) {
       // Only a definitive first refusal can unlock edits; a later refusal
       // cannot disprove an earlier uncertain success.
