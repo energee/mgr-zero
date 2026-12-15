@@ -15,6 +15,7 @@ import { countBrandComparison, countLocked, countQuantityError, countSubmitReaso
 import type { TaproomCorrectionState } from "@/lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
+import { noTaproomLocations } from "@/components/mgr/views/taproom-empty";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 const bbl = (value: number | null) => value === null ? "unavailable" : varianceBbl(value);
 
@@ -31,6 +32,8 @@ export type WeeklyCountViewModel = {
   backHref?: string; boardHref?: string; varianceHref?: string; worksheetHref?: string;
   /** Taprooms; `location` is the selected option's value (a location id live). */
   locations: ScopeOption[]; location: string;
+  /** Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
+  locationsHref?: string | null;
   draft?: TaproomCountState; roles: readonly StaffRole[]; lotLabels: Record<string, string>;
   receipt?: { date: string; recorded: string; priorHref?: string; correction?: string; correctionForm?: TaproomCorrectionState; canCorrect: boolean; lines: { key: string; name: string; detail: string; recorded: number; counted: number; result: string }[] };
   history: { key: string; date: string; detail: string; href?: string }[];
@@ -46,7 +49,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
       {model.locations.length > 1 ? <ScopePick label="Location" value={model.location} options={model.locations} />
         : model.locations.length === 1 && <p className="text-sm text-muted-foreground">{model.locations[0].label}</p>}
     </div>
-    {model.locations.length === 0 ? E.blank("No taproom locations yet. Ask Admin to add one under Locations.") : <>
+    {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
       {!model.receipt && (draft !== undefined ? draft : model.draft && <WeeklyCountDraftView state={model.draft} roles={model.roles} lotLabels={model.lotLabels} timeZone={model.timeZone} />)}
       <div className="contents print:hidden">
         {model.receipt && <section id="saved-count" aria-label="Saved count" className="flex scroll-mt-4 flex-col gap-3">
