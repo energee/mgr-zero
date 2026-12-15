@@ -979,8 +979,9 @@ A routed proposal appears in the requester's MGR approval queue with the linked
 requester and Slack thread. The connector's authorizing Admin cannot approve it
 instead. Slack replies and reactions never approve a proposal.
 
-One agent can have 50 proposals waiting at a brewery. A further one is refused
-with code `bad_request` until the person decides some. An input over 64 kB is
+One agent can have 50 proposals waiting at a brewery, including Slack proposals
+assigned to other reviewers. Further proposals return `bad_request` until an
+assigned reviewer approves or declines one, or a proposal expires. An input over 64 kB is
 refused the same way; propose it in smaller parts. An agent reads only the
 proposals it made itself, including those routed to linked Slack requesters;
 another agent's proposal for the same person answers `not_found`. Routing changes

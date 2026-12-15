@@ -36,7 +36,7 @@ defineQuery({
 
 defineQuery({
   name: "list_agent_proposals", agentHidden: true,
-  description: "The changes your agents have proposed that are still waiting for your approval",
+  description: "Proposed changes waiting for your approval",
   input: z.object({}),
   roles: STAFF_ROLES,
   handler: (ctx) => completeRows("Proposal list", start => ctx.db.from("agent_proposals")
@@ -62,7 +62,7 @@ async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | n
 
 defineCommand({
   name: "approve_agent_proposal",
-  description: "Approve a change your agent proposed, which runs it now as you",
+  description: "Approve a change assigned to you and run it now with your permissions",
   input: z.object({
     proposalId,
     edits: z.record(z.string(), z.union([z.string(), z.number()])).optional()
@@ -92,7 +92,7 @@ defineCommand({
 
 defineCommand({
   name: "decline_agent_proposal",
-  description: "Decline a change your agent proposed, so it never runs",
+  description: "Decline a change assigned to you so it never runs",
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   agentHidden: true,
