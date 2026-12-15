@@ -356,6 +356,8 @@ export const E = {
   link: (t: React.ReactNode, href = "#") => (
     <a href={href} className="text-sm text-muted-foreground underline">{t}</a>
   ),
+  /** " Call (610) 555-0142." with the number as a phone link: ends a portal note that tells the buyer to contact the brewery. */
+  call: (phone: string) => <> Call <a href={`tel:${phone}`} className="underline">{phone}</a>.</>,
   /** An editable field. type is the native input type; "date" pops the calendar
    *  (DatePicker), which honors `max` as the last day it offers. */
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {

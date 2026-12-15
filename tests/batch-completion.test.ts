@@ -108,6 +108,42 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
   });
 
+  it("reviews a dated completion loss in its reporting month, not its recording month", async () => {
+    const brewery = await makeBrewery();
+    const actor = await makeStaffCtx(brewery.id, "admin");
+    const vessel = await runCommand("upsert_vessel", { name: "Dated loss", kind: "fermenter", capacityBbl: 10 }, actor) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 4 }, actor) as { id: string };
+    await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, brewedOn: "2026-09-01", initialBbl: 4, actuals: [], confirmEmpty: true,
+    }, actor);
+    const saved = await runCommand("complete_batch", { batchId: batch.id, completedOn: "2026-09-02", confirmInTankBbl: 4 }, actor) as Completion;
+    const effective = { periodStart: "2026-09-01", periodEnd: "2026-09-30" };
+    const [periodStart, periodEnd] = sql(`select concat_ws('|',
+      date_trunc('month', a.created_at at time zone w.timezone)::date,
+      (date_trunc('month', a.created_at at time zone w.timezone) + interval '1 month - 1 day')::date)
+      from volume_adjustments a join breweries w on w.id=a.brewery_id where a.id='${saved.adjustmentId}'`, true)[0].split("|");
+    const recorded = { periodStart, periodEnd };
+    const review = (range: typeof effective) =>
+      runCommand("get_loss_review", range, actor) as Promise<{ adjustment_id: string; remaining_bbl: string }[]>;
+    const report = (range: typeof effective) =>
+      runCommand("generate_compliance_report", { jurisdiction: "TTB", ...range }, actor) as Promise<{ figures: { cellarRemovals: Record<string, number> } }>;
+
+    expect((await report(effective)).figures.cellarRemovals.loss).toBe(4);
+    expect((await report(recorded)).figures.cellarRemovals.loss ?? 0).toBe(0);
+    const original = await review(effective);
+    expect(original.map(loss => loss.adjustment_id)).toEqual([saved.adjustmentId]);
+    expect(Number(original[0].remaining_bbl)).toBe(4);
+    expect(await review(recorded)).toEqual([]);
+
+    await runCommand("reattribute_loss", { adjustmentId: saved.adjustmentId, bbl: 1, classification: "destruction" }, actor);
+    const reclassified = await review(effective);
+    expect(reclassified.map(loss => loss.adjustment_id)).toEqual([saved.adjustmentId]);
+    expect(Number(reclassified[0].remaining_bbl)).toBe(3);
+    // Reattribution remains a signed correction in the month it is recorded.
+    expect((await report(effective)).figures.cellarRemovals.loss).toBe(4);
+    expect((await report(recorded)).figures.cellarRemovals).toMatchObject({ loss: -1, destruction: 1 });
+  });
+
   it("is not held back by a loss on the tank that was reclassified later", async () => {
     const source = await brew(20);
     const lossId = sql(`insert into volume_adjustments (brewery_id, occupancy_id, bbl, reason, removal_class, at, created_by)
