@@ -69,5 +69,6 @@ export function releaseShareLine(row: Pick<ReleaseShareRow, "manual_pct" | "base
   if (row.base_pct == null) return pct(row.pct);
   if (row.pct <= SHARE_FLOOR_PCT && row.base_pct < row.pct) return `${pct(row.pct)} · the minimum (${pct(row.base_pct)} of purchases)`;
   const fromStock = row.pct - row.base_pct;
+  if (pct(row.pct) === pct(row.base_pct)) return `${pct(row.pct)} of purchases before stock is weighed`;
   return fromStock >= 0.05 ? `${pct(row.pct)} · ${pct(row.base_pct)} from purchases, +${pct(fromStock)} from stock` : `${pct(row.pct)} · ${pct(row.base_pct)} of purchases before stock is weighed`;
 }

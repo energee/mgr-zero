@@ -1,14 +1,12 @@
-// tests/pick-sheet-view.test.ts — Pick sheet adapter and drawing. Views own
-// no sample data; the inventory parent wires this view later.
-import { createElement, isValidElement, type ReactNode } from "react";
+// Pick sheet adapter and drawing.
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
-import { pickSheet } from "../lib/mgr/fixtures/pick-sheet";
+import { pickSheet } from "./fixtures/pick-sheet";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 
-const html = (model = toPickSheetViewProps(pickSheet), extra?: { filters?: ReactNode; linkRows?: boolean }) =>
+const html = (model = toPickSheetViewProps(pickSheet), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
   renderToStaticMarkup(createElement(PickSheetView, { model, ...extra }));
 
 describe("Pick sheet view loop", () => {
@@ -79,6 +77,14 @@ describe("Pick sheet view loop", () => {
     expect(model.groups).toEqual([]);
   });
 
+  it("points an empty sheet to the submitted orders waiting to be confirmed", () => {
+    const empty = toPickSheetViewProps({ orders: [] });
+    expect(html(empty, { ordersHref: "/orders?status=submitted" })).toMatch(/<a[^>]*href="\/orders\?status=submitted"[^>]*>Orders to confirm<\/a>/);
+    const inventory = html(empty);
+    expect(inventory).toContain("Orders to confirm");
+    expect(inventory).not.toContain('href="/orders');
+  });
+
   it("groups by requested_ship_date and keeps undated orders under Unscheduled", () => {
     const model = toPickSheetViewProps({
       orders: [
@@ -97,10 +103,4 @@ describe("Pick sheet view loop", () => {
     expect(markup).toMatch(/href="\/orders\/00000000-0000-4000-8000-000000000231\/pick"/);
   });
 
-  it("the Pick sheet inventory record is PickSheetView painted from that fixture", () => {
-    const body = SCREENS.find((s) => s.name === "Pick sheet")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Pick sheet")!.body)).toBe(true);
-    expect(body.type).toBe(PickSheetView);
-    expect(body.props.model).toEqual(toPickSheetViewProps(pickSheet));
-  });
 });

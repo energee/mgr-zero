@@ -1,6 +1,4 @@
-// components/mgr/views/portal-order.tsx — portal Order detail. Inventory and
-// the live page both pass toPortalOrderViewProps(portal_order-shaped data).
-// Live passes footer as the Reorder link; inventory draws the unlabeled button.
+// Portal order detail with a Reorder link in the footer.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { BrandHeading } from "@/components/mgr/views/brand-heading";
@@ -18,9 +16,9 @@ export function PortalOrderView({
   model: PortalOrderViewModel;
   /** The live page's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. */
   brandHeading?: (line: PortalOrderLineView) => ReactNode;
-  /** Live: Reorder with href. Inventory draws E.btn when model.reorder. */
+  /** Live: Reorder with href. */
   footer?: ReactNode;
-  /** Live: the invoice row is a link. Inventory leaves the tap unlabeled. */
+  /** Live: the invoice row is a link. */
   linkRows?: boolean;
   reorderHref?: string;
   continueHref?: string;

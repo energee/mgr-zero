@@ -3,15 +3,14 @@ import { KegEventFields } from "@/components/mgr/views/keg-event-form";
 // history. Views own no sample data. Live PoolForm / KegEventForm wrap the
 // shared KegPoolFields / KegEventFields in their command forms.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { KegBalanceView } from "../components/mgr/views/keg-balance";
 import { KegFleetView, KegPoolFields } from "../components/mgr/views/keg-fleet";
 import { KegHistoryView } from "../components/mgr/views/keg-history";
 import { KEG_EVENT_REASONS } from "../lib/mgr/enums";
-import { kegBalanceRidgeline, kegFleet, kegHistoryLedger } from "../lib/mgr/fixtures/kegs";
+import { kegEventOptions, kegEventValue, kegFleet, kegHistoryLedger } from "./fixtures/kegs";
 import { toKegBalanceViewProps } from "../lib/mgr/keg-balance-view";
 import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
@@ -20,7 +19,6 @@ import { formatDate } from "../lib/date-format";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Keg fleet", () => {
@@ -69,17 +67,12 @@ describe("Keg fleet", () => {
     expect(model.shortages).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile"]);
     expect(htmlOf(createElement(KegFleetView, { model }))).toContain(model.shortages![0]);
   });
-  it("does not restore fixture controls when live slots are explicitly disabled", () => {
+  it("shows the empty pool state without inventing actions", () => {
     const html = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps({ pools: [], navRows: [] }), eventForm: null }));
+    expect(html).toContain("No keg pools yet");
     expect(html).not.toContain("Record keg event");
     expect(html).not.toContain("Selected pool");
     expect(html).not.toContain("Customer keg balance");
-  });
-  it("the Keg fleet inventory record is KegFleetView", () => {
-    const body = screen("Keg fleet").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Keg fleet").body)).toBe(true);
-    expect(body.type).toBe(KegFleetView);
-    expect(body.props.model).toEqual(toKegFleetViewProps(kegFleet));
   });
 
   it("#1584 Record keg event is the header action and Add keg pool sits below the pools", () => {
@@ -90,23 +83,21 @@ describe("Keg fleet", () => {
     expect(live.indexOf("Add keg pool")).toBeGreaterThan(live.indexOf("Owned pool"));
     const unavailable = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps({ pools, navRows: [], eventUnavailable: "Recording a keg event needs a location." }), eventForm: null }));
     expect(unavailable.indexOf("Recording a keg event needs a location.")).toBeLessThan(unavailable.indexOf("Owned pool"));
-    const inventory = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps(kegFleet) }));
-    expect(inventory.indexOf(">Record keg event<")).toBeLessThan(inventory.indexOf("Pool name"));
-    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toMatch(/<Button size="sm" variant="outline">\{pool \? "Edit" : "Add keg pool"\}<\/Button>/);
+    // No bordered buttons: a row's Edit is ghost, like the other row Edits; Add keg pool is filled.
+    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toContain('trigger={pool ? <Button size="sm" variant="ghost">Edit</Button> : <Button size="sm">Add keg pool</Button>}');
   });
 
-  it("renders Record keg event without leaking live hrefs", () => {
+  it("renders pool stock and real fleet navigation", () => {
     const html = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps(kegFleet) }));
-    expect(html).toMatch(/>Record keg event</);
-    expect(html).toMatch(/Kegline/);
-    expect(html).not.toMatch(/href="\/kegs/);
-    expect(html).not.toMatch(/href="\/inventory"/);
+    expect(html).toContain("36 on hand · Walk-in");
+    expect(html).toContain("40 on hand · Cold");
+    for (const row of kegFleet.navRows) expect(html).toContain(`href="${row.href}"`);
   });
 
   it("#974 Reason is a labeled select stating the chosen reason's effect, for each of the six manual reasons", () => {
     expect(Object.keys(REASON_EFFECT)).toEqual([...KEG_EVENT_REASONS]);
     for (const reason of KEG_EVENT_REASONS) {
-      const html = htmlOf(createElement(KegEventFields, { value: { ...kegFleet.eventForm!, reason }, options: kegFleet.eventOptions!, onChange: () => {} }));
+      const html = htmlOf(createElement(KegEventFields, { value: { ...kegEventValue, reason }, options: kegEventOptions, onChange: () => {} }));
       expect(html, reason).toMatch(/<label[^>]*for="keg-reason"[^>]*>Reason<\/label>/);
       const trigger = html.match(/<button[^>]*id="keg-reason"[^>]*>/)?.[0] ?? "";
       expect(trigger, reason).toContain('role="combobox"');
@@ -126,25 +117,13 @@ describe("Keg fleet", () => {
     expect(html).toMatch(new RegExp(`<a[^>]*href="${parent.href}"[^>]*>.*?Beer</a>`));
   });
 
-  it("the live kegs page mounts KegFleetView and slots PoolForm", () => {
-    const page = src("app/(app)/kegs/page.tsx");
-    expect(page).toMatch(/<KegFleetView\b/);
-    expect(page).not.toMatch(/\blist=/);
-    expect(page).not.toMatch(/\bnavs=/);
-    expect(page).toMatch(/<PoolForm\b/);
-    expect(page).toMatch(/<KegEventForm\b/);
-    expect(page).not.toMatch(/\bnote=/);
-    const html = htmlOf(createElement(KegEventFields, { value: kegFleet.eventForm!, options: kegFleet.eventOptions! }));
+  it("explains empty keg returns once", () => {
+    const html = htmlOf(createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions }));
     expect(html.match(/Beer coming back with a keg/g)).toHaveLength(1);
   });
 });
 
 describe("Customer keg balance", () => {
-  it("the Customer keg balance inventory record is KegBalanceView", () => {
-    const body = screen("Customer keg balance").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(KegBalanceView);
-    expect(body.props.model).toEqual(toKegBalanceViewProps(kegBalanceRidgeline));
-  });
 
   it("maps live balance rows without inventing an overdue row", () => {
     const model = toKegBalanceViewProps({
@@ -157,6 +136,16 @@ describe("Customer keg balance", () => {
     expect(model.rows[0]?.verb).toBeUndefined();
   });
 
+  // The note names Record return, which only a row with kegs out carries.
+  it("says how kegs come back only when a row is listed", () => {
+    const base = { customer: "Ridgeline Tap Room", kegs: "0 kegs", deposits: "$0.00 deposits held" };
+    const empty = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps(base) }));
+    expect(empty).toContain("No kegs currently out");
+    expect(empty).not.toContain("Record return");
+    const listed = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps({ ...base, rows: [{ key: "p1-half_bbl", title: "Owned ½ bbl", detail: "2 out", trailing: "$60.00" }] }) }));
+    expect(listed).toContain("Record return records empty kegs coming back.");
+  });
+
   it("the live customer keg page mounts KegBalanceView", () => {
     const page = src("app/(app)/kegs/customers/[customerId]/page.tsx");
     expect(page).toMatch(/<KegBalanceView\b/);
@@ -165,20 +154,21 @@ describe("Customer keg balance", () => {
 
 describe("Record keg event", () => {
   it("#1401 renders the empty-keg helper as information, not a warning", () => {
-    const html = htmlOf(createElement(KegEventFields, { value: kegFleet.eventForm!, options: kegFleet.eventOptions! }));
+    const html = htmlOf(createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions }));
     const notice = html.match(/<div[^>]*role="note"[^>]*>.*?Empty kegs only\..*?<\/div><\/div>/)?.[0];
     expect(notice).toContain("bg-info");
     expect(notice).not.toContain("bg-warning");
   });
 
   it.each(["1.5", "1e1", "0", "", "-1", "9007199254740992"])("#1381 rejects invalid keg count %s", (qty) => {
-    const value = { ...kegFleet.eventForm!, poolId: "pool", locationId: "location", binId: "bin", customerId: "customer", qty };
+    const value = { ...kegEventValue, poolId: "pool", locationId: "location", binId: "bin", customerId: "customer", qty };
     expect(kegEventReason(value)).toBeTruthy();
+    expect(kegEventReason(value)).not.toContain("exponent notation");
     expect(kegEventFieldErrors(value).qty).toBeTruthy();
   });
 
   it("#1381 accepts a whole positive count and preserves required choices", () => {
-    const value = { ...kegFleet.eventForm!, poolId: "pool", locationId: "location", binId: "bin", customerId: "customer", qty: "3" };
+    const value = { ...kegEventValue, poolId: "pool", locationId: "location", binId: "bin", customerId: "customer", qty: "3" };
     expect(kegEventReason(value)).toBeNull();
     expect(kegEventFieldErrors(value)).toEqual({});
     expect(kegEventReason({ ...value, binId: "" })).toBeTruthy();
@@ -186,8 +176,8 @@ describe("Record keg event", () => {
   });
 
   it("#1479 holds a count leaving the bin to the kegs it holds", () => {
-    const value = { ...kegFleet.eventForm!, poolId: "pool", locationId: "location", binId: "cold", reason: "lost" as const, customerId: "", qty: "9" };
-    const options = { ...kegFleet.eventOptions!, bins: [{ value: "cold", label: "Cold" }], onHand: 8 };
+    const value = { ...kegEventValue, poolId: "pool", locationId: "location", binId: "cold", reason: "lost" as const, customerId: "", qty: "9" };
+    const options = { ...kegEventOptions, bins: [{ value: "cold", label: "Cold" }], onHand: 8 };
     expect(kegEventFieldErrors(value, options).qty).toBe("Enter at most 8 kegs in Cold.");
     expect(kegEventReason(value, options)).toBe("Still needed: at most 8 kegs in Cold.");
     expect(kegEventFieldErrors({ ...value, qty: "8" }, options)).toEqual({});
@@ -195,13 +185,11 @@ describe("Record keg event", () => {
     expect(kegEventFieldErrors({ ...value, reason: "shipped", customerId: "customer" }, options).qty).toBe("Enter at most 8 kegs in Cold.");
     // Incoming kegs do not leave the bin.
     for (const reason of ["acquired", "found"] as const) expect(kegEventFieldErrors({ ...value, reason }, options)).toEqual({});
-    // Without a known count (the inventory fixture), nothing is held back.
-    expect(kegEventFieldErrors(value)).toEqual({});
   });
 
   it("#1479 holds a count returned or lost at a customer to the kegs that customer holds", () => {
-    const value = { ...kegFleet.eventForm!, poolId: "pool", locationId: "location", binId: "cold", reason: "returned" as const, customerId: "ridge", qty: "5" };
-    const options = { ...kegFleet.eventOptions!, bins: [{ value: "cold", label: "Cold" }], customers: [{ value: "ridge", label: "Ridgeline" }], onHand: 4 };
+    const value = { ...kegEventValue, poolId: "pool", locationId: "location", binId: "cold", reason: "returned" as const, customerId: "ridge", qty: "5" };
+    const options = { ...kegEventOptions, bins: [{ value: "cold", label: "Cold" }], customers: [{ value: "ridge", label: "Ridgeline" }], onHand: 4 };
     expect(kegEventFieldErrors(value, options).qty).toBe("Enter at most 4 kegs at Ridgeline.");
     expect(kegEventReason(value, options)).toBe("Still needed: at most 4 kegs at Ridgeline.");
     expect(kegEventFieldErrors({ ...value, reason: "lost" }, options).qty).toBe("Enter at most 4 kegs at Ridgeline.");
@@ -211,7 +199,7 @@ describe("Record keg event", () => {
   it("#1479 counts on hand from the customer's balance when kegs come from a customer, else from the bin", () => {
     const stock = [{ pool_id: "p", keg_size: "half_bbl", bin_id: "cold", qty: 8 }];
     const balances = [{ customer_id: "ridge", pool_id: "p", keg_size: "half_bbl", qty: 4 }, { customer_id: "ridge", pool_id: "p", keg_size: "sixth_bbl", qty: 9 }];
-    const value = { ...kegFleet.eventForm!, poolId: "p", kegSize: "half_bbl" as const, binId: "cold", customerId: "ridge", reason: "returned" as const };
+    const value = { ...kegEventValue, poolId: "p", kegSize: "half_bbl" as const, binId: "cold", customerId: "ridge", reason: "returned" as const };
     expect(kegOnHand(value, stock, balances)).toBe(4);
     expect(kegOnHand({ ...value, reason: "lost" }, stock, balances)).toBe(4);
     expect(kegOnHand({ ...value, customerId: "other" }, stock, balances)).toBe(0);
@@ -224,13 +212,8 @@ describe("Record keg event", () => {
     expect(kegOnHand({ ...value, reason: "acquired" }, stock, balances)).toBeUndefined();
   });
 
-  it("#1479 the live form passes the chosen bin's kegs on hand", () => {
-    expect(src("app/(app)/kegs/page.tsx")).toMatch(/<KegEventForm\b[^>]*\bstock=\{fleet\.rows\}[^>]*\bbalances=\{fleet\.balances\}/);
-    expect(src("app/(app)/kegs/customers/[customerId]/page.tsx")).toMatch(/<KegEventForm\b[^>]*\bbalances=\{fleet\.balances\}/);
-    expect(src("app/(app)/kegs/event-form.tsx")).toMatch(/options=\{\{[^}]*\bonHand\b/);
-  });
   it("#1381 waits for blur or an attempt before drawing a fractional count error", () => {
-    const props = { value: { ...kegFleet.eventForm!, qty: "1.5" }, options: kegFleet.eventOptions!, onChange: () => {} };
+    const props = { value: { ...kegEventValue, qty: "1.5" }, options: kegEventOptions, onChange: () => {} };
     expect(htmlOf(createElement(KegEventFields, props))).not.toContain('id="keg-qty-error"');
     const html = htmlOf(createElement(KegEventFields, { ...props, attempted: true }));
     expect(html).toContain('id="keg-qty-error"');
@@ -238,28 +221,22 @@ describe("Record keg event", () => {
   });
   it("#1381 preserves the shared exponent reason without drawing it twice", () => {
     const html = htmlOf(createElement(KegEventFields, {
-      value: { ...kegFleet.eventForm!, qty: "1e1" }, options: kegFleet.eventOptions!, onChange: () => {}, attempted: true,
+      value: { ...kegEventValue, qty: "1e1" }, options: kegEventOptions, onChange: () => {}, attempted: true,
     }));
     expect(html.match(/data-slot="field-error"/g)).toHaveLength(1);
     expect(html).toContain('id="keg-qty-error"');
   });
 
 
-  it("#1025 resets the bin when the location changes, in live and inventory alike", () => {
-    const value = kegFleet.eventForm!;
+  it("#1025 resets the bin when the location changes", () => {
+    const value = kegEventValue;
     expect(withLocationBin(value, { ...value, locationId: "cold" }, () => "")).toMatchObject({ locationId: "cold", binId: "" });
     expect(withLocationBin(value, { ...value, locationId: "cold" }, (id) => `${id}-first`).binId).toBe("cold-first");
     expect(withLocationBin(value, { ...value, qty: "9" }, () => "")).toMatchObject({ binId: value.binId, qty: "9" });
-    for (const file of ["components/mgr/views/keg-event-form.tsx", "app/(app)/kegs/event-form.tsx"]) expect(src(file), file).toMatch(/withLocationBin\(/);
   });
 });
 
 describe("Keg event history", () => {
-  it("the Keg event history inventory record is KegHistoryView", () => {
-    const body = screen("Keg event history").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(KegHistoryView);
-    expect(body.props.model).toEqual(toKegHistoryViewProps(kegHistoryLedger));
-  });
 
   it("the live history page mounts KegHistoryView", () => {
     const page = src("app/(app)/kegs/history/page.tsx");
@@ -330,8 +307,6 @@ describe("Keg event history", () => {
     expect(toKegHistoryViewProps({ backHref: "/kegs" }).empty?.href).toBe("/kegs?recordEvent=1");
     const html = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ backHref: "/kegs" }) }));
     expect(html).toMatch(/<a[^>]*href="\/kegs\?recordEvent=1"[^>]*>Record keg event<\/a>/);
-    // The inventory passes no backHref, so the button is drawn but goes nowhere.
-    expect(toKegHistoryViewProps({}).empty?.href).toBeUndefined();
   });
 
   it("#1517 ?recordEvent=1 opens the Record keg event sheet on Keg fleet", () => {

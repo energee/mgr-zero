@@ -38,7 +38,7 @@ it("gates invoice navigation using deployment configuration, not Admin permissio
   const page = await InvoicesPage({ searchParams: Promise.resolve({}) });
   const html = renderToStaticMarkup(page);
   expect(html).toContain("QuickBooks isn’t turned on in MGR yet.");
-  expect(html).toMatch(/<button[^>]*disabled[^>]*>Connect<\/button>/);
+  expect(html).not.toMatch(/>Connect</);
   expect(html).not.toContain('href="/settings/accounting"');
   expect(html).not.toContain("reconnected");
   expect(html).not.toContain("stale");

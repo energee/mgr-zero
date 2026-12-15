@@ -371,12 +371,13 @@ defineCommand({
 
 defineQuery({
   // Brewers read brands too: recipes, batches and packaging runs all name one.
-  name: "list_brands", description: "Brands with their style, price group, SKUs, the pours that group owns and their recorded COLA approvals (colas: TTB ID and approval date; formulas are left out), alphabetical unless sorted by ABV (high to low, unset last) or newest; optionally only those whose name or alias contains q, or in one category",
+  name: "list_brands", description: "Brands with their style, price group, SKUs, the pours that group owns and their recorded COLA approvals (colas: TTB ID and approval date; formulas are left out), alphabetical unless sorted by ABV (high to low, unset last) or newest; optionally only those whose name or alias contains q, in one category, or with no category",
   input: z.object({
     q: z.string().trim().max(100).optional(),
     sort: z.enum(BRAND_SORTS).optional(),
     // Empty means every category, as an empty q means no search.
     category: z.string().trim().optional().describe("Only brands in this category; empty means every category"),
+    uncategorized: z.boolean().optional().describe("Only brands with no category; category is not applied with it"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     let brands = ctx.db.from("brands").select("*, styles(name), price_groups(name), skus(id, name, format_id, active, upc, keg_pool_id, container_source, batch_share, portal_from_stock), colas:brand_approvals(id, ttb_id, approved_on, image_url)")
@@ -385,7 +386,8 @@ defineQuery({
       const pattern = quotedSearchPattern(i.q);
       brands = brands.or(`name.imatch.${pattern},alias.imatch.${pattern}`);
     }
-    if (i.category) brands = brands.eq("category", i.category);
+    if (i.uncategorized) brands = brands.is("category", null);
+    else if (i.category) brands = brands.eq("category", i.category);
     if (i.sort === "abv") brands = brands.order("abv", { ascending: false, nullsFirst: false });
     if (i.sort === "newest") brands = brands.order("created_at", { ascending: false });
     const [rows, pours] = await Promise.all([

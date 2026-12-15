@@ -1,12 +1,12 @@
-// components/mgr/views/work.tsx — shared Work filters, standalone-task navigation,
-// and rows drawn through the queue table (queue-table.tsx) as Today's are; the
-// live adapter owns device persistence.
+// components/mgr/views/work.tsx — full-list navigation above the independent
+// queue filters. The live adapter owns filter persistence.
 "use client";
 import { useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { TabBar } from "@/components/mgr/qty";
 import { QueueTable } from "./queue-table";
-import { filterWorkRows, WORK_EMPTY, WORK_LABELS, type WorkViewModel } from "@/lib/mgr/work-view";
+import { WorkKindTabs } from "./work-kind-tabs";
+import { filterWorkRows, workEmpty, WORK_FILTER_LABELS, type WorkViewModel } from "@/lib/mgr/work-view";
 
 export function WorkView({
   model,
@@ -25,21 +25,21 @@ export function WorkView({
   const wanted = chip ?? localChip;
   const selected = model.workChips.includes(wanted) ? wanted : model.workChips[0];
   const rows = filterWorkRows(model, selected);
-  const names = [...model.workChips, ...Object.keys(model.workHrefs)];
   function changeChip(value: string) {
     if (!model.workChips.includes(value)) return;
     (onChip ?? setLocalChip)(value);
   }
   const newOrder = createAction !== undefined ? createAction : E.btn("New order", "g");
   const emptyAction = model.rows.length === 0 && (selected === "all" || selected === "orders") ? newOrder : undefined;
-  const list = rows.length === 0 ? E.blank(WORK_EMPTY, undefined, emptyAction) : <QueueTable rows={rows} linkRows />;
+  const list = rows.length === 0 ? E.blank(workEmpty(selected), undefined, emptyAction) : <QueueTable rows={rows} linkRows />;
   return (
     <>
       {E.hd("Work", newOrder)}
-      {/* Only filter chips control row panels; standalone task chips navigate
-          through the same TabBar without changing the selected filter. */}
+      <WorkKindTabs chips={Object.keys(model.workHrefs)} current="all" hrefs={model.workHrefs} />
+      {E.ttl("Queue · Filter by task")}
+      {E.polite("This queue shows tasks needing attention. Open a list for all records.")}
       <div data-work-filter className="flex flex-1 flex-col">
-        <TabBar names={names} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" to={model.workTabs} hrefs={model.workHrefs} labels={WORK_LABELS} onChange={changeChip} label="Filter work" panel={list} />
+        <TabBar names={model.workChips} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" labels={WORK_FILTER_LABELS} onChange={changeChip} label="Filter work" panel={list} />
       </div>
     </>
   );

@@ -4,7 +4,6 @@
 // Vendor or Material picker says how to add one (#1123). Ends cannot precede
 // Starts, and a set date can be cleared (#1494).
 import { useId, type ReactNode } from "react";
-import { ConfirmDeleteControl } from "./confirm-delete";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
@@ -40,7 +39,7 @@ function ContractSelect({ id, label, value, options, onChange, empty }: {
 }
 
 /** An optional date. The calendar cannot return to blank, so a set date offers
- * Clear; the server stores the blank as no date. Inventory has no onChange and no Clear. */
+ * Clear; the server stores the blank as no date. */
 function ContractDate({ id, label, clearLabel, value, onChange, error }: {
   id: string;
   label: string;
@@ -62,8 +61,6 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
   controls?: Controls;
   messages?: ReactNode;
   footer?: ReactNode;
-  /** Live: the command-bound delete control, null while creating. Inventory
-   * leaves it out so ConfirmDeleteControl's local success path simulates delete. */
   remove?: ReactNode;
 }) {
   const id = useId();
@@ -71,10 +68,6 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
   const errors = poLineErrors({ qty: model.quantity, cost: model.unitCost });
   const quantityError = numberNotationError(model.quantity) ?? errors.qty;
   const costError = numberNotationError(model.unitCost) ?? errors.cost;
-  const removal = remove !== undefined ? remove : model.vendorId && model.materialId
-    ? <ConfirmDeleteControl title="Delete contract" busyLabel="Deleting…" name="Delete this contract?"
-      warning="A contract on a purchase order cannot be deleted. Set an end date instead." />
-    : null;
   return (
     <>
       <ContractSelect id={`${id}-vendor`} label="Vendor" value={model.vendorId} options={model.vendorOptions} onChange={controls.vendorId} empty={NO_VENDORS} />
@@ -96,12 +89,12 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
       {E.edit("Contract number · optional", model.contractNo, "text", undefined, controls.contractNo && { onChange: controls.contractNo })}
       {messages}
       {footer !== undefined ? footer : E.submit("Save contract", { reason: contractSubmitReason(model) })}
-      {removal ? <section aria-label="Delete contract" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
+      {remove ? <section aria-label="Delete contract" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
         <div>
           <h2 className="text-sm font-medium">Delete contract</h2>
           <p className="mt-1 text-sm text-muted-foreground">Only a contract with no purchase orders can be deleted. Set an end date instead.</p>
         </div>
-        <div className="shrink-0 self-start">{removal}</div>
+        <div className="shrink-0 self-start">{remove}</div>
       </section> : null}
     </>
   );

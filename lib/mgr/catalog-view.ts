@@ -117,23 +117,30 @@ export function toCatalogViewProps({
       href: `/catalog/brands/${b.id}`,
     })),
     priceGroups: priceGroups.length === 0 ? "0 groups · Create one to price your brands" : plural(priceGroups.length, "group"),
-    priceGroupsHref: "/pricing",
+    priceGroupsHref: "/pricing?from=catalog",
     waterProfilesHref: "/catalog/water-profiles",
   };
 }
 
-/** The Sort and Category settings, the brewery's category names, and (live)
- *  the link for one changed setting. The inventory leaves `href` out. */
+/** The Category pick's value for brands with no category. Category names are
+ *  trimmed, so the leading space keeps any real name from matching it. */
+export const UNCATEGORIZED = " uncategorized";
+
+/** The Sort and Category settings (`uncategorized`: ?uncategorized=1), the
+ *  brewery's category names, and (live) the link for one changed setting.
+ *  The inventory leaves `href` out. */
 export type CatalogScopeInput = {
   sort: BrandSort;
   category: string;
+  uncategorized?: boolean;
   categories: string[];
-  href?: (patch: { sort?: BrandSort; category?: string }) => string;
+  href?: (patch: { sort?: BrandSort; category?: string; uncategorized?: string }) => string;
 };
 
 /** Sort, then Category once the brewery has a category. "All categories" is
- *  the empty value, and a category not in the list reads as All. */
-export function toCatalogScopes({ sort, category, categories, href }: CatalogScopeInput): ListScope[] {
+ *  the empty value, and a category not in the list reads as All. Each Category
+ *  link sets both params, so picking a name leaves Uncategorized. */
+export function toCatalogScopes({ sort, category, uncategorized = false, categories, href }: CatalogScopeInput): ListScope[] {
   const sortScope: ListScope = {
     label: "Sort",
     value: sort,
@@ -142,7 +149,11 @@ export function toCatalogScopes({ sort, category, categories, href }: CatalogSco
   if (!categories.length) return [sortScope];
   return [sortScope, {
     label: "Category",
-    value: categories.includes(category) ? category : "",
-    options: ["", ...categories].map((name) => ({ value: name, label: name || "All categories", href: href?.({ category: name }) })),
+    value: uncategorized ? UNCATEGORIZED : categories.includes(category) ? category : "",
+    options: [
+      { value: "", label: "All categories", href: href?.({ category: "", uncategorized: "" }) },
+      { value: UNCATEGORIZED, label: "Uncategorized", href: href?.({ category: "", uncategorized: "1" }) },
+      ...categories.map((name) => ({ value: name, label: name, href: href?.({ category: name, uncategorized: "" }) })),
+    ],
   }];
 }

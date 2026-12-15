@@ -10,19 +10,17 @@ export function PurchaseOrdersView({
   createAction,
   workHrefs,
   footer,
-  linkRows,
 }: {
   model: PurchaseOrdersViewModel;
   createAction?: ReactNode;
   workHrefs?: Record<string, string>;
   footer?: ReactNode;
-  linkRows?: boolean;
 }) {
   return (
     <>
-      {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New PO"))}
-      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} tabs={model.workTabs} hrefs={workHrefs} />
-      {model.empty ? E.blank(model.empty) : <PurchaseOrderRows rows={model.rows} linkRows={linkRows} />}
+      {E.hd(model.title, createAction)}
+      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} hrefs={workHrefs} />
+      {model.empty ? E.blank(model.empty) : <PurchaseOrderRows rows={model.rows} />}
       {footer}
     </>
   );
@@ -30,12 +28,12 @@ export function PurchaseOrdersView({
 
 /** The order rows: an open order's next action covers its row, a closed one is
  *  a plain link. The list and one vendor's page (#1586) both draw these. */
-export function PurchaseOrderRows({ rows, linkRows }: { rows: PurchaseOrdersRowView[]; linkRows?: boolean }) {
+export function PurchaseOrderRows({ rows }: { rows: PurchaseOrdersRowView[] }) {
   return rows.map((row) => (
     <Fragment key={row.key}>
       {row.verb
-        ? E.row(row.title, row.detail, E.act(row.verb, row.tone, linkRows ? row.href : undefined, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
-        : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, linkRows ? row.href : undefined)}
+        ? E.row(row.title, row.detail, E.act(row.verb, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
+        : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, row.href)}
     </Fragment>
   ));
 }

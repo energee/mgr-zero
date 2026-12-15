@@ -1,15 +1,14 @@
 // tests/inventory-view.test.ts — Finished goods and Record movement adapters
 // plus HTML, and the receipt line a saved movement toasts. Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { FinishedGoodsView } from "../components/mgr/views/finished-goods";
 import { RecordMovementView } from "../components/mgr/views/record-movement";
-import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "../lib/mgr/fixtures/demo";
+import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "./fixtures/demo";
 import { ReverseMovementView } from "../components/mgr/views/reverse-movement";
-import { finishedGoodsList, finishedGoodsMovements, recordMovementFestival, reverseMovementAdjustment } from "../lib/mgr/fixtures/inventory";
+import { finishedGoodsList, finishedGoodsMovements, recordMovementFestival, reverseMovementAdjustment } from "./fixtures/inventory";
 import { assembleFinishedGoods, movementBbl, skuLabel, toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
 import { movementReceiptLine } from "../lib/mgr/movement-recorded-view";
 import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
@@ -18,9 +17,27 @@ import { toReverseMovementViewProps } from "../lib/mgr/reverse-movement-view";
 import { formatVolume } from "../lib/volume";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Finished goods view", () => {
+  it("names each SKU link with its brand for a screen reader, though the heading shows it once (inventory-L180)", () => {
+    const model = toFinishedGoodsViewProps({ skus: [
+      { id: "a", name: "Lantern Pils · Case", brands: { name: "Lantern Pils" }, on_hand: 2, atp: 2 },
+      { id: "b", name: "Lantern Pils · Half", brands: { name: "Lantern Pils" }, on_hand: 1, atp: 1 },
+    ] });
+    expect(model.rows.map((row) => [row.name, row.brand])).toEqual([["Case", "Lantern Pils"], ["Half", "Lantern Pils"]]);
+    const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }));
+    expect(html).toMatch(/<a [^>]*href="\/inventory\/b"[^>]*><span class="sr-only">Lantern Pils · <\/span>Half<\/a>/);
+  });
+  it("a filtered empty ledger names the type in sentence case (inventory-L179)", () => {
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [], type: { value: "sale_removal", options: [{ value: "all", label: "All" }, { value: "sale_removal", label: "Sale removal" }] } } }));
+    expect(html).toContain("No sale removal movements recorded");
+  });
+  it("a movement's source link does not turn its row into a tap target (inventory-L162)", () => {
+    const row = { key: "m", title: "+2 Lantern Pils · Case", detail: "Production in", outbound: false, day: "Today", time: "9:00 AM", ref: { label: "RUN-0001", href: "/packaging/r1" } };
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [row] } }));
+    expect(html).toMatch(/<a [^>]*href="\/packaging\/r1"[^>]*>RUN-0001<\/a>/);
+    expect(html).not.toMatch(/ data-tap[= >]/);
+  });
   it("states a movement's barrels to the nearest tenth, not the stored eight decimals", () => {
     expect(movementBbl("0.09677419")).toBe("0.1 bbl");
     expect(movementBbl("-0.50000000")).toBe("-0.5 bbl");
@@ -52,7 +69,7 @@ describe("Finished goods view", () => {
 
   it("maps each SKU onto a register row under its brand, with on hand, allocated, available and its links (#942)", () => {
     const row = (sku: { sku_id: string; brand: string; format: string }, bbl: string, onHand: string, allocated: string, atp: string, short: boolean) => ({
-      key: sku.sku_id, name: sku.format, group: { brand: sku.brand, onHand: bbl }, onHand, allocated, atp, short,
+      key: sku.sku_id, name: sku.format, brand: sku.brand, group: { brand: sku.brand, onHand: bbl }, onHand, allocated, atp, short,
       href: `/inventory/${sku.sku_id}`, shortfallHref: `/replenishment?sku=${sku.sku_id}#shortfalls`,
       movementHref: `/inventory?recordMovement=1&skuId=${sku.sku_id}`,
     });
@@ -95,12 +112,12 @@ describe("Finished goods view", () => {
 
   it("draws the brand heading once, quiets a zero Allocated, and keeps each row's Record movement off the phone", () => {
     const sku = (id: string, format: string, atp: number) => ({ id, name: `Hazy · ${format}`, brands: { name: "Hazy" }, on_hand: 5, atp });
-    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [sku("a", "Case", 5), sku("b", "Half", 3)] }), movements: { rows: [] } }));
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [sku("a", "Case", 5), sku("b", "Half", 3)] }), movements: { rows: [] }, createAction: "Record movement" }));
     // Once in the desk table and once in the phone list.
     expect(html.match(/>Hazy</g)).toHaveLength(2);
     expect(html.match(/<span class="text-muted-foreground">0<\/span>/g)).toHaveLength(2);
     expect(html).not.toMatch(/<span class="text-muted-foreground">2<\/span>/);
-    expect(html.match(/<span class="max-md:hidden"><button[^>]*>Record movement<\/button><\/span>/g)).toHaveLength(4);
+    expect(html.match(/<span class="max-md:hidden"><a [^>]*>Record movement<\/a><\/span>/g)).toHaveLength(4);
   });
 
   it("lists movements under one heading per day, with the time and a linked source document under each", () => {
@@ -125,7 +142,7 @@ describe("Finished goods view", () => {
     expect(htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }))).not.toContain("Type");
     const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [], type } }));
     expect(html).toContain("Type");
-    expect(html).toContain("No Loss movements recorded");
+    expect(html).toContain("No loss movements recorded");
   });
 
   it("keeps a known zero available as zero, not a shortfall (#942)", () => {
@@ -147,22 +164,15 @@ describe("Finished goods view", () => {
 
   it("each live row opens Record movement on its SKU, only for a user who may record one (#1507)", () => {
     const model = toFinishedGoodsViewProps({ skus: [...finishedGoodsList.skus, { id: "s-retired", name: "Retired keg", active: false, on_hand: 1, atp: 1 }] });
-    const live = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: "MOVE", linkRows: true }));
+    const live = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: "MOVE" }));
     for (const sku of [SKU_HAZY, SKU_PILS, SKU_STOUT]) {
       expect(live).toMatch(new RegExp(`<a [^>]*href="/inventory\\?recordMovement=1&amp;skuId=${sku.sku_id}">Record movement</a>`));
     }
     expect(live).not.toContain("skuId=s-retired");
-    const reader = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: null, linkRows: true }));
+    const reader = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: null }));
     expect(reader).not.toMatch(/Record movement/);
   });
 
-  it("the inventory draws each row's Record movement inert (#1507)", () => {
-    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: { rows: [] } }));
-    // The header's button plus one per row, drawn in both the desk table and
-    // the phone list, none of them a link.
-    expect(html.match(/<button[^>]*>Record movement<\/button>/g)).toHaveLength(1 + 2 * finishedGoodsList.skus.length);
-    expect(html).not.toContain("recordMovement=1");
-  });
 
   it("names an empty list without inventing rows", () => {
     const model = toFinishedGoodsViewProps({ skus: [] });
@@ -170,9 +180,8 @@ describe("Finished goods view", () => {
     expect(model.rows).toEqual([]);
   });
 
-  it("the inventory drawing offers Record movement, Add SKU in Catalog and a worded Shortfall, with no Review and no live hrefs (#942, #1113)", () => {
-    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: { rows: [] } }));
-    // Inert in the frame: the explorer resolves "Record movement" by screen name.
+  it("offers Record movement, Add SKU in Catalog and a worded Shortfall without Review (#942, #1113)", () => {
+    const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: { rows: [] }, createAction: createElement("button", null, "Record movement"), addSkuHref: "/catalog" }));
     expect(html).toMatch(/<button[^>]*>Record movement<\/button>/);
     expect(html.indexOf(">Record movement<")).toBeLessThan(html.indexOf(">Add SKU in Catalog<"));
     expect(html).toMatch(/>Add SKU in Catalog</);
@@ -181,18 +190,16 @@ describe("Finished goods view", () => {
     expect(html).toContain(SKU_HAZY.brand);
     expect(html).toContain(SKU_HAZY.format);
     expect(html).toContain("−6");
-    expect(html).not.toMatch(/href="\/inventory\//);
-    expect(html).not.toMatch(/href="\/replenishment/);
+    expect(html).toContain('href="/catalog"');
     expect(html).not.toMatch(/→/);
   });
 
-  it("linkRows makes the SKU name the stock-detail link and Shortfall the replenishment link (#942)", () => {
+  it("makes the SKU name the stock-detail link and Shortfall the replenishment link (#942)", () => {
     const html = htmlOf(createElement(FinishedGoodsView, {
       model: toFinishedGoodsViewProps(finishedGoodsList),
       movements: { rows: [] },
-      linkRows: true,
     }));
-    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*>${SKU_HAZY.format}<`));
+    expect(html).toMatch(new RegExp(`href="/inventory/${SKU_HAZY.sku_id}"[^>]*><span class="sr-only">${SKU_HAZY.brand} · </span>${SKU_HAZY.format}<`));
     expect(html).toMatch(new RegExp(`href="/replenishment\\?sku=${SKU_PILS.sku_id}#shortfalls"[^>]*>Shortfall<`));
     expect(html).not.toMatch(new RegExp(`/replenishment\\?sku=${SKU_HAZY.sku_id}`));
     expect(html).not.toMatch(/>Review</);
@@ -271,21 +278,13 @@ describe("Record movement view", () => {
   it("an empty SKU picker says so and links Catalog, or names who adds SKUs (#1113)", () => {
     const empty = { ...toRecordMovementViewProps(recordMovementFestival), sku: "", skuOptions: [] };
     const drawn = htmlOf(createElement(RecordMovementView, { model: empty }));
-    expect(drawn).toMatch(/No SKUs yet\. <a (?=[^>]*data-to="Catalog")(?=[^>]*href="#")[^>]*>Add a SKU</);
+    expect(drawn).toContain("No SKUs yet.");
     expect(htmlOf(createElement(RecordMovementView, { model: { ...empty, skusHref: "/catalog" } }))).toMatch(/href="\/catalog"[^>]*>Add a SKU</);
     const readOnly = htmlOf(createElement(RecordMovementView, { model: { ...empty, skusHref: null } }));
     expect(readOnly).toContain("No SKUs yet. An admin or sales member adds them in Catalog.");
     expect(readOnly).not.toContain("Add a SKU");
   });
 
-  it("the Record movement inventory record mounts RecordMovementView with a sibling pin", () => {
-    const kids = (screen("Record movement").body as { props: { children: unknown } }).props.children;
-    const list = Array.isArray(kids) ? kids : [kids];
-    const view = list.find((c) => isValidElement(c) && c.type === RecordMovementView) as { props: { model: unknown; footer: null } } | undefined;
-    expect(view).toBeTruthy();
-    expect(view!.props.model).toEqual(toRecordMovementViewProps(recordMovementFestival));
-    expect(view!.props.footer).toBeNull();
-  });
 });
 
 describe("Movement receipt line", () => {
@@ -299,9 +298,6 @@ describe("Movement receipt line", () => {
       .toBe(`+2 Pils case · Adjustment · ${formatVolume(0.1)} · Warehouse / Dry · lot L-7`);
   });
 
-  it("the inventory no longer draws a Movement recorded screen", () => {
-    expect(SCREENS.some((s) => s.name === "Movement recorded")).toBe(false);
-  });
 });
 
 describe("Reverse movement view", () => {
@@ -320,11 +316,6 @@ describe("Reverse movement view", () => {
     expect(html).not.toMatch(/→/);
   });
 
-  it("the Reverse movement inventory record is ReverseMovementView", () => {
-    const body = screen("Reverse movement").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ReverseMovementView);
-    expect(body.props.model).toEqual(toReverseMovementViewProps(reverseMovementAdjustment));
-  });
 });
 
 describe("finished goods brand alias", () => {

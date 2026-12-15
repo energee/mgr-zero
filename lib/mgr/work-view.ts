@@ -3,42 +3,37 @@
 import type { WorkKind, WorkRow } from "@/lib/commands/landings";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { STAFF_NAV } from "@/lib/mgr/nav";
-import type { TodayIcon } from "@/lib/mgr/today-view";
+import { pastDueDay, type TodayIcon } from "@/lib/mgr/today-view";
 
-/** Work landing filters, separate from standalone task-page navigation. */
-const WORK_FILTER_HREFS: Record<"all" | WorkKind, string> = {
+/** Full-list destinations, including work the queue does not project. */
+export const WORK_HREFS = {
   all: "/work", orders: "/orders", transfers: "/transfers", batches: "/batches",
   runs: "/packaging", POs: "/purchase-orders", routes: "/routes",
+  pick: "/pick", replenishment: "/replenishment",
 };
-/** Every Work page has navigation, including tasks without a list_work kind. */
-export const WORK_HREFS = { ...WORK_FILTER_HREFS, pick: "/pick", replenishment: "/replenishment" };
-export const WORK_FILTER_CHIPS = Object.keys(WORK_FILTER_HREFS);
+/** Only kinds actually returned by list_work can filter the queue. */
+export const WORK_FILTER_CHIPS: ("all" | WorkKind)[] = ["all", "orders", "batches", "POs", "routes"];
 export const WORK_CHIPS = Object.keys(WORK_HREFS);
 
-/** What each chip shows: "All", then the sidebar's name for the page the chip
+/** What each destination shows: "Queue", then the sidebar's name for the page the chip
  *  opens, so a tab never names its page differently from the sidebar (#1104).
- *  A chip whose page is not in the sidebar keeps its identity as a label. Live
- *  pages never show it (workHrefsFor drops such a chip); the inventory draws
- *  every chip, and work-filter-accessibility.test.ts pins each to a sidebar name. */
+ *  A chip whose page is not in the sidebar keeps its identity as a label. workHrefsFor drops
+ *  such chips; work-filter-accessibility.test.ts pins each to a sidebar name. */
 const WORK_NAV = STAFF_NAV.find(item => item.href === "/work")?.children ?? [];
 function chipLabel(chip: string, href: string): string {
-  if (chip === "all") return "All";
+  if (chip === "all") return "Queue";
   return WORK_NAV.find(item => item.href === href)?.label ?? chip;
 }
 export const WORK_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(WORK_HREFS).map(([chip, href]) => [chip, chipLabel(chip, href)]),
 );
 
-/** Screen names, never shown as text (WORK_LABELS is the text): the inventory
- *  screen each chip opens (TabBar's `to`, the explorer's data-to and persona hiding). */
-export const WORK_TABS: Record<string, string> = {
-  all: "Work", orders: "Orders", transfers: "Transfers", batches: "Batches",
-  runs: "Packaging runs", POs: "Purchase orders", routes: "Routes",
-  pick: "Pick sheet", replenishment: "Pars and allocation",
-};
+export const WORK_FILTER_LABELS = { ...WORK_LABELS, all: "All tasks" };
 
-/** What the Work list says when the chosen chip has no rows. */
-export const WORK_EMPTY: EmptyState = { title: "Nothing in motion" };
+/** An empty filter describes only the queue, not the full document lists. */
+export function workEmpty(chip: string): EmptyState {
+  return { title: chip === "all" ? "No tasks in your queue" : `No tasks for ${WORK_LABELS[chip].toLowerCase()} in your queue` };
+}
 
 export type WorkRowView = {
   key: string;
@@ -51,28 +46,42 @@ export type WorkRowView = {
   href?: string;
   /** The order this row is about, live only: its title opens the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
+  /** The customer an order row is for, drawn in its own column as on Today. */
+  customer?: string;
+  supplier?: string;
+  /** An order row whose requested ship day has passed: the Overdue badge. */
+  overdue?: boolean;
   icon?: TodayIcon;
 };
 
 export type WorkViewModel = {
   rows: WorkRowView[];
   workChips: string[];
-  /** Standalone task chips, separate from filters; inventory destinations stay inert. */
+  /** Full-list destinations, separate from queue filters. */
   workHrefs: Record<string, string>;
   workChipIndex: number;
-  workTabs: Record<string, string>;
   defaults?: WorkKind[];
 };
 
 export type WorkSnapshot = { rows: WorkRowView[] };
 
 export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
-  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: { pick: "#", replenishment: "#" }, workChipIndex: 0, workTabs: WORK_TABS };
+  return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: WORK_HREFS, workChipIndex: 0 };
 }
 
-export function workFromQuery(rows: WorkRow[], defaults: WorkKind[]): WorkViewModel {
+/** The brewery's time zone and its day (breweryDate), which the page reads once. */
+export type WorkClock = { timeZone: string; today: string };
+
+/** Only an order row's dueAt is a ship day (Today's rule, pastDueDay); a purchase
+ *  order's or route's date-only due date is not judged here. */
+export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
   const icons: Record<WorkKind, NonNullable<WorkRowView["icon"]>> = { orders: "package", transfers: "package", batches: "thermo", runs: "package", POs: "truck", routes: "route" };
-  return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href, ...(row.orderId ? { orderId: row.orderId } : {}), icon: icons[row.kind] })) }), defaults };
+  return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.poNumber ?? row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href,
+    ...(row.orderId ? { orderId: row.orderId } : {}),
+    ...(row.customerName ? { customer: row.customerName } : {}),
+    ...(row.supplierName ? { supplier: row.supplierName } : {}),
+    ...(row.orderId && row.dueAt && pastDueDay(row.dueAt, clock.timeZone, clock.today) ? { overdue: true } : {}),
+    icon: icons[row.kind] })) }), defaults };
 }
 
 export function filterWorkRows(model: WorkViewModel, chip: string) {

@@ -9,7 +9,7 @@ import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings
 import { E } from "@/components/mgr/e";
 import { SettingsView } from "@/components/mgr/views/settings";
 import { PortalFulfillmentView } from "@/components/mgr/views/portal-fulfillment";
-import { settingsDemo } from "@/lib/mgr/fixtures/settings";
+import { settingsDemo } from "./fixtures/settings";
 import { SettingsForm } from "@/app/(app)/settings/settings-form";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/settings";
@@ -96,12 +96,34 @@ describe("Settings save readiness (#1316)", () => {
     expect(html.indexOf(">Accounting<")).toBeLessThan(html.indexOf(">Brewery details<"));
   });
 
-  it("links Sale channels from People and places", () => {
+  it("starts with Team, Locations and Import before any setup form", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, {
+      model: settingsDemo,
+      hrefs: { team: "/settings/team", locations: "/locations", import: "/settings/import" },
+    }));
+    const directory = html.match(/<nav aria-label="Settings directory"[\s\S]*?<\/nav>/)![0];
+    for (const href of ["/settings/team", "/locations", "/settings/import"]) {
+      expect(directory).toContain(`href="${href}"`);
+    }
+    expect(html.indexOf("</nav>")).toBeLessThan(html.indexOf("<form"));
+    expect(directory).toContain("Personal preferences are under Me.");
+  });
+
+  it("uses native section anchors and returns focus to each directory entry", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
+    for (const section of ["details", "sales", "connections", "ai", "tenancy"]) {
+      expect(html).toMatch(new RegExp(`<a id="settings-directory-${section}"[^>]*href="#settings-${section}"`));
+      expect(html).toMatch(new RegExp(`<h2 id="settings-${section}" tabindex="-1"`));
+      expect(html).toMatch(new RegExp(`<a[^>]*href="#settings-directory-${section}">Back to settings directory</a>`));
+    }
+  });
+
+  it("links Sale channels from Sales and fulfillment", () => {
     const html = renderToStaticMarkup(createElement(SettingsView, {
       model: settingsDemo, hrefs: { channels: "/settings/channels" },
     }));
-    const people = html.match(/<section aria-labelledby="settings-people"[\s\S]*?<\/section>/)?.[0];
-    expect(people).toMatch(/<a[^>]*href="\/settings\/channels"[^>]*>[\s\S]*?Sale channels/);
+    const sales = html.match(/<section aria-labelledby="settings-sales"[\s\S]*?<\/section>/)?.[0];
+    expect(sales).toMatch(/<a[^>]*href="\/settings\/channels"[^>]*>[\s\S]*?Sale channels/);
   });
 
   it("captions Water profiles without a source or target role (#1205)", () => {
@@ -221,9 +243,10 @@ describe("Settings sections (#1025)", () => {
 });
 
 describe("Settings follow-up polish (#1147)", () => {
-  it("preserves the owner's read-only Deployment footer", () => {
+  it("names the read-only tenancy footer: shared or dedicated, not where the app runs", () => {
     const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
-    expect(html).toContain("Deployment");
+    expect(html).toContain("Tenancy");
+    expect(html).not.toContain("Deployment");
     expect(html).toContain(settingsDemo.deployment);
   });
 });
@@ -238,7 +261,6 @@ describe("Wholesale fulfillment with no warehouse (#1147)", () => {
     expect(text(html)).toContain("No location has Warehouse in its Uses. Add Warehouse to a location's Uses, then choose it here.");
     const link = /<a([^>]*)>Edit locations<\/a>/.exec(html)?.[1];
     expect(link).toContain('href="/locations"');
-    expect(link).toContain('data-to="Locations"');
     expect(/<button[^>]*id="portal-warehouse"[^>]*>/.exec(html)?.[0]).toMatch(/aria-describedby="portal-warehouse-empty"/);
   });
 

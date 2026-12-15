@@ -44,11 +44,13 @@ echo "== #$n $b @ $wt"
 # `claude-review` job succeeded. That job fails unless the review posted its
 # `## Code review` summary for the PR's head, so job success is the signal.
 # That workflow skips drafts, so mark the PR ready, or relabel it when no run
-# passed, then wait for the run before syncing.
+# passed, then wait for the run before syncing. A PR not yet synced with main
+# still runs its old workflow, which had a second job beside claude-review;
+# that run counts too, or such a PR could never reach the sync below.
 reviewed() {
   local id
   for id in $(gh run list --workflow claude-code-review.yml --branch "$b" --limit 10 --json databaseId --jq '.[].databaseId'); do
-    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join(",")')" = claude-review ] && return 0
+    [ "$(gh run view "$id" --json jobs --jq '[.jobs[]|select(.name=="claude-review" and .conclusion=="success")]|length')" -gt 0 ] && return 0
   done
   return 1
 }
@@ -85,7 +87,7 @@ fi
 bun run migrations:lock || exit 3
 bun run docs:api || exit 3
 if [ -n "$(git status --porcelain)" ]; then
-  git add -A supabase/migrations.lock.json content/docs .agents/superpowers/plans/2026-09-06-api-operations-backlog.md || exit 3
+  git add -A supabase/migrations.lock.json content/docs || exit 3
   git commit -q -m "chore: regenerate migration lock and API reference after syncing main${CLAUDE_SESSION_URL:+
 
 Claude-Session: $CLAUDE_SESSION_URL}" || exit 3

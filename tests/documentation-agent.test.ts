@@ -37,10 +37,20 @@ describe("post-merge documentation maintainer", () => {
     expect(prompt).toContain("Rewriting a correct sentence into a more formal one is a regression");
   });
 
-  it("removes a section only when the screen behind it is gone", () => {
+  it("requires live behavior evidence before removing a section", () => {
     const prompt = read(".agents/agents/documentation-maintainer.md");
 
-    expect(prompt).toContain("still names a screen in `components/mgr/screens.tsx`");
+    expect(prompt).toContain("reachable route or action");
+    expect(prompt).toContain("confirm the behavior is gone before the section goes");
+  });
+
+  it("uses reviewed Markdown screenshots without widening publication authority", () => {
+    const prompt = read(".agents/agents/documentation-maintainer.md");
+
+    expect(prompt).toContain("ordinary Markdown images with useful alt text");
+    expect(prompt).toContain("Do not create or modify");
+    expect(prompt).toContain("Do not add simulated screen embeds");
+    expect(prompt).toContain("Preserve existing heading IDs");
   });
 
   it("publishes guide changes through one scoped pull-request branch", () => {

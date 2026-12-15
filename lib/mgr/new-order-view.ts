@@ -15,6 +15,8 @@ export type NewOrderViewModel = {
   /** The brewery's day (breweryDate), so a past Requested ship warns; the inventory leaves it out. */
   today?: string;
   po: string;
+  /** create_order's note, shown on the order page; the inventory leaves it out. */
+  note?: string;
   /** Collected at the brewery, so never put on a route. */
   pickup?: boolean;
   lines: NewOrderLineView[];

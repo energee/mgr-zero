@@ -15,7 +15,7 @@ import { SuggestInput } from "@/components/mgr/suggest-input";
 import { SearchPick, type SearchPickOption } from "@/components/mgr/search-pick";
 import { SortTable } from "@/components/mgr/sort-table";
 import { SubmitButton, type SubmitButtonProps } from "@/components/mgr/submit-button";
-import { MARIA, UserAvatar } from "@/components/mgr/user-avatar";
+import { UserAvatar } from "@/components/mgr/user-avatar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,10 +35,10 @@ import { cn } from "@/lib/utils";
 import { Alert02Icon, ArrowLeft01Icon, InformationCircleIcon, SquareLock01Icon } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import * as React from "react";
-import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import { Fragment, isValidElement, type ReactNode } from "react";
 
-/** Selected outline toggle painted with the primary pair instead of the faint
- *  bg-muted wash, for choices that must read at a glance (Location Uses, #493). */
+/** Selected toggle painted with the primary pair instead of the faint
+ *  bg-muted wash, for choices that must read at a glance (Location Uses, #493; E.chips). */
 export const BRIGHT_ON = "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground";
 
 /** Row modifiers from the wireframe: w = needs attention, ok = current, dis = gated. */
@@ -49,9 +49,11 @@ const dotColor: Partial<Record<RowClass, string>> = { w: "bg-dot-warning", ok: "
 /** What the dot means, said out loud: colour alone is not a status (WCAG 1.4.1). */
 const dotLabel: Partial<Record<RowClass, string>> = { w: "Needs attention", ok: "Current" };
 /** 10px with a background-coloured ring, so the dot still reads as a dot on a
- *  tinted row or over the corner of a row icon. */
-const Dot = ({ cls, className }: { cls: RowClass; className?: string }) => (dotColor[cls] ? (
-  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} role="img" aria-label={dotLabel[cls]} />
+ *  tinted row or over the corner of a row icon. `decorative` hides it from
+ *  assistive tech where words beside it already say the status (E.status), so
+ *  a heading is not read as "ORD-0246 Current Submitted". */
+const Dot = ({ cls, className, decorative }: { cls: RowClass; className?: string; decorative?: boolean }) => (dotColor[cls] ? (
+  <span className={cn("size-2.5 shrink-0 rounded-full ring-2 ring-background", dotColor[cls], className)} {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": dotLabel[cls] })} />
 ) : null);
 /** A row's leading mark. A Hugeicons icon is an array; an element is already
  *  media (E.face). With an icon the status rides its corner rather than the
@@ -126,7 +128,6 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** A number field in a dense sheet (Recipe numbers): the input alone under a small label, without the
    *  −/+ buttons. The arrow keys still step it. Only E.edit's number type reads it. */
   compact?: boolean;
-  contextualLabels?: boolean;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
@@ -136,11 +137,10 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
 };
 
 /** A picker with nothing to offer says so, and where the missing record is
- *  made (#1123). `href` is that page on a live screen; the inventory leaves it
- *  out and the link stays "#". `to` names the inventory screen it opens. With
+ *  made (#1123). With
  *  no `label` there is no link: `text` then names who can add the record.
  *  Draft editors can set `target` to keep unsaved work open during setup. */
-export type PickEmpty = { text: string; href?: string; label?: string; to?: string; target?: "_blank" };
+export type PickEmpty = { text: string; href?: string; label?: string; target?: "_blank" };
 
 /** One aria-describedby value from several optional ids. */
 export const describedBy = (...ids: (string | undefined)[]) => ids.filter(Boolean).join(" ") || undefined;
@@ -160,7 +160,7 @@ function fieldError(controls?: Pick<FieldControls, "id" | "error" | "aria-invali
  *  unopenable picker still explains itself. */
 const emptyNote = (empty: PickEmpty, id?: string) => (
   <FieldDescription id={id}>
-    {empty.text}{empty.label ? <> <Link href={empty.href ?? "#"} prefetch={rowLinkPrefetch(empty.href ?? "#")} data-to={empty.to} target={empty.target} rel={empty.target ? "noopener" : undefined}>{empty.label}</Link></> : null}
+    {empty.text}{empty.label ? <> <Link href={empty.href ?? "#"} prefetch={rowLinkPrefetch(empty.href ?? "#")} target={empty.target} rel={empty.target ? "noopener" : undefined}>{empty.label}</Link></> : null}
   </FieldDescription>
 );
 
@@ -180,15 +180,13 @@ export const E = {
   },
   /** A detail screen's header: an arrow link to the parent area above the title.
    *  `action` is the same list-create slot `hd` takes; `href` is where the
-   *  arrow goes on a live page (fixtures leave it "#"). `screen` names the
-   *  destination screen when the parent's title is not its screen name
-   *  ("Packaging" is the Packaging runs screen), as `link` does. `help` (E.help)
+   *  arrow goes. `help` (E.help)
    *  sits beside the title, outside the h1, so the heading reads as the title alone.
    *  The action shares the title's line when it fits; a full-width E.btn wraps under it on a phone. */
-  back: (to: React.ReactNode, title: React.ReactNode, action?: React.ReactNode, href = "#", screen?: string, help?: React.ReactNode) => {
+  back: (to: React.ReactNode, title: React.ReactNode, action?: React.ReactNode, href = "#", help?: React.ReactNode) => {
     const head = (
       <div className="flex flex-col gap-1">
-        <Link href={href} prefetch={rowLinkPrefetch(href)} data-to={screen} className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", TOUCH_HIT, "pointer-coarse:after:-top-4 pointer-coarse:after:-bottom-1")}><Icon icon={ArrowLeft01Icon} />{to}</Link>
+        <Link href={href} prefetch={rowLinkPrefetch(href)} className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", TOUCH_HIT, "pointer-coarse:after:-top-4 pointer-coarse:after:-bottom-1")}><Icon icon={ArrowLeft01Icon} />{to}</Link>
         <div className="flex items-center gap-1">
           <h1 className="text-lg font-semibold">{title}</h1>
           {help}
@@ -207,7 +205,7 @@ export const E = {
   group: (t: React.ReactNode) => <h2 className="mt-3 text-base font-semibold">{t}</h2>,
   /** The same beer name in a table's first column (Pick), at the row's text size so its row is no taller than a format row; a long name and alias wraps on a phone. */
   brand: (t: React.ReactNode) => <span className="inline-block max-w-28 whitespace-normal font-semibold md:max-w-none">{t}</span>,
-  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header (as screen-index does). */
+  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. */
   ttl: (t: React.ReactNode, id?: string) => <h2 id={id} className={cn("mt-2 text-sm font-medium text-muted-foreground", id && "scroll-m-20")}>{t}</h2>,
   /** `icon` says which kind of thing a row is — only in lists that mix kinds
    * (Today, search); a homogeneous list gets none (docs/plans/hugeicons.md §3). */
@@ -238,7 +236,7 @@ export const E = {
   ),
   /** Soft-filled workflow entry (primary and destructive are text-only in dark). Tone describes
    *  the action, independently of row status.
-   *  `href` makes it a link on a live page, `onClick` a button that acts in place; fixtures leave both out.
+   *  `href` makes it a link on a live page, `onClick` a button that acts in place.
    *  `disabled` holds an in-place action while its command runs.
    *  `linkClassName` styles only live links, including opt-in whole-row covers.
    *  A link to a record page is not prefetched (lib/mgr/row-link-prefetch.ts).
@@ -260,7 +258,7 @@ export const E = {
   ),
   /** A status word. Not a button; `href` makes it a jump to the section that explains it. */
   status: (t: React.ReactNode, tone: "ok" | "w" | "" = "", href?: string) => {
-    const body = <>{tone === "ok" ? <Dot cls="ok" /> : null}{t}</>;
+    const body = <>{tone === "ok" ? <Dot cls="ok" decorative /> : null}{t}</>;
     return (
       <Badge variant={tone === "w" ? "secondary" : "outline"} className={cn("gap-1.5", tone === "w" && "bg-warning text-warning-foreground [a]:hover:bg-warning/80")} asChild={Boolean(href)}>
         {href ? <a href={href}>{body}</a> : body}
@@ -272,8 +270,8 @@ export const E = {
   /** Fills the phone column; hugs the label from md up (`w-fit`, not `w-auto`:
    *  a column flex item with width:auto still stretches). Entry cards override
    *  back to full-width because they stay a phone-width column on the desk.
-   *  `data-to` names the screen a link opens when its label is not that screen's name, as on E.back. */
-  btn: (t: React.ReactNode, k: BtnKind = "p", href?: string, onClick?: () => void, attributes?: { type?: "button" | "submit"; "data-preview-action"?: boolean; "data-to"?: string }) => {
+   */
+  btn: (t: React.ReactNode, k: BtnKind = "p", href?: string, onClick?: () => void, attributes?: { type?: "button" | "submit" }) => {
     const [kind, disabled] = k.split(" ") as [BtnBase, string?];
     return (
       <Button
@@ -308,19 +306,17 @@ export const E = {
       <div className="text-xs text-muted-foreground">{s}</div>
     </div>
   ),
-  /** A person's photo, for a row's media slot: E.row(name, sub, "", "", E.face()).
-   *  Defaults to Maria; a fixture is anyone else (E.face({ src: "/mock/dave.jpg" })),
-   *  and a name with no fixture draws initials (E.face({ name: "Sam Ruiz" })). */
-  face: ({ src, name, className }: { src?: string; name?: string; className?: string } = {}) => (
-    // A name with no fixture draws initials; neither one is the signed-in user.
-    <UserAvatar src={src ?? (name ? undefined : MARIA)} name={name} className={className} />
+  face: ({ name, className }: { name: string; className?: string }) => (
+    <UserAvatar name={name} className={className} />
   ),
   /** A forward arrow read as "to"; null draws it decorative (aria-hidden). */
   arrow: (label: string | null = "to") => <DirectionIcon label={label} />,
+  /** One choice of a few, drawn borderless (the owner rejects bordered controls); the chosen chip
+   *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page. */
   chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string }) => (
-    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} variant="outline" size="sm" className="flex-wrap justify-start">
+    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
       {arr.map((c) => (
-        <ToggleGroupItem key={c} value={c}>{c}</ToggleGroupItem>
+        <ToggleGroupItem key={c} value={c} className={BRIGHT_ON}>{c}</ToggleGroupItem>
       ))}
     </ToggleGroup>
   ),
@@ -337,7 +333,7 @@ export const E = {
    *  missing; the reason is printed beside it and linked by aria-describedby
    *  (#1122). `id` names the button, and the reason is `${id}-reason`. Other
    *  options are passed to the Button (variant, className, form). */
-  submit: (label: React.ReactNode, options: Omit<SubmitButtonProps, "label"> & { "data-preview-action"?: boolean }) => <SubmitButton label={label} {...options} />,
+  submit: (label: React.ReactNode, options: Omit<SubmitButtonProps, "label">) => <SubmitButton label={label} {...options} />,
   tape: (arr: [React.ReactNode, React.ReactNode?][]) => (
     <ol className="ml-1 flex flex-col gap-1 border-l-2 pl-3 font-mono text-xs text-muted-foreground">
       {arr.map(([a, b], i) => (
@@ -357,17 +353,15 @@ export const E = {
       <dd className="text-right">{v}</dd>
     </dl>
   ),
-  /** A text link. `to` names the destination screen when the copy does not
-   *  (tests/mgr-screens.test.ts resolves every link to a screen or shell area). */
-  link: (t: React.ReactNode, to?: string, href = "#") => (
-    <a href={href} data-to={to} className="text-sm text-muted-foreground underline">{t}</a>
+  link: (t: React.ReactNode, href = "#") => (
+    <a href={href} className="text-sm text-muted-foreground underline">{t}</a>
   ),
   /** An editable field. type is the native input type; "date" pops the calendar
    *  (DatePicker), which honors `max` as the last day it offers. */
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {
     // `error` is drawn under the field (fieldError), never passed to the input.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { onChange, hideLabel, contextualLabels, compact, error: _error, note, ...rest } = controls ?? {};
+    const { onChange, hideLabel, compact, error: _error, note, ...rest } = controls ?? {};
     const error = fieldError(controls);
     const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": error.describedBy };
     if (type === "date") return <><DatePicker label={label} defaultValue={value} value={onChange ? value : undefined} onChange={onChange} disabled={controls?.disabled} required={controls?.required} name={controls?.name} max={controls?.max === undefined ? undefined : String(controls.max)} invalid={error.invalid} aria-describedby={error.describedBy} />{error.message}</>;
@@ -378,7 +372,7 @@ export const E = {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && <FieldLabel htmlFor={attributes.id} className={compact ? "font-normal text-muted-foreground text-xs" : undefined}>{label}</FieldLabel>}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, contextualLabels, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
           {error.message}
         </Field>
       );
@@ -443,7 +437,7 @@ export const E = {
       <Select {...(controls?.onChange ? { value, onValueChange: (next) => controls.onChange?.(next === "__empty_field__" ? "" : next) } : { defaultValue: value })} disabled={controls?.disabled} required={controls?.required} name={controls?.name} form={controls?.form}>
         <SelectTrigger id={controls?.id} aria-label={controls?.["aria-label"] ?? label} aria-describedby={describedBy(error.describedBy, emptyId, suggestionId)} aria-invalid={error.invalid}
           // Runs before Radix's own handler, which opens only on Space, Enter and the arrows, so Tab is ours.
-          // Without onChange (an inventory fixture) Tab moves on as usual instead of being swallowed.
+          // Without onChange Tab moves on as usual instead of being swallowed.
           onKeyDown={suggestion && controls?.onChange ? (event) => {
             const accepted = acceptedSuggestion(event, value, suggestion.value);
             if (accepted === null) return;
@@ -475,13 +469,13 @@ export const E = {
    *  nothing is picked; `selectedLabel` names a retained value missing from `options`.
    *  With no options the open list says "No … to choose yet", never "No matching …";
    *  `empty` adds the note and link under the trigger. */
-  searchPick: (label: string, value: string, options: SearchPickOption[], controls?: Pick<FieldControls, "id" | "disabled" | "placeholder" | "hideLabel" | "onChange" | "aria-describedby"> & { selectedLabel?: string; previewAction?: boolean; outlined?: boolean; empty?: PickEmpty }) => {
+  searchPick: (label: string, value: string, options: SearchPickOption[], controls?: Pick<FieldControls, "id" | "disabled" | "placeholder" | "hideLabel" | "onChange" | "aria-describedby"> & { selectedLabel?: string; outlined?: boolean; empty?: PickEmpty }) => {
     const empty = options.length ? undefined : controls?.empty;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     return (
     <Field data-disabled={controls?.disabled}>
       {!controls?.hideLabel && <FieldLabel htmlFor={controls?.id}>{label}</FieldLabel>}
-      <SearchPick label={label} value={value} options={options} onChange={controls?.onChange} id={controls?.id} disabled={controls?.disabled} errorId={describedBy(controls?.["aria-describedby"], emptyId)} selectedLabel={controls?.selectedLabel} previewAction={controls?.previewAction} outlined={controls?.outlined}
+      <SearchPick label={label} value={value} options={options} onChange={controls?.onChange} id={controls?.id} disabled={controls?.disabled} errorId={describedBy(controls?.["aria-describedby"], emptyId)} selectedLabel={controls?.selectedLabel} outlined={controls?.outlined}
         title={label} placeholder={controls?.placeholder ?? `Select ${label.toLowerCase()}`} searchPlaceholder={`Search ${label.toLowerCase()}`} noMatchMessage={`No matching ${label.toLowerCase()}`} emptyMessage={controls?.empty?.text ?? `No ${label.toLowerCase()} to choose yet`} />
       {empty && emptyNote(empty, emptyId)}
     </Field>
@@ -506,7 +500,7 @@ export const E = {
   help: (t: React.ReactNode) => (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="About this page" className="text-muted-foreground" data-preview-action><Icon icon={InformationCircleIcon} /></Button>
+        <Button variant="ghost" size="icon-sm" type="button" aria-label="About this page" className="text-muted-foreground"><Icon icon={InformationCircleIcon} /></Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="text-pretty">{t}</PopoverContent>
     </Popover>
@@ -560,27 +554,11 @@ export const E = {
   /** A blocked action and the reason it is blocked; a feature that does not exist gets no row. */
   gated: (t: React.ReactNode, why: React.ReactNode) => E.row(t, why, "", "dis", SquareLock01Icon),
   /** A row that opens something. `href` makes the whole row the link, as E.act
-   *  and E.btn already do; `to` names the inventory destination when its label
-   *  is not that screen's name. Fixtures leave both out unless a route is shown.
+   *  and E.btn already do.
    *  A link to a record page is not prefetched (lib/mgr/row-link-prefetch.ts). */
-  nav: (t: React.ReactNode, s: React.ReactNode = "", cls: RowClass = "", icon?: IconSvgElement | React.ReactElement, href?: string, to?: string) => {
+  nav: (t: React.ReactNode, s: React.ReactNode = "", cls: RowClass = "", icon?: IconSvgElement | React.ReactElement, href?: string) => {
     const row = E.row(t, s, <span data-tap><DirectionIcon label="Open" /></span>, cls, icon);
-    return href ? <Link href={href} prefetch={rowLinkPrefetch(href)} data-to={to} className="block">{row}</Link> : row;
+    return href ? <Link href={href} prefetch={rowLinkPrefetch(href)} className="block">{row}</Link> : row;
   },
   sp: () => <div className="flex-1" />,
 };
-
-function isPin(n: ReactNode) {
-  return isValidElement(n) && Boolean((n.props as { "data-pin"?: unknown })["data-pin"]);
-}
-
-/** Lift `E.pin` out of a fragment body so CommandForm can keep it on screen. */
-export function splitPinned(body: ReactNode) {
-  const raw = isValidElement(body) && body.type === Fragment
-    ? (body.props as { children?: ReactNode }).children
-    : body;
-  const rest: ReactNode[] = [];
-  const pin: ReactNode[] = [];
-  for (const n of Children.toArray(raw)) (isPin(n) ? pin : rest).push(n);
-  return { rest, pin };
-}

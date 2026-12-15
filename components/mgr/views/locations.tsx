@@ -5,7 +5,7 @@ import { E } from "@/components/mgr/e";
 import type { LocationsViewModel } from "@/lib/mgr/locations-view";
 
 export function LocationsInventoryLink({ href = "#" }: { href?: string }) {
-  return <Link href={href} data-to="Finished goods" className="text-xs text-muted-foreground underline underline-offset-2">See finished goods across all locations</Link>;
+  return <Link href={href} className="text-xs text-muted-foreground underline underline-offset-2">See finished goods across all locations</Link>;
 }
 
 export function LocationsView({
@@ -14,25 +14,23 @@ export function LocationsView({
   footer,
   linkRows,
   backLabel = "Settings",
-  rowActionLabel = "Edit",
 }: {
   model: LocationsViewModel;
   createAction?: ReactNode;
   /** Live supplies an authorized destination or null to hide the inventory link. */
   footer?: ReactNode;
-  /** Live list: Edit is a link. Inventory leaves it unlabeled. */
+  /** Live list: each row links its location. */
   linkRows?: boolean;
   backLabel?: string;
-  rowActionLabel?: string;
 }) {
   return (
     <>
-      {E.back(backLabel, "Locations", createAction !== undefined ? createAction : E.btn("Add location"), model.backHref, undefined, E.help("Locations cannot be deleted or archived; an admin can rename one or change its uses."))}
+      {E.back(backLabel, "Locations", createAction !== undefined ? createAction : E.btn("Add location"), model.backHref, E.help("Locations cannot be deleted or archived; an admin can rename one or change its uses."))}
       {model.empty
         ? E.blank(model.empty)
         : model.rows.map((row) => (
           <Fragment key={row.key}>
-            {E.row(row.title, row.detail, E.act(rowActionLabel, "primary", linkRows ? row.href : undefined))}
+            {E.nav(row.title, row.detail, "", undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}
       {footer !== undefined ? footer : <LocationsInventoryLink />}

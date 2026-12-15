@@ -6,8 +6,8 @@ import { BrandDetail, getBrandPageData } from "./brand-detail";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getBrandPageData(id);
-  return { title: navTitle(id === "new" ? "/catalog/brands/new" : "/catalog/brands") };
+  const { brand } = await getBrandPageData(id);
+  return { title: brand ? brand.name : navTitle("/catalog/brands/new") };
 }
 
 export default async function BrandDetailPage({ params }: { params: Promise<{ id: string }> }) {

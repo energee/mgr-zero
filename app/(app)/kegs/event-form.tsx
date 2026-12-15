@@ -41,7 +41,7 @@ export function KegEventForm({ pools, locations, bins, customers, stock, balance
     reset: () => setValue(initial()),
   });
   return (
-    <KegEventPresentation open={form.open} onOpenChange={form.setOpen} trigger={<Button data-preview-action size="sm">{label}</Button>}
+    <KegEventPresentation open={form.open} onOpenChange={form.setOpen} trigger={<Button size="sm">{label}</Button>}
       value={value} options={{ pools: pools.map(toOption), locations: locations.map(toOption), bins: binsAt(value.locationId).map(toOption), customers: customers.map(toOption), onHand }}
       onChange={change} onSubmit={form.submit} error={form.error} submitting={form.submitting} />
   );

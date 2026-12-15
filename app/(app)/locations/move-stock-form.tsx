@@ -11,8 +11,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { MoveStockFields } from "@/components/mgr/views/location-bins";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { BinMoveStock } from "@/lib/commands/inventory";
-import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
-import type { MoveStockValue } from "@/lib/mgr/location-bins-view";
+import { binStockIdentity, type MoveStockValue } from "@/lib/mgr/location-bins-view";
 
 const EMPTY: MoveStockValue = { source: "", toBinId: "", qty: "", note: "" };
 
@@ -37,11 +36,10 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
   });
   const binNames = new Map(bins.map(b => [b.id, b.name]));
   const binName = (id: string) => binNames.get(id) ?? "Unknown bin";
-  const identity = (s: BinMoveStock) => s.kind === "keg" ? SIZE_LABEL[s.keg_size ?? ""] ?? s.keg_size : s.lot_code ? `Lot ${s.lot_code}` : "Untracked stock";
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Move stock" trigger={<Button>Move stock</Button>}>
     <form className="flex flex-col gap-4" onSubmit={e => { if (!valid) { e.preventDefault(); return; } void form.submit(e); }}>
       <MoveStockFields value={value} onChange={setValue} options={{
-        stock: stock.map(s => ({ value: binStockKey(s), label: `${s.name} · ${binName(s.bin_id)} · ${identity(s)} · ${s.qty} ${s.unit}` })),
+        stock: stock.map(s => ({ value: binStockKey(s), label: `${s.name} · ${binName(s.bin_id)} · ${binStockIdentity(s)} · ${s.qty} ${s.unit}` })),
         destinations: bins.filter(b => b.id !== selected?.bin_id).map(b => ({ value: b.id, label: b.name })),
         unit: selected?.unit, wholeUnits: selected?.kind === "keg", max: selected ? Number(selected.qty) : undefined,
       }} />

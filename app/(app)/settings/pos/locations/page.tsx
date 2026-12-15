@@ -20,5 +20,5 @@ export default async function SquareLocationsPage() {
     externalLocationId: row.externalLocationId, name: row.name ?? row.externalLocationId,
     mgrLocationId: row.mgrLocationId ?? "",
   }));
-  return <>{E.back("Point of sale", "Square locations", undefined, "/settings/pos")}<PosRouteSheet title="Square locations" backHref="/settings/pos"><SquareLocationsControl rows={rows} locations={locations} /></PosRouteSheet></>;
+  return <>{E.back("Point of sale", "Square locations", undefined, "/settings/pos")}<PosRouteSheet title="Square locations" backHref="/settings/pos"><SquareLocationsControl rows={rows} locations={locations} posHref="/settings/pos" /></PosRouteSheet></>;
 }

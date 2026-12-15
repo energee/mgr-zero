@@ -1,16 +1,14 @@
 // tests/customers-view.test.ts — Customers list, Customer detail, and
 // Ship-to form share adapters with list_customers / get_customer snapshots.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { CustomerView } from "../components/mgr/views/customer";
 import { CustomersView } from "../components/mgr/views/customers";
-import { ListControls } from "../components/mgr/list-controls";
 import { ShipToView } from "../components/mgr/views/ship-to";
-import { customerRidgeline, customersList, shipToMain } from "../lib/mgr/fixtures/customers";
-import { ALS, RIDGELINE } from "../lib/mgr/fixtures/demo";
+import { customerRidgeline, customersList, shipToMain } from "./fixtures/customers";
+import { ALS, RIDGELINE } from "./fixtures/demo";
 import { releaseDelayError, releaseShareError, toCustomerViewProps } from "../lib/mgr/customer-view";
 import { upsertCustomerInput } from "../app/(app)/customers/customer-form";
 import { CUSTOMER_TYPES } from "../lib/mgr/enums";
@@ -21,7 +19,6 @@ import { shipToAddress, shipToFormFields, toShipToViewProps } from "../lib/mgr/s
 vi.mock("next/navigation", () => ({ usePathname: () => "/customers", useSearchParams: () => new URLSearchParams("q=al"), useRouter: () => ({ replace: vi.fn() }) }));
 
 const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Customers list", () => {
   it("maps list_customers onto one fact per column, with portal-user and remit copy as the note", () => {
@@ -32,31 +29,17 @@ describe("Customers list", () => {
   });
 
   it("draws the list as a table headed by its facts, as Orders does", () => {
-    const markup = html(screen("Customers").body);
+    const markup = html(createElement(CustomersView, { model: toCustomersViewProps(customersList), linkRows: true }));
     for (const head of ["Customer", "Type", "Region", "Channel", "Terms"]) expect(markup).toContain(`>${head}<`);
     expect(markup).toContain("<table");
   });
 
-  it("the Customers inventory record is CustomersView", () => {
-    const body = screen("Customers").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Customers").body)).toBe(true);
-    expect(body.type).toBe(CustomersView);
-    expect(body.props.model).toEqual(toCustomersViewProps(customersList));
-  });
-
-  // #994: both Customers records draw live's search strip, as Recipes, Vendors and Materials do.
-  it.each(["Customers", "Customers missing email"])("the %s inventory record passes ListControls as its search", (name) => {
-    const body = screen(name).body as { props: { search?: { type: unknown; props: { search: { label: string } } } } };
-    expect(body.props.search?.type).toBe(ListControls);
-    expect(body.props.search?.props.search.label).toBe("Search customers");
-  });
-
-  it("the inventory list offers New customer, as live does, and each name is an inert tap to Customer detail, not an Open verb (#996, #1026)", () => {
-    const markup = html(screen("Customers").body);
+  it("offers New customer and links customer names without an Open verb (#996, #1026)", () => {
+    const markup = html(createElement(CustomersView, { model: toCustomersViewProps(customersList), linkRows: true }));
     expect(markup).toMatch(/>New customer</);
     expect(readFileSync("app/(app)/customers/customer-form.tsx", "utf8")).toContain('"New customer"');
     expect(markup).not.toMatch(/>Open</);
-    expect(markup).toMatch(/data-to="Customer detail"[^>]*>[^<]*Ridgeline/);
+    expect(markup).toContain(`href="/customers?q=al&amp;customer=${customersList.customers[0].id}"`);
   });
 
   it("a live customer name opens the customer sheet over the list, keeping its search", () => {
@@ -117,14 +100,8 @@ describe("Customer detail", () => {
     expect(model.orders).toBe("3 open · 42 total");
   });
 
-  it("the Customer detail inventory record is CustomerView", () => {
-    const body = screen("Customer detail").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(CustomerView);
-    expect(body.props.model).toEqual(toCustomerViewProps(customerRidgeline));
-  });
-
-  it("the inventory drawing still has Save customer and Invite", () => {
-    const markup = html(screen("Customer detail").body);
+  it("shows Save customer, Invite and ship-tos", () => {
+    const markup = html(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) }));
     expect(markup).toMatch(/>Save customer</);
     expect(markup).toMatch(/>Invite</);
     expect(markup).toMatch(/Ship-tos/);
@@ -171,14 +148,8 @@ describe("Ship-to form", () => {
     expect(toShipToViewProps({ ...shipToMain, address2: "Dock 2" }).address2).toBe("Dock 2");
   });
 
-  it("the Ship-to form inventory record is ShipToView", () => {
-    const body = screen("Ship-to form").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ShipToView);
-    expect(body.props.model).toEqual(toShipToViewProps(shipToMain));
-  });
-
-  it("the inventory sheet still shows Save ship-to", () => {
-    expect(html(screen("Ship-to form").body)).toMatch(/>Save ship-to</);
+  it("shows Save ship-to", () => {
+    expect(html(createElement(ShipToView, { model: toShipToViewProps(shipToMain) }))).toMatch(/>Save ship-to</);
   });
 });
 
@@ -196,13 +167,6 @@ it("says no customers match, not no customers yet, when a search is on", () => {
   expect(toCustomersViewProps({ customers: [], filtered: true }).empty).toEqual({ title: "No customers match" });
   expect(toCustomersViewProps({ customers: [], missingPortalEmail: true, filtered: true }).empty?.title).toBe("No customers match");
   expect(toCustomersViewProps({ customers: [] }).empty?.title).toBe("No customers yet");
-});
-
-it("keeps Accounting Review in the shared filtered customer inventory", () => {
-  expect(screen("Accounting").to?.Review).toBe("Customers missing email");
-  const body = screen("Customers missing email").body as { type: unknown; props: { model: { missingPortalEmail?: boolean } } };
-  expect(body.type).toBe(CustomersView);
-  expect(body.props.model.missingPortalEmail).toBe(true);
 });
 
 // docs/plans/lolev-orders.md task 3: a country pick, a state only for US, and
@@ -226,8 +190,10 @@ describe("country and alias", () => {
     const usMarkup = html(createElement(CustomerView, { model: us }));
     expect(usMarkup).toContain(">Country<");
     expect(usMarkup).toContain(">United States<");
-    expect(usMarkup).toContain(">State (required)<");
-    const usState = usMarkup.match(/<button[^>]*aria-label="State \(required\)"[^>]*>/)?.[0];
+    // The shared required marker adds " (required)" after the label; the label itself says State once.
+    expect(usMarkup).toContain(">State<");
+    expect(usMarkup).not.toContain("State (required)");
+    const usState = usMarkup.match(/<button[^>]*aria-label="State"[^>]*>/)?.[0];
     expect(usState).toContain('aria-required="true"');
     expect(usState).not.toContain('disabled=""');
     // The alias says what it is in a note that stays while typing, not a placeholder (#1131).

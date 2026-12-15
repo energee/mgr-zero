@@ -1,15 +1,14 @@
 // tests/portal-orders-view.test.ts — portal Order history and Order detail
 // adapters plus view HTML. Fixtures are portal_orders / portal_order
-// snapshots; this file does not import SCREENS or read app/.
+// snapshots.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PortalOrderView } from "../components/mgr/views/portal-order";
 import { PortalOrdersView } from "../components/mgr/views/portal-orders";
-import { SKU_HAZY, SKU_PILS } from "../lib/mgr/fixtures/demo";
-import { portalOrderChangedAfterConfirm, portalOrderShipped, portalOrdersList } from "../lib/mgr/fixtures/portal-orders";
+import { SKU_HAZY, SKU_PILS } from "./fixtures/demo";
+import { portalOrderShipped, portalOrdersList } from "./fixtures/portal-orders";
 import { toPortalOrderViewProps } from "../lib/mgr/portal-order-view";
 import { toPortalOrdersViewProps } from "../lib/mgr/portal-orders-view";
 import { money } from "../lib/mgr/money";
@@ -185,19 +184,8 @@ describe("Order detail view", () => {
   });
 });
 
-describe("inventory and live portal orders", () => {
-  it("the Order history inventory record is PortalOrdersView", () => {
-    const body = SCREENS.find((s) => s.name === "Order history")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Order history")!.body)).toBe(true);
-    expect(body.type).toBe(PortalOrdersView);
-    expect(body.props.model).toEqual(toPortalOrdersViewProps(portalOrdersList));
-  });
+describe("live portal orders", () => {
 
-  it("the Order detail inventory record is PortalOrderView", () => {
-    const body = SCREENS.find((s) => s.name === "Order detail")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(PortalOrderView);
-    expect(body.props.model).toEqual(toPortalOrderViewProps(portalOrderChangedAfterConfirm));
-  });
 
   it("the live portal order pages mount the views with no second E.* tree", () => {
     const list = readFileSync("app/(portal)/portal/orders/page.tsx", "utf8");

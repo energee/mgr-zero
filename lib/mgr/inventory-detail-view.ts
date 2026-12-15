@@ -1,3 +1,5 @@
+import { sentenceCase } from "./labels";
+
 export type InventoryMovement = {
   id: string; sku_id: string; location_id: string; bin_id: string; lot_id: string | null;
   qty: number; bbl: number; package_type: string; type: string; created_at: string; note: string | null;
@@ -19,6 +21,18 @@ const SOURCE_PATHS: Record<string, string> = {
 export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind">): string | undefined {
   const path = m.ref && m.ref_kind ? SOURCE_PATHS[m.ref_kind] : undefined;
   return path && path + m.ref;
+}
+/** Whether SKU detail's action for this movement is the link to its source
+ *  document. That link already names the ref, so the meta line leaves it out.
+ *  A correction pair and a shipped sale link elsewhere first. */
+export function opensSource(m: Pick<InventoryMovement, "type" | "ref" | "ref_kind" | "compensates_id" | "reversed_by">): boolean {
+  return !m.compensates_id && !m.reversed_by && !(m.type === "sale_removal" && m.ref) && Boolean(movementSourceHref(m));
+}
+/** A movement's type as Finished goods and SKU detail print it. A compensating
+ *  entry (a reversal, or a packaging output correction) keeps the original's
+ *  type for compliance, so only its label says it is a correction. */
+export function movementTypeLabel(m: Pick<InventoryMovement, "type" | "compensates_id">): string {
+  return m.compensates_id ? `Correction · ${sentenceCase(m.type)}` : sentenceCase(m.type);
 }
 export function toInventoryDetailViewProps(input: {
   sku: { id: string; name: string; active: boolean };

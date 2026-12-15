@@ -2,14 +2,114 @@ import { KegEventFields } from "@/components/mgr/views/keg-event-form";
 // tests/keg-move-gates.test.ts — #761: Keg fleet and Move stock share E
 // controls through the shared view, and an unavailable action says why.
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import { createElement, type FormEvent } from "react";
+import type * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KegFleetView, KegPoolFields } from "@/components/mgr/views/keg-fleet";
-import { kegFleet } from "@/lib/mgr/fixtures/kegs";
-import { kegEventUnavailable, needsKegCustomer, toKegFleetViewProps, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
+import { kegEventOptions, kegEventValue, kegPoolValue, kegPoolVendors } from "./fixtures/kegs";
+import { kegEventReason, kegEventUnavailable, needsKegCustomer, toKegFleetViewProps, type KegEventValue, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
 import { toLocationBinsViewProps } from "@/lib/mgr/location-bins-view";
 import { LocationBinsView } from "@/components/mgr/views/location-bins";
+import { canRun, type Ctx } from "@/lib/commands/registry";
+import { STAFF_ROLES } from "@/lib/mgr/enums";
+import "@/lib/commands/taproom";
+import { KegEventForm } from "@/app/(app)/kegs/event-form";
+
+const live = vi.hoisted(() => ({ active: false, value: undefined as KegEventValue | undefined, command: vi.fn() }));
+vi.mock("react", async original => {
+  const react = await original<typeof React>();
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      if (!live.active) return react.useState(initial);
+      live.value ??= (typeof initial === "function" ? initial() : initial) as KegEventValue;
+      return [live.value, (next: KegEventValue) => { live.value = next; }];
+    },
+  };
+});
+vi.mock("@/lib/commands/use-command-form", () => ({
+  useCommandForm: (name: string, options: { build: () => unknown; reset: () => void; defaultOpen?: boolean }) => ({
+    open: options.defaultOpen ?? false,
+    setOpen: options.reset,
+    submit: (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); live.command(name, options.build()); },
+    error: null,
+    submitting: false,
+  }),
+}));
+
+const eventInput: Parameters<typeof KegEventForm>[0] = {
+  pools: [{ id: "pool", name: "Owned" }],
+  locations: [{ id: "wh", name: "Warehouse" }, { id: "storage", name: "Storage" }],
+  bins: [{ id: "cold", location_id: "wh", name: "Cold" }, { id: "dry", location_id: "storage", name: "Dry" }],
+  customers: [{ id: "ridge", name: "Ridgeline" }],
+  stock: [{ pool_id: "pool", keg_size: "half_bbl", bin_id: "cold", qty: 8 }],
+  balances: [{ customer_id: "ridge", pool_id: "pool", keg_size: "half_bbl", qty: 4 }],
+  prefill: { locationId: "wh", binId: "cold", customerId: "ridge", reason: "returned", qty: "5" },
+};
+function eventForm(props = eventInput) {
+  live.active = true;
+  try { return KegEventForm(props); }
+  finally { live.active = false; }
+}
+beforeEach(() => { live.value = undefined; live.command.mockReset(); });
+
+describe("live keg event entry", () => {
+  it("limits a return to the customer's shells and a shipment to the selected bin's shells", () => {
+    let form = eventForm();
+    expect(kegEventReason(form.props.value, form.props.options)).toBe("Still needed: at most 4 kegs at Ridgeline.");
+    form.props.onChange({ ...form.props.value, reason: "shipped", qty: "9" });
+    form = eventForm();
+    expect(kegEventReason(form.props.value, form.props.options)).toBe("Still needed: at most 8 kegs in Cold.");
+    form.props.onChange({ ...form.props.value, qty: "8" });
+    form = eventForm();
+    expect(kegEventReason(form.props.value, form.props.options)).toBeNull();
+  });
+
+  it("selects the new location's first bin and does not retain another location's bin", () => {
+    let form = eventForm();
+    form.props.onChange({ ...form.props.value, locationId: "storage" });
+    form = eventForm();
+    expect(form.props.value.binId).toBe("dry");
+    expect(form.props.options.bins).toEqual([{ value: "dry", label: "Dry" }]);
+    form.props.onChange({ ...form.props.value, locationId: "" });
+    form = eventForm();
+    expect(form.props.value.binId).toBe("");
+    expect(form.props.options.bins).toEqual([]);
+  });
+
+  it("records the return's whole count and customer, but omits a stale customer for found kegs", () => {
+    let form = eventForm();
+    form.props.onChange({ ...form.props.value, qty: "2", note: "Returned empty" });
+    form = eventForm();
+    const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent<HTMLFormElement>;
+    form.props.onSubmit(event);
+    expect(live.command).toHaveBeenLastCalledWith("record_keg_event", {
+      poolId: "pool", kegSize: "half_bbl", reason: "returned", locationId: "wh", binId: "cold", customerId: "ridge", qty: 2, note: "Returned empty",
+    });
+    form.props.onChange({ ...form.props.value, reason: "found", note: "" });
+    form = eventForm();
+    form.props.onSubmit(event);
+    expect(live.command).toHaveBeenLastCalledWith("record_keg_event", {
+      poolId: "pool", kegSize: "half_bbl", reason: "found", locationId: "wh", binId: "cold", customerId: undefined, qty: 2, note: undefined,
+    });
+  });
+
+  it.each([...STAFF_ROLES, "customer"] as const)("uses the registered fleet and event permissions for %s", role => {
+    const ctx = { breweryId: "brewery", roles: [role] } as Ctx;
+    const allowed = role === "admin" || role === "warehouse";
+    expect(canRun(ctx, "get_keg_fleet")).toBe(allowed);
+    expect(canRun(ctx, "record_keg_event")).toBe(allowed);
+    expect(canRun(ctx, "create_keg_pool")).toBe(allowed);
+    expect(canRun(ctx, "update_keg_pool")).toBe(allowed);
+  });
+
+  it("keeps warehouse access for a staff member who also holds sales", () => {
+    const ctx = { breweryId: "brewery", roles: ["sales", "warehouse"] } as Ctx;
+    expect(canRun(ctx, "get_keg_fleet")).toBe(true);
+    expect(canRun(ctx, "record_keg_event")).toBe(true);
+  });
+});
 
 const src = (file: string) => readFileSync(file, "utf8");
 const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
@@ -24,10 +124,10 @@ describe("unavailable reasons", () => {
 
   it("names what a bin move is missing; an empty location is an empty state instead (#1154)", () => {
     const bins = [{ id: "a", name: "Cold" }, { id: "b", name: "Dry" }];
-    expect(toLocationBinsViewProps({ bins: bins.slice(0, 1), stock: [{ bin_id: "a" }] }).moveUnavailable).toMatch(/two bins/);
+    expect(toLocationBinsViewProps({ bins: bins.slice(0, 1), stock: [{ bin_id: "a", kind: "sku" as const, name: "Lantern Pils · Case", keg_size: null, lot_code: null, qty: 1, unit: "case" }] }).moveUnavailable).toMatch(/two bins/);
     expect(toLocationBinsViewProps({ bins, stock: [] }).moveUnavailable).toBeNull();
     expect(toLocationBinsViewProps({ bins, stock: [] }).empty?.title).toBe("Nothing is stored in these bins yet");
-    expect(toLocationBinsViewProps({ bins, stock: [{ bin_id: "a" }] }).moveUnavailable).toBeNull();
+    expect(toLocationBinsViewProps({ bins, stock: [{ bin_id: "a", kind: "sku" as const, name: "Lantern Pils · Case", keg_size: null, lot_code: null, qty: 1, unit: "case" }] }).moveUnavailable).toBeNull();
   });
 
   it("requires a customer only for shipped and returned", () => {
@@ -39,15 +139,19 @@ describe("unavailable reasons", () => {
 
 describe("Keg fleet shared fields", () => {
   it("shows the reason in place of a hidden Record keg event", () => {
-    const out = html(createElement(KegFleetView, { model: toKegFleetViewProps({ pools: [], navRows: [], eventUnavailable: "Add a keg pool in service first." }), eventForm: null }));
+    const out = html(createElement(KegFleetView, {
+      model: toKegFleetViewProps({ pools: [], navRows: [], eventUnavailable: "Add a keg pool in service first." }),
+      eventForm: createElement(KegEventForm, { ...eventInput, label: "Open event form" }),
+    }));
     expect(out).toContain("Record keg event");
     expect(out).toContain("Add a keg pool in service first.");
+    expect(out).not.toContain("Open event form");
   });
 
-  it("the inventory pool controls and shared event fields use the same labels as live", () => {
-    const inventory = html(createElement(KegFleetView, { model: toKegFleetViewProps(kegFleet) }));
-    const event = html(createElement(KegEventFields, { value: kegFleet.eventForm!, options: kegFleet.eventOptions! }));
-    for (const label of ["Pool name", "Kind", "Vendor", "Per-fill cost ($)", "Deposit per keg ($)"]) expect(inventory).toContain(label);
+  it("labels the pool and event controls", () => {
+    const pool = html(createElement(KegPoolFields, { value: kegPoolValue, vendors: kegPoolVendors, editing: true, onChange: () => {} }));
+    const event = html(createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions, onChange: () => {} }));
+    for (const label of ["Pool name", "Kind", "Vendor", "Per-fill cost ($)", "Deposit per keg ($)"]) expect(pool).toContain(label);
     for (const label of ["Keg pool", "Size", "Bin", "Customer", "Kegs", "Note"]) expect(event).toContain(label);
   });
 

@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { OrderQuantity } from "@/components/mgr/views/new-order";
 import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import { varianceBbl, varianceReason } from "@/lib/mgr/taproom-variance-view";
@@ -22,7 +21,7 @@ const bbl = (value: number | null) => value === null ? "unavailable" : varianceB
 export function WeeklyCountPrintAction({ busy = false, empty = false, error, onPrint }: { busy?: boolean; empty?: boolean; error?: string | null; onPrint?: () => void }) {
   const emptyReasonId = useId();
   return <div className="flex flex-wrap items-center gap-3 print:hidden">
-    <Button type="button" variant="outline" disabled={busy || empty} aria-describedby={empty ? emptyReasonId : undefined} onClick={onPrint}>{busy ? "Checking stock…" : "Print current stock labels"}</Button>
+    <Button type="button" variant="outline" className="min-h-11" disabled={busy || empty} aria-describedby={empty ? emptyReasonId : undefined} onClick={onPrint}>{busy ? "Checking stock…" : "Print current stock labels"}</Button>
     {empty && <span id={emptyReasonId} className="text-sm text-muted-foreground">No current positive stock to print.</span>}
     <CommandFormMessage error={error} />
   </div>;
@@ -57,7 +56,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
           {model.receipt.lines.length > 0 && <RecordTable sortable={false} headers={["Stock", "Recorded", "Counted", "Result"]} align={["l", "r", "r", "l"]}
             rows={model.receipt.lines.map(line => ({ key: line.key, href: null, note: line.detail || undefined, cells: [line.name, line.recorded, line.counted, line.result] }))} />}
           {hasAnyRole(model.roles, ["admin"]) && model.receipt.canCorrect && (correction !== undefined ? correction : model.receipt.correctionForm && <WeeklyCountCorrectionView state={model.receipt.correctionForm} />)}
-          <Button variant="outline" className="self-start" asChild><Link href={model.worksheetHref ?? "#"} data-to="Weekly count" onClick={onWorksheet ? event => { event.preventDefault(); event.stopPropagation(); onWorksheet(); } : undefined}>Count worksheet</Link></Button>
+          <Button variant="outline" className="self-start" asChild><Link href={model.worksheetHref ?? "#"} onClick={onWorksheet ? event => { event.preventDefault(); event.stopPropagation(); onWorksheet(); } : undefined}>Count worksheet</Link></Button>
         </section>}
         {E.ttl("Recent saved counts")}
         {model.history.length === 0 ? E.blank("No saved counts yet") : model.history.map(count => <div key={count.key}>{E.nav(count.date, count.detail, "", undefined, count.href)}</div>)}
@@ -94,6 +93,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const groups = worksheetGroups(lines);
   const reason = countSubmitReason(state);
   const next = groups.flatMap(group => group.rows).find(({ line }) => countQuantityError(line));
+  const counted = lines.reduce((total, line) => total + Number(!countQuantityError(line)), 0);
   // Hide counted leaves out the buckets counted when it was switched on; one counted after that stays
   // in place, so a row never disappears under the hand typing in it.
   const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null);
@@ -106,7 +106,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
     {comparison.map(row => <div key={row.brandId}>{E.row(row.brandName, `expected ${bbl(row.expectedBbl)} · draft actual ${row.complete ? bbl(row.actualBbl) : "Enter all buckets"}`, `difference ${bbl(row.differenceBbl)}`)}</div>)}
     {comparison.length > 0 && <p className="text-xs text-muted-foreground">Draft actual is an estimate from this snapshot&apos;s package volumes. Expected minus actual is a comparison only; the saved receipt is authoritative.</p>}
     {aligned && projection && ((projection.unmapped_lines ?? 0) > 0 || (projection.ignored_lines ?? 0) > 0 || Number(projection.excluded_bbl) > 0 || Number(projection.unattributed_bbl) > 0) && <p className="text-xs text-muted-foreground">Coverage {projection.coverage_complete ? "complete" : "incomplete"} · {projection.unmapped_lines} unmapped · {projection.ignored_lines} ignored · {projection.excluded_bbl} bbl excluded · {projection.unattributed_bbl} bbl unattributed</p>}
-    <Button type="button" variant="outline" className="md:self-start" disabled={projectionBusy || locked || !aligned} onClick={onRefreshExpected}>{projectionBusy ? "Refreshing…" : "Refresh expected"}</Button>
+    <Button type="button" variant="outline" className="min-h-11 md:self-start" disabled={projectionBusy || locked || !aligned} onClick={onRefreshExpected}>{projectionBusy ? "Refreshing…" : "Refresh expected"}</Button>
     <CommandFormMessage error={projectionError} />
     </div>;
   return <>
@@ -117,6 +117,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
         {E.ttl("Count every stock bucket")}
         {lines.length > 1 && <label className="flex items-center gap-2 text-sm text-muted-foreground">Hide counted{E.sw(hidden !== null, "Hide counted", on => setHidden(on ? new Set(lines.filter(line => !countQuantityError(line)).map(line => line.key)) : null))}</label>}
       </div>
+      <p role="status" className="text-sm tabular-nums text-muted-foreground">{counted} of {lines.length} counted</p>
       {E.info(`Count whole packages for ${formatDate(state.draft.countedOn)}; a partly full keg counts as one. Enter 0 for none.${sharedBin ? ` Every bucket is in ${sharedBin}.` : ""}`)}
       </div>
       {print !== undefined ? print : <WeeklyCountPrintAction empty={!state.draft.lines.some(line => line.qtyBefore > 0)} />}
@@ -126,22 +127,37 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <fieldset disabled={locked} className="contents">
         {groups.map(group => ({ ...group, rows: group.rows.filter(({ line }) => !hidden?.has(line.key)) })).filter(group => group.rows.length > 0).map(group => <Fragment key={group.brandId}>{E.group(group.brandName)}{group.rows.map(({ line, row }) => {
           const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
-          const error = touched.shown(row - 1) ? countQuantityError(line) : undefined;
+          const quantityError = countQuantityError(line);
+          const error = touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
+          let countStatus = "No count entered yet.";
+          if (line.quantity !== "") {
+            if (quantityError) countStatus = "Check this count.";
+            else if (Number(line.quantity) === line.qtyBefore) countStatus = "Matches recorded stock.";
+            else countStatus = `Count entered: ${Number(line.quantity)}.`;
+          }
+          // The controls are named by what the row shows: the package, then its bin and lot as drawn.
+          const named = [line.skuName, where].filter(Boolean).join(" · ");
           // On a phone the controls take their own line, so the name and its facts keep the full width.
           // A counted bucket's name goes quiet, so the ones still to count stand out.
-          return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:justify-end", !countQuantityError(line) && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
-            {E.row(packageName(line), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex items-center gap-2">
+          return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:w-full", !quantityError && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
+            {E.row(packageName(line), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
               {short > 0 && <span aria-label={`${short} short of recorded`} className="text-sm tabular-nums text-muted-foreground">{`−${short}`}</span>}
-              {/* Fills this one bucket on request, and shows the number it fills; quantities never start at the recorded stock. */}
-              <Button type="button" variant="secondary" size="sm" className="tabular-nums" title="Same as recorded" aria-label={`Same as recorded · ${line.skuName} · worksheet row ${row}`} onClick={() => { touched.touch(row - 1); changeQuantity(line.key, String(line.qtyBefore)); }}>{`= ${line.qtyBefore}`}</Button>
-              <OrderQuantity
-                id={`${formId}-${row - 1}`} label={`Remaining units · ${line.skuName} · worksheet row ${row}`}
-                value={line.quantity} max={line.qtyBefore} step="1" required
-                invalid={state.attempt.kind === "error"} error={error}
-                onBlur={() => touched.touch(row - 1)}
-                onChange={value => changeQuantity(line.key, value)}
-              />
+              <div className="[&_[data-slot=button-group]>*]:min-h-11 [&_[data-slot=button-group]>button]:min-w-11 max-md:[&_[data-slot=button-group]>input]:flex-1">
+                {E.edit("Physical count", line.quantity, "number", undefined, {
+                  id: `${formId}-${row - 1}`, "aria-label": `Physical count · ${named}`,
+                  "aria-describedby": `${formId}-${row - 1}-status`,
+                  min: 0, max: line.qtyBefore, step: "1", inputMode: "numeric", placeholder: "Blank", required: true,
+                  "aria-invalid": state.attempt.kind === "error" || undefined, error,
+                  onBlur: () => touched.touch(row - 1),
+                  onChange: value => changeQuantity(line.key, value),
+                })}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" className="min-h-11 tabular-nums" aria-label={`Same as recorded: ${line.qtyBefore} · ${named}`} onClick={() => { touched.touch(row - 1); changeQuantity(line.key, String(line.qtyBefore)); }}>{`Same as recorded: ${line.qtyBefore}`}</Button>
+                <Button type="button" variant="outline" className="min-h-11" aria-label={`None: 0 · ${named}`} onClick={() => { touched.touch(row - 1); changeQuantity(line.key, "0"); }}>None: 0</Button>
+              </div>
+              <p id={`${formId}-${row - 1}-status`} className="text-xs text-muted-foreground">{countStatus}</p>
             </div>, short > 0 ? "w" : "")}
             {short > 0 && E.pick(`Missing ${short} · ${packageName(line)}`, line.disposition ?? "sold", [{ value: "sold", label: "Sold" }, { value: "destroyed", label: "Destroyed" }], { disabled: locked, onChange: value => changeDisposition(line.key, value as "sold" | "destroyed") })}
           </div>;
@@ -154,10 +170,10 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           sentence goes to the next uncounted bucket (as Prep's goes to its line). The shadow paints
           the page's bottom padding, so no row shows under the bar (as the Brand footer does);
           the margin keeps that shadow off whatever follows the worksheet. */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)]">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)] [&_button]:min-h-11">
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
         {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : state.attempt.kind === "submitting" ? "Recording…" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting",
-          reason: reason && next ? <button type="button" data-preview-action className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
+          reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
       </div>
       </div>
     </form>

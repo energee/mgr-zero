@@ -1,9 +1,4 @@
-// components/mgr/views/vendors.tsx — Vendors list, drawn by the shared
-// RecordTable (#1516): name, status, typed and observed lead time, contract
-// count, then Edit. The name opens the vendor's page (#1586): a link with
-// linkRows, an inert tap to Vendor detail in the inventory. Live slots
-// VendorForm as each row's Edit and the contracts footer; inventory draws Edit
-// and the Materials / Contracts navs.
+// Vendor names open details (#1586). Rows show status, typed and observed lead time, contract count and Edit.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";
@@ -36,14 +31,15 @@ export function VendorsView({
         ? E.blank(model.empty)
         : <RecordTable
           // The action column needs no visible header: its button names the verb.
-          headers={["Vendor", "Status", "Lead time", "Observed lead time", "Contracts", <span key="action" className="sr-only">Actions</span>]}
+          headers={["Vendor", "Status", "Planning lead time", "Observed lead time", "Contracts", <span key="action" className="sr-only">Actions</span>]}
           align={["l", "l", "l", "l", "r", "l"]}
           rows={model.rows.map((row) => ({
             key: row.key,
             href: linkRows ? row.href : undefined,
-            to: "Vendor detail",
             cells: [
-              row.name, row.status, row.leadTime, row.observed, row.contracts,
+              row.name, row.status, row.leadTime,
+              row.observedHref && linkRows ? E.link(`${row.observed} · Check dates`, row.observedHref) : row.observed,
+              row.contracts,
               <span key="action">{rowTrailing ? rowTrailing(row) : E.act("Edit")}</span>,
             ],
           }))}

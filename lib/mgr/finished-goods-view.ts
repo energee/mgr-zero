@@ -12,6 +12,8 @@ export type FinishedGoodsRowView = {
   key: string;
   /** The SKU's name without its leading brand or alias, which the heading above it names. */
   name: string;
+  /** That brand, which the view reads before `name` for a screen reader, so the link is not just "Case". */
+  brand?: string;
   /** Set on the first row of each brand: the heading over that brand's rows.
    *  `brand` is the name with its staff alias, as Catalog shows it. `onHand`
    *  is the brand's barrels on hand, left out when any of its SKUs has no
@@ -143,6 +145,7 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
       return {
         key: s.id,
         name: nameUnderHeading(s),
+        brand: s.brands?.name,
         group: heading && { brand: nameWithAlias(heading), onHand: brandBbl(sorted.filter((sku) => sku.brands?.name === heading.name)) },
         onHand: String(s.on_hand),
         allocated: String(round2(s.on_hand - s.atp)),

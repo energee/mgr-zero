@@ -9,6 +9,7 @@
 #   - release digest daily: it queues and sends a brewery's weekly digest on that brewery's chosen
 #     weekday, or the day after to make up a missed run
 #   - retention prune daily (#766)
+#   - recover a missed Slack agent wakeup hourly (normal dispatch uses after())
 #   - agent friction report weekly, which rewrites the "Agent friction" issue (#1766)
 # GitHub may delay or skip a scheduled run under load; the next run catches up.
 # Needs repository variable MGR_URL (production origin, no trailing slash) and
@@ -43,6 +44,19 @@ jobs:
         run: |
           [ -n "$MGR_URL" ] || { echo "::error::MGR_URL repository variable is required"; exit 1; }
           curl -sS --fail-with-body --location --max-redirs 0 --max-time 240 -X POST "$MGR_URL/api/email/jobs/deliver" -H "Authorization: Bearer $SECRET"
+
+  slack-agent:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Recover pending MGR channel work
+        env:
+          SECRET: ${{ secrets.SLACK_AGENT_JOB_SECRET }}
+        run: |
+          [ -n "$MGR_URL" ] || { echo "::error::MGR_URL repository variable is required"; exit 1; }
+          [ -n "$SECRET" ] || { echo "::notice::SLACK_AGENT_JOB_SECRET is not set"; exit 0; }
+          curl -sS --fail-with-body --location --max-redirs 0 --max-time 240 -X POST "$MGR_URL/api/chat/jobs/slack-agent" -H "Authorization: Bearer $SECRET"
 
   release-digest:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 13 * * *'

@@ -26,8 +26,8 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   const errors = kegPoolFieldErrors(value);
   const reason = submitReason([
     errors.name && "a pool name", errors.vendorId && "a vendor",
-    errors.perFill && "a per-fill cost of zero or more, in dollars and cents (no exponent notation)",
-    errors.deposit && "a deposit of zero or more, in dollars and cents (no exponent notation)",
+    errors.perFill && "a per-fill cost of zero or more, in dollars and cents",
+    errors.deposit && "a deposit of zero or more, in dollars and cents",
   ].filter((need): need is string => Boolean(need)));
   const form = useCommandForm(pool ? "update_keg_pool" : "create_keg_pool", {
     build: () => (pool
@@ -37,7 +37,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   });
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={pool ? "Edit keg pool" : "Add keg pool"}
-      trigger={<Button size="sm" variant="outline">{pool ? "Edit" : "Add keg pool"}</Button>}>
+      trigger={pool ? <Button size="sm" variant="ghost">Edit</Button> : <Button size="sm">Add keg pool</Button>}>
       <form onInvalidCapture={() => setAttempted(true)} onSubmit={(event) => {
         setAttempted(true);
         if (reason) { event.preventDefault(); event.stopPropagation(); }

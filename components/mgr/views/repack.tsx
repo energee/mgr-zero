@@ -1,5 +1,4 @@
-// components/mgr/views/repack.tsx — the Repack sheet. The inventory draws the
-// fixture read-only; the live sheet (packaging/repack-form.tsx) puts option
+// components/mgr/views/repack.tsx — the Repack sheet. The sheet (packaging/repack-form.tsx) puts option
 // lists and ids on the model and passes callbacks, and the same fields become
 // the parent, location, bin and lot pickers and a typed quantity. The "into"
 // leg is never typed: it is derived (lib/mgr/repack-view.ts). Repack has no
@@ -43,11 +42,13 @@ export function RepackView({ model, footer, messages, onParent, onLocation, onBi
   const touched = useTouchedLines(!onQuantity || submitted);
   const noBreaks: PickEmpty = model.formatsHref === null
     ? { text: `${BREAKS} An admin or sales member sets a format's contents in Catalog.` }
-    : { text: BREAKS, label: "Open Catalog", href: model.formatsHref, to: "Catalog" };
+    : { text: BREAKS, label: "Open Catalog", href: model.formatsHref };
   return <>
     {model.parents?.length === 0
-      ? E.blank({ title: "No packages to repack" }, undefined,
-        noBreaks.label ? <span data-to="Catalog">{E.btn(noBreaks.label, "g", noBreaks.href)}</span> : undefined)
+      ? E.blank({ title: "No packages to repack" }, undefined, <>
+        {E.polite(noBreaks.text)}
+        {noBreaks.label ? <span>{E.btn(noBreaks.label, "g", noBreaks.href)}</span> : null}
+      </>)
       : <fieldset disabled={submitting} className="flex flex-col gap-3">
       {model.parents ? pick(`${id}-break`, "Package to break down", model.parentSkuId, model.parents, onParent, false, noBreaks) : E.fld("Package to break down", model.parent)}
       {(!model.parents || model.parentSkuId) && <>

@@ -8,8 +8,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
 
-/** The staff-facing movement kinds, in the staff guide's order. The live form
- *  and the inventory frame both list these (#1168). sale_removal and
+/** The staff-facing movement kinds, in the staff guide's order. sale_removal and
  *  taproom_transfer come from order flows, so they are not entered here. */
 export const MOVEMENT_TYPES = [
   "opening_balance", "production_in", "adjustment", "depletion",
@@ -82,4 +81,12 @@ export const binStockKey = (stock: BinMoveStock) => JSON.stringify([stock.bin_id
 
 export function selectedBinStock(stock: BinMoveStock[], source: string) {
   return stock.find(row => binStockKey(row) === source);
+}
+
+/** Record movement's lot: the user's choice ("" is No lot), or, before one is
+ *  made (null), the lot holding all of the SKU's stock in the bin. `binRows`
+ *  are that SKU's get_bin_move_stock rows in that bin; with untracked stock
+ *  or a second lot beside it, nothing is preselected. */
+export function startingLotId(chosen: string | null, binRows: Pick<BinMoveStock, "lot_id">[]): string {
+  return chosen ?? (binRows.length === 1 && binRows[0].lot_id ? binRows[0].lot_id : "");
 }

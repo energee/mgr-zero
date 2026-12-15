@@ -16,6 +16,7 @@ export type TodayRowView = {
   orderId?: string;
   /** The customer the record is for, drawn in its own column (#1512). */
   customer?: string;
+  supplier?: string;
   /** Where the record stands (TODAY_STATE), drawn as the State column's badge. */
   state?: string;
   /** Past its due day or time: an Overdue badge beside the state, not words in the detail. */
@@ -36,11 +37,15 @@ export type TodayRowView = {
   dueAt?: string;
 };
 
+/** A ship or route date is past due once its brewery day is before today's (#993); Work judges order rows by it too. */
+export const pastDueDay = (dueAt: string, timeZone: string, today: string) => breweryDate(timeZone, new Date(dueAt)) < today;
+
 /** A quick action above Today's rows; the inventory leaves out `href`. */
 export type TodayAction = { label: string; href?: string };
 
 export type TodayViewModel = {
   actions?: TodayAction[];
+  salesLinks?: { title: string; detail: string; href: string }[];
   empty?: EmptyState;
   emptyVerb?: string;
   rows: TodayRowView[];
@@ -98,6 +103,7 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
 
 export type TodaySnapshot = {
   actions?: TodayAction[];
+  roles?: readonly string[];
   empty?: EmptyState;
   emptyVerb?: string;
   rows?: TodayRowView[];
@@ -121,19 +127,32 @@ function dueText(due: Date, timeZone: string, now: Date): string {
   return due <= now ? `since ${when}` : `due ${when}`;
 }
 
-export const NOTHING_WAITING: EmptyState = { title: "Nothing waiting" };
+export const NOTHING_WAITING: EmptyState = { title: "No tasks due in your queue" };
+
+const SALES_LINKS = [
+  { title: "Orders", detail: "Continue a draft or check an order", href: "/orders" },
+  { title: "Customers", detail: "Find an account or ship-to", href: "/customers" },
+  { title: "Invoices", detail: "Review balances and payments", href: "/invoices" },
+];
 
 export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
-  return { ...todayRows(s), ...(s.actions ? { actions: s.actions } : {}) };
+  return {
+    ...todayRows(s),
+    ...(s.actions ? { actions: s.actions } : {}),
+    ...(s.roles && hasAnyRole(s.roles, ["admin", "sales"]) ? { salesLinks: SALES_LINKS } : {}),
+  };
 }
 
 /** An order's detail without what the State and Ships cells already say. get_today
  *  writes "<state> · ships <date>[ · changed after pick]" or "<state> · no ship date"
  *  (and Slack and Work still read that whole text); Today keeps the rest. */
+/** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due"). */
+function withoutState(detail: string, state: string): string[] {
+  return detail.split(" · ").filter((part, i) => !(i === 0 && part.toLowerCase() === state.toLowerCase()));
+}
+
 function orderDetail(detail: string, state: string, ships: string | undefined): string {
-  return detail.split(" · ")
-    .filter((part, i) => !(i === 0 && part === state.toLowerCase()) && !(ships && part.startsWith("ships ")))
-    .join(" · ");
+  return withoutState(detail, state).filter((part) => !(ships && part.startsWith("ships "))).join(" · ");
 }
 
 function todayRows(s: TodaySnapshot): TodayViewModel {
@@ -169,13 +188,12 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       const [verb, tone] = TODAY_VERB[it.reason];
       if (it.dueAt && !s.timeZone) throw new Error(`toTodayViewProps: ${it.safeLabel} has a dueAt and needs the brewery time zone`);
       const timed = it.dueAt && TIMED_DUE.includes(it.reason) ? new Date(it.dueAt) : null;
-      // A ship or route date is past due once its brewery day is before today's (#993).
-      const pastDay = Boolean(it.dueAt && !timed && breweryDate(s.timeZone!, new Date(it.dueAt)) < today!);
+      const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));
       const overdue = pastDay || Boolean(timed && timed <= now);
       const order = it.subjectType === "order";
       const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;
       let detail = it.detail;
-      if (timed) detail = `${it.detail} · ${dueText(timed, s.timeZone!, now)}`;
+      if (timed) detail = [...withoutState(it.detail, TODAY_STATE[it.reason]), dueText(timed, s.timeZone!, now)].join(" · ");
       else if (order) detail = orderDetail(it.detail, TODAY_STATE[it.reason], ships);
       return {
         key: `${it.reason}:${it.subjectId}`,

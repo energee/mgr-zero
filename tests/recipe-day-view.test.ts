@@ -247,14 +247,24 @@ describe("what goes in on brew day", () => {
     expect(brewDayMoments(timed, undefined, 0).map((m) => m.when)).toEqual(["Mash-in", "Mash, 15 min", "Mash, 45 min", "Boil, 60 min", "Boil, 5 min"]);
   });
 
-  it("reads each amount for the batch: packs where they are whole, the grain with its weight and its share", () => {
+  it("reads each amount for the batch: packs where they are whole, with what they come to in the unit, and the grain with its share", () => {
     const rows = Object.fromEntries(moments.flatMap((m) => m.rows).map((r) => [r.title, r]));
-    expect(rows["Pilsner malt"]).toMatchObject({ amount: "23 bags", weight: "1,265 lb", share: "81%", line: pils });
-    expect(rows["Flaked oats"]).toMatchObject({ amount: "6 × 50 lb", weight: "300 lb", share: "19%" });
-    expect(rows["Hop extract"]).toMatchObject({ amount: "1 bottle", weight: undefined, share: undefined });
-    // Not whole packs: the amount in its unit, which is already its weight.
+    expect(rows["Pilsner malt"]).toMatchObject({ amount: "23 bags", inUnit: "1,265 lb", share: "81%", line: pils });
+    expect(rows["Flaked oats"]).toMatchObject({ amount: "6 × 50 lb", inUnit: "300 lb", share: "19%" });
+    // A hop in whole boxes reads its weight too, with no share.
+    const [boxes] = brewDayMoments([{ ...citra, pack: { ...citra.pack!, perBbl: 4 } }], undefined, 22)[0].rows;
+    expect(boxes).toMatchObject({ amount: "2 boxes", inUnit: "88 lb", share: undefined });
+    // A liquid in whole packs reads its volume the same way.
+    const [bottles] = brewDayMoments([{ ...citra, pack: { perBbl: 1 / 22, factor: 0.5, unit: "L", packName: "bottle" } }], undefined, 22)[0].rows;
+    expect(bottles).toMatchObject({ amount: "2 bottles", inUnit: "1 L" });
+    // A pack of one unit has no unit amount to add: "1 bottle" says all that "1 each" would.
+    expect(rows["Hop extract"]).toMatchObject({ amount: "1 bottle", inUnit: undefined, share: undefined });
+    // A pack of many does: two boxes of 500 are 1,000 each.
+    const [labels] = brewDayMoments([{ ...extract, pack: { perBbl: 1000 / 22, factor: 500, unit: "each", packName: "box" } }], undefined, 22)[0].rows;
+    expect(labels).toMatchObject({ amount: "2 boxes", inUnit: "1,000 each" });
+    // Not whole packs: the amount is already in its unit.
     expect(rows["Citra"].amount).toBe("8.8 lb");
-    expect(rows["Citra"].weight).toBeUndefined();
+    expect(rows["Citra"].inUnit).toBeUndefined();
     expect(rows["Mash water"]).toEqual({ key: "water-mash", title: "Mash water", amount: "600 gal" });
     expect(rows["Gypsum"]).toEqual({ key: "water-0", title: "Gypsum", amount: "350 g" });
     // A line whose material the page cannot see has no pack: it keeps its amount per bbl.
@@ -264,7 +274,7 @@ describe("what goes in on brew day", () => {
   it("reads a grain that is not whole bags by its weight alone", () => {
     const [row] = brewDayMoments([{ ...pils, pack: { ...pils.pack!, perBbl: 44 } }], undefined, 22)[0].rows;
     expect(row).toMatchObject({ amount: "968 lb", share: "81%" });
-    expect(row.weight).toBeUndefined();
+    expect(row.inUnit).toBeUndefined();
     // Thousands are grouped. Under 100, an amount that is not whole reads to three significant digits, as a per-bbl amount does.
     const amounts = (...perBbl: number[]) => brewDayMoments(perBbl.map((qty) => ({ ...citra, pack: { ...citra.pack!, perBbl: qty } })), undefined, 22).flatMap((m) => m.rows).map((r) => r.amount);
     expect(amounts(57.6, 0.011477, 0.4, 4.5425, 3)).toEqual(["1,267.2 lb", "0.253 lb", "8.8 lb", "99.9 lb", "66 lb"]);
@@ -276,7 +286,7 @@ describe("what goes in on brew day", () => {
     const rows = brewDayMoments(lines, water, 0).flatMap((m) => m.rows);
     const malt = rows.find((r) => r.title === "Pilsner malt")!;
     expect(malt).toMatchObject({ amount: "57.5 lb / bbl", share: "81%" });
-    expect(malt.weight).toBeUndefined();
+    expect(malt.inUnit).toBeUndefined();
     expect(rows.find((r) => r.title === "Citra")!.amount).toBe("0.4 lb / bbl");
     // The recipe's water is not per barrel.
     expect(rows.find((r) => r.title === "Mash water")!.amount).toBe("600 gal");

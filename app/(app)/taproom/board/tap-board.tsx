@@ -70,7 +70,7 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
   }, [refresh]);
 
   function open(kind: "tap" | "kick" | "swap", interval: TapInterval | null) {
-    setState(openTapBoardSheet(state.snapshot, kind, interval, locationId, skus[0]?.id));
+    setState(openTapBoardSheet(state.snapshot, kind, interval, locationId));
   }
 
   function edit(fields: Partial<TapSheetFields>) {

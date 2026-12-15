@@ -29,9 +29,12 @@ function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: str
 }
 
 /** The same stepper for controlled forms and uncontrolled inventory fields. `compact` draws the input without its
- *  −/+ buttons, for a dense sheet of short numbers (Recipe numbers); the same input, bounds and notation error. */
-export function StepQuantity({ label, value, defaultValue, onChange, contextualLabels, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
+ *  −/+ buttons, for a dense sheet of short numbers (Recipe numbers); the same input, bounds and notation error.
+ *  The −/+ buttons say which field they step ("Decrease Line 1 quantity"), named from the input's own name. */
+export function StepQuantity({ label, value, defaultValue, onChange, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
   const input = useRef<HTMLInputElement>(null);
+  // The input's accessible name: an explicit aria-label replaces the label on the input below.
+  const name = attributes["aria-label"] ?? label;
   const notation = useNumberNotation(input, onChange ? value : undefined, value ?? defaultValue);
   const notationError = attributes["aria-invalid"] ? undefined : notation.error;
   const step = (direction: -1 | 1) => {
@@ -50,9 +53,9 @@ export function StepQuantity({ label, value, defaultValue, onChange, contextualL
     onChange={event => { notation.changed(event.target.value); onChange?.(event.target.value); }}
     className={cn("field-sizing-content [appearance:textfield] text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none", compact ? "w-full min-w-16 tabular-nums" : "w-auto min-w-14")} />;
   return <div className="flex flex-col gap-2">{compact ? control : <ButtonGroup className="rounded-lg bg-muted [&>*]:h-7 [&>*]:border-0 [&>button]:w-9 [&>input]:bg-foreground/10! [&>input]:tabular-nums [&>button:disabled]:text-muted-foreground [&>button:disabled]:opacity-100">
-    <Button type="button" variant="ghost" size="icon" data-preview-action aria-label={contextualLabels ? `Decrease ${label}` : "Decrease"} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.min !== undefined && Number(value) <= Number(attributes.min))} onClick={() => step(-1)}>−</Button>
+    <Button type="button" variant="ghost" size="icon" aria-label={`Decrease ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.min !== undefined && Number(value) <= Number(attributes.min))} onClick={() => step(-1)}>−</Button>
     {control}
-    <Button type="button" variant="ghost" size="icon" data-preview-action aria-label={contextualLabels ? `Increase ${label}` : "Increase"} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.max !== undefined && Number(value) >= Number(attributes.max))} onClick={() => step(1)}>+</Button>
+    <Button type="button" variant="ghost" size="icon" aria-label={`Increase ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.max !== undefined && Number(value) >= Number(attributes.max))} onClick={() => step(1)}>+</Button>
   </ButtonGroup>}{notationError && <FieldError id={notation.errorId}>{notationError}</FieldError>}</div>;
 }
 
@@ -111,12 +114,7 @@ export function Qty({
 }
 
 /** A segmented bar: a view switcher, a row filter, or the unit a quantity is
- *  entered in. Uncontrolled, like chips — a controlled value with no
- *  onValueChange makes every trigger inert, and these bars are meant to be
- *  clickable in the inventory. `to` names the screen a tab opens (data-to)
- *  where each tab is a screen of its own, like the Work chips. `labels` is the
- *  text a tab shows when it differs from its name; the name stays the identity
- *  that `to`, `hrefs` and onChange use (the Work chips, #1104).
+ *  entered in. Labels can differ from the keys used by hrefs and onChange.
  *
  *  Each tab's Radix value is its index, not its name: Radix builds the tab and
  *  panel ids from the value, and a name with a space ("Packaging runs") would
@@ -132,13 +130,14 @@ export function Qty({
  *  so an empty state can centre), and it is not a Tab stop
  *  (tabIndex -1) because its rows hold their own focusable actions.
  *  Without `panel` the body below is drawn outside the bar and aria-controls
- *  points at nothing: tolerable for a drawing or a bar of links. VolumeField
+ *  points at nothing: tolerable for a drawing or a bar of links. A bar of
+ *  links still passes `label` alone, so its tablist has a name of its own
+ *  rather than its tabs' text run together ("PrepBrew day"). VolumeField
  *  uses a named radiogroup for its unit choice instead. */
 export function TabBar({
   names,
   on,
   cls,
-  to,
   onChange,
   hrefs,
   labels,
@@ -148,11 +147,10 @@ export function TabBar({
   names: string[];
   on: number;
   cls: string;
-  to?: Record<string, string>;
   onChange?: (value: string) => void;
   hrefs?: Record<string, string>;
   labels?: Record<string, string>;
-} & ({ label?: never; panel?: never } | { label: string; panel: ReactNode; onChange: (value: string) => void })) {
+} & ({ label?: string; panel?: never } | { label: string; panel: ReactNode; onChange: (value: string) => void })) {
   const value = String(on);
   return (
     <Tabs value={hrefs || onChange ? value : undefined} defaultValue={hrefs || onChange ? undefined : value} onValueChange={onChange && ((v) => onChange(names[Number(v)]))} className={panel === undefined ? "min-w-0" : "min-w-0 flex-1 gap-3"}>
@@ -162,7 +160,7 @@ export function TabBar({
       <TabsList className={cls} aria-label={label}>
         {names.map((n, i) => {
           const text = labels?.[n] ?? n;
-          return <TabsTrigger key={n} value={String(i)} data-to={to?.[n]} className="px-3 dark:data-active:border-transparent" asChild={Boolean(hrefs?.[n])}>{hrefs?.[n] ? <Link href={hrefs[n]}>{text}</Link> : text}</TabsTrigger>;
+          return <TabsTrigger key={n} value={String(i)} className="px-3 dark:data-active:border-transparent" asChild={Boolean(hrefs?.[n])}>{hrefs?.[n] ? <Link href={hrefs[n]}>{text}</Link> : text}</TabsTrigger>;
         })}
       </TabsList>
       {panel === undefined ? null : names.map((n, i) => hrefs?.[n] ? null : <TabsContent key={n} value={String(i)} tabIndex={-1} className="flex flex-col gap-3">{panel}</TabsContent>)}

@@ -2,7 +2,7 @@ import { breweryDate, formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 
 export type PackagingRunSnapshot = {
   id: string;
@@ -57,7 +57,6 @@ export type PackagingRunsViewModel = {
   /** Set only when there are no runs at all. */
   empty?: EmptyState;
   workChips: string[];
-  workTabs: Record<string, string>;
 };
 
 const UNIT_WORDS = { case: ["case", "cases"], keg: ["keg", "kegs"], each: ["unit", "units"] } as const;
@@ -166,16 +165,16 @@ export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone:
     })),
     empty: runs.length === 0 ? { title: "No runs planned" } : undefined,
     workChips: WORK_CHIPS,
-    workTabs: WORK_TABS,
   };
 }
 
 /** A tank from list_occupancies({ readyToPackage: true }): beer in a brite tank with no run planned from it. */
-export type ReadyTank = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; batch_no: number | null; bbl: number };
-export type ReadyTankRowView = { key: string; tank: string; brand: string; batch: string; volume: string; href?: string };
+export type ReadyTank = { occupancy_id: string; batch_id: string; vessel_name: string | null; brand_name: string | null; batch_no: number | null; bbl: number };
+export type ReadyTankRowView = { key: string; tank: string; brand: string; batch: string; volume: string; href?: string; batchHref?: string };
 
-/** Ready to package rows. `hrefFor` opens Schedule run on that tank; the inventory leaves it out. */
-export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: string) => string): ReadyTankRowView[] {
+/** Ready to package rows. `hrefFor` opens Schedule run on that tank; `batchHrefFor` opens the batch,
+ *  passed only for a role that can open Batches. The inventory leaves both out. */
+export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: string) => string, batchHrefFor?: (batchId: string) => string): ReadyTankRowView[] {
   return tanks.map(tank => ({
     key: tank.occupancy_id,
     tank: tank.vessel_name ?? "Unnamed tank",
@@ -183,5 +182,6 @@ export function toReadyToPackage(tanks: ReadyTank[], hrefFor?: (occupancyId: str
     batch: batNo(tank.batch_no),
     volume: bblExact(tank.bbl, 1),
     href: hrefFor?.(tank.occupancy_id),
+    batchHref: batchHrefFor?.(tank.batch_id),
   }));
 }

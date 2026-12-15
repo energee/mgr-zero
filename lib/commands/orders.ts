@@ -499,14 +499,14 @@ defineQuery({
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices still owing money — not written off, voided or deleted in QuickBooks, and either a positive QuickBooks balance or, with none, not marked paid"),
+    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
-    // invoiceCurrentState's "unpaid", less a QuickBooks balance of zero or below (settled or a credit).
+    // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
-      .or("qbo_balance_cents.gt.0,and(qbo_balance_cents.is.null,paid_at.is.null)");
+      .eq("invoice_has_unpaid_balance", true);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
     const invoices = page.rows;
     const ids = invoices.map(inv => inv.id);
@@ -527,13 +527,13 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines, the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
       unwrap(ctx.db.from("invoices").select("*, customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
-      completeRows("Invoice lines", start => ctx.db.from("invoice_lines").select("*, skus(name,qbo_item_id,qbo_realm_id), order_lines(sku_id)", { count: "exact" })
+      completeRows("Invoice lines", start => ctx.db.from("invoice_lines").select("*, skus(name, qbo_item_id, qbo_realm_id, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),
       // A void is its own row. PostgREST embeds it as one object or null, since

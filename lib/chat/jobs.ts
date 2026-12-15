@@ -1,4 +1,4 @@
-import type { Database } from "@/lib/supabase/database";
+import type { Database, Json } from "@/lib/supabase/database";
 // lib/chat/jobs.ts — the chat internal-job owner: the only module outside
 // lib/commands/invites.ts allowed to construct the service-role client
 // (ARCHITECTURE.md iron rule 4, explicit allowlist). It serves provider
@@ -12,7 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readAppUrl } from "@/lib/env/server-parser";
 import { sha256 } from "@/lib/hash";
 import { isUuid } from "@/lib/uuid";
-import { CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
+import { CommandError, unwrap, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { paced } from "@/lib/chat/pacing";
 import { assertPortableNotification, NOTIFICATION_REASON_LABEL, type NotificationReason, type PortableNotification, type Occurrence } from "./contracts";
 import type { ChatProviderTransport, ProviderMessageRef } from "./provider";
@@ -25,6 +25,48 @@ let client: SupabaseClient<Database> | undefined;
 export function serviceClient(): SupabaseClient<Database> {
   client ??= createAdminClient();
   return client;
+}
+
+export function enqueueSlackMessage(breweryId: string, message: { channel: string; user: string; text: string; ts: string; thread_ts?: string }, signal: AbortSignal) {
+  return unwrap(serviceClient().rpc("enqueue_slack_message", {
+    p_brewery: breweryId, p_channel: message.channel, p_ts: message.ts, p_thread: message.thread_ts ?? message.ts,
+    p_user: message.user, p_text: message.text, p_team: process.env.SLACK_MGR_TEAM_ID,
+  }).abortSignal(signal));
+}
+
+/** Attest to the registry's role gate, not to a reviewer. Only the agent's
+ * authenticated insert can consume this permit; the tool never receives it. */
+export function prepareSlackProposal(ctx: Ctx, command: string, roles: readonly StaffRole[], message?: string, run?: string) {
+  return unwrap(serviceClient().rpc("prepare_slack_proposal", {
+    p_brewery: ctx.breweryId, p_actor: ctx.userId, p_client: ctx.agent!.clientId, p_command: command,
+    p_roles: roles as StaffRole[], p_message: message ?? null, p_run: run ?? null,
+  }));
+}
+
+export function finishSlackPost(id: string, ts: string) {
+  return unwrap(serviceClient().rpc("finish_slack_post", { p_id: id, p_ts: ts }));
+}
+
+export function claimSlackRun(breweryId: string, thread?: string) {
+  return unwrap(serviceClient().rpc("claim_slack_run", { p_brewery: breweryId, p_thread: thread }));
+}
+
+export function claimSlackRoutine(breweryId: string, thread?: string) {
+  return unwrap(serviceClient().rpc("claim_slack_routine", { p_brewery: breweryId, p_thread: thread }));
+}
+
+export function recordSlackRun(id: string, event?: Record<string, unknown>, status?: "completed" | "failed") {
+  return unwrap(serviceClient().rpc("record_slack_run", { p_id: id, p_event: event as Json, p_status: status }));
+}
+
+export function leaseSlackGrant(breweryId: string, seedHash: string) {
+  return unwrap(serviceClient().rpc("lease_slack_grant", { p_brewery: breweryId, p_seed: seedHash }));
+}
+
+export function saveSlackGrant(breweryId: string, lease: string, accessToken: string, refreshToken: string, expiresIn: number) {
+  return unwrap(serviceClient().rpc("save_slack_grant", {
+    p_brewery: breweryId, p_lease: lease, p_access: accessToken, p_refresh: refreshToken, p_seconds: expiresIn,
+  }));
 }
 
 export function slackTransport() {

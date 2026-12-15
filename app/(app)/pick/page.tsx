@@ -30,6 +30,7 @@ export default async function PickSheetPage({ searchParams }: { searchParams: Pr
       filters={null}
       linkRows
       backHref="/work"
+      ordersHref="/orders?status=submitted"
       workHrefs={workHrefsFor(brewery.roles)}
     />
   );

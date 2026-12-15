@@ -6,8 +6,8 @@ import type { PutBackViewModel } from "@/lib/mgr/put-back-view";
 export function PutBackView({ model, footer }: { model: PutBackViewModel; footer?: ReactNode }) {
   return (
     <>
-      {E.back("Today", model.title, undefined, model.backHref)}
-      {model.empty ? E.blank("Nothing to put back: the flag is already clear") : (
+      {E.back(model.backTo, model.title, undefined, model.backHref)}
+      {model.empty ? E.blank("Nothing to put back on this order") : (
         <>
           {model.note ? E.note(model.note) : null}
           {model.lines.map((line) => (

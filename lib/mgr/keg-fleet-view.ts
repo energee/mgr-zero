@@ -1,11 +1,10 @@
-// lib/mgr/keg-fleet-view.ts — view-model for Keg fleet: the pool and event
-// form values both the inventory and the live forms draw through
-// components/mgr/views/keg-fleet.tsx, and the rules those forms share.
+// lib/mgr/keg-fleet-view.ts — Keg fleet's presentation model and the pool
+// and event forms' values and validation rules.
 import { SIZE_LABEL } from "./keg-labels";
 import type { EmptyState } from "./empty-state";
 import type { KEG_EVENT_REASONS, KEG_POOL_KINDS, KEG_SIZES } from "./enums";
 import { optionalMoneyError } from "./money";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type KegFleetBinRow = { key: string; title: string; detail: string; qty: string };
@@ -25,25 +24,15 @@ export type KegPoolValue = { name: string; kind: KegPoolKind; vendorId: string; 
 export type KegEventValue = { poolId: string; kegSize: KegSize; reason: KegEventReason; locationId: string; binId: string; customerId: string; qty: string; note: string };
 /** The pickers' options. `bins` are already the chosen location's bins. `onHand` is how many kegs of the chosen
  *  pool and size the event can take (kegOnHand): the chosen customer's when it takes kegs from a customer, else the
- *  chosen bin's; it is left out where that is not known (the inventory fixture). */
+ *  chosen bin's; undefined when the event does not take kegs or its source is not chosen yet. */
 export type KegEventOptions = { pools: KegOption[]; locations: KegOption[]; bins: KegOption[]; customers: KegOption[]; onHand?: number };
 
 export type KegFleetViewModel = {
   shortages?: string[];
   backHref?: string;
-  pools?: KegFleetPoolRow[];
-  bins?: KegFleetBinRow[];
+  pools: KegFleetPoolRow[];
   empty?: EmptyState;
-  navRows?: KegFleetNavRow[];
-  customerBalance?: string;
-  report?: string;
-  history?: string;
-  /** Inventory only: the pool form drawn inline, and its vendor options. */
-  poolForm?: KegPoolValue;
-  vendors?: KegOption[];
-  /** Inventory only: initial values for the shared event dialog/sheet. */
-  eventForm?: KegEventValue;
-  eventOptions?: KegEventOptions;
+  navRows: KegFleetNavRow[];
   /** Why Record keg event is not offered; the view draws it in place of the form. */
   eventUnavailable?: string | null;
 };
@@ -53,7 +42,7 @@ const NO_POOLS: EmptyState = { title: "No keg pools yet" };
 /** Identity but for the blank: the pools list is the only thing this screen
  *  can be empty of, and the words for that belong here, not in the page. */
 export function toKegFleetViewProps(s: KegFleetViewModel): KegFleetViewModel {
-  if (!s.pools || s.pools.length) return s;
+  if (s.pools.length) return s;
   return { ...s, empty: s.empty ?? NO_POOLS };
 }
 
@@ -62,9 +51,7 @@ export const needsKegCustomer = (r: KegEventReason) => r === "shipped" || r === 
 /** Lost may name the customer the kegs were lost at; found never does. */
 export const mayHaveKegCustomer = (r: KegEventReason) => needsKegCustomer(r) || r === "lost";
 
-/** The next Record keg event value. A changed location takes `firstBin(location)`
- *  (live: that location's first bin; inventory: none), so a bin never outlives
- *  the location it belongs to. */
+/** A changed location takes its first bin, so a bin never outlives its location. */
 export const withLocationBin = (prev: KegEventValue, next: KegEventValue, firstBin: (locationId: string) => string): KegEventValue =>
   next.locationId !== prev.locationId ? { ...next, binId: firstBin(next.locationId) } : next;
 
@@ -122,7 +109,7 @@ export function kegEventReason(v: KegEventValue, options?: KegBinStock): string 
   const errors = kegEventFieldErrors(v, options);
   return submitReason([
     errors.poolId && "a keg pool", errors.locationId && "a location", errors.binId && "a bin",
-    errors.qty && (stockLimit(v, options) ?? "a whole keg count of at least 1 (no exponent notation)"), errors.customerId && "a customer",
+    errors.qty && (stockLimit(v, options) ?? "a whole keg count of at least 1"), errors.customerId && "a customer",
   ].filter((need): need is string => Boolean(need)));
 }
 

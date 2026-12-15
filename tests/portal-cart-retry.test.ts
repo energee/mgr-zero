@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isValidElement } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type * as ReactModule from "react";
+import type * as CommandClient from "@/lib/commands/client";
+
+// Keep the live adapter's state between renders without a browser. Commands
+// below model transport outcomes; no database behavior is replaced here.
+const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[] }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn() }));
+vi.mock("react", async original => ({
+  ...await original<typeof ReactModule>(),
+  useSyncExternalStore: () => true,
+  useEffect: () => {},
+  useRef: (initial: unknown) => {
+    const index = hooks.cursor++;
+    if (!(index in hooks.values)) hooks.values[index] = { current: initial };
+    return hooks.values[index];
+  },
+  useState: (initial: unknown) => {
+    const index = hooks.cursor++;
+    if (!(index in hooks.values)) hooks.values[index] = typeof initial === "function" ? initial() : initial;
+    return [hooks.values[index], (next: unknown) => {
+      hooks.values[index] = typeof next === "function" ? next(hooks.values[index]) : next;
+    }];
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: transport.push }) }));
+vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
+
+import { Cart } from "@/app/(portal)/portal/cart";
+import { CommandResponseError } from "@/lib/commands/client";
+import { portalAttemptKey, restorePortalAttempt, restoreWorkingCart, saveWorkingCart } from "@/lib/portal-cart";
+import type { ShopView } from "@/components/mgr/views/shop";
+
+const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
+const shipTo = "00000000-0000-4000-8000-000000000004";
+const orderId = "00000000-0000-4000-8000-000000000005";
+const stockId = "00000000-0000-4000-8000-000000000006";
+const laterId = "00000000-0000-4000-8000-000000000007";
+const releaseId = "00000000-0000-4000-8000-000000000008";
+const items = [
+  { skuId: stockId, name: "Pils", product: "Pils", unitPriceCents: 100, badge: "in", releases: [] },
+  { skuId: laterId, name: "IPA", product: "IPA", unitPriceCents: 100, badge: null, releases: [{ releaseId, shipsFrom: "2026-12-20", ordersCloseOn: null, badge: "in", fromBatch: true }] },
+];
+const shipTos = [{ id: shipTo, label: "Dock", country: "US" }];
+const fields = { shipToId: shipTo, poNumber: "PO-7", note: "Back door", requestedShipDate: null, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3, releaseId }] };
+const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, removed: [] } };
+
+type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+function storage(): MemoryStorage {
+  const values = new Map<string, string>();
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+}
+let session: MemoryStorage;
+let local: MemoryStorage;
+
+function render(input = props) {
+  hooks.cursor = 0;
+  const ready = Cart(input) as ReactElement<ComponentProps<typeof Cart>>;
+  const tree = (ready.type as (props: ComponentProps<typeof Cart>) => ReactElement<{ children: ReactElement[] }>)(ready.props);
+  return { tree, shop: tree.props.children[0] as ReactElement<ComponentProps<typeof ShopView>>, dialog: tree.props.children[1] as ReactElement<{ open: boolean }> };
+}
+
+function find(node: ReactNode, predicate: (props: Record<string, unknown>) => boolean): ReactElement<Record<string, unknown>> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) { const found = find(child, predicate); if (found) return found; }
+  } else if (isValidElement<Record<string, unknown>>(node)) {
+    if (predicate(node.props)) return node;
+    for (const key of ["children", "messages", "footer"]) { const found = find(node.props[key] as ReactNode, predicate); if (found) return found; }
+  }
+}
+
+async function retry(input = props) {
+  const button = find(render(input).tree, p => p.children === "Retry order request")!;
+  await (button.props.onClick as () => Promise<void>)();
+}
+
+async function place() {
+  render().shop.props.controls!.review!();
+  await vi.waitFor(() => expect(render().dialog.props.open).toBe(true));
+  const footer = find(render().tree, p => typeof p.onPlace === "function")!;
+  (footer.props.onPlace as () => void)();
+}
+
+beforeEach(() => {
+  hooks.cursor = 0; hooks.values = [];
+  transport.send.mockReset(); transport.push.mockReset();
+  session = storage(); local = storage();
+  vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function quote(input: { lines: { skuId: string; qty: number }[] }) {
+  return { quoteId: crypto.randomUUID(), taxStatus: "pending", subtotalCents: 200, depositCents: 0, amountBeforeTaxCents: 200, source: props.fulfillmentSource,
+    destination: { id: shipTo, label: "Dock", address1: "1 Main", city: "Pittsburgh", state: "PA", zip: "15201" },
+    lines: input.lines.map(line => ({ ...line, name: "Beer", product: "Beer", unitPriceCents: 100, amountCents: line.qty * 100 })), deposits: [] };
+}
+
+function working(store = local) { return restoreWorkingCart(() => store, scope, items, shipTos, Date.now()); }
+
+function submitWithLostResponse() {
+  transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) => {
+    if (name === "portal_quote_order") return quote(input);
+    throw new Error("response lost");
+  });
+}
+
+describe("portal cart draft retry", () => {
+  it.each([
+    { draftId: orderId, reload: false }, { draftId: orderId, reload: true },
+    { draftId: null, reload: false }, { draftId: null, reload: true },
+  ])("recovers an uncertain draft save without turning it into a new cart ($draftId, reload: $reload)", async ({ draftId, reload }) => {
+    const input = { ...props, initial: { fields, draftId, removed: [] } };
+    transport.send.mockRejectedValueOnce(new Error("response lost"));
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.purpose).toBe("draft"));
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    const first = transport.send.mock.calls[0];
+    if (reload) hooks.values = [];
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry(input);
+    expect(transport.send.mock.calls[1]).toEqual(first);
+    expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
+    expect(working()).toBeNull();
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+  });
+});
+
+describe("portal cart split draft recovery", () => {
+  beforeEach(() => {
+    saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Separate" }, qty: { [stockId]: "9" } }, items);
+  });
+
+  afterEach(() => {
+    expect(working()).toMatchObject({ fields: { poNumber: "Separate" }, qty: { [stockId]: "9" } });
+  });
+
+  it("returns to the independent cart after both orders succeed", async () => {
+    transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) =>
+      name === "portal_quote_order" ? quote(input) : { order_id: orderId });
+    await place();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith("/portal/orders"));
+    hooks.values = [];
+    expect(render({ ...props, initial: undefined }).shop.props.quantities).toEqual({ [stockId]: "9" });
+  });
+
+  it("keeps a refused second group until it is saved as a new draft", async () => {
+    transport.send.mockResolvedValueOnce(quote({ lines: [fields.lines[0]] }))
+      .mockResolvedValueOnce(quote({ lines: [fields.lines[1]] }))
+      .mockResolvedValueOnce({ order_id: orderId })
+      .mockRejectedValueOnce(new CommandResponseError("Offer changed", 409, "quote_changed"));
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.quantities).toEqual({ [laterId]: "3" }));
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls.at(-1)?.[1]).toBe("portal_create_order");
+    expect(working(session)).toBeNull();
+  });
+
+  it("persists unsent release quantities before the saved draft's first submit reaches transport", async () => {
+    submitWithLostResponse();
+    const send = transport.send.getMockImplementation()!;
+    let beforeTransport: unknown;
+    transport.send.mockImplementation(async (...args) => {
+      if (args[1] === "portal_submit_quote") {
+        beforeTransport = { cart: working(session), attempt: restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope) };
+      }
+      return send(...args);
+    });
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    expect(beforeTransport).toMatchObject({
+      cart: { qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } },
+      attempt: { fields: { lines: [fields.lines[0]] } },
+    });
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+  });
+
+  it.each([false, true])("retries only the uncertain first order and keeps the unsent cart (reload: %s)", async reload => {
+    submitWithLostResponse();
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    const first = transport.send.mock.calls.find(call => call[1] === "portal_submit_quote")!;
+    if (reload) hooks.values = [];
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry();
+    expect(transport.send.mock.calls.at(-1)).toEqual(first);
+    expect(transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")).toHaveLength(2);
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    if (!reload) {
+      expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
+      expect(transport.push).not.toHaveBeenCalled();
+    }
+    hooks.values = [];
+    expect(render({ ...props, initial: undefined }).shop.props.quantities).toEqual({ [laterId]: "3" });
+  });
+
+  it("keeps the exact request and remaining cart when a retry refuses an earlier uncertain submission", async () => {
+    submitWithLostResponse();
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    const first = transport.send.mock.calls.find(call => call[1] === "portal_submit_quote")!;
+    transport.send.mockRejectedValueOnce(new CommandResponseError("Rate limited", 429, "rate_limited"));
+    await retry();
+    expect(transport.send.mock.calls.at(-1)).toEqual(first);
+    expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.requestId).toBe(first[3]);
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry();
+    expect(transport.send.mock.calls.at(-1)).toEqual(first);
+    expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
+  });
+
+  it("does not leave a duplicate remainder when the first submit definitively refuses the unchanged saved draft", async () => {
+    transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) => {
+      if (name === "portal_quote_order") return quote(input);
+      throw new CommandResponseError("Offer changed", 409, "quote_changed");
+    });
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    expect(working(session)).toBeNull();
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(render().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+  });
+});

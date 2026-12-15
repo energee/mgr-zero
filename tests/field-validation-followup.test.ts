@@ -4,9 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
-import { NewPoView } from "@/components/mgr/views/new-po";
 import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
-import { newOrderDraft } from "@/lib/mgr/fixtures/orders";
+import { newOrderDraft } from "./fixtures/orders";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 
@@ -50,13 +49,5 @@ describe("Oct 23 field corrections", () => {
     expect(scheduleBatchReason({ date: "2026-10-23", plannedBbl: "1.5" })).toBeNull();
     expect(scheduleBatchReason({ date: "2026-10-23", plannedBbl: "Infinity" })).not.toBeNull();
     expect(scheduleBatchReason({ date: "2026-10-23", plannedBbl: "10000000" })).not.toBeNull();
-  });
-
-  it("keeps PO quantity and cost visibly labelled and corrections in their own fields", () => {
-    const model = { vendor: "", expected: "", lines: [{ key: "a", title: "Material", detail: "", qty: "-4", cost: "-3" }] };
-    const markup = renderToStaticMarkup(createElement(NewPoView, { model }));
-    expect(markup).toMatch(/<label[^>]*>Quantity<\/label>/);
-    expect(fieldContaining(markup, "Line 1 quantity")).toContain("Enter a quantity above zero.");
-    expect(fieldContaining(markup, "Line 1 unit cost")).toContain("Enter a cost of zero or more.");
   });
 });

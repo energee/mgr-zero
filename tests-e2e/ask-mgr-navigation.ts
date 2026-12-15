@@ -1,28 +1,19 @@
-// Run against this worktree's dev server: bun tests-e2e/ask-mgr-navigation.ts http://localhost:3002
-// Fixture-only: exercises real focus/dismissal behavior without login, AI requests, or database writes.
+// bun tests-e2e/ask-mgr-navigation.ts <local-origin>
+// Requires explicit local superadmin credentials; never sends an AI prompt or a domain write.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { SCREENS } from "../components/mgr/screens";
+import { localApp } from "./local-app";
 
-const base = process.argv[2];
-assert(base, "Pass the URL printed by next dev");
-const index = SCREENS.findIndex(screen => screen.name === "Today");
-assert(index >= 0, "Missing Today fixture");
-const branch = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim().replaceAll("/", "-");
-const session = `${branch}-chat-regression`;
-function browser(...args: string[]) {
-  const response = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 35000 }));
-  assert(response.success, response.error);
-  return response.data;
-}
+const { browser, wait, signIn, close } = localApp("chat-navigation");
 const evaluate = (expression: string) => browser("eval", expression).result;
-const wait = (expression: string) => browser("wait", "--fn", `Boolean(${expression})`);
 const panel = 'document.querySelector("[data-mgr-composer]")';
 const prompt = 'textarea[aria-label="Ask MGR"]';
 
 try {
   browser("set", "viewport", "1280", "800");
-  browser("open", `${base}/screens/frame/${index}`);
+  signIn();
+  assert.equal(evaluate('document.querySelector("button[aria-keyshortcuts]")'), null, "Ordinary admin must not receive restricted Ask MGR controls");
+  close();
+  signIn("/", "superadmin");
   browser("wait", "--text", "Ask MGR");
   browser("find", "role", "button", "click", "--name", "Ask MGR", "--exact");
   browser("fill", prompt, "Keep this draft while I use the page");
@@ -77,22 +68,7 @@ try {
   browser("find", "role", "button", "click", "--name", "Back to page", "--exact");
   wait(`getComputedStyle(${panel}).display === "none"`);
 
-  // The explorer intercepts record-navigation labels during capture; chat controls must act locally.
-  browser("set", "viewport", "1280", "900");
-  browser("open", `${base}/docs/screens-explore`);
-  wait('document.querySelector("[aria-label=Screens] button")');
-  browser("find", "role", "option", "click", "--name", "Composer answer", "--exact");
-  wait('document.querySelector("[aria-label=Screens] [aria-selected=true]")?.textContent.trim() === "Composer answer"');
-  wait(`getComputedStyle(${panel}).display !== "none"`);
-  browser("fill", prompt, "Keep this explorer draft");
-  browser("set", "viewport", "1024", "800");
-  assert.equal(evaluate(`(() => { const box = document.querySelector(".screen-box").getBoundingClientRect(); const chat = ${panel}.getBoundingClientRect(); return chat.left >= box.left && chat.right <= box.right; })()`), true, "Chat must fit the explorer's containing block, not only the outer viewport");
-  browser("set", "viewport", "1280", "900");
-  browser("find", "role", "button", "click", "--name", "Back to page", "--exact");
-  assert.equal(evaluate('document.querySelector("[aria-label=Screens] [aria-selected=true]")?.textContent.trim()'), "Composer answer", "Closing chat must not navigate the explorer to another record");
-  browser("find", "role", "button", "click", "--name", "Ask MGR", "--exact");
-  assert.equal(browser("get", "value", prompt).value, "Keep this explorer draft", "Closing chat must not remount the explorer frame");
-  console.log("Ask MGR navigation smoke passed: draft retention, stable page width, foreground modal ownership, responsive tab navigation, mobile focus containment, return focus, and embedded panel containment.");
+  console.log("Ask MGR navigation passed: ordinary-admin exclusion, draft retention, stable page width, foreground modal ownership, responsive tab navigation, mobile focus containment, and return focus.");
 } finally {
-  browser("close");
+  close();
 }

@@ -15,15 +15,16 @@ let customer = "a";
 let kind = "wholesale";
 const setCustomer = (value: string) => { customer = value; };
 function form(catalog = skus) {
-  // Exactly nine OrderForm state hooks (pickup is the eighth); fail fast if its state contract changes.
+  // Exactly ten OrderForm state hooks (pickup is the eighth, note the tenth); fail fast if its state contract changes.
   state.useState.mockReset();
   state.useState.mockReturnValueOnce([kind, vi.fn()]).mockReturnValueOnce([customer, setCustomer])
     .mockReturnValueOnce(["dock", vi.fn()]).mockReturnValueOnce(["source", vi.fn()])
     .mockReturnValueOnce(["", vi.fn()]).mockReturnValueOnce(["", vi.fn()]).mockReturnValueOnce(["", vi.fn()])
     .mockReturnValueOnce([false, vi.fn()])
-    .mockReturnValueOnce([[{ skuId: "sku", qty: "3" }], vi.fn()]);
+    .mockReturnValueOnce([[{ skuId: "sku", qty: "3" }], vi.fn()])
+    .mockReturnValueOnce(["", vi.fn()]);
   const rendered = OrderForm({ timeZone: "America/Los_Angeles", customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog });
-  expect(state.useState).toHaveBeenCalledTimes(9);
+  expect(state.useState).toHaveBeenCalledTimes(10);
   return rendered;
 }
 function view() { return form().props.children.props as Parameters<typeof NewOrderView>[0]; }

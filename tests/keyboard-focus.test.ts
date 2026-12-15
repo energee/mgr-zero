@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-import { rememberOpener, returnToOpener } from "@/components/mgr/command-form";
+import { keepKeyboardDown, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
 
@@ -66,6 +66,35 @@ describe("CommandForm focus return", () => {
   it("applies to both the phone sheet and the desk dialog", () => {
     const source = readFileSync("components/mgr/command-form.tsx", "utf8");
     expect(source.match(/\{\.\.\.returnFocus\}/g)).toHaveLength(2);
+  });
+});
+
+// catalog-L275: Radix focused and selected a form's first field on open, which popped the
+// phone keyboard over an edit sheet before anything was read.
+describe("opening a form on a touch screen", () => {
+  const opening = (coarse: boolean) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: coarse && query === "(pointer: coarse)" }));
+    const surface = { focus: vi.fn() };
+    const event = { target: surface, preventDefault: vi.fn() } as unknown as Event;
+    keepKeyboardDown(event);
+    return { surface, event };
+  };
+
+  it("focuses the surface, not its first field, under a coarse pointer", () => {
+    const { surface, event } = opening(true);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(surface.focus).toHaveBeenCalled();
+  });
+
+  it("leaves Radix to focus the first field under a mouse", () => {
+    const { surface, event } = opening(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(surface.focus).not.toHaveBeenCalled();
+  });
+
+  it("is wired into the command form and the record sheet", () => {
+    expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); keepKeyboardDown(event); }");
+    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={keepKeyboardDown}");
   });
 });
 

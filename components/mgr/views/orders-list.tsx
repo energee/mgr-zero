@@ -1,16 +1,15 @@
-// components/mgr/views/orders-list.tsx — the Work → Orders register. One
-// drawing for inventory and live: the shared WorkKindTabs, a labeled Status
+// components/mgr/views/orders-list.tsx — the Work → Orders register: the shared WorkKindTabs, a labeled Status
 // pick (ScopePick, so the URL holds it), the customer scope line, and a
 // RecordTable whose order number is the one link to the order (no Customer
 // column while the scope line names the customer). Live passes
-// OrderForm as createAction and the adapter's hrefs; the inventory's stay inert.
+// OrderForm as createAction and the adapter's hrefs.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import type { OrdersListRowView, OrdersListViewModel } from "@/lib/mgr/orders-list-view";
 import { ORDER_STATUSES } from "@/lib/mgr/order-status";
 import { ORDER_SHEET_PARAM } from "@/lib/mgr/order-sheet";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 import { CustomerScope } from "./customer-scope";
 import { RecordTable } from "./record-table";
@@ -43,7 +42,6 @@ function Register({ rows, scoped }: { rows: OrdersListRowView[]; scoped: boolean
         href: row.href,
         // A live row (one with an order page) opens in the order sheet; its key is the order id.
         sheet: row.href ? { param: ORDER_SHEET_PARAM, id: row.key } : undefined,
-        to: "Order",
         cells: shown([
           row.orderNo,
           row.customer ? <span key="customer" className="font-medium">{row.customer}</span> : muted("transfer"),
@@ -82,11 +80,11 @@ export function OrdersView({
   return (
     <>
       {E.hd("Orders", newOrder)}
-      <WorkKindTabs chips={WORK_CHIPS} current="orders" tabs={WORK_TABS} hrefs={workHrefs} />
+      <WorkKindTabs chips={WORK_CHIPS} current="orders" hrefs={workHrefs} />
       <div className="md:w-64">
         <ScopePick label="Status" value={model.status} options={model.statusOptions} />
       </div>
-      {model.customer && <CustomerScope {...model.customer} to="Orders" />}
+      {model.customer && <CustomerScope {...model.customer} />}
       {feedback}
       {listStatus ?? (model.empty ? E.blank(model.empty, undefined, emptyAction) : <Register rows={model.rows} scoped={Boolean(model.customer)} />)}
       <HistoryNavigation {...pagination} />

@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
-import { editDraftOrder } from "@/lib/mgr/fixtures/edit-draft-order";
+import { editDraftOrder } from "./fixtures/edit-draft-order";
 import { getCommandDefinition, canRun, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
-import { orderPickedRestock } from "@/lib/mgr/fixtures/orders";
+import { orderPickedRestock } from "./fixtures/orders";
 
 describe("staff draft editing", () => {
   const orderId = "f0ad7816-04d4-4281-a788-4fe7c13c9211";

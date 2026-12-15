@@ -1,6 +1,4 @@
-// components/mgr/views/brand.tsx — Brand page body, shared by the inventory
-// (fixture values, uncontrolled) and app/(app)/catalog/brands/[id] (controlled
-// through `controls`, bound to upsert_brand). Two columns from 48rem, stacked
+// components/mgr/views/brand.tsx — Brand page body, controlled through `controls`, bound to upsert_brand. Two columns from 48rem, stacked
 // below, as on Customer: the left is the form Save brand commits (identity,
 // then style, ABV, category and price group on one row, then the sell sheet);
 // the right is what saves on its own (Sells as, compliance sheets and saved
@@ -47,7 +45,7 @@ function sellsDetail(row: SellsAsRow, details?: (row: SellsAsRow) => ReactNode):
   return details ? details(row) : <>{E.act("Edit SKU")}{row.on ? E.act("Release") : null}</>;
 }
 
-/** Use fills the select from the live control; the inventory draws the verb. Only a banded suggestion has anything to use. */
+/** Only a banded suggestion can fill the select. */
 function suggestionAction(suggestion: PriceGroupSuggestion, priceGroup?: (id: string) => void): ReactNode {
   if (suggestion.kind !== "group") return "";
   return priceGroup
@@ -96,11 +94,11 @@ export function BrandView({
   /** Live: the Add approval / Add registration sheets; null hides them. */
   addCompliance?: ReactNode;
   categoryAction?: ReactNode;
-  /** Live: a Sells as switch was flipped; without it the inventory draws uncontrolled switches. */
+  /** Called when a Sells as switch changes. */
   onSellsAs?: (row: SellsAsRow, on: boolean) => void;
-  /** Live: the SKU sheet (and Release) for a row that has a SKU; without it the inventory draws Edit SKU and Release. */
+  /** SKU sheet and Release controls for a row with a SKU. */
   sellsDetails?: (row: SellsAsRow) => ReactNode;
-  /** Live: Edit and Withdraw for one open release, by release id; without it the inventory draws both verbs. */
+  /** Edit and Withdraw for one open release, keyed by release id. */
   releaseActions?: (releaseKey: string) => ReactNode;
   /** Live: no permission to switch, or a switch is saving. */
   sellsDisabled?: boolean;
@@ -150,7 +148,7 @@ export function BrandView({
             </div>
             <div className="flex flex-col gap-1">
               <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
-              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", "Price groups", pricingHref)}</FieldDescription>
+              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", pricingHref)}</FieldDescription>
             </div>
           </div>
           {model.suggestion && (model.suggestion.kind === "group"
@@ -183,8 +181,9 @@ export function BrandView({
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
                   </span>
                 ))}
-                {row.releases.map((release) => <Fragment key={release.key}>{E.row(release.title, release.detail,
-                  releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</Fragment>)}
+                {/* A release's detail ends with its order-by date, so the row's two-line clamp is lifted. */}
+                {row.releases.map((release) => <div key={release.key} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(release.title, release.detail,
+                  releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</div>)}
                 </div>
               ))}
               {sellsMessages}
@@ -195,7 +194,7 @@ export function BrandView({
                 ? E.info("Choose a price group and save the brand before adding pours or setting prices.")
                 : <FieldDescription>
                   {model.sells.pours.length ? "Pours are servings from the tap, shared by every brand on this price group." : "No pours on this price group yet. Pours are servings from the tap, not SKUs."}
-                  {linkRows !== false && <> {E.link("Edit pours", "Price groups", linkRows ? model.sells.priceGroupHref : undefined)}</>}
+                  {linkRows !== false && <> {E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}</>}
                 </FieldDescription>}
               {E.ttl("Compliance", "compliance")}
               {model.compliance.map((row) => (

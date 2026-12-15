@@ -9,7 +9,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
-import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOption } from "@/lib/order-form-rules";
+import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
 
 type OrderKind = "wholesale" | "taproom_transfer";
 
@@ -21,7 +21,7 @@ export type CustomerOption = {
 };
 export type LocationOption = { id: string; name: string; kind: "warehouse" | "taproom" };
 export type SkuOption = { id: string; label: string };
-export type SkuRow = { id: string; name: string; active: boolean; brands: { name: string } | null };
+export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 type LineRow = { skuId: string; qty: string };
 
@@ -55,6 +55,7 @@ export function OrderForm({
   const [poNumber, setPoNumber] = useState("");
   const [pickup, setPickup] = useState(false);
   const [lines, setLines] = useState<LineRow[]>([{ skuId: "", qty: "" }]);
+  const [note, setNote] = useState("");
 
   const customer = customers.find((c) => c.id === customerId);
   const shipTos = customer?.shipTos ?? [];
@@ -62,7 +63,7 @@ export function OrderForm({
   // picker offers only those SKUs once a customer is chosen.
   const channel = skuPickerChannel(kind, customer);
   const priced = useCommandQuery<SkuRow[]>("list_skus", { saleChannelId: channel }, channel !== undefined);
-  const skuOptions = channel === undefined ? skus : (priced.data ?? []).map(toSkuOption);
+  const skuOptions = channel === undefined ? skus : toSkuOptions(priced.data ?? []);
   // A cold channel read is not an empty list; retain inputs but block submission until it resolves.
   const skuOptionsReady = channel === undefined || priced.data !== undefined;
   const availableSkuIds = skuOptions.map(sku => sku.id);
@@ -86,6 +87,7 @@ export function OrderForm({
     setPoNumber("");
     setPickup(false);
     setLines([{ skuId: "", qty: "" }]);
+    setNote("");
   }
 
   const form = useCommandForm("create_order", {
@@ -96,7 +98,9 @@ export function OrderForm({
       fromLocationId,
       toLocationId: kind === "taproom_transfer" ? toLocationId : undefined,
       requestedShipDate: requestedShipDate || undefined,
-      poNumber: poNumber || undefined,
+      // A transfer has no customer, so no customer PO.
+      poNumber: kind === "wholesale" && poNumber || undefined,
+      note: note.trim() || undefined,
       pickup: kind === "wholesale" && pickup,
       lines: lines
         .filter(line => !isBlankLine(line))
@@ -127,7 +131,7 @@ export function OrderForm({
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
         shipTos, sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
-        requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
+        requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
         lines: lines.map(line => ({ ...line,
           name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),
           skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined,
@@ -135,7 +139,7 @@ export function OrderForm({
       }} controls={{
         kind: setKind, customer: value => { setCustomerId(value); setShipToId(defaultShipToId(customers.find(customer => customer.id === value)?.shipTos ?? [])); },
         shipTo: setShipToId, source: setFromLocationId, destination: setToLocationId,
-        requestedShip: setRequestedShipDate, po: setPoNumber, pickup: setPickup,
+        requestedShip: setRequestedShipDate, po: setPoNumber, note: setNote, pickup: setPickup,
         lineSku: (index, skuId) => updateLine(index, { skuId }), lineQty: (index, qty) => updateLine(index, { qty }),
         addLine, removeLine,
       }} messages={<>

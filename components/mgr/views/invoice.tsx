@@ -4,11 +4,8 @@
 // table on the desk and labeled line records on the phone, the payments
 // recorded in MGR (#1045), QuickBooks and accounting, buyer questions, and
 // Return in a closing section. RecordPaymentView and VoidPaymentView are the
-// payment sheets' bodies, shared by the inventory
-// sheets and the live forms in payment-form.tsx. Inventory and
-// the live page both pass toInvoiceViewProps(get_invoice-shaped data); the
-// live page supplies authorized actions through the slots (an explicit null
-// suppresses a slot; omitted draws the inert fixture control).
+// payment sheets' bodies, used by payment-form.tsx. The page passes authorized
+// actions and uses null to suppress unavailable ones.
 import { plural } from "@/lib/mgr/plural";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -30,13 +27,7 @@ const LEGEND = "text-xs text-muted-foreground";
 const NUMBER_COLUMNS = [["Quantity", "qty"], ["Unit price", "unitPrice"]] as const;
 const METHOD_OPTIONS = [{ value: "", label: "Select a method", disabled: true }, ...PAYMENT_METHODS.map((value) => ({ value, label: PAYMENT_METHOD_LABEL[value] }))];
 
-/** The Record payment sheet's body, fields like KegPoolFields: amount capped at
- *  the balance, received day capped at the brewery's today, method,
- *  reference. Without onChange the fields draw the value uncontrolled, as the
- *  inventory does. A bad amount is marked under Amount once `amountTouched`
- *  (the live form sets it on `onAmountBlur`), or at once in the inventory. At a
- *  QuickBooks-connected brewery it warns that payments stop the push. Then the
- *  live form's submit footer, or the inert Record payment button when omitted. */
+/** Payment is capped at the balance and the date at brewery today. Blur reveals amount errors. Warn when recording payment would stop a QuickBooks push. */
 export function RecordPaymentView({ value, maxCents, maxDate, quickbooksConnected, onChange, amountTouched = false, onAmountBlur, footer }: {
   value: InvoicePaymentValue; maxCents: number; maxDate: string; quickbooksConnected: boolean; onChange?: (next: InvoicePaymentValue) => void;
   amountTouched?: boolean; onAmountBlur?: () => void; footer?: ReactNode;
@@ -70,9 +61,9 @@ export function VoidPaymentView({ paymentId, amount, reason = "", onReasonChange
   );
 }
 
-/** The Return button: a link to the return form on the live page, inert in the inventory. */
+/** Link to the return form. */
 export const InvoiceReturnButton = ({ href }: { href?: string }) => (
-  <Button variant="outline" type="button" className="w-full md:w-auto" asChild={Boolean(href)}>
+  <Button variant="ghost" type="button" className="w-full md:w-auto" asChild={Boolean(href)}>
     {href ? <Link href={href}>Return</Link> : "Return"}
   </Button>
 );

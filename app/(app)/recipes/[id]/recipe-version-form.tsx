@@ -67,7 +67,7 @@ import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } fr
 import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, RECIPE_NUMBERS, storedRecipeNote, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, optionalNumber as num, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
-import { assumptionSuggestions, type BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
+import { assumptionSuggestions, attenuationAfterMashChange, type BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest } from "@/lib/mgr/recipe-schedule";
 import { FermentationScheduleSheet, IngredientSheet, MashScheduleSheet, NewBrandSheet, RecipeNameSheet, RecipeNumbersSheet, WaterSheet } from "./schedule-sheets";
 
@@ -79,6 +79,8 @@ const BLANK_NUMBERS = Object.fromEntries(RECIPE_NUMBERS.map(([k]) => [k, DEFAULT
 /** The sheet before a recipe is first saved: the default mash step, 75% efficiency, 78% attenuation, nothing else. */
 const BLANK_DRAFT: RecipeDraft = { batchBbl: "", numbers: BLANK_NUMBERS, notes: "", lines: [], mashSchedule: DEFAULT_MASH, fermentationSchedule: [], water: EMPTY_WATER };
 const pctToFraction = (s: string) => Number(s) / 100;
+/** The temperature of the schedule's saccharification rest, null when no step is one. */
+const mashRestF = (steps: MashStep[]) => saccharificationRest(steps)?.tempF ?? null;
 const NOT_KEPT = "Your changes could not be kept in this tab; they are lost if you leave the page before saving.";
 
 export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands = [], canCreateBrand = false, storedName = null, storedNote = null, page, savedFigures, initial, baseVersionId = null, loaded, materials, profiles, unit, costs, measurements }: {
@@ -267,13 +269,19 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl) };
   const shares = gristShares(lines.map((l) => ({ stage: l.stage, perBbl: Number(l.perBblQty), unit: material.unit(l.materialId) })));
   const liveStrip = figureStrip(live, unit, { saved: false, why: gravityWhy });
-  // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill, its yeast
-  // and its mash rest pick the batches it is compared with.
+  // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill and its yeast
+  // pick the batches it is compared with, and each batch's attenuation is shifted to its mash rest.
   const suggestions = assumptionSuggestions({
     gristKey: gristKey(validLines.filter((l) => l.stage === "mash").map((l) => ({ materialId: l.materialId, perBbl: Number(l.perBblQty) }))),
     yeastIds: validLines.filter((l) => material.get(l.materialId)?.category === "yeast").map((l) => l.materialId),
-    mashRestF: saccharificationRest(mashSchedule)?.tempF ?? null,
+    mashRestF: mashRestF(mashSchedule),
   }, measurements, numbers);
+  // A warmer or cooler mash rest moves the typed attenuation with it, as part of the same unsaved change. Every
+  // schedule change comes through here (a step saved, deleted or moved), so any of them can move the rest.
+  const changeMash = (steps: MashStep[]) => change({
+    mashSchedule: steps,
+    numbers: { ...numbers, attenuation: attenuationAfterMashChange(numbers.attenuation, mashRestF(mashSchedule), mashRestF(steps)) },
+  });
   const toggle = (sheet: "numbers" | "water") => (open: boolean) => setSheetOpen(open ? sheet : null);
   // The new brand takes the sheet's predicted ABV, to a tenth of a percent, when it has one.
   const brandAbv = live.abv === null ? undefined : Math.round(live.abv * 10) / 10;
@@ -321,7 +329,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         addIngredient: (stage, trigger) => <IngredientSheet stage={stage} {...ingredientSheet} onSave={(f) => change({ lines: [...draft.lines, f] })} trigger={trigger} />,
         sheet: (sheet, trigger) => {
           if (sheet === "numbers") return <RecipeNumbersSheet open={sheetOpen === "numbers"} onOpenChange={toggle("numbers")} values={{ batchBbl, ...numbers }} suggestions={suggestions} onChange={(field, value) => change(field === "batchBbl" ? { batchBbl: value } : { numbers: { ...draft.numbers, [field]: value } })} trigger={trigger} />;
-          if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={(mashSchedule) => change({ mashSchedule })} trigger={trigger} />;
+          if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={changeMash} trigger={trigger} />;
           if (sheet === "fermentation") return <FermentationScheduleSheet stages={fermentationSchedule} onChange={(fermentationSchedule) => change({ fermentationSchedule })} trigger={trigger} />;
           return <WaterSheet open={sheetOpen === "water"} onOpenChange={toggle("water")} water={water} profiles={profiles} materials={offeredMaterials(materials, water.additions.map((a) => a.materialId))} onChange={(water) => change({ water })} trigger={trigger} />;
         },

@@ -1,27 +1,14 @@
-// Run against this worktree's dev server: bun tests-e2e/palette-smoke.ts http://localhost:3002
-// Fixture-only: no login or database writes. Covers cmdk and the explorer's tap bridge.
+// bun tests-e2e/palette-smoke.ts <local-origin>
+// Exercises live authorized Search, SKU picker, and material Select without saving.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { localApp } from "./local-app";
 
-const base = process.argv[2];
-assert(base, "Pass the URL printed by next dev");
-const session = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim().replaceAll("/", "-");
-function ab(...args: string[]) {
-  const result = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 35000 }));
-  assert(result.success, result.error);
-  return result.data;
-}
-const wait = (expression: string) => ab("wait", "--fn", `Boolean(${expression})`);
-const chooseScreen = (name: string) => ab("find", "role", "option", "click", "--name", name, "--exact");
-const heading = (name: string) => `Array.from(document.querySelectorAll('.screen-box h2')).some(x => x.textContent === ${JSON.stringify(name)})`;
+const { browser: ab, open, signIn, wait, close } = localApp("palette");
+const sku = "Demo Lantern Pale Ale · 16 oz case";
 
-// Standalone frames exercise the shared controls without the explorer's tap routing.
-function openFrame(name: string) {
-  ab("open", `${base}/docs/screens-explore`);
-  wait("document.querySelector('[aria-label=Screens] button')");
-  chooseScreen(name);
-  const href = ab("eval", `Array.from(document.querySelectorAll('a')).find(link => link.textContent === 'Frame alone').href`).result;
-  ab("open", href);
+function openSearch() {
+  ab("find", "role", "button", "click", "--name", "Search", "--exact");
+  wait("document.querySelector('[cmdk-input]')");
 }
 
 function luminance(rgb: number[]) {
@@ -68,72 +55,83 @@ function checkHighlight(selector: string) {
 }
 
 try {
-  ab("open", `${base}/docs/screens-explore`);
+  signIn();
   ab("set", "viewport", "1440", "1000");
-  wait("document.querySelector('[aria-label=Screens] button')");
-  chooseScreen("Search");
+  openSearch();
   ab("fill", "[cmdk-input]", "zzzz-no-match");
-  wait("document.querySelector('[cmdk-empty]')?.textContent.includes('No matches')");
+  wait("document.querySelector('[cmdk-empty]')?.textContent.includes('No pages or records found')");
+  const beforeEmptyEnter = ab("get", "url").url;
   ab("press", "Enter");
   wait("Array.from(document.querySelectorAll('[role=status]')).some(x => x.textContent === '0 results')");
-  assert(ab("eval", heading("Search")).result, "Enter with no matches must stay in Search");
-  ab("fill", "[cmdk-input]", "Hazy");
-  wait("document.querySelectorAll('[cmdk-item]').length === 2");
-  wait("Array.from(document.querySelectorAll('[role=status]')).some(x => x.textContent === '2 results')");
+  assert.equal(ab("get", "url").url, beforeEmptyEnter, "Enter with no matches must not navigate");
+  assert.equal(ab("eval", "Boolean(document.querySelector('[cmdk-input]'))").result, true, "Empty search stays open for recovery");
+  ab("fill", "[cmdk-input]", "Demo Lantern");
+  wait("document.querySelectorAll('[cmdk-item]').length >= 2 && !document.querySelector('[aria-label=\"Loading results\"]')");
+  const first = ab("eval", "document.querySelector('[cmdk-item][aria-selected=true]').getAttribute('data-value')").result;
   ab("press", "ArrowDown");
-  wait("document.querySelector('[cmdk-item][aria-selected=true]')?.textContent.includes('ORD-0231')");
+  wait(`document.querySelector('[cmdk-item][aria-selected=true]')?.getAttribute('data-value') !== ${JSON.stringify(first)}`);
   ab("press", "ArrowUp");
-  wait("document.querySelector('[cmdk-item][aria-selected=true]')?.textContent.includes('ATP 11')");
-  ab("press", "ArrowDown");
+  wait(`document.querySelector('[cmdk-item][aria-selected=true]')?.getAttribute('data-value') === ${JSON.stringify(first)}`);
+  // Select the real seeded recipe using the keyboard, then verify the real record route.
+  const recipeKey = ab("eval", "document.querySelector('[cmdk-item][data-value^=\"recipe:\"]')?.getAttribute('data-value')").result;
+  assert(recipeKey, "Seed must provide a searchable Demo Lantern recipe");
+  const count = ab("get", "count", "[cmdk-item]").count;
+  for (let step = 0; step < count && ab("eval", "document.querySelector('[cmdk-item][aria-selected=true]')?.getAttribute('data-value')").result !== recipeKey; step++) ab("press", "ArrowDown");
+  assert.equal(ab("eval", "document.querySelector('[cmdk-item][aria-selected=true]')?.getAttribute('data-value')").result, recipeKey);
   ab("press", "Enter");
+  wait(`location.pathname === ${JSON.stringify(`/recipes/${recipeKey.slice("recipe:".length)}`)}`);
   wait("!document.querySelector('[cmdk-input]')");
-  assert(ab("eval", "document.querySelector('.screen-box h1')?.textContent").result.includes("ORD-"));
 
-  openFrame("New order");
-  ab("find", "role", "button", "click", "--name", "Line 1 SKU");
-  ab("fill", "[cmdk-input]", "Pils");
-  wait("document.querySelectorAll('[cmdk-item]').length === 1");
-  ab("press", "Enter");
-  wait("!document.querySelector('[cmdk-input]')");
-  ab("find", "role", "button", "click", "--name", "Line 1 SKU");
-  ab("fill", "[cmdk-input]", "Hazy");
+  // A mouse choice must update the actual form value without submitting the order.
+  open("/orders/new");
+  ab("wait", "--text", "Select SKU");
+  ab("find", "role", "button", "click", "--name", "Line 1 SKU Select SKU", "--exact");
+  ab("fill", "[cmdk-input]", sku);
   wait("document.querySelectorAll('[cmdk-item]').length === 1");
   ab("click", "[cmdk-item]");
   wait("!document.querySelector('[cmdk-input]')");
+  ab("find", "role", "button", "text", "--name", `Line 1 SKU ${sku}`, "--exact");
+
   for (const mode of ["light", "dark"]) {
-    ab("open", `${base}/docs/screens-explore`);
-    wait("document.querySelector('[aria-label=Screens] button')");
+    open("/");
     if (ab("eval", "document.documentElement.classList.contains('dark')").result !== (mode === "dark")) {
+      open("/settings");
+      ab("wait", "--text", "Appearance");
       ab("find", "role", "button", "click", "--name", `Switch to ${mode} mode`, "--exact");
+      wait(`document.documentElement.classList.contains('dark') === ${mode === "dark"}`);
+      open("/");
     }
     wait(`document.documentElement.classList.contains('dark') === ${mode === "dark"}`);
-    chooseScreen("Search");
-    ab("fill", "[cmdk-input]", "Hazy");
-    wait("document.querySelectorAll('[cmdk-item]').length === 2");
+    openSearch();
+    ab("fill", "[cmdk-input]", "Demo Lantern");
+    wait("document.querySelectorAll('[cmdk-item]').length >= 2 && !document.querySelector('[aria-label=\"Loading results\"]')");
     checkHighlight('[cmdk-item][aria-selected="true"]');
     ab("press", "ArrowDown");
-    wait("document.querySelector('[cmdk-item][aria-selected=true]')?.textContent.includes('ORD-0231')");
     checkHighlight('[cmdk-item][aria-selected="true"]');
-    assert.equal(ab("eval", `Array.from(document.querySelectorAll('[cmdk-item][aria-selected=false]')).every(row => getComputedStyle(row).outlineStyle !== 'solid')`).result, true, "Inactive options must not keep the active outline");
+    assert.equal(ab("eval", "Array.from(document.querySelectorAll('[cmdk-item][aria-selected=false]')).every(row => getComputedStyle(row).outlineStyle !== 'solid')").result, true, "Inactive options must not keep the active outline");
 
-    openFrame("New order");
-    ab("find", "role", "button", "click", "--name", "Line 1 SKU");
+    open("/orders/new");
+    ab("wait", "--text", "Select SKU");
+    ab("find", "role", "button", "click", "--name", "Line 1 SKU Select SKU", "--exact");
+    wait("document.querySelector('[cmdk-item]')");
     checkHighlight('[cmdk-item][aria-selected="true"]');
     ab("press", "ArrowDown");
     checkHighlight('[cmdk-item][aria-selected="true"]');
     ab("press", "Enter");
     wait("!document.querySelector('[cmdk-input]')");
 
-    openFrame("Edit material");
+    open("/materials");
+    ab("wait", "--text", "Add material");
+    ab("find", "role", "button", "click", "--name", "Add material", "--exact");
     ab("find", "role", "combobox", "click", "--name", "Kind", "--exact");
     checkHighlight('[data-slot="select-item"][data-highlighted]');
     ab("press", "ArrowDown");
     checkHighlight('[data-slot="select-item"][data-highlighted]');
     ab("press", "Enter");
     wait("!document.querySelector('[data-slot=select-content]')");
-    console.log(`${mode}: Search, SKU/searchPick, and Select have visible keyboard highlights with AA text and 3:1 outlines.`);
+    console.log(`${mode}: real Search, SKU picker, and Select have keyboard highlights with AA text and 3:1 outlines.`);
   }
-  console.log("Palette smoke passed: filtering, empty state, arrow keys, Enter, and click return.");
+  console.log("Palette passed: authorized record filtering, empty-state recovery, arrow keys, Enter navigation, and click selection.");
 } finally {
-  ab("close");
+  close();
 }

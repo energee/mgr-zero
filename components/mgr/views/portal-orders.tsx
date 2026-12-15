@@ -1,5 +1,5 @@
 // components/mgr/views/portal-orders.tsx — portal Order history. Live passes
-// linkRows so verbs/nav are real links; inventory leaves taps unlabeled.
+// linkRows so verbs/nav are real links.
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -14,7 +14,7 @@ export function PortalOrdersView({
 }: {
   pagination?: HistoryNavigationProps;
   model: PortalOrdersViewModel;
-  /** Live list: Reorder and nav rows are links. Inventory leaves them unlabeled. */
+  /** Live list: Reorder and nav rows are links. */
   linkRows?: boolean;
 }) {
   return (

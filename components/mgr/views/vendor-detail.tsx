@@ -1,9 +1,8 @@
-// components/mgr/views/vendor-detail.tsx — one vendor's page (#1586), drawn
-// once for the inventory and the live route: its facts, its contracts
+// components/mgr/views/vendor-detail.tsx — one vendor's page (#1586): its facts, its contracts
 // read-only with the four drawdown numbers, its open purchase orders (left
 // out when the viewer's role cannot read orders), and its default materials.
 // Live passes VendorForm as the Edit action and links the email, each order and
-// each material; the inventory draws an Edit button, plain text and inert rows.
+// each material.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ContractsView } from "@/components/mgr/views/contracts";
@@ -22,11 +21,25 @@ export function VendorDetailView({ model, editAction, linkRows }: {
     <>
       {E.back("Vendors", model.title, editAction ?? E.btn("Edit"), model.backHref)}
       {model.facts.map(([label, value, href]) => <Fragment key={label}>{E.fld(label, linkRows && href ? <a href={href} className="underline">{value}</a> : value)}</Fragment>)}
+      {E.info("Planning uses the configured lead time. Observed lead time compares recorded receipt dates with the date each order was marked sent; it does not replace the planning value.")}
+      <details id="lead-time-evidence" open={model.leadEvidence.warning || undefined}>
+        <summary className="cursor-pointer text-sm font-medium">{model.leadEvidence.warning ? "Date discrepancy · Check receipt and sent dates" : "Inspect lead-time date evidence"}</summary>
+        <div className="mt-3 flex flex-col gap-3">
+          {model.leadEvidence.warning && E.info("A recorded receipt predates the date its order was marked sent. Review the dates before using this as a transit-time comparison. Raw history and averages are unchanged.")}
+          {E.info("The average uses the last 10 completed orders, grouped by how they were sent, from marked sent to last receipt. The recent partial orders below are separate; they are not included in that average. Receipt corrections remain in history.")}
+          {model.leadEvidence.orders.length ? model.leadEvidence.orders.map(order => <section key={order.key} aria-label={`${order.title} date evidence`}>
+            {E.row(order.title, order.status, order.discrepancy ? "Receipt before marked sent" : "", order.discrepancy ? "w" : "")}
+            {E.fld("Marked sent", order.sent)}
+            {E.fld("How it went out", order.sentVia)}
+            {order.receipts.map(receipt => <Fragment key={receipt.key}>{E.fld("Recorded receipt", linkRows && receipt.href ? <a href={receipt.href} className="underline">{receipt.date} · Inspect receipt</a> : receipt.date)}</Fragment>)}
+          </section>) : E.info("No received-order date evidence is available.")}
+        </div>
+      </details>
       <ContractsView model={model.contracts} header={E.group("Contracts")} />
       {purchaseOrders && (
         <>
           {E.group("Open purchase orders")}
-          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} linkRows={linkRows} />}
+          {purchaseOrders.empty ? E.blank(purchaseOrders.empty) : <PurchaseOrderRows rows={purchaseOrders.rows} />}
         </>
       )}
       {E.group("Default materials")}

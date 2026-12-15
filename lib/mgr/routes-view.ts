@@ -2,7 +2,7 @@
 // its Open / Returned Status pick (ScopePick options; live links only with `linked`).
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 import type { EmptyState } from "./empty-state";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 
 export type RoutesRowView = {
   key: string;
@@ -27,7 +27,6 @@ export type RoutesViewModel = {
   empty?: EmptyState;
   workChips: string[];
   workChipIndex: number;
-  workTabs: Record<string, string>;
 };
 
 export type RoutesSnapshot = {
@@ -73,6 +72,5 @@ export function toRoutesViewProps(s: RoutesSnapshot): RoutesViewModel {
     empty: s.empty ?? (rows.length === 0 ? emptyRoutes(status, s.anyReturned) : undefined),
     workChips: WORK_CHIPS,
     workChipIndex: 6,
-    workTabs: WORK_TABS,
   };
 }

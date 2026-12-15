@@ -1,13 +1,61 @@
 // Shared settings controls bind only the existing authorized commands here.
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useCommandAction } from "@/lib/commands/use-command-form";
-import type { ChatHealth, ChatLinkIntent, ChatPreferences, ChatLinkedPerson } from "@/lib/commands/chat";
+import type { ChatHealth, ChatLinkIntent, ChatPreferences, ChatLinkedPerson, SlackBotSettings } from "@/lib/commands/chat";
 import type { ChatSettingSave } from "@/lib/mgr/chat-save-feedback";
 import { ChatConnectionView, ChatDisableView, ChatDisconnectView, ChatLinkedPeopleView, ChatLinkConsentView, ChatSettingsFieldsView, ChatDeliveryView, ChatPersonalPreferencesView } from "@/components/mgr/views/chat";
+import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
+import { CommandFormMessage } from "@/components/mgr/command-form";
+import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
+
+export function SlackBotControls({ settings, configured, agentConfigured, defaultChannel }: { settings: SlackBotSettings; configured: boolean; agentConfigured: boolean; defaultChannel: string }) {
+  const id = useId();
+  const action = useCommandAction();
+  const [saved, setSaved] = useState(settings);
+  const [channel, setChannel] = useState(settings.channel ?? defaultChannel);
+  const connected = saved.channel !== null;
+  const validChannel = /^[CG][A-Z0-9]{7,20}(?![\s\S])/.test(channel);
+  const save = (next: { connected: boolean; channel: string; repliesEnabled: boolean; agentEnabled: boolean }) => {
+    void action.run("set_slack_bot_settings", next, data => {
+      const settings = data as SlackBotSettings;
+      setSaved(settings);
+      if (!settings.channel) setChannel(defaultChannel);
+    });
+  };
+  return <section aria-label="MGR channel bot" className="flex flex-col gap-3">
+    {E.row("MGR channel bot", connected ? `Connected · ${saved.channel}` : "Not connected")}
+    {E.info("Separate from the Slack notifications app. Once connected, admin agents can read this channel. No tokens are entered here.")}
+    {!configured && E.note("The MGR channel bot is not configured for this brewery. Connection and channel changes are unavailable; you can still turn it off or disconnect.", "alert")}
+    {(configured || connected) && <>
+      <FieldGroup>
+        {E.edit("Slack channel ID", channel, "text", undefined, {
+          id: `${id}-channel`, onChange: setChannel, disabled: action.busy || !configured,
+          required: true, maxLength: 21, pattern: "[CG][A-Z0-9]{7,20}", autoComplete: "off",
+          placeholder: "C0123456789",
+          error: channel && !validChannel ? "Enter a channel ID starting with C or G and 7–20 uppercase letters or digits." : undefined,
+          note: "Use the channel ID from Slack’s channel details, not its name or URL.",
+        })}
+      </FieldGroup>
+      <div className="flex flex-wrap gap-2">
+        {configured && <Button disabled={action.busy || !validChannel || (connected && channel === saved.channel)} onClick={() => save({ connected: true, channel, repliesEnabled: saved.repliesEnabled, agentEnabled: saved.agentEnabled })}>{connected ? "Save bot channel" : "Connect MGR bot"}</Button>}
+        {connected && <Button variant="destructive" disabled={action.busy} onClick={() => save({ connected: false, channel: "", repliesEnabled: false, agentEnabled: false })}>Disconnect MGR bot</Button>}
+      </div>
+    </>}
+    {connected && <>
+      {E.row("Bot replies and reactions", "When off, agents can still read messages.", E.sw(saved.repliesEnabled, "Bot replies and reactions", repliesEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled, agentEnabled: saved.agentEnabled }), action.busy || (!configured && !saved.repliesEnabled)))}
+      {E.row("Automatic Claude agent", "Send messages to Claude after 10 seconds of quiet.", E.sw(saved.agentEnabled, "Automatic Claude agent", agentEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled: saved.repliesEnabled, agentEnabled }), action.busy || (!agentConfigured && !saved.agentEnabled)))}
+      {agentConfigured ? E.info("Claude can propose changes. You approve them in MGR. Turn this off to stop automatic work.") : E.note("Automatic Claude processing is not configured.", "alert")}
+    </>}
+    <SettingsSaveStatus busy={action.busy} saved={action.succeeded === "set_slack_bot_settings"} error={action.error} />
+    <CommandFormMessage error={action.error} />
+  </section>;
+}
 
 export function ChatConnectionAction({ installationId, configured }: { installationId?: string; configured: boolean }) {
   const action = useCommandAction();

@@ -61,14 +61,14 @@ export type TapBoardSheet = {
 export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet | null; refreshing?: boolean };
 export const TAP_BOARD_POLL_MS = 30_000;
 
-/** `firstSkuId` is the keg SKU a new tap starts on (the first in the picker),
- *  so the inventory and the live board open the same sheet. A swap or kick
+/** A new tap starts with no keg SKU chosen, so one click cannot tap the first
+ *  keg in the picker; Tap keg waits for a pick (tapSheetNeeds). A swap or kick
  *  starts on its open keg's SKU instead. */
-export function openTapBoardSheet(snapshot: TapBoardSnapshot, kind: TapBoardSheet["kind"], interval: TapInterval | null, locationId = "", firstSkuId = ""): TapBoardState {
+export function openTapBoardSheet(snapshot: TapBoardSnapshot, kind: TapBoardSheet["kind"], interval: TapInterval | null, locationId = ""): TapBoardState {
   return { snapshot, sheet: { kind, interval, attempt: { kind: "idle" }, fields: {
     locationId: interval?.location_id ?? locationId,
     identity: kind === "swap" ? interval?.sku_id ? "same" : "guest" : "own",
-    skuId: interval ? interval.sku_id ?? "" : firstSkuId,
+    skuId: interval?.sku_id ?? "",
     guestLabel: "",
     guestNominalBbl: "",
     tapNumber: interval?.tap_number ?? "",

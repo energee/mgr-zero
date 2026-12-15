@@ -8,6 +8,11 @@ describe("toCents", () => {
     expect(toCents("0.07")).toBe(7);
     expect(toCents("3")).toBe(300);
   });
+  it("rounds decimal unit costs at the half-cent boundary", () => {
+    expect(toCents("1.005")).toBe(101);
+    expect(toCents("10.075")).toBe(1008);
+    expect(toCents("10.0749")).toBe(1007);
+  });
   it("reads an empty field as no value", () => expect(toCents("")).toBeUndefined());
   it("round-trips dollarsInput", () => expect(toCents(dollarsInput(1999))).toBe(1999));
 });

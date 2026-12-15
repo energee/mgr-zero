@@ -1,5 +1,6 @@
 // Return page: credit an invoice's beer lines (back to stock, or to loss when
 // damaged) and refund its keg deposit lines, in one return_shipment credit memo.
+// An invoice that takes no credit (invoiceIsCreditable) redirects to its page.
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getActiveBrewery } from "@/lib/brewery";
@@ -12,8 +13,9 @@ import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { CreditMemoForm, type ReturnLine } from "../credit-memo-form";
 import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
+import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 
-type Invoice = { id: string; invoice_no: number | null; shipment_id: string | null; kind: string };
+type Invoice = Parameters<typeof invoiceIsCreditable>[0] & { id: string; invoice_no: number | null; shipment_id: string | null };
 type Line = { id: string; kind: string; sku_id: string | null; keg_size: string | null; qty: number; unit_price_cents: number; description: string; skus: { name: string } | null; order_lines: { sku_id: string } | null };
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ refusedDeliveryId?: string | string[] }> };
@@ -27,7 +29,8 @@ const getReturnPageData = cache(async function getReturnPageData(id: string, ref
     orNotFound(runPageQuery("get_invoice_return_sources", { invoiceId: id }, ctx)) as Promise<ReturnSource[]>,
   ]);
   const { invoice, lines } = snapshot as { invoice: Invoice; lines: Line[] };
-  if (invoice.kind !== "invoice") redirect(`/invoices/${invoice.id}`);
+  // The invoice page offers Return only where it may credit; an address typed by hand goes back the same way.
+  if (!invoiceIsCreditable(invoice)) redirect(`/invoices/${invoice.id}`);
   if (refusedDeliveryId) {
     const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: refusedDeliveryId }, ctx)) as { invoice: { id: string } | null };
     if (stop.invoice?.id !== invoice.id) notFound();

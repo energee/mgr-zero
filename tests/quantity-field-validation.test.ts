@@ -24,12 +24,12 @@ const repack = toRepackView({ parent: "Lantern Pils · case", unit: "case", qty:
 
 describe("replenishment quantity corrections", () => {
   it.each(["par", "standing"] as const)("associates the %s correction with its actual quantity field", kind => {
-    const markup = renderToStaticMarkup(createElement(ReplenishmentQuantityView, { kind, skus, skuId: "sku", qty: "-1" }));
+    const markup = renderToStaticMarkup(createElement(ReplenishmentQuantityView, { kind, location: "Lantern taproom", skus, skuId: "sku", qty: "-1" }));
     expectAssociatedError(markup, kind === "par" ? "Par quantity" : "Reserved quantity", "Enter a quantity of zero or more.");
   });
 
   it("waits for live interaction, then shows the same correction on attempted submit", () => {
-    const props = { kind: "par" as const, skus, skuId: "sku", qty: "-1", onQuantity: () => {} };
+    const props = { kind: "par" as const, location: "Lantern taproom", skus, skuId: "sku", qty: "-1", onQuantity: () => {} };
     expect(renderToStaticMarkup(createElement(ReplenishmentQuantityView, props))).not.toContain('aria-invalid="true"');
     expectAssociatedError(renderToStaticMarkup(createElement(ReplenishmentQuantityView, { ...props, submitted: true })), "Par quantity", "Enter a quantity of zero or more.");
   });

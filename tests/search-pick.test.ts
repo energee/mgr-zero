@@ -48,3 +48,17 @@ it("makes the searchable filter visibly selectable like the adjacent select (#12
   expect(trigger.props.variant).toBe("outline");
   expect(renderToStaticMarkup(trigger)).toContain("<svg");
 });
+
+// orders-L46: a picked SKU drawn as a bare ghost button read as plain text. The chevron
+// marks it as a picker without the border the owner rejects.
+it("draws the chevron on the borderless trigger too", () => {
+  const trigger = SearchPick({ ...copy, value: "pale", options }).props.trigger;
+  expect(trigger.props.variant).toBe("ghost");
+  expect(renderToStaticMarkup(trigger)).toContain("<svg");
+});
+
+// orders-L44: the search box had only a placeholder. cmdk names its input from Command's label.
+it("names the search box with its placeholder", () => {
+  const command = elements(SearchPick({ ...copy, value: "", options }).props.children).find(element => element.props.label !== undefined);
+  expect(command?.props.label).toBe("Search materials");
+});

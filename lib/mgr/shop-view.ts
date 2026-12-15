@@ -178,8 +178,10 @@ export type ShopGroupView = {
   /** Pre-order only: "Ships Dec 9, 2026 · order by Dec 2, 2026", the heading its ship date is listed under, and that date. */
   ships?: string;
   shipsFrom?: string;
-  /** Pre-order only: what the buyer's ceiling still allows of this batch, when one applies. */
+  /** Pre-order only: what the buyer's ceiling still allows of this batch after what the cart holds of it, when one applies. */
   limit?: string;
+  /** True when the cart holds more of this batch than the ceiling allows: the limit line is an alert. */
+  overLimit?: boolean;
   items: ShopItemView[];
 };
 
@@ -318,24 +320,25 @@ function fillLayers(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): Sh
  *  get what earlier ones leave, after what the cart already holds of that
  *  batch. A package the cart holds gets no suggestion. */
 export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): ShopSuggestion[] {
-  const batchOf = (item: ShopCatalogItem, release: ShopRelease) => `${item.product}|${release.shipsFrom}`;
+  // Barrels each batch holds so far: the cart's, then each suggestion's as it is made.
   const used = new Map<string, number>();
-  for (const item of catalog) {
-    const release = item.qty > 0 ? chosenRelease(item) : undefined;
-    if (!release?.bblPerUnit) continue;
-    const batch = batchOf(item, release);
-    used.set(batch, (used.get(batch) ?? 0) + item.qty * release.bblPerUnit);
-  }
   return fillLayers(suggested, catalog).flatMap((s) => {
     const { item, release } = suggestionTarget(s, catalog);
     if (!item || !release || item.qty > 0) return [];
     if (release.limitLeftBbl == null || !release.bblPerUnit) return [s];
-    const batch = batchOf(item, release);
-    const qty = Math.min(s.qty, Math.floor((release.limitLeftBbl - (used.get(batch) ?? 0)) / release.bblPerUnit + 1e-9));
+    const batch = `${item.product}|${release.shipsFrom}`;
+    const held = used.get(batch) ?? batchBbl(catalog, item.product, release.shipsFrom);
+    const qty = Math.min(s.qty, Math.floor((release.limitLeftBbl - held) / release.bblPerUnit + 1e-9));
     if (qty <= 0) return [];
-    used.set(batch, (used.get(batch) ?? 0) + qty * release.bblPerUnit);
+    used.set(batch, held + qty * release.bblPerUnit);
     return [{ ...s, qty }];
   });
+}
+
+/** The barrels `items` hold of one batch: the brand's lines ordering from a release that ships on `shipsFrom`. A batch's
+ *  packages share the buyer's one limit in barrels; the same beer from another batch has its own. `qty` reads each line's quantity. */
+function batchBbl(items: ShopCatalogItem[], product: string, shipsFrom: string, qty = (i: ShopCatalogItem) => i.qty): number {
+  return items.filter((i) => i.product === product && chosenRelease(i)?.shipsFrom === shipsFrom).reduce((n, i) => n + qty(i) * (chosenRelease(i)?.bblPerUnit ?? 0), 0);
 }
 
 /** The latest ships-from date among the cart's release lines, or "" for none. */
@@ -387,9 +390,7 @@ export function fillPallet(catalog: ShopCatalogItem[], shipsFrom: string, rules:
   const overLimit = (item: ShopCatalogItem) => {
     const release = chosenRelease(item);
     if (release?.limitLeftBbl == null || !release.bblPerUnit) return false;
-    // A batch's packages share one limit in barrels; the same beer from another batch on this order has its own.
-    const used = order.filter((i) => i.product === item.product && chosenRelease(i)?.shipsFrom === release.shipsFrom).reduce((n, i) => n + qty.get(i.skuId)! * (chosenRelease(i)?.bblPerUnit ?? 0), 0);
-    return used + release.bblPerUnit > release.limitLeftBbl + 1e-9;
+    return batchBbl(order, item.product, release.shipsFrom, (i) => qty.get(i.skuId)!) + release.bblPerUnit > release.limitLeftBbl + 1e-9;
   };
   const growth = (item: ShopCatalogItem) => (qty.get(item.skuId)! - item.qty) / item.qty;
   // A package that adds neither weight nor height never fills a pallet; past FILL_STOP units there is nothing sound to offer.
@@ -459,6 +460,16 @@ function shopSummary(catalog: ShopCatalogItem[], floor: string, rules: PalletRul
   };
 }
 
+/** A pre-order brand's limit line: what the buyer can still add to the batch, or that the cart is at or over the limit. */
+function limitLine(left: number, until: string): Pick<ShopGroupView, "limit" | "overLimit"> {
+  if (left > 1e-9) return { limit: `You can order ${bbl(left)} bbl more of this batch${until}` };
+  if (left < -1e-9) return { limit: `Your order is ${bbl(-left)} bbl over your limit on this batch${until}`, overLimit: true };
+  return { limit: `You have reached your limit on this batch${until}` };
+}
+
+/** How the summary and Review say a requested date: "Sep 9, 2026", or "as soon as possible" when none was asked for. */
+export const requestedDateText = (date: string | null | undefined) => (date ? formatDate(date) : "as soon as possible");
+
 /** The Pre-order page's line about the buyer's ceiling: its size, what buying from stock added, and when it lifts. */
 function shareNote(share: ShopShare): string {
   // A share at the minimum was raised to it, not earned by buying stock.
@@ -484,6 +495,13 @@ const PACKAGE_TYPES = ["keg", "can", "bottle"];
 function packageRank(item: ShopCatalogItem): number {
   const at = (list: readonly string[], value?: string | null) => { const index = list.indexOf(value ?? ""); return index < 0 ? list.length : index; };
   return at(PACKAGE_TYPES, item.packageType) * 10 + at(KEG_SIZES, item.kegSize);
+}
+
+/** The date half of the summary's delivery line. A cart that splits asks the buyer's date only of what ships now;
+ *  each pre-order ships on its own date. */
+function deliveryDate(shipments: ShopShipment[], requestedDate: string): string {
+  if (shipments.length < 2) return requestedDateText(requestedDate);
+  return shipments.some((s) => s.key === "now") ? `${requestedDateText(requestedDate)}; pre-orders on their ship dates` : "each order on its ship date";
 }
 
 /** Map portal_catalog + get_portal_account plus cart qty onto ShopView. */
@@ -560,12 +578,14 @@ export function toShopViewProps({
   const preOrderGroups = toGroups(preOrderRows).sort((a, b) => shipDate(a).localeCompare(shipDate(b)) || a.product.localeCompare(b.product)).map((group): ShopGroupView => {
     const release = soonest.get(group.product)!;
     const until = release.limitLiftsOn ? ` until ${formatMonthDay(release.limitLiftsOn)}` : "";
+    // What the ceiling still allows once this batch's lines in the cart are counted.
+    const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - batchBbl(catalog, group.product, release.shipsFrom);
     return {
       ...group, shipsFrom: release.shipsFrom,
       // The heading says when the brand's soonest release ships, so its rows say only that little is left; a later release names its own dates.
       items: group.items.map((row) => { const own = releaseOf.get(row.offer)!; return { ...row, note: own.shipsFrom === release.shipsFrom && own.ordersCloseOn === release.ordersCloseOn ? RELEASE_LEFT[own.badge] : row.offers[0].label }; }),
       ships: `Ships ${formatDate(release.shipsFrom)}${release.ordersCloseOn ? ` · order by ${formatDate(release.ordersCloseOn)}` : ""}`,
-      ...(release.limitLeftBbl == null ? {} : { limit: release.limitLeftBbl > 0 ? `You can order ${bbl(release.limitLeftBbl)} bbl more of this batch${until}` : `You have reached your limit on this batch${until}` }),
+      ...(left == null ? {} : limitLine(left, until)),
     };
   });
   const open = new Set(preOrderGroups.map((g) => g.product));
@@ -582,7 +602,7 @@ export function toShopViewProps({
     groups,
     empty: catalog.length === 0 ? { title: "Nothing listed for wholesale yet" } : undefined,
     source: source.name,
-    shipToLine: `${shipTo?.label ?? "Ship-to"} · ${requestedDate ? formatDate(requestedDate) : "as soon as possible"}`,
+    shipToLine: `${shipTo?.label ?? "Ship-to"} · ${deliveryDate(summary.shipments, requestedDate)}`,
     chargesLine: "Keg deposits & fees added at review",
     depositInfo: "Tax is not included. The brewery confirms final invoice amounts and the requested delivery date.",
     shipToId,

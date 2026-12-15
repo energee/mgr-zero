@@ -5,7 +5,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { getOrderPageData } from "../../order-data";
-import { toSkuOption } from "@/lib/order-form-rules";
+import { toSkuOptions } from "@/lib/order-form-rules";
 import { docNo } from "@/lib/mgr/doc-no";
 import { EditDraftForm } from "../edit-draft-form";
 import "@/lib/commands/all";
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Draft = { id: string; order_no: number | null; status: OrderStatus; kind: "wholesale" | "taproom_transfer"; customer_id: string | null; sale_channel_id: string | null; ship_to_id: string | null; requested_ship_date: string | null; po_number: string | null; pickup: boolean; customers: { name: string } | null };
 type Line = { sku_id: string; qty_ordered: number; skus: { name: string } | null };
-type Sku = { id: string; name: string; brands: { name: string } | null };
+type Sku = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 export default async function EditDraftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,7 +37,7 @@ export default async function EditDraftPage({ params }: { params: Promise<{ id: 
   if (away) redirect(away);
   const customer = order.customer_id ? await runPageQuery("get_customer", { customerId: order.customer_id }, ctx) as { customer: { sale_channel_id: string }; shipTos: { id: string; label: string }[] } : null;
   const skuRows = await runPageQuery("list_skus", { active: true, ...(order.kind === "wholesale" && order.sale_channel_id ? { saleChannelId: order.sale_channel_id } : {}) }, ctx) as Sku[];
-  const skus = skuRows.map(toSkuOption);
+  const skus = toSkuOptions(skuRows);
   return <EditDraftForm orderId={order.id} model={{ title: docNo("ORD", order.order_no, "Order"), kind: order.kind,
     customer: order.customers?.name ?? "Taproom transfer", shipToId: order.ship_to_id ?? "", shipTos: customer?.shipTos ?? [],
     requestedShipDate: order.requested_ship_date ?? "", poNumber: order.po_number ?? "", pickup: order.pickup, skus,

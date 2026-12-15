@@ -37,8 +37,8 @@ export function ReplenishForm({ model, skus, workHrefs }: {
       void form.submit(event);
     }}
     quantityActions={model.canEdit && model.locationId ? <>
-      <QuantityForm key={`par-${JSON.stringify(parValues)}`} locationId={model.locationId} skus={skus} kind="par" values={parValues} />
-      <QuantityForm key={`standing-${JSON.stringify(standingValues)}`} locationId={model.locationId} skus={skus} kind="standing" values={standingValues} />
+      <QuantityForm key={`par-${JSON.stringify(parValues)}`} locationId={model.locationId} locationName={model.locationName ?? ""} skus={skus} kind="par" values={parValues} />
+      <QuantityForm key={`standing-${JSON.stringify(standingValues)}`} locationId={model.locationId} locationName={model.locationName ?? ""} skus={skus} kind="standing" values={standingValues} />
     </> : null}
     releaseAction={allocation => model.canEdit ? <ReleaseAllocationForm allocationId={allocation.id} sku={allocation.sku} qty={allocation.qty} /> : null}
     feedback={<CommandFormMessage error={form.error} />}

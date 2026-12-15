@@ -4,13 +4,13 @@
 // filing once (file_compliance_report). Saving records in MGR that the report
 // was filed outside it; it sends nothing to TTB or the state (#1143). The sheet
 // is ConfirmDeleteControl in its irreversible tone. FileSnapshotForm is step 3's
-// note and Save; the inventory frame and the live FileButton both draw it.
+// note and Save.
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { ConfirmDeleteControl } from "./confirm-delete";
 
 /** The optional note and Save, withheld while `reason` names what is missing.
- *  Without `onFile` (the inventory frame) nothing is saved. */
+ *  Without `onFile` nothing is saved. */
 export function FileSnapshotForm({ note = "", onNote, reason, busy, error, onFile }: {
   note?: string;
   onNote?: (note: string) => void;

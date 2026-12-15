@@ -1,19 +1,23 @@
 import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
+import { BrandView } from "../components/mgr/views/brand";
+import { LocationsView } from "../components/mgr/views/locations";
+import { WaterProfilesView } from "../components/mgr/views/water-profiles";
+import { TapBoardView } from "../components/mgr/views/tap-board";
+import { brandHazy, waterProfiles } from "./fixtures/catalog";
+import { locationsList } from "./fixtures/locations";
+import { tapBoard, tapBoardSkus } from "./fixtures/taproom";
+import { DEMO_TIME_ZONE } from "./fixtures/settings";
+import { toBrandViewProps } from "../lib/mgr/brand-view";
+import { toLocationsViewProps } from "../lib/mgr/locations-view";
+import { toWaterProfilesViewProps } from "../lib/mgr/water-profiles-view";
 import { ConfirmDeleteControl } from "../components/mgr/views/confirm-delete";
 import { VendorView } from "../components/mgr/views/vendor";
 import { VendorsView } from "../components/mgr/views/vendors";
-import { vendorEdit } from "../lib/mgr/fixtures/purchasing";
+import { vendorEdit } from "./fixtures/purchasing";
 import { canRun, getCommandDefinition, STAFF_ROLES, type Ctx } from "../lib/commands/registry";
 import "../lib/commands/all";
-
-function screenHtml(name: string) {
-  const screen = SCREENS.find(screen => screen.name === name);
-  if (!screen) throw new Error(`Missing screen: ${name}`);
-  return renderToStaticMarkup(createElement("div", null, screen.body));
-}
 
 function confirmation(node: ReactNode): Parameters<typeof ConfirmDeleteControl>[0] | undefined {
   for (const child of Children.toArray(node)) {
@@ -48,24 +52,27 @@ describe("record lifecycle availability (#1311)", () => {
     (html.match(/<p[^>]*role="note"[^>]*>[\s\S]*?<\/p>|<[^>]*role="note"[^>]*>[\s\S]*?<\/div><\/div>/g) ?? []).map(note => note.replace(/<[^>]+>/g, "").trim()).find(note => pattern.test(note));
 
   it("Brand explains unsupported lifecycle actions in one sentence, without a fake removal control", () => {
-    const html = screenHtml("Brand");
+    const html = renderToStaticMarkup(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
     expect(lifecycleNote(html, /cannot be deleted or archived/)).toMatch(/^[^.]+\.$/);
     expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
   // Their one-sentence rule is the page's intro, so it sits behind the title's ⓘ (E.help) rather than in a box.
-  it.each(["Water profiles", "Locations"])("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", name => {
-    const html = screenHtml(name);
+  it.each([
+    ["Water profiles", createElement(WaterProfilesView, { model: toWaterProfilesViewProps({ profiles: waterProfiles }) })],
+    ["Locations", createElement(LocationsView, { model: toLocationsViewProps(locationsList) })],
+  ] as const)("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", (_name, view) => {
+    const html = renderToStaticMarkup(view);
     expect(html).toMatch(/<\/h1><button[^>]*aria-label="About this page"/);
     expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
   it("says in one sentence that a vendor is deactivated, not deleted", () => {
-    expect(lifecycleNote(screenHtml("Vendor"), /cannot be deleted/)).toMatch(/^[^.]+\.$/);
+    expect(lifecycleNote(renderToStaticMarkup(createElement(VendorView, { model: vendorEdit })), /cannot be deleted/)).toMatch(/^[^.]+\.$/);
   });
 
   it("explains the history boundary beside closed tap entries in one sentence", () => {
-    const html = screenHtml("Tap board");
+    const html = renderToStaticMarkup(createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: DEMO_TIME_ZONE, navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
     expect(html).toMatch(/Recent history[\s\S]*role="note"[\s\S]*cannot be edited or deleted/);
     expect(lifecycleNote(html, /cannot be edited or deleted/)).toMatch(/^[^.]+\.$/);
     expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);

@@ -67,7 +67,7 @@ export default async function SettingsPage() {
         aiModels,
         agentsEnabled: row.agents_enabled,
         suggestions,
-        deployment: serverEnv.dedicated ? "dedicated" : "hosted",
+        deployment: serverEnv.dedicated ? "dedicated" : "shared",
         warehouseId: row.portal_fulfillment_location_id,
         warehouseOptions: warehouses.map(({ id, name }) => ({ id, name })),
         locations: locations.map((l) => l.name).join(" · ") || "none yet",

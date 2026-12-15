@@ -1,7 +1,9 @@
 // app/(app)/inventory/movement-form.tsx — CommandForm (bottom sheet on phone, dialog on desk) for the record_movement command.
 // Choosing a SKU starts on the bin holding the most of it (countDefaultBin over
 // get_bin_on_hand); a SKU with no stock keeps the picked bin (#1507). Picking a
-// location preselects its first bin (list_bins is alphabetical).
+// location preselects its first bin (list_bins is alphabetical). Until the user
+// picks a lot, the form starts on the one lot holding all of the SKU's stock in
+// that bin (startingLotId); No lot stays an option.
 // No movement type is preselected: the user picks one, unless a deep link passed it (#1107).
 // Record movement names what it still needs (movementReason), a wrong quantity
 // or state is marked on its field, and an empty SKU picker links Catalog only
@@ -14,7 +16,7 @@
 import { classifyCommandFailure, command } from "@/lib/commands/client";
 import { useBrewery } from "@/lib/brewery-provider";
 import type { BinMoveStock } from "@/lib/commands/inventory";
-import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, type MovementType } from "@/lib/movement-form";
+import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, startingLotId, type MovementType } from "@/lib/movement-form";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { formatVolume } from "@/lib/volume";
 import { useEffect, useState } from "react";
@@ -60,7 +62,8 @@ export function MovementForm({
   const search = searchParams.toString();
   const movementOpen = pathname === "/inventory" && searchParams.get("recordMovement") === "1";
   const [stock, setStock] = useState<BinMoveStock[]>([]);
-  const [lotId, setLotId] = useState(initialLot?.id ?? initial?.lotId ?? "");
+  // null until the user picks a lot (or No lot): until then the form starts on startingLotId.
+  const [lotChoice, setLotChoice] = useState<string | null>(initialLot?.id ?? initial?.lotId ?? null);
   const [stockError, setStockError] = useState<string | null>(null);
   // The bin holding the most of a SKU, or null when it has no stock anywhere.
   const stockedBin = (id: string) => {
@@ -72,7 +75,7 @@ export function MovementForm({
   const [locationId, setLocationId] = useState(initial?.locationId ?? start?.locationId ?? "");
   const [binId, setBinId] = useState(initial?.binId ?? start?.binId ?? "");
   function chooseSku(id: string) {
-    setSkuId(id); setLotId("");
+    setSkuId(id); setLotChoice(null);
     const held = stockedBin(id);
     if (held) { setLocationId(held.locationId); setBinId(held.binId); }
   }
@@ -106,7 +109,7 @@ export function MovementForm({
       leave();
     },
     build: () => ({ skuId, locationId, binId, lotId: lotId || undefined, ...movementFields(type, qty, direction, destState, saleChannelId), type, note: note || undefined }),
-    reset: () => { setStockError(null); setLotId(""); setStock([]); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setDestState(""); setDirection("add"); },
+    reset: () => { setStockError(null); setLotChoice(null); setStock([]); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setDestState(""); setDirection("add"); },
   });
 
   useEffect(() => {
@@ -115,7 +118,9 @@ export function MovementForm({
     command(breweryId, "get_bin_move_stock", { locationId }).then(data => { if (live) { setStock(data as BinMoveStock[]); setStockError(null); } }).catch(err => { if (live) setStockError(classifyCommandFailure(err).message); });
     return () => { live = false; };
   }, [breweryId, locationId, movementOpen]);
-  const availableLots = stock.filter((item): item is BinMoveStock & { lot_id: string } => item.kind === "sku" && item.stock_id === skuId && item.bin_id === binId && item.lot_id !== null);
+  const binRows = stock.filter(item => item.kind === "sku" && item.stock_id === skuId && item.bin_id === binId);
+  const availableLots = binRows.filter((item): item is BinMoveStock & { lot_id: string } => item.lot_id !== null);
+  const lotId = startingLotId(lotChoice, binRows);
   const lotChoices = availableLots.map(lot => ({ id: lot.lot_id, code: lot.lot_code, label: `${lot.lot_code} · ${lot.qty} available` }));
   if (initialLot?.id === lotId && !lotChoices.some(lot => lot.id === initialLot.id)) {
     lotChoices.push({ id: initialLot.id, code: initialLot.code, label: initialLot.code });
@@ -197,12 +202,12 @@ export function MovementForm({
             controls={{
               kind: value => { const next = MOVEMENT_TYPES[MOVEMENT_KIND_LABELS.indexOf(value)]; if (next) onTypeChange(next); },
               sku: chooseSku,
-              location: value => { const id = locations.find(item => item.name === value)?.id ?? ""; setLocationId(id); setLotId(""); setBinId(bins.find(item => item.location_id === id)?.id ?? ""); },
-              bin: value => { setBinId(bins.find(item => item.location_id === locationId && item.name === value)?.id ?? ""); setLotId(""); },
+              location: value => { const id = locations.find(item => item.name === value)?.id ?? ""; setLocationId(id); setLotChoice(null); setBinId(bins.find(item => item.location_id === id)?.id ?? ""); },
+              bin: value => { setBinId(bins.find(item => item.location_id === locationId && item.name === value)?.id ?? ""); setLotChoice(null); },
               channel: value => setSaleChannelId(channels.find(item => item.name === value)?.id ?? ""),
               destState: value => setDestState(value.toUpperCase()),
               direction: value => setDirection(value === "Remove stock" ? "remove" : "add"),
-              lot: setLotId,
+              lot: setLotChoice,
               qty: setQty,
               note: setNote,
             }}

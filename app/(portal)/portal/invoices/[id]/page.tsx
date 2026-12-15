@@ -34,6 +34,7 @@ export default async function PortalInvoicePage({ params, searchParams }: { para
       model={model}
       variant={payable ? "pay" : !model.paid && model.status === "Unpaid" ? "unavailable" : undefined}
       paymentAction={payable ? `/portal/invoices/${snapshot.invoice.id}/pay` : undefined}
+      linkRows
       question={<QuestionForm invoiceId={snapshot.invoice.id} label={`${model.title} · ${model.total}`} breweryName={model.breweryName} />}
     />
   );

@@ -20,18 +20,20 @@ describe("agent activity view", () => {
     expect(toAgentSessionRows([{ ...session, steps: 1, problems: 0 }], "UTC")[0].detail).toBe("ana@example.test · 1 step · Nov 5, 2026");
   });
 
-  it("describes each step by what it reached and how it ended", () => {
+  it("describes each step in words: what it reached and how it ended", () => {
     const { steps } = toAgentSessionViewProps({ ...session, stepRows: [
       { tool: "run_query", operation: "get_today", outcome: "ok", error_code: null, input_path: null },
       { tool: "find_operations", operation: null, outcome: "ok", error_code: null, input_path: null },
       { tool: "run_query", operation: "get_on_hand", outcome: "refused", error_code: "invalid_input", input_path: "skuId" },
       { tool: "run_query", operation: "get_today", outcome: "failed", error_code: null, input_path: null },
+      { tool: "run_query", operation: "get_today", outcome: "refused", error_code: null, input_path: null },
     ], noteRows: [] }, "UTC");
     expect(steps).toEqual([
-      { title: "get_today", detail: "Done" },
-      { title: "find_operations", detail: "Done" },
-      { title: "get_on_hand", detail: "Refused: invalid_input at skuId" },
-      { title: "get_today", detail: "Failed" },
+      { title: "Get today", detail: "Done" },
+      { title: "Find operations", detail: "Done" },
+      { title: "Get on hand", detail: "Refused: Invalid input at skuId" },
+      { title: "Get today", detail: "Failed" },
+      { title: "Get today", detail: "Refused" },
     ]);
   });
 

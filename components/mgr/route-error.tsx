@@ -24,9 +24,9 @@ export function claimAutoRetry(now: number): boolean {
   return true;
 }
 
-export function RouteError({ error, retry }: { error: unknown; retry: () => void }) {
+export function RouteError({ error, retry, customerListHref }: { error: unknown; retry: () => void; customerListHref?: string }) {
   const digest = error instanceof Error && "digest" in error ? String(error.digest) : undefined;
   // Only a server error (it has a digest) can pass on a fresh render.
   useEffect(() => { if (digest && claimAutoRetry(Date.now())) retry(); }, [digest, retry]);
-  return <RouteErrorView reference={digest} onRetry={retry} />;
+  return <RouteErrorView reference={digest} onRetry={retry} customerListHref={customerListHref} />;
 }

@@ -5,8 +5,7 @@
 // leaves no gap), shipped filtering, area grouping, and active tab/child
 // resolution — plus navTitle, which names each staff page's browser tab. Planned
 // subareas (Taproom, Batches, Menu, …) are listed with `planned: true` and an
-// anchor on the parent route they will one day belong to, so the docs and the
-// screen inventory (components/mgr/screen-frame.tsx) still know the groups;
+// anchor on the parent route they will one day belong to, preserving the groups;
 // the real app's shell passes the manifest through shippedNav() first, so the
 // rail never renders a link whose target does not exist yet
 // (tests/nav-ready-links.test.ts checks every rendered fragment against the
@@ -141,8 +140,7 @@ export function navFor(items: readonly NavItem[], roles: readonly StaffRole[]): 
 
 /**
  * Drop entries flagged `planned`, and any group left with no children. The app
- * shell (app/(app)/layout.tsx) applies this before navFor; the screen
- * inventory skips it so the planned frames stay reachable from its rail.
+ * shell (app/(app)/layout.tsx) applies this before navFor.
  */
 export function shippedNav(items: readonly NavItem[]): NavItem[] {
   return items
@@ -178,9 +176,10 @@ export function navAbout(label: string): string {
   return about;
 }
 
-/** True when `pathname` is `href` or a route beneath it ("/" only matches itself). */
+/** True when `pathname` is `href` or a route beneath it. A shell's home ("/" for staff, "/portal" for the portal)
+ *  only matches itself: every page beneath it has its own tab, so an unknown address lights none. */
 export const isUnder = (pathname: string, href: string) =>
-  pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+  pathname === href || (href !== "/" && href !== "/portal" && pathname.startsWith(href + "/"));
 
 /** The candidate whose href is the longest prefix of `pathname`. */
 function longestMatch<T>(pathname: string, candidates: readonly (readonly [T, string])[]): T | undefined {
@@ -216,6 +215,7 @@ const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/catalog/brands/new": "New brand",
   "/recipes/new": "New recipe",
   "/orders/new": "New order",
+  "/routes/new": "New route",
   "/compliance/licenses": "Licenses",
   "/settings/accounting": "Accounting",
   "/settings/chat/preferences": "My notification preferences",

@@ -7,7 +7,7 @@ import { bblExact } from "@/lib/volume";
 
 export type LossReviewPhase = "idle" | "submitting" | "unknown" | "saved";
 
-/** The inventory and live command share exact amounts, an unchosen target, and recovery feedback. */
+/** Keep the exact amounts and leave the target unchosen until the user selects it. */
 export function ReattributeLossView({ loss, amount = remainingAmountText(loss.remaining_bbl), target = "", state = "", phase = "idle", error, onAmount, onTarget, onState, onSubmit }: {
   loss: LossReview;
   amount?: string;

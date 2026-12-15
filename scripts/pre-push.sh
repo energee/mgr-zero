@@ -25,7 +25,5 @@ fi
 bun run lint
 bunx tsc --noEmit
 bunx vitest run --fileParallelism --maxWorkers=2 \
-  tests/mgr-screens.test.ts tests/tap-coverage.test.ts tests/screen-links.test.ts \
-  tests/theme-contrast.test.ts tests/screen-persona.test.ts \
-  tests/design-docs.test.ts tests/docs.test.ts tests/api-docs.test.ts \
+  tests/mgr-screens.test.ts tests/theme-contrast.test.ts tests/docs.test.ts tests/api-docs.test.ts tests/guide-anchors.test.ts tests/purchasing-view.test.ts \
   tests/migrations-applied.test.ts

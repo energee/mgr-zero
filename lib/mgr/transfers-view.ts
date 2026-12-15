@@ -3,7 +3,7 @@ import type { EmptyState } from "./empty-state";
 import { plural } from "./plural";
 import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
-import { WORK_CHIPS, WORK_TABS } from "./work-view";
+import { WORK_CHIPS } from "./work-view";
 
 // A transfer's next action by status. Received and cancelled transfers have
 // none: their row is a plain link, because "Open" on a closed record reads as
@@ -31,7 +31,6 @@ export type TransfersViewModel = {
   empty?: EmptyState;
   workChips: string[];
   workChipIndex: number;
-  workTabs: Record<string, string>;
 };
 
 export type TransfersRowSnapshot = {
@@ -50,10 +49,9 @@ export type TransfersSnapshot = {
 export function toTransfersViewProps({ transfers }: TransfersSnapshot): TransfersViewModel {
   return {
     title: "Transfers",
-    empty: transfers.length === 0 ? { title: "No transfers yet" } : undefined,
+    empty: transfers.length === 0 ? { title: "No transfers yet: New transfer moves stock between locations" } : undefined,
     workChips: WORK_CHIPS,
     workChipIndex: 2,
-    workTabs: WORK_TABS,
     rows: transfers.map((t) => {
       const verb = VERB[t.status];
       const open = t.status !== "received" && t.status !== "cancelled";

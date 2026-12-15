@@ -1,45 +1,39 @@
-// Run against this worktree's already-running dev server; no database writes or fixtures are seeded.
+// bun tests-e2e/register-layout.ts <local-origin>
+// Seeded admin plus explicit existing local superadmin credentials; no database writes or AI prompts.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { SCREENS } from "../components/mgr/screens";
+import { localApp } from "./local-app";
 
-const origin = process.argv[2];
-assert.ok(origin, "Pass the running worktree origin, for example http://localhost:3253");
-const session = "queue-1303-strip-batches-layout-regression";
-function browser(...args: string[]) {
-  const response = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 60000 }));
-  assert.equal(response.success, true, response.error);
-  return response.data;
-}
+const { browser, signIn, open, wait, close } = localApp("register-layout");
 
 try {
-  for (const name of ["Batches", "Price groups"]) {
-    const index = SCREENS.findIndex(screen => screen.name === name);
-    assert.ok(index >= 0, `Missing ${name} inventory record`);
+  signIn("/batches");
+  assert.equal(browser("eval", "document.querySelector('button[aria-keyshortcuts]')").result, null, "Ordinary admin must not receive Ask MGR controls");
+  close();
+  signIn("/batches", "superadmin");
+  for (const [name, path] of [["Batches", "/batches"], ["Price groups", "/pricing"]]) {
     // 110%, 250%, and 300% equivalents of a 1280 × 800 desktop, plus a phone.
     for (const [width, height] of [[1280, 800], [1164, 727], [512, 320], [427, 267], [390, 844]]) {
       browser("set", "viewport", String(width), String(height));
-      browser("open", `${origin}/screens/frame/${index}`);
-      browser("wait", "--fn", "!!document.querySelector('[data-mgr-composer]')");
-      browser("wait", "--fn", "!document.querySelector('[data-mgr-composer]').getAnimations().some(a => a.playState === 'running')");
+      open(path);
+      browser("wait", "--text", name);
+      browser("find", "role", "button", "text", "--name", "Ask MGR", "--exact");
       const result = browser("eval", `(() => {
         const page = document.querySelector('[data-mgr-page-scroll]');
         const rect = page.getBoundingClientRect();
-        const composer = document.querySelector('[data-mgr-composer]');
-        const handle = composer.querySelector('button');
+        const handle = document.querySelector('button[aria-keyshortcuts]');
         const h = handle.getBoundingClientRect();
         const nav = document.querySelector('nav[aria-label=Tabs]');
         const n = nav.getBoundingClientRect();
-        const strip = document.querySelector('[role=tablist]');
+        const strip = page.querySelector('[role=tablist]');
         const tables = [...page.querySelectorAll('[data-slot=table-container]')].filter(e => e.getBoundingClientRect().width > 0);
         return {
           documentOverflow: document.documentElement.scrollWidth > innerWidth,
           pageOverflow: page.scrollWidth > page.clientWidth,
           tableOverflows: tables.map(e => e.scrollWidth - e.clientWidth),
-          pageBottom: rect.bottom, navTop: n.top, handleTop: h.top,
+          pageBottom: rect.bottom, navTop: n.top,
           bottomBand: innerHeight - rect.bottom,
-          handleReachable: handle.parentElement.contains(document.elementFromPoint(h.x+h.width/2,h.y+h.height/2)),
-          strip: { overflowY: getComputedStyle(strip).overflowY, scrollbarWidth: getComputedStyle(strip).scrollbarWidth, role: strip.getAttribute('role') },
+          handleReachable: handle.contains(document.elementFromPoint(h.x+h.width/2,h.y+h.height/2)),
+          strip: strip && { overflowY: getComputedStyle(strip).overflowY, scrollbarWidth: getComputedStyle(strip).scrollbarWidth, role: strip.getAttribute('role') },
         };
       })()`).result;
       console.log(JSON.stringify({ name, width, height, ...result }));
@@ -52,23 +46,20 @@ try {
         assert.equal(result.strip.scrollbarWidth, "none", "Pricing channel strip hides native scrollbar chrome");
         assert.equal(result.strip.role, "tablist");
       }
-      assert.equal(result.handleReachable, true, `${name} ${width}: collapsed conversation control is reachable`);
+      assert.equal(result.handleReachable, true, `${name} ${width}: header conversation control is reachable`);
       if (width < 768) {
         assert.ok(result.bottomBand <= 50, `${name} ${width}: only one bottom row is reserved`);
         assert.ok(Math.abs(result.pageBottom - result.navTop) <= 1, "Page ends above navigation");
-        assert.ok(Math.abs(result.navTop - result.handleTop) <= 1, "Conversation control shares navigation row");
       }
     }
   }
-  // Keyboard users retain all three drawer states without invoking an AI prompt.
-  browser("focus", 'button[aria-label="Open Ask MGR"]');
+  browser("focus", 'button[aria-keyshortcuts]');
   browser("press", "Enter");
-  browser("wait", "--fn", "!!document.querySelector('button[aria-label=\"Expand Ask MGR\"]')");
-  browser("press", "Enter");
-  browser("wait", "--fn", "!!document.querySelector('button[aria-label=\"Minimize Ask MGR\"]')");
-  browser("press", "Enter");
-  browser("wait", "--fn", "!!document.querySelector('button[aria-label=\"Open Ask MGR\"]')");
-  console.log("Conversation control: keyboard open, expand, minimize passed");
+  wait("document.querySelector('[data-mgr-composer]') && getComputedStyle(document.querySelector('[data-mgr-composer]')).display !== 'none'");
+  browser("find", "role", "button", "click", "--name", "Back to page", "--exact");
+  wait("getComputedStyle(document.querySelector('[data-mgr-composer]')).display === 'none'");
+  assert.equal(browser("eval", "document.activeElement.textContent.trim()").result, "Ask MGR", "Closing the conversation returns focus to its header trigger");
+  console.log("Register layout passed: real batch/pricing pages, reflow, reachable header conversation, keyboard open/close and return focus.");
 } finally {
-  browser("close");
+  close();
 }

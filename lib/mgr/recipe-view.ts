@@ -1,5 +1,5 @@
 // lib/mgr/recipe-view.ts — view-model for Recipe, the one brewsheet page: the
-// inventory frame, the live editor and the read-out of an earlier copy. The
+// editor and the read-out of an earlier copy. The
 // model the page draws from (RecipeViewModel): the lines, the batch size and
 // the eight process numbers (RECIPE_NUMBERS), the two schedules and the water
 // (waterFacts); lib/mgr/recipe-day-view.ts works the day at a glance out of
@@ -212,7 +212,7 @@ export function versionToDraft(s: RecipeSnapshot): RecipeDraft | null {
 }
 
 /** A percent field's text is usable when it is above 0 and at most 100. */
-const validPercent = (s: string) => Number(s) > 0 && Number(s) <= 100;
+export const validPercent = (s: string) => Number(s) > 0 && Number(s) <= 100;
 
 /** A typed optional process number: blank, or plain notation that passes `ok`. */
 const optionalOk = (s: string | undefined, ok: (n: number) => boolean) =>

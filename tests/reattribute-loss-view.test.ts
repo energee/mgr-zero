@@ -2,8 +2,7 @@ import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ReattributeLossView } from "@/components/mgr/views/reattribute-loss";
-import { SCREENS } from "@/components/mgr/screens";
-import { monthlyComplianceAugust } from "@/lib/mgr/fixtures/monthly-compliance";
+import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
 
 const loss = monthlyComplianceAugust.losses[0];
 const htmlOf = (props: Partial<Parameters<typeof ReattributeLossView>[0]> = {}) => renderToStaticMarkup(createElement(ReattributeLossView, { loss, ...props }));
@@ -19,9 +18,7 @@ function control(node: ReactNode, prop: string): Record<string, unknown> | undef
 
 describe("Reattribute loss shared form", () => {
   it("opens the sheet at the exact remainder with no target and an explained disabled Save", () => {
-    const screen = SCREENS.find(screen => screen.name === "Reattribute loss")!;
-    expect(screen.surface).toBe("sheet");
-    const html = renderToStaticMarkup(screen.body);
+    const html = htmlOf();
     expect(html).toContain('value="0.03741935"');
     expect(html).toContain("Choose a target");
     expect(html).toContain("Still needed: a target.");

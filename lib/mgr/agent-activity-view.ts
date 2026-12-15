@@ -1,6 +1,7 @@
 // lib/mgr/agent-activity-view.ts — how an Admin reads the log of what models did. Pure:
 // the pages supply the sessions. A step holds names and codes, never values.
 import { formatDate } from "@/lib/date-format";
+import { sentenceCase } from "@/lib/mgr/labels";
 import { plural } from "@/lib/mgr/plural";
 
 export type AgentSession = {
@@ -42,7 +43,7 @@ function stepResult({ outcome, error_code, input_path }: StepRow) {
   if (outcome === "ok") return "Done";
   if (outcome === "failed") return "Failed";
   const where = input_path ? ` at ${input_path}` : "";
-  return `Refused: ${error_code}${where}`;
+  return `Refused${error_code ? `: ${sentenceCase(error_code)}` : ""}${where}`;
 }
 
 export function toAgentSessionViewProps(session: AgentSessionDetail, timeZone: string) {
@@ -50,7 +51,8 @@ export function toAgentSessionViewProps(session: AgentSessionDetail, timeZone: s
   return {
     agent,
     detail: `${session.person} · ${formatDate(session.lastSeenAt, timeZone)}`,
-    steps: session.stepRows.map(step => ({ title: step.operation ?? step.tool, detail: stepResult(step) })),
+    // Operation and tool names read as words ("get_today" → "Get today").
+    steps: session.stepRows.map(step => ({ title: sentenceCase(step.operation ?? step.tool), detail: stepResult(step) })),
     notes: session.noteRows.map(({ id, kind, body }) => ({
       id, title: `${kind === "friction" ? "Friction" : "Handoff"} note from ${agent}`, text: body,
     })),

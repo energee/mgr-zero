@@ -1,6 +1,5 @@
 // components/mgr/views/pick-sheet.tsx — Work → Pick sheet. Live passes
-// PrintButton as printAction and its own filters (or null to hide chips);
-// inventory uses the weekday chips. Rows and totals come from the adapter;
+// PrintButton as printAction and its own filters (or null to hide chips). Rows and totals come from the adapter;
 // Totals is the Pick table (Format · Product · Qty, the format named once).
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -8,7 +7,7 @@ import { startsGroup } from "@/lib/mgr/brand-lines";
 import { BrandedName } from "./branded-name";
 import type { PickSheetViewModel } from "@/lib/mgr/pick-sheet-view";
 import { navTitle } from "@/lib/mgr/nav";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { WorkKindTabs } from "@/components/mgr/views/work-kind-tabs";
 import { plural } from "@/lib/mgr/plural";
 
@@ -21,26 +20,29 @@ export function PickSheetView({
   linkRows,
   backHref,
   workHrefs,
+  ordersHref,
 }: {
   model: PickSheetViewModel;
   printAction?: ReactNode;
-  /** Omit for the inventory chips. Pass `null` on the live page, which has none. */
+  /** Pass null to hide the chips. */
   filters?: ReactNode;
-  /** Live list: the whole row is the order link. Inventory leaves taps unlabeled. */
+  /** Live list: the whole row is the order link. */
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;
+  /** Orders to confirm destination for an empty sheet. */
+  ordersHref?: string;
 }) {
   return (
     <>
       {E.back("Work", navTitle("/pick"), printAction, backHref)}
-      <WorkKindTabs chips={WORK_CHIPS} current="pick" tabs={WORK_TABS} hrefs={workHrefs} />
+      <WorkKindTabs chips={WORK_CHIPS} current="pick" hrefs={workHrefs} />
       <p className="text-sm text-muted-foreground">
         Stage beer by ship date, then open an order to record its pick.
       </p>
       {filters !== undefined ? filters : E.chips(DATE_CHIPS, 1)}
       {model.empty
-        ? E.blank(model.empty)
+        ? E.blank(model.empty, undefined, E.act("Orders to confirm", "primary", ordersHref))
         : model.groups.map((group) => (
           <section key={group.key} aria-label={group.title} className="mt-4 space-y-4 border-t pt-4 first-of-type:mt-0 first-of-type:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -1,4 +1,4 @@
-import { formatDate } from "@/lib/date-format";
+import { formatDate, isPastDay } from "@/lib/date-format";
 import type { StaffRole } from "@/lib/commands/registry";
 import type { EmptyState } from "./empty-state";
 import { canOpen } from "./nav";
@@ -30,7 +30,7 @@ export type PlanningSnapshot = {
   reviews?: { key: string; title: string; detail: string; warning?: boolean }[];
   drafts?: { key: string; title: string; detail: string; quantity: string; warning?: boolean }[];
   info?: string;
-  /** The brewery's day (YYYY-MM-DD); a gap needed before it is overdue (#993). */
+  /** The brewery's day (YYYY-MM-DD); a gap needed, or a planned batch ready, before it is overdue (#993). */
   today?: string;
   /** Where the back link goes; the live page passes "/more", the inventory leaves it "#". */
   backHref?: string;
@@ -48,7 +48,11 @@ export type PlanningSnapshot = {
 /** A planned batch's release row: Released once every package it projects has
  *  an open release; until then Release for ordering (`form`, the unreleased
  *  packages) for admin and sales. */
-export type PlanningReleaseView = { key: string; title: string; detail: string; released: boolean; canRelease: boolean; form: ReleaseForm };
+export type PlanningReleaseView = { key: string; title: string; detail: string; released: boolean; canRelease: boolean; form: ReleaseForm;
+  /** Ready before the brewery's today: the detail leads with overdue. */
+  warning: boolean;
+  /** The batch's page, live only for a role that can open Batches. */
+  href?: string };
 
 /** The empty list's words, plus the pages where the demand it counts is set up
  *  (`href` only on the live page). */
@@ -90,9 +94,11 @@ const SETUP_LINKS = [
 ];
 
 const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+/** The gap, which the row exists for: a short that rounds to 0 at one decimal still reads as short. */
+const shortText = (short: number) => (fmt(short) === "0" ? "<0.1" : fmt(short));
 
 const leadText = (row: MaterialRequirementSnapshot) =>
-  row.lead_time_days === null ? "no lead time typed" : `${row.lead_time_days} day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
+  row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
 
 export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewModel {
   const { roles } = snapshot;
@@ -105,17 +111,19 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
     rows: rows.map((row): PlanningRowView => {
       const overdue = Boolean(snapshot.today && row.needed_by && row.needed_by < snapshot.today);
       const title = row.material_name ?? row.material_id;
+      // Every figure carries the base unit ("44 lb"), or stands bare without one.
+      const unit = (value: string) => (row.base_uom ? `${value} ${row.base_uom}` : value);
       return {
         key: row.material_id,
         title,
         detail: [
           overdue ? "overdue" : undefined,
-          `need ${fmt(row.required)} · on hand ${fmt(row.on_hand)} · on order ${fmt(row.on_order)} ${row.base_uom ?? ""}`,
+          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
           row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
           row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
           // The group heading names the vendor; a row keeps only its timing.
           vendorId ? leadText(row) : undefined,
-          row.out_of_reach ? "past the buy-by date · left out of the draft" : undefined,
+          row.out_of_reach ? "past the buy-by date · left off the purchase order" : undefined,
         ].filter(Boolean).join(" · "),
         quantity: `${fmt(row.purchase_units_short)} ${row.purchase_uom ?? ""}`.trim(),
         warning: !vendorId || row.out_of_reach || overdue,
@@ -133,9 +141,15 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
     : SETUP_LINKS.map((link) => ({ title: link.title, detail: link.detail }));
   // The inventory (no roles) draws the verb, inert; live, only admin and sales release.
   const canRelease = !roles || hasAnyRole(roles, ["admin", "sales"]);
-  const releaseBatches = snapshot.batches && batchReleaseForms(snapshot.batches, snapshot.releases, snapshot.releaseDefaults).map(({ title, detail, released, ...form }) => ({
-    key: form.key, title, detail, released, canRelease, form,
-  }));
+  // Batches is Brewer's: a role that cannot open it gets the title as plain text.
+  const linkBatches = roles !== undefined && canOpen(roles, "/batches");
+  const releaseBatches = snapshot.batches && batchReleaseForms(snapshot.batches, snapshot.releases, snapshot.releaseDefaults).map(({ title, detail, released, ...form }) => {
+    const overdue = isPastDay(form.shipsFrom, snapshot.today);
+    return {
+      key: form.key, title, detail: overdue ? `overdue · ${detail}` : detail, released, canRelease, form, warning: overdue,
+      href: linkBatches ? `/batches/${form.batchId}` : undefined,
+    };
+  });
   return {
     groups,
     releaseBatches,

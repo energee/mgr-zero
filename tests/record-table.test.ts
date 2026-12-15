@@ -32,9 +32,10 @@ it("leaves an empty cell's label out of the phone list", () => {
   expect(out).toMatch(/<dt[^>]*>Count<\/dt>/);
 });
 
-it("names the destination screen on the name, live or inert", () => {
-  expect(html([{ key: "a", cells: ["Alpha", "", ""], to: "SKU detail" }]).match(/data-to="SKU detail"/g)).toHaveLength(2);
-  expect(html([{ key: "a", cells: ["Alpha", "", ""], to: "SKU detail", href: "/x" }])).toMatch(/href="\/x"[^>]*data-to="SKU detail"|data-to="SKU detail"[^>]*href="\/x"/);
+it("links both desktop and phone names only when the record has a destination", () => {
+  const row = { key: "a", cells: ["Alpha", "", ""] };
+  expect(html([{ ...row, href: "/x" }]).match(/href="\/x"/g)).toHaveLength(2);
+  expect(html([row])).not.toMatch(/<(?:a|button)\b[^>]*>Alpha</);
 });
 
 /** The class attribute of every <tag> in the markup, in order. */

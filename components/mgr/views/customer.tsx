@@ -57,7 +57,7 @@ export function CustomerAccountFields({ values, controls, nameLabel = "Customer 
     {E.pick("Type", values.type, CUSTOMER_TYPE_OPTIONS, controls.type)}
     {E.pick("Country", values.country, COUNTRY_OPTIONS, { ...controls.country, required: true })}
     {values.country === "US"
-      ? <UsStateField value={values.state} label="State (required)" controls={{ ...controls.state, required: true }} />
+      ? <UsStateField value={values.state} controls={{ ...controls.state, required: true }} />
       : E.edit("State", "Not applicable", "text", undefined, { id: controls.state.id, form: controls.state.form, disabled: true })}
   </>;
 }

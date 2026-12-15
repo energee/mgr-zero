@@ -25,7 +25,7 @@ to widen scope.
 Trace the symptom through every caller to its owning code, and search for an
 existing helper first. Write the smallest test for the reported behavior and
 watch it fail, fix the shared root cause, then watch it pass. Update the customer guide if visible behavior changes.
-Screen work also follows `.agents/skills/screen-parity/SKILL.md`.
+For UI work, use the live route and the proof in AGENTS.md “Live UI development”.
 
 ## Address review findings
 
@@ -58,7 +58,7 @@ A merge reuses the PR's tests. Add one only for behavior the merge newly exposes
 
 Run the affected tests, `tsc` and lint. For UI, follow
 `.agents/skills/browse/SKILL.md` on this worktree's dev server; check the live
-route and the inventory frame, then close the session and the server.
+route on phone and desktop, then close the session and the server.
 
 Check `git status`, `git diff` and `git diff --check`, then commit. Right before
 pushing, re-read `gh pr view <n> --json state,mergedAt`: if it merged, cherry-pick

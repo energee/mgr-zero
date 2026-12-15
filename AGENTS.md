@@ -89,15 +89,22 @@ Each one has cost a revert or a rework here before.
     with `docker ps` or the URL. (A test-stack database was backed up instead
     of dev.)
 
-## Current focus: screens
+## Live UI development
 
-Screens are the current focus. Screen, form, dialog, and entry-flow work
-(and parity audits) follows `.agents/skills/screen-parity/SKILL.md`: shared views, `E` controls first,
-`SCHEMA-GATE`, and the conversion rules. Lint rejects native `<select>` and
-number inputs in product screens. A screen-only change (no schema, RPC, or
-command touched) is proved by `bunx tsc --noEmit && bun run lint`, a look at
-the rendered page (step 4), and:
-`bunx vitest run tests/mgr-screens.test.ts tests/tap-coverage.test.ts tests/screen-links.test.ts tests/theme-contrast.test.ts tests/screen-persona.test.ts tests/design-docs.test.ts tests/docs.test.ts tests/api-docs.test.ts`.
+The live application is the UI source of truth. Start at the route or trigger,
+follow its authorized queries and commands, and change the existing form or
+view. Keep product rules in their current owners. Never invent missing data or
+permissions. Record unresolved product or schema decisions in the relevant plan.
+Use shared E controls first (`E.pick`, `E.edit`, `E.sw`), plus Qty,
+VolumeField, TimeWindowField and Palette. Lint rejects native selects and number
+inputs in product screens. Preserve responsive layout, accessibility, validation,
+request IDs, busy states and error recovery.
+
+For a UI-only change (no schema, RPC or command change), run affected tests,
+`bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
+(step 4), and run `bunx vitest run tests/mgr-screens.test.ts tests/theme-contrast.test.ts tests/docs.test.ts tests/api-docs.test.ts tests/guide-anchors.test.ts tests/purchasing-view.test.ts`.
+Use the local seeded accounts in README. Test roles at the actual authorization
+boundary, not by simulating what a user is allowed to see.
 
 ## Where to look
 
@@ -113,7 +120,7 @@ the rendered page (step 4), and:
 | Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md` |
 | Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; the public explainer is `content/docs/how-mgr-works.mdx` |
 | Plan for a shipped or in-flight feature (Sells as, Square 4-packs, table sort, QuickBooks Bills, multi-role staff, Lolev orders and history, brew-day revamp, invoice payments without QuickBooks, production needs attention, UX density and reach, data rows like Today, recipe manager, recipe brewsheet, recipe run sheet, recipe SRM, hosted latency, portal releases, Jev suggestions and use cases, near-duplicate names, material price) | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
-| UI layout, navigation, input model (chat + forms) | `.agents/superpowers/specs/2026-08-31-mgr-ui-layout-plan.md`; screens: `components/mgr/screens.tsx` is the source of truth, viewed at `/docs/screens` (`bun run dev`); the Slack/QuickBooks/Square venue frames live in `components/mgr/venue.tsx`; the inventory publishes at `/docs/screens` (long, linkable) and `/docs/screens-explore` (filter, pick one, tap through — `lib/mgr/screen-links.ts` says where a label goes), the venue frames at `/docs/integrations`; the customer guides embed frames with `<Screen name="…" />` |
+| UI layout, navigation, input model (chat + forms) | Start with the live route in `app/`, its form and `components/mgr/views/`. `lib/mgr/nav.ts` owns navigation. See `docs/plans/screen-inventory-retirement.md` for cutover decisions and `README.md` for local walkthroughs. |
 | Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md`; plan: `.agents/superpowers/plans/2026-09-01-chat-notifications.md` |
 | What's done | `.agents/PROGRESS.md` (dated log) |
 | What's next | `TODO.md`; in flight is the open PR list |
@@ -128,7 +135,7 @@ the rendered page (step 4), and:
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
    Code) — report worktree, branch, status, PR base, then wait for confirmation.
 1. `bunx supabase start` must be running for the database-backed suites and
-   the dev server; those suites hit the real local database. A screen-only
+   the dev server; those suites hit the real local database. A UI-only
    change needs only the pure files (see above).
 2. Find the owner of the concept in `.agents/ARCHITECTURE.md` and change it there.
    Then design the diff `/simplify` would leave alone. Step 5 is a backstop,
@@ -155,7 +162,7 @@ the rendered page (step 4), and:
    then implement; the commit contains the test. Applies to every harness
    (Claude Code, pi, Codex, or other). Exception: UI rendering — TDD the
    logic below the component boundary; step 4 covers the eyeball check.
-4. Prove it: `bun run test && bunx tsc --noEmit && bun run lint` (screen-only:
+4. Prove it: `bun run test && bunx tsc --noEmit && bun run lint` (UI-only:
    see above; CI runs the full suite). For UI, look at the rendered page — tests don't
    cover rendering. Use the `browse` skill
    (`.agents/skills/browse/SKILL.md`): `bunx agent-browser --session <name> open
@@ -224,6 +231,14 @@ approval before touching anything.
 ## Working files
 
 - `scripts/worktree.sh <branch> [base]` creates `.agents/worktrees/<branch>/`, the only place for worktrees; plain `git worktree add` cannot run `vitest` or `next dev`.
-- `scripts/land-pr.sh <pr> [--merge]` lands one PR: merges origin/main, regenerates the migration lock and API docs, proves, pushes, waits for CI, and merges only after `claude-code-review.yml` ran: its `simplify` job (Claude Code's `/simplify`, pushing fixes to the branch) and its `claude-review` job both succeeded in one run. It marks a draft ready so that runs, and waits for it before syncing. One session merges at a time.
+- `scripts/land-pr.sh <pr> [--merge]` lands one PR: merges origin/main, regenerates the migration lock and API docs, proves, pushes, waits for CI, and merges only after a `claude-code-review.yml` run whose `claude-review` job succeeded; that job fails unless the review posted its summary for the PR's head. It marks a draft ready so that runs, and waits for it before syncing. One session merges at a time.
 - `.claude/settings.json` is the shared allowlist: exact proof commands and plain `git fetch` only. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code.
 - `.agents/MEMORY.md`, `.agents/PROGRESS.md`, `.agents/DRIFT.md` are written by the dreaming PR (operating loop step 6). The full list of agent files is in `.agents/ARCHITECTURE.md` "Working files".
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -46,6 +46,8 @@ export type OrdersListSnapshot = {
   customerId?: string;
   /** The live page: rows, actions, Status options and Clear carry hrefs. The inventory leaves them inert. */
   linked?: boolean;
+  /** list_orders' count across every page; with orders there but none on this page, the page is past the last. */
+  total?: number;
   orders: {
     id: string;
     order_no: number | null;
@@ -68,9 +70,9 @@ function ordersHref(customerId: string | undefined, status: OrderFilter | undefi
   return `/orders${query.size ? `?${query}` : ""}`;
 }
 
-export function toOrdersListViewProps({ roles, status, customer, customerId, linked, orders }: OrdersListSnapshot): OrdersListViewModel {
+export function toOrdersListViewProps({ roles, status, customer, customerId, linked, total, orders }: OrdersListSnapshot): OrdersListViewModel {
   const what = status ? `${status} orders` : "orders";
-  const title = customer ? `No ${what} for ${customer}` : status ? `No ${what}` : "No orders yet";
+  const title = total ? "No orders on this page" : customer ? `No ${what} for ${customer}` : status ? `No ${what}` : "No orders yet";
   const link = (href: string) => (linked ? href : undefined);
   return {
     empty: orders.length === 0 ? { title } : undefined,

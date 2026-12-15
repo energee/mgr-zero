@@ -18,8 +18,9 @@ import type { StaffRole } from "./registry";
 export type WorkKind = "orders" | "transfers" | "batches" | "runs" | "POs" | "routes";
 /** `id` is the row's own identity: two rows can share an href (two open questions on one invoice). */
 type OpenRoute = { id: string; name: string | null; delivery_date: string; departed_at: string | null; deliveries: { count: number }[] };
-/** `orderId` is set when the row's subject is an order (not an invoice question or a refused delivery), so Work can open it in the order sheet. */
-export type WorkRow = { kind: WorkKind; id: string; orderId?: string; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
+/** `orderId` is set when the row's subject is an order (not an invoice question or a refused delivery), so Work can open it in the order sheet.
+ *  `customerName` is the customer a Today row is for, when it has one. */
+export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
 const KIND: Record<TodayItem["reason"], WorkKind> = {
   submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", invoice_question: "orders",
@@ -92,7 +93,7 @@ defineQuery({
 
 defineQuery({
   name: "list_work",
-  description: "Everything in motion for the Work landing: Today's rows plus the open purchase orders and routes the caller may open, each tagged with its Work chip and sorted by due date",
+  description: "Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: packaging runs and stock transfers are in their own lists. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx): Promise<WorkRow[]> => {
     // ponytail: Today supplies orders, routes and batches only; stock transfers and runs are never listed on Work (their list pages are one tap away)
@@ -107,12 +108,17 @@ defineQuery({
         .order("delivery_date").order("created_at").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<OpenRoute[]> : [],
     ]);
     const rows: WorkRow[] = [
-      ...today.map((t) => ({ kind: KIND[t.reason], id: t.subjectId, ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}), label: t.safeLabel, detail: t.detail, href: t.href, verb: TODAY_VERB[t.reason][0], tone: TODAY_VERB[t.reason][1], dueAt: t.dueAt })),
-      ...pos.map((p) => ({
-        kind: "POs" as const, id: p.id, label: `${poNo(p.po_no)} · ${p.vendor_name ?? "vendor"}`, detail: p.status.replace("_", " ") + (p.expected_on ? ` · due ${formatDate(p.expected_on)}` : ""),
-        // list_purchase_orders returns only open orders, and every open order has a next step.
-        href: `/purchase-orders/${p.id}`, ...purchaseOrderNext(p.status)!, dueAt: p.expected_on,
-      })),
+      ...today.map((t) => ({ kind: KIND[t.reason], id: t.subjectId, ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}), ...(t.customerName ? { customerName: t.customerName } : {}), label: t.safeLabel, detail: t.detail, href: t.href, verb: TODAY_VERB[t.reason][0], tone: TODAY_VERB[t.reason][1], dueAt: t.dueAt })),
+      ...pos.map((p) => {
+        const poNumber = poNo(p.po_no);
+        const supplierName = p.vendor_name ?? "vendor";
+        return {
+          kind: "POs" as const, id: p.id, label: `${poNumber} · ${supplierName}`, poNumber, supplierName,
+          detail: p.status.replace("_", " ") + (p.expected_on ? ` · due ${formatDate(p.expected_on)}` : ""),
+          // list_purchase_orders returns only open orders, and every open order has a next step.
+          href: `/purchase-orders/${p.id}`, ...purchaseOrderNext(p.status)!, dueAt: p.expected_on,
+        };
+      }),
       ...routes.map((r) => ({
         kind: "routes" as const, id: r.id, label: r.name ?? "Route", detail: `${plural(r.deliveries[0]?.count ?? 0, "stop")} · ${formatDate(r.delivery_date)}`,
         href: `/routes/${r.id}`, verb: r.departed_at ? "Return" : "Depart", tone: "info" as const, dueAt: r.delivery_date,

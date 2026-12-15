@@ -4,6 +4,8 @@ import { docNo } from "./doc-no";
 export type PutBackLineView = { key: string; name: string; staged: string };
 
 export type PutBackViewModel = {
+  /** The order's number: the back link returns to the order it puts back. */
+  backTo: string;
   backHref?: string;
   title: string;
   note?: string;
@@ -29,15 +31,17 @@ export function stagedQty(status: string, line: StagedLine): number {
 }
 
 export function toPutBackViewProps({ order, lines, backHref }: PutBackSnapshot): PutBackViewModel {
-  const title = `${docNo("ORD", order.order_no, "Order")} · put back`;
+  const backTo = docNo("ORD", order.order_no, "Order");
+  const title = `${backTo} · put back`;
   if (!order.needs_restock) {
-    return { backHref, title, lines: [], empty: true };
+    return { backTo, backHref, title, lines: [], empty: true };
   }
   const staged = lines
     .map((l) => ({ ...l, staged: stagedQty(order.status, l) }))
     .filter((l) => l.staged > 0);
   const total = staged.reduce((n, l) => n + l.staged, 0);
   return {
+    backTo,
     backHref,
     title,
     note: "Staged beer stayed on the floor after this order changed. Put it back on the shelf.",

@@ -2,12 +2,11 @@
 // reference, leaving the prose alone: each area's operations block in
 // content/docs/api/<area>.mdx, and the role matrix and error catalogue in
 // content/docs/api/index.mdx. Run it after registering, renaming or removing a
-// command, after a screen names a new operation, or after changing
-// lib/mgr/api-errors.ts. It also rewrites the backend backlog plan:
+// command, or after changing lib/mgr/api-errors.ts.
 // `bun run docs:api`. tests/api-docs.test.ts fails until you do.
 import { readFileSync, writeFileSync } from "node:fs";
 import { API_AREAS } from "@/lib/mgr/api-operations";
-import { BACKLOG_PATH, opsEnd, opsStart, renderArea, renderBacklog, renderErrors, renderRoleMatrix } from "@/lib/mgr/api-reference";
+import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/lib/mgr/api-reference";
 
 // Replaces the block between one key's `ops:<key>` and `end ops:<key>` MDX
 // comment markers (lib/mgr/api-reference.ts spells them), markers included.
@@ -33,7 +32,3 @@ function rewrite(path: string, blocks: [key: string, block: string][]) {
 
 for (const area of API_AREAS) rewrite(`content/docs/api/${area.slug}.mdx`, [[area.slug, renderArea(area.slug)]]);
 rewrite("content/docs/api/index.mdx", [["roles", renderRoleMatrix()], ["errors", renderErrors()]]);
-
-// The same derivation, as the plan of record for the backend push.
-writeFileSync(BACKLOG_PATH, renderBacklog());
-console.log(`${BACKLOG_PATH}: backlog`);

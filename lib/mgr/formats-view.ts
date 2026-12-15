@@ -1,5 +1,6 @@
 // lib/mgr/formats-view.ts — view-model for the Formats table. list_formats
-// plus optional format_components paint Basis / Volume / From.
+// plus optional format_components paint Basis / Volume / Contains; Basis only
+// when the list mixes packaged and poured formats (Catalog lists packaged only).
 import type { EmptyState } from "./empty-state";
 import { formatVolume, OUNCES_PER_BBL } from "@/lib/volume";
 import type { SortValue } from "./table-sort";
@@ -7,10 +8,10 @@ import { effectiveBbl } from "./format-view";
 
 export type FormatsRowView = {
   key: string;
-  /** Format, Basis, Volume, From; the format's name is the row's link. */
+  /** Format, Basis (mixed lists only), Volume, Contains; the format's name is the row's link. */
   cells: string[];
   /** Sort values for Format, Basis, Volume: Volume sorts by barrels, because
-   *  the column prints oz, gal, and bbl. From sorts by its own text. */
+   *  the column prints oz, gal, and bbl. Contains sorts by its own text. */
   sort: SortValue[];
   /** Where the name links; live only (formatHref). */
   href?: string;
@@ -60,8 +61,9 @@ function fromOf(
   components: FormatsComponentRow[],
 ): string {
   const kids = components.filter((c) => c.parent_format_id === format.id);
+  // A single container has nothing inside it.
   if (kids.length === 0) {
-    return format.basis === "poured" ? (format.brands?.name ?? "—") : "unit";
+    return format.basis === "poured" ? (format.brands?.name ?? "—") : "—";
   }
   const parts = kids.map((c) => {
     const child = formats.find((f) => f.id === c.child_format_id);
@@ -73,9 +75,11 @@ function fromOf(
 }
 
 export function toFormatsViewProps({ formats, components = formats.flatMap(format => format.components ?? []), backHref, formatHref }: FormatsSnapshot): FormatsViewModel {
+  const mixed = new Set(formats.map((f) => f.basis)).size > 1;
+  const basis = (f: FormatsFormatRow) => (mixed ? [f.basis] : []);
   return {
     backHref,
-    headers: ["Format", "Basis", "Volume", "From"],
+    headers: ["Format", ...(mixed ? ["Basis"] : []), "Volume", "Contains"],
     empty: formats.length === 0 ? { title: "No formats yet" } : undefined,
     rows: formats.map((f) => {
       const volume = effectiveBbl(f);
@@ -85,13 +89,13 @@ export function toFormatsViewProps({ formats, components = formats.flatMap(forma
         href: formatHref?.(f),
         cells: [
           name,
-          f.basis,
+          ...basis(f),
           f.basis === "poured" ? (f.ounces != null ? `${f.ounces} oz` : "—") : volume != null ? formatVolume(volume) : "—",
           fromOf(f, formats, components),
         ],
         sort: [
           name,
-          f.basis,
+          ...basis(f),
           f.basis === "poured" ? (f.ounces != null ? f.ounces / OUNCES_PER_BBL : null) : volume != null ? Number(volume) : null,
         ],
       };

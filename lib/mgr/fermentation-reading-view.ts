@@ -1,5 +1,5 @@
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
-import { INVALID_GRAVITY, parseGravity, type GravityUnit } from "./gravity-unit";
+import { INVALID_GRAVITY, gravityUnitShort, parseGravity, type GravityUnit } from "./gravity-unit";
 import { isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
@@ -10,7 +10,8 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
   const ph = values.ph.trim() === "" ? undefined : Number(values.ph);
   const gravityHelp = unit === "sg"
     ? "Enter a gravity like 1.050 or 1050, or leave it blank."
-    : "Enter a gravity in °P like 12.5, or leave it blank. Negative °P is valid for fermented beer.";
+    // The form's standing hint already says negative °P is valid, so the error does not repeat it.
+    : "Enter a gravity in °P like 12.5, or leave it blank.";
   const errors = {
     tempF: !isNumber(values.tempF) || tempF < READING_BOUNDS.tempF.min || tempF > READING_BOUNDS.tempF.max
       ? numberNotationError(values.tempF) ?? "Enter a temperature from 25 to 212 °F."
@@ -23,7 +24,7 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
   const reason = submitReason([
     ...(!values.observedAt ? ["an observation time"] : []),
     ...(errors.tempF ? ["a temperature from 25 to 212 °F in decimal notation"] : []),
-    ...(errors.gravity ? ["a valid gravity in the selected unit or a blank gravity"] : []),
+    ...(errors.gravity ? [`a valid gravity in ${gravityUnitShort(unit)} or a blank gravity`] : []),
     ...(errors.ph ? ["a pH from 0 to 14 in decimal notation or a blank pH"] : []),
   ]);
   return {

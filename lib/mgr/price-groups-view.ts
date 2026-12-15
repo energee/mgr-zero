@@ -163,3 +163,8 @@ export function stepCell(fields: boolean[][], row: number, col: number, key: str
   }
   return null;
 }
+
+/** Price groups' way back: Catalog when its Price groups row opened the page (?from=catalog), else More. */
+export function pricingBack(from?: string): { label: string; href: string } {
+  return from === "catalog" ? { label: "Catalog", href: "/catalog" } : { label: "More", href: "/more" };
+}

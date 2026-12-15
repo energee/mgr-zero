@@ -1,5 +1,4 @@
-// components/mgr/views/shipment-done.tsx — post-commit of Ship. Inventory and
-// the live page both pass toShipmentDoneViewProps(get_order + get_invoice).
+// components/mgr/views/shipment-done.tsx — post-commit of Ship. The page uses toShipmentDoneViewProps(get_order + get_invoice).
 // Ship stays here, since only this page shows the shipped tape and keg-shell
 // warnings; Open order (the model's backHref) goes on to the order (#1489).
 import type { ReactNode } from "react";
@@ -21,8 +20,8 @@ export function ShipmentDoneView({
       {E.tape(tape ?? model.tape)}
       {model.warnings.map((warning) => <div key={warning}>{E.note(warning)}</div>)}
       {E.info(model.info)}
-      {model.routeHref && E.btn("Add to route", "p", model.routeHref, undefined, { "data-to": "Route" })}
-      {E.btn("Open order", "g", model.backHref, undefined, { "data-to": "Order" })}
+      {model.routeHref && E.btn("Add to route", "p", model.routeHref)}
+      {E.btn("Open order", "g", model.backHref)}
       {model.returnHref && <div className="flex justify-end">{E.act("Return shipment", "primary", model.returnHref)}</div>}
     </>
   );

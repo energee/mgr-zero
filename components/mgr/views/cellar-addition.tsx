@@ -1,7 +1,6 @@
 // components/mgr/views/cellar-addition.tsx — Cellar addition sheet: occupancy,
 // material, lot when tracked, post-knockout stage, quantity in the material's
-// base unit, and the consumption preview. Inventory passes a fixture with no
-// onChange; live wraps it in cellar-addition-form.tsx.
+// base unit, and the consumption preview. The form wraps it in cellar-addition-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -25,7 +24,7 @@ export function CellarAdditionView({ model, onChange, messages, footer, submitti
   const lots = model.lotsByMaterial[model.materialId] ?? [];
   const preview = additionPreview(model);
   const stageId = useId();
-  // Inventory (no onChange) draws the fixture uncontrolled; live is controlled.
+  // The form controls the fields through onChange.
   const sel = (name: "occupancyId" | "materialId" | "lotId" | "stage") => onChange ? { value: model[name] } : { defaultValue: model[name] };
   return <>
     <fieldset disabled={submitting} className="flex flex-col gap-3">

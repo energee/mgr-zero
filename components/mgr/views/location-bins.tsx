@@ -1,9 +1,9 @@
 // components/mgr/views/location-bins.tsx — the Bins section of Location
 // detail (#1507). Both paths draw the adapter's rows under a Bins heading;
 // live passes BinForm as createAction and as each row's action, and the Move
-// stock form (drawing MoveStockFields) as footer; inventory uses Add bin and
-// nav rows. Nothing stored draws the empty state.
-import { Fragment, type ReactNode } from "react";
+// stock form (drawing MoveStockFields) as footer. Each row folds the bin's stock under Contents. Nothing stored
+// draws the empty state.
+import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { LocationBinsViewModel, MoveStockOptions, MoveStockValue } from "@/lib/mgr/location-bins-view";
 
@@ -31,7 +31,7 @@ export function LocationBinsView({
   model: LocationBinsViewModel;
   createAction?: ReactNode;
   footer?: ReactNode;
-  /** Live: each bin's action (BinForm's Edit) by row key; the inventory taps the row instead. */
+  /** Edit controls by bin row key. */
   rowActions?: Record<string, ReactNode>;
 }) {
   return (
@@ -40,7 +40,14 @@ export function LocationBinsView({
       <div className="[&_[data-slot=item-content]]:min-w-0 [&_[data-slot=item-title]]:line-clamp-none [&_[data-slot=item-title]]:max-w-full">
         {model.rows.map((row) => {
           const title = <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{row.title}</span>;
-          return <Fragment key={row.key}>{rowActions ? E.row(title, row.detail, rowActions[row.key]) : E.nav(title, row.detail)}</Fragment>;
+          // A bin may hold dozens of kinds, so its contents stay folded under the row.
+          return <div key={row.key}>
+            {rowActions ? E.row(title, row.detail, rowActions[row.key]) : E.nav(title, row.detail)}
+            {row.contents.length > 0 && <details className="pb-2 text-sm">
+              <summary className="cursor-pointer text-muted-foreground underline underline-offset-4">Contents</summary>
+              <ul className="mt-1 flex flex-col gap-1 wrap-anywhere">{row.contents.map((line, i) => <li key={i}>{line}</li>)}</ul>
+            </details>}
+          </div>;
         })}
       </div>
       {belowRows(model, footer, createAction)}
@@ -48,8 +55,7 @@ export function LocationBinsView({
   );
 }
 
-/** Under the rows: the empty state, why Move stock is unavailable, the live
- *  footer (Move stock), or the inventory's Add bin when no createAction came. */
+/** Explain why Move stock is unavailable below the rows. */
 function belowRows(model: LocationBinsViewModel, footer: ReactNode, createAction: ReactNode): ReactNode {
   if (model.empty) return E.blank(model.empty, undefined, E.btn("Record movement", "g", model.inventoryHref));
   if (model.moveUnavailable) return E.gated("Move stock", model.moveUnavailable);

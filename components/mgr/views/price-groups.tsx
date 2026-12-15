@@ -3,8 +3,7 @@ import { TabBar } from "@/components/mgr/qty";
 // both surfaces: one tab per sale channel over that channel's table. Every
 // cell is an inline dollars field (PriceCellInput); emptying a priced one
 // clears it. A pour column on a group without that pour shows the add-pour
-// trigger instead. Inventory draws the
-// fields inert and E.link for the group; live hands in GroupForm,
+// trigger instead. The page hands in GroupForm,
 // PriceCellForm and PourForm through the renderGroup / renderCell /
 // renderAddPour slots and keeps the same table around them.
 // The one table is drawn two ways by CSS, so each cell mounts once: a grid
@@ -52,7 +51,8 @@ export function PriceCellInput({ label, value, onChange, onCommit, disabled, err
         <InputGroup data-quiet-field className="w-28">
           <InputGroupAddon>$</InputGroupAddon>
           <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
-            className="text-right tabular-nums"
+            // Left-aligned, so the amount sits beside its $ instead of across the cell.
+            className="tabular-nums"
             onBlur={onCommit ? () => void onCommit() : undefined}
             {...(onChange ? { value, onChange: (event) => onChange(event.target.value) } : { defaultValue: value })} />
         </InputGroup>
@@ -70,10 +70,10 @@ export const addPourTrigger = (pour: string, group: string) => (
 export function PriceGroupsView({
   model,
   createAction,
-  renderGroup = (row) => E.link(row.name, "Price group"),
+  renderGroup = (row) => E.link(row.name),
   renderCell = (channel, row, col, value) => <PriceCellInput label={`${row.name} · ${model.formats[col]} on ${channel.name}`} value={value ?? ""} />,
   renderAddPour = (row, pour) => addPourTrigger(pour, row.name),
-  backHref,
+  back,
 }: {
   model: PriceGroupsViewModel;
   createAction?: ReactNode;
@@ -83,7 +83,8 @@ export function PriceGroupsView({
   renderCell?: (channel: PriceGroupsChannelView, row: PriceGroupsRowView, col: number, value: string | null) => ReactNode;
   /** A pour column's cell on a group that has no pour of that name. */
   renderAddPour?: (row: PriceGroupsRowView, pour: string) => ReactNode;
-  backHref?: string;
+  /** Back link and label from pricingBack. */
+  back?: { label: string; href: string };
 }) {
   const channel = model.channel;
   const foldedCount = channel?.folded.filter(Boolean).length ?? 0;
@@ -92,7 +93,7 @@ export function PriceGroupsView({
   const edge = channel?.folded.lastIndexOf(false);
   return (
     <>
-      {E.back("More", "Price groups", createAction !== undefined ? createAction : E.btn("New price group"), backHref, undefined, E.help("Price groups down, formats across. A beer sits on one group and a customer on one channel; the cell where they meet is the price."))}
+      {E.back(back?.label ?? "More", "Price groups", createAction !== undefined ? createAction : E.btn("New price group"), back?.href, E.help("Price groups down, formats across. A beer sits on one group and a customer on one channel; the cell where they meet is the price."))}
       {model.groupCount === 0 ? E.blank("Add a price group, then put each brand on one from Catalog.")
         : !channel ? E.blank("No sale channels yet")
         : <ArrowKeyGrid data-price-grid className="group/grid flex shrink-0 flex-col gap-2">

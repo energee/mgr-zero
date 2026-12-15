@@ -1,12 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "../components/mgr/e";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TapBoardView, TapKegView } from "../components/mgr/views/tap-board";
 import { openTapBoardSheet, editTapBoardSheet, beginTapBoardAttempt, fillLabel, OPENING_FILLS, CLOSING_FILLS } from "../lib/mgr/tap-board-state";
-import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "../lib/mgr/fixtures/taproom";
-import { SCREENS } from "../components/mgr/screens";
-import { isInertOn } from "../lib/mgr/screen-links";
+import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
 
 it("shares guest requirements and coarse fill controls without inventing own SKU volume", () => {
   const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "actual-location");
@@ -27,8 +26,6 @@ it("retains both keg actions without nesting buttons or inventing yield bars", (
   expect(html).not.toContain('style="width:');
   expect(html).toContain("no guest yield");
   expect(html).not.toContain("Recent ·");
-  expect(html).not.toContain('href="/taproom');
-  expect(isInertOn(SCREENS.find(screen => screen.name === "Tap board")!, "Tap keg")).toBe(true);
 });
 
 it("lists only closed kegs under Recent history, never the open kegs already on the board (#1512)", () => {
@@ -113,7 +110,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
     expect(call[3]).toMatchObject({ placeholder: "Choose a keg" });
     expect(render({ skus: [], skusHref: "/catalog" })).toContain('href="/catalog"');
     expect(render({ skus: [], skusHref: null })).not.toMatch(/<a\b/);
-    // The inventory passes no href: it must not create an inert recovery link.
+    // No supplied destination must not produce a recovery link.
     expect(render({ skus: [] })).not.toMatch(/<a\b/);
     expect(render({ skusHref: "/catalog" })).not.toContain('href="/catalog"');
   });
@@ -210,7 +207,7 @@ describe("Tap board polish (#1302)", () => {
   });
 
   it("uses a numeric keypad and withholds submit for an invalid tap number", () => {
-    const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom", tapBoardSkus[0].id);
+    const state = editTapBoardSheet(openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom"), { skuId: tapBoardSkus[0].id });
     const sheet = { ...state.sheet!, fields: { ...state.sheet!.fields, tapNumber: "abc" } };
     const html = renderToStaticMarkup(createElement(TapKegView, { sheet, skus: tapBoardSkus, timeZone: "America/New_York" }));
     expect(html).toMatch(/inputMode="numeric"/i);
@@ -250,4 +247,11 @@ describe("Unnumbered keg wording (#1481)", () => {
     expect(board([{ ...closed, tap_number: "4" }])).toContain(`Tap 4 · ${closed.sku_name}`);
     expect(board([{ ...closed, close_reason: "Kicked empty", closing_fill: .25 }])).toContain("Kicked empty · About 25% left · closed");
   });
+});
+
+it("opens a new tap with no keg SKU chosen", () => {
+  // One click must not tap the alphabetically first keg: the picker starts on its placeholder.
+  for (const file of ["components/mgr/views/tap-board.tsx", "app/(app)/taproom/board/tap-board.tsx"]) {
+    expect(readFileSync(file, "utf8")).not.toMatch(/openTapBoardSheet\([^)]*skus\[0\]/);
+  }
 });

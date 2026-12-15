@@ -26,10 +26,7 @@ export function PosSyncActions({ busy = false, label = "Sync Square", feedback, 
   </div>;
 }
 
-/** `connection` is the Connect Square control and `disconnect` the row's
- *  Disconnect; the app page passes working controls (a confirming dialog for
- *  Disconnect) and the inventory draws the plain views (#1509). The intro
- *  note shows only until Square is connected (#1518). */
+/** Disconnect uses a confirmation dialog (#1509). Show the intro only until Square is connected (#1518). */
 export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, connection, disconnect, paths }: {
   model: { connected: boolean; configured?: boolean; canDisconnect?: boolean; merchant: string; state: string; locations?: string; lastSync?: string; error?: string | null; oauthFailed?: boolean };
   sales?: PosSaleRow[]; coverage?: string[];
@@ -104,15 +101,17 @@ function LocationMappingRow({ row, locations, onSave, onRetire, busy }: {
   </div>;
 }
 
-export function SquareLocationsView({ rows, locations, busy, error, onSave, onRetire }: {
+export function SquareLocationsView({ rows, locations, busy, error, onSave, onRetire, posHref }: {
   rows: PosLocationRow[]; locations: { id: string; name: string }[]; busy?: boolean; error?: string | null;
+  /** Point of sale, where Square is connected and synced; the empty state links there. */
+  posHref?: string;
   /** Resolves false when the save failed. */
   onSave?: (row: PosLocationRow, locationId: string) => Promise<boolean>;
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
 }) {
   return <>
     {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
-    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank("Sync Square to load locations")}
+    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank("Connect and sync Square on Point of sale to load locations", undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
   </>;

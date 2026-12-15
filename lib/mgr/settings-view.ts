@@ -105,6 +105,7 @@ export type SettingsViewModel = {
   agentsEnabled: boolean;
   /** The TypeSafe key status and the "Suggest kinds for new materials" switch. */
   suggestions: TypeSafeKeyStatus;
+  /** Tenancy: "shared" (many breweries on one deployment) or "dedicated" (MGR_DEDICATED); not where the app runs. */
   deployment: string;
   /** Portal fulfillment location id, or null when none is set. */
   warehouseId: string | null;

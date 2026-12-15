@@ -17,6 +17,21 @@ describe("guide anchors", () => {
     }
   });
 
+  it("preserves the published integration sections and their recovery guidance", () => {
+    const mdx = readFileSync("content/docs/integrations.mdx", "utf8");
+    const anchors = [
+      "quickbooks-online", "square", "slack",
+      "screen-pushed-invoice", "screen-payment", "screen-credit-memo", "screen-push-rejected", "screen-square-sales-receipt",
+      "screen-taproom-sale", "screen-refund", "screen-item-library", "screen-published-item", "screen-retired-item",
+      "screen-link-identity", "screen-personal-queue", "screen-personal-dm", "screen-team-digest",
+      "screen-notification-preferences", "screen-fermentation-reading-form", "screen-order-confirmation-form",
+    ];
+    for (const anchor of anchors) expect(mdx, anchor).toContain(`[#${anchor}]`);
+    for (const href of mdx.matchAll(/\]\(\/docs\/([a-z-]+)#([a-z0-9-]+)\)/g)) {
+      expect(readFileSync(`content/docs/${href[1]}.mdx`, "utf8"), href[0]).toContain(`[#${href[2]}]`);
+    }
+  });
+
   it("has an entry for every top-level staff and portal page", () => {
     const routes = ["/", "/portal", ...dirs("app/(app)").map((d) => `/${d}`), ...dirs("app/(portal)/portal").map((d) => `/portal/${d}`)];
     expect(routes.filter((r) => !guideHrefFor(r))).toEqual([]);
@@ -29,7 +44,9 @@ describe("guide anchors", () => {
     expect(guideHrefFor("/settings/team")).toBe("/docs/staff-guide#team");
     expect(guideHrefFor("/settings/accounting")).toBe("/docs/staff-guide#settings");
     expect(guideHrefFor("/portal/orders/abc")).toBe("/docs/portal-guide#orders");
+    expect(guideHrefFor("/portal/pre-order")).toBe("/docs/portal-guide#pre-order");
+    expect(guideHrefFor("/planning")).toBe("/docs/staff-guide#planning");
     expect(guideHrefFor("/ordersX")).toBeUndefined();
-    expect(guideHrefFor("/docs/screens")).toBeUndefined();
+    expect(guideHrefFor("/docs/integrations")).toBeUndefined();
   });
 });

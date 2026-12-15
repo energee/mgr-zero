@@ -8,9 +8,10 @@
 // clear_channel_price (PriceCellForm keeps its feedback across a refresh),
 // a pour column on a group without that pour opens PourForm
 // with the name filled in, and each group name opens GroupForm, which also
-// creates.
+// creates. ?from=catalog sends the back link to Catalog (pricingBack), and the
+// channel tabs keep it.
 import { PriceGroupsView, addPourTrigger } from "@/components/mgr/views/price-groups";
-import { toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
+import { pricingBack, toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
 import { toPriceGroupViewProps } from "@/lib/mgr/price-group-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -24,8 +25,8 @@ import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/pricing") };
 
-export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string }> } = {}) {
-  const { channel: channelId } = (await searchParams) ?? {};
+export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string; from?: string }> } = {}) {
+  const { channel: channelId, from } = (await searchParams) ?? {};
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const [channels, groups, formats, cells, barcodes] = (await Promise.all([
@@ -33,13 +34,13 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
     runCommand("list_price_group_barcodes", {}, ctx),
   ])) as [PriceGroupsSnapshot["channels"], PriceGroupRow[], PriceGroupsSnapshot["formats"], PriceGroupsSnapshot["cells"], PriceGroupBarcode[]];
   const snapshot = { channels, groups, formats, cells, barcodes };
-  const model = toPriceGroupsViewProps({ ...snapshot, channelId, channelHref: (id) => `/pricing?channel=${id}` });
+  const model = toPriceGroupsViewProps({ ...snapshot, channelId, channelHref: (id) => `/pricing?channel=${id}${from === "catalog" ? "&from=catalog" : ""}` });
   // One editor model per group, not per group per channel.
   const groupModel = new Map(groups.map((g) => [g.id, toPriceGroupViewProps({ ...snapshot, groupId: g.id })]));
   return (
     <PriceGroupsView
       model={model}
-      backHref="/more"
+      back={pricingBack(from)}
       createAction={<GroupForm model={toPriceGroupViewProps(snapshot)} />}
       renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} />}
       // PriceGroupsView asks for a cell only where the row has a format.

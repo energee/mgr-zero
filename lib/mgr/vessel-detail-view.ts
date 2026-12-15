@@ -23,6 +23,8 @@ export type VesselDetailViewModel = {
   /** The open occupancy; its row only opens the batch, so it is a row link, not a verb (#1026). */
   occupancy?: { title: string; detail: string; warning?: boolean; href?: string };
   readingHref?: string;
+  /** The overdue timestamp from get_today, formatted in the brewery's zone; null means it is not overdue. */
+  readingOverdueSince?: string | null;
   /** Absent on New vessel: a vessel not saved yet has no occupancy or
    *  readings, so the view draws only its facts (#1116). */
   readings?: { history: { key: string; title: string; detail: string; who?: string }[] };
@@ -45,10 +47,12 @@ export function vesselCapacityError(capacity: string): string | undefined {
   return parsed.success ? undefined : parsed.error.issues[0].message;
 }
 
-/** What Save vessel waits for: a name and an exactly representable capacity. */
-export function vesselReason({ name, capacity }: { name: string; capacity: string }): string | null {
+/** What Save vessel waits for: a name and an exactly representable capacity, then, on a vessel already saved
+ *  (`saved`, its facts as loaded), a change to one of them. */
+export function vesselReason({ name, type, capacity }: { name: string; type?: string; capacity: string }, saved?: { name: string; type: string; capacity: string }): string | null {
   const missing: string[] = [];
   if (!name.trim()) missing.push("a name");
   if (capacity.trim() === "" || vesselCapacityError(capacity)) missing.push("a valid capacity");
-  return submitReason(missing);
+  const unchanged = saved && name === saved.name && type === saved.type && Number(capacity) === Number(saved.capacity);
+  return submitReason(missing.length || !unchanged ? missing : ["a change to the vessel"]);
 }

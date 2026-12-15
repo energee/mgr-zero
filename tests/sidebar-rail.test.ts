@@ -6,7 +6,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+const route = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, STAFF_NAV } from "@/lib/mgr/nav";
 
@@ -37,5 +38,25 @@ describe("desktop rail", () => {
 
   it("wraps the label so the collapsed width can hide it", () => {
     expect(shell(false)).toMatch(/<span>Today<\/span>/);
+  });
+});
+
+// catalog-L272: on a child page (Settings, under More) only the sub-item was lit, and the
+// collapsed rail hides sub-items, so the rail showed no active tab at all.
+describe("active tab in the collapsed rail", () => {
+  const moreButton = (html: string) => html.match(/<a[^>]*href="\/more"[^>]*>/)?.[0] ?? "";
+
+  it("lights the parent tab in the rail on a child page, and leaves it plain when expanded", () => {
+    route.pathname = "/settings";
+    const html = shell(false);
+    route.pathname = "/";
+    expect(moreButton(html)).toContain("group-data-[collapsible=icon]:bg-sidebar-accent");
+    expect(moreButton(html)).not.toContain('data-active="true"');
+    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/settings"|<a[^>]*href="\/settings"[^>]*aria-current="page"/);
+  });
+
+  it("adds no rail fill to a tab that is already active or not current", () => {
+    expect(moreButton(shell(false))).not.toContain("group-data-[collapsible=icon]:bg-sidebar-accent");
+    expect(shell(false).match(/group-data-\[collapsible=icon\]:bg-sidebar-accent/g)).toBeNull();
   });
 });

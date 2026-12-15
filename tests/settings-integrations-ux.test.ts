@@ -11,16 +11,16 @@ import { AiModelSettingsView } from "@/components/mgr/views/ai-model-settings";
 import { PortalFulfillmentView } from "@/components/mgr/views/portal-fulfillment";
 import { AiModelSettingsForm } from "@/app/(app)/settings/ai-model-settings-form";
 import { PortalFulfillmentForm } from "@/app/(app)/settings/portal-fulfillment-form";
-import { settingsDemo } from "@/lib/mgr/fixtures/settings";
+import { settingsDemo } from "./fixtures/settings";
 import { ImportView } from "@/components/mgr/views/import";
 import { IMPORT_FIELDS } from "@/lib/import-csv";
-import { importPreview } from "@/lib/mgr/fixtures/import";
+import { importPreview } from "./fixtures/import";
 import { PointOfSaleView, PosItemView, PosMenuView, PosSyncActions, SquareLocationsView } from "@/components/mgr/views/pos";
 import { PosItemControl, SquareDisconnectControl, SquareSyncControls } from "@/components/mgr/views/pos-controls";
 import { QboDisconnectAction } from "@/app/(app)/settings/accounting/qbo-controls";
 import { ChatDeliveryView, ChatLinkedPeopleView, ChatSettingsFieldsView, ChatSettingsView } from "@/components/mgr/views/chat";
 import { ChatSettingsControls } from "@/app/(app)/settings/chat/chat-settings-client";
-import { chatConnected, linkedChatPeople } from "@/lib/mgr/fixtures/chat";
+import { chatConnected, linkedChatPeople } from "./fixtures/chat";
 
 const action = vi.hoisted(() => ({ busy: false, error: null, succeeded: null, failure: null, fieldErrors: {}, setError: () => {}, run: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
@@ -200,7 +200,7 @@ describe("Connect and Disconnect stay on Accounting and Point of sale (#1509 ite
 
   it("has no connect or disconnect pages for QuickBooks or Square, and nothing links them", () => {
     for (const route of routes) expect(existsSync(route), route).toBe(false);
-    const sources = ["app/(app)/invoices/page.tsx", "app/(app)/settings/accounting/page.tsx", "app/(app)/settings/accounting/qbo-controls.tsx", "app/(app)/settings/pos/page.tsx", "components/mgr/views/pos-controls.tsx", "lib/mgr/nav.ts", "lib/mgr/screen-routes.ts"];
+    const sources = ["app/(app)/invoices/page.tsx", "app/(app)/settings/accounting/page.tsx", "app/(app)/settings/accounting/qbo-controls.tsx", "app/(app)/settings/pos/page.tsx", "components/mgr/views/pos-controls.tsx", "lib/mgr/nav.ts"];
     for (const file of sources) expect(readFileSync(file, "utf8"), file).not.toMatch(/\/settings\/(accounting|pos)\/(connect|disconnect)\b/);
   });
 
@@ -279,6 +279,6 @@ describe("Linked people on Chat, with linking and unlinking together (#1509 item
     for (const file of ["app/(app)/settings/chat/page.tsx", "app/(app)/settings/chat/chat-settings-client.tsx"]) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/\/settings\/chat\/(people|link)\b/);
     }
-    for (const file of ["lib/mgr/screen-routes.ts", "lib/mgr/nav.ts"]) expect(readFileSync(file, "utf8"), file).not.toContain("/settings/chat/people");
+    expect(readFileSync("lib/mgr/nav.ts", "utf8")).not.toContain("/settings/chat/people");
   });
 });

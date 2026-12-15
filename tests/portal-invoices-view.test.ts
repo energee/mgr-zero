@@ -1,16 +1,15 @@
 // tests/portal-invoices-view.test.ts — Portal invoice views share adapters
 // with portal_invoices / portal_invoice. Views own no sample data. Tests
-// paint the views; they do not import SCREENS or app/.
+// paint the views.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { E } from "../components/mgr/e";
 import { PortalInvoiceView } from "../components/mgr/views/portal-invoice";
 import { PortalInvoicesView } from "../components/mgr/views/portal-invoices";
 import { QuestionInvoiceView } from "../components/mgr/views/question-invoice";
-import { portalInvoicePaid, portalInvoiceUnpaid, portalInvoicesRidgeline } from "../lib/mgr/fixtures/portal-invoices";
+import { portalInvoicePaid, portalInvoiceUnpaid, portalInvoicesRidgeline } from "./fixtures/portal-invoices";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "../lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps } from "../lib/mgr/portal-invoices-view";
 import { toQuestionInvoiceViewProps } from "../lib/mgr/question-invoice-view";
@@ -206,6 +205,28 @@ describe("Portal invoice view", () => {
     ]);
   });
 
+  it("shows the remaining balance separately from a partially paid invoice total", () => {
+    const model = toPortalInvoiceViewProps({
+      ...portalInvoiceUnpaid,
+      invoice: { ...portalInvoiceUnpaid.invoice, qbo_balance_cents: 20000 },
+    });
+    expect(model.balanceDue).toBe("$200.00");
+    expect(model.total).toBe("$948.00");
+    const html = htmlOf(createElement(PortalInvoiceView, { model, variant: "unavailable" }));
+    expect(html).toMatch(/Balance due[\s\S]*\$200\.00/);
+    expect(html).toMatch(/Invoice total[\s\S]*\$948\.00/);
+    expect(html.indexOf("$200.00")).toBeLessThan(html.indexOf("Ask about this invoice"));
+  });
+
+  it("does not invent an outstanding balance when none is supplied", () => {
+    const model = toPortalInvoiceViewProps({
+      ...portalInvoiceUnpaid,
+      invoice: { ...portalInvoiceUnpaid.invoice, qbo_balance_cents: null },
+    });
+    expect(model.balanceDue).toBeUndefined();
+    expect(htmlOf(createElement(PortalInvoiceView, { model }))).not.toContain("Balance due");
+  });
+
   it("maps a paid invoice onto status without claiming a settlement date", () => {
     const model = toPortalInvoiceViewProps(portalInvoicePaid);
     expect(model.title).toBe("INV-1037");
@@ -230,10 +251,12 @@ describe("Portal invoice view", () => {
       variant: "unavailable",
     }));
     expect(html).toMatch(/Online payment isn’t available/);
-    expect(html).toMatch(/Contact Demo Brewing/);
-    expect(html).toMatch(/Demo Brewing/);
-    expect(html).toMatch(/\(610\) 555-0142/);
-    expect(html).toMatch(/Question this invoice/);
+    expect(html).toMatch(/Ask Demo Brewing how to pay this invoice/);
+    expect(html).toContain("(610) 555-0142");
+    expect(html).toMatch(/Balance due/);
+    expect(html).toMatch(/Ask about this invoice/);
+    expect(html.indexOf("Ask about this invoice")).toBeLessThan(html.indexOf("What you ordered"));
+    expect(html.match(/Online payment isn’t available/g)).toHaveLength(1);
     expect(html).not.toMatch(/>Pay invoice</);
     expect(html).not.toMatch(/>Download PDF</);
   });
@@ -244,7 +267,7 @@ describe("Portal invoice view", () => {
     }));
     expect(html).toMatch(/Online payment isn’t available/);
     expect(html).not.toMatch(/>Pay invoice</);
-    expect(html).toMatch(/Question this invoice/);
+    expect(html).toMatch(/Ask about this invoice/);
   });
 
   it("starts the payment handoff only through an explicit POST form, never a prefetched link", () => {
@@ -273,7 +296,7 @@ describe("Portal invoice view", () => {
       question: "Ask about this invoice" as unknown as ReactNode,
     }));
     expect(html).toMatch(/Ask about this invoice/);
-    expect(html).not.toMatch(/Question this invoice/);
+    expect(html.match(/Ask about this invoice/g)).toHaveLength(1);
   });
 });
 
@@ -304,32 +327,7 @@ describe("Question invoice view", () => {
   });
 });
 
-describe("inventory and live portal invoices", () => {
-  it("the Invoice history inventory record is PortalInvoicesView", () => {
-    const body = SCREENS.find((s) => s.name === "Invoice history")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Invoice history")!.body)).toBe(true);
-    expect(body.type).toBe(PortalInvoicesView);
-    expect(body.props.model).toEqual(toPortalInvoicesViewProps(portalInvoicesRidgeline));
-  });
-
-  it("Pay / unavailable / paid inventory records share PortalInvoiceView", () => {
-    const pay = SCREENS.find((s) => s.name === "Pay invoice")!.body as { type: unknown; props: { model: unknown; variant?: string } };
-    const unavailable = SCREENS.find((s) => s.name === "Payment unavailable")!.body as { type: unknown; props: { variant?: string } };
-    const paid = SCREENS.find((s) => s.name === "Paid invoice")!.body as { type: unknown; props: { variant?: string } };
-    expect(pay.type).toBe(PortalInvoiceView);
-    expect(pay.props.model).toEqual(toPortalInvoiceViewProps(portalInvoiceUnpaid));
-    expect(pay.props.variant).toBe("pay");
-    expect(unavailable.type).toBe(PortalInvoiceView);
-    expect(unavailable.props.variant).toBe("unavailable");
-    expect(paid.type).toBe(PortalInvoiceView);
-    expect(paid.props.variant).toBe("paid");
-  });
-
-  it("the Question invoice inventory record is QuestionInvoiceView", () => {
-    const body = SCREENS.find((s) => s.name === "Question invoice")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(QuestionInvoiceView);
-    expect(body.props.model).toEqual(toQuestionInvoiceViewProps(portalInvoiceUnpaid));
-  });
+describe("live portal invoices", () => {
 
   it("the live portal invoice pages mount the views with no second E.* tree", () => {
     const list = readFileSync("app/(portal)/portal/invoices/page.tsx", "utf8");
@@ -347,5 +345,35 @@ describe("portal invoice brand alias", () => {
     const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, lines: [{ ...portalInvoiceUnpaid.lines[0], skus: giraffe }] });
     expect(model.lines[0]).toMatchObject({ item: "Masai Giraffe · Sixtel", alias: "Animal #31" });
     expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).toContain('<span>Masai Giraffe · Sixtel</span><span class="text-xs font-normal text-muted-foreground">Animal #31</span>');
+  });
+});
+
+describe("portal invoice lines, order and total", () => {
+  const brand = (name: string, format: string) => ({ name: `${name} · ${format}`, brands: { name, alias: null }, formats: { name: format } });
+  const lines = [
+    { id: "fee", kind: "adjustment", qty: 1, unit_price_cents: 500, amount_cents: 500, description: "Delivery fee", skus: null },
+    { id: "wolf", kind: "sku", qty: 2, unit_price_cents: 10500, amount_cents: 21000, description: null, skus: brand("Gray Wolf", "Sixtel") },
+    { id: "boa", kind: "sku", qty: 3, unit_price_cents: 7500, amount_cents: 22500, description: null, skus: brand("Emerald Tree Boa", "Sixtel") },
+  ];
+
+  it("lists beer lines by brand, then other charges, each with its unit price", () => {
+    const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, lines });
+    expect(model.lines.map((l) => [l.item, l.qty, l.each, l.amount])).toEqual([
+      ["Emerald Tree Boa · Sixtel", "3", "$75.00", "$225.00"],
+      ["Gray Wolf · Sixtel", "2", "$105.00", "$210.00"],
+      ["Delivery fee", "1", "$5.00", "$5.00"],
+    ]);
+  });
+
+  it("links the order the invoice bills, and ends the lines with a labelled total", () => {
+    const model = toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: { id: "o-1", order_no: 236 } });
+    expect(model.order).toEqual({ title: "ORD-0236", href: "/portal/orders/o-1" });
+    expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, order: null }).order).toBeUndefined();
+    const html = renderToStaticMarkup(createElement(PortalInvoiceView, { model, linkRows: true }));
+    expect(html).toContain('href="/portal/orders/o-1"');
+    expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).not.toContain('href="/portal/orders/o-1"');
+    expect(html).toMatch(/What you ordered[\s\S]*<dt[^>]*>Invoice total<\/dt><dd[^>]*>\$948\.00</);
+    expect(html).toContain("4 × $150.00");
+    expect(html).not.toContain("<table");
   });
 });

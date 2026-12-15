@@ -103,9 +103,9 @@ it("gates catalog mutators and excludes inactive SKUs from New Order picker opti
   expect(skuList).toContain("rowAction={canWrite ?");
   expect(skuList).toContain("<PourForm");
   expect(page).not.toContain("<PourForm");
-  // The cached client adapter builds the picker options; cached-order-pages
-  // additionally executes that adapter with active and inactive SKU payloads.
-  expect(readFileSync("app/(app)/orders/new/new-order-client.tsx", "utf8")).toContain("skus.data.filter(sku => sku.active)");
+  // New order asks list_skus for active SKUs, so the page never filters them;
+  // cached-order-pages executes that adapter against the query's own filter.
+  expect(readFileSync("app/(app)/orders/new/new-order-client.tsx", "utf8")).toContain('useCommandQuery<SkuRow[]>("list_skus", { active: true })');
 });
 
 it("edits Orderable from stock on the SKU sheet", () => {

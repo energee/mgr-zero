@@ -21,8 +21,8 @@ import { OrderForm } from "@/app/(app)/orders/order-form";
 
 beforeEach(() => { harness.values = []; harness.sent = []; });
 const complete = { skuId: "sku-1", qty: "12" };
-function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false) {
-  harness.values = [kind, "customer", "dock", "source", "", "", "", false, lines];
+function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string } = {}) {
+  harness.values = [kind, "customer", "dock", "source", typed.to ?? "", "", typed.po ?? "", false, lines, typed.note ?? ""];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
   try { return OrderForm({ timeZone: "America/Los_Angeles",
@@ -85,6 +85,21 @@ it("shows one setup message and keeps saving disabled on an empty catalog", () =
   expect(html).toContain('href="/catalog"');
   form.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
   expect(harness.sent).toEqual([]);
+});
+
+it("sends the Note, and a Customer PO only on a wholesale order, which alone shows the field", () => {
+  const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent;
+  render([complete], "wholesale", false, { po: "PO-7", note: "Back door" }).props.onSubmit(event);
+  const transfer = render([complete], "taproom_transfer", false, { to: "taproom", po: "PO-7", note: "Back door" });
+  transfer.props.onSubmit(event);
+  expect(harness.sent).toEqual([
+    expect.objectContaining({ poNumber: "PO-7", note: "Back door" }),
+    expect.objectContaining({ poNumber: undefined, note: "Back door" }),
+  ]);
+  const html = renderToStaticMarkup(transfer.props.children);
+  expect(html).not.toContain("Customer PO");
+  expect(html).toContain(">Note<");
+  expect(renderToStaticMarkup(render([complete]).props.children)).toContain("Customer PO");
 });
 
 it("asks for a destination location in sentence case", () => {

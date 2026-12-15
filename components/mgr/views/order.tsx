@@ -1,21 +1,7 @@
-// components/mgr/views/order.tsx — the Order screen drawing, read as a
-// document (#976): header with the state and the next verbs, order details
-// beside the price summary (stacked on the phone, summary before the lines),
-// a line table on the desk and labeled line records on the phone, both with
-// the model's columns (toOrderViewProps drops the empty ones, #1506), keg
-// charges, cost, history, and a quiet Cancel at the bottom. Inventory and the
-// live page both pass toOrderViewProps(get_order-shaped data); sample orders
-// live in lib/mgr/fixtures/orders.ts. Verbs come in through `actions` and
-// `footer`: fixtures pass inert E buttons and leave `footer` out (the shared
-// Cancel order dialog simulates locally); the live page passes LifecycleButtons
-// and CancelOrderAction (app/(app)/orders/[id]/lifecycle-buttons.tsx), and
-// footer={null} draws no bottom row. With onQuantity, Ordered is the shared
-// number field and, with onReason, a required Reason follows the lines (with
-// onReasonCode, Reason picks a code and the text is its Note, required for Other);
-// `lineActions` (Save lines, or the saved lines' ATP warnings) follows that.
-// With `lineEdit`, each line has ✕ and Add line appends a line that picks its
-// SKU: the live page adds, removes and adjusts lines in place
-// (order-lines-form.tsx, #1503).
+// Order details, line editing, charges and history from toOrderViewProps.
+// The live page supplies authorized LifecycleButtons and CancelOrderAction
+// through `actions` and `footer`; no footer means no cancellation action.
+// order-lines-form.tsx owns adding, removing and adjusting lines in place.
 import { plural } from "@/lib/mgr/plural";
 import type { ComponentProps, ReactNode } from "react";
 import { OrderQuantity, OrderSkuPicker, PickupSwitch } from "./new-order";
@@ -25,7 +11,6 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { FactsGrid } from "@/components/mgr/views/facts-grid";
 import { PriceSummary } from "@/components/mgr/views/price-summary";
 import { PalletFitBlock } from "@/components/mgr/views/pallet-fit";
-import { CancelOrderControl } from "./cancel-order";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { OrderLineView, OrderViewModel } from "@/lib/mgr/order-view";
@@ -49,7 +34,7 @@ const LEGEND = "text-xs text-muted-foreground";
 
 /** The quiet destructive Cancel order button; the live page makes it the CancelOrderDialog trigger. */
 export const CancelOrderButton = (props: ComponentProps<typeof Button>) => (
-  <Button variant="ghost" size="sm" type="button" data-preview-action className="-mr-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive" {...props}>Cancel order</Button>
+  <Button variant="ghost" size="sm" type="button" className="-mr-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive" {...props}>Cancel order</Button>
 );
 
 /** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason. */
@@ -88,7 +73,7 @@ export function OrderView({
   model: OrderViewModel;
   /** The state's verbs, primary first; drawn in the header after Put back when beer is staged. */
   actions?: ReactNode;
-  /** The bottom row. Omitted: the shared fixture cancellation dialog; null: none. */
+  /** The caller's authorized bottom-row action, if any. */
   footer?: ReactNode;
   lineEdit?: OrderLineEdit;
   complianceNote?: string;
@@ -105,7 +90,7 @@ export function OrderView({
   onReasonCode?: (value: string) => void;
   /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
   lineActions?: ReactNode;
-  /** Present only when staff may change fulfillment before shipping; fixtures simulate the switch locally. */
+  /** Present only when staff may change fulfillment before shipping. */
   pickup?: { value: boolean; onChange?: (value: boolean) => void; busy?: boolean; error?: string | null };
   onReorderRefused?: () => void;
   reordering?: boolean;
@@ -117,7 +102,7 @@ export function OrderView({
   const lineCount = model.lines.length + added.length;
   // The order keeps at least one line, so a lone line has no ✕.
   const remove = (key: string, name: string) => lineEdit && lineCount > 1
-    ? <Button type="button" variant="ghost" size="sm" data-preview-action aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
+    ? <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
     : null;
   const addedName = (index: number) => `Added line ${index + 1}`;
   const skuPicker = (line: { key: string; skuId: string }, index: number) =>
@@ -195,7 +180,7 @@ export function OrderView({
                     <LineNotes line={line} />
                   </TableCell>
                   {model.columns.map(([label, field]) => (
-                    <TableCell key={label} className={cn("text-right tabular-nums", (line[field] === "Not supplied" || line[field] === "Not recorded") && "text-xs text-muted-foreground")}>{field === "ordered" ? orderedField(line) : line[field]}</TableCell>
+                    <TableCell key={label} className={cn("text-right tabular-nums", line[field] === "Not recorded" &&"text-xs text-muted-foreground")}>{field === "ordered" ? orderedField(line) : line[field]}</TableCell>
                   ))}
                   <TableCell className="text-right font-semibold tabular-nums">{line.amount}</TableCell>
                   {lineEdit ? <TableCell className="text-right">{remove(line.key, line.name)}</TableCell> : null}
@@ -237,7 +222,7 @@ export function OrderView({
             </li>
           ))}
         </ul>
-        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit" data-preview-action onClick={lineEdit.onAdd}>Add line</Button> : null}
+        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit" onClick={lineEdit.onAdd}>Add line</Button> : null}
         {onReason || lineActions ? <div className="mt-3 flex flex-col gap-2">
           {onReason && onReasonCode ? E.pick("Reason", reasonCode ?? "", [{ value: "", label: "Choose a reason" }, ...ORDER_CHANGE_REASON_OPTIONS], { onChange: onReasonCode, required: true }) : null}
           {onReason ? E.edit(onReasonCode ? "Note" : "Reason", reason ?? "", "text", undefined, { onChange: onReason, required: onReasonCode ? reasonCode === "other" : true }) : null}
@@ -288,7 +273,7 @@ export function OrderView({
         )}
       </section>
 
-      {footer === undefined ? <OrderCancelRow><CancelOrderControl trigger={<CancelOrderButton />} /></OrderCancelRow> : footer}
+      {footer}
     </div>
   );
 }

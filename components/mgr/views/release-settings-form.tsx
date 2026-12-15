@@ -24,7 +24,7 @@ export function ReleaseSettingsFormView({ initial, shares = [], onSave, busy = f
   const reason = releaseDefaultsCommand(values, initial).reason;
   const number = (key: keyof ReleaseSettingsValues, label: string, help: string, range: { min: number; max: number; step?: number; required?: boolean }) => (
     <div className="flex min-w-0 flex-col gap-2">
-      {E.edit(label, values[key], "number", undefined, { contextualLabels: true, id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
+      {E.edit(label, values[key], "number", undefined, { id: `${id}-${key}`, onChange: (value: string) => setValues((current) => ({ ...current, [key]: value })), step: 1, required: true, ...range, "aria-describedby": `${id}-${key}-help` })}
       <FieldDescription id={`${id}-${key}-help`}>{help}</FieldDescription>
     </div>
   );

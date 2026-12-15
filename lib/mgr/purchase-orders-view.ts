@@ -4,7 +4,7 @@ import { plural } from "@/lib/mgr/plural";
 import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
 import { sentenceCase } from "@/lib/mgr/labels";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 
 export type PurchaseOrdersRowView = {
   key: string;
@@ -23,7 +23,6 @@ export type PurchaseOrdersViewModel = {
   empty?: EmptyState;
   workChips: string[];
   workChipIndex: number;
-  workTabs: Record<string, string>;
 };
 
 export type PurchaseOrdersSnapshot = {
@@ -80,6 +79,5 @@ export function toPurchaseOrdersViewProps(s: PurchaseOrdersSnapshot): PurchaseOr
       : undefined),
     workChips: WORK_CHIPS,
     workChipIndex: 5,
-    workTabs: WORK_TABS,
   };
 }

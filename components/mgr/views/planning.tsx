@@ -1,21 +1,21 @@
 // components/mgr/views/planning.tsx — Planning: material shortages grouped by
 // the vendor they resolve to (#1516). Each vendor group ends with its own
 // Create purchase order; a row with no vendor offers Set vendor. Live passes
-// groupAction (DraftButton, or null for a role that cannot draft); the
-// inventory leaves it out and draws an inert Create purchase order.
+// groupAction (DraftButton, or null for a role that cannot draft).
 // Planned batches sit above the shortages, each offering Release for ordering (portal releases)
-// to admin and sales, or reading Released; live passes releaseAction (the form).
+// to admin and sales, or reading Released; live passes releaseAction (the form). A batch's
+// title links its page for a role that can open Batches; Set vendor covers its whole row.
 import { Fragment, type ReactNode } from "react";
-import { E } from "@/components/mgr/e";
+import { E, ROW_LINK_COVER } from "@/components/mgr/e";
 import type { PlanningGroupView, PlanningReleaseView, PlanningViewModel } from "@/lib/mgr/planning-view";
 
 export function PlanningView({ model, groupAction, releaseAction }: {
   model: PlanningViewModel;
   groupAction?: ((group: PlanningGroupView) => ReactNode) | null;
-  /** Live: the Release for ordering form for one batch. The inventory draws an inert button. */
+  /** Release for ordering form for one batch. */
   releaseAction?: (batch: PlanningReleaseView) => ReactNode;
 }) {
-  // Released reads as text; otherwise admin and sales get the verb (inert in the inventory).
+  // Released reads as text; otherwise admin and sales get the action.
   const release = (batch: PlanningReleaseView) =>
     batch.released ? <span className="text-sm text-muted-foreground">Released</span>
       : batch.canRelease ? releaseAction?.(batch) ?? E.btn("Release for ordering", "g") : null;
@@ -27,7 +27,9 @@ export function PlanningView({ model, groupAction, releaseAction }: {
     {model.reviews?.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail, E.act("Review"), row.warning ? "w" : "")}</Fragment>)}
     {model.releaseBatches?.length ? <section aria-label="Planned batches" className="flex flex-col gap-1">
       {E.ttl("Planned batches")}
-      {model.releaseBatches.map((batch) => <Fragment key={batch.key}>{E.row(batch.title, batch.detail, release(batch))}</Fragment>)}
+      {model.releaseBatches.map((batch) => <Fragment key={batch.key}>{E.row(
+        batch.href ? E.link(batch.title, batch.href) : batch.title,
+        batch.detail, release(batch), batch.warning ? "w" : "")}</Fragment>)}
     </section> : null}
     {model.empty ? E.blank(model.empty, undefined, (
       <div className="w-full text-left">
@@ -38,7 +40,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
       {E.ttl(group.vendor ?? "No vendor")}
       {group.rows.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail,
         group.vendor === null && row.setVendorHref !== null
-          ? <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act("Set vendor", "primary", row.setVendorHref)}</>
+          ? <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act("Set vendor", "primary", row.setVendorHref, undefined, undefined, ROW_LINK_COVER)}</>
           : row.quantity,
         row.warning ? "w" : "")}</Fragment>)}
       {action(group)}

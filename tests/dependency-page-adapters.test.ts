@@ -14,7 +14,8 @@ vi.mock("@/lib/commands/all", () => ({}));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: (name: string, input: unknown) => {
   state.calls.push([name, input]);
   return { data: name === "list_customers" ? [{ id: "buyer", name: "Buyer", shipTos: [{ id: "ship", label: "Door", is_default: true }] }]
-    : name === "list_skus" ? [{ id: "active", name: "Keg", active: true }, { id: "inactive", active: false }] : name === "list_orders" ? { rows: [], nextCursor: null, total: 0 } : [], error: null, refetch() {} };
+    // list_skus applies its own active filter, as the query does.
+    : name === "list_skus" ? [{ id: "active", name: "Keg", active: true }, { id: "inactive", name: "Old", active: false }].filter(s => (input as { active?: boolean }).active === undefined || s.active === (input as { active?: boolean }).active) : name === "list_orders" ? { rows: [], nextCursor: null, total: 0 } : [], error: null, refetch() {} };
 } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: false, setOpen() {}, busy: false, error: "", submit() {} }) }));
 vi.mock("@/lib/commands/registry", async original => ({
@@ -83,6 +84,7 @@ it("preserves customer filtering, default destinations, active SKUs and Warehous
   expect(form.props.timeZone).toBe("America/Los_Angeles");
   expect(form.props.feedback.props.timeZone).toBe("America/Los_Angeles");
   expect(state.gates).toContainEqual(["create_order", "New order"]);
+  expect(state.calls).toContainEqual(["list_skus", { active: true }]);
   expect(form.props.skus.map((s: { id: string }) => s.id)).toEqual(["active"]);
   expect(form.props.customers[0].shipTos[0].is_default).toBe(true);
 });

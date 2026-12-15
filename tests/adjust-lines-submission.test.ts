@@ -20,7 +20,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
 }) }));
 
 import { OrderLinesEditor } from "@/app/(app)/orders/[id]/order-lines-form";
-import { orderConfirmedWholesale } from "@/lib/mgr/fixtures/orders";
+import { orderConfirmedWholesale } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 
 beforeEach(() => { harness.values = []; harness.setters = []; harness.busy = false; vi.clearAllMocks(); });

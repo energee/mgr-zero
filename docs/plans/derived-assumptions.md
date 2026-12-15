@@ -15,10 +15,12 @@ and gives no number to use.
 ## Decision
 
 Suggest each assumption from the brewery's own finished batches. The brewer
-accepts a suggestion with **Use**; nothing changes an assumption on its own.
+accepts a suggestion with **Use**. Since `mash-temp-attenuation.md`, one thing moves an
+assumption without **Use**: a mash rest change moves the typed attenuation on the unsaved sheet.
 
-Mash temperature is not put into a formula. It is one of the keys that decides
-which past batches a recipe is compared with.
+Mash temperature was first only a key for which past batches a recipe is
+compared with. `mash-temp-attenuation.md` (2026-11-30) replaces that: batches
+are shifted to the recipe's mash rest, and the two "within 2 °F" rules are gone.
 
 ## Which batches count
 
@@ -45,10 +47,9 @@ value is the median, shown as a whole percent.
 | --- | --- | --- |
 | Efficiency | 1 | Same grain bill (`gristKey`) |
 | Efficiency | 2 | Every counted batch in the brewery |
-| Attenuation | 1 | Same grain bill, same yeast, mash rest within 2 °F |
-| Attenuation | 2 | Same yeast, mash rest within 2 °F |
-| Attenuation | 3 | Same yeast |
-| Attenuation | 4 | Every counted batch in the brewery |
+| Attenuation | 1 | Same grain bill, same yeast |
+| Attenuation | 2 | Same yeast |
+| Attenuation | 3 | Every counted batch in the brewery |
 
 "Same yeast" means the copies share a yeast material, on a line at any stage.
 
@@ -61,7 +62,7 @@ not offered, because the save refuses it.
 
 In the **Recipe numbers** sheet, under each of the two fields:
 
-- *3 batches on this grain bill and yeast, mashed near 152 °F, finished at 80%.* **Use 80%**
+- *3 batches on this grain bill and yeast, adjusted to 152 °F, finished at 80%.* **Use 80%**
 - *197 batches across the brewery measured 74%.* **Use 74%**
 
 **Use** fills the field as an unsaved change; **Save changes** commits it, as
@@ -71,6 +72,7 @@ yeast or the grain bill and it is worked out again.
 Batch actuals keeps its summary line. Its spec sentence "gives no advice, and
 nothing changes an assumption for the brewer" becomes "the Recipe numbers sheet
 offers the measured number; nothing changes an assumption until the brewer uses it".
+(`mash-temp-attenuation.md` later replaced that sentence: a mash rest change moves the typed attenuation.)
 
 ## Tasks
 
@@ -119,7 +121,6 @@ No database change: everything is read from existing tables.
 ## Not done
 
 - No automatic change to a saved recipe. Existing recipes show the suggestion; a person accepts it.
-- No mash-temperature formula.
 - The seven days are counted on the brewery's calendar, as brew day is.
 - A batch split across tanks is read as one batch: its last reading in any tank. Batch actuals reads each tank.
 - A measurement keeps its batch number and brew day, though the sheet does not draw them: an API caller can

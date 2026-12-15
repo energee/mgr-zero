@@ -15,6 +15,6 @@ export function AccountInvitationsView({ invitations, action, error, continueHre
       {E.row(invite.breweryName, invite.kind === "staff" ? `Staff · ${sentenceCase(invite.role ?? "")}` : `Customer · ${invite.customerName}`,
         E.btn("Accept invitation"))}
     </form>) : E.blank("No pending invitations. Ask the brewery for a new invitation if yours expired.")}
-    {E.link("Continue", "Today", continueHref)}
+    {E.link("Continue", continueHref)}
   </>;
 }

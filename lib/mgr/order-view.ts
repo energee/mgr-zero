@@ -25,7 +25,7 @@ export type OrderLineView = {
   ordered: string;
   picked: string;
   shipped: string;
-  /** Brewery-wide ATP; "Not supplied" when get_order returned none (never 0). */
+  /** Brewery-wide ATP. get_order asks the atp view for every line's SKU, so a SKU with no row has 0 available. */
   atp: string;
   unitPrice: string;
   /** Ordered quantity × captured price, rounded to the cent. */
@@ -51,7 +51,7 @@ export type OrderViewModel = {
   next: string;
   /** breweries.timezone, named under the history. */
   timeZone: string;
-  /** Order details, in order; a fixed fact with no value reads "Not specified". The note is `wide`.
+  /** Order details, in order; a fixed fact with no value reads "Not specified" ("Not scheduled" for the ship date, as the orders list says). The note is `wide`.
    *  A shipped order's Invoice links on the live page. */
   facts: { label: string; value: string; wide?: boolean; href?: string }[];
   summary: PriceSummaryModel;
@@ -92,6 +92,8 @@ export type OrderSnapshot = {
     status: OrderStatus;
     po_number: string | null;
     requested_ship_date: string | null;
+    /** When the order shipped; null until it does. */
+    shipped_at?: string | null;
     note: string | null;
     needs_restock: boolean;
     pickup?: boolean;
@@ -235,9 +237,11 @@ function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lin
   return `Put back ${bits.join(", ")}. They stayed staged after the order changed.`;
 }
 
-/** Cost, then margin; with uncosted units the margin is withheld and the gap named, so a partial cost never reads as a full one. */
+/** Cost, then margin; with uncosted units the margin is withheld and the gap named, so a partial cost never reads as a full one.
+ *  With no cost and no revenue, no shipped stock was recorded (an imported historical order), so it says that, not $0.00. */
 function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | undefined {
   if (!cogs || order.status !== "shipped") return undefined;
+  if (cogs.cost_cents === 0 && cogs.revenue_cents === 0) return "No shipped stock recorded";
   if (cogs.uncosted_qty > 0) return `${money(cogs.cost_cents)} · ${plural(cogs.uncosted_qty, "unit")} without cost, margin withheld`;
   return cogs.margin_pct === null ? money(cogs.cost_cents) : `${money(cogs.cost_cents)} · margin ${cogs.margin_pct}%`;
 }
@@ -279,13 +283,14 @@ export function toOrderViewProps({ order, lines, events, atp, locations, deliver
     kind: order.kind === "taproom_transfer" ? "Taproom transfer" : order.sale_channels?.name ?? "Wholesale",
     currentState: `${state.label}${order.needs_restock ? " · restock pending" : ""}`,
     stateTone: order.needs_restock ? "w" : order.status === "cancelled" ? "" : "ok",
-    next: `Next: ${state.next}`,
+    next: `Next: ${sentenceCase(state.next)}`,
     timeZone,
     facts: [
       { label: "Fulfillment source", value: source ?? "Not specified" },
       // A transfer has no ship-to; its destination is not on this read, so it is left out rather than guessed.
       ...(order.kind === "wholesale" || order.pickup ? [{ label: "Ship-to", value: shipTo ?? "Not specified" }] : []),
-      { label: "Requested ship date", value: order.requested_ship_date ? formatDate(order.requested_ship_date) : "Not specified" },
+      { label: "Requested ship date", value: order.requested_ship_date ? formatDate(order.requested_ship_date) : "Not scheduled" },
+      ...(order.shipped_at ? [{ label: "Shipped", value: formatDate(order.shipped_at, timeZone) }] : []),
       ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: order.po_number?.trim() || "Not specified" }] : []),
       ...(invoice ? [{ label: "Invoice", value: docNo("INV", invoice.invoice_no, "Invoice"), ...(backHref ? { href: `/invoices/${invoice.id}` } : {}) }] : []),
       ...(order.kind === "wholesale" && emailStatuses !== undefined ? [{ label: "Confirmation email", value: emailStatusLine(emailStatuses), wide: true }] : []),
@@ -312,7 +317,7 @@ export function toOrderViewProps({ order, lines, events, atp, locations, deliver
         ordered: qtyText(ordered),
         picked: qtyText(picked),
         shipped: qtyText(shipped),
-        atp: qtyAtp === undefined ? "Not supplied" : String(qtyAtp),
+        atp: String(qtyAtp ?? 0),
         unitPrice: money(Number(l.unit_price_cents)),
         amount: money(orderLineCents(ordered, l.unit_price_cents)),
         shortReason: l.short_reason ?? undefined,

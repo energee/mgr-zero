@@ -1,35 +1,30 @@
-import { isUuid } from "@/lib/uuid";
 // app/(app)/kegs/customers/[customerId]/page.tsx — Customer keg balance
 // (screen record Customer keg balance): kegs one customer has out per pool
 // and size with the deposit invoiced for them, from get_customer_keg_balance.
 // A row whose kegs on deposit disagree with its kegs out is flagged (#577).
 // Each row's Record return opens Record keg event prefilled with its pool,
 // size, Returned and this customer (#1507); the count and bin stay to choose.
-// Reachable from Keg fleet; history filtered to this customer is one tap.
+// Reachable from Keg fleet; history filtered to this customer is one tap. The
+// customer is read with get_customer (getCustomerPageData), like its own page.
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { E } from "@/components/mgr/e";
 import { KegBalanceView } from "@/components/mgr/views/keg-balance";
-import { getActiveBrewery } from "@/lib/brewery";
-import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import "@/lib/commands/all";
 import { money } from "@/lib/mgr/money";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { navTitle } from "@/lib/mgr/nav";
-import { cache } from "react";
 import type { KegSize } from "@/lib/mgr/keg-fleet-view";
 import { KegEventForm } from "../../event-form";
+import { getCustomerPageData } from "../../../customers/customer-data";
 
-const getCustomerData = cache(async function getCustomerData(customerId: string) {
-  if (!isUuid(customerId)) notFound();
-  const brewery = await getActiveBrewery();
-  const ctx = await buildContext(brewery.id);
-  const customer = ((await runCommand("list_customers", {}, ctx)) as { id: string; name: string }[]).find((c) => c.id === customerId);
-  if (!customer) notFound();
-  return { ctx, customer };
-});
+/** The page's customer, by id and name only, from the shared get_customer read. */
+async function getCustomerData(customerId: string) {
+  const { ctx, snapshot } = await getCustomerPageData(customerId);
+  const { id, name } = (snapshot as { customer: { id: string; name: string } }).customer;
+  return { ctx, customer: { id, name } };
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ customerId: string }> }) {
   const { customerId } = await params;
@@ -73,7 +68,7 @@ export default async function CustomerKegBalancePage({ params }: { params: Promi
         ? <KegEventForm label="Record return" pools={pools} locations={locations} bins={bins} customers={[customer]} stock={fleet.rows} balances={fleet.balances}
           prefill={{ poolId: r.pool_id, kegSize: r.keg_size as KegSize, reason: "returned", customerId }} />
         : null]))}
-      footer={<Link href={`/kegs/history?customer=${customerId}`}>{E.nav("Keg event history", "this customer's events")}</Link>}
+      footer={<Link href={`/kegs/history?customer=${customerId}`}>{E.nav("Keg event history", "This customer's events")}</Link>}
     />
   );
 }

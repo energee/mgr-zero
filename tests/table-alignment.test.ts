@@ -1,17 +1,28 @@
 // Gates semantic table alignment and the shared Formats / Import drawings (#909 S1).
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
-import { SCREENS } from "@/components/mgr/screens";
+import { OrdersView } from "@/components/mgr/views/orders-list";
+import { BatchesView } from "@/components/mgr/views/batches";
+import { MonthlyComplianceView } from "@/components/mgr/views/monthly-compliance";
+import { FinishedGoodsView } from "@/components/mgr/views/finished-goods";
+import { ordersWorkList } from "./fixtures/orders";
+import { batchesBrewer } from "./fixtures/production";
+import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
+import { finishedGoodsList, finishedGoodsMovements } from "./fixtures/inventory";
+import { toOrdersListViewProps } from "@/lib/mgr/orders-list-view";
+import { toBatchesViewProps } from "@/lib/mgr/batches-view";
+import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
+import { toFinishedGoodsViewProps } from "@/lib/mgr/finished-goods-view";
 import { PriceGroupsView } from "@/components/mgr/views/price-groups";
-import { pricingGrid } from "@/lib/mgr/fixtures/pricing";
+import { pricingGrid } from "./fixtures/pricing";
 import { toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
 import { ImportView } from "@/components/mgr/views/import";
-import { importPreview } from "@/lib/mgr/fixtures/import";
+import { importPreview } from "./fixtures/import";
 import { FormatsView } from "@/components/mgr/views/formats";
 import { CatalogView } from "@/components/mgr/views/catalog";
-import { catalogBrands, formatsInventory } from "@/lib/mgr/fixtures/catalog";
+import { catalogBrands, formatsInventory } from "./fixtures/catalog";
 import { toCatalogViewProps } from "@/lib/mgr/catalog-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
 
@@ -67,12 +78,12 @@ describe("E.tbl column alignment", () => {
     expectAlignment(renderToStaticMarkup(E.tbl(["Qty", "Record", "State"], [["0", "Missing amount", "Unknown"]], ["r"])), ["r", "l", "l"]);
   });
 
-  it.each([
-    ["Formats", ["l", "l", "r", "l"]],
-    ["Import", ["r", "l", "l", "l"]],
-  ] as const)("renders %s inventory through the shared view with semantic alignment", (name, alignment) => {
-    const screen = SCREENS.find(screen => screen.name === name)!;
-    expectAlignment(renderToStaticMarkup(createElement("div", null, screen.body)), [...alignment]);
+  it("aligns Formats text left and volume right", () => {
+    expectAlignment(renderToStaticMarkup(createElement(FormatsView, { model: toFormatsViewProps(formatsInventory) })), ["l", "l", "r", "l"]);
+  });
+
+  it("aligns Import row numbers right and text left", () => {
+    expectAlignment(renderToStaticMarkup(createElement(ImportView, { model: importPreview })), ["r", "l", "l", "l"]);
   });
 
   it("keeps every format value in labeled phone records and desktop columns, the name linking the format", () => {
@@ -128,23 +139,27 @@ describe("E.tbl column alignment", () => {
   });
 });
 
-/** A screen's rendered headers: each one's text and whether it is a sort button. */
-function sortHeads(name: string) {
-  const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === name)!.body));
+/** Rendered headers: each one's text and whether it is a sort button. */
+function sortHeads(view: ReactNode) {
+  const html = renderToStaticMarkup(createElement("div", null, view));
   return [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map(match => ({ text: match[1].replace(/<[^>]*>/g, ""), sorts: /<button\b/.test(match[1]) }));
 }
 
-describe("screen table sorting", () => {
+describe("view table sorting", () => {
   it.each([
-    ["Orders", "Status"],
-    ["Batches", "Vessel and latest reading"],
-  ])("%s sorts its %s column by an explicit value, since the cell is a component", (name, header) => {
-    expect(sortHeads(name).filter(head => head.text === header).map(head => head.sorts)).toContain(true);
+    ["Orders", "Status", createElement(OrdersView, { model: toOrdersListViewProps(ordersWorkList) })],
+    ["Batches", "Vessel and latest reading", createElement(BatchesView, { model: toBatchesViewProps(batchesBrewer) })],
+  ])("%s sorts its %s column by an explicit value, since the cell is a component", (_name, header, view) => {
+    expect(sortHeads(view).filter(head => head.text === header).map(head => head.sorts)).toContain(true);
   });
 
   // Finished goods lists SKUs under a heading per brand, and sorting would scatter them.
-  it.each(["Monthly compliance", "Price groups", "Finished goods"])("%s keeps its saved row order: no header sorts", name => {
-    const heads = sortHeads(name);
+  it.each([
+    ["Monthly compliance", createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) })],
+    ["Price groups", createElement(PriceGroupsView, { model: toPriceGroupsViewProps(pricingGrid) })],
+    ["Finished goods", createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: finishedGoodsMovements })],
+  ])("%s keeps its saved row order: no header sorts", (_name, view) => {
+    const heads = sortHeads(view);
     expect(heads.length).toBeGreaterThan(0);
     expect(heads.filter(head => head.sorts)).toEqual([]);
   });
