@@ -107,7 +107,8 @@ The code is `lib/server-timing.ts`.
 | `db_upstream`, `supabase_upstream` | Same line as its round trip | The time Supabase reports spending behind its gateway. The rest of the round trip is network and gateway time |
 
 A stage that fails is still timed.
-`auth` and `admission` overlap, so a request's server time is the longer of the two plus `command`, not the sum of all three.
+`admission` starts once the session or token is verified and overlaps the rest of `auth`, so the three durations do not add up to the server time.
+The time before `command` is at least the longer of the two, and more when the rate-limit check outlasts the membership read.
 A request refused for membership therefore lists both `auth` and `admission`.
 A page read's round trips are logged before the read's own line, so a slow read can be split into its trips.
 The plan that uses these lines is [`docs/plans/hosted-latency.md`](../plans/hosted-latency.md).
