@@ -83,8 +83,12 @@ do $migration$
 declare
   v_definition text := pg_get_functiondef('public.correct_packaging_run_outputs(uuid,uuid,uuid,text,numeric,jsonb,uuid,uuid,uuid)'::regprocedure);
   v_old text := $old$  update public.packaging_runs set bbl_drawn=drawn where id=p_run returning * into run;$old$;
+  -- A draw that shrinks or stays the same only puts beer back, so it cannot cause a
+  -- deficit. Negative history written before this check existed must not block it.
   v_new text := $new$  update public.packaging_runs set bbl_drawn=drawn where id=p_run returning * into run;
-  perform private.assert_packaging_volume_history(p_brewery, occupancy.id, lot.packaged_on);$new$;
+  if drawn>correction.previous_bbl_drawn then
+    perform private.assert_packaging_volume_history(p_brewery, occupancy.id, lot.packaged_on);
+  end if;$new$;
 begin
   if strpos(v_definition, v_old) = 0 then
     raise exception 'correct_packaging_run_outputs stored draw did not match the expected definition';

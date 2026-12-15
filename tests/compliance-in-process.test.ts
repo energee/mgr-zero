@@ -113,6 +113,19 @@ describe("period-end beer in process (#1640)", () => {
     expect(await runCommand("get_packaging_output_corrections", { runId: input.runId }, f.owner)).toEqual({ corrections: [] });
   });
 
+  it("lets a draw correction put beer back into a tank that older data already left negative", async () => {
+    const f = await historicalPackaging();
+    const input = await f.startRun();
+    await runCommand("close_packaging_run", { ...input, bblDrawn: 1, outputs: [{ skuId: f.catalog.skuId, qtyActual: 2 }] }, f.owner);
+    // Legacy data can predate the close guard: this draw leaves the tank at -2 bbl on Sep 30.
+    const legacy = await ins("packaging_runs", { brewery_id: f.brewery.id, brand_id: f.catalog.brandId, occupancy_id: f.occupancyId, planned_on: "2025-09-30", started_at: "2025-10-03T12:00:00Z", closed_at: "2025-10-03T12:00:00Z", bbl_drawn: 2, created_by: f.owner.userId });
+    await ins("lots", { brewery_id: f.brewery.id, packaging_run_id: legacy.id, brand_id: f.catalog.brandId, code: "LEGACY-NEGATIVE", packaged_on: "2025-09-30" });
+    const correction = { runId: input.runId, previousCorrectionId: null, reason: "Recount draw", locationId: f.location.id, binId: f.location.binId };
+    await expect(runCommand("correct_packaging_run_outputs", { ...correction, bblDrawn: 1.5, outputs: [{ skuId: f.catalog.skuId, qtyActual: 3 }] }, f.owner)).rejects.toThrow("negative tank volume");
+    await runCommand("correct_packaging_run_outputs", { ...correction, bblDrawn: 0.5, outputs: [{ skuId: f.catalog.skuId, qtyActual: 1 }] }, f.owner);
+    expect(sql(`select bbl_drawn from packaging_runs where id='${input.runId}'`, true)).toEqual(["0.500"]);
+  });
+
   it("allows a draw correction that exactly exhausts historical volume and preserves its filing and replay", async () => {
     const f = await historicalPackaging();
     const input = await f.startRun();
