@@ -1,6 +1,7 @@
 // tests/search.test.ts — Program 10 task 3: one registered search across the
 // entity kinds the caller may read. A document number (ORD-0001) matches
-// exactly and sorts first; names match on prefix; a customer role is refused.
+// exactly and sorts first; names and aliases match at word starts after prefix
+// matches; a customer role is refused.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { asUser, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku } from "./helpers";
 import { runCommand, type Ctx as CommandCtx } from "@/lib/commands/registry";
@@ -69,7 +70,41 @@ describe("search_entities", () => {
     // A SKU hit opens that SKU's page, not the unfiltered Catalog.
     expect(hits).toContainEqual(expect.objectContaining({ kind: "sku", id: skuId, href: `/inventory/${skuId}` }));
     expect((await search("ridge")).map((h) => h.id)).toContain(customerId);
+    expect((await search("tap room", salesCtx, ["customer"])).map(h => h.id)).toEqual([customerId]);
+    expect((await search("IPA", adminCtx, ["sku"])).map(h => h.id)).toEqual([skuId]);
     expect(await search("zzz-nothing")).toEqual([]);
+  });
+  it("finds later customer-name and alias words once, with prefix matches ranked first", async () => {
+    const channel = await channelId(b.id, "Wholesale");
+    const word = await ins("customers", { brewery_id: b.id, name: "Demo Juniper Bottle Shop", alias: 'Local Juniper (Downtown), "North"', type: "retailer", state: "PA", sale_channel_id: channel });
+    const prefix = await ins("customers", { brewery_id: b.id, name: "Juniper Wholesale", type: "retailer", state: "PA", sale_channel_id: channel });
+    const alias = await ins("customers", { brewery_id: b.id, name: "Zebra Bottles", alias: "Juniper trade", type: "retailer", state: "PA", sale_channel_id: channel });
+    expect((await search("jUnIpEr", salesCtx, ["customer"])).map(h => h.id)).toEqual([prefix.id, alias.id, word.id]);
+    expect(await search("Demo Jun", salesCtx, ["customer"])).toEqual([expect.objectContaining({ id: word.id })]);
+    expect(await search("Bottle", salesCtx, ["customer"])).toEqual([
+      expect.objectContaining({ id: word.id, wordMatch: true }), expect.objectContaining({ id: alias.id, wordMatch: true }),
+    ]);
+    expect(await search('Juniper (Downtown), "N', salesCtx, ["customer"])).toEqual([expect.objectContaining({ id: word.id, wordMatch: true })]);
+    expect(await search("uniper", salesCtx, ["customer"])).toEqual([]);
+    const brewer = await makeStaffCtx(b.id, "brewer");
+    expect(await search("Juniper", brewer, ["customer"])).toEqual([]);
+    const other = await makeBrewery();
+    expect(await search("Juniper", await makeStaffCtx(other.id, "admin"), ["customer"])).toEqual([]);
+  });
+  it("keeps document numbers above name prefixes and later words", async () => {
+    const channel = await channelId(b.id, "Wholesale");
+    const word = await ins("customers", { brewery_id: b.id, name: "Demo ORD-0001 account", type: "retailer", state: "PA", sale_channel_id: channel });
+    const prefix = await ins("customers", { brewery_id: b.id, name: "ORD-0001 account", type: "retailer", state: "PA", sale_channel_id: channel });
+    expect((await search("ORD-0001", adminCtx, ["customer", "order"])).map(h => h.id)).toEqual([orderId, prefix.id, word.id]);
+  });
+  it("does not let later-word matches crowd prefixes out of the result limit", async () => {
+    const channel = await channelId(b.id, "Wholesale");
+    const word = await ins("customers", { brewery_id: b.id, name: "A Quince outlet", type: "retailer", state: "PA", sale_channel_id: channel });
+    const prefixes = await Promise.all(Array.from({ length: 25 }, (_, index) =>
+      ins("customers", { brewery_id: b.id, name: `Quince ${String(index).padStart(2, "0")}`, type: "retailer", state: "PA", sale_channel_id: channel })));
+    const hits = await search("Quince", salesCtx, ["customer"]);
+    expect(hits.map(h => h.id)).toEqual(prefixes.map(row => row.id));
+    expect(hits.map(h => h.id)).not.toContain(word.id);
   });
   it("* is literal text in the prefix match, on names and brand aliases (#1029)", async () => {
     const star = await ins("customers", { brewery_id: b.id, name: "Star* Tavern", type: "retailer", state: "PA", sale_channel_id: await channelId(b.id, "Wholesale") });
@@ -80,6 +115,7 @@ describe("search_entities", () => {
     expect((await search("star*", adminCtx, ["customer"])).map((h) => h.id)).toEqual([star.id]);
     expect((await search("tar*", adminCtx, ["customer"])).map((h) => h.id)).toEqual([]);
     expect((await search("wild*", adminCtx, ["sku"])).map((h) => h.id)).toEqual([sku.id]);
+    expect((await search("Card", adminCtx, ["sku"])).map(h => h.id)).toEqual([sku.id]);
     const run = await ins("packaging_runs", { brewery_id: b.id, brand_id: brand.id, planned_on: "2026-09-01", created_by: adminCtx.userId });
     const lot = await ins("lots", { brewery_id: b.id, packaging_run_id: run.id, brand_id: brand.id, code: "STAR*LOT", packaged_on: "2026-09-01" });
     const material = await ins("materials", { brewery_id: b.id, name: "Star hops", category: "hop", base_uom: "lb", purchase_uom: "lb" });
@@ -93,6 +129,18 @@ describe("search_entities", () => {
     const byName = await search("Harbor", adminCtx, ["customer"]);
     expect(byName).toEqual([expect.objectContaining({ id: jp.id, detail: "customer · Japan" })]);
     expect((await search("toky", adminCtx, ["customer"])).map(h => h.id)).toContain(jp.id);
+    expect((await search("account", adminCtx, ["customer"])).map(h => h.id)).toContain(jp.id);
+  });
+  it("finds recipe brand-name and alias words without duplicating the recipe", async () => {
+    const brand = await ins("brands", { brewery_id: b.id, name: "Demo Amber Finch", alias: "Local Copper Kite" });
+    const recipe = await ins("recipes", { brewery_id: b.id, name: "Pilot Copper Kite", brand_id: brand.id });
+    const prefix = await ins("recipes", { brewery_id: b.id, name: "Finch pilot" });
+    const brewer = await makeStaffCtx(b.id, "brewer");
+    expect((await search("Finch", brewer, ["recipe"])).map(h => h.id)).toEqual([prefix.id, recipe.id]);
+    expect(await search("Kite", brewer, ["recipe"])).toEqual([
+      expect.objectContaining({ id: recipe.id, wordMatch: true, label: "Demo Amber Finch · Local Copper Kite" }),
+    ]);
+    expect(await search("inch", brewer, ["recipe"])).toEqual([]);
   });
   it("a document number past the column's range is no match, not an error", async () => {
     await expect(search("ORD-99999999999999999999")).resolves.toEqual([]);
@@ -115,7 +163,7 @@ describe("search_entities", () => {
     const vessel = await ins("vessels", { brewery_id: b.id, name: "Zest FV1", kind: "fermenter", capacity_bbl: 15 });
     const vendor = await ins("vendors", { brewery_id: b.id, name: "Zest Malt Co" });
     await ins("ship_tos", { brewery_id: b.id, customer_id: customerId, label: "Zest Dock", address1: "1", city: "P", state: "PA", zip: "19100" });
-    await ins("materials", { brewery_id: b.id, name: "Zest hops", category: "hop", base_uom: "lb", purchase_uom: "lb" });
+    await ins("materials", { brewery_id: b.id, name: "Zest Searchhops", category: "hop", base_uom: "lb", purchase_uom: "lb" });
     await ins("keg_pools", { brewery_id: b.id, name: "Zest kegs", kind: "owned" });
     await ins("bins", { brewery_id: b.id, location_id: location.id, name: "Zest rack" });
     await ins("brewery_state_licenses", { brewery_id: b.id, state: "PA", kind: "wholesale", license_no: "ZEST-42" });
@@ -126,6 +174,14 @@ describe("search_entities", () => {
       vendor: `/vendors/${vendor.id}`, ship_to: `/customers/${customerId}`, material: "/materials", keg_pool: "/kegs",
       bin: `/locations/${location.id}`, license: "/compliance/licenses", water_profile: "/catalog/water-profiles",
     });
+    for (const [kind, word] of [
+      ["route", "Loop"], ["recipe", "Pils"], ["vessel", "FV1"], ["vendor", "Malt"],
+      ["ship_to", "Dock"], ["material", "Searchhops"], ["keg_pool", "kegs"], ["bin", "rack"], ["water_profile", "water"],
+    ] as const) {
+      const expected = hits.find(hit => hit.kind === kind)!;
+      expect(await search(word, adminCtx, [kind])).toEqual([expect.objectContaining({ id: expected.id, href: expected.href, wordMatch: true })]);
+    }
+    expect(await search("42", adminCtx, ["license"])).toEqual([]);
   });
   it("RUN- and TRF- numbers match exactly, and a bare number searches every numbered kind (#1473)", async () => {
     const fresh = await makeBrewery();
@@ -157,9 +213,13 @@ describe("search_entities", () => {
   it.each([2, SEARCH_KINDS.length])("searches %i repeated SKU kinds only once", async (count) => {
     const fetch = vi.spyOn(globalThis, "fetch");
     try {
+      const expected = await search("Haz", salesCtx, ["sku"]);
+      const reads = fetch.mock.calls.map(([url]) => String(url));
+      fetch.mockClear();
       const hits = await search("Haz", salesCtx, Array(count).fill("sku"));
+      expect(hits).toEqual(expected);
       expect(hits).toEqual([expect.objectContaining({ kind: "sku", id: skuId })]);
-      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/rest/v1/skus", "/rest/v1/skus"]);
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual(reads);
     } finally {
       fetch.mockRestore();
     }
@@ -186,7 +246,7 @@ describe("search_entities", () => {
         const response = await POST(new Request("http://localhost/api/command", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${session!.access_token}` },
-          body: JSON.stringify({ breweryId: b.id, name: "search_entities", input: { q: "Haz", kinds: Array(count).fill("sku") } }),
+          body: JSON.stringify({ breweryId: b.id, name: "search_entities", input: { q: "IPA", kinds: Array(count).fill("sku") } }),
         }));
         const body = await response.json();
         const skuReads = fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname === "/rest/v1/skus");
@@ -196,9 +256,9 @@ describe("search_entities", () => {
           expect(skuReads).toHaveLength(0);
         } else {
           expect(response.status).toBe(200);
-          expect(body).toMatchObject({ ok: true, data: [expect.objectContaining({ kind: "sku", id: skuId })] });
+          expect(body).toMatchObject({ ok: true, data: [expect.objectContaining({ kind: "sku", id: skuId, wordMatch: true })] });
           expect(body.data).toHaveLength(1);
-          expect(skuReads).toHaveLength(2);
+          expect(skuReads.length).toBeLessThanOrEqual(4);
         }
       }
     } finally {

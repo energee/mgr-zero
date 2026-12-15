@@ -38,6 +38,8 @@ export function FermentationReadingView({
   unit,
   timeZone,
   prior,
+  priorAt,
+  overdueSince,
   locked = false,
   busy = false,
   error,
@@ -51,6 +53,8 @@ export function FermentationReadingView({
   unit: GravityUnit;
   timeZone: string;
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
+  priorAt?: string;
+  overdueSince?: string | null;
   locked?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -69,6 +73,8 @@ export function FermentationReadingView({
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
       </p>
+      {overdueSince ? E.note(`Reading overdue since ${overdueSince}`, "alert") : overdueSince === null ? E.info("No reading overdue.") : null}
+      {priorAt && E.fld("Last reading", priorAt)}
       <fieldset disabled={locked || busy} className="flex flex-col gap-4">
         {/* The time defaults to now, so it stays folded until someone changes it (#1508). */}
         <details className="flex flex-col gap-2">

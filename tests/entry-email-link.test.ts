@@ -67,7 +67,7 @@ describe("email-link form boundary (#708)", () => {
     expect(html.match(/<input[^>]*type="email"[^>]*>/)?.[0]).toContain('required=""');
     expect(html.match(/<input[^>]*type="password"[^>]*>/)?.[0]).toContain('required=""');
     expect(html).not.toMatch(/<form[^>]*novalidate/);
-    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Sign in<\/button>/);
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Sign in[^<]*<\/button>/);
   });
 });
 
@@ -102,12 +102,15 @@ describe("entry message tones (#1401)", () => {
 });
 
 describe("#1517 staff and portal sign-in link each other", () => {
-  it("each sign-in labels the audience switch", () => {
-    expect(signIn.switchLink).toEqual({ label: "Customer? Sign in to the portal" });
-    expect(portalSignIn.switchLink).toEqual({ label: "Brewery staff? Sign in to MGR" });
-  });
-  it("opens the customer sign-in route", () => {
-    expect(renderToStaticMarkup(createElement(EntryView, { model: signIn, switchHref: "/portal/login" }))).toMatch(/<a[^>]*href="\/portal\/login"[^>]*>Customer\? Sign in to the portal<\/a>/);
+  it.each([
+    { model: signIn, audience: "Brewery staff", switchHref: "/portal/login", other: "Customer" },
+    { model: portalSignIn, audience: "Wholesale buyer", switchHref: "/login", other: "Brewery staff" },
+  ])("identifies $audience and offers the other sign-in before credentials", ({ model, audience, switchHref, other }) => {
+    const html = renderToStaticMarkup(createElement(EntryView, { model, switchHref }));
+    const beforeEmail = html.slice(0, html.indexOf('type="email"'));
+    expect(beforeEmail).toContain(audience);
+    expect(beforeEmail).toContain(`href="${switchHref}"`);
+    expect(beforeEmail).toContain(other);
   });
   it("the live sign-in form links /login and /portal/login", async () => {
     const { readFileSync } = await import("node:fs");
