@@ -132,8 +132,10 @@ export function clearWorkingCart(storage: CartStorage, scope: PortalScope) {
 }
 /** The saved cart for this scope, or null when none, expired or unreadable.
  *  Packages no longer in the catalog are dropped and named in `removed`; a
- *  ship-to that no longer exists falls back to the account default. */
-export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
+ *  ship-to that no longer exists falls back to the account default.
+ *  `releasesClosed` names the ordered lines whose release is no longer offered:
+ *  those lines drop it, as a draft's do (reconcilePortalOrder). */
+export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
   let saved;
   try {
     const raw = storage().getItem(workingCartKey(scope));
@@ -145,12 +147,14 @@ export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, ite
   }
   const available = new Set(items.map(i => i.skuId));
   const kept = saved.lines.filter(l => available.has(l.skuId));
+  const closed = kept.filter(l => l.offer && !items.find(i => i.skuId === l.skuId)?.releases?.some(r => r.releaseId === l.offer));
   return {
     fields: { ...saved.fields, shipToId: shipTos.some(s => s.id === saved.fields.shipToId) ? saved.fields.shipToId : defaultShipToId(shipTos) },
     qty: Object.fromEntries(kept.map(l => [l.skuId, l.qty])),
-    offers: Object.fromEntries(kept.flatMap(l => l.offer ? [[l.skuId, l.offer]] : [])),
+    offers: Object.fromEntries(kept.flatMap(l => l.offer && !closed.includes(l) ? [[l.skuId, l.offer]] : [])),
     shipWith: saved.shipWith ?? {},
     removed: saved.lines.filter(l => !available.has(l.skuId)).map(l => l.name),
+    releasesClosed: closed.filter(l => Number(l.qty) > 0).map(l => l.name),
   };
 }
 export function cartLines(qty: Record<string, string>) {
