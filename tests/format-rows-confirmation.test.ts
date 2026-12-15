@@ -1,6 +1,6 @@
 // tests/format-rows-confirmation.test.ts — Save materials and Save contents say
 // they saved. Both sit inside the Edit format sheet, which stays open showing
-// the same rows, so nothing else marks a save.
+// the same rows, so nothing in the sheet marks a save.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
