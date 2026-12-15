@@ -36,7 +36,9 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
       qty: amount, fromBinId: selected?.bin_id, toBinId: value.toBinId, note: value.note || undefined,
     }),
     reset: () => setValue(EMPTY),
-    // The sheet closes onto bin rows that count kinds of stock, so most moves change nothing on the page.
+    // The bin rows behind the sheet count kinds of stock, not quantities, so a move into a bin that already
+    // holds the stock changes nothing there. This runs before reset, with the values submitted; `selected`
+    // is set whenever the form can submit.
     onSuccess: () => toast.success(`Moved ${amount} ${selected?.unit} of ${selected?.name} to ${binName(value.toBinId)}`),
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Move stock" trigger={<Button>Move stock</Button>}>
