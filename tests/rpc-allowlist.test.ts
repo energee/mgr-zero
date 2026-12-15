@@ -110,7 +110,7 @@ const AUTHENTICATED_RPCS = [
   "correct_packaging_material_record(uuid,uuid,text,jsonb,uuid)",
   "get_packaging_output_corrections(uuid,uuid)",
   "correct_packaging_run_outputs(uuid,uuid,uuid,text,numeric,jsonb,uuid,uuid,uuid)",
-  "complete_batch(uuid,uuid,uuid,numeric)",
+  "complete_batch(uuid,uuid,uuid,numeric,date)",
   "confirm_delivery(uuid,text,uuid,jsonb,text,text,boolean)",
   "check_in_refused_return(uuid,uuid,jsonb,uuid)",
   "confirm_order(uuid,uuid)",
