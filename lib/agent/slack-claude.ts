@@ -58,7 +58,7 @@ function validateCall(value: unknown, operations: ReturnType<typeof operationsFo
   return call;
 }
 
-/** The one invalid input the model may correct: nothing was sent, and the round limit bounds the retries. */
+/** The one invalid input the model may correct: nothing was sent, and only one retry is allowed per run. */
 function overLengthReply(block: Record<string, unknown>) {
   if (block.name !== "reply_in_slack_thread") return false;
   const text = (block.input as { text?: unknown } | null)?.text;
