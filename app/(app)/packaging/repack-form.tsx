@@ -12,6 +12,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { toast } from "sonner";
 import { classifyCommandFailure, command } from "@/lib/commands/client";
 import type { BinMoveStock } from "@/lib/commands/inventory";
 import { useBrewery } from "@/lib/brewery-provider";
@@ -45,6 +46,8 @@ export function RepackForm({ locations, bins, parents, formatsHref, autoOpen = f
     defaultOpen: autoOpen,
     build: () => ({ locationId, binId, parentSkuId, parentQty: Number(qty), childSkuId: child?.skuId ?? "", childQty: Number(qty) * (child?.quantity ?? 0), lotId: chosenLot || undefined }),
     reset: () => { setLocationId(""); setBinId(""); setParentSkuId(""); setLotId(""); setQty(""); setStock([]); setStockError(null); setSubmitted(false); },
+    // The form closes on success and Packaging lists runs, not stock.
+    onSuccess: () => toast.success("Repack recorded"),
   });
   useEffect(() => {
     if (!locationId || !form.open) return;
