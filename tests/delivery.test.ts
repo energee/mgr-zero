@@ -248,7 +248,7 @@ describe("save_route and list_routes", () => {
 });
 
 describe("depart, confirm, and return a route", () => {
-  it("rejects invalid refused quantities without closing the stop, then records a valid refusal (#1386)", async () => {
+  it("rejects invalid refusals, then lets an on-delivery invoice return its accepted quantity (#1386)", async () => {
     const sh = await shipment(2, "on_delivery");
     const { routeId } = await runCommand("save_route", { deliveryDate: "2026-10-25", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, adminCtx);
@@ -270,6 +270,19 @@ describe("depart, confirm, and return a route", () => {
     expect((await admin.from("deliveries").select("outcome").eq("id", stop.id).single()).data?.outcome).toBe("partial");
     const invoice = (await admin.from("invoices").select("id").eq("shipment_id", sh).single()).data!;
     expect((await admin.from("invoice_lines").select("qty").eq("invoice_id", invoice.id).eq("kind", "sku")).data).toEqual([{ qty: 1 }]);
+    const readInvoice = async () => await runCommand("get_invoice", { invoiceId: invoice.id }, adminCtx) as {
+      lines: { id: string; kind: string; qty_returnable: number; qty_creditable: number }[];
+    };
+    const billed = (await readInvoice()).lines;
+    expect(billed.find(line => line.kind === "sku")).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
+    expect(billed.find(line => line.kind === "keg_deposit")).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
+    await runCommand("return_shipment", {
+      invoiceId: invoice.id, locationId: whId, reason: "unsold",
+      lines: [{ invoiceLineId: billed.find(line => line.kind === "sku")!.id, qty: 1 }],
+    }, adminCtx);
+    const returned = (await readInvoice()).lines;
+    expect(returned.find(line => line.kind === "sku")).toMatchObject({ qty_returnable: 0, qty_creditable: 0 });
+    expect(returned.find(line => line.kind === "keg_deposit")).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
   });
 
   it("walks a mixed route: the driver departs, Today names the next stop, a transfer stop confirms without an invoice, return waits for the last stop", async () => {

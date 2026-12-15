@@ -1124,6 +1124,12 @@ isOneToOne: false
       referencedRelation: "invoice_lines"
       referencedColumns: ["id","brewery_id"]
     },{
+      foreignKeyName: "invoice_lines_credited_invoice_line_id_brewery_id_fkey"
+      columns: ["credited_invoice_line_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "invoice_lines_with_returns"
+      referencedColumns: ["id","brewery_id"]
+    },{
       foreignKeyName: "invoice_lines_invoice_id_brewery_id_fkey"
       columns: ["invoice_id","brewery_id"]
 isOneToOne: false
@@ -4216,6 +4222,68 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "breweries"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"invoice_lines_with_returns": {
+                  Row: {
+                    "amount_cents": number | null,"brewery_id": string,"credited_invoice_line_id": string | null,"description": string,"id": string,"invoice_id": string,"keg_pool_id": string | null,"keg_size": Database["public"]['Enums']["keg_size"] | null,"kind": Database["public"]['Enums']["invoice_line_kind"],"order_line_id": string | null,"qty": number,"qty_creditable": number | null,"qty_returnable": number | null,"sku_id": string | null,"unit_price_cents": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "invoice_lines_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_lines_credited_invoice_line_id_brewery_id_fkey"
+      columns: ["credited_invoice_line_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "invoice_lines"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_credited_invoice_line_id_brewery_id_fkey"
+      columns: ["credited_invoice_line_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "invoice_lines_with_returns"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_invoice_id_brewery_id_fkey"
+      columns: ["invoice_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "invoice_totals"
+      referencedColumns: ["invoice_id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_invoice_id_brewery_id_fkey"
+      columns: ["invoice_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_keg_pool_id_brewery_id_fkey"
+      columns: ["keg_pool_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "keg_pools"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_order_line_id_brewery_id_fkey"
+      columns: ["order_line_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "order_lines"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_sku_id_brewery_id_fkey"
+      columns: ["sku_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "sku_prices"
+      referencedColumns: ["sku_id","brewery_id"]
+    },{
+      foreignKeyName: "invoice_lines_sku_id_brewery_id_fkey"
+      columns: ["sku_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "skus"
+      referencedColumns: ["id","brewery_id"]
     }
                   ]
                 },"invoice_totals": {
