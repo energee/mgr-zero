@@ -20,8 +20,6 @@ import type { StopDoc } from "@/lib/commands/delivery";
 import { routePlanEdited } from "@/lib/mgr/route-view";
 import { driverOptions, type Driver, type Route } from "./labels";
 
-const savedStops = (route: Route) => Object.fromEntries(route.stops.map((s) => [s.shipment_id ?? s.stock_transfer_id ?? "", s.stop_no]));
-
 export function RouteForm({ route, candidates, drivers, today, add }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string }) {
   const router = useRouter();
   const [deliveryDate, setDeliveryDate] = useState(route?.delivery_date ?? today);
@@ -29,7 +27,7 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
   const [vehicle, setVehicle] = useState(route?.vehicle ?? "");
   const [name, setName] = useState(route?.name ?? "");
   const [stops, setStops] = useState<Record<string, number>>(() => {
-    if (route) return savedStops(route);
+    if (route) return Object.fromEntries(route.stops.map((s) => [s.shipment_id ?? s.stock_transfer_id ?? "", s.stop_no]));
     // ?add= ticks a document only when this route can take it.
     return add && candidates.some((c) => c.id === add) ? { [add]: 1 } : {};
   });
@@ -40,16 +38,18 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
     id: route?.id, name: name || undefined, deliveryDate, driverUserId: driverUserId || undefined, vehicle: vehicle || undefined, note: route?.note ?? undefined,
     stops: candidates.filter((c) => c.id in stops).map((c) => ({ [c.kind === "shipment" ? "shipmentId" : "stockTransferId"]: c.id, stopNo: stops[c.id] })),
   });
-  // Depart route departs the saved route, so it waits while the form holds an edit that is not saved.
-  const edited = route !== null && routePlanEdited(
-    { date: deliveryDate, driverId: driverUserId, vehicle, name, selection: stops },
-    { date: route.delivery_date, driverId: route.driver_user_id ?? "", vehicle: route.vehicle ?? "", name: route.name ?? "", selection: savedStops(route) },
-  );
+  // Depart route departs the saved route, so it waits while the form differs from the plan last saved:
+  // the one the page opened on, then each one a save sent. The refreshed route arrives after the save
+  // answers, so comparing with it would hold Depart route for a moment under the saved message.
+  const plan = { date: deliveryDate, driverId: driverUserId, vehicle, name, selection: stops };
+  const [savedPlan, setSavedPlan] = useState(plan);
+  const edited = route !== null && routePlanEdited(plan, savedPlan);
   function save() {
     void run("save_route", input(), (data) => {
-      if (!route) router.push(`/routes/${(data as { routeId: string }).routeId}`);
+      if (!route) return router.push(`/routes/${(data as { routeId: string }).routeId}`);
+      setSavedPlan(plan);
       // An open route stays on the same fields after a save, so the message is the sign it saved.
-      else toast.success("Route plan saved");
+      toast.success("Route plan saved");
     });
   }
   return <RouteView model={{

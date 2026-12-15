@@ -23,19 +23,19 @@ export type RouteViewModel = {
   selection: Record<string, number>;
   saved?: boolean;
   savedDriverId?: string | null;
-  /** The form differs from the saved route (routePlanEdited), so Depart route waits for a save. */
+  /** The form differs from the plan last saved (routePlanEdited), so Depart route waits for a save. */
   edited?: boolean;
 };
 
 /** The five things Save route plan writes; "" is a value not set. */
 export type RoutePlan = { date: string; driverId: string; vehicle: string; name: string; selection: Record<string, number> };
 
-/** Whether the form differs from the saved route. Depart route departs the saved route, so an
- *  unsaved edit would be left behind. Vehicle and name compare trimmed, as save_route stores them. */
+/** Whether the form differs from the plan last saved. Depart route departs the saved route, so an
+ *  unsaved edit would be left behind. */
 export function routePlanEdited(form: RoutePlan, saved: RoutePlan): boolean {
   const stops = (plan: RoutePlan) => JSON.stringify(Object.entries(plan.selection).sort());
-  return form.date !== saved.date || form.driverId !== saved.driverId || form.vehicle.trim() !== saved.vehicle
-    || form.name.trim() !== saved.name || stops(form) !== stops(saved);
+  return form.date !== saved.date || form.driverId !== saved.driverId || form.vehicle !== saved.vehicle
+    || form.name !== saved.name || stops(form) !== stops(saved);
 }
 
 export function toggleRouteStop(selection: Record<string, number>, id: string, on: boolean) {

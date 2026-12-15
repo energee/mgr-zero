@@ -139,10 +139,10 @@ describe("Route", () => {
     expect(toggleRouteStop(selected, "a", false)).toEqual({ b: 5 });
     expect(selected).toEqual({ a: 2, b: 5 });
   });
-  it("knows a plan that differs from the saved route, comparing vehicle and name as save_route stores them", () => {
+  it("knows a plan that differs from the one last saved, whatever order its stops were ticked in", () => {
     const saved = { date: "2026-10-27", driverId: "u1", vehicle: "Van 1", name: "", selection: { a: 1, b: 2 } };
     expect(routePlanEdited(saved, saved)).toBe(false);
-    expect(routePlanEdited({ ...saved, vehicle: " Van 1 ", name: " ", selection: { b: 2, a: 1 } }, saved)).toBe(false);
+    expect(routePlanEdited({ ...saved, selection: { b: 2, a: 1 } }, saved)).toBe(false);
     const edits: Partial<RoutePlan>[] = [{ date: "2026-10-28" }, { driverId: "u2" }, { vehicle: "Van 2" }, { name: "North" }, { selection: { a: 1 } }, { selection: { a: 2, b: 1 } }, { selection: { a: 1, b: 2, c: 3 } }];
     for (const edit of edits) expect(routePlanEdited({ ...saved, ...edit }, saved)).toBe(true);
   });
@@ -160,7 +160,7 @@ describe("Route", () => {
     expect(html).toContain("Plan changed");
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
     expect(html).toMatch(/<input[^>]*type="number"[^>]*disabled/);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Depart route/);
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
     expect(html).toContain("Assign a driver and save before departing");
     const empty = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {} } }));
     expect(empty).not.toContain("Depart route");
