@@ -2,6 +2,8 @@
 -- reply. The intent is recorded before GitHub is called, so a lost answer is
 -- never replayed. Only the service writes the confirmed issue number. A filed
 -- issue, like a proposal, needs its reply before the batch can finish.
+-- The issue is public, so a run that has read MGR data cannot file one: text
+-- planted in a record must not be able to steer that data into the issue.
 create or replace function private.slack_routine_step(p_brewery uuid, p_run uuid, p_tool text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -47,6 +49,9 @@ begin
   requested := r.events @> '[{"tool":"request_feature"}]';
   select (e->>'proposalId')::uuid into proposal from jsonb_array_elements(r.events) e where e ? 'proposalId' limit 1;
   select (e->>'featureIssue')::integer into feature from jsonb_array_elements(r.events) e where e ? 'featureIssue' limit 1;
+  if p_tool='request_feature' and r.events @> '[{"tool":"run_query"}]' then
+    raise exception 'A feature request cannot follow a query in the same run. No request filed.' using errcode='MG409';
+  end if;
   if (p_tool in ('propose_command','request_feature') and (proposed or requested or replied))
     or (p_tool='reply_in_slack_thread' and (replied or (proposed and proposal is null)))
     or (p_tool='react_to_slack_message' and r.events @> '[{"tool":"react_to_slack_message"}]')

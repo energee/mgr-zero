@@ -53,6 +53,10 @@ export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line 
   + "Say only what a tool result confirmed. "
   + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
 
+/** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
+export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed” and “Logged a feature request”. MGR writes them.";
+
 /** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
 export function plainLine(max: number) {
   // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
@@ -64,7 +68,7 @@ export const slackReply = z.strictObject({
   purpose: z.enum(["clarify", "confirm", "proposal", "feature"]),
   text: plainLine(SLACK_REPLY_MAX)
     // Whatever the purpose, the model gives only the words after the claim, so it cannot write the claim itself.
-    .refine(text => !/^(i proposed|logged a feature request)/i.test(text), "Leave out “I proposed” and “Logged a feature request”. MGR writes them.")
+    .refine(text => !SLACK_CLAIM.test(text), SLACK_CLAIM_REFUSAL)
     .describe(`${SLACK_REPLY_STYLE} For proposals, give only the words after “I proposed”, like “adding West as a warehouse”. `
     + "For feature requests, give only the words after “Logged a feature request:”, like “several additions at once on the additions page”."),
   // The server fills these from the run. A model never supplies them.

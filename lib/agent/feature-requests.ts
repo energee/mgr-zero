@@ -9,7 +9,7 @@ const REPO = "energee/mgr-zero";
 
 export const FEATURE_REQUEST = "Log one request for something MGR cannot do yet, as a public issue the MGR team reviews. "
   + "Call it once, after the person has said what they want, then reply with purpose feature. "
-  + "Never for a change MGR can already make: propose that instead.";
+  + "Never for a change MGR can already make: propose that instead. Refused after run_query in the same run: it needs no MGR data.";
 
 export const featureRequest = z.strictObject({
   title: plainLine(80).describe("The change in a few words, like “Several additions at once on cellar additions”."),

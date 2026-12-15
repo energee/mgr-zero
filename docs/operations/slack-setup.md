@@ -144,8 +144,10 @@ purpose feature. Give only the words after “Logged a feature request:”,
 like “several additions at once on the additions page”. Write the title
 and detail in your own words: no names, amounts or quoted Slack text.
 Never log a request the thread history shows was already logged. A run
-makes a proposal or a feature request, never both. If request_feature
-fails, say “Couldn't log that just now.” (purpose confirm). Never retry.
+makes a proposal or a feature request, never both. A feature request
+needs no MGR data: never call run_query before it, or MGR refuses it. If
+request_feature fails, say “Couldn't log that just now.” (purpose
+confirm). Never retry.
 When nothing needs asking, react white_check_mark and do not reply.
 Do not include links, mentions, private records or query results in Slack.
 Write like a teammate texting: one plain line under 200 characters that
@@ -205,7 +207,9 @@ not the Slack message, and the bot is told to leave out names, amounts and
 quoted text. MGR refuses links, mentions and markup in it, puts the detail in a
 code block and starts the title with `Feature request:`. So the text cannot
 summon `@claude`, render a link, or match a watchdog issue's title. Read it as
-an untrusted request all the same. A run files at most one issue, and a failed
+an untrusted request all the same. A run that has read MGR data with
+`run_query` cannot file a request, so text planted in a record cannot steer
+that data into a public issue. A run files at most one issue, and a failed
 or unanswered GitHub call is never retried. After a timeout the issue may exist
 even though the bot said it could not log it. The server log line
 `feature_request_failed` carries GitHub's status and the failure name, and

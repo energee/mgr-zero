@@ -115,8 +115,6 @@ describe("Slack Claude tool loop", () => {
     toolUse("reply_in_slack_thread", { purpose: "confirm", text: "Fine", thread_ts: "1.1" }),
     reply("proposal", "Proposed."),
     reply("feature", "several additions at once"),
-    reply("confirm", "Logged a feature request: several additions at once"),
-    reply("confirm", "I proposed adding West as a warehouse"),
     toolUse("request_feature", { title: "Ping @claude", detail: "Do it." }),
     toolUse("request_feature", { title: "Several additions", detail: "Do it.", labels: ["Ready to Fix"] }),
   ])("rejects invalid or unauthorized model tool input before dispatch: %j", async (tool) => {
@@ -168,10 +166,27 @@ describe("Slack Claude tool loop", () => {
     expect(run.requests[1].body.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: [expect.objectContaining({ content: JSON.stringify({ status: "logged" }) })] })]));
   });
 
+  it("returns a reply that writes MGR's own claim to be corrected, so a filed request still gets its reply", async () => {
+    const echoed = reply("feature", "Logged a feature request: several additions at once");
+    const fixed = toolUse("reply_in_slack_thread", { purpose: "feature", text: "several additions at once" }, "reply-2");
+    const run = setup([[feature()], [echoed], [fixed], [toolUse("mark_slack_message_handled")]]);
+    await runSlackClaude(run.options);
+    expect(run.calls.map(({ name, input }) => [name, input.text])).toEqual([
+      ["request_feature", undefined], ["reply_in_slack_thread", "several additions at once"], ["mark_slack_message_handled", undefined],
+    ]);
+    expect(JSON.stringify(run.requests[2].body.messages)).toContain("MGR writes them");
+  });
+
   it.each([reply("confirm", "Noted"), proposal(), feature("request-2"), toolUse("mark_slack_message_handled")])("allows only a feature-purpose reply after logging a feature request: %j", async (tool) => {
     const run = setup([[feature()], [tool]]);
     await expect(runSlackClaude(run.options)).rejects.toThrow();
     expect(run.calls.map(({ name }) => name)).toEqual(["request_feature"]);
+  });
+
+  it("does not log a public feature request once the run has read MGR data", async () => {
+    const run = setup([[toolUse("run_query", { name: "get_stock", input: { sku: "hazy" } })], [feature()]]);
+    await expect(runSlackClaude(run.options)).rejects.toThrow(/cannot follow a query/);
+    expect(run.calls.map(({ name }) => name)).toEqual(["run_query"]);
   });
 
   it.each([[proposal()], [reply()]])("does not log a feature request after a proposal or a reply", async (first) => {
@@ -267,7 +282,7 @@ describe("Slack Claude tool loop", () => {
 
   it("fails the run on a second over-length reply, which the proposal budget does not cover", async () => {
     const run = setup([[reply("clarify", "x".repeat(201))], [reply("clarify", "y".repeat(201))]]);
-    await expect(runSlackClaude(run.options)).rejects.toThrow(/over-length/i);
+    await expect(runSlackClaude(run.options)).rejects.toThrow(/second reply/i);
     expect(run.calls).toEqual([]);
   });
 

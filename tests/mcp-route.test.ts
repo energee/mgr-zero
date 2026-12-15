@@ -203,6 +203,14 @@ describe("/api/mcp", () => {
       expect((await failed("mark_slack_message_handled")).isError).toBeFalsy();
       expect(posts).toHaveLength(2);
       expect(issues).toHaveLength(1);
+
+      // A run that has read MGR data cannot publish: the issue is public.
+      githubStatus = 201;
+      const afterQuery = await start("1900000400.000001");
+      expect((await afterQuery("run_query", { name: "get_today" })).isError).toBeFalsy();
+      expect((await afterQuery("request_feature", request)).isError).toBe(true);
+      expect(issues).toHaveLength(1);
+      expect((await afterQuery("mark_slack_message_handled")).isError).toBeFalsy();
     } finally {
       await configure(false);
       vi.unstubAllGlobals();

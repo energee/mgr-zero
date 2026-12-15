@@ -989,7 +989,8 @@ The routine also needs **Bot replies and reactions** on to propose changes.
    just the words after “Logged a feature request:”. MGR files the request as
    a public issue for its team to review, so both fields take the same plain
    text as a reply and must hold no names, amounts or quoted Slack text. A run
-   allows one proposal or one feature request, and one reply. A reply may use
+   allows one proposal or one feature request, and one reply. `request_feature`
+   is refused once the run has called `run_query`, because the issue is public. A reply may use
    `proposal` or `feature` only after that step succeeded, and that reply is
    then required before the batch can be marked handled. After a failed
    `request_feature`, reply with `confirm` and do not call it again. Never
