@@ -71,6 +71,8 @@ describe("portal cart messages (#904)", () => {
     const empty = render("0");
     expect(empty).toContain("Before saving or reviewing this order, enter a quantity above zero.");
     expect(alerts(empty)).not.toContain("Before saving or reviewing this order");
+    expect(empty).not.toContain("bg-warning");
+    expect(empty).toContain("Your cart is empty");
   });
 });
 
