@@ -12,7 +12,7 @@ export type EntryViewModel = {
   secondaryEmailOnly?: boolean;
   link?: { label: string };
   /** The other audience's sign-in: staff and portal sign-in link each other. */
-  switchLink?: { label: string };
+  switchLink?: { label: string; description: string };
   info?: string;
   note?: string;
   error?: string;
@@ -22,23 +22,23 @@ export type EntryViewModel = {
 };
 
 export const signInModel: EntryViewModel = {
-  title: "Sign in",
+  title: "Brewery staff sign in",
   inputs: ["Email", "Password"],
   primary: "Sign in",
   pendingLabel: "Signing in…",
   secondary: "Email me a link",
   secondaryEmailOnly: true,
   link: { label: "Forgot password?" },
-  switchLink: { label: "Customer? Sign in to the portal" },
+  switchLink: { label: "Customer? Sign in to the portal", description: "Manage brewery operations and orders." },
 };
 
 export const portalSignInModel: EntryViewModel = {
-  title: "Sign in to your account",
+  title: "Wholesale buyer sign in",
   inputs: ["Email", "Password"],
-  primary: "Sign in",
+  primary: "Sign in to the portal",
   pendingLabel: "Signing in…",
   link: { label: "Forgot password?" },
-  switchLink: { label: "Brewery staff? Sign in to MGR" },
+  switchLink: { label: "Brewery staff? Sign in to MGR", description: "Order beer and check invoices." },
 };
 
 export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[]): EntryViewModel {

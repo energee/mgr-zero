@@ -10,6 +10,8 @@ import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { formatGravity, type GravityUnit } from "@/lib/mgr/gravity-unit";
+import { getReadingOverdueSince } from "@/lib/mgr/vessel-reading-status";
+import { formatDateTime } from "@/lib/date-format";
 import { notFound } from "next/navigation";
 import { readingIdentity } from "@/components/mgr/views/fermentation-reading";
 import { nextReadingHref, readingReturnHref } from "@/lib/mgr/fermentation-reading-view";
@@ -25,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ occupancy
 }
 
 type Occupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number };
-type Reading = { temp_f: number | null; gravity_plato: number | null; ph: number | null };
+type Reading = { at: string; temp_f: number | null; gravity_plato: number | null; ph: number | null };
 
 const getOccupancyReadingPageData = cache(async function getOccupancyReadingPageData(occupancyId: string) {
   const brewery = await getActiveBrewery();
@@ -38,11 +40,12 @@ const getOccupancyReadingPageData = cache(async function getOccupancyReadingPage
 export default async function OccupancyReadingPage({ params, searchParams }: { params: Promise<{ occupancyId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
   const [{ occupancyId }, { from }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, occupancy, occupancies } = await getOccupancyReadingPageData(occupancyId);
-  const [readings, gravityUnit, vessels] = await Promise.all([
+  const [readings, gravityUnit, vessels, overdueSince] = await Promise.all([
     runCommand("list_fermentation_readings", { occupancyId }, ctx),
     runCommand("get_gravity_unit", {}, ctx),
     runCommand("list_vessels", {}, ctx),
-  ]) as [Reading[], { effective: GravityUnit }, OrderedVessel[]];
+    getReadingOverdueSince(brewery.id, occupancyId),
+  ]) as [Reading[], { effective: GravityUnit }, OrderedVessel[], string | null];
   const next = nextTankOccupancy(vessels, occupancies, occupancyId);
 
   return (
@@ -55,6 +58,8 @@ export default async function OccupancyReadingPage({ params, searchParams }: { p
         unit={gravityUnit.effective}
         timeZone={brewery.timeZone}
         roles={brewery.roles}
+        priorAt={readings[0] ? formatDateTime(readings[0].at, brewery.timeZone) : undefined}
+        overdueSince={overdueSince ? formatDateTime(overdueSince, brewery.timeZone) : null}
         openByDefault
         returnHref={readingReturnHref(from, occupancy.vessel_id)}
         nextHref={next ? nextReadingHref(from, next) : undefined}

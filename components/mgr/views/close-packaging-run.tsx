@@ -3,6 +3,7 @@
 // components/mgr/views/close-packaging-run.tsx — Close packaging run.
 // The page supplies the action for the run's current state.
 import type { ReactNode } from "react";
+import { FieldGroup } from "@/components/ui/field";
 import { PlanCancelled } from "./plan-actions";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
@@ -24,7 +25,16 @@ export function ClosePackagingRunView({
     {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref)}
     {model.brand !== undefined ? E.fld("Brand", model.brand) : null}
     {model.plannedOn !== undefined ? E.fld(model.cancelled ? "Cancelled" : "Planned", formatDate(model.plannedOn)) : null}
-    {model.plannedOutputs ? <>{E.fld("Source", model.source ?? "No source yet")}{E.ttl("Planned outputs")}{E.tbl(["SKU", "Planned units", "Actual units"], model.plannedOutputs, ["l", "r", "r"])}</> : null}
+    {model.source !== undefined ? E.fld("Source", model.source) : null}
+    {model.plannedOutputs ? <>
+      {E.ttl("Planned outputs")}
+      <div className="hidden md:block">{E.tbl(["SKU", "Planned units", "Recorded units"], model.plannedOutputs, ["l", "r", "r"])}</div>
+      <div className="flex flex-col gap-3 md:hidden">{model.plannedOutputs.map(([name, planned, recorded], index) => <section key={index} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
+        {E.ttl(name)}
+        {E.fld("Planned units", planned)}
+        {E.fld("Recorded units", recorded)}
+      </section>)}</div>
+    </> : null}
   </>;
   return (
     <>
@@ -48,9 +58,18 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
 }) {
   const reason = retry ? null : packagingCloseReason(model);
   return <div className="flex flex-col gap-3">
+    {E.ttl("Outputs")}
+    {E.info("Prefilled quantities are suggestions, not saved actuals. Nothing is recorded until you close the run.")}
+    <div className="hidden md:block">{E.tbl(["SKU", "Planned units", "Recorded units"], model.outputs.map(row => [row.name, row.planned, row.recorded ?? "Not recorded"]), ["l", "r", "r"])}</div>
+    <FieldGroup>{model.outputs.map(row => <section key={row.id} className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 wrap-anywhere">
+      {E.ttl(row.name)}
+      <div className="md:hidden">
+        {E.fld("Planned units", row.planned.toLocaleString("en-US"))}
+        {E.fld("Recorded units", row.recorded === null ? "Not recorded" : row.recorded.toLocaleString("en-US"))}
+      </div>
+      {E.edit("Actual units to record", row.qty, "number", undefined, { "aria-label": `Actual units to record · ${row.name}`, min: 0, step: row.whole ? 1 : "any", disabled, required: true, onChange: value => onOutput?.(row.id, value) })}
+    </section>)}</FieldGroup>
     {E.edit("Barrels drawn", model.bblDrawn, "number", undefined, { min: 0, step: "any", disabled, required: true, onChange: value => onField?.("bblDrawn", value) })}
-    {E.ttl("Actual outputs")}
-    {model.outputs.map(row => <div key={row.id}>{E.edit(`${row.name} actual`, row.qty, "number", undefined, { min: 0, step: "any", disabled, required: true, onChange: value => onOutput?.(row.id, value) })}</div>)}
     {E.edit("Lot code", model.lotCode, "text", undefined, { disabled, required: true, onChange: value => onField?.("lotCode", value) })}
     {E.edit("Packaged on", model.packagedOn, "date", undefined, { disabled, required: true, onChange: value => onField?.("packagedOn", value) })}
     {E.edit("Best by · optional", model.bestBy, "date", undefined, { disabled, onChange: value => onField?.("bestBy", value) })}

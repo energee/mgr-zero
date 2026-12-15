@@ -93,19 +93,21 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const removed = initial?.removed ?? working?.removed ?? [];
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
+  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const untouched = useRef({ fields, qty, offers, shipWith });
   useEffect(() => {
-    // Save edits only: re-saving the restored cart would restart its 7-day clock on every visit.
-    if (!keepWorking || (fields === untouched.current.fields && qty === untouched.current.qty && offers === untouched.current.offers && shipWith === untouched.current.shipWith)) return;
+    // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
+    const edited = fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
+    untouched.current = { fields, qty, offers, shipWith };
+    if (!keepWorking || attempt || !edited) return;
     saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);
-  }, [keepWorking, scope, fields, qty, offers, shipWith, items, cartStorage]);
+  }, [keepWorking, attempt, scope, fields, qty, offers, shipWith, items, cartStorage]);
   const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
-  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const ready = !recovery.error;
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [review, setReview] = useState(false);
-  // Delivery details opened from Review's Change: the PO, ship-to and date are frozen in the quote, so they are edited there.
+  // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
   const [detailsOpen, setDetailsOpen] = useState(false);
   // One quote per order the cart becomes (shipGroups), in ship order.
   const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
@@ -175,7 +177,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
             // A draft being submitted becomes the first order; the others are new.
             active = { scope, purpose, fields: { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines }, command: "portal_submit_quote", requestId: crypto.randomUUID(), input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId } : {}) } };
           } else {
-            const snapshot = { ...fields, requestedShipDate, lines: lines! };
+            // A draft keeps the buyer's date; release floors apply to each quoted order, not the whole saved cart.
+            const snapshot = { ...fields, lines: lines! };
             const plan = planDraftSync(draftId);
             active = { scope, purpose, fields: snapshot, command: plan.command, requestId: crypto.randomUUID(), input: { ...snapshot, ...identity, ...(plan.command === "portal_update_draft_order" ? { orderId: plan.orderId } : {}) } };
           }
@@ -221,9 +224,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           else if (stagedRest) clearWorkingCart(cartStorage, scope);
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
-        // The orders already placed leave the cart; the refused one and those after it stay to be fixed.
-        if (placed) setQty(left);
       }
+      // Confirmed orders leave memory too, including when a later request is uncertain.
+      // The working-cart effect must not persist that pending request's lines.
+      if (placed) setQty(left);
       const message = err instanceof Error ? err.message : "Order response could not be confirmed.";
       // The placed orders have left the cart, so their quotes no longer match it.
       if (placed) { setReview(false); setQuotes(null); }
@@ -265,6 +269,17 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     const model = { ...toQuotedReviewOrderViewProps(order.quote, { ...fields, requestedShipDate: order.requestedShipDate }, catalog), palletFit: shipment?.palletFit ?? shopModel.summary.palletFit };
     return { order, title: shipment?.title ?? "Order", model };
   }) ?? null;
+  const splitTotals = reviews && reviews.length > 1 ? {
+    count: reviews.length,
+    beforeTax: money(reviews.reduce((sum, { order }) => sum + order.quote.amountBeforeTaxCents, 0)),
+    estimated: reviews.every(({ model }) => model.estimatedTotal !== undefined)
+      ? money(reviews.reduce((sum, { order }) => sum + order.quote.totalCents!, 0))
+      : undefined,
+  } : null;
+  const placeLabel = splitTotals
+    ? `Place ${splitTotals.count} orders · ${splitTotals.estimated ?? splitTotals.beforeTax}${splitTotals.estimated ? "" : " before tax"}`
+    : reviews?.[0].model.placeVerb ?? "";
+  const placingLabel = splitTotals ? "Placing orders…" : "Placing order…";
   return <>
     <ShopView model={shopModel} section={section} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
       brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
@@ -292,13 +307,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
         {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
         {/* An empty cart is where every buyer starts, so it is a hint; a cart with lines and no ship-to is an alert. */}
-        {missingInput && (lines?.length ? E.info(missingInput, "alert") : E.note(missingInput))}
+        {missingInput && (lines?.length ? E.info(missingInput, "alert") : E.polite(missingInput))}
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
         {feedback}
       </>} />
     <CommandForm open={review && reviews !== null} onOpenChange={open => { setReview(open); if (!open) setQuotes(null); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
-      footer={reviews && E.pin(<ReviewOrderFooter label={reviews.length > 1 ? (busy ? "Placing orders…" : `Place ${reviews.length} orders`) : busy ? "Placing order…" : reviews[0].model.placeVerb}
+      footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
         disabled={disabled} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
       {reviews?.map(({ order, title, model }, index) => <Fragment key={order.shipsFrom}>
         {reviews.length > 1 ? E.group(title) : null}
@@ -306,6 +321,11 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           onQuantity={(id, value) => { setQty(prev => ({ ...prev, [id]: value })); backToEdit(); }}
           onChangeDetails={() => { backToEdit(); setDetailsOpen(true); }} messages={index === reviews.length - 1 ? feedback : undefined} />
       </Fragment>)}
+      {splitTotals ? <section aria-label="Combined order totals" className="flex flex-col border-t py-3">
+        {E.group(`Total for ${splitTotals.count} orders`)}
+        {E.fld("Before tax", splitTotals.beforeTax)}
+        {splitTotals.estimated ? E.fld("Estimated total", splitTotals.estimated) : E.info("Tax is pending for one or more orders. Your invoices will include the final tax and payable totals.")}
+      </section> : null}
     </CommandForm>
   </>;
 }

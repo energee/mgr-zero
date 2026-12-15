@@ -285,9 +285,9 @@ describe("#1516 the register leads with its invoices", () => {
     const html = draw();
     expect(html.indexOf("INV-1042")).toBeLessThan(html.indexOf("QuickBooks status"));
     expect(html.indexOf("INV-1042")).toBeLessThan(html.indexOf("SYNC"));
-    // Disconnected, Connect is the next step and stays above the rows.
     const off = draw({ connection: { connected: false, reconnect: true, detail: "Needs reconnect", canConnect: true, connectHref: "/settings/accounting" } });
-    expect(off.indexOf("Needs reconnect")).toBeLessThan(off.indexOf("INV-1042"));
+    expect(off.indexOf("QuickBooks needs reconnect")).toBeLessThan(off.indexOf("INV-1042"));
+    expect(off.indexOf('href="/settings/accounting"')).toBeGreaterThan(off.indexOf("INV-1042"));
   });
 
   it("offers All invoices and Unpaid, linked live and inert in the inventory", () => {
@@ -328,6 +328,19 @@ describe("Record payment from the register (#1506)", () => {
     expect(live).toContain("PAY-ledger");
     expect(live).not.toContain("PAY-actual");
     expect(renderToStaticMarkup(createElement(InvoicesView, { rows, recordPayment: null }))).not.toContain("Record payment");
+  });
+
+  it("keeps manual collection beside the balance without calling disconnected sync a payment requirement", () => {
+    const row = toInvoiceListRow({ ...ledger, local_paid_cents: 0 }, ["sales"], false, "UTC");
+    expect(row.payment).toBe("Unpaid");
+    expect(row.accounting).toBe("Not synced to QuickBooks");
+    const html = renderToStaticMarkup(createElement(InvoicesView, {
+      rows: [row], connection: { connected: false, configured: false, detail: "Not connected", canConnect: true },
+    }));
+    expect(html).toContain("Manual payments available in MGR");
+    expect(html).not.toMatch(/>Connect</);
+    expect(html).not.toContain("QuickBooks connection required");
+    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*Manual payment in MGR(?:(?!<\/td>)[\s\S])*<\/td>/);
   });
 
   it("the live register mounts the invoice page's form for a viewer who may record payments", () => {

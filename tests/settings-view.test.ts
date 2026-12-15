@@ -96,12 +96,34 @@ describe("Settings save readiness (#1316)", () => {
     expect(html.indexOf(">Accounting<")).toBeLessThan(html.indexOf(">Brewery details<"));
   });
 
-  it("links Sale channels from People and places", () => {
+  it("starts with Team, Locations and Import before any setup form", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, {
+      model: settingsDemo,
+      hrefs: { team: "/settings/team", locations: "/locations", import: "/settings/import" },
+    }));
+    const directory = html.match(/<nav aria-label="Settings directory"[\s\S]*?<\/nav>/)![0];
+    for (const href of ["/settings/team", "/locations", "/settings/import"]) {
+      expect(directory).toContain(`href="${href}"`);
+    }
+    expect(html.indexOf("</nav>")).toBeLessThan(html.indexOf("<form"));
+    expect(directory).toContain("Personal preferences are under Me.");
+  });
+
+  it("uses native section anchors and returns focus to each directory entry", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
+    for (const section of ["details", "sales", "connections", "ai", "tenancy"]) {
+      expect(html).toMatch(new RegExp(`<a id="settings-directory-${section}"[^>]*href="#settings-${section}"`));
+      expect(html).toMatch(new RegExp(`<h2 id="settings-${section}" tabindex="-1"`));
+      expect(html).toMatch(new RegExp(`<a[^>]*href="#settings-directory-${section}">Back to settings directory</a>`));
+    }
+  });
+
+  it("links Sale channels from Sales and fulfillment", () => {
     const html = renderToStaticMarkup(createElement(SettingsView, {
       model: settingsDemo, hrefs: { channels: "/settings/channels" },
     }));
-    const people = html.match(/<section aria-labelledby="settings-people"[\s\S]*?<\/section>/)?.[0];
-    expect(people).toMatch(/<a[^>]*href="\/settings\/channels"[^>]*>[\s\S]*?Sale channels/);
+    const sales = html.match(/<section aria-labelledby="settings-sales"[\s\S]*?<\/section>/)?.[0];
+    expect(sales).toMatch(/<a[^>]*href="\/settings\/channels"[^>]*>[\s\S]*?Sale channels/);
   });
 
   it("captions Water profiles without a source or target role (#1205)", () => {
