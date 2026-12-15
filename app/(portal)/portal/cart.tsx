@@ -93,14 +93,16 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const removed = initial?.removed ?? working?.removed ?? [];
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
+  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const untouched = useRef({ fields, qty, offers, shipWith });
   useEffect(() => {
-    // Save edits only: re-saving the restored cart would restart its 7-day clock on every visit.
-    if (!keepWorking || (fields === untouched.current.fields && qty === untouched.current.qty && offers === untouched.current.offers && shipWith === untouched.current.shipWith)) return;
+    // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
+    const edited = fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
+    untouched.current = { fields, qty, offers, shipWith };
+    if (!keepWorking || attempt || !edited) return;
     saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);
-  }, [keepWorking, scope, fields, qty, offers, shipWith, items, cartStorage]);
+  }, [keepWorking, attempt, scope, fields, qty, offers, shipWith, items, cartStorage]);
   const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
-  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const ready = !recovery.error;
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -221,9 +223,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           else if (stagedRest) clearWorkingCart(cartStorage, scope);
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
-        // The orders already placed leave the cart; the refused one and those after it stay to be fixed.
-        if (placed) setQty(left);
       }
+      // Confirmed orders leave memory too, including when a later request is uncertain.
+      // The working-cart effect must not persist that pending request's lines.
+      if (placed) setQty(left);
       const message = err instanceof Error ? err.message : "Order response could not be confirmed.";
       // The placed orders have left the cart, so their quotes no longer match it.
       if (placed) { setReview(false); setQuotes(null); }
