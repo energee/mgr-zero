@@ -186,7 +186,7 @@ Use Bash to collect raw timestamped job logs, not `gh run view --log`.
 ```bash
 set -euo pipefail
 logs=$(mktemp -d)
-runs=$(gh run list --workflow ci.yml --status success --limit 10 --json databaseId --jq '.[].databaseId')
+runs=$(gh run list --workflow ci.yml --branch main --status success --limit 10 --json databaseId --jq '.[].databaseId')
 for run in $runs; do
   jobs=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[] | select(.conclusion == "success" and (.name | startswith("test shard "))) | .id')
   for job in $jobs; do
