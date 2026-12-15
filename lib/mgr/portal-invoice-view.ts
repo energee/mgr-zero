@@ -24,6 +24,8 @@ export type PortalInvoiceViewModel = {
   backHref?: string;
   title: string;
   total: string;
+  /** Current known outstanding balance, distinct from the invoice's gross total. */
+  balanceDue?: string;
   due?: string;
   paidOn?: string;
   paid: boolean;
@@ -101,7 +103,8 @@ export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backH
     backHref,
     title: docNo(credit ? "CM" : "INV", invoice.invoice_no, credit ? "Credit memo" : "Invoice"),
     total: money(invoiceCurrentTotalCents(invoice, invoice.total_cents)),
-    due: status === "Unpaid" && invoice.due_on ? formatDate(invoice.due_on) : undefined,
+    balanceDue: (status === "Unpaid" || status === "Review") && invoice.qbo_balance_cents != null ? money(invoice.qbo_balance_cents) : undefined,
+    due: (status === "Unpaid" || status === "Review") && invoice.due_on ? formatDate(invoice.due_on) : undefined,
     // Legacy paid_at may be an invoice edit or sync confirmation, not settlement.
     paidOn: undefined,
     paid: status === "Paid",

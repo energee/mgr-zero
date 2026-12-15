@@ -110,7 +110,7 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
   if (inv.qbo_accountant_drift) return "Review accounting in QuickBooks";
   if (inv.qbo_sync_status === "push_failed") return qboDetail;
   if (hasPendingPush) return qboDetail;
-  if (inv.qbo_sync_status === "pending") return connected ? "Not pushed to QuickBooks" : "QuickBooks connection required";
+  if (inv.qbo_sync_status === "pending") return connected ? "Not pushed to QuickBooks" : "Not synced to QuickBooks";
   return null;
 }
 

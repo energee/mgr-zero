@@ -194,7 +194,7 @@ const packagingPlan = {
 };
 
 export const hazyCloseFields: PackagingCloseFieldsModel = {
-  bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118" }],
+  bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118", planned: 120, recorded: null }],
   lotCode: "L-260905-HZ", packagedOn: "2026-09-05", bestBy: "", locationId: "warehouse", binId: "dry",
   locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }],
   plan: packagingPlan,

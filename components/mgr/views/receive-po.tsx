@@ -3,9 +3,9 @@ import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { OrderQuantity } from "./new-order";
-import { CLOSURE_FORM_ID, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, countRequirement, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 export type ReceivePoControls = {
   quantity: (id: string, value: string) => void; lot: (id: string, value: string) => void;
@@ -25,6 +25,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   const mode = receiveMode(model.state);
   const correcting = mode === "correct";
   const receiving = mode === "receive" || correcting;
+  const touchedLots = useTouchedLines(false);
   let verb: ReactNode = null;
   if (receiving) verb = E.pin(<IrreversibleSubmit label={correcting ? "Correct receipt" : "Receive purchase order"} submitting={submitting} reason={receiveReason(model)} />);
   else if (mode === "draft") verb = E.pin(E.submit("Mark sent", { submitting }));
@@ -32,46 +33,91 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
     {E.back("Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
     {model.status && E.fld("Status", model.status)}
     {model.note && E.fld("Note", model.note)}
-    <fieldset disabled={submitting} className="flex flex-col gap-3">
-      {correcting && E.edit("Correction reason", model.correctionReason ?? "", "text", undefined, { onChange: controls.reason, required: true })}
-      {receiving && model.locations && <>
-        <div className="grid grid-cols-2 gap-2">
-          {E.pick("Received into", String(model.locationId ?? ""), [{ value: "", label: "Select location", disabled: true }, ...(model.locations.map(location => ({ value: location.id, label: location.name })))], { onChange: controls.location, required: true })}
-          {E.pick("Bin", String(model.binId ?? ""), [{ value: "", label: "Select bin", disabled: true }, ...(model.bins?.map(bin => ({ value: bin.id, label: bin.name })) ?? [])], { onChange: controls.bin, required: true })}
-        </div>
-        {correcting ? E.fld("Received on", model.receivedOn ?? "—") : <DatePicker label="Received on" value={model.receivedOn ?? ""} onChange={controls.receivedOn} />}
-      </>}
-      {(model.lines ?? []).map(line => <Fragment key={line.key}>
-        {receiving ? E.row(line.title, line.detail,
-          <OrderQuantity label={`${line.title} counted`} value={line.qty} onChange={value => controls.quantity(line.key, value)} />,
-          line.warning ? "w" : "", undefined,
-          <>
-            {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
-              onChange: value => controls.cost(line.key, value),
-              min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
-            })}
+    <div className={receiving ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]" : undefined}>
+      <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-4">
+        {correcting && E.edit("Correction reason", model.correctionReason ?? "", "text", undefined, { onChange: controls.reason, required: true })}
+        {receiving && model.locations && <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {E.pick("Received into", String(model.locationId ?? ""), [{ value: "", label: "Select location", disabled: true }, ...(model.locations.map(location => ({ value: location.id, label: location.name })))], { onChange: controls.location, required: true })}
+            {E.pick("Bin", String(model.binId ?? ""), [{ value: "", label: "Select bin", disabled: true }, ...(model.bins?.map(bin => ({ value: bin.id, label: bin.name })) ?? [])], { onChange: controls.bin, required: true })}
+          </div>
+          {correcting ? E.fld("Received on", model.receivedOn ?? "—") : <DatePicker label="Received on" value={model.receivedOn ?? ""} onChange={controls.receivedOn} />}
+        </>}
+        {(model.lines ?? []).map((line, index) => {
+          if (!receiving) return <Fragment key={line.key}>{E.row(line.title, line.detail, String(line.qty))}</Fragment>;
+          const count = String(line.qty);
+          const requirement = count.trim() ? countRequirement(count) : null;
+          const lotRequired = line.lot !== undefined && !requirement && Number(count) > 0;
+          const balance = correcting || line.due === undefined ? null : receiptLineBalance(line.due, count);
+          let remaining = "";
+          if (count.trim() === "") remaining = `Not receiving this line · ${line.due} ${line.unit} still due.`;
+          else if (balance) remaining = `${balance.remaining} ${line.unit} remaining after this receipt${balance.excess ? ` · ${balance.excess} ${line.unit} over the amount due` : ""}.`;
+          return <section key={line.key} className="flex min-w-0 flex-col gap-3" aria-label={line.title}>
+            {E.group(line.title)}
+            {line.ordered !== undefined && !correcting ? <div>
+              {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
+              {E.fld("Already received", `${line.received} ${line.unit}`)}
+              {E.fld("Still due", `${line.due} ${line.unit}`)}
+              {line.expectedLot && E.fld("Expected lot", line.expectedLot)}
+            </div> : <p className="text-sm text-muted-foreground">{line.detail}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {E.edit(`${correcting ? "Corrected count" : "Received this time"}${line.unit ? ` (${line.unit})` : ""}`, String(line.qty), "number", undefined, {
+                id: `receipt-${line.key}-count`, onChange: value => controls.quantity(line.key, value), min: 0, step: "any",
+                "aria-label": `${line.title} counted`, error: requirement ? `Enter ${requirement}.` : undefined,
+              })}
+              {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
+                onChange: value => controls.cost(line.key, value),
+                min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
+              })}
+            </div>
+            {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
+            {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
             {line.lot !== undefined && <>
-              {E.edit("Lot", line.lot, "text", undefined, { onChange: value => controls.lot(line.key, value), placeholder: "Lot code off the package", "aria-label": `${line.title} lot` })}
-              <DatePicker label="Best by" value={line.bestBy ?? ""} onChange={value => controls.bestBy(line.key, value)} />
-              {line.cropYear !== undefined && E.edit("Crop year", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
+              {E.edit(lotRequired ? "Lot code · Required" : "Lot code", line.lot, "text", undefined, {
+                id: `receipt-${line.key}-lot`, onChange: value => controls.lot(line.key, value),
+                onBlur: () => touchedLots.touch(index),
+                required: lotRequired, placeholder: "Lot code off the package", "aria-label": `${line.title} lot`,
+                error: lotRequired && !line.lot.trim() && touchedLots.shown(index) ? "Enter the lot code off the package." : undefined,
+              })}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DatePicker label="Best by" value={line.bestBy ?? ""} onChange={value => controls.bestBy(line.key, value)} />
+                {line.cropYear !== undefined && E.edit("Crop year (optional)", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
+              </div>
             </>}
-          </>,
-        ) : E.row(line.title, line.detail, String(line.qty))}
-      </Fragment>)}
-      {mode === "draft" && <>
-        {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
-        {E.info("MGR records that you sent it today; nothing is emailed from here.")}
-      </>}
-    </fieldset>
-    {receiving && <>
-      {E.tape(model.tape ?? [])}
-      {model.info && E.info(model.info)}
-    </>}
-    {model.history?.length ? <>{E.ttl("Receipts")}{model.history.map(receipt => <Fragment key={receipt.key}>{E.nav(receipt.label, receipt.detail, "", undefined, receipt.href)}</Fragment>)}</> : null}
+          </section>;
+        })}
+        {mode === "draft" && <>
+          {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
+          {E.info("MGR records that you sent it today; nothing is emailed from here.")}
+        </>}
+      </fieldset>
+      {receiving && <aside aria-label="Receipt preview" className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">
+        {E.group(correcting ? "Correction preview" : "Receipt preview")}
+        {(model.lines ?? []).map(line => {
+          if (correcting || line.due === undefined) return null;
+          const count = String(line.qty);
+          const balance = receiptLineBalance(line.due, count);
+          return <div key={line.key}>
+            <p className="text-sm font-medium">{line.title}</p>
+            {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
+            {E.fld("Previously received", `${line.received} ${line.unit}`)}
+            {E.fld("Receiving now", count.trim() === "" ? "Skipped" : balance ? `${line.qty} ${line.unit}` : "Check count")}
+            {balance && E.fld("Remaining after receipt", `${balance.remaining} ${line.unit}`)}
+            {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit}`)}
+            {line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
+          </div>;
+        })}
+        {E.tape(model.tape ?? [])}
+        {model.info && E.info(model.info)}
+        {messages}
+        {verb}
+        {model.history?.length ? <>{E.ttl("Receipts")}{model.history.map(receipt => <Fragment key={receipt.key}>{E.nav(receipt.label, receipt.detail, "", undefined, receipt.href)}</Fragment>)}</> : null}
+      </aside>}
+    </div>
     {mode === "draft" && model.editHref && E.btn("Edit draft", "g", model.editHref)}
-    {messages}
-    {E.sp()}
-    {verb}
+    {!receiving && <>{messages}{E.sp()}{verb}
+      {model.history?.length ? <>{E.ttl("Receipts")}{model.history.map(receipt => <Fragment key={receipt.key}>{E.nav(receipt.label, receipt.detail, "", undefined, receipt.href)}</Fragment>)}</> : null}
+    </>}
     {/* The rare closure folds behind its title, after the order's next verb (#1584).
         Its fields belong to the sibling closure form (CLOSURE_FORM_ID), not the receive form around this view. */}
     {model.closure && <details>
