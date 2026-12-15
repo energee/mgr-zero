@@ -212,6 +212,14 @@ describe("live receiving commands", () => {
     receiptForm({ ...receiptProps, model: { title: "Closed PO", state } }).form.props.onSubmit({ preventDefault() {} });
     expect(harness.run).not.toHaveBeenCalled();
   });
+  it("does not post just the valid lines when another count has a fifth decimal", () => {
+    const input = { ...receiptProps, lines: [...receiptProps.lines, { ...receiptProps.lines[0], id: "second" }] };
+    receiptForm(input).controls.quantity("second", "2.00001");
+    const { form, view } = receiptForm(input);
+    expect(view.props.model.tape).toHaveLength(1);
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
   it("sends every correction count with its reason and leaves frozen lot years alone", () => {
     const input = { ...receiptProps, correctionReceiptId: "original", model: {
       title: "Correct receipt", state: "correction", locationId: "loc", binId: "bin",

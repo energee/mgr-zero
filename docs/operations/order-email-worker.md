@@ -91,7 +91,8 @@ Use the log category to recover before the saved 23-hour cutoff:
 - `authentication` with HTTP 401/403: investigate the Resend key and sending
   domain authorization. Fix approved configuration promptly; these still retry.
 - `rate_limit` (429), `outage` (5xx), `concurrent_request` (idempotent 409),
-  `network`, or `malformed_response` at send: investigate provider health or
+  `network` (including HTTP 408), or `malformed_response` (including an
+  unreadable 409 conflict) at send: investigate provider health or
   response handling and let scheduled retries reuse the frozen request.
 - `rejected` at send: investigate the definitive provider rejection using its
   HTTP status and delivery identity; the existing delivery stays blocked.

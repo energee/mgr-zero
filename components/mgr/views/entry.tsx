@@ -133,7 +133,11 @@ export function EntryView({
   return (
     <>
       {E.sp()}
-      {E.ttl(model.title)}
+      {model.switchLink ? <>
+        {E.group(model.title)}
+        <p className="text-sm text-muted-foreground">{model.switchLink.description}</p>
+        {textLink(model.switchLink, switchHref)}
+      </> : E.ttl(model.title)}
       {model.note ? E.note(model.note) : null}
       {model.error ? <Alert variant="destructive" role="alert">
         <Icon icon={Alert02Icon} />
@@ -144,7 +148,6 @@ export function EntryView({
       {action || emailLink || passwordChange ? <form action={action ?? (() => {})} noValidate={passwordChange} onSubmit={submit}>{controls}</form> : controls}
       {model.extraPrimary ? extraAction ? <form action={extraAction}><Button type="submit" variant="outline">{model.extraPrimary}</Button></form> : E.btn(model.extraPrimary, "g") : null}
       {model.link ? textLink(model.link, linkHref) : null}
-      {model.switchLink ? textLink(model.switchLink, switchHref) : null}
       {model.info ? E.info(model.info) : null}
       {E.sp()}
     </>
