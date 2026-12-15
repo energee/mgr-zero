@@ -2,11 +2,11 @@
 // recipe adapters plus HTML. Views own no sample data. Live NewBatchForm /
 // RecordBrewDayForm / CloseRunForm / RecipeEditor stay wrappers.
 import { readFileSync } from "node:fs";
-import { isValidElement, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
+import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
 import { BatchesView } from "../components/mgr/views/batches";
 import { BrewDayView } from "../components/mgr/views/brew-day";
 import { BrewPrepView } from "../components/mgr/views/brew-prep";
@@ -18,16 +18,15 @@ import { RunClosedView } from "../components/mgr/views/run-closed";
 import { ScheduleBatchView } from "../components/mgr/views/schedule-batch";
 import { VesselDetailView } from "../components/mgr/views/vessel-detail";
 import {
-  batchesBrewer, brewDayHazy, brewDayTurnsHazy, brewPrepQuarry, brewTimelineQuarry, closePackagingRunHazy, recipeHazyV4, recipesList,
+  batchesBrewer, brewDayHazy, brewDayTurnsHazy, brewPrepQuarry, brewTimelineQuarry, recipeHazyV4, recipesList,
   runClosedHazy, scheduleBatchHazy, vesselFv3, vesselNew, cellarTransferPils, cellarAdditionCitra,
-} from "../lib/mgr/fixtures/production";
+} from "./fixtures/production";
 import { toBatchesViewProps, batchesFromQuery, type BatchListRow } from "../lib/mgr/batches-view";
 import { CHANGE_PLAN_ID } from "../lib/mgr/brew-prep-view";
 import { brewTurnModel, canRecordBrewDay, vesselOptions } from "../lib/mgr/brew-day-view";
 import { hasPackagingMaterials } from "../lib/mgr/packaging-actuals";
 import { PlanActions } from "../components/mgr/views/plan-actions";
 import { toRecipesViewProps } from "../lib/mgr/recipes-view";
-import { resolveTap } from "../lib/mgr/screen-links";
 import { formatVesselReading } from "../lib/mgr/vessel-detail-view";
 import { cellarReadings, nextTankOccupancy, toCellarMapViewProps } from "../lib/mgr/cellar-map-view";
 import { CellarMapView } from "../components/mgr/views/cellar-map";
@@ -51,7 +50,6 @@ describe("Production dates (#991)", () => {
     expect(brewed).not.toMatch(/Brewed on<[^]*?2026-09-04/);
   });
 });
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 it("cellar derives fills from occupancy and keeps links explicit", () => {
@@ -256,12 +254,6 @@ describe("Batches view", () => {
     expect(vessels).toEqual([{ key: "v4", name: "FV4", kind: "Fermenter", capacityBbl: 10, active: false, href: "/cellar/vessels/v4" }]);
   });
 
-  it("the Batches inventory record is BatchesView", () => {
-    const body = screen("Batches").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Batches").body)).toBe(true);
-    expect(body.type).toBe(BatchesView);
-    expect(body.props.model).toEqual(toBatchesViewProps(batchesBrewer));
-  });
 
   it("the live Batches page mounts BatchesView and slots NewBatchForm", () => {
     const page = src("app/(app)/batches/page.tsx");
@@ -274,13 +266,6 @@ describe("Batches view", () => {
 });
 
 describe("New batch sheet", () => {
-  it("the New batch inventory record is a sheet drawing ScheduleBatchView", () => {
-    const record = screen("New batch");
-    expect(record.surface).toBe("sheet");
-    const body = record.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ScheduleBatchView);
-    expect(body.props.model).toEqual(scheduleBatchHazy);
-  });
 
   it("renders Schedule batch with no in-sheet title or back link (#1120, #1127)", () => {
     const html = htmlOf(createElement(ScheduleBatchView, { model: scheduleBatchHazy }));
@@ -371,10 +356,9 @@ describe("Brew day view", () => {
     expect(textOf(htmlOf(createElement(BrewDayView, { model: { ...turn, initialBbl: "" } })))).not.toMatch(/ lb for /);
   });
 
-  it("makes multiple recorded turns reachable in the inventory", () => {
-    const html = htmlOf(screen("Brew day").body);
+  it("makes multiple recorded turns reachable", () => {
+    const html = htmlOf(createElement(BrewDayView, { model: brewDayTurnsHazy }));
     for (const label of ["Add brew turn", "Correct turn 1", "Correct turn 2", "Turn 1", "Turn 2"]) expect(html).toContain(label);
-    expect(screen("Brew day").states).toContainEqual(expect.arrayContaining(["multiple turns"]));
   });
   it("offers vessels in natural name order and marks the ones already holding beer", () => {
     const vessels = [
@@ -431,11 +415,6 @@ describe("Brew day view", () => {
     expect(src("app/(app)/batches/[id]/record-brew-day-form.tsx")).not.toMatch(/<Input\b|<Label\b|<Select\b/);
     expect(src("app/(app)/batches/[id]/page.tsx")).not.toMatch(/\bbody=/);
   });
-  it("the Brew day inventory record is BrewDayView", () => {
-    const body = screen("Brew day").body as { props: { children: { type: unknown; props: { model: unknown } }[] } };
-    expect(body.props.children.map(view => view.type)).toEqual([BrewDayView, BrewDayView]);
-    expect(body.props.children.map(view => view.props.model)).toEqual([brewDayTurnsHazy, brewTurnModel(brewDayTurnsHazy)]);
-  });
 
   it("renders Record brew day and knockout", () => {
     const html = htmlOf(createElement(BrewDayView, { model: brewDayHazy }));
@@ -466,12 +445,6 @@ describe("Brew day view", () => {
     expect(prep).toMatch(/onPrint=\{\(\) => window\.print\(\)\}/);
   });
 
-  it("the Brew prep inventory record is BrewPrepView", () => {
-    const body = screen("Brew prep").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(BrewPrepView);
-    expect(body.props.model).toEqual(brewPrepQuarry);
-    expect((body.props as { planActions?: { type: unknown } }).planActions?.type).toBe(PlanActions);
-  });
 
   it("links both tabs when live passes tab hrefs, and leaves them inert in the inventory", () => {
     const hrefs = { Prep: "/batches/b1?tab=prep", "Brew day": "/batches/b1?tab=brew-day" };
@@ -501,12 +474,6 @@ describe("Brew day view", () => {
     expect(htmlOf(createElement(BrewPrepView, { model: brewPrepQuarry }))).toMatch(/<button(?![^>]*disabled="")[^>]*>Choose lot<\/button>/);
   });
 
-  it("the Brew day timeline inventory record is BrewTimelineView with Change plan", () => {
-    const body = screen("Brew day timeline").body as { type: unknown; props: { model: unknown; planActions: { type: unknown } } };
-    expect(body.type).toBe(BrewTimelineView);
-    expect(body.props.model).toEqual(brewTimelineQuarry);
-    expect(body.props.planActions.type).toBe(PlanActions);
-  });
 
   it("draws the timeline's planned facts above the record form and Change plan after it, so their fields never submit it", () => {
     const html = htmlOf(createElement(BrewTimelineView, { model: brewTimelineQuarry, planActions: createElement(PlanActions, { plannedOn: "2026-10-22" }) }));
@@ -522,6 +489,31 @@ describe("Brew day view", () => {
 });
 
 describe("Vessel detail view", () => {
+  it("puts the latest observation and overdue state immediately before Add reading, with routine cellar work after history", () => {
+    const html = htmlOf(createElement(VesselDetailView, {
+      model: { ...vesselFv3, readingHref: "/cellar/o1/reading", readingOverdueSince: "Dec 3, 2026, 7:00 AM" },
+      editable: false, actions: "Transfer and Addition",
+    }));
+    expect(html).toContain("Reading overdue since Dec 3, 2026, 7:00 AM");
+    expect(html).toMatch(/Last reading[\s\S]*Sep 2, 2026, 7:10 AM[\s\S]*5.2 °P · 68.2 °F[\s\S]*href="\/cellar\/o1\/reading"[^>]*>Add reading/);
+    expect(html.indexOf(">Add reading<")).toBeLessThan(html.indexOf("Reading history"));
+    expect(html.indexOf("Reading history")).toBeLessThan(html.indexOf("Transfer and Addition"));
+    expect(html).not.toContain("<input");
+  });
+
+  it("can be overdue without a prior reading and does not manufacture an observation", () => {
+    const model = { ...vesselFv3, readingHref: "/cellar/o1/reading", readings: { history: [] }, readingOverdueSince: "Dec 3, 2026, 7:00 AM" };
+    const html = htmlOf(createElement(VesselDetailView, { model, editable: false }));
+    expect(html).toContain("Reading overdue since");
+    expect(html).toContain("No readings yet.");
+    expect(html).toContain(">Add reading<");
+    expect(html).not.toContain("Last reading");
+    expect(html).not.toContain("°F");
+    const current = htmlOf(createElement(VesselDetailView, { model: { ...model, readingOverdueSince: null }, editable: false }));
+    expect(current).toContain("No reading overdue.");
+    expect(current).not.toContain("Reading overdue since");
+  });
+
   it("the occupancy row is a link to its batch, not an Open batch verb (#1026)", () => {
     const html = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: { title: "Stout · BATCH-0168", detail: "13.5 / 15 bbl", href: "/batches/b1" } } }));
     expect(html).toMatch(/<a[^>]*href="\/batches\/b1"[^>]*>(?:(?!<\/a>)[\s\S])*Stout · BATCH-0168/);
@@ -533,48 +525,33 @@ describe("Vessel detail view", () => {
     const html = htmlOf(createElement(VesselDetailView, { model: vesselNew }));
     for (const gone of [">Empty<", "Reading history", "No readings yet", "<details"]) expect(html).not.toContain(gone);
     expect(html).toContain("Vessel facts");
-    // A saved vessel leads with its beer and readings: the same reading is not repeated above its history, and the admin's facts form is folded.
+    // A saved vessel leads with the latest observation; history and the admin's facts form are folded.
     const saved = htmlOf(createElement(VesselDetailView, { model: vesselFv3 }));
     expect(saved).not.toContain("Current reading");
     expect(saved).toMatch(/<details[^>]*><summary[^>]*><h2[^>]*>Vessel facts<\/h2><\/summary>[\s\S]*Save vessel/);
     // A brewer's read-only facts are three lines, so they stay open.
-    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3, editable: false }))).not.toContain("<details");
+    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3, editable: false }))).not.toMatch(/<summary[^>]*><h2[^>]*>Vessel facts/);
     // An existing empty vessel still says it is empty and has no readings.
     const empty = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, occupancy: undefined, readings: { history: [] } } }));
-    for (const shown of [">Empty<", "Reading history", "No readings yet"]) expect(empty).toContain(shown);
+    for (const shown of [">Empty<", "No readings yet"]) expect(empty).toContain(shown);
   });
 
-  it("the New vessel inventory record draws the not-yet-saved vessel with what Save still needs (#1116)", () => {
-    const record = screen("New vessel");
-    const body = record.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(VesselDetailView);
-    expect(body.props.model).toEqual(vesselNew);
-    // Like the live page, the capacity starts blank, so no field error is drawn yet.
-    const html = htmlOf(record.body);
+  it("a not-yet-saved vessel starts blank with Save withheld (#1116)", () => {
+    const html = htmlOf(createElement(VesselDetailView, { model: vesselNew }));
     expect(html).not.toContain('aria-invalid="true"');
     expect(html).toMatch(/<button\b(?=[^>]*\bdisabled)[^>]*>Save vessel<\/button>/);
-    expect(screen("Cellar map").to?.["Add vessel"]).toBe("New vessel");
-    expect(screen("Batches").to?.["New vessel"]).toBe("New vessel");
   });
 
   it("the back link names the page it opens: Cellar (#1116)", () => {
-    const html = htmlOf(createElement(VesselDetailView, { model: vesselFv3 }));
-    expect(html).toMatch(/<a[^>]*>(?:(?!<\/a>)[\s\S])*Cellar<\/a>/);
-    // "Cellar map" stays only as the inventory screen it opens (data-to), never as copy.
-    expect(html).toContain('data-to="Cellar map"');
-    expect(html.replace(/data-to="[^"]*"/g, "")).not.toContain("Cellar map");
+    const html = htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, backHref: "/cellar" } }));
+    expect(html).toMatch(/<a[^>]*href="\/cellar"[^>]*>(?:(?!<\/a>)[\s\S])*Cellar<\/a>/);
+    expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused New vessel names New vessel, and editing a vessel keeps the incomplete state (#1116)", () => {
+  it("a refused New vessel names New vessel (#1116)", () => {
     expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "New vessel" : "Vessel detail")');
-    expect(screen("Vessel detail").states?.map(([state]) => state)).toContain("incomplete");
   });
 
-  it("the Vessel detail inventory record is VesselDetailView", () => {
-    const body = screen("Vessel detail").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(VesselDetailView);
-    expect(body.props.model).toEqual(vesselFv3);
-  });
 
   it("live cellar shares its tiles and links to the vessel page", () => {
     const page = src("app/(app)/cellar/page.tsx");
@@ -585,17 +562,7 @@ describe("Vessel detail view", () => {
 });
 
 describe("Close packaging run view", () => {
-  it("the Close packaging run inventory record is ClosePackagingRunView", () => {
-    const body = screen("Close packaging run").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ClosePackagingRunView);
-    expect(body.props.model).toEqual(closePackagingRunHazy);
-  });
 
-  it("the Run closed inventory record is RunClosedView", () => {
-    const body = screen("Run closed").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(RunClosedView);
-    expect(body.props.model).toEqual(runClosedHazy);
-  });
 
   it("the live packaging run page mounts ClosePackagingRunView and RunClosedView", () => {
     const page = src("app/(app)/packaging/[id]/page.tsx");
@@ -645,11 +612,6 @@ describe("Finished records keep their facts (#1480)", () => {
 });
 
 describe("Recipes view", () => {
-  it("the Recipes inventory record is RecipesView", () => {
-    const body = screen("Recipes").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(RecipesView);
-    expect(body.props.model).toEqual(toRecipesViewProps(recipesList));
-  });
 
   it("maps live list_recipes onto the title with its description, without inventing a style or naming a version", () => {
     const model = toRecipesViewProps({
@@ -680,7 +642,7 @@ describe("Recipes view", () => {
     expect(html).toMatch(/class="text-warning-foreground"[^>]*>Not written yet</);
     expect(html.match(/Not written yet/g)).toHaveLength(2); // the table row and the phone card, for the one unwritten recipe
     expect(html).toContain("No brand yet");
-    expect(html).toMatch(/data-to="Recipe"[^>]*>Farmhouse saison</);
+    expect(html).toContain(">Farmhouse saison</");
   });
 
   it("shows the day each recipe was added, so the Added header sorts by it", () => {
@@ -696,18 +658,13 @@ describe("Recipes view", () => {
     expect(live).toMatch(/<a[^>]*href="\/catalog\/water-profiles"[^>]*>[^]*?Water profiles/);
     expect(live).toContain("Manage water profiles");
     expect(live).not.toMatch(/source and target/i);
-    // The inventory frame leaves the row for the explorer, which walks it to the Water profiles record.
-    expect(htmlOf(screen("Recipes").body)).toContain("Water profiles");
-    expect(resolveTap(screen("Recipes"), "Water profiles")).toBe("Water profiles");
-    // Each column's add action opens the Ingredient record.
-    for (const where of ["brew day", "the cellar"]) expect(resolveTap(screen("Recipe"), `Add ingredient to ${where}`)).toBe("Ingredient");
   });
 
-  it("draws the inventory list through the live adapter, a recipe not written yet included", () => {
+  it("draws the recipe list through the adapter, including a recipe not written yet", () => {
     const { rows } = toRecipesViewProps(recipesList);
     expect(rows.map((r) => r.title)).toEqual(["Farmhouse saison", "Hazy IPA", "Pils · Lager Series #3"]); // newest first, as the live page lists them
     expect(rows[0]).toMatchObject({ branded: false, written: false });
-    expect(htmlOf(screen("Recipes").body)).not.toMatch(/15 bbl · updated/);
+    expect(htmlOf(createElement(RecipesView, { model: toRecipesViewProps(recipesList) }))).not.toMatch(/15 bbl · updated/);
   });
 
 
@@ -769,16 +726,11 @@ describe("Recipes view", () => {
     expect(src("app/(app)/recipes/new/page.tsx")).toMatch(/<RecipeEditor\b/);
   });
 
-  it("the Recipe inventory record is RecipeView", () => {
-    const body = screen("Recipe").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(RecipeView);
-    expect(body.props.model).toEqual(recipeHazyV4);
-  });
 
   it("reads the recipe's numbers as text on the page and draws their fields in the Recipe numbers sheet, without React key warnings", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const html = htmlOf(createElement(RecipeView, { model: recipeHazyV4 }));
-    const sheet = htmlOf(screen("Recipe numbers").body);
+    const sheet = htmlOf(createElement(RecipeNumbersView, { values: recipeHazyV4 }));
     const errors = error.mock.calls.flat().join(" ");
     error.mockRestore();
 
@@ -898,7 +850,8 @@ describe("cellar map at a glance", () => {
     expect(html.match(/✓ <\/span>Today/g)).toHaveLength(1);
     expect(html.match(/>Add reading</g)).toHaveLength(1);
     // Every tank holding beer still opens Reading, read today or not.
-    expect(html.match(/data-to="Fermentation reading"/g)).toHaveLength(2);
+    expect(html).toContain('href="/cellar/o1/reading"');
+    expect(html).toContain('href="/cellar/o2/reading"');
     // With every tank read, the round starts over at the first tank.
     const done = toCellarMapViewProps(vessels, occupancies, { ...readings, o2: readings.o1 }, {}, reading, "America/New_York", now);
     expect(done.readingHref).toBe("/cellar/o1/reading");

@@ -34,25 +34,26 @@ function ChatPreviewGallery({ fixtures }: { fixtures: readonly ChatPreviewFixtur
   </section>;
 }
 
-/** Admin Chat settings, shared by the app and the screen inventory. The
+/** Admin Chat settings. The
  *  `fields`, `connection` and `delivery` slots draw the built-in view when
  *  left undefined and draw nothing when given `null`. `people` is the Linked
  *  people section (ChatLinkedPeopleView), drawn while Slack is connected (#1509).
  *  Reading overdue after is shown read-only and links back to Settings
  *  (`backHref`), because Brewery details owns it: it drives Today as well as
  *  Slack. The sample preview waits for a connected Slack (#1509). */
-export function ChatSettingsView({ health, timezone, readingDueHours, configured = true, fields, connection, delivery, people, previewFixtures = [], oauthError = false, installed = false, backHref, healthHref, disconnectHref, preferencesHref, channels = null, channel = "" }: {
-  health: ChatHealth; timezone: string; readingDueHours: number; configured?: boolean; fields?: ReactNode; connection?: ReactNode; delivery?: ReactNode; people?: ReactNode; previewFixtures?: readonly ChatPreviewFixture[]; oauthError?: boolean; installed?: boolean;
+export function ChatSettingsView({ health, timezone, readingDueHours, configured = true, fields, connection, delivery, people, bot, previewFixtures = [], oauthError = false, installed = false, backHref, healthHref, disconnectHref, preferencesHref, channels = null, channel = "" }: {
+  health: ChatHealth; timezone: string; readingDueHours: number; configured?: boolean; fields?: ReactNode; connection?: ReactNode; delivery?: ReactNode; people?: ReactNode; bot?: ReactNode; previewFixtures?: readonly ChatPreviewFixture[]; oauthError?: boolean; installed?: boolean;
   backHref?: string; healthHref?: string; disconnectHref?: string; preferencesHref?: string; channels?: { id: string; name: string }[] | null; channel?: string;
 }) {
   const installation = health.installation;
   const connected = installation && !["disconnected", "pending"].includes(installation.state);
   return <>
     {E.back("Settings", "Chat", undefined, backHref)}
+    {bot}
     {!connected && E.info("Bring today’s assigned, due and overdue work into chat. Slack shows the work; MGR stays the record.")}
     {oauthError && E.note("Slack connection was cancelled or could not finish. Try again; your existing settings remain available.", "alert")}
     {installed && E.info("Slack authorization completed. Choose a private operations channel below.")}
-    {E.row(connected ? `Slack · ${installation.workspace}` : "Slack", connected ? connectionStateLabel(installation.state) : "Not connected", connected ? E.act("Disconnect", "destructive", disconnectHref) : "", connected && installation.state === "active" ? "ok" : "w", SlackMark)}
+    {E.row(connected ? `Slack notifications · ${installation.workspace}` : "Slack notifications", connected ? connectionStateLabel(installation.state) : "Not connected", connected ? E.act("Disconnect", "destructive", disconnectHref) : "", connected && installation.state === "active" ? "ok" : "w", SlackMark)}
     <details><summary>Connection permissions</summary>{E.fld("Required scopes", "chat:write · im:write · groups:read · users:read")}{connected && E.fld("Granted scopes", installation.scopes.join(" · ") || "None recorded; reauthorize Slack")}</details>
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
     {installation?.state === "disconnected" && installation.lastError === "credential_delete_failed" && E.btn("Retry credential cleanup", "g", disconnectHref)}
@@ -89,7 +90,7 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
     start: preferences.quietStart?.slice(0, 5) ?? "", end: preferences.quietEnd?.slice(0, 5) ?? "", timezone: preferences.timezone,
   });
   return <>
-    {E.back(back, "My notification preferences", undefined, backHref, undefined, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
+    {E.back(back, "My notification preferences", undefined, backHref, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
     {preferences.link ? E.row(`Slack user ${preferences.link.external_user_id}`, "Linked to your MGR account", <Button variant="outline" disabled={busy} onClick={onUnlink}>Unlink my Slack</Button>) : howToLink}
     <SettingsSaveStatus busy={busy} saved={saved} error={error} />
     {preferences.preferences.map(({ reason, enabled, personalDestinationId }) => {

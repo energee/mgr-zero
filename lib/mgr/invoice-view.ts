@@ -66,7 +66,7 @@ export type InvoiceViewModel = {
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
   /** Issued and Due, each its own fact; a missing due date reads "Not set".
-   *  Paid, the brewery's day of paid_at, while an invoice (not a credit memo) is paid.
+   *  Paid only when backed by a local payment's received day or a historical import.
    *  Then the Order it bills, through its shipment, linked on the live page. */
   facts: { label: string; value: string; href?: string }[];
   summary: PriceSummaryModel;
@@ -301,19 +301,24 @@ export function invoiceTitle(invoice: { kind: "invoice" | "credit_memo"; invoice
 /** Map a get_invoice + list_invoice_questions payload onto InvoiceView. */
 export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel {
   const { invoice, lines, questions, mappings, backHref, timeZone } = snapshot;
-  const credit = invoice.kind === "credit_memo";
   const localCents = lines.reduce((sum, l) => sum + l.amount_cents, 0);
   const totalCents = invoiceCurrentTotalCents(invoice, localCents);
   const order = invoice.shipments?.orders;
+  const state = invoiceState(snapshot, totalCents);
+  // Payments are newest first. Otherwise paid_at can be a sync or credit closure, not a receipt.
+  const paidOn = state.label === "Paid"
+    ? snapshot.payments.find(payment => !payment.void)?.received_on
+      ?? (invoice.qbo_sync_status === "not_synced" ? invoice.paid_at : null)
+    : null;
   return {
     backHref,
     title: invoiceTitle(invoice),
     customer: invoice.customers?.name ?? "—",
-    state: invoiceState(snapshot, totalCents),
+    state,
     facts: [
       { label: "Issued", value: formatDate(invoice.issued_on) },
       { label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" },
-      ...(!credit && invoice.paid_at && invoiceCurrentState(invoice) === "paid" ? [{ label: "Paid", value: formatDate(invoice.paid_at, timeZone) }] : []),
+      ...(paidOn ? [{ label: "Paid", value: formatDate(paidOn, timeZone) }] : []),
       ...(order ? [{ label: "Order", value: docNo("ORD", order.order_no, "Order"), ...(backHref ? { href: `/orders/${order.id}` } : {}) }] : []),
     ],
     summary: invoiceSummary(snapshot, localCents, totalCents),

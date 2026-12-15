@@ -1,37 +1,23 @@
 import { readFileSync } from "node:fs";
-import { isValidElement, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
-import { PackagingMaterialActuals } from "../components/mgr/views/packaging-materials";
+import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
+import { PackagingMaterialActuals, PackagingMaterialCorrection, PackagingRequirements } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
-import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "../lib/mgr/fixtures/packaging";
-import { DEMO_TIME_ZONE } from "../lib/mgr/fixtures/settings";
+import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "./fixtures/packaging";
+import { hazyCloseFields } from "./fixtures/production";
+import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toPackagingRunsViewProps, toReadyToPackage } from "../lib/mgr/packaging-runs-view";
 import { scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
 import { breweryDate } from "../lib/date-format";
-const screen = (name: string) => SCREENS.find((entry) => entry.name === name)!;
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
 describe("packaging views", () => {
 
-  it("mounts shared views for all three inventory records", () => {
-    const runs = screen("Packaging runs").body as { type: unknown; props: { model: unknown } };
-    const schedule = screen("Schedule packaging run").body as { type: unknown; props: { model: unknown } };
-    const repack = screen("Repack").body as { type: unknown; props: { model: unknown } };
-
-    expect(isValidElement(runs)).toBe(true);
-    expect(runs.type).toBe(PackagingRunsView);
-    expect(runs.props.model).toEqual(toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE));
-    expect(schedule.type).toBe(SchedulePackagingRunView);
-    expect(schedule.props.model).toEqual(schedulePackagingRun);
-    const repackView = (repack.props as unknown as { children: [{ type: unknown; props: { model: unknown } }] }).children[0];
-    expect(repackView.type).toBe(RepackView);
-    expect(repackView.props.model).toEqual(repackCase);
-  });
 
   it("keeps fixture actions inert and explicit null slots empty", () => {
     const runs = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE) }));
@@ -187,6 +173,50 @@ describe("packaging views", () => {
     const frame = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps(packagingRuns, DEMO_TIME_ZONE), ready: toReadyToPackage(packagingReady) }));
     expect(frame).toContain("Ready to package");
     expect(frame).not.toMatch(/href="\/packaging/);
+  });
+
+  it("keeps each output's plan, saved status and editable actual together without mistaking a suggestion for a record", () => {
+    const model = { ...hazyCloseFields, outputs: [
+      { id: "cases", name: "Pale cases", planned: 20, recorded: null, qty: "20" },
+      { id: "kegs", name: "Pale kegs", planned: 120, recorded: 0, qty: "120", whole: true },
+    ] };
+    const html = htmlOf(createElement(PackagingCloseFields, { model }));
+    const sections = html.match(/<section\b[^>]*>[\s\S]*?<\/section>/g)!;
+    expect(sections[0]).toMatch(/Pale cases[\s\S]*Planned units[\s\S]*>20<[\s\S]*Recorded units[\s\S]*Not recorded[\s\S]*aria-label="Actual units to record · Pale cases"[\s\S]*value="20"/);
+    expect(sections[1]).toMatch(/Pale kegs[\s\S]*Planned units[\s\S]*>120<[\s\S]*Recorded units[\s\S]*>0<[\s\S]*aria-label="Actual units to record · Pale kegs"[\s\S]*value="120"/);
+    expect(html).toContain("Prefilled quantities are suggestions, not saved actuals.");
+  });
+
+  it("puts a material's shortage beside its plan and available stock in the phone reading order", () => {
+    const html = htmlOf(createElement(PackagingRequirements, { planned: [
+      { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 120, onHand: 100, onOrder: 5, short: 15 },
+      { materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240, onHand: 300, onOrder: 0, short: 0 },
+    ] }));
+    const sections = html.match(/<section\b[^>]*>[\s\S]*?<\/section>/g)!;
+    expect(sections[0]).toMatch(/Case tray[\s\S]*Planned[\s\S]*120 each[\s\S]*On hand[\s\S]*100 each[\s\S]*On order[\s\S]*5 each[\s\S]*Short 15 each/);
+    expect(sections[1]).toMatch(/Cans[\s\S]*240 each[\s\S]*300 each/);
+    expect(sections[1]).not.toContain('role="alert"');
+  });
+
+  it("withholds closing for missing actual outputs and permits recovery of the saved close", () => {
+    const model = { ...hazyCloseFields, outputs: [{ ...hazyCloseFields.outputs[0], qty: "" }] };
+    const incomplete = htmlOf(createElement(PackagingCloseFields, { model }));
+    expect(incomplete).toContain("an actual count for every output");
+    expect(incomplete).toMatch(/<button\b[^>]*disabled=""[^>]*>Close packaging run<\/button>/);
+    const retry = htmlOf(createElement(PackagingCloseFields, { model, disabled: true, retry: true }));
+    expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged close<\/button>/);
+    expect(retry).not.toContain("an actual count for every output");
+  });
+
+  it("requires a correction reason and complete replacement material actuals", () => {
+    const { plan, actuals: rows, locations, bins } = hazyCloseFields;
+    const complete = { plan, rows, locations, bins, reason: "Counted damaged cans" };
+    expect(htmlOf(createElement(PackagingMaterialCorrection, complete))).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct material actuals<\/button>/);
+    for (const props of [{ ...complete, reason: " " }, { ...complete, rows: [] }]) {
+      expect(htmlOf(createElement(PackagingMaterialCorrection, props))).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct material actuals<\/button>/);
+    }
+    const retry = htmlOf(createElement(PackagingMaterialCorrection, { ...complete, reason: "", rows: [], disabled: true, retry: true, ready: true }));
+    expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged correction<\/button>/);
   });
 
   it("labels each material actual by its material, not by a row number that reads as a quantity", () => {

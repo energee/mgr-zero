@@ -7,14 +7,13 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { toShipToViewProps } from "@/lib/mgr/ship-to-view";
 import { UsStateField } from "@/components/mgr/us-state-field";
-import { SCREENS } from "@/components/mgr/screens";
 import { PickView } from "@/components/mgr/views/pick";
 import { ShortPickView } from "@/components/mgr/views/short-pick";
 import { toPickViewProps } from "@/lib/mgr/pick-view";
 import { toShortPickViewProps } from "@/lib/mgr/short-pick-view";
-import { orderPick, orderShortPick } from "@/lib/mgr/fixtures/order-sheets";
+import { orderPick, orderShortPick } from "./fixtures/order-sheets";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
-import { newOrderDraft } from "@/lib/mgr/fixtures/orders";
+import { newOrderDraft } from "./fixtures/orders";
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown> & { children?: ReactNode }>[] {
   if (!isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) return [];
@@ -61,7 +60,7 @@ describe("shared order-entry controls", () => {
     }); }
     const markup = renderToStaticMarkup(createElement(Harness));
     const nodes = elements(node);
-    const shipTo = nodes.find(element => element.type === Select)!;
+    const shipTo = nodes.find(element => element.type === Select && element.props.value === "s2")!;
     expect(shipTo.props.value).toBe("s2");
     expect(nodes.find(element => element.type === SelectItem && element.props.value === "s2")?.props.children).toBe("Dock");
     invoke(shipTo, "onValueChange", "s3");
@@ -76,7 +75,6 @@ describe("shared order-entry controls", () => {
     expect(markup).toContain("This SKU is unavailable");
     expect(markup).not.toContain("ATP ");
     expect(markup).not.toContain("Save draft");
-    expect(SCREENS.find(screen => screen.name === "New order")?.surface).toBeUndefined();
   });
 
   it("shares all address controls, picks the US state from the list, and keeps the second line optional", () => {
@@ -105,6 +103,25 @@ function invoke(node: ReactElement<Record<string, unknown>> | undefined, prop: s
   assert(typeof callback === "function", `Expected ${prop} callback`);
   Reflect.apply(callback, undefined, args);
 }
+
+describe("staff order entry hierarchy", () => {
+  it("starts with customer and beer, keeps fulfillment visible, and tucks references into a disclosure", () => {
+    const model = { ...toNewOrderViewProps(newOrderDraft), customer: "", shipTo: "", po: "", note: "" };
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model }));
+    expect(html).toContain("Choose a customer to see their ship-to addresses and priced beer.");
+    expect(html.indexOf(">Customer<")).toBeLessThan(html.indexOf(">Beer<"));
+    expect(html.indexOf(">Beer<")).toBeLessThan(html.indexOf(">Fulfillment<"));
+    expect(html.indexOf(">Fulfillment<")).toBeLessThan(html.indexOf("Customer PO and note"));
+    expect(html).toMatch(/<details><summary[^>]*>Customer PO and note/);
+    expect(html).toMatch(/data-pin="true"[\s\S]*Save draft/);
+  });
+
+  it("opens optional references when the order already has one", () => {
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), po: "PO-572" } }));
+    expect(html).toMatch(/<details open=""><summary[^>]*>Customer PO and note/);
+    expect(html).toContain("PO-572");
+  });
+});
 
 describe("past Requested ship date (#1489)", () => {
   const draft = toNewOrderViewProps(newOrderDraft);

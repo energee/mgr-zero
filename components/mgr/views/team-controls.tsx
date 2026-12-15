@@ -24,9 +24,9 @@ function StaffRoleField({ value, onChange, disabled }: { value: string; onChange
   return <div className="flex flex-col gap-2">{E.pick("Role", value, ROLE_OPTIONS, { onChange, disabled })}<p className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[value as StaffRole]}</p></div>;
 }
 
-/** The invite form shared by Team, first-run and customer detail (InviteForm) and the inventory frames.
+/** The invite form shared by Team, first-run and customer detail (InviteForm).
  *  Email and role are controlled when their props are passed (InviteForm) and kept in local state
- *  otherwise (the frames). The local role starts at Warehouse, the same default InviteForm resets to. */
+ *  otherwise. The local role starts at Warehouse, the same default InviteForm resets to. */
 export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChange, onRoleChange, onSubmit, busy = false, error, emailError: serverEmailError, validationAttempted = false }: {
   buyer: boolean; email?: string; defaultEmail?: string; role?: string; onEmailChange?: (value: string) => void; onRoleChange?: (value: string) => void;
   onSubmit?: FormEventHandler<HTMLFormElement>; busy?: boolean; error?: string | null; validationAttempted?: boolean;
@@ -45,7 +45,7 @@ export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChang
 }
 
 /** Resend and Cancel for one pending invitation on Team. The live adapter (InvitationActions)
- *  passes the commands and their shared busy/error; the inventory frame leaves them inert.
+ *  passes the commands and their shared busy/error.
  *  Cancel confirms first in the shared sheet. */
 export function PendingInvitationActionsView({ email, onResend, onCancel, busy = false, error }: {
   email: string; onResend?: () => void; onCancel?: () => Promise<boolean>; busy?: boolean; error?: string | null;
@@ -63,15 +63,15 @@ export function PendingInvitationActionsView({ email, onResend, onCancel, busy =
 }
 
 /** `name` is list_team_members' identity label, which already carries the email. */
-export function TeamMemberView({ name, avatar, savedRoles, roles, onRolesChange, onSubmit, onRemove, saving = false, removing = false, error }: {
-  name: string; avatar?: string; savedRoles: StaffRole[]; roles?: StaffRole[]; onRolesChange?: (value: StaffRole[]) => void;
+export function TeamMemberView({ name, savedRoles, roles, onRolesChange, onSubmit, onRemove, saving = false, removing = false, error }: {
+  name: string; savedRoles: StaffRole[]; roles?: StaffRole[]; onRolesChange?: (value: StaffRole[]) => void;
   onSubmit?: FormEventHandler<HTMLFormElement>; onRemove?: () => Promise<boolean>; saving?: boolean; removing?: boolean; error?: string | null;
 }) {
   const [draftRoles, setRoles] = useState(savedRoles), busy = saving || removing, value = roles ?? draftRoles;
   const unchanged = value.length === savedRoles.length && value.every(role => savedRoles.includes(role));
   const empty = value.length === 0;
   return <>
-    {E.row(name, "", "", "", E.face({ src: avatar, name }))}
+    {E.row(name, "", "", "", E.face({ name }))}
     <form onSubmit={event => { event.preventDefault(); if (!busy && !empty && !unchanged) onSubmit?.(event); }} className="flex flex-col gap-4">
       {E.picks("Roles", STAFF_ROLES.filter(role => value.includes(role)), ROLE_OPTIONS, {
         onChange: next => { const selected = STAFF_ROLES.filter(role => next.includes(role)); setRoles(selected); onRolesChange?.(selected); },

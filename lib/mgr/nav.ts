@@ -5,8 +5,7 @@
 // leaves no gap), shipped filtering, area grouping, and active tab/child
 // resolution — plus navTitle, which names each staff page's browser tab. Planned
 // subareas (Taproom, Batches, Menu, …) are listed with `planned: true` and an
-// anchor on the parent route they will one day belong to, so the docs and the
-// screen inventory (components/mgr/screen-frame.tsx) still know the groups;
+// anchor on the parent route they will one day belong to, preserving the groups;
 // the real app's shell passes the manifest through shippedNav() first, so the
 // rail never renders a link whose target does not exist yet
 // (tests/nav-ready-links.test.ts checks every rendered fragment against the
@@ -141,8 +140,7 @@ export function navFor(items: readonly NavItem[], roles: readonly StaffRole[]): 
 
 /**
  * Drop entries flagged `planned`, and any group left with no children. The app
- * shell (app/(app)/layout.tsx) applies this before navFor; the screen
- * inventory skips it so the planned frames stay reachable from its rail.
+ * shell (app/(app)/layout.tsx) applies this before navFor.
  */
 export function shippedNav(items: readonly NavItem[]): NavItem[] {
   return items

@@ -1,6 +1,5 @@
 // components/mgr/views/first-run.tsx — First-run checklist. Live slots
-// LocationForm / InviteForm / New brand; inventory draws the expanded step 1
-// with the same LocationFields the Add location dialog mounts.
+// LocationForm / InviteForm / New brand.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { FirstRunViewModel } from "@/lib/mgr/first-run-view";
@@ -11,7 +10,7 @@ export function FirstRunView({
   steps,
 }: {
   model: FirstRunViewModel;
-  /** Live checklist rows. Inventory draws the expanded Add location step. */
+  /** Live checklist rows. */
   steps?: ReactNode;
 }) {
   return (

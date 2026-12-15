@@ -1,8 +1,8 @@
 // tests/nav-ready-links.test.ts — the rail never points at a fragment that no
 // page renders (rendered-ux-perf audit 2026-09-05 #4: 14 anchors landed on the
 // page top with no active highlight). Entries whose target is not built yet
-// stay in the manifest as `planned` so the docs and the screen inventory keep
-// the groups, and shippedNav() hides them from the real app's rail and tabs.
+// stay in the manifest as `planned` to keep the groups;
+// shippedNav() hides them from the real app's rail and tabs.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

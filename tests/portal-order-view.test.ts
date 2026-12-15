@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PortalOrderView } from "../components/mgr/views/portal-order";
 import { toPortalOrderViewProps } from "../lib/mgr/portal-order-view";
-import { portalOrderChangedAfterConfirm, portalOrderShipped } from "../lib/mgr/fixtures/portal-orders";
+import { portalOrderChangedAfterConfirm, portalOrderShipped } from "./fixtures/portal-orders";
 
 const change = (reason_code: string, changes: { name: string | null; delta: number }[]) =>
   ({ id: crypto.randomUUID(), created_at: "2026-08-26T15:00:00.000Z", reason_code, changes: changes.map(c => ({ sku_id: crypto.randomUUID(), ...c })) });

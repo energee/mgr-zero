@@ -38,6 +38,8 @@ export function FermentationReadingView({
   unit,
   timeZone,
   prior,
+  priorAt,
+  overdueSince,
   locked = false,
   busy = false,
   error,
@@ -51,6 +53,8 @@ export function FermentationReadingView({
   unit: GravityUnit;
   timeZone: string;
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
+  priorAt?: string;
+  overdueSince?: string | null;
   locked?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -69,6 +73,8 @@ export function FermentationReadingView({
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
       </p>
+      {overdueSince ? E.note(`Reading overdue since ${overdueSince}`, "alert") : overdueSince === null ? E.info("No reading overdue.") : null}
+      {priorAt && E.fld("Last reading", priorAt)}
       <fieldset disabled={locked || busy} className="flex flex-col gap-4">
         {/* The time defaults to now, so it stays folded until someone changes it (#1508). */}
         <details className="flex flex-col gap-2">
@@ -76,7 +82,7 @@ export function FermentationReadingView({
           {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true })}
         </details>
         {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
-            A live sheet opens on Temperature, the first value to type; an inventory frame takes no focus. */}
+            Focus Temperature when the sheet opens for input. */}
         {E.edit("Temperature (°F)", values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: Boolean(onChange), required: true, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
         <div className="flex flex-col gap-2">
           {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}

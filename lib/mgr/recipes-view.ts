@@ -7,8 +7,7 @@
 // The list never names a version. `backHref`, `createHref` and
 // `waterProfilesHref` are the live destinations of the More back, New recipe
 // and the Water profiles row (where a recipe's source and target water come
-// from); fixtures leave them unset so the inventory frame stays inert.
-// Inventory and live both pass list_recipes rows, so the frame draws live copy.
+// from).
 import type { EmptyState } from "./empty-state";
 export type RecipesRowView = {
   key: string;

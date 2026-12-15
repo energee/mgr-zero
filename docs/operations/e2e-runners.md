@@ -1,8 +1,24 @@
 # E2E runners
 
-The two local browser runners outside vitest: the mobile command-surface regression and the `bun run test:e2e` portal smoke.
+Start the local seeded app as described in README. Set `LOCAL_ORIGIN` to the URL printed by Next. These scripts open real routes as the local admin. They do not start a server, create users, submit brewery changes or connect providers.
 
-`bun tests-e2e/mobile-command-surface.ts [screenshot-directory]` checks Reading and Count actions, Count's Location Select, and minimized-composer Tabs. It starts its own server on an available port; stop this worktree's dev server first because Next permits only one `.next/dev` owner. It never stops an existing server or seeds data. A leftover lock from a crashed server is also refused; inspect it yourself rather than having the runner delete an unknown lock. The 390×500 viewport is a short-viewport proxy, not proof of a real phone soft keyboard.
+```bash
+bun tests-e2e/search-pick-accessibility.ts "$LOCAL_ORIGIN"
+bun tests-e2e/palette-smoke.ts "$LOCAL_ORIGIN"
+bun tests-e2e/chat-previews.ts "$LOCAL_ORIGIN"
+```
+
+For `bun tests-e2e/mobile-command-surface.ts "$LOCAL_ORIGIN"`, export these values from the local seed output:
+
+| Variable | Seed field |
+| --- | --- |
+| `MGR_E2E_OCCUPANCY_ID` | `occupancyId` |
+| `MGR_E2E_STARTED_RUN_ID` | `startedRunId` |
+| `MGR_E2E_CLOSED_RUN_ID` | `correctionRunId` |
+
+The 390×500 viewport approximates a short phone screen, not a real soft keyboard. Set `MGR_E2E_SCREENSHOTS` to a local output directory for captures.
+
+`ask-mgr-navigation.ts`, `register-layout.ts` and `accessibility-followups.ts` take the same origin. Their restricted steps require an already authorized local account via `MGR_E2E_SUPERADMIN_EMAIL` and `MGR_E2E_SUPERADMIN_PASSWORD`. The seed grants no such access. For the connected chat gallery, supply an already connected local staff login in `MGR_E2E_STAFF_EMAIL` and `MGR_E2E_STAFF_PASSWORD` and append `--connected`. Default chat coverage checks the disconnected state.
 
 `bun run test:e2e` drives the browser with `agent-browser` (Vercel's browser
 automation CLI) instead of Playwright. It runs agent-browser's bundled Chrome

@@ -1,0 +1,70 @@
+---
+icon: integrations
+title: "MGR Slack Assistant"
+description: "Ask for a change in #mgr, answer questions in the thread, and review the proposal in MGR."
+---
+
+Start a new message in your brewery’s MGR channel, usually `#mgr`. You don’t need to mention the bot. MGR replies under its own name in the thread. **Nothing you say or react to in Slack approves a change.**
+
+## Try it [#try-it]
+
+For a quick check, post **“MGR, are you listening? Just a test. No changes needed.”** Open the thread to see the reply. You don’t need to create or approve anything.
+
+For real work, give the item, location and change you want. Keep each request in its own thread. For example:
+
+- “Add a bin called Returns at the North warehouse.”
+- “Rename the Dry bin at the taproom to Back bar.”
+- “We broke two cases of House Lager, 16 oz cans, in the Cold bin at North. Please record the loss.”
+
+MGR can look up records to understand your request. It replies to clarify a detail, confirm what it understood or tell you what it proposed. Open MGR for private records or reports.
+
+<Callout type="info">
+  MGR saves new human messages and replies in the connected channel, even without a mention. Authorized agents can read them. Automatic processing shares messages and recent thread context with Claude. Keep passwords and private customer details out of the channel.
+</Callout>
+
+## Correct or cancel a request [#corrections]
+
+If MGR asks “Which warehouse?”, reply in the same thread. Send corrections as new replies, not edits to old messages. For example, “North, and call the bin Damaged instead of Returns.”
+
+- **Still discussing it?** Reply “Never mind, don’t propose this.” Check whether a proposal was already made.
+- **Already proposed?** The assigned reviewer can open [Changes to approve](/proposals) and choose **Decline** to cancel. To fix a value, choose **Edit**, check the change and choose **Approve my version**. If the field can’t be edited, decline and start a corrected request. A Slack reply won’t change or withdraw a pending proposal.
+- **Already approved?** Check the result in MGR. Follow **If this is wrong** on the proposal to correct the saved change.
+
+## Who gets the proposal? [#approval]
+
+Check **Today → Changes to approve** or **Me → Agents → Changes to approve** in MGR. Choose **View Slack thread** to compare the proposal with the request. **Approve** runs the change under your MGR account. **Decline** rejects it. Pending proposals expire after 24 hours.
+
+You get the proposal when your Slack account is linked, your MGR role allows the change, and you’re the only person who posted in the thread. MGR must have received the original message, not just a later reply. Earlier replies still count, even after MGR handled them.
+
+Otherwise, the Admin who connected the proposing agent gets it. For example, a linked Warehouse employee can review a new bin. A new location needs an Admin. If a teammate joins the discussion before the proposal is made, it goes to the connecting Admin too.
+
+Only the assigned person can decide. Linking later or adding a reply won’t move an existing proposal. MGR checks the reviewer’s current permissions when they approve.
+
+## Link your accounts [#link]
+
+The **channel bot** answers requests. The separate **Slack notifications app** handles account linking and reminders. Both apps must be in the same workspace for personal routing.
+
+1. Ask an Admin to open [Chat settings](/settings/chat) and choose **Connect Slack** under **Slack notifications** if it’s not connected.
+2. In Slack, open the notifications app, then **Home → Link MGR account**.
+3. Sign in to MGR. Check the brewery, workspace and both identities. Choose **Link accounts** only if both are yours. Your emails can differ.
+
+If the link expired, start again from **Home**. An Admin can check **Linked people** in Chat settings. See [Slack account help](/docs/staff-guide#slack) for other linking problems.
+
+## Why hasn’t MGR replied? [#no-reply]
+
+1. **Open the thread.** MGR doesn’t answer by DM or with a new channel post. An eyes or check mark reaction is an acknowledgment, not proof that anything was saved.
+2. **Give it a moment.** Automatic processing waits for 10 seconds of quiet after the last message in the thread. A burst can get one reply. Claude still needs time to start and respond. Slack may show a working indicator. MGR allows one reply per thread every 30 seconds.
+3. **Check before repeating a request.** A proposal can be waiting even if the reply failed. Ask the connecting Admin to check their queue too. If needed, test with the [listening check](#try-it) in a new thread.
+4. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
+
+## Admin controls and activity [#admin]
+
+In **Settings → Agents**, check **Allow outside agents**. Choose a channel whose members agree to share messages with authorized agents. Invite the MGR bot to that channel. In [Chat settings](/settings/chat), find **MGR channel bot**, paste the **Slack channel ID** and choose **Connect MGR bot**. Use **Save bot channel** to change it later. MGR only receives new messages, not earlier history.
+
+- **Automatic Claude agent** starts work on new messages. Turn it off to cancel queued work and stop further automatic actions. A Claude session already running may stay open. Manual access remains available.
+- **Bot replies and reactions** controls posting, including manual replies. The Claude Code routine also needs it on to propose changes. Turning it off does not stop message collection or reading. Turn both switches on for automatic replies.
+- **Disconnect MGR bot** stops the channel connection. It doesn’t uninstall the Slack app or erase the audit history.
+
+If you use a Claude Code routine, give it only the **MGR Slack** connector. MGR starts the routine with a specific thread to work on. **Run now** and an hourly watch don’t supply that assignment. Use the regular **MGR** connector for manual requests in Claude, not the routine connector.
+
+Open [Agent activity](/settings/agents/activity) to see who authorized an outside agent and which steps succeeded or failed. This is a summary, not a Slack transcript. Check the original thread and the proposal for the request and decision. MGR separately records automatic runs, including messages, actions, replies and proposals. If you need help tracing a missing reply, give your operator the thread link and approximate time.

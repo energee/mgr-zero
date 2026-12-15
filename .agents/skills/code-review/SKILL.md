@@ -57,7 +57,7 @@ Each rule has a one-line way to verify it.
 
 **Tests and screens**
 21. A logic change without a test that fails without it. Verify: the diff's test exercises the changed branch, through the real code path and not a copy of it.
-22. A screen, form, or dialog that does not follow `.agents/skills/screen-parity/SKILL.md`. Verify: read that skill and apply it.
+22. A live form or dialog that bypasses shared controls, fabricates values or loses role restrictions, validation, error recovery or responsive behavior. Verify the mounted route and command contract against AGENTS.md “Live UI development”.
 
 **Plain correctness**
 23. Wrong results, broken error paths, null and empty inputs, off-by-one, units (bbl, cents), time zones, and data written by older code. Verify: trace one concrete input through the changed path.

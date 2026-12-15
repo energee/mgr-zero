@@ -1,13 +1,12 @@
 // tests/new-recipe.test.ts — a recipe is created on the Recipe surface, not
 // on a page of its own: the parent fields (name, optional brand and note) are one shared component, drawn in RecipeView's
-// parentForm slot by the live editor when it has no recipe yet. The inventory Recipe record draws the saved recipe. /recipes/new is that editor; one save writes create_recipe
+// parentForm slot by the live editor when it has no recipe yet. /recipes/new is that editor; one save writes create_recipe
 // then create_recipe_version and lands on the recipe.
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-import { SCREENS } from "../components/mgr/screens";
 import { NewRecipeFieldsView, RecipeNameView } from "../components/mgr/views/new-recipe";
 import { INGREDIENT_STAGE_OPTIONS, IngredientView } from "../components/mgr/views/ingredient";
 import { MashStepView } from "../components/mgr/views/mash-schedule";
@@ -17,12 +16,9 @@ import { BrewDayView } from "../components/mgr/views/brew-day";
 import { EMPTY_WATER, INGREDIENT_STAGES } from "../lib/mgr/recipe-process-view";
 import { RecipeView } from "../components/mgr/views/recipe";
 import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
-import { recipeHazyV4 } from "../lib/mgr/fixtures/production";
-import { SCREEN_ROUTES } from "../lib/mgr/screen-routes";
-import { isInertOn, resolveTap } from "../lib/mgr/screen-links";
+import { recipeHazyV4 } from "./fixtures/production";
 
 const src = (f: string) => readFileSync(f, "utf8");
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Recipe creation", () => {
   it("the parent fields are name, optional brand and note, with no form of their own", () => {
@@ -47,11 +43,7 @@ describe("Recipe creation", () => {
     expect(renderToStaticMarkup(createElement(RecipeNameView, { values: { name: "", note: "" } }))).toMatch(/Enter a name\./);
   });
 
-  it("the creating state draws the parent fields in RecipeView's parentForm slot, above the same sheet, and has no screen of its own", () => {
-    // The inventory record draws the saved recipe: its brand is a pick in its sentence, so it mounts no parent fields.
-    const body = screen("Recipe").body as { type: unknown; props: { parentForm?: unknown } };
-    expect(body.type).toBe(RecipeView);
-    expect(body.props.parentForm).toBeUndefined();
+  it("the creating state draws the parent fields in RecipeView's parentForm slot, above the recipe sheet", () => {
     const creating = renderToStaticMarkup(createElement(RecipeView, {
       model: { title: "New recipe", notes: "" }, parentForm: createElement(NewRecipeFieldsView, { brands: [{ id: "b1", name: "Hazy IPA" }] }),
       controls: { setNote: () => {}, onSubmit: () => {}, dirty: true, submitLabel: "Create recipe" },
@@ -64,9 +56,6 @@ describe("Recipe creation", () => {
     expect(at("Assumes ")).toBeGreaterThan(at("Note · optional"));
     // The brand is picked in the fields, so the sentence under them holds no second pick.
     expect(creating.match(/role="combobox"/g)).toHaveLength(1);
-    expect(screen("New recipe")).toBeUndefined();
-    expect(SCREEN_ROUTES.find((r) => r.name === "New recipe")).toBeUndefined();
-    expect(resolveTap(screen("Recipes"), "New recipe")).toBe("Recipe");
   });
 
   it("bounds the process numbers as create_recipe_version does, so the browser refuses them first (#447)", () => {
@@ -168,10 +157,6 @@ describe("Recipe creation", () => {
       for (const without of [sheet(undefined), sheet(0)]) expect(without).not.toMatch(/bbl<\/label>[^]*bbl<\/label>|Bags \(|Packs \(|Total for/);
     });
 
-    it("the material trigger acts in place on the Ingredient record", () => {
-      expect(isInertOn(screen("Ingredient"), "Material")).toBe(true);
-      expect(isInertOn(screen("Cycle count"), "Material")).toBe(false);
-    });
   });
 
   describe("the read-out and the draft blocker (plan task 8)", () => {
@@ -283,8 +268,6 @@ describe("Recipe creation", () => {
     // Stages come from the view-model module, not the command registry.
     expect(src("components/mgr/views/ingredient.tsx")).not.toMatch(/lib\/commands/);
     expect(sheets).not.toMatch(/from "@\/lib\/commands\/production"/);
-    expect(src("components/mgr/screen-explorer.tsx")).not.toMatch(/dialog-trigger|sheet-trigger/);
-    expect(screen("Ingredient").body).toBeTruthy();
     expect(form).toMatch(/"create_recipe"/);
     expect(form).toMatch(/router\.push\(`\/recipes\/\$\{/);
     expect(src("components/mgr/views/new-recipe.tsx")).not.toMatch(/use-command-form|fixtures|<CommandForm\b/);

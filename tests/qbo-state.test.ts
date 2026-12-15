@@ -8,7 +8,7 @@ import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toPortalInvoiceViewProps } from "@/lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps } from "@/lib/mgr/portal-invoices-view";
 import { toPortalOrderViewProps } from "@/lib/mgr/portal-order-view";
-import { portalOrderShipped } from "@/lib/mgr/fixtures/portal-orders";
+import { portalOrderShipped } from "./fixtures/portal-orders";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { admin, asUser, DB, makeBrewery, makeCustomerUser, makeStaffCtx, seedCustomer, sql } from "./helpers";

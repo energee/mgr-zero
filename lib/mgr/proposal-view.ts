@@ -68,8 +68,10 @@ export type FieldEdit = { kind: "text" | "number" | "money"; text: string };
 
 export type ProposalViewModel = {
   agentName: string;
+  requesterName?: string;
   /** When the agent proposed it, in the brewery's zone: "Dec 11, 2026, 3:14 PM". It tells two like changes apart. */
   proposed?: string;
+  slackThreadHref?: string;
   description: string;
   undo: string;
   /** `field` is the row's place in the input, which also keys it: two fields can share a label. */
@@ -94,14 +96,17 @@ function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: 
 /** `edited` says the person changed values before approving, so `rows` hold their version.
  *  `unrecognised` says the change names a command MGR no longer has, so it has no rows and cannot run.
  *  `proposed` is the proposal's creation instant and the brewery's time zone. */
-export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed }: {
+export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed, slackChannel, slackThreadTs, slackRequesterName }: {
   agentName: string; description: string; undo: string; status: string; failure: string | null; rows: ProposalRow[]; edited?: boolean; unrecognised?: boolean;
   proposed?: { at: string; timeZone: string };
+  slackChannel?: string | null; slackThreadTs?: string | null; slackRequesterName?: string | null;
 }): ProposalViewModel {
   const viewRows = rows.map(fieldRow);
   return {
     agentName, description,
+    ...(slackRequesterName && { requesterName: slackRequesterName }),
     ...(proposed && { proposed: formatDateTime(proposed.at, proposed.timeZone) }),
+    ...(slackChannel && slackThreadTs && { slackThreadHref: `https://slack.com/archives/${slackChannel}/p${slackThreadTs.replace(".", "")}` }),
     // compensation text is written for agents, so it names commands like delete_bin.
     undo: undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => name.replaceAll("_", " ")),
     rows: viewRows,

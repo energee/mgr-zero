@@ -1,4 +1,3 @@
-// Shared completion surface: inventory supplies fixtures, live supplies ledger previews and commands.
 // Opened with one batch to choose, it reviews that batch at once; the loss line leads and the
 // ledger figures stay behind Details (#1508).
 "use client";
@@ -34,7 +33,7 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
   if (!batchId) missing.push("a batch");
   else if (acknowledgement && !confirmInTank) missing.push(`the “${acknowledgement}” switch turned on`);
   const reason = phase === "loading" ? null : submitReason(missing);
-  return <div data-preview-action className="flex flex-col items-start gap-2"><CommandForm open={open} title="Complete batch"
+  return <div className="flex flex-col items-start gap-2"><CommandForm open={open} title="Complete batch"
     onOpenChange={next => { onOpenChange(next); if (next && batches.length === 1 && !batchId) onReview(batches[0].id); }}
     trigger={<Button variant="outline" className="w-full md:w-fit" disabled={none} aria-describedby={none ? "completion-none" : undefined}>Complete batch</Button>}>
     <form onSubmit={onSubmit} className="flex flex-col gap-4">

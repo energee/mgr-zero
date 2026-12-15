@@ -23,8 +23,8 @@ function Facts({ fold, children }: { fold: boolean; children: ReactNode }) {
 /** `editable` is false for a brewer: the vessel facts read as text, with no Save or Delete (vessels are admin-managed).
  *  A model with no `readings` is New vessel: nothing has happened in it yet, so only the facts are drawn.
  *  A saved vessel leads with its beer and readings, so an admin's facts form is folded under Vessel facts.
- *  `reason` (vesselReason) says what Save vessel still needs. `actions` (Transfer, Addition, Complete batch for
- *  the open occupancy) sit beside Reading, so they open on this tank (#1508). */
+ *  `reason` (vesselReason) says what Save vessel still needs. The latest observation and Today-owned due state
+ *  lead into Add reading; cellar work follows the reading history. */
 export function VesselDetailView({ model, onName, onType, onCapacity, messages, submitting = false, reason, editable = true, remove, footer, actions }: {
   model: VesselDetailViewModel; onName?: (value: string) => void; onType?: (value: string) => void; onCapacity?: (value: string) => void;
   messages?: ReactNode; submitting?: boolean; reason?: string | null; editable?: boolean; remove?: ReactNode; footer?: ReactNode; actions?: ReactNode;
@@ -33,13 +33,24 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
   // A drawn fixture (no onCapacity) shows its capacity error at once; a live one waits until the field is left.
   const [showCapacityError, setShowCapacityError] = useState(!onCapacity);
   return <>
-    {E.back("Cellar", model.title, undefined, model.backHref, "Cellar map")}
+    {E.back("Cellar", model.title, undefined, model.backHref)}
     {model.retired && E.info("This vessel is retired. It is out of the cellar and takes no new beer; its batch history stays.")}
     {model.readings && <>
       {model.occupancy ? E.nav(model.occupancy.title, model.occupancy.detail, model.occupancy.warning ? "w" : "", undefined, model.occupancy.href) : E.blank("Empty")}
-      {(model.readingHref || actions) && <div className="flex flex-wrap gap-2">{model.readingHref && E.btn("Reading", "p", model.readingHref)}{actions}</div>}
-      {E.ttl("Reading history")}
-      {model.readings.history.length ? model.readings.history.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail, row.who)}</Fragment>) : E.blank("No readings yet")}
+      {model.occupancy && <>
+        {E.ttl("Fermentation")}
+        {model.readingOverdueSince ? E.note(`Reading overdue since ${model.readingOverdueSince}`, "alert") : model.readingOverdueSince === null ? E.info("No reading overdue.") : null}
+        {model.readings.history[0] ? <>
+          {E.fld("Last reading", model.readings.history[0].title)}
+          {E.row(model.readings.history[0].detail, undefined, model.readings.history[0].who)}
+        </> : E.info("No readings yet.")}
+        {model.readingHref && E.btn("Add reading", "p", model.readingHref)}
+      </>}
+      {model.readings.history.length ? <details className="mt-3">
+        <summary className="cursor-pointer text-sm font-medium">Reading history ({model.readings.history.length})</summary>
+        <div className="mt-3">{model.readings.history.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail, row.who)}</Fragment>)}</div>
+      </details> : !model.occupancy ? E.blank("No readings yet") : null}
+      {actions && <>{E.group("Cellar work")}{actions}</>}
     </>}
     {editable ? <Facts fold={Boolean(model.readings)}>
       <FieldGroup>

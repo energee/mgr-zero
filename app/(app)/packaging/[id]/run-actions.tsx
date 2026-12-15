@@ -39,7 +39,7 @@ export function StartRunButton({ runId }: { runId: string }) {
   );
 }
 
-/** The binding supplies live state to the inventory's exact close controls. */
+/** Recheck the material plan before submitting the close. */
 export function CloseRunForm({ runId, outputs, locations, bins, today, initialPlan }: { runId: string; outputs: Output[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan }) {
   const breweryId = useBrewery();
   const context = useCommandContext();
@@ -52,7 +52,7 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
   const { busy, blocked, pending, error, setError, run } = useCommandAction(runId);
   const [reviewing, setReviewing] = useState(false);
   const retry = pending?.name === "close_packaging_run" && !busy;
-  const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id], whole: row.whole })), plan, actuals, locations, bins };
+  const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id], planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
   /** Re-read the material plan, then close against it. A plan that changed since the page loaded is shown instead of
    *  sent, so the actuals are reviewed against it first; close_packaging_run would refuse the old revision anyway. */
   async function reviewAndClose() {

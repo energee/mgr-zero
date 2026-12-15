@@ -1,15 +1,13 @@
 // tests/shop-view.test.ts — Shop and Review order adapters plus HTML.
-// Views own no sample data; this file does not import SCREENS or app/.
+// Views own no sample data.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { ReviewOrderFooter, ReviewOrderView } from "../components/mgr/views/review-order";
-import { splitPinned } from "../components/mgr/e";
 import { ShopView } from "../components/mgr/views/shop";
 import { BrandHeading } from "../components/mgr/views/brand-heading";
-import { ridgelineReviewOrder, ridgelineShop } from "../lib/mgr/fixtures/portal";
+import { ridgelineReviewOrder, ridgelineShop } from "./fixtures/portal";
 import { toQuotedReviewOrderViewProps, toReviewOrderViewProps } from "../lib/mgr/review-order-view";
 import { effectiveRequestedDate, fillPallet, fitSuggestions, orderRequestedDate, shipGroups, toShopViewProps, type ShopCatalogItem } from "../lib/mgr/shop-view";
 
@@ -63,10 +61,13 @@ describe("Shop view", () => {
     expect(html).not.toMatch(/Current catalog subtotal/);
   });
 
-  it("hides the phone bar with an empty cart", () => {
+  it("keeps the empty phone bar with quiet guidance and a disabled review action", () => {
     const empty = { ...ridgelineShop, catalog: ridgelineShop.catalog.map((i) => ({ ...i, qty: 0 })) };
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps(empty) }));
-    expect(html).not.toMatch(/aria-label="Order summary"/);
+    expect(html).toMatch(/aria-label="Order summary"/);
+    expect(html).toMatch(/Your cart is empty/);
+    expect(html).toMatch(/Use \+ or type a quantity/);
+    expect(html).toMatch(/disabled=""[^>]*>Review order/);
     expect(html).toMatch(/aria-label="Your order"/);
   });
 
@@ -91,7 +92,7 @@ describe("Shop view", () => {
     expect(toQuotedReviewOrderViewProps(ridgelineReviewOrder.quote!, {}, ridgelineShop.catalog).lines.map((l) => l.qtyLabel)).toEqual(["Hazy IPA · ½ bbl keg quantity", "Pils · case · 24×16 oz quantity"]);
   });
 
-  it("null footer omits inventory Review and ship-to", () => {
+  it("null footer omits Review and ship-to", () => {
     const html = htmlOf(createElement(ShopView, {
       model: toShopViewProps(ridgelineShop),
       footer: null,
@@ -134,6 +135,8 @@ describe("Review order view", () => {
     const html = htmlOf(createElement(ReviewOrderView, { model: toReviewOrderViewProps(ridgelineReviewOrder) }));
     expect(html).toMatch(/Layers/);
     expect(html).toMatch(/Cases of 24 cans/);
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>Loading guide · optional/);
+    expect(html.indexOf("Tax pending")).toBeLessThan(html.indexOf("Loading guide"));
   });
 
   it("renders Hazy IPA from the adapter, and its footer says Place order with a borderless Back to edit", () => {
@@ -145,6 +148,9 @@ describe("Review order view", () => {
     expect(footer).not.toMatch(/data-variant="outline"/);
     expect(html).toMatch(/Keg deposit/);
     expect(html).toMatch(/Tax pending/);
+    expect(html).toContain("Before tax");
+    expect(html).toContain("Edit delivery");
+    expect(html).not.toContain("Change delivery details");
     expect(html).toMatch(/Sep 9, 2026/);
     expect(html).not.toMatch(/2026-09-09/);
     expect(html).not.toMatch(/Wed 9\/9/);
@@ -152,22 +158,7 @@ describe("Review order view", () => {
   });
 });
 
-describe("inventory and live Shop", () => {
-  it("the Shop inventory record is ShopView painted from that fixture", () => {
-    const body = SCREENS.find((s) => s.name === "Shop")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(SCREENS.find((s) => s.name === "Shop")!.body)).toBe(true);
-    expect(body.type).toBe(ShopView);
-    expect(body.props.model).toEqual(toShopViewProps(ridgelineShop));
-  });
-
-  it("the Review order inventory record is ReviewOrderView painted from that fixture, with its actions pinned", () => {
-    const { rest, pin } = splitPinned(SCREENS.find((s) => s.name === "Review order")!.body);
-    const view = rest[0] as { type: unknown; props: { model: unknown } };
-    expect(view.type).toBe(ReviewOrderView);
-    expect(view.props.model).toEqual(toReviewOrderViewProps(ridgelineReviewOrder));
-    expect(htmlOf(pin)).toMatch(/Place order · \$948\.00 before tax/);
-  });
-
+describe("live Shop", () => {
   it("the live Shop delegates to Cart which mounts both shared views", () => {
     const src = readFileSync("app/(portal)/portal/page.tsx", "utf8");
     expect(src).toMatch(/<Cart\b/);
@@ -186,6 +177,8 @@ it("review preserves quoted amounts and identities without inventing missing tax
   expect(model.tax).toBe("Tax pending");
   expect(model.estimatedTotal).toBeUndefined();
   expect(model.placeVerb).toBe("Place order · $5.79 before tax");
+  expect(model.amountBeforeTax).toBe("$5.79");
+  expect(model.info).toContain("Tax and the final payable total");
   expect(model.lines[0].key).toBe(quote.lines[0].skuId);
   // The same words as the order summary when no date was asked for.
   expect(model.requestedDate).toBe("as soon as possible");
@@ -385,9 +378,14 @@ describe("Shop Pre-order page", () => {
     expect(order).not.toMatch(/From Dec 4, 2026|Planned for the week/);
   });
 
-  it("says so when a page has nothing to list", () => {
-    const stockOnly = shop([sku("2", "Stout")]);
-    expect(htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order", footer: null }))).toMatch(/Nothing open for pre-order yet/);
+  it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {
+    const stockOnly = shop([sku("2", "Stout", { qty: 1 })]);
+    const preOrder = htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order" }));
+    expect(preOrder).toMatch(/Nothing open for pre-order yet/);
+    expect(preOrder).toContain("Your cart is shared.");
+    expect(preOrder).toContain("Stock beer · Ships now");
+    expect(preOrder).toContain("1 item · $100.00");
+    expect(preOrder).not.toContain("Your cart is empty");
     const plannedOnly = shop([sku("1", "Pils", { badge: null, releases: [batch] })]);
     expect(htmlOf(createElement(ShopView, { model: plannedOnly, footer: null }))).toMatch(/Nothing available to ship now/);
   });
@@ -416,6 +414,9 @@ describe("Shop ship dates, limits and suggestions", () => {
       ["Ships now", "$300.00", 2], ["Ships Dec 9, 2026", "$300.00", 1], ["Ships Dec 16, 2026", "$100.00", 1],
     ]);
     expect(model.summary.shipsOn).toBe("3 orders");
+    const bar = htmlOf(createElement(ShopView, { model })).split('aria-label="Order summary"')[1].split("</section>")[0];
+    expect(bar).toContain(">3 orders");
+    expect(bar).not.toContain("Ships Dec 9");
     expect(model.shipsFromNote).toBe("This cart becomes 3 orders, one for each ship date.");
     // One ship date is one order, as before.
     expect(toShopViewProps({ ...ridgelineShop, catalog: [cart[2]] })).toMatchObject({ shipsFromNote: "This order ships from Dec 9, 2026.", summary: { shipsOn: "Ships Dec 9, 2026" } });

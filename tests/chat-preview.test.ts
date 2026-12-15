@@ -1,6 +1,4 @@
 // Proves committed chat previews contain only safe portable fixture data and render accessibly.
-// Deliberately reads no design docs: the wireframe HTML is a living spec and
-// is not a test fixture (it used to be — see git history for the drift guard).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -8,7 +6,6 @@ import { ChatPreview, ChatPreviewPicker } from "@/lib/chat/preview-web";
 import { assertPortableNotification, NOTIFICATION_REASON_LABEL } from "@/lib/chat/contracts";
 import { CHAT_PREVIEW_FIXTURES } from "@/lib/chat/preview-fixtures";
 import { renderSlackPreferences } from "@/lib/chat/slack-renderer";
-import { SCREENS } from "@/components/mgr/screens";
 
 /** How many times `text` appears in `html`. */
 const countOf = (html: string, text: string) => html.split(text).length - 1;
@@ -33,15 +30,10 @@ describe("chat preview fixtures", () => {
     expect(new Set(CHAT_PREVIEW_FIXTURES.map((fixture) => fixture.id)).size).toBe(CHAT_PREVIEW_FIXTURES.length);
   });
 
-  // The fixture and its venue frame share one wording (#991). Samples say
-  // "today"/"tomorrow" where Slack's Today rows print "Mon D, YYYY": a fixed
-  // date reads as overdue once it passes, and the screen frames are built
-  // statically, so a date computed at build time would go stale the same way.
-  it("App Home and Personal queue fixtures share one relative ship-date wording", () => {
+  it("uses relative ship-date wording in App Home samples", () => {
     const appHome = CHAT_PREVIEW_FIXTURES.find((fixture) => fixture.id === "app-home")!;
     const submitted = appHome.items.find((item) => item.reason === "submitted_order")!;
     expect(submitted.detail).toBe("Submitted · Ships today · Sales");
-    expect(JSON.stringify(SCREENS.find((screen) => screen.name === "Personal queue")!.body)).toContain(submitted.detail);
   });
 
   it("shows no calendar date that a sample could outlive", () => {
@@ -49,9 +41,6 @@ describe("chat preview fixtures", () => {
     for (const fixture of CHAT_PREVIEW_FIXTURES) {
       // dueAt is never drawn, so only the rendered preview is checked.
       expect(renderToStaticMarkup(createElement(ChatPreview, { fixture })), fixture.id).not.toMatch(calendarDate);
-    }
-    for (const name of ["Personal queue", "Order confirmation form"]) {
-      expect(JSON.stringify(SCREENS.find((screen) => screen.name === name)!.body), name).not.toMatch(calendarDate);
     }
   });
 
@@ -61,11 +50,9 @@ describe("chat preview fixtures", () => {
     const preferences = CHAT_PREVIEW_FIXTURES.find(({ id }) => id === "preferences")!;
     const reasons = preferences.fields.map(({ label }) => label).filter((label) => label !== "Sample quiet hours");
     expect(reasons.length).toBeGreaterThan(0);
-    const venue = JSON.stringify(SCREENS.find((screen) => screen.name === "Notification preferences")!.body);
     const slackDialog = JSON.stringify(renderSlackPreferences("intent-1"));
     for (const label of reasons) {
       expect(Object.values(NOTIFICATION_REASON_LABEL)).toContain(label);
-      expect(venue).toContain(label);
       expect(slackDialog).toContain(`"text":"${label}"`);
     }
   });
@@ -117,7 +104,7 @@ describe("chat preview web renderer", () => {
   it("makes every sample action visibly disabled instead of accepting no-op clicks", () => {
     for (const fixture of CHAT_PREVIEW_FIXTURES) {
       const html = renderToStaticMarkup(createElement(ChatPreview, { fixture }));
-      const buttons = html.match(/<button\b[^>]*data-preview-action[^>]*>[\s\S]*?<\/button>/g) ?? [];
+      const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
       const expectedActions = fixture.actions.length + fixture.items.reduce((total, item) => total + item.actions.length, 0) + Number(Boolean(fixture.gated));
       expect(buttons, fixture.id).toHaveLength(expectedActions);
       for (const button of buttons) {

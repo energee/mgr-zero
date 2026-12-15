@@ -1,5 +1,4 @@
-// lib/mgr/channel-view.ts — view-model for the Channel sheet, shared by the
-// inventory frame and the live ChannelForm. Chip labels derive from
+// lib/mgr/channel-view.ts — view-model for the Channel sheet. Chip labels derive from
 // TAX_TREATMENTS; taxHint holds the selected treatment's settled hint copy;
 // oneWayKegFee is the channel's one-way keg fee in dollars.
 import { centsMaxError, dollarsInput } from "./money";

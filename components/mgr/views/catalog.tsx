@@ -7,9 +7,8 @@
 // label leads the row as a thumbnail, and opens larger on hover. What a brand sells (packages
 // and pours) lives under its Sells as.
 // Price groups and Water profiles rows follow, then Formats under the
-// #formats anchor that Brand's Manage formats opens; inventory and live draw both.
-// Live, a row the viewer may not open is plain (no tap, no Open); the
-// inventory, which passes no links, keeps every row an inert tap.
+// #formats anchor that Brand's Manage formats opens.
+// Rows the viewer may not open are plain text.
 import { Fragment, type ReactNode } from "react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -76,19 +75,19 @@ export function CatalogView({
   controls?: ReactNode;
   createAction?: ReactNode;
   colaAction?: ReactNode;
-  /** Live: each None on file row's working Find COLA, keyed by brand; null for a role that cannot record one. The inventory draws the verb. */
+  /** Find COLA per brand, or null when the role cannot record one. */
   findCola?: Record<string, ReactNode> | null;
   images?: Record<string, ReactNode>;
   /** Each saved label at full size, keyed by brand, for the thumbnail's hover card; without it the thumbnail stands alone. */
   previews?: Record<string, ReactNode>;
-  /** Live: which rows are links, each only for a role its page lets in; the rest draw plain. Inventory leaves them all inert taps. */
+  /** Live: which rows are links, each only for a role its page lets in; the rest draw plain. */
   links?: { brands: boolean; priceGroups: boolean; waterProfiles: boolean };
   formats?: FormatsViewModel;
   formatAction?: ReactNode;
   /** Live: the brand sheet the page opened from ?brand= (app/(app)/catalog/brand-sheet.tsx), drawn over the list. */
   sheet?: ReactNode;
 }) {
-  // Each `links && (...)` below gives undefined (no links: the inventory's inert tap) or, live, the path or null (denied: drawn plain).
+  // A null destination leaves a denied row as plain text.
   const brandAction = createAction !== undefined ? createAction : E.btn("New brand");
   const firstBrand = !model.showControls;
   return (
@@ -97,7 +96,7 @@ export function CatalogView({
       {E.back("More", "Catalog", firstBrand ? null : <div className="flex flex-wrap gap-2 *:w-fit">
         {colaAction !== undefined ? colaAction : E.btn("Bulk process COLAs", "g")}
         {brandAction}
-      </div>, model.backHref, undefined, E.help("Catalog holds your brands, formats, and SKUs. Save a brand, then turn on its formats under Sells as to create the SKUs you sell."))}
+      </div>, model.backHref, E.help("Catalog holds your brands, formats, and SKUs. Save a brand, then turn on its formats under Sells as to create the SKUs you sell."))}
       {model.showControls && controls}
       {model.empty
         ? E.blank(model.empty, undefined, firstBrand ? brandAction : undefined)

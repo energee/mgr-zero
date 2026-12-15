@@ -1,12 +1,12 @@
 // tests/compliance-view.test.ts — Compliance months, Licenses, the brand's
 // approval and registration sheets, and lot trace. Views own no sample data.
 // Live sheet wrappers mount the shared bodies.
+import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { formatDate } from "@/lib/date-format";
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { BrandApprovalView } from "../components/mgr/views/brand-approval";
 import { ComplianceMonthsView } from "../components/mgr/views/compliance-months";
 import { LicensesView } from "../components/mgr/views/licenses";
@@ -18,17 +18,16 @@ import { LotTraceView } from "../components/mgr/views/lot-trace";
 import { StateRegistrationView } from "../components/mgr/views/state-registration";
 import {
   brandApprovalStout, complianceMonthsDemo, licensesDemo, licensePaBrewery, lotTraceHazy, materialLotTraceCitra, stateRegistrationHazy,
-} from "../lib/mgr/fixtures/compliance";
+} from "./fixtures/compliance";
 import { toLicensesViewProps } from "../lib/mgr/licenses-view";
 import { licenseSubmitReason } from "../lib/mgr/license-view";
 import { toBrandViewProps } from "../lib/mgr/brand-view";
 import { colaChoice, colaUrl } from "../lib/mgr/brand-approval-view";
-import { brandHazy } from "../lib/mgr/fixtures/catalog";
+import { brandHazy } from "./fixtures/catalog";
 import { toLotTraceViewProps, type LotTraceSnapshot } from "../lib/mgr/lot-trace-view";
-import { DEMO_TIME_ZONE } from "../lib/mgr/fixtures/settings";
+import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import type { StaffRole } from "../lib/commands/registry";
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Compliance months", () => {
@@ -65,13 +64,6 @@ describe("Compliance months", () => {
     expect(periodRow("2026-09", undefined, today, DEMO_TIME_ZONE, false)).toEqual(complianceMonthsDemo.months[0]);
   });
 
-  it("the Compliance months inventory record is ComplianceMonthsView", () => {
-    const body = screen("Compliance months").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Compliance months").body)).toBe(true);
-    expect(body.type).toBe(ComplianceMonthsView);
-    expect(body.props.model).toEqual(complianceMonthsDemo);
-    expect(isValidElement((body.props as { controls?: unknown }).controls)).toBe(true);
-  });
 
   it("puts a lot-code search under Lot trace and says when it matches no lot (#1510)", () => {
     const search = createElement("form", { role: "search" });
@@ -95,7 +87,6 @@ describe("Compliance months", () => {
   it("the live compliance page mounts ComplianceMonthsView", () => {
     const page = src("app/(app)/compliance/page.tsx");
     expect(page).toMatch(/<ComplianceMonthsView\b/);
-    expect(page).not.toMatch(/SCREENS/);
   });
 });
 
@@ -116,15 +107,18 @@ describe("Licenses", () => {
   });
 
   it("offers a confirmed delete for an existing license but not a new one", () => {
-    const existing = htmlOf(createElement(LicenseView, { model: licensePaBrewery }));
+    const onDelete = vi.fn(async () => true);
+    const remove = createElement(ConfirmDeleteControl, { title: "Delete license", name: "Delete this license?", warning: "This is permanent.", onDelete });
+    const existing = htmlOf(createElement(LicenseView, { model: licensePaBrewery, remove }));
+    expect(onDelete).not.toHaveBeenCalled();
     expect(existing).toContain("Delete license");
     expect(existing).toContain('aria-haspopup="dialog"');
     const creating = htmlOf(createElement(LicenseView, { model: licensePaBrewery, remove: null }));
     expect(creating).not.toContain("Delete license");
   });
 
-  it("keeps an existing license's state and kind fixed in the edit inventory", () => {
-    const html = htmlOf(screen("License").body);
+  it("keeps an existing license's state and kind fixed when editing", () => {
+    const html = htmlOf(createElement(LicenseView, { model: licensePaBrewery, locked: true }));
     const pickers = html.match(/<button\b[^>]*role="combobox"[^>]*>/g) ?? [];
     expect(pickers).toHaveLength(2);
     for (const picker of pickers) expect(picker).toContain("disabled");
@@ -169,12 +163,9 @@ describe("Licenses", () => {
     expect(listed).toMatch(/PA brewery[\s\S]*Add license/);
   });
 
-  it("the Licenses inventory record is LicensesView: the brewery's licenses, no brand tab", () => {
-    const body = screen("Licenses").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(LicensesView);
-    expect(body.props.model).toEqual(toLicensesViewProps(licensesDemo));
+  it("shows the brewery's licenses without a brand tab", () => {
     expect(toLicensesViewProps(licensesDemo).licenses[0]).toEqual({ key: "pa", title: "PA brewery", detail: "G-21884 · expires Jun 30, 2027", verb: "Edit" });
-    const html = htmlOf(screen("Licenses").body);
+    const html = htmlOf(createElement(LicensesView, { model: toLicensesViewProps(licensesDemo) }));
     expect(html).not.toMatch(/tablist/);
     expect(html).not.toMatch(/Hazy IPA|COLA|registration/);
     expect(html).toMatch(/PA brewery/);
@@ -199,17 +190,7 @@ describe("Licenses", () => {
 });
 
 describe("registry sheets", () => {
-  it("the Brand approval inventory record is BrandApprovalView", () => {
-    const body = screen("Brand approval").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(BrandApprovalView);
-    expect(body.props.model).toEqual(brandApprovalStout);
-  });
 
-  it("the State registration inventory record is StateRegistrationView", () => {
-    const body = screen("State registration").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(StateRegistrationView);
-    expect(body.props.model).toEqual(stateRegistrationHazy);
-  });
 
   it("the license and registration fields render without a React key warning (E.cols owns the keys)", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -221,12 +202,6 @@ describe("registry sheets", () => {
     expect(errors).not.toContain('unique "key" prop');
   });
 
-  it("the License inventory record is LicenseView", () => {
-    const body = screen("License").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(LicenseView);
-    expect(body.props.model).toEqual(licensePaBrewery);
-    expect(src("components/mgr/views/license.tsx")).toMatch(/value: "brewery", label: "Brewery"/);
-  });
 
   it("lists a COLA on its brand by serial and approval date, never an expiry", () => {
     const cola = toBrandViewProps(brandHazy).compliance.find((row) => row.title.startsWith("COLA"))!;
@@ -351,11 +326,10 @@ describe("Lot trace", () => {
     expect(html).not.toMatch(/\d+%/);
   });
 
-  it("links member batches on the live page and keeps them inert in the inventory (#1517)", () => {
+  it("links member batches on the live page (#1517)", () => {
     const live = htmlOf(createElement(LotTraceView, { model: toLotTraceViewProps(lotTraceHazy, DEMO_TIME_ZONE, "/compliance"), tape: null }));
     expect(live).toContain('href="/batches/batch-40"');
     expect(live).toContain('href="/batches/batch-41"');
-    expect(htmlOf(createElement(LotTraceView, { model: toLotTraceViewProps(lotTraceHazy, DEMO_TIME_ZONE) }))).not.toMatch(/href="\/batches\//);
   });
 
   it("says no balance is recorded instead of a bare heading (#1517)", () => {
@@ -369,11 +343,6 @@ describe("Lot trace", () => {
     expect(page).not.toMatch(/navTitle\("\/compliance\/lots"\)/);
   });
 
-  it("the Lot trace inventory record is LotTraceView", () => {
-    const body = screen("Lot trace").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(LotTraceView);
-    expect(body.props.model).toEqual(toLotTraceViewProps(lotTraceHazy, DEMO_TIME_ZONE));
-  });
 
   it("the live lot page mounts LotTraceView", () => {
     const page = src("app/(app)/compliance/lots/[id]/page.tsx");
@@ -554,11 +523,8 @@ describe("Material lot trace (#817)", () => {
     expect(section).not.toContain("data-tap");
   });
 
-  it("inventory and live mount the same view and preserve recorded use and recipient data", () => {
+  it("preserves recorded use and recipient data", () => {
     const model = toMaterialLotTraceViewProps(materialLotTraceCitra, DEMO_TIME_ZONE);
-    const record = screen("Material lot trace").body as { type: unknown; props: { model: unknown } };
-    expect(record.type).toBe(MaterialLotTraceView);
-    expect(record.props.model).toEqual(model);
     const html = htmlOf(createElement(MaterialLotTraceView, { model }));
     expect(html).toContain("H-77");
     expect(html).toContain("B-0040");
@@ -572,6 +538,5 @@ describe("Material lot trace (#817)", () => {
     const fixture = toLotTraceViewProps(lotTraceHazy, DEMO_TIME_ZONE);
     expect(fixture.ingredients[0].href).toBeUndefined();
     expect(toLotTraceViewProps(lotTraceHazy, DEMO_TIME_ZONE, "/compliance").ingredients[0].href).toBe("/compliance/material-lots/h77");
-    expect(screen("Lot trace").to).toMatchObject({ "Citra hops": "Material lot trace" });
   });
 });

@@ -1,5 +1,5 @@
 "use client";
-import { cloneElement, Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
 import { recipeTitle, sentenceCase } from "@/lib/mgr/labels";
@@ -44,9 +44,9 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     {header}
     {model.cancelled ? <PlanCancelled /> : value.recorded ? <>
       {actions}
-      {E.fld("Vessel", model.vesselName ? E.link(model.vesselName, "Vessel detail", model.vesselHref) : "Not in a tank")}
+      {E.fld("Vessel", model.vesselName ? E.link(model.vesselName, model.vesselHref) : "Not in a tank")}
       {model.startedFrom
-        ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, undefined, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
+        ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
         : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable after the occupancy closes")}
       {E.fld(model.startedFrom ? "Started on" : "Brewed on", model.brewedOn ? formatDate(model.brewedOn) : "Unavailable")}
       {model.completion && <>
@@ -66,8 +66,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {!record.additions.length && E.polite("No ingredients recorded for this turn.")}
         {processFields.map(([key, label]) => record.process[key] === undefined ? null : <Fragment key={key}>{E.fld(label, String(record.process[key]))}</Fragment>)}
       </section>)}
-      {currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{cloneElement(E.act(`Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy), { "data-preview-action": true } as Record<string, unknown>)}</Fragment>)}
-      {model.vesselId && model.records?.length ? cloneElement(E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy), { "data-preview-action": true } as Record<string, unknown>) : null}
+      {currentBrewRecords(model.records ?? []).map(record => <Fragment key={record.id}>{E.act(`Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
+      {model.vesselId && model.records?.length ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
       {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
 

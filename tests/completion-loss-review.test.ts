@@ -306,9 +306,9 @@ describe("completion loss review", () => {
     expect(sql(`select has_table_privilege('authenticated','volume_adjustment_reclassifications','INSERT,UPDATE,DELETE,TRUNCATE')::text,has_table_privilege('service_role','volume_adjustment_reclassifications','INSERT,UPDATE,DELETE,TRUNCATE')::text`, true)).toEqual(["false|false"]);
     expect(sql(`select concat_ws('|',
       has_function_privilege('authenticated','get_batch_completion_preview(uuid,uuid)','execute'),
-      has_function_privilege('authenticated','complete_batch(uuid,uuid,uuid,numeric)','execute'),
+      has_function_privilege('authenticated','complete_batch(uuid,uuid,uuid,numeric,date)','execute'),
       has_function_privilege('service_role','get_batch_completion_preview(uuid,uuid)','execute'),
-      has_function_privilege('service_role','complete_batch(uuid,uuid,uuid,numeric)','execute'))`, true)).toEqual(["t|t|f|f"]);
+      has_function_privilege('service_role','complete_batch(uuid,uuid,uuid,numeric,date)','execute'))`, true)).toEqual(["t|t|f|f"]);
     for (const role of ["authenticated", "service_role"]) {
       expectSqlState(`begin; set local role ${role}; truncate volume_adjustment_reclassifications; commit`, "42501");
       expectSqlState(`begin; set local role ${role}; select private.lock_cellar_workflow('${breweryId}'); commit`, "42501");

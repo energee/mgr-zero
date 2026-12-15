@@ -40,13 +40,13 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
   const toggle = (next: boolean) => { if (!busy) { setOpen(next); setFailed(false); } };
   const irreversible = tone === "irreversible";
   return <CommandForm open={open} onOpenChange={toggle} title={title}
-    trigger={<SubmitButton type="button" data-preview-action variant={irreversible ? "default" : "destructive"} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
+    trigger={<SubmitButton type="button" variant={irreversible ? "default" : "destructive"} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
       aria-label={triggerLabel ? title : undefined} {...(irreversible ? { "data-variant": "irreversible", className: `w-full md:w-fit md:self-end ${IRREVERSIBLE}` } : {})} label={triggerLabel ?? title} />}>
-    <form data-preview-action className="flex flex-col gap-4" onSubmit={async event => {
+    <form className="flex flex-col gap-4" onSubmit={async event => {
       event.preventDefault();
       event.stopPropagation();
-      if (busy) return;
-      if (!onDelete || await onDelete()) setOpen(false);
+      if (busy || !onDelete) return;
+      if (await onDelete()) setOpen(false);
       else setFailed(true);
     }}>
       <p>{name}</p>

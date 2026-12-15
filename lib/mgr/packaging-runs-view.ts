@@ -2,7 +2,7 @@ import { breweryDate, formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 
 export type PackagingRunSnapshot = {
   id: string;
@@ -57,7 +57,6 @@ export type PackagingRunsViewModel = {
   /** Set only when there are no runs at all. */
   empty?: EmptyState;
   workChips: string[];
-  workTabs: Record<string, string>;
 };
 
 const UNIT_WORDS = { case: ["case", "cases"], keg: ["keg", "kegs"], each: ["unit", "units"] } as const;
@@ -166,7 +165,6 @@ export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone:
     })),
     empty: runs.length === 0 ? { title: "No runs planned" } : undefined,
     workChips: WORK_CHIPS,
-    workTabs: WORK_TABS,
   };
 }
 

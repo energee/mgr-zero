@@ -499,14 +499,14 @@ defineQuery({
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices still owing money — not written off, voided or deleted in QuickBooks, and either a positive QuickBooks balance or, with none, not marked paid"),
+    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
-    // invoiceCurrentState's "unpaid", less a QuickBooks balance of zero or below (settled or a credit).
+    // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
-      .or("qbo_balance_cents.gt.0,and(qbo_balance_cents.is.null,paid_at.is.null)");
+      .eq("invoice_has_unpaid_balance", true);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
     const invoices = page.rows;
     const ids = invoices.map(inv => inv.id);

@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { emptyPackagingActual, hasPackagingMaterials, packagingCorrectionReady, patchActual, removeActual } from "@/lib/mgr/packaging-actuals";
+import { hasPackagingMaterials, packagingCorrectionReady } from "@/lib/mgr/packaging-actuals";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { formatDate } from "@/lib/date-format";
@@ -11,7 +10,16 @@ import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord,
 
 const qty = (value: number | undefined) => value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
 export function PackagingRequirements({ planned }: { planned: PackagingRequirement[] }) {
-  return <>{E.ttl("Planned materials")}{planned.length ? E.tbl(["Material", "Planned", "On hand", "On order", "Short"], planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`, qty(row.onHand), qty(row.onOrder), qty(row.short === undefined ? undefined : Math.max(0, row.short))]), ["l", "r", "r", "r", "r"]) : E.info("No materials on this plan’s BOM.")}</>;
+  return <>{E.ttl("Planned materials")}{planned.length ? <>
+    <div className="hidden md:block">{E.tbl(["Material", "Planned", "On hand", "On order", "Short"], planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`, qty(row.onHand), qty(row.onOrder), qty(row.short === undefined ? undefined : Math.max(0, row.short))]), ["l", "r", "r", "r", "r"])}</div>
+    <div className="flex flex-col gap-3 md:hidden">{planned.map(row => <section key={row.materialId} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
+      {E.ttl(row.name)}
+      {E.fld("Planned", `${qty(row.qty)} ${row.unit}`)}
+      {E.fld("On hand", `${qty(row.onHand)} ${row.unit}`)}
+      {E.fld("On order", `${qty(row.onOrder)} ${row.unit}`)}
+      {row.short !== undefined && row.short > 0 ? E.note(`Short ${qty(row.short)} ${row.unit}`, "alert") : E.fld("Short", qty(row.short === undefined ? undefined : 0))}
+    </section>)}</div>
+  </> : E.info("No materials on this plan’s BOM.")}</>;
 }
 
 export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled, restoring, onChange, onAdd, onRemove }: {
@@ -21,8 +29,8 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
 }) {
   return <>
     <PackagingRequirements planned={plan.planned} />
-    {E.ttl("Confirmed material actuals")}
-    {E.info("Used plus damaged/lost comes off the selected stock. Unused returned is an observation; it does not add stock. Confirm zero for any planned material not used.")}
+    {E.ttl("Material actuals to record")}
+    {E.info("Prefilled quantities are suggestions, not recorded use. Used plus damaged/lost comes off the selected stock. Unused returned is an observation; it does not add stock. Confirm zero for any planned material not used.")}
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
       const source = plan.sources.find(item => materialSourceKey(item) === materialSourceKey(row));
@@ -47,8 +55,21 @@ export function PackagingMaterialHistory({ records, timeZone }: { records: Packa
   return <>{E.ttl("Material record history")}{records.length ? records.map(record => <section key={record.id} className="flex flex-col gap-2">
     {E.fld(record.corrects_id ? "Correction" : "Original close", record.correction_reason ?? formatDate(record.created_at, timeZone))}
     {hasPackagingMaterials(record) ? <>
-      {E.tbl(["Planned material", "Quantity"], record.planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`]), ["l", "r"])}
-      {E.tbl(["Material / source", "Used", "Lost", "Unused"], record.actuals.map(row => [`${row.material_name} · ${row.location_name} / ${row.bin_name} · ${row.lot_code ?? "untracked"} (${row.unit})`, qty(row.qty_used), qty(row.qty_loss), qty(row.qty_unused)]), ["l", "r", "r", "r"])}
+      <div className="hidden md:block">
+        {E.tbl(["Planned material", "Quantity"], record.planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`]), ["l", "r"])}
+        {E.tbl(["Material / source", "Used", "Lost", "Unused"], record.actuals.map(row => [`${row.material_name} · ${row.location_name} / ${row.bin_name} · ${row.lot_code ?? "untracked"} (${row.unit})`, qty(row.qty_used), qty(row.qty_loss), qty(row.qty_unused)]), ["l", "r", "r", "r"])}
+      </div>
+      <div className="flex flex-col gap-3 md:hidden">
+        {record.planned.map(row => <div key={row.materialId} className="min-w-0 wrap-anywhere">{E.fld(`${row.name} · planned`, `${qty(row.qty)} ${row.unit}`)}</div>)}
+        {record.actuals.map((row, index) => <section key={index} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
+          {E.ttl(row.material_name)}
+          {E.fld("Source", `${row.location_name} / ${row.bin_name}`)}
+          {E.fld("Lot", row.lot_code ?? "Untracked stock")}
+          {E.fld("Used", `${qty(row.qty_used)} ${row.unit}`)}
+          {E.fld("Damaged / lost", `${qty(row.qty_loss)} ${row.unit}`)}
+          {E.fld("Unused returned", `${qty(row.qty_unused)} ${row.unit}`)}
+        </section>)}
+      </div>
     </> : E.info("No packaging materials.")}
   </section>) : E.info("This run closed before confirmed material records were available.")}</>;
 }
@@ -58,18 +79,12 @@ export function PackagingMaterialCorrection({ plan, rows, locations, bins, reaso
   reason: string; disabled?: boolean; ready?: boolean; retry?: boolean; onReason?: (value: string) => void;
   onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: () => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
 }) {
-  const [fixture, setFixture] = useState({ rows, reason });
-  const view = onReason ? { rows, reason } : fixture;
-  const changeReason = onReason ?? ((value) => setFixture(previous => ({ ...previous, reason: value })));
-  const changeActual = onChange ?? ((key, patch) => setFixture(previous => ({ ...previous, rows: patchActual(previous.rows, key, patch) })));
-  const addActual = onAdd ?? (() => setFixture(previous => ({ ...previous, rows: [...previous.rows, emptyPackagingActual()] })));
-  const dropActual = onRemove ?? ((key) => setFixture(previous => ({ ...previous, rows: removeActual(previous.rows, key) })));
-  const maySubmit = ready ?? packagingCorrectionReady(view.reason, view.rows, plan);
+  const maySubmit = ready ?? packagingCorrectionReady(reason, rows, plan);
   return <section className="flex flex-col gap-3">
     {E.ttl("Correct material actuals")}
     {E.info("Corrections preserve the original record, reverse its material movements and record replacements. Finished outputs and tank draw stay unchanged. Downstream stock use, a completed batch or a filed report prevents correction.")}
-    {E.edit("Correction reason", view.reason, "text", undefined, { required: true, disabled, onChange: changeReason })}
-    <PackagingMaterialActuals plan={plan} rows={view.rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={changeActual} onAdd={addActual} onRemove={dropActual} />
+    {E.edit("Correction reason", reason, "text", undefined, { required: true, disabled, onChange: onReason })}
+    <PackagingMaterialActuals plan={plan} rows={rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={onChange} onAdd={onAdd} onRemove={onRemove} />
     {messages}
     <Button type="button" disabled={!maySubmit || (disabled && !retry)} onClick={onSubmit}>{retry ? "Retry unchanged correction" : "Correct material actuals"}</Button>
   </section>;

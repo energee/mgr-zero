@@ -3,7 +3,7 @@ import { destinationChange, NEW_BATCH, plannedBatchChoices, transferDestinations
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CellarTransferView } from "../components/mgr/views/cellar-transfer";
-import { cellarTransferPils, cellarTransferPlannedBatch } from "../lib/mgr/fixtures/production";
+import { cellarTransferPils, cellarTransferPlannedBatch } from "./fixtures/production";
 
 describe("cellar transfer preview", () => {
   it("shares the blend, remainder and explicit partial-loss controls without replacing the footer", () => {
@@ -63,7 +63,6 @@ describe("cellar transfer preview", () => {
     expect(transferReason(only)).not.toContain("a different destination vessel");
     const render = (addVesselHref?: string | null) => renderToStaticMarkup(createElement(CellarTransferView, { model: { ...only, addVesselHref }, footer: null }));
     expect(render("/cellar/vessels/new")).toMatch(/No other vessel\. <a[^>]*href="\/cellar\/vessels\/new"[^>]*>Add a vessel<\/a>/);
-    expect(render()).toMatch(/<a(?=[^>]*href="#")(?=[^>]*data-to="New vessel")[^>]*>Add a vessel<\/a>/);
     const brewer = render(null);
     expect(brewer).toContain("No other vessel. Ask Admin to add one.");
     expect(brewer).not.toContain("Add a vessel");

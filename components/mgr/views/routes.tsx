@@ -11,7 +11,7 @@ export function RoutesView({ model, createAction, workHrefs }: {
 }) {
   return <>
     {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New route"))}
-    <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} tabs={model.workTabs} hrefs={workHrefs} />
+    <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} hrefs={workHrefs} />
     <div className="md:w-64">
       <ScopePick label="Status" value={model.status} options={model.statusOptions} />
     </div>

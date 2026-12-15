@@ -2,10 +2,9 @@
 // and Confirm delivery. Views own no sample data. Live RouteForm / ReturnRoute
 // / DeliveredForm stay wrappers.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { ConfirmDeliveryView } from "../components/mgr/views/confirm-delivery";
 import { DriverRouteView } from "../components/mgr/views/driver-route";
 import { ReturnRouteView } from "../components/mgr/views/return-route";
@@ -13,14 +12,13 @@ import { RouteView } from "../components/mgr/views/route";
 import { RoutesView } from "../components/mgr/views/routes";
 import {
   confirmDeliveryStop1, driverRouteA, returnRouteA, routeAPlan, routesDriver,
-} from "../lib/mgr/fixtures/delivery";
+} from "./fixtures/delivery";
 import { toggleRouteStop } from "../lib/mgr/route-view";
 import { workHrefsFor } from "../components/mgr/work-tabs";
 import { routeNext, toRoutesViewProps } from "../lib/mgr/routes-view";
 import { driverLabel, driverOptions } from "../app/(app)/routes/labels";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Routes", () => {
@@ -36,12 +34,6 @@ describe("Routes", () => {
     expect(src("app/(app)/routes/route-form.tsx")).toContain("<RouteView");
     expect(src("app/(app)/routes/route-form.tsx")).not.toMatch(/<Input\b|<Label\b|<Select\b/);
   });
-  it("the Routes inventory record is RoutesView", () => {
-    const body = screen("Routes").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Routes").body)).toBe(true);
-    expect(body.type).toBe(RoutesView);
-    expect(body.props.model).toEqual(toRoutesViewProps(routesDriver));
-  });
 
   it("a route names its next action; an assigned route not yet departed has none (#1026)", () => {
     const open = [{ delivered_at: "2026-09-10T15:00:00Z" }, { delivered_at: null }];
@@ -54,8 +46,6 @@ describe("Routes", () => {
   it("a departed route with no open stop names Return; the driver records the truck back (#1505)", () => {
     expect(routeNext({ departed_at: "2026-09-10T14:00:00Z", returned_at: null, driver_user_id: "d", stops: [{ delivered_at: "2026-09-10T15:00:00Z" }] }))
       .toEqual({ verb: "Return", tone: "attention" });
-    const routes = screen("Routes");
-    expect(routes.to?.Return).toBe("Return route");
     expect(toRoutesViewProps(routesDriver).rows.some(row => row.verb === "Return")).toBe(true);
   });
 
@@ -123,7 +113,7 @@ describe("Routes", () => {
     const html = htmlOf(createElement(RoutesView, { model: toRoutesViewProps(routesDriver), workHrefs: workHrefsFor(["warehouse"]) }));
     const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map(([, href, text]) => [text, href]);
     expect(links).toEqual([
-      ["All", "/work"], ["Orders", "/orders"], ["Transfers", "/transfers"], ["Packaging", "/packaging"], ["Purchase orders", "/purchase-orders"], ["Deliveries", "/routes"],
+      ["Queue", "/work"], ["Orders", "/orders"], ["Transfers", "/transfers"], ["Packaging", "/packaging"], ["Purchase orders", "/purchase-orders"], ["Deliveries", "/routes"],
       ["Pick", "/pick"], ["Replenishment", "/replenishment"],
     ]);
   });
@@ -138,17 +128,10 @@ describe("Routes", () => {
   it("the live deliveries page mounts RoutesView", () => {
     const page = src("app/(app)/routes/page.tsx");
     expect(page).toMatch(/<RoutesView\b/);
-    expect(page).not.toMatch(/SCREENS/);
   });
 });
 
 describe("Route", () => {
-  it("lets native stop fields handle clicks before explorer row navigation", () => {
-    const explorer = src("components/mgr/screen-explorer.tsx");
-    const guard = explorer.indexOf('.closest("input, select, textarea, label")');
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(explorer.indexOf('closest<HTMLElement>("a, button, [data-slot=item]")'));
-  });
   it("keeps stop selection immutable and numbers new stops after the highest selected one", () => {
     const selected = { a: 2, b: 5 };
     expect(toggleRouteStop(selected, "c", true)).toEqual({ a: 2, b: 5, c: 6 });
@@ -178,17 +161,14 @@ describe("Route", () => {
     const model = { ...routeAPlan, stops: [], selection: {}, saved: false, ordersHref: "/orders?status=picked" };
     const html = htmlOf(createElement(RouteView, { model }));
     expect(html).toMatch(/<a[^>]*href="\/orders\?status=picked"[^>]*>Open orders<\/a>/);
-    const inventory = htmlOf(createElement(RouteView, { model: { ...routeAPlan, stops: [] } }));
-    expect(inventory).toContain("Open orders");
-    expect(inventory).not.toContain('href="/orders');
     expect(htmlOf(createElement(RouteView, { model: routeAPlan }))).not.toContain("Open orders");
   });
   it("returns to Deliveries, the Routes screen's sidebar name, from every page under it (#1104)", () => {
     for (const node of [
-      createElement(RouteView, { model: routeAPlan }),
-      createElement(DriverRouteView, { model: driverRouteA }),
-      createElement(ReturnRouteView, { model: returnRouteA }),
-    ]) expect(htmlOf(node)).toMatch(/<a\b[^>]*data-to="Routes"[^>]*>.*?Deliveries<\/a>/);
+      createElement(RouteView, { model: { ...routeAPlan, backHref: "/routes" } }),
+      createElement(DriverRouteView, { model: { ...driverRouteA, backHref: "/routes" } }),
+      createElement(ReturnRouteView, { model: { ...returnRouteA, backHref: "/routes" } }),
+    ]) expect(htmlOf(node)).toMatch(/<a\b[^>]*href="\/routes"[^>]*>.*?Deliveries<\/a>/);
     for (const file of ["app/(app)/routes/[id]/page.tsx", "app/(app)/routes/route-form.tsx"]) {
       expect(src(file)).not.toContain('backTo: "Routes"');
     }
@@ -197,11 +177,6 @@ describe("Route", () => {
     expect(workHrefsFor(["brewer"])).toEqual({ all: "/work", batches: "/batches", runs: "/packaging" });
     expect(workHrefsFor(["warehouse"]).routes).toBe("/routes");
     expect(workHrefsFor(["sales"]).routes).toBeUndefined();
-  });
-  it("the Route inventory record is RouteView", () => {
-    const body = screen("Route").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(RouteView);
-    expect(body.props.model).toEqual(routeAPlan);
   });
 
   it("Add to route on an unassigned row opens New route with that document ticked (#1505)", () => {
@@ -219,11 +194,6 @@ describe("Route", () => {
 });
 
 describe("Return route", () => {
-  it("the Return route inventory record is ReturnRouteView", () => {
-    const body = screen("Return route").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ReturnRouteView);
-    expect(body.props.model).toEqual(returnRouteA);
-  });
 
   it("the live route page mounts ReturnRouteView once every stop has an outcome", () => {
     const page = src("app/(app)/routes/[id]/page.tsx");
@@ -233,17 +203,9 @@ describe("Return route", () => {
 });
 
 describe("Driver route", () => {
-  it("the Driver route inventory record is DriverRouteView", () => {
-    const body = screen("Driver route").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(DriverRouteView);
-    expect(body.props.model).toEqual(driverRouteA);
-  });
 
-  it("keeps stop actions as inventory buttons and makes them links on live routes", () => {
+  it("links stop actions to their delivery", () => {
     const model = { ...driverRouteA, stops: [{ ...driverRouteA.stops[0], href: "/work/deliveries/stop-1" }] };
-    const inventory = htmlOf(createElement(DriverRouteView, { model }));
-    expect(inventory).not.toMatch(/href="\/work\/deliveries/);
-    expect(inventory.match(/<button\b/g)).toHaveLength(2);
     const live = htmlOf(createElement(DriverRouteView, { model, linkRows: true }));
     expect(live).toMatch(/<a\b[^>]*href="\/work\/deliveries\/stop-1"/);
     expect(live.match(/<button\b/g)).toHaveLength(1);

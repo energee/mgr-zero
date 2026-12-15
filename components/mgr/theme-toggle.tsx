@@ -1,7 +1,6 @@
 // components/mgr/theme-toggle.tsx — light/dark switch for the Me sheet. Stores
 // the choice in localStorage.theme and flips the `.dark` class; app/layout.tsx
-// applies the stored (or OS) choice before first paint. `compact` draws it as
-// an icon-only sm control for a toolbar (the /docs/screens width bar).
+// applies the stored (or OS) choice before first paint.
 "use client";
 
 import { useSyncExternalStore } from "react";
@@ -13,7 +12,7 @@ const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const isDark = () => document.documentElement.classList.contains("dark");
 
-export function ThemeToggle({ compact = false }: { compact?: boolean }) {
+export function ThemeToggle() {
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
   function toggle() {
     document.documentElement.classList.toggle("dark", !dark);
@@ -25,10 +24,10 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
     <Button
       variant="outline"
       onClick={toggle}
-      {...(compact ? { size: "icon-sm" as const, "aria-label": label, title: label } : { className: "w-full" })}
+      className="w-full"
     >
       <Icon icon={dark ? Sun01Icon : Moon01Icon} />
-      {compact ? null : label}
+      {label}
     </Button>
   );
 }

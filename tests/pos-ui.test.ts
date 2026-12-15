@@ -1,15 +1,13 @@
-// Program 14 P5: POS screens share their inventory/live presentation, and an
+// POS presentation and an
 // uncertain provider response keeps one retryable identity without claiming success.
 import { existsSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView } from "@/components/mgr/views/pos";
-import { SCREENS } from "@/components/mgr/screens";
+import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSyncActions } from "@/components/mgr/views/pos";
 import { classifyCommandFailure } from "@/lib/commands/client";
 import { isTerminalPublication, publicationNotice, readPublicationOutcome, reconcileBooleanChange, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, toPosMenuSetup, toPosVariationRow } from "@/lib/mgr/pos-view";
 import { navFor, shippedNav, STAFF_NAV } from "@/lib/mgr/nav";
-import { SCREEN_ROUTES } from "@/lib/mgr/screen-routes";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
 
 describe("POS UI truth", () => {
@@ -109,13 +107,13 @@ describe("POS UI truth", () => {
     expect(none).not.toContain("need attention");
   });
 
-  it("renders the inventory sync and sale-opening action contract", () => {
-    const html = (name: string) => renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === name)!.body));
-    expect(html("Point of sale")).toContain(">Sync Square</button>");
-    // A recent sale opens by its row arrow, not an Open verb (#1026).
-    const saleRow = html("Point of sale").split('data-slot="item"').find(item => item.includes("Sale · Hazy IPA · pint"));
-    expect(saleRow).toContain('aria-label="Open"');
-    expect(html("Point of sale")).not.toMatch(/>Open</);
+  it("renders the sync action for a connected Square account", () => {
+    const html = renderToStaticMarkup(createElement(PointOfSaleView, {
+      model: { connected: true, merchant: "Demo", state: "connected" },
+      syncAction: createElement(PosSyncActions),
+    }));
+    expect(html).toContain(">Sync Square</button>");
+    expect(html).not.toMatch(/>Open</);
   });
 
   it("a live menu item and a live sale are row links to their detail (#1026)", () => {
@@ -149,7 +147,7 @@ describe("POS UI truth", () => {
     expect(connect).not.toContain("server connection values");
   });
 
-  it("keeps live POS route sheets on the inventory body layout", () => {
+  it("keeps POS route sheet controls in a vertical layout", () => {
     expect(readFileSync("components/mgr/views/pos-controls.tsx", "utf8"))
       .toContain('<div className="flex flex-col gap-2">{children}</div>');
   });
@@ -181,28 +179,7 @@ describe("POS UI truth", () => {
     expect(navFor(shippedNav(STAFF_NAV), ["warehouse"]).find(item => item.label === "More")?.children?.map(child => child.label)).not.toContain("POS mapping");
   });
 
-  it("mounts one shared view from every POS inventory record", () => {
-    const source = readFileSync("components/mgr/screens.tsx", "utf8");
-    for (const view of [
-      "PointOfSaleView", "SquareLocationsView",
-      "DisconnectSquareView", "PosSaleDetailView", "PosMenuView", "PosItemView",
-    ]) expect(source, view).toContain(`<${view}`);
-  });
 
-  it("maps every live POS route to its inventory screen", () => {
-    const routes = new Map(SCREEN_ROUTES.map((route) => [route.name, route.file]));
-    expect(Object.fromEntries([...routes].filter(([name]) => [
-      "Point of sale", "Square locations",
-      "Disconnect Square", "POS sale detail", "Menu", "POS item",
-    ].includes(name)))).toEqual({
-      "Point of sale": "app/(app)/settings/pos/page.tsx",
-      "Square locations": "app/(app)/settings/pos/locations/page.tsx",
-      "Disconnect Square": "components/mgr/views/pos-controls.tsx",
-      "POS sale detail": "app/(app)/settings/pos/sales/[id]/page.tsx",
-      Menu: "app/(app)/menu/page.tsx",
-      "POS item": "app/(app)/menu/item/[formatId]/page.tsx",
-    });
-  });
 });
 
 describe("Menu with no mapped Square location (#997)", () => {
@@ -287,11 +264,8 @@ describe("Menu with no mapped Square location (#997)", () => {
     expect(page).not.toContain("get_pos_integration_health");
   });
 
-  it("keeps the live settings path out of the shared view and inert in the inventory frames", () => {
-    expect(readFileSync("components/mgr/views/pos.tsx", "utf8")).not.toContain("/settings/pos\"");
-    for (const name of ["Menu setup", "Menu unmapped"]) {
-      const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === name)!.body));
-      expect(html, name).not.toContain("/settings/pos");
-    }
+  it("does not offer a settings destination when the caller supplies none", () => {
+    const html = unmapped({ admin: true, connected: false, configured: false, observed: 0 });
+    expect(html).not.toContain("/settings/pos");
   });
 });

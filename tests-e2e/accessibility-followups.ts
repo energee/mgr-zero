@@ -1,23 +1,9 @@
-// Fixture-only browser checks against this worktree's running server; no database writes.
-// Run: bun tests-e2e/accessibility-followups.ts http://localhost:<printed-port>
+// bun tests-e2e/accessibility-followups.ts <local-origin>
+// Uses seeded forms without saving; desktop-chat checks require explicit existing local superadmin credentials.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { localApp } from "./local-app";
 
-const base = process.argv[2];
-assert(base, "Pass this worktree's running URL");
-assert(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Local browser regression only");
-const session = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim().replaceAll("/", "-");
-function ab(...args: string[]) {
-  const response = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 35000 }));
-  assert(response.success, response.error);
-  return response.data;
-}
-function chooseScreen(name: string) {
-  ab("find", "role", "option", "click", "--name", name, "--exact");
-}
-function wait(expression: string) {
-  ab("wait", "--fn", `Boolean(${expression})`);
-}
+const { browser: ab, open, signIn, wait, close } = localApp("accessibility");
 
 function focusedCalendarDay() {
   return ab("eval", `(() => {
@@ -65,36 +51,26 @@ function checkDesktopTab(direction: "Tab" | "Shift+Tab") {
 }
 
 try {
-  ab("open", `${base}/docs/screens-explore`);
   ab("set", "viewport", "1440", "1000");
-  wait("document.querySelector('[aria-label=Screens] button')");
-  for (const screen of ["Settings", "Settings no warehouse"]) {
-    chooseScreen(screen);
-    for (const label of ["One-way keg fee ($)", "Reading overdue after (hours)", "Days to package"]) {
-      const selector = `input[aria-label=${JSON.stringify(label)}]`;
-      const before = Number(ab("get", "value", selector).value);
-      ab("find", "role", "button", "click", "--name", `Increase ${label}`, "--exact");
-      wait(`Number(document.querySelector(${JSON.stringify(selector)}).value) === ${before + 1}`);
-      ab("find", "role", "button", "click", "--name", `Decrease ${label}`, "--exact");
-      wait(`Number(document.querySelector(${JSON.stringify(selector)}).value) === ${before}`);
-      assert.equal(ab("eval", "document.querySelector('[aria-label=Screens] [aria-selected=true]')?.textContent.trim()").result, screen, "A step must not navigate the explorer");
-    }
-  }
-  chooseScreen("Settings");
+  signIn("/settings");
   wait("document.querySelector('#portal-warehouse')");
+  for (const label of ["Reading overdue after (hours)", "Days to package"]) {
+    const selector = `input[aria-label=${JSON.stringify(label)}]`;
+    const before = Number(ab("get", "value", selector).value);
+    ab("find", "role", "button", "click", "--name", `Increase ${label}`, "--exact");
+    wait(`Number(document.querySelector(${JSON.stringify(selector)}).value) === ${before + 1}`);
+    ab("find", "role", "button", "click", "--name", `Decrease ${label}`, "--exact");
+    wait(`Number(document.querySelector(${JSON.stringify(selector)}).value) === ${before}`);
+  }
   const snapshot = ab("snapshot").snapshot;
   assert.match(snapshot, /combobox "Portal fulfillment warehouse"/);
   const requiredMarker = ab("eval", `getComputedStyle(document.querySelector('#portal-warehouse').closest('[data-slot=field]').querySelector('[data-slot=field-label]'), '::after').content`).result;
   assert.match(requiredMarker, /required/, "Required picker must have a visible label marker");
-  const frame = ab("eval", `document.querySelector('a[target="_blank"][href^="/screens/frame/"]').href`).result;
-  ab("open", frame);
-  checkDesktopTab("Tab");
-  checkDesktopTab("Shift+Tab");
   ab("set", "viewport", "320", "256");
   wait("document.querySelector('#portal-warehouse')");
   assert(ab("eval", "document.documentElement.scrollWidth <= document.documentElement.clientWidth").result, "Settings must reflow at the 320 CSS-pixel viewport used for 400% zoom");
   assert(ab("eval", "Array.from(document.querySelectorAll('[data-mgr-page-scroll]')).every(x => x.scrollWidth <= x.clientWidth)").result, "Settings page content must not require horizontal scrolling");
-  ab("find", "role", "button", "click", "--name", "Corrected books opened on");
+  ab("find", "role", "button", "click", "--name", "Books opened on");
   wait("document.querySelector('[data-slot=popover-content]')?.contains(document.activeElement)");
   let calendarFocus = focusedCalendarDay();
   for (let stop = 0; !calendarFocus && stop < 8; stop++) {
@@ -121,13 +97,25 @@ try {
   ab("press", "Escape");
   wait("!document.querySelector('[data-slot=popover-content]')");
   ab("set", "viewport", "1440", "1000");
-  ab("open", `${base}/docs/screens-explore`);
-  wait("document.querySelector('[aria-label=Screens] button')");
-  chooseScreen("Format");
+  open("/settings/channels");
+  wait("document.querySelector('[data-mgr-page-scroll] button')");
+  ab("find", "role", "button", "click", "--name", "Add channel", "--exact");
+  const fee = 'input[aria-label="One-way keg fee ($)"]';
+  wait(`document.querySelector(${JSON.stringify(fee)})`);
+  const feeBefore = Number(ab("get", "value", fee).value);
+  ab("find", "role", "button", "click", "--name", "Increase One-way keg fee ($)", "--exact");
+  wait(`Number(document.querySelector(${JSON.stringify(fee)}).value) === ${feeBefore + 1}`);
+  ab("find", "role", "button", "click", "--name", "Decrease One-way keg fee ($)", "--exact");
+  wait(`Number(document.querySelector(${JSON.stringify(fee)}).value) === ${feeBefore}`);
+  open("/catalog");
+  ab("wait", "--text", "New format");
+  ab("find", "role", "button", "click", "--name", "New format", "--exact");
+  ab("find", "role", "combobox", "click", "--name", "Container", "--exact");
+  ab("find", "role", "option", "click", "--name", "Can", "--exact");
   wait("document.querySelector('[role=radiogroup][aria-label=\"Size of one container unit\"]')");
   ab("find", "role", "radio", "click", "--name", "bbl", "--exact");
   wait("document.querySelector('[role=radio][value=bbl]')?.getAttribute('aria-checked') === 'true'");
-  assert.equal(ab("eval", "document.querySelector('[aria-label=Screens] [aria-selected=true]')?.textContent").result, "Format", "A unit choice must not navigate the explorer");
+  assert.equal(new URL(ab("get", "url").url).pathname, "/catalog", "A unit choice must keep the live format editor open");
   assert.equal(ab("eval", "document.activeElement?.getAttribute('role') === 'radio' && document.activeElement?.getAttribute('value')").result, "bbl", "Selecting a unit must retain the chosen radio's focus for arrow-key navigation");
   ab("keydown", "ArrowLeft");
   try {
@@ -135,7 +123,12 @@ try {
   } finally {
     ab("keyup", "ArrowLeft");
   }
-  console.log(`${ab("eval", "document.documentElement.classList.contains('dark') ? 'dark' : 'light'").result}: Accessibility browser regression passed: contextual one-step quantity actions, select name and value, visible required marker, forward/reverse Tab past desktop chat, chosen-radio focus, and 320 CSS-pixel Settings and keyboard-calendar reflow (400%-equivalent, not actual browser zoom).`);
+  close();
+  signIn("/settings", "superadmin");
+  ab("set", "viewport", "1440", "1000");
+  checkDesktopTab("Tab");
+  checkDesktopTab("Shift+Tab");
+  console.log("Accessibility passed on live forms: contextual one-step quantities, required picker label, forward/reverse Tab past desktop chat, unit-radio focus, and 320 CSS-pixel Settings/calendar reflow.");
 } finally {
-  ab("close");
+  close();
 }

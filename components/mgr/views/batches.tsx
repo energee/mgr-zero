@@ -49,7 +49,6 @@ function GroupTable({ rows, date = "plannedOn" }: { rows: BatchesRowView[]; date
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
-      to: "Brew day",
       cells: [
         row.batchNo,
         orMissing(row.brand, "No brand yet"),
@@ -85,7 +84,6 @@ function VesselTable({ vessels }: { vessels: BatchVesselView[] }) {
     rows={vessels.map(vessel => ({
       key: vessel.key,
       href: vessel.href,
-      to: "Vessel detail",
       cells: [vessel.name, vessel.kind, vessel.capacityBbl, vessel.active ? "Active" : "Inactive"],
     }))}
   />;
@@ -105,7 +103,7 @@ export function BatchesView({ model, createAction, workHrefs, newVesselHref, com
 }) {
   return <>
     {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New batch"))}
-    <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} tabs={model.workTabs} hrefs={workHrefs} />
+    <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} hrefs={workHrefs} />
     {model.empty && (completedPagination?.currentPage ?? 1) === 1 && (cancelledPagination?.currentPage ?? 1) === 1 ? E.blank(model.empty) : <>
       {([["Planned", model.planned, "plannedOn"], ["Active", model.active, "brewedOn"]] as const).map(([title, rows, date]) => rows.length ? <Fragment key={title}>
         {E.ttl(title)}

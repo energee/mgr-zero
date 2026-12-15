@@ -31,7 +31,7 @@ export function WriteOffInvoiceView({ reason: controlledReason, onReasonChange, 
   </form>;
 }
 
-/** The same action row and responsive confirmation surfaces in inventory and live invoices. */
+/** Invoice accounting actions and responsive confirmations. */
 export function InvoiceAccountingActionsView({ invoiceLabel, actions, mappingHref = "#", push, writeOff }: {
   invoiceLabel: string; actions: QboInvoiceAction[]; mappingHref?: string;
   push?: { pending: QboRemoteCreateAction | null; onPending: (action: QboRemoteCreateAction | null) => void; busy: boolean; error: string | null; onConfirm: (action: QboRemoteCreateAction) => void };

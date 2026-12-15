@@ -1,4 +1,4 @@
-// lib/mgr/receipt-view.ts — view-model for Receipt (inventory echo).
+// lib/mgr/receipt-view.ts — committed receipt history and QuickBooks Bill state.
 import { formatDate } from "@/lib/date-format";
 import { poNo } from "./doc-no";
 import { fromPacks } from "./pack-qty";
@@ -73,11 +73,11 @@ export function receiptBillPresentation(receipt: ReceiptSnapshot, context?: Rece
   // Reconciliation must use the saved canonical receipt, regardless of current mappings.
   if (status === "pending") return { ...bill, action: "retry" };
   if (status === "push_failed") return {
-    ...bill, receiptId: receipt.id, mappingHref: context.mappingHref ?? "#",
+    ...bill, receiptId: receipt.id, mappingHref: context.mappingHref,
     action: context.mappingsReady && !receipt.corrected_by_receipt_id ? "corrected" : undefined,
   };
   if (receipt.corrected_by_receipt_id) return bill;
-  if (!context.mappingsReady) return { ...bill, mappingHref: context.mappingHref ?? "#" };
+  if (!context.mappingsReady) return { ...bill, mappingHref: context.mappingHref };
   return { ...bill, action: "post" };
 }
 

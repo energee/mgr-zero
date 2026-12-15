@@ -1,13 +1,10 @@
-// tests/order-view.test.ts — the Order inventory record and the live order
-// page share one drawing (OrderView). Fixtures are get_order snapshots;
-// toOrderViewProps paints both the docs frame and the live page.
+// OrderView renders get_order snapshots through toOrderViewProps.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { OrderView } from "../components/mgr/views/order";
-import { orderConfirmedWholesale, orderPickedRestock } from "../lib/mgr/fixtures/orders";
+import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -338,16 +335,13 @@ describe("Order view loop", () => {
     expect(model.next).toBe("Next: Put back");
   });
 
-  it("the Order inventory record is OrderView painted from that fixture", () => {
-    const screen = SCREENS.find((s) => s.name === "Order");
-    expect(isValidElement(screen!.body)).toBe(true);
-    const body = screen!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(OrderView);
-    expect(body.props.model).toEqual(toOrderViewProps(orderPickedRestock));
-  });
 
-  it("the inventory Order drawing still shows the exemplar verbs and restock copy", () => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find((s) => s.name === "Order")!.body));
+  it("shows in-place editing verbs and restock copy", () => {
+    const html = renderToStaticMarkup(createElement(OrderView, {
+      model: toOrderViewProps(orderPickedRestock),
+      lineEdit: { skus: [], added: [] },
+      actions: createElement("a", { href: `/orders/${orderPickedRestock.order.id}/ship` }, "Ship"),
+    }));
     expect(html).toMatch(/>Add line</);
     // Lines add and remove in place (#1503): one ✕ per line in the desktop table and again in the phone list.
     expect(html.match(/aria-label="Remove [^"]+"/g)).toHaveLength(6);
@@ -355,7 +349,7 @@ describe("Order view loop", () => {
     expect(html).toMatch(/ORD-0229/);
     expect(html).toMatch(/Picked · restock pending/);
     expect(html).toMatch(/>Ship</);
-    expect(html).toMatch(/Cancel order/);
+    expect(html).not.toMatch(/Cancel order/);
   });
 
   it("the live Order page mounts OrderView via the adapter, with no second E.* tree", () => {

@@ -35,7 +35,7 @@ function CategoryRow({ name, busy, onSave, onDelete }: CategoryActions & { name:
   </form>;
 }
 
-/** Controlled: the caller owns the list, error, and save/delete (live commands or the inventory adapter). */
+/** The caller owns the list, errors and save/delete actions. */
 export function CatalogCategoriesControl({ categories, busy = false, error, onSave, onDelete }: {
   categories: string[];
   error?: string | null;
@@ -55,8 +55,8 @@ export function CatalogCategoriesControl({ categories, busy = false, error, onSa
     return true;
   }
   return <CommandForm title="Manage categories" open={open} onOpenChange={next => { if (!busy) { setOpen(next); setName(""); } }}
-    trigger={<Button type="button" variant="link" size="sm" className="h-auto self-start px-0 text-sm font-normal text-muted-foreground underline" data-preview-action>Manage categories</Button>}>
-    <div className="flex flex-col gap-5" data-preview-action>
+    trigger={<Button type="button" variant="link" size="sm" className="h-auto self-start px-0 text-sm font-normal text-muted-foreground underline">Manage categories</Button>}>
+    <div className="flex flex-col gap-5">
       <p className="text-sm text-muted-foreground">Categories are shared by this brewery. Renaming updates every brand using that category. Only unused categories can be deleted.</p>
       <CommandFormMessage error={error} />
       <form className="flex items-start gap-2" onSubmit={async event => {

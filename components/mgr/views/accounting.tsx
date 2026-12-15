@@ -79,8 +79,7 @@ function missingEmailsDetail(count?: number) {
   return `${plural(count, "customer has", "customers have")} no portal login email`;
 }
 
-/** `disconnect` is the row's Disconnect control; the live page passes the
- *  confirming dialog, and the inventory draws the plain verb (#1509). */
+/** The page supplies the confirmation dialog for Disconnect (#1509). */
 export function AccountingView({ model, connection, disconnect, defaults, messages, sync, onDefaultsChange }: { model: AccountingViewModel; connection?: ReactNode; disconnect?: ReactNode; defaults?: ReactNode; messages?: ReactNode; sync?: ReactNode; onDefaultsChange?: (ach: boolean, card: boolean) => void }) {
   return <>
     {E.back("Settings", "Accounting", undefined, model.backHref)}
