@@ -46,6 +46,12 @@ type CartProps = {
 const subscribe = () => () => {};
 const tabCart = () => sessionStorage;
 const browserCart = () => localStorage;
+/** Ref for the cart's error message. On a phone the messages follow the catalog, so a
+ *  refused Review would appear below the screen with nothing visibly changed: scroll it
+ *  into view when it appears. scroll-mb-24 on the element keeps it clear of the sticky order bar.
+ *  Defined once here so React calls it only when the message mounts, not on every render. */
+const intoView = (node: HTMLDivElement | null) => { node?.scrollIntoView({ block: "nearest" }); };
+
 export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   return hydrated ? <ReadyCart {...props} /> : E.info("Loading order recovery…");
@@ -254,7 +260,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     } finally { setBusy(false); }
   }
   const feedback = <>
-    <CommandFormMessage error={error} />
+    {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
     {attempt && E.info("An order request needs confirmation. Fields are locked; Retry reuses that exact request without creating another order.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
     {attempt && <Button type="button" disabled={busy} onClick={() => run(attempt.purpose)}>Retry order request</Button>}
