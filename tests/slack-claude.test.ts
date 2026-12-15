@@ -118,10 +118,20 @@ describe("Slack Claude tool loop", () => {
     expect(run.calls).toEqual([]);
   });
 
-  it.each(["first\nsecond", "Hi @here", "Hi <@U123>", "*bold*", "`code`", "x".repeat(431), " ", "first\u2028second", "a\u0000b"])("rejects unsafe Slack text %j", async (text) => {
+  it.each(["first\nsecond", "Hi @here", "Hi <@U123>", "*bold*", "`code`", " ", "first\u2028second", "a\u0000b"])("rejects unsafe Slack text %j", async (text) => {
     const run = setup([[reply("confirm", text)]]);
     await expect(runSlackClaude(run.options)).rejects.toThrow();
     expect(run.calls).toEqual([]);
+  });
+
+  it("returns an over-length reply to be shortened and posts only the short one", async () => {
+    const short = toolUse("reply_in_slack_thread", { purpose: "clarify", text: "Which tank?" }, "reply-2");
+    const run = setup([[reply("clarify", "x".repeat(201))], [short], [toolUse("mark_slack_message_handled")]]);
+    await runSlackClaude(run.options);
+    expect(run.calls.map(({ name, input }) => [name, input.text])).toEqual([["reply_in_slack_thread", "Which tank?"], ["mark_slack_message_handled", undefined]]);
+    expect(JSON.stringify(run.requests[1].body.messages)).toContain("over 200 characters");
+    const tools = run.requests[0].body.tools as { name: string; input_schema: { properties: { text?: { maxLength: number } } } }[];
+    expect(tools.find(({ name }) => name === "reply_in_slack_thread")!.input_schema.properties.text!.maxLength).toBe(200);
   });
 
   it("rejects a second reply without sending it", async () => {
