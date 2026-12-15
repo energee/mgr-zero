@@ -54,7 +54,7 @@ transfer does not write `volume_adjustments.occurred_on` (see below).
 
 Added after #1970, when Lolev's cellar was entered a month late: the old beer had to leave each
 tank on its real day before the next brew could be dated. `complete_batch` takes `completedOn`
-(`supabase/migrations/20261215014000_complete_batch_on_day.sql`, tests in
+(`supabase/migrations/20261215023000_complete_batch_on_day.sql`, tests in
 `tests/batch-completion.test.ts`). The Complete batch sheet has no field for it yet.
 
 | Case | Result |
