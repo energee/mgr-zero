@@ -44,7 +44,7 @@ export function PortalInvoiceView({
         {model.due ? E.fld("Due", model.due) : null}
         {kind === "paid" && model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null}
         {kind === "unavailable" || (kind === "nonpayable" && model.status === "Unpaid")
-          ? E.info(<>Online payment isn’t available for this invoice right now. Ask {model.breweryName} how to pay this invoice.{model.breweryPhone && <> Call <a href={`tel:${model.breweryPhone}`} className="underline">{model.breweryPhone}</a>.</>}</>)
+          ? E.info(<>Online payment isn’t available for this invoice right now. Ask {model.breweryName} how to pay this invoice.{model.breweryPhone && E.call(model.breweryPhone)}</>)
           : null}
         {kind === "nonpayable" && model.status === "Review" ? E.info("QuickBooks changes need review before online payment is available. Ask the brewery about this invoice.") : null}
         {kind === "nonpayable" && model.status !== "Unpaid" && model.status !== "Review" ? E.polite("This invoice is not payable.") : null}
