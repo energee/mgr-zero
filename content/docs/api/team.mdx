@@ -113,7 +113,7 @@ new key.
 `approve_agent_proposal` takes optional `edits`, an object of new values for
 fields the agent's proposal sent. Each key must be a field the proposal sent,
 and each value must be text or a number. A key that is a record id (`id`, or a
-name ending in `Id` or `Ids`) is refused, and so is a field whose proposed
+name ending in `Id` or `Ids` other than `ttbId`) is refused, and so is a field whose proposed
 value is a list or an object. Any of these refusals, and a value of another
 type, fails with `400 invalid_input`, and the proposal stays `pending`. Empty
 `edits` count as none. The command then runs on the agent's input with `edits`
