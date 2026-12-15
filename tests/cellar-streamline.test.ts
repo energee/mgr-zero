@@ -79,7 +79,7 @@ describe("item 2: cellar forms open on their tank", () => {
     const chosen = occupancies[1].occupancy_id;
     const transfer = renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels: cellarTransferPils.vessels, plannedBatches: [], brands: [], today: "2026-09-08", fromId: chosen }));
     expect(transfer).toContain(`Remainder in ${occupancies[1].vessel_name}`);
-    const addition = renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, occupancyId: chosen }));
+    const addition = renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, today: cellarAdditionCitra.today, occupancyId: chosen }));
     expect(addition).not.toContain("a tank");
   });
 });

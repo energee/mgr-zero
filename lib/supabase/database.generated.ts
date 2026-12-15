@@ -5984,7 +5984,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_conversation"?: string,"p_duration_ms": number,"p_error_code"?: string,"p_input_path"?: string,"p_kind"?: string,"p_operation"?: string,"p_outcome": string,"p_proposal"?: string,"p_tool": string }; Returns: undefined
                            },
 "record_batch_addition":
-{ Args: { "p_brewery": string,"p_lot": string,"p_material": string,"p_note": string,"p_occupancy": string,"p_qty": number,"p_request_id": string,"p_stage": Database["public"]['Enums']["ingredient_stage"] }; Returns: Json
+{ Args: { "p_brewery": string,"p_lot": string,"p_material": string,"p_note": string,"p_occupancy": string,"p_on"?: string,"p_qty": number,"p_request_id": string,"p_stage": Database["public"]['Enums']["ingredient_stage"] }; Returns: Json
                            },
 "record_brew_day":
 { Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json

@@ -37,7 +37,7 @@ const ALLOWED: Record<string, number> = {
   "inventory.ts": 6,
   "orders.ts": 9,
   "packaging.ts": 8,
-  "portal.ts": 6,
+  "portal.ts": 5,
   "production.ts": 12,
   "purchasing.ts": 12,
   "transfers.ts": 2,
