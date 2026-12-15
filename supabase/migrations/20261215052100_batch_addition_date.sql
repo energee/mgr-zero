@@ -51,9 +51,12 @@ begin
     v_at := (p_on + 1)::timestamp at time zone v_tz - interval '1 microsecond';
     -- Lot trace gives beer that left the tank every ingredient dated up to its transfer or its
     -- run's close (private.lot_ingredients). An addition dated on or before that day would join
-    -- beer that had already gone, and a backdated transfer is stamped at this same instant.
-    if exists (select 1 from public.transfers where from_occupancy_id = p_occupancy and at >= v_at)
-      or exists (select 1 from public.packaging_runs where occupancy_id = p_occupancy and closed_at >= v_at) then
+    -- beer that had already gone. Days are compared, not instants: a live transfer keeps its
+    -- real time, which is earlier than the end of its day where this addition is stamped.
+    if exists (select 1 from public.transfers
+        where from_occupancy_id = p_occupancy and (at at time zone v_tz)::date >= p_on)
+      or exists (select 1 from public.packaging_runs
+        where occupancy_id = p_occupancy and (closed_at at time zone v_tz)::date >= p_on) then
       raise exception 'beer left that tank on or after %; date the addition after it', p_on;
     end if;
   end if;

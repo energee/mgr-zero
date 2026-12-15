@@ -97,6 +97,18 @@ describe("record_batch_addition", () => {
     await expect(add("2026-09-13")).resolves.toBeTruthy();
   });
 
+  it("refuses the day beer left by a transfer recorded live during that day", async () => {
+    const [from, to] = await Promise.all(["FV-live", "BT-live"].map((name) => runCommand("upsert_vessel", { name, kind: "fermenter", capacityBbl: 30 }, owner))) as { id: string }[];
+    const batch = (await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 20 }, ctx)) as { id: string };
+    const day = (await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: from.id, initialBbl: 20, brewedOn: "2026-09-01" }, ctx)) as { occupancy: { id: string } };
+    const moved = (await runCommand("record_cellar_transfer", { fromOccupancyId: day.occupancy.id, toVesselId: to.id, volumeBbl: 5 }, ctx)) as { transfer: { id: string } };
+    // A live transfer keeps its real time, not the end of its day: 14:00 on 2026-09-12 in the brewery's New York time.
+    await admin.from("transfers").update({ at: "2026-09-12T18:00:00Z" }).eq("id", moved.transfer.id).throwOnError();
+    const add = (addedOn: string) => runCommand("record_batch_addition", { occupancyId: day.occupancy.id, materialId: salt, stage: "other", qty: 0.1, addedOn }, ctx);
+    await expect(add("2026-09-12")).rejects.toThrow(/beer left that tank/i);
+    await expect(add("2026-09-13")).resolves.toBeTruthy();
+  });
+
   it("refuses a closed occupancy", async () => {
     await admin.from("vessel_occupancies").update({ ended_at: new Date().toISOString() }).eq("id", occupancyId);
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1 }, ctx)).rejects.toThrow();
