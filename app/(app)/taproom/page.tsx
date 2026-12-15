@@ -2,6 +2,7 @@ import { formatDate, formatDateTime, formatTimeOfDay } from "@/lib/date-format";
 import { WeeklyCountView } from "@/components/mgr/views/weekly-count";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { countOutcome, savedLineDetail, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import { varianceReason } from "@/lib/mgr/taproom-variance-view";
@@ -26,7 +27,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
   requirePagePermission(ctx, "get_taproom_count_snapshot", "Weekly count");
   const locations = await runCommand("list_locations", { use: "taproom" }, ctx) as Location[];
   const location = locations.find((item) => item.id === selected.location) ?? locations[0];
-  if (!location) return <WeeklyCountView model={{ backHref: "/beer", locations: [], location: "", roles: brewery.roles, lotLabels: {}, history: [], timeZone: brewery.timeZone }} />;
+  if (!location) return <WeeklyCountView model={{ backHref: "/beer", locations: [], location: "", locationsHref: canRun(ctx, "create_location") ? "/locations" : null, roles: brewery.roles, lotLabels: {}, history: [], timeZone: brewery.timeZone }} />;
 
   // Only the print labels need the snapshot's revision; the other reads go alongside the pair.
   const snapshotWithLabels = async () => {

@@ -6,6 +6,7 @@
 import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { E, type PickEmpty } from "@/components/mgr/e";
+import { noTaproomLocations } from "@/components/mgr/views/taproom-empty";
 import { FieldDescription } from "@/components/ui/field";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { formatDateTime, formatDayHeader } from "@/lib/date-format";
@@ -91,8 +92,9 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
   </>;
 }
 
-/** `skusHref` is where keg SKUs are made, for the empty keg SKU picker (kegSkuEmptyState). */
-export type TapBoardNavigation = { backHref?: string; countHref?: string; varianceHref?: string; skusHref?: string | null; locations: ScopeOption[]; location: string };
+/** `skusHref` is where keg SKUs are made, for the empty keg SKU picker (kegSkuEmptyState).
+ *  `locationsHref` is Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
+export type TapBoardNavigation = { backHref?: string; countHref?: string; varianceHref?: string; skusHref?: string | null; locationsHref?: string | null; locations: ScopeOption[]; location: string };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */
 export function TapBoardView({ state: controlledState, skus, timeZone, navigation, pollError, onOpen, onClose, onEdit, onSubmit, onReload }: {
@@ -120,7 +122,7 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>
     <div aria-busy={Boolean(state.refreshing)}>
-      {navigation.locations.length === 0 ? E.blank("No taproom locations yet. Ask Admin to add one under Locations.") : state.snapshot.open.length === 0 ? E.polite("No kegs are on tap.") :
+      {navigation.locations.length === 0 ? noTaproomLocations(navigation.locationsHref) : state.snapshot.open.length === 0 ? E.polite("No kegs are on tap.") :
         E.tiles(state.snapshot.open.map(tap => [tap.tap_number ?? "unnumbered", `${tapLabel(tap)}${tap.sku_id ? "" : " · keg"}`, <>{volume(tap.nominal_bbl)} · on <time dateTime={tap.opened_at} title={formatDateTime(tap.opened_at, timeZone)}>{formatDayHeader(tap.opened_at, timeZone)}</time> by {actor(tap.opened_by_label)} · {opened(tap)}{tap.not_in_inventory ? " · not in taproom stock · excluded from variance" : ""}{!tap.sku_id && " · no guest yield"}</>, tap.not_in_inventory ? 1 : 0, undefined, undefined, actions(tap)]))}
     </div>
     {state.snapshot.open.some(tap => tap.tap_number === null) && E.info("Unnumbered kegs sort last.")}
