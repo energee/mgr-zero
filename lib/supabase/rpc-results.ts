@@ -3,6 +3,7 @@
 import type { Database } from "./database.generated";
 import type { TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import type { CommandPreview } from "@/lib/commands/registry";
+import type { SlackBotSettings } from "@/lib/commands/chat";
 
 // A saved count line's effective ledger movement type; null when the line matched stock.
 export type TaproomLineMovementType = Database["public"]["Enums"]["movement_type"] | null;
@@ -21,8 +22,22 @@ export type TaproomCount = {
 // record_invoice_payment and void_invoice_payment: the payment, its invoice, and
 // the signed balance after the write (total minus live credits and unvoided payments).
 type InvoicePaymentResult = { paymentId: string; invoiceId: string; balanceCents: number };
+type SlackIndicator = { channel: string; thread: string };
 
 export type RpcResults = {
+  get_slack_bot_settings: SlackBotSettings;
+  set_slack_bot_settings: SlackBotSettings;
+  list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];
+  reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
+  slack_routine_step: {
+    messageId: string; thread: string; proposalId: string | null;
+    indicator?: SlackIndicator;
+    proposal?: { id: string; expiresAt: string };
+    messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
+  };
+  claim_slack_run: { id: string; indicator?: SlackIndicator; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
+  claim_slack_routine: { id: string } | { waitMs: number } | null;
+  lease_slack_grant: { accessToken: string } | { lease: string; refreshToken: string | null } | null;
   get_keg_report_aging: {
     aging: { bucket: string; kegs: number; deposit_cents: number }[];
     bySize: { pool_id: string; keg_size: string; qty: number }[];

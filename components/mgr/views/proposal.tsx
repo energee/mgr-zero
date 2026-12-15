@@ -43,6 +43,8 @@ export const proposalSource = (lead: string, { agentName, proposed }: ProposalVi
 export function ProposalCard({ model, actions, title, editing }: { model: ProposalViewModel; actions?: ReactNode; title?: ReactNode; editing?: ProposalEditing }) {
   return <>
     {title ?? E.row(model.description, proposalSource("Proposed by", model))}
+    {model.requesterName && E.row("Requested by", model.requesterName)}
+    {model.slackThreadHref && E.row("Conversation", <a href={model.slackThreadHref} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
     {model.note && E.note(model.note.text, model.note.role)}
     {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
