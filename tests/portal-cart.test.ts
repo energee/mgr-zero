@@ -43,9 +43,9 @@ describe("portal cart draft sync", () => {
 
 describe("portal cart confirmation", () => {
   it("says what happened once the request succeeds: a draft saved, one order placed, or one per ship date", () => {
-    expect(cartDoneMessage("draft", 1)).toEqual({ title: "Draft saved", description: "Not ordered yet. Use Continue / edit to place it." });
-    expect(cartDoneMessage("submit", 1)).toEqual({ title: "Order placed", description: "The brewery will confirm it." });
-    expect(cartDoneMessage("submit", 3)).toEqual({ title: "3 orders placed", description: "One for each ship date. The brewery will confirm each one." });
+    expect(cartDoneMessage("draft", 1)).toBe("Draft saved. Not ordered yet: use Continue / edit to place it.");
+    expect(cartDoneMessage("submit", 1)).toBe("Order placed. The brewery will confirm it.");
+    expect(cartDoneMessage("submit", 3)).toBe("3 orders placed, one for each ship date. The brewery will confirm each one.");
   });
 });
 

@@ -209,8 +209,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         setError("1 order placed; the rest of the cart was not. Review it to place it.");
       } else {
         // The next page shows the order; the toast says what just happened to it.
-        const done = cartDoneMessage(attempt?.purpose ?? purpose, placed);
-        toast.success(done.title, { description: done.description });
+        // It stays twice the default four seconds, so it is still up once that page has loaded.
+        toast.success(cartDoneMessage(attempt?.purpose ?? purpose, placed), { duration: 8000 });
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
       }
     } catch (err) {

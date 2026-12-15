@@ -16,10 +16,10 @@ export function planDraftSync(draftId: string | null) {
 }
 
 /** What the buyer is told once the cart's request succeeds. `placed` is how many orders it made: a split cart places one for each ship date. */
-export function cartDoneMessage(purpose: "draft" | "submit", placed: number): { title: string; description: string } {
-  if (purpose === "draft") return { title: "Draft saved", description: "Not ordered yet. Use Continue / edit to place it." };
-  if (placed > 1) return { title: `${placed} orders placed`, description: "One for each ship date. The brewery will confirm each one." };
-  return { title: "Order placed", description: "The brewery will confirm it." };
+export function cartDoneMessage(purpose: "draft" | "submit", placed: number): string {
+  if (purpose === "draft") return "Draft saved. Not ordered yet: use Continue / edit to place it.";
+  if (placed > 1) return `${placed} orders placed, one for each ship date. The brewery will confirm each one.`;
+  return "Order placed. The brewery will confirm it.";
 }
 
 /** Why Save draft and Review order are disabled for missing input, or null; busy and missing-source states have their own messages. */
