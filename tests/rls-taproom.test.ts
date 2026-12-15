@@ -395,7 +395,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     get_packaging_output_corrections: [B,readyRun.id],
     correct_packaging_run_outputs: [B,readyRun.id,null,"Correction",0,[],W,BIN,R()],
     close_packaging_run: [B,readyRun.id,0.0645,[{sku_id:SKU,qty_actual:1}],name,day,null,W,BIN,R(),[],"reviewed"],
-    complete_batch: [B,f.batch.id,R(),1],
+    complete_batch: [B,f.batch.id,R(),1,null],
     reattribute_loss: [B,(await admin.from("volume_adjustments").select("id").eq("brewery_id", B).eq("reason", "loss").limit(1).single()).data!.id,0.01,"destruction",null,R()],
     create_purchase_order: [B,VENDOR,day,null,[{material_id:MAT,qty_ordered:1,unit_cost_cents:100}],R()], create_recipe: [B,BRAND,name,null,R()],
     create_recipe_version: [B,f.recipe.id,[{name:"Sacc",kind:"infusion",tempF:152,minutes:60}],[],{},0.75,0.75,60,40,null,[{material_id:MAT,per_bbl_qty:1,stage:"mash"}],R()],
