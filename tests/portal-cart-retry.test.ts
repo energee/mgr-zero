@@ -6,12 +6,17 @@ import type * as CommandClient from "@/lib/commands/client";
 
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
-const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[] }));
+const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
 const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
-  useEffect: () => {},
+  useEffect: (effect: () => void, deps: unknown[]) => {
+    const index = hooks.cursor++;
+    const previous = hooks.values[index] as unknown[] | undefined;
+    if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) hooks.effects.push(effect);
+    hooks.values[index] = deps;
+  },
   useRef: (initial: unknown) => {
     const index = hooks.cursor++;
     if (!(index in hooks.values)) hooks.values[index] = { current: initial };
@@ -59,6 +64,7 @@ function render(input = props) {
   hooks.cursor = 0;
   const ready = Cart(input) as ReactElement<ComponentProps<typeof Cart>>;
   const tree = (ready.type as (props: ComponentProps<typeof Cart>) => ReactElement<{ children: ReactElement[] }>)(ready.props);
+  for (const effect of hooks.effects.splice(0)) effect();
   return { tree, shop: tree.props.children[0] as ReactElement<ComponentProps<typeof ShopView>>, dialog: tree.props.children[1] as ReactElement<{ open: boolean }> };
 }
 
@@ -76,15 +82,15 @@ async function retry(input = props) {
   await (button.props.onClick as () => Promise<void>)();
 }
 
-async function place() {
-  render().shop.props.controls!.review!();
-  await vi.waitFor(() => expect(render().dialog.props.open).toBe(true));
-  const footer = find(render().tree, p => typeof p.onPlace === "function")!;
+async function place(input = props) {
+  render(input).shop.props.controls!.review!();
+  await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
+  const footer = find(render(input).tree, p => typeof p.onPlace === "function")!;
   (footer.props.onPlace as () => void)();
 }
 
 beforeEach(() => {
-  hooks.cursor = 0; hooks.values = [];
+  hooks.cursor = 0; hooks.values = []; hooks.effects = [];
   transport.send.mockReset(); transport.push.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
@@ -155,6 +161,49 @@ describe("portal cart draft retry", () => {
     expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
     expect(working()).toBeNull();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+  });
+});
+
+describe("portal later split request recovery", () => {
+  it.each([false, true].flatMap(draft => [false, true].flatMap(third => [false, true].map(reload => ({ draft, third, reload })))))
+  ("keeps only unsent groups after B loses its response (draft: $draft, third: $third, reload: $reload)", async ({ draft, third, reload }) => {
+    const lastId = "00000000-0000-4000-8000-000000000009";
+    const lastRelease = "00000000-0000-4000-8000-000000000010";
+    const catalog = third ? [...items, { ...items[1], skuId: lastId, name: "Stout", releases: [{ ...items[1].releases[0], releaseId: lastRelease, shipsFrom: "2026-12-27" }] }] : items;
+    const allFields = { ...fields, lines: [...fields.lines, ...(third ? [{ skuId: lastId, qty: 4, releaseId: lastRelease }] : [])] };
+    const input = { ...props, items: catalog, initial: draft ? { fields: allFields, draftId: orderId, removed: [] } : undefined };
+    if (draft) saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Independent" }, qty: { [stockId]: "9" } }, catalog);
+    else saveWorkingCart(() => local, scope, { fields: allFields, qty: Object.fromEntries(allFields.lines.map(l => [l.skuId, String(l.qty)])), offers: Object.fromEntries(allFields.lines.map(l => [l.skuId, l.releaseId ?? ""])) }, catalog);
+    let submits = 0;
+    transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) => {
+      if (name === "portal_quote_order") return quote(payload);
+      if (++submits === 2) throw new Error("response lost");
+      return { order_id: orderId };
+    });
+    await place(input);
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    const pending = transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")[1];
+    expect(render(input).shop.props.quantities).toEqual({ [laterId]: "3", ...(third ? { [lastId]: "4" } : {}) });
+    expect(restoreWorkingCart(() => draft ? session : local, scope, catalog, shipTos, Date.now())?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
+    if (reload) hooks.values = [];
+    transport.send.mockRejectedValueOnce(new CommandResponseError("Rate limited", 429, "rate_limited"));
+    await retry(input);
+    expect(transport.send.mock.calls.at(-1)).toEqual(pending);
+    expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.requestId).toBe(pending[3]);
+    expect(restoreWorkingCart(() => draft ? session : local, scope, catalog, shipTos, Date.now())?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
+    await retry(input);
+    expect(transport.send.mock.calls.at(-1)).toEqual(pending);
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    if (third && !reload) {
+      expect(render(input).shop.props.quantities).toEqual({ [lastId]: "4" });
+      expect(transport.push).not.toHaveBeenCalled();
+    } else expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
+    hooks.values = [];
+    const expectedCart: Record<string, string> = {};
+    if (third) expectedCart[lastId] = "4";
+    else if (draft) expectedCart[stockId] = "9";
+    expect(render({ ...input, initial: undefined }).shop.props.quantities).toEqual(expectedCart);
+    if (draft) expect(working()?.fields.poNumber).toBe("Independent");
   });
 });
 

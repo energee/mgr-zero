@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
 import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
-import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
+import { PackagingMaterialActuals, PackagingMaterialCorrection, PackagingRequirements } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
 import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "./fixtures/packaging";
@@ -175,8 +175,31 @@ describe("packaging views", () => {
     expect(frame).not.toMatch(/href="\/packaging/);
   });
 
+  it("keeps each output's plan, saved status and editable actual together without mistaking a suggestion for a record", () => {
+    const model = { ...hazyCloseFields, outputs: [
+      { id: "cases", name: "Pale cases", planned: 20, recorded: null, qty: "20" },
+      { id: "kegs", name: "Pale kegs", planned: 120, recorded: 0, qty: "120", whole: true },
+    ] };
+    const html = htmlOf(createElement(PackagingCloseFields, { model }));
+    const sections = html.match(/<section\b[^>]*>[\s\S]*?<\/section>/g)!;
+    expect(sections[0]).toMatch(/Pale cases[\s\S]*Planned units[\s\S]*>20<[\s\S]*Recorded units[\s\S]*Not recorded[\s\S]*aria-label="Actual units to record · Pale cases"[\s\S]*value="20"/);
+    expect(sections[1]).toMatch(/Pale kegs[\s\S]*Planned units[\s\S]*>120<[\s\S]*Recorded units[\s\S]*>0<[\s\S]*aria-label="Actual units to record · Pale kegs"[\s\S]*value="120"/);
+    expect(html).toContain("Prefilled quantities are suggestions, not saved actuals.");
+  });
+
+  it("puts a material's shortage beside its plan and available stock in the phone reading order", () => {
+    const html = htmlOf(createElement(PackagingRequirements, { planned: [
+      { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 120, onHand: 100, onOrder: 5, short: 15 },
+      { materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240, onHand: 300, onOrder: 0, short: 0 },
+    ] }));
+    const sections = html.match(/<section\b[^>]*>[\s\S]*?<\/section>/g)!;
+    expect(sections[0]).toMatch(/Case tray[\s\S]*Planned[\s\S]*120 each[\s\S]*On hand[\s\S]*100 each[\s\S]*On order[\s\S]*5 each[\s\S]*Short 15 each/);
+    expect(sections[1]).toMatch(/Cans[\s\S]*240 each[\s\S]*300 each/);
+    expect(sections[1]).not.toContain('role="alert"');
+  });
+
   it("withholds closing for missing actual outputs and permits recovery of the saved close", () => {
-    const model = { ...hazyCloseFields, outputs: [{ id: "cases", name: "Hazy cases", qty: "" }] };
+    const model = { ...hazyCloseFields, outputs: [{ ...hazyCloseFields.outputs[0], qty: "" }] };
     const incomplete = htmlOf(createElement(PackagingCloseFields, { model }));
     expect(incomplete).toContain("an actual count for every output");
     expect(incomplete).toMatch(/<button\b[^>]*disabled=""[^>]*>Close packaging run<\/button>/);

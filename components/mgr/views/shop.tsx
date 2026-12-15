@@ -31,7 +31,7 @@ export type ShopControls = {
  *  not open yet. Both pages fill the same order. */
 export function ShopView({ model, footer, controls = {}, quantities, quantityErrors, locked = false, disabled = false, preparing = false, messages, brandHeading, section, details }: {
   model: ShopViewModel; footer?: ReactNode;
-  /** The live cart opens Delivery details from Review (its Change); absent, the summary's Change opens it alone. */
+  /** The live cart opens Delivery details from Review; absent, the summary's Edit delivery opens it alone. */
   details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
@@ -106,7 +106,10 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
     {model.preOrder.planned.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail)}</Fragment>)}
   </> : E.blank({ title: "Nothing open for pre-order yet" });
   else if (model.empty) body = E.blank(model.empty);
-  else body = model.groups.length ? brands(model.groups) : E.blank({ title: "Nothing available to ship now" });
+  else body = model.groups.length ? <>
+    {E.polite(model.summary.lines.length ? "Beer available from stock." : "Beer available from stock. Use + or type a quantity to start your order.")}
+    {brands(model.groups)}
+  </> : E.blank({ title: "Nothing available to ship now" });
   return <>
     {E.hd(section === "pre-order" ? "Pre-order" : "Order now")}
     <div className="flex flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:items-start md:gap-8">
@@ -114,6 +117,9 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
         <fieldset disabled={locked} className="contents" onFocusCapture={event => { setTyping(event.target instanceof HTMLInputElement); showOrder(event.target); }} onBlurCapture={() => setTyping(false)}>
           {body}
         </fieldset>
+        {section === "pre-order"
+          ? E.nav("Order now", "Your cart is shared. Stock beer and pre-orders keep the ship dates shown in your order summary.", "", undefined, "/portal")
+          : E.nav("Pre-order", "Browse planned beer by ship date. Your cart is shared with Order now.", "", undefined, "/portal/pre-order")}
       </div>
       {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>
