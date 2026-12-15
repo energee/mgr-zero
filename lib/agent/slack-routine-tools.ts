@@ -72,7 +72,7 @@ export function registerSlackRoutineTools(server: McpServer) {
   }, ({ slackRunId, name, input }, req) => routineAnswer(req, { tool: "propose_command", operation: name, kind: "command" },
     ctx => proposeCommand(ctx, { name, input }, slackRunId)));
   server.registerTool("reply_in_slack_thread", {
-    description: "One short plain-text question, listening-check answer or proposal. Skip it when nothing needs asking. Use purpose proposal after proposing. MGR adds the approval reminder. No mentions, links or formatting.",
+    description: "One short plain-text question, listening-check or cancellation answer, a few words that you cannot do a request, or a proposal. Skip it when nothing needs asking. Use purpose proposal after proposing. MGR adds the approval reminder. No mentions, links or formatting.",
     inputSchema: slackReply.omit({ proposalId: true }).extend({ slackRunId }),
   }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread", purpose: reply.purpose }, async (ctx, target) => {
     const post = await postInSlack(ctx, target.messageId, { ...reply, proposalId: target.proposalId ?? undefined }, async () => {

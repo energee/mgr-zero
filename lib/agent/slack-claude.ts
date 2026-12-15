@@ -71,7 +71,7 @@ function toolDefinitions(operations: ReturnType<typeof operationsFor>) {
   const descriptions = {
     run_query: `Read an allowed query with {name,input}. Available queries: ${queries.join(", ") || "none"}. Also available: describe_operation with input {name}, a read-only schema lookup for any allowed query or command.`,
     propose_command: `Create one proposal awaiting human approval in MGR, never commit it. Available commands: ${commands.join(", ") || "none"}. Use describe_operation through run_query for the operation's input schema.`,
-    reply_in_slack_thread: `Send the one permitted reply in the bound thread: a question you need answered, a listening-check or cancellation answer, or a successful proposal awaiting approval in MGR. Single-line plain text, no formatting, links, mentions or private data; max ${SLACK_REPLY_MAX} characters.`,
+    reply_in_slack_thread: `Send the one permitted reply in the bound thread: a question you need answered, a listening-check or cancellation answer, a few words that a request is one you cannot do, or a successful proposal awaiting approval in MGR. Single-line plain text, no formatting, links, mentions or private data; max ${SLACK_REPLY_MAX} characters.`,
     react_to_slack_message: "React to the bound new messages with eyes or white_check_mark. A check confirms understanding, not a committed change.",
     mark_slack_message_handled: "Mark the bound new messages handled after finishing. This must be the final tool call.",
   };
@@ -106,6 +106,7 @@ export async function runSlackClaude(options: {
   let replied = false;
   let proposed = false;
 
+  let shortened = false;
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     signal.throwIfAborted();
     const response = await fetch("https://api.anthropic.com/v1/messages", {
@@ -125,6 +126,9 @@ export async function runSlackClaude(options: {
     // client tool calls for dispatch. Never persist provider thinking blocks.
     const blocks = result.content.filter(block => block.type === "tool_use");
     if (blocks.some(overLengthReply)) {
+      // One retry only: the proposal budget below keeps exactly one round for it.
+      if (shortened) throw new Error("Claude sent a second over-length reply");
+      shortened = true;
       // Anthropic needs a result for every tool call in the turn, so the whole turn is refused and none of it runs.
       await audit({ type: "tool_call", round, tool: "reply_in_slack_thread", phase: "after", status: "rejected", output: { reason: "reply_too_long" } });
       const refusal = `The reply is over ${SLACK_REPLY_MAX} characters. Nothing in this turn ran. Shorten it and call again.`;
@@ -146,7 +150,9 @@ export async function runSlackClaude(options: {
       const { name, input } = request;
       if (name === "reply_in_slack_thread" && (replied || (input.purpose === "proposal") !== proposed)) throw new Error("Slack reply is not allowed in this state");
       if (name === "propose_command" && (proposed || replied)) throw new Error("Only one proposal is allowed, before the reply");
-      if (name === "propose_command" && (round > MAX_ROUNDS - 2 || calls > MAX_CALLS - 3)) throw new Error("Insufficient tool budget for a proposal, reply and handling");
+      // After a proposal the run still needs three rounds: one refused over-length reply, the reply, and handling.
+      // It needs three calls: the proposal, the reply and handling. A refused reply is not a call.
+      if (name === "propose_command" && (round > MAX_ROUNDS - 3 || calls > MAX_CALLS - 3)) throw new Error("Insufficient tool budget for a proposal, reply and handling");
       if (name === "mark_slack_message_handled" && proposed && !replied) throw new Error("A successful proposal requires a proposal reply");
       const operation = name === "run_query" || name === "propose_command" ? input.name : undefined;
       const entry = { type: "tool_call", round, callId: request.id, tool: name, ...(operation ? { operation } : {}) };
