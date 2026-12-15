@@ -30,7 +30,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, restorePortalAttempt, restoreWorkingCart, saveWorkingCart } from "@/lib/portal-cart";
+import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -107,6 +107,37 @@ function submitWithLostResponse() {
 }
 
 describe("portal cart draft retry", () => {
+  it.each(["new", "edited", "offline"].flatMap(source => [null, "2026-12-15", "2026-12-21", "clear"].map(date => ({ source, date }))))
+  ("preserves the buyer's date through a mixed draft ($source, $date)", async ({ source, date }) => {
+    const requested = date === "clear" ? null : date;
+    const draftFields = { ...fields, requestedShipDate: date === "clear" ? "2026-12-21" : date };
+    const input = { ...props, initial: source === "offline" ? undefined : { fields: draftFields, draftId: source === "edited" ? orderId : null, removed: [] } };
+    if (source === "offline") {
+      saveWorkingCart(() => local, scope, { fields: draftFields, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    }
+    if (date === "clear") render(input).shop.props.controls!.requestedDate!("");
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const [, name, payload] = transport.send.mock.calls[0] as [string, string, PortalFields];
+    expect(name).toBe(source === "edited" ? "portal_update_draft_order" : "portal_create_order");
+    expect(payload.requestedShipDate).toBe(requested);
+    const initial = reconcilePortalOrder({
+      order: { id: orderId, status: "draft", ship_to_id: payload.shipToId, po_number: payload.poNumber, note: payload.note, requested_ship_date: payload.requestedShipDate },
+      lines: payload.lines.map(line => ({ sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
+    }, items, shipTos, false);
+    hooks.values = [];
+    const reopened = { ...props, initial };
+    transport.send.mockImplementation(async (_brewery: string, _name: string, fields: Parameters<typeof quote>[0]) => quote(fields));
+    render(reopened).shop.props.controls!.review!();
+    await vi.waitFor(() => expect(render(reopened).dialog.props.open).toBe(true));
+    const quotes = transport.send.mock.calls.filter(call => call[1] === "portal_quote_order");
+    expect(quotes.map(call => call[2])).toMatchObject([
+      { requestedShipDate: requested, lines: [fields.lines[0]] },
+      { requestedShipDate: "2026-12-20", lines: [fields.lines[1]] },
+    ]);
+  });
+
   it.each([
     { draftId: orderId, reload: false }, { draftId: orderId, reload: true },
     { draftId: null, reload: false }, { draftId: null, reload: true },
