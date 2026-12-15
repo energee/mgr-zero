@@ -25,7 +25,7 @@ export type BrewPlanIngredient = { id: string; material_id: string; materialName
 /** version is the pinned recipe_versions row (to_jsonb); a snapshot frozen before a process column existed lacks it.
  *  recipe is the recipe's own name and recipeBrand the brand it brews, which titles it (recipeTitle); a snapshot frozen
  *  before the brand was carried lacks recipeBrand and reads by its name. */
-export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
+export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { recipe_id?: string; version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
     mash_temp_f?: number | null; target_mash_ph?: number | null; pre_boil_bbl?: number | null; boil_minutes?: number | null;
     whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
   ingredients?: BrewPlanIngredient[];
@@ -69,6 +69,8 @@ export type BrewDayViewModel = {
   /** A batch with no brew record that started from a transfer (get_brew_day's startedFrom): the source batch's label,
    *  where it opens, and the barrels transferred in. `brewedOn` is then the day it started. */
   startedFrom?: { label: string; href?: string; bbl: number };
+  /** On a batch started from a transfer: the title of the base recipe its recipe starts from (list_recipes); absent when none. */
+  baseRecipe?: string;
   sheet?: { title: string; detail: string };
   tapeHead?: [string, string][];
 };
@@ -184,4 +186,15 @@ export function batchBrandOptions<T extends { id: string }>(
   if (!batch.closed_at && packagingBrandIds.length === 0) return brands;
   if (batch.intended_brand_id || packagingBrandIds.length !== 1) return null;
   return brands.filter(brand => brand.id === packagingBrandIds[0]);
+}
+
+/** The batch page's Recipe pick, mirroring set_batch_recipe: only on a batch that started from a transfer (`startedFrom`,
+ *  which get_brew_day sets only for a batch with no brew record) and is neither completed nor cancelled; else null.
+ *  It offers each recipe with a saved version, by title; a pick sets that recipe's latest version (versionId). */
+export function batchRecipeOptions(
+  batch: { cancelled_at: string | null; closed_at: string | null }, startedFrom: unknown,
+  recipes: { id: string; title: string; latest_version_id: string | null }[],
+): { value: string; label: string; versionId: string }[] | null {
+  if (!startedFrom || batch.closed_at || batch.cancelled_at) return null;
+  return recipes.flatMap(recipe => recipe.latest_version_id ? [{ value: recipe.id, label: recipe.title, versionId: recipe.latest_version_id }] : []);
 }

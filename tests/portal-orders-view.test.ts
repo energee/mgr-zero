@@ -66,6 +66,17 @@ describe("Order history view", () => {
     expect(model.rows).toEqual([]);
   });
 
+  it("gives the brewery's number as a phone link when it has one, so Call is something the buyer can do", () => {
+    const withPhone = htmlOf(createElement(PortalOrdersView, { model: toPortalOrdersViewProps({ ...portalOrdersList, breweryPhone: "(610) 555-0142" }) }));
+    expect(withPhone).toContain("Need a change? Contact Demo Brewing.");
+    expect(withPhone).toMatch(/Call <a href="tel:\(610\) 555-0142"[^>]*>\(610\) 555-0142<\/a>\./);
+    const without = htmlOf(createElement(PortalOrdersView, { model: toPortalOrdersViewProps(portalOrdersList) }));
+    expect(without).toContain("Need a change? Contact Demo Brewing.");
+    expect(without).not.toContain("tel:");
+    // The page passes the phone it already loaded with the buyer's account.
+    expect(readFileSync("app/(portal)/portal/orders/page.tsx", "utf8")).toContain("breweryPhone: customer.breweryPhone");
+  });
+
   it("renders Reorder, ORD-0225, and buyer status from the view", () => {
     const html = htmlOf(createElement(PortalOrdersView, { model: toPortalOrdersViewProps(portalOrdersList) }));
     expect(html).toMatch(/>Reorder</);

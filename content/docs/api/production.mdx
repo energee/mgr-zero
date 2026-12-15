@@ -119,6 +119,7 @@ Create a recipe: the brand it brews and an optional name, or a name alone, and a
 | `name` | string | no |
 | `brandId` | uuid | no |
 | `note` | string | no |
+| `baseRecipeId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -131,18 +132,18 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Add the next version of a recipe: its mash and fermentation schedules, whirlpool/knockout/pre-boil, the batch size it is written for, water and additions, assumptions and ingredients; versions are immutable and snapshot each material's extract potential and alpha acid. The recipe's scheduled batches that are not brewed or cancelled move to the new version, and moved_batches in the result counts them
+Add the next version of a recipe: its mash and fermentation schedules, whirlpool/knockout/pre-boil, the batch size it is written for, water and additions, assumptions and ingredients. A recipe that starts from a base takes only a fermentation schedule and ingredients added after knockout. Versions are immutable and snapshot each material's extract potential and alpha acid. The recipe's scheduled batches that are not brewed or cancelled move to the new version, and moved_batches in the result counts them
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `recipeId` | uuid | yes |
-| `mashSchedule` | array of object | yes |
-| `brewhouseEfficiency` | number | yes |
-| `yeastAttenuation` | number | yes |
 | `ingredients` | array of object | yes |
+| `mashSchedule` | array of object | no |
 | `fermentationSchedule` | array of object | no |
 | `process` | object | no |
 | `water` | object | no |
+| `brewhouseEfficiency` | number | no |
+| `yeastAttenuation` | number | no |
 | `boilMinutes` | integer | no |
 | `targetIbu` | number | no |
 | `note` | string | no |
@@ -151,7 +152,7 @@ Add the next version of a recipe: its mash and fermentation schedules, whirlpool
 curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
-  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "create_recipe_version", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "recipeId": "00000000-0000-0000-0000-000000000000", "mashSchedule": [ { "name": "string", "kind": "infusion", "tempF": 25, "minutes": 1 } ], "brewhouseEfficiency": 1, "yeastAttenuation": 1, "ingredients": [ { "materialId": "00000000-0000-0000-0000-000000000000", "perBblQty": 1, "stage": "mash" } ] } }'
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "create_recipe_version", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "recipeId": "00000000-0000-0000-0000-000000000000", "ingredients": [ { "materialId": "00000000-0000-0000-0000-000000000000", "perBblQty": 1, "stage": "mash" } ] } }'
 ```
 
 ## delete_vessel [#delete_vessel]
@@ -243,7 +244,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none
+One recipe (with its title and description, as list_recipes gives them) with its requested version (latest by default) and the batch size that version is written for when it has one, all version numbers, that version's ingredients in brewing order, the OG/FG/ABV they predict, and its estimated IBU or why there is none. startsFrom is the recipe it starts from (id and title), or null; madeFromThis lists the recipes that start from it, by title
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -349,12 +350,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q
+Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `q` | string | no |
 | `sort` | name or newest | no |
+| `bases` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -583,6 +585,42 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_batch_brand", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "batchId": "00000000-0000-0000-0000-000000000000", "brandId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## set_batch_recipe [#set_batch_recipe]
+
+`command` · admin, brewer
+
+Set the recipe version of a batch that started from a transfer and has no brew record, such as a split given the base recipe. Refused for a brewed, planned, completed or cancelled batch
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+| `recipeVersionId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_batch_recipe", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "batchId": "00000000-0000-0000-0000-000000000000", "recipeVersionId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
+## set_recipe_base [#set_recipe_base]
+
+`command` · admin, brewer
+
+Set or clear the recipe this recipe starts from, before it has any version. A recipe with a base is a final recipe: its versions list only what goes in after the split. The base cannot be the recipe itself, cannot have a base of its own, and a recipe that others start from cannot take one
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `recipeId` | uuid | yes |
+| `baseRecipeId` | uuid or null | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_recipe_base", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "recipeId": "00000000-0000-0000-0000-000000000000", "baseRecipeId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## set_recipe_brand [#set_recipe_brand]
 
 `command` · admin, brewer
@@ -605,7 +643,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest
+Split part of a tank into a new batch: moves the beer out of one occupancy into an empty vessel and starts a new batch of the given brand there, with no brew day. The source batch keeps the rest. Without recipeVersionId the new batch takes the latest version of the one recipe that brews its brand, or none when no recipe or several do
 
 | Field | Type | Required |
 | --- | --- | --- |

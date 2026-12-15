@@ -91,8 +91,9 @@ export function WaterSheet({ water, profiles, materials, onChange, trigger, ...o
 
 /** One ingredient, edited in place: Add ingredient under either of the page's lists opens a blank editor on the `stage` a
  *  line there starts on (mash under brew day, fermentation under the cellar), and a line's name opens it filled from `line`. No list of its own; the recipe page is the list. `batchBbl` is the draft's batch size (0 for none):
- *  with one, a material with a pack size can be typed as a count of packs. */
-export function IngredientSheet({ line, stage = "mash", materials, limits, batchBbl, onSave, onDelete, trigger }: { line?: IngredientLine; stage?: IngredientStage; materials: IngredientMaterial[]; limits: TimingLimits; batchBbl: number; onSave: (line: IngredientLine) => void; onDelete?: () => void; trigger: ReactNode }) {
+ *  with one, a material with a pack size can be typed as a count of packs. `cellarOnly` (a recipe that starts from a base)
+ *  offers only the stages after knockout. */
+export function IngredientSheet({ line, stage = "mash", materials, limits, batchBbl, cellarOnly, onSave, onDelete, trigger }: { line?: IngredientLine; stage?: IngredientStage; materials: IngredientMaterial[]; limits: TimingLimits; batchBbl: number; cellarOnly: boolean; onSave: (line: IngredientLine) => void; onDelete?: () => void; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
   const start = line ?? { materialId: "", perBblQty: "", stage, timingMinutes: "" };
   // Timing is edited in the stage's unit (days or minutes) and stored as minutes on save (#1478).
@@ -100,7 +101,7 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
   const patch = (p: Partial<IngredientFields>) => setF((c) => ({ ...c, ...p }));
   return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (o) setF(toIngredientFields(start)); }} title={line ? "Edit ingredient" : "Add ingredient"} trigger={asTrigger(trigger)}>
     <div className="flex flex-col gap-4">
-      <IngredientView fields={f} materials={materials} limits={limits} batchBbl={batchBbl} onChange={patch}
+      <IngredientView fields={f} materials={materials} limits={limits} batchBbl={batchBbl} cellarOnly={cellarOnly} onChange={patch}
         onSave={() => { onSave(fromIngredientFields(f)); setOpen(false); }}
         onDelete={onDelete ? () => { onDelete(); setOpen(false); } : null}
       />
@@ -110,10 +111,10 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
 
 /** The batch size and the eight process numbers in one sheet. Each field changes the editor's draft as it is typed, as
  *  the Water sheet's own fields do, so there is no Save here. `open` is the editor's: Edit recipe numbers opens the
- *  sheet, and so does each number the page reads out in a sentence. */
-export function RecipeNumbersSheet({ values, onChange, suggestions, trigger, open, onOpenChange }: { values: Record<RecipeNumberField, string>; onChange: (field: RecipeNumberField, value: string) => void; suggestions?: Parameters<typeof RecipeNumbersView>[0]["suggestions"]; trigger: ReactNode } & Opened) {
+ *  sheet, and so does each number the page reads out in a sentence. `batchOnly` (a recipe that starts from a base) holds the batch size alone. */
+export function RecipeNumbersSheet({ values, onChange, suggestions, batchOnly, trigger, open, onOpenChange }: { values: Record<RecipeNumberField, string>; onChange: (field: RecipeNumberField, value: string) => void; suggestions?: Parameters<typeof RecipeNumbersView>[0]["suggestions"]; batchOnly: boolean; trigger: ReactNode } & Opened) {
   return <CommandForm open={open} onOpenChange={onOpenChange} title="Recipe numbers" trigger={asTrigger(trigger)}>
-    <RecipeNumbersView values={values} onChange={onChange} suggestions={suggestions} />
+    <RecipeNumbersView values={values} onChange={onChange} suggestions={suggestions} batchOnly={batchOnly} />
   </CommandForm>;
 }
 

@@ -19,11 +19,13 @@ import { BATCH_BBL_BOUNDS, RECIPE_NUMBERS, type RecipeNumberKey } from "@/lib/mg
 /** A field of the sheet: the batch size, or one of the eight process numbers. */
 export type RecipeNumberField = RecipeNumberKey | "batchBbl";
 
-export function RecipeNumbersView({ values, onChange, suggestions = {} }: {
+export function RecipeNumbersView({ values, onChange, suggestions = {}, batchOnly = false }: {
   values: Partial<Record<RecipeNumberField, string>>;
   onChange?: (field: RecipeNumberField, value: string) => void;
   /** What the brewery's batches measured, for the assumptions whose field holds another number. */
   suggestions?: Partial<Record<RecipeNumberKey, AssumptionOffer>>;
+  /** A final recipe (one that starts from a base) has no brew day, so the sheet holds its batch size alone. */
+  batchOnly?: boolean;
 }) {
   const field = (key: RecipeNumberField, label: string, bounds: { min?: number; max?: number; step?: number }) =>
     E.edit(label, values[key] ?? "", "number", undefined, { compact: true, ...bounds, ...(onChange && { onChange: (value: string) => onChange(key, value) }) });
@@ -31,7 +33,7 @@ export function RecipeNumbersView({ values, onChange, suggestions = {} }: {
     <div className="grid grid-cols-2 gap-x-4 gap-y-3">
       {/* The batch size heads the sheet on a row of its own; the eight numbers pair up under it. */}
       <div className="col-span-2">{field("batchBbl", "Batch size bbl", BATCH_BBL_BOUNDS)}</div>
-      {RECIPE_NUMBERS.map(([key, label, bounds]) => {
+      {(batchOnly ? [] : RECIPE_NUMBERS).map(([key, label, bounds]) => {
         const offer = suggestions[key];
         // The offer sits in the field's own cell, so a field never moves when its offer comes or goes.
         return (

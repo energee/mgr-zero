@@ -1,7 +1,7 @@
 // tests/agent-friction.test.ts — the weekly report lands in a public issue, so it may hold
 // only tool names, error codes, input paths, sanitized client names and counts.
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderFrictionReport, type FrictionReport } from "@/lib/agent/friction";
 import { makeBrewery, makeStaff, sql } from "./helpers";
 
@@ -12,6 +12,7 @@ describe("agent friction report", () => {
   let breweryId: string;
   // The report spans every brewery, so a name of its own keeps this run's counts apart.
   const PROBE = `friction_probe_${randomUUID().slice(0, 8).replaceAll("-", "")}`;
+  const PROBE_REFUSALS = 100;
   const CUSTOMER = "Ridgeline Tap Room owes 4,000";
   const report = () => JSON.parse(sql(`set role service_role; select public.agent_friction_report()`, true).at(-1)!) as FrictionReport;
 
@@ -19,9 +20,12 @@ describe("agent friction report", () => {
     breweryId = (await makeBrewery()).id;
     const person = await makeStaff(breweryId, "admin");
     const sessionId = sql(`insert into public.agent_sessions (brewery_id, actor_id, client_id) values ('${breweryId}', '${person.id}', null) returning id`, true)[0];
-    sql(`insert into public.agent_session_steps (brewery_id, session_id, tool, operation, outcome, error_code, input_path, duration_ms) values
-      ('${breweryId}', '${sessionId}', 'run_query', '${PROBE}', 'refused', 'invalid_input', 'skuId', 1),
-      ('${breweryId}', '${sessionId}', 'run_query', '${PROBE}', 'ok', null, null, 1)`);
+    // The report keeps only the top 20-30 rows by count, and other files leave count-1 rows
+    // whose order among ties is arbitrary. PROBE_REFUSALS ranks the probe above all of them.
+    sql(`insert into public.agent_session_steps (brewery_id, session_id, tool, operation, outcome, error_code, input_path, duration_ms)
+      select '${breweryId}', '${sessionId}', 'run_query', '${PROBE}', 'refused', 'invalid_input', 'skuId', 1 from generate_series(1, ${PROBE_REFUSALS})`);
+    sql(`insert into public.agent_session_steps (brewery_id, session_id, tool, operation, outcome, duration_ms) values
+      ('${breweryId}', '${sessionId}', 'run_query', '${PROBE}', 'ok', 1)`);
     sql(`insert into public.agent_session_steps (brewery_id, session_id, tool, operation, outcome, duration_ms, created_at) values
       ('${breweryId}', '${sessionId}', 'run_query', 'friction_old_probe', 'ok', 1, now() - interval '8 days')`);
     sql(`insert into public.agent_session_notes (brewery_id, session_id, kind, body) values ('${breweryId}', '${sessionId}', 'friction', '${CUSTOMER}')`);
@@ -29,12 +33,18 @@ describe("agent friction report", () => {
       ('${breweryId}', '${person.id}', 'fixture', 'create_bin', '{"name":"${CUSTOMER}"}', now() - interval '1 hour')`);
   });
 
+  // A test database lives across runs, so a probe left behind would tie the next run's at
+  // PROBE_REFUSALS and bring the arbitrary tie order back. Only this run's rows go.
+  afterAll(() => {
+    sql(`delete from public.agent_session_steps where operation = '${PROBE}'`);
+  });
+
   it("counts the last seven days by operation, code and path", () => {
     const { operations, errors, paths, proposals, clients } = report();
-    expect(operations).toContainEqual({ name: PROBE, calls: 2, refused: 1, failed: 0 });
+    expect(operations).toContainEqual({ name: PROBE, calls: PROBE_REFUSALS + 1, refused: PROBE_REFUSALS, failed: 0 });
     expect(operations.map(row => row.name)).not.toContain("friction_old_probe");
-    expect(errors).toContainEqual({ name: PROBE, code: "invalid_input", count: 1 });
-    expect(paths).toContainEqual({ name: PROBE, path: "skuId", count: 1 });
+    expect(errors).toContainEqual({ name: PROBE, code: "invalid_input", count: PROBE_REFUSALS });
+    expect(paths).toContainEqual({ name: PROBE, path: "skuId", count: PROBE_REFUSALS });
     expect(proposals.find(row => row.status === "expired")?.count).toBeGreaterThan(0);
     expect(clients.find(row => row.clientId === null)?.sessions).toBeGreaterThan(0);
   });
