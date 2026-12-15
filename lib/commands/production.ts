@@ -160,12 +160,12 @@ defineCommand({
 // movement. Not record_movement (finished goods) and not brew day (knockout).
 defineCommand({
   name: "record_batch_addition",
-  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn dates the addition on an earlier day; the stock movement keeps the moment it was recorded",
+  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
   compensation: "Cannot be undone; no command corrects a batch addition.",
   input: z.object({
     occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(INGREDIENT_STAGES),
     qty: z.number().positive().describe("How much was added, in the material's base units"), lotId: z.string().uuid().optional().describe("The material lot added; required when the material is lot-tracked"), note: z.string().optional(),
-    addedOn: isoDate.optional().describe("The day the material went in, when it was not today: no earlier than the day the tank took the beer, after the day beer last left the tank, outside any filed report period, and not in the future"),
+    addedOn: isoDate.optional().describe("The day the material went in; left out means today. No earlier than the day the tank took the beer, after the day beer last left the tank, outside any filed report period, and not in the future"),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_batch_addition", {

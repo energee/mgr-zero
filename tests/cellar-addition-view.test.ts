@@ -1,8 +1,9 @@
 // tests/cellar-addition-view.test.ts — Cellar addition sheet logic (issue #278).
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { addedOn, additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
+import { additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
 import { CellarAdditionView } from "@/components/mgr/views/cellar-addition";
 
 const base: CellarAdditionViewModel = {
@@ -22,9 +23,8 @@ describe("additionPreview", () => {
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "0" })).toMatchObject({ valid: false, need: "a quantity above zero in decimal notation" });
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "4" })).toEqual({ valid: true, qty: 4, text: "Preview: −4 g Gypsum · consumption · Other · Hazy IPA · B-0416" });
   });
-  it("the day defaults to today and is sent only when it is earlier; a later day is refused", () => {
-    expect(addedOn(base)).toBeUndefined();
-    expect(addedOn({ ...base, on: "2026-09-04" })).toBe("2026-09-04");
+  it("the day defaults to today and is always sent, so a page left open past midnight keeps the day shown; a later day is refused", () => {
+    expect(readFileSync("app/(app)/cellar/cellar-addition-form.tsx", "utf8")).toMatch(/addedOn: fields\.on \}/);
     expect(additionPreview({ ...base, lotId: "l1", on: "2026-09-09" })).toMatchObject({ valid: false, need: "a day no later than today" });
     expect(renderToStaticMarkup(createElement(CellarAdditionView, { model: base }))).toContain("Added on");
   });

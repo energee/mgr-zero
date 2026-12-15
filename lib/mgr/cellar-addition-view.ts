@@ -44,8 +44,5 @@ export function additionPreview(m: CellarAdditionViewModel) {
   return { valid: true as const, qty, text: `Preview: −${qty} ${material.base_uom} ${material.name}${lot ? ` · ${lot.lot_code}` : ""} · consumption · ${ADDITION_STAGES[m.stage]} · ${occupancyIdentity(occupancy)}` };
 }
 
-/** record_batch_addition's addedOn: left out for today, so the addition is timed now. */
-export const addedOn = (m: Pick<CellarAdditionViewModel, "on" | "today">) => m.on === m.today ? undefined : m.on;
-
 /** The Still needed sentence beside Record addition, or null once the sheet can post. */
 export const additionReason = (preview: ReturnType<typeof additionPreview>) => preview.valid ? null : submitReason([preview.need]);

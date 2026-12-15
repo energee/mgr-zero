@@ -4,13 +4,14 @@
 // is the map's actionsOff: no tank holds beer, and the map's note says why (#1115).
 // `occupancyId` is the tank the page is about (Vessel detail, a batch); without
 // one the sheet starts on the only open tank (#1508). `today` is the brewery's
-// date: Added on starts there and goes no later.
+// date: Added on starts there and goes no later. The chosen day is always sent,
+// so a sheet left open past midnight still dates the addition on the day it showed.
 "use client";
 import { useId, useState } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { CellarAdditionView, CellarAdditionFooter } from "@/components/mgr/views/cellar-addition";
-import { addedOn, additionPreview, additionReason, type AdditionLot, type AdditionMaterial, type AdditionStage } from "@/lib/mgr/cellar-addition-view";
+import { additionPreview, additionReason, type AdditionLot, type AdditionMaterial, type AdditionStage } from "@/lib/mgr/cellar-addition-view";
 import type { TransferOccupancy } from "@/lib/mgr/cellar-transfer-view";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { onlyOccupancy } from "@/lib/mgr/cellar-transfer-view";
@@ -27,7 +28,7 @@ export function CellarAdditionForm({ occupancies, materials, lotsByMaterial, tod
   const form = useCommandForm("record_batch_addition", {
     build: () => {
       if (!preview.valid) throw new Error(preview.need);
-      return { occupancyId: fields.occupancyId, materialId: fields.materialId, stage: fields.stage, qty: preview.qty, lotId: fields.lotId || undefined, addedOn: addedOn(model) };
+      return { occupancyId: fields.occupancyId, materialId: fields.materialId, stage: fields.stage, qty: preview.qty, lotId: fields.lotId || undefined, addedOn: fields.on };
     },
     reset: () => setFields(empty),
   });
