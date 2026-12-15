@@ -132,13 +132,15 @@ function nameUnderHeading(sku: FinishedGoodsSku) {
 }
 
 export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGoodsSnapshot): FinishedGoodsViewModel {
+  const sorted = [...skus].sort((a, b) => brandOf(a).localeCompare(brandOf(b)) || a.name.localeCompare(b.name));
+  const byBrand = Map.groupBy(sorted, sku => sku.brands?.name);
   return {
     backHref: backHref ?? "/beer",
     // A zero total means no unit carries a cost (#1518): the line would only
     // read $0.00, so it shows once some stock is costed.
     valueLine: value?.cents ? `${money(value.cents)}${value.uncostedUnits ? ` · ${plural(value.uncostedUnits, "unit")} without cost` : ""}` : undefined,
     empty: skus.length === 0 ? { title: "No finished goods yet" } : undefined,
-    rows: [...skus].sort((a, b) => brandOf(a).localeCompare(brandOf(b)) || a.name.localeCompare(b.name)).map((s, i, sorted) => {
+    rows: sorted.map((s, i) => {
       const short = s.atp < 0;
       // The brand to head this row with: set on the first SKU of each brand.
       const heading = s.brands && s.brands.name !== sorted[i - 1]?.brands?.name ? s.brands : undefined;
@@ -146,7 +148,7 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
         key: s.id,
         name: nameUnderHeading(s),
         brand: s.brands?.name,
-        group: heading && { brand: nameWithAlias(heading), onHand: brandBbl(sorted.filter((sku) => sku.brands?.name === heading.name)) },
+        group: heading && { brand: nameWithAlias(heading), onHand: brandBbl(byBrand.get(heading.name)!) },
         onHand: String(s.on_hand),
         allocated: String(round2(s.on_hand - s.atp)),
         atp: short ? `−${Math.abs(s.atp)}` : String(s.atp),

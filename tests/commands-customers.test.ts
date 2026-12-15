@@ -142,17 +142,20 @@ describe("customer CRUD", () => {
 // #475: list_customers stopped at PostgREST's max_rows (1000), so the order
 // picker, /customers and the import preview lost every customer past it.
 describe("list_customers past the 1000-row cap", () => {
-  it("returns every customer, alphabetical", async () => {
+  it("returns every customer and their release limit, alphabetical", async () => {
     const many = await makeBrewery();
     const staff = await makeStaffCtx(many.id, "sales");
     const channel = await channelId(many.id, "Wholesale");
-    sql(`insert into customers (brewery_id, name, type, state, sale_channel_id)
-      select '${many.id}', 'Customer ' || lpad(n::text, 4, '0'), 'retailer', 'PA', '${channel}'
+    sql(`insert into customers (brewery_id, name, type, state, sale_channel_id, release_share_pct)
+      select '${many.id}', 'Customer ' || lpad(n::text, 4, '0'), 'retailer', 'PA', '${channel}', case when n = 1005 then 12.5 end
       from generate_series(1, 1005) n`, true);
     const list = await runCommand("list_customers", {}, staff) as { name: string }[];
     expect(list).toHaveLength(1005);
     expect(list.at(0)?.name).toBe("Customer 0001");
     expect(list.at(-1)?.name).toBe("Customer 1005");
+    const limits = await runCommand("list_release_shares", {}, staff) as { customer_name: string; pct: number | null }[];
+    expect(limits.map(row => row.customer_name)).toEqual(list.map(row => row.name));
+    expect(limits.at(-1)?.pct).toBe(12.5);
   }, 30_000);
 });
 

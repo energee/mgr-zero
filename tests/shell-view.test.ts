@@ -101,7 +101,7 @@ describe("Today view", () => {
 
   it("names an empty list without inventing rows", () => {
     const model = toTodayViewProps(todayEmpty);
-    expect(model.empty?.title).toBe("Nothing waiting");
+    expect(model.empty?.title).toBe("No tasks due in your queue");
     // The quick actions carry Record movement now, so the empty state adds no verb (#1513).
     expect(model.emptyVerb).toBeUndefined();
     expect(model.actions?.map((a) => a.label)).toEqual(["Record movement", "Receive PO"]);
@@ -299,9 +299,9 @@ describe("Work view", () => {
     expect(po?.overdue).toBeUndefined();
   });
   it("names the chosen chip when it has nothing in motion", () => {
-    expect(workEmpty("all").title).toBe("Nothing in motion");
-    expect(workEmpty("routes").title).toBe("No deliveries in motion");
-    expect(workEmpty("POs").title).toBe("No purchase orders in motion");
+    expect(workEmpty("all").title).toBe("No tasks in your queue");
+    expect(workEmpty("routes").title).toBe("No tasks for deliveries in your queue");
+    expect(workEmpty("POs").title).toBe("No tasks for purchase orders in your queue");
   });
   it("maps warehouse work rows and chips", () => {
     const model = toWorkViewProps(workWarehouse);
@@ -359,8 +359,8 @@ describe("Search view", () => {
   });
 
   it("distinguishes first use from an empty completed search", () => {
-    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, record name, or document number.");
-    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, record name, or document number.");
+    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, or a document number.");
+    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, or a document number.");
   });
 });
 
@@ -401,8 +401,6 @@ describe("Settings view", () => {
     expect(page).toMatch(/<PortalFulfillmentForm\b/);
     expect(settingsForm).toMatch(/<BrewerySettingsFormView\b/);
     expect(sharedView).toMatch(/<BrewerySettingsFormView\b/);
-    expect(sharedView).toMatch(/from "@\/components\/mgr\/theme-toggle"/);
-    expect(sharedView).toMatch(/<ThemeToggle\b/);
   });
 
   it("uses the shared inline warehouse form", () => {

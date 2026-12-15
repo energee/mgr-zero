@@ -16,6 +16,7 @@ export type TodayRowView = {
   orderId?: string;
   /** The customer the record is for, drawn in its own column (#1512). */
   customer?: string;
+  supplier?: string;
   /** Where the record stands (TODAY_STATE), drawn as the State column's badge. */
   state?: string;
   /** Past its due day or time: an Overdue badge beside the state, not words in the detail. */
@@ -44,6 +45,7 @@ export type TodayAction = { label: string; href?: string };
 
 export type TodayViewModel = {
   actions?: TodayAction[];
+  salesLinks?: { title: string; detail: string; href: string }[];
   empty?: EmptyState;
   emptyVerb?: string;
   rows: TodayRowView[];
@@ -101,6 +103,7 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
 
 export type TodaySnapshot = {
   actions?: TodayAction[];
+  roles?: readonly string[];
   empty?: EmptyState;
   emptyVerb?: string;
   rows?: TodayRowView[];
@@ -124,10 +127,20 @@ function dueText(due: Date, timeZone: string, now: Date): string {
   return due <= now ? `since ${when}` : `due ${when}`;
 }
 
-export const NOTHING_WAITING: EmptyState = { title: "Nothing waiting" };
+export const NOTHING_WAITING: EmptyState = { title: "No tasks due in your queue" };
+
+const SALES_LINKS = [
+  { title: "Orders", detail: "Continue a draft or check an order", href: "/orders" },
+  { title: "Customers", detail: "Find an account or ship-to", href: "/customers" },
+  { title: "Invoices", detail: "Review balances and payments", href: "/invoices" },
+];
 
 export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
-  return { ...todayRows(s), ...(s.actions ? { actions: s.actions } : {}) };
+  return {
+    ...todayRows(s),
+    ...(s.actions ? { actions: s.actions } : {}),
+    ...(s.roles && hasAnyRole(s.roles, ["admin", "sales"]) ? { salesLinks: SALES_LINKS } : {}),
+  };
 }
 
 /** An order's detail without what the State and Ships cells already say. get_today

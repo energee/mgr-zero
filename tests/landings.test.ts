@@ -211,7 +211,7 @@ describe("list_work", () => {
     const poRow = async () => (await runCommand("list_work", {}, adminCtx) as WorkRow[]).find((r) => r.id === po.id);
     expect(await poRow()).toMatchObject({ verb: "Mark sent", tone: "info" });
     expect((await admin.from("purchase_orders").update({ status: "partially_received", sent_via: "external", ordered_on: "2026-09-01" }).eq("id", po.id)).error).toBeNull();
-    expect(await poRow()).toMatchObject({ verb: "Receive", tone: "attention" });
+    expect(await poRow()).toMatchObject({ label: expect.stringMatching(/^PO-\d+ · Malt Co$/), poNumber: expect.stringMatching(/^PO-\d+$/), supplierName: "Malt Co", detail: "partially received", verb: "Receive", tone: "attention" });
     const all = await runCommand("list_work", {}, adminCtx) as WorkRow[];
     for (const r of all) expect(["orders", "transfers", "batches", "runs", "POs", "routes"]).toContain(r.kind);
     // #759: a route row counts its stops without list_work reading them; a returned route is not in motion.

@@ -7,7 +7,7 @@ import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 
 const plan = { revision: "r", planned: [], sources: [], materials: [], lots: [] };
 const filled = {
-  bblDrawn: "3.5", outputs: [{ id: "a", name: "A", qty: "60" }, { id: "b", name: "B", qty: "12" }], lotCode: "L1", packagedOn: "2026-09-23", bestBy: "",
+  bblDrawn: "3.5", outputs: [{ id: "a", name: "A", planned: 60, recorded: null, qty: "60" }, { id: "b", name: "B", planned: 12, recorded: null, qty: "12" }], lotCode: "L1", packagedOn: "2026-09-23", bestBy: "",
   locationId: "loc", binId: "bin", locations: [], bins: [], plan, actuals: [],
 };
 const output = (b: string) => [filled.outputs[0], { ...filled.outputs[1], qty: b }];

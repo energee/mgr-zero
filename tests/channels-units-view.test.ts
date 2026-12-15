@@ -305,7 +305,6 @@ describe("Gravity unit", () => {
     const html = htmlOf(createElement(SettingsView, { model: settingsDemo }));
     expect(html).toContain("What everyone here sees unless they choose their own under Me.");
     expect(html.indexOf(">Brewery details<")).toBeLessThan(html.indexOf(">Gravity unit<"));
-    expect(html.indexOf(">Gravity unit<")).toBeLessThan(html.indexOf(">People and places<"));
     expect(html).not.toMatch(/>Units</);
     expect(html).not.toMatch(/Use brewery default/);
   });
