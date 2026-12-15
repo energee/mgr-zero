@@ -49,7 +49,7 @@ export const SLACK_REPLY_MAX = 200;
 export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line that starts with the question or the result. "
   + "Do not greet, restate the request, or open with “Got it”, “Understood” or “Happy to help”. "
   + "Ask one question with at most two options, and ask for details only after the person picks. "
-  + "Do not volunteer what you cannot do, what did not change, or a workaround nobody asked for. "
+  + "When you cannot do a request, say only that. Do not add other limits, what did not change, or a workaround nobody asked for. "
   + "Say only what a tool result confirmed. "
   + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
 
