@@ -26,7 +26,7 @@ import { anyPulled, confirmAll, currentStage, isShort, knockoutReady, processErr
 import { vesselOptions } from "@/lib/mgr/brew-day-view";
 import { packs } from "@/lib/mgr/pack-qty";
 import { processFields } from "./brew-day";
-import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, SourcePick } from "./brew-prep";
+import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, REFUSAL, SourcePick } from "./brew-prep";
 
 const processLabel = Object.fromEntries(processFields) as Record<string, string>;
 
@@ -102,7 +102,7 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
       <section className="rounded border p-3"><CellarPlan rows={value.later} /></section>
       {!anyPulled(value) && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
       <BrewFooter>
-        <CommandFormMessage error={error} />
+        <div className={REFUSAL}><CommandFormMessage error={error} /></div>
         <IrreversibleSubmit label="Record brew day" reason={reason} submitting={busy} busy="Recording…" />
       </BrewFooter>
     </form>

@@ -41,10 +41,13 @@ export function DetailParts({ text }: { text: string }) {
   return <>{text.split(" · ").map((part, index) => <Fragment key={index}>{index > 0 && " · "}<span className="whitespace-nowrap">{part}</span></Fragment>)}</>;
 }
 
+/** Wraps a refusal inside BrewFooter: its own line above the verbs on desk, and no gap in the bar while there is none. */
+export const REFUSAL = "empty:hidden md:basis-full";
+
 /** A tab's verbs (and Confirm order's): stuck to the bottom of the phone's scroll so they stay in reach on a long list;
- *  on desk, right-aligned just after the content. A refusal goes in here as the first child, or a phone never shows it. The negative margins reach the page column's padding (app-shell's p-4). */
+ *  on desk, right-aligned just after the content. A refusal goes in here, wrapped in REFUSAL, or a phone never shows it. The negative margins reach the page column's padding (app-shell's p-4). */
 export function BrewFooter({ children }: { children: ReactNode }) {
-  return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:static md:mx-0 md:flex-row md:items-center md:justify-end md:border-0 md:bg-transparent md:p-0">{children}</div>;
+  return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:static md:mx-0 md:flex-row md:flex-wrap md:items-center md:justify-end md:border-0 md:bg-transparent md:p-0">{children}</div>;
 }
 
 /** What happens after knockout: the rows cellarPlanRows made, on Prep, Brew day and the recorded plan sheet, under
@@ -135,7 +138,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
       </div>
       <CellarPlan rows={model.later} />
       <BrewFooter>
-        {messages}
+        <div className={REFUSAL}>{messages}</div>
         <Button type="button" variant="outline" onClick={onPrint}>Print pull list</Button>
         {E.submit("Done pulling", { reason: reasonTap, submitting })}
       </BrewFooter>
