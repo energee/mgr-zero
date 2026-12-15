@@ -183,7 +183,7 @@ Link rendering is the exception: the rule is tested, and the rendered page is ch
 - Then, if the owner chooses D1: the three navigation `<Link>` sites pass `prefetch={false}`.
 - Accept: a full page load sends no navigation-page requests (about 60 before), and click-to-content is not slower.
 - Depends on: task 1, for the comparison numbers.
-- Done 2026-12-15, with the numbers in the [second pass](#second-pass-2026-12-15). The comparison ran on a local production build, because a Preview deployment may not hold Production Supabase credentials. The tab bar's link tabs (`TabBar` in `components/mgr/qty.tsx`) follow the same rule: on a phone the Work strip stands in for the sidebar.
+- Done in code on 2026-12-15, with the numbers in the [second pass](#second-pass-2026-12-15). The comparison ran on a local production build, not on a preview deployment as this task asked, because a Preview deployment may not hold Production Supabase credentials. A local run has no cold function, so the first click after a quiet spell is not confirmed on hosted; the second pass says what to check. The tab bar's link tabs (`TabBar` in `components/mgr/qty.tsx`) follow the same rule.
 
 ### Phase C: fewer steps per page
 
@@ -271,7 +271,12 @@ One stays under "Not proposed".
 ### Fixed: navigation links do not prefetch
 
 Files: `components/mgr/app-shell.tsx` and `components/mgr/qty.tsx`.
-Measured in a real browser on a local production build, before and after, minutes apart.
+`TabBar` in `qty.tsx` draws link tabs in four places.
+One is navigation in D1's sense: the Work strip, which stands in for the sidebar on a phone and beside a collapsed sidebar.
+The other three switch a view of one page: Prep and Brew day, the compliance cadence, and the taproom variance window.
+They stop prefetching too, for the same reason, which is wider than D1 named.
+
+Measured in a real browser on local production builds of the old and the new code.
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -279,14 +284,30 @@ Measured in a real browser on a local production build, before and after, minute
 | Prefetch requests, the same load at phone width | 18 | 2 |
 | Prefetch requests, one full load of the portal | 10 | 2 |
 | Navigation requests for 12 clicks | 12 | 12 |
-| Database round trips for those 12 clicks | 117 | 117 |
-| Click to content, median of 12 clicks | 51.5 ms | 45 ms |
+| Round trips the server logged during those clicks | 124 | 124 |
+| Server response to a click's request, median of 12 | 33 ms | 19 ms |
+| Click to content, median of 12 clicks | 51.5 ms | 61 ms |
 
 The two requests left on each page come from a link the page itself draws, such as New order.
 About 40 such links still use Next's default.
 They are outside D1 and are not changed here.
-Local milliseconds show the click is not slower; they do not predict hosted time.
+A click sends the same one request and costs the server the same round trips, and the server answered it no slower.
+Click to content came to 42.5, 45 and 61 ms on three runs of the new code, so the spread between runs is larger than any difference between the builds.
+Local milliseconds do not predict hosted time.
 The proxy still handles a prefetch request like any other, so nothing in `proxy.ts` changed.
+
+### Not confirmed on hosted: the first click after a quiet spell
+
+With prefetch on, hovering a link can send that link's prefetch request before the click.
+On the old build, hovering two sidebar links right after a page load sent no request.
+After 5½ idle minutes, hovering the same two links sent four requests, two for each link.
+On the new build a hover sends nothing.
+On hosted a function goes cold after 4 to 8 idle minutes, so under the old code that hover request could start the cold function before the click arrived.
+What is lost is at most the time between the hover and the click, out of a cold start of about 0.85 s.
+It applies to a first click after about five idle minutes, made with a mouse.
+None of this was measured on hosted, because a local build has no cold start.
+D1's alternative, prefetch on hover only, keeps that head start for one small wrapper component.
+The choice is put to the owner with this change.
 
 ### Fixed: the rate-limit check runs beside the membership read
 
@@ -316,6 +337,8 @@ What a caller can notice:
 
 - The response codes and their order of precedence are the same. A membership refusal (403, 409) still wins over a rate-limit refusal (429, 503).
 - A signed-in request that is refused for membership now counts against that caller's limit. Before, it was refused before it was counted.
+- The browser does not repeat a refused read. A 403 or 409 is not retried (`lib/commands/query-cache.ts`), and it replaces the page with the error screen, which ends that page's refresh timer. A reading kept in the offline outbox after a 409 is sent once more on each full page load or reconnect.
+- This changes what the rate limit counts, which the owner settled in the [request-overhead decisions](../operations/request-overhead-decisions.md). It is put to the owner with this change.
 - A request with no valid session or token (401) still costs no database read and no slot.
 - The `Server-Timing` header keeps its three names and their order. `auth` and `admission` now overlap, so the three no longer add up.
 
@@ -323,8 +346,9 @@ What a caller can notice:
 
 **D4. Keep the functions warm?**
 A cold start adds about 0.85 s to the first request after a quiet spell.
-The project is on Vercel's Hobby plan, whose scheduled jobs run once a day, so it cannot ping itself.
-The options are a paid plan, an outside ping every few minutes, or accepting it until release.
+The hourly `hosted jobs` workflow already calls hosted routes, but a function went cold after 4 to 8 idle minutes, so an hourly call does not keep it warm.
+The options are a request every few minutes from a scheduler, a paid plan with warm instances, or accepting it until release.
+GitHub's schedule can run late or skip under load, and what Vercel's own scheduler allows on this plan is not checked yet.
 Either of the first two is an ask-first hosted change.
 
 **D5. Let a revisited page show from the browser's cache?**
