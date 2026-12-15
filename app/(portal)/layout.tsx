@@ -5,13 +5,15 @@ import { CommandRecovery } from "@/components/mgr/command-recovery";
 // account instead of a brewery membership and provides breweryId via the same
 // BreweryProvider so lib/commands/client.ts's command() works unmodified. The
 // rail's collapsed state round-trips through the sidebar_state cookie exactly
-// as in the staff layout.
+// as in the staff layout. Toaster shows the cart's "Order placed" and "Draft
+// saved" messages, which outlive the move to the order's page.
 import { getActiveCustomer } from "@/lib/portal";
 import { switchCustomer } from "@/app/(auth)/actions";
 import { getCustomerMemberships, getRequestIdentity } from "@/lib/auth/request-context";
 import { sidebarOpenFromCookie } from "@/lib/mgr/sidebar-state";
 import { BreweryProvider } from "@/lib/brewery-provider";
 import { PortalShell } from "@/components/mgr/app-shell";
+import { Toaster } from "@/components/ui/sonner";
 import { MeSheet, MeSheetActions } from "@/components/mgr/me-sheet";
 import { PortalMeView } from "@/components/mgr/views/portal-me";
 import { toPortalMeViewProps } from "@/lib/mgr/portal-me-view";
@@ -37,6 +39,7 @@ export default async function PortalLayout({ children }: { children: React.React
         <CommandRecovery />
         {children}
       </PortalShell>
+      <Toaster />
     </BreweryProvider>
   );
 }

@@ -22,6 +22,8 @@ export type PortalOrdersRowView = {
 export type PortalOrdersViewModel = {
   rows: PortalOrdersRowView[];
   info: string;
+  /** The brewery's phone for the buyer, drawn as a call link after info; null or absent when the brewery set none. */
+  breweryPhone?: string | null;
   empty?: EmptyState;
 };
 
@@ -37,6 +39,8 @@ export type PortalOrdersLineSnapshot = {
 
 export type PortalOrdersSnapshot = {
   breweryName: string;
+  /** breweries.customer_phone; null or absent when the brewery set none. */
+  breweryPhone?: string | null;
   /** breweries.timezone: the day a shipped_at falls on. Needed only when a row has shipped_at. */
   timeZone?: string;
   orders: {
@@ -69,10 +73,11 @@ function shortCopy(lines: PortalOrdersLineSnapshot[]): string | undefined {
 }
 
 /** Map a portal_orders payload onto PortalOrdersView. */
-export function toPortalOrdersViewProps({ breweryName, timeZone, orders }: PortalOrdersSnapshot): PortalOrdersViewModel {
+export function toPortalOrdersViewProps({ breweryName, breweryPhone, timeZone, orders }: PortalOrdersSnapshot): PortalOrdersViewModel {
   return {
     empty: orders.length === 0 ? { title: "No orders yet" } : undefined,
-    info: `Need a change? Call ${breweryName}. Orders can’t be edited here after they’re placed.`,
+    info: `Orders can’t be edited here after they’re placed. Need a change? Contact ${breweryName}.`,
+    breweryPhone,
     rows: orders.map((o) => {
       const adjusted = shortCopy(o.order_lines);
       const shippedOn = o.shipped_at ? formatDate(o.shipped_at, timeZone) : undefined;
