@@ -37,6 +37,7 @@ export type ReviewOrderViewModel = {
   depositDetail?: string;
   depositAmount?: string;
   subtotal: string;
+  amountBeforeTax?: string;
   tax: string;
   shipTo: string;
   requestedDate: string;
@@ -101,7 +102,7 @@ export function toReviewOrderViewProps({
 /** Quote amounts and identities are server facts, never estimates from SKU names. A line is named from its
  *  catalog item (brand, alias, format) when `catalog` holds it; the quote carries only the SKU and brand names. */
 export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNumber?: string; requestedShipDate?: string | null; note?: string }, catalog: ShopCatalogItem[] = []): ReviewOrderViewModel {
-  const calculated = quote.taxStatus === "calculated";
+  const calculated = quote.taxStatus === "calculated" && quote.taxCents != null && quote.totalCents != null;
   return {
     lines: quote.lines.map(line => ({
       key: line.skuId, ...lineNames(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,
@@ -112,6 +113,7 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
     depositDetail: "Quoted keg deposits",
     depositAmount: money(quote.depositCents),
     subtotal: money(quote.subtotalCents),
+    amountBeforeTax: money(quote.amountBeforeTaxCents),
     tax: calculated && quote.taxCents != null ? money(quote.taxCents) : "Tax pending",
     estimatedTotal: calculated && quote.totalCents != null ? money(quote.totalCents) : undefined,
     shipTo: [quote.destination.label, quote.destination.address1, quote.destination.address2, quote.destination.city, quote.destination.state, quote.destination.zip].filter(Boolean).join(" · "),

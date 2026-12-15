@@ -6,7 +6,7 @@ inventory ledger, allocations/ATP, staged CSV import, staff and buyer
 invitations (existing accounts accept a pending invitation after signing in),
 orders, shipments, invoicing, the customer portal, brewing, purchasing,
 compliance, QuickBooks (manual payment sync), Square POS, Slack notifications,
-and Ask MGR chat. The staff and portal guides under `content/docs/` describe
+[MGR Slack Assistant](content/docs/slack-assistant.mdx) and Ask MGR chat. The guides under `content/docs/` describe
 what exists today.
 
 - Documentation: [`content/docs/`](content/docs/) — Fumadocs MDX served at `/docs` (`index.mdx` chooses between the staff and customer-portal guides and the HTTP API reference at `/docs/api`, whose operations are generated from the command registry and the screens by `bun run docs:api`; search at `/api/search`)
@@ -327,7 +327,7 @@ Operator procedures live in `docs/operations/`:
 
 - [Hosted release checklist](docs/operations/release-checklist.md) — approvals, environment separation, advisors, smoke tests, rollback evidence.
 - [Hosted configuration](docs/operations/hosted-config.md) — function region, QuickBooks credentials, `MGR_DEDICATED`, invitation-only signup, recovery redirects.
-- [Slack notifications](docs/operations/slack-setup.md) — environment, Chat SDK database login, manifest, secret rotation, cleanup job.
+- [Slack Assistant and notifications](docs/operations/slack-setup.md) — separate app manifests, Claude routine setup, account linking, audit records and secret rotation.
 - [Buyer order-confirmation email](docs/operations/order-email-worker.md) — delivery worker, weekly release digest job, schedule, failure log categories, retries.
 - [Data retention and closing a brewery](docs/operations/brewery-retention.md) — command-record prune job, brewery export and close.
 - [E2E runners](docs/operations/e2e-runners.md) — `bun run test:e2e` and the mobile command-surface regression.

@@ -31,13 +31,15 @@ export function VendorsView({
         ? E.blank(model.empty)
         : <RecordTable
           // The action column needs no visible header: its button names the verb.
-          headers={["Vendor", "Status", "Lead time", "Observed lead time", "Contracts", <span key="action" className="sr-only">Actions</span>]}
+          headers={["Vendor", "Status", "Planning lead time", "Observed lead time", "Contracts", <span key="action" className="sr-only">Actions</span>]}
           align={["l", "l", "l", "l", "r", "l"]}
           rows={model.rows.map((row) => ({
             key: row.key,
             href: linkRows ? row.href : undefined,
             cells: [
-              row.name, row.status, row.leadTime, row.observed, row.contracts,
+              row.name, row.status, row.leadTime,
+              row.observedHref && linkRows ? E.link(`${row.observed} · Check dates`, row.observedHref) : row.observed,
+              row.contracts,
               <span key="action">{rowTrailing ? rowTrailing(row) : E.act("Edit")}</span>,
             ],
           }))}

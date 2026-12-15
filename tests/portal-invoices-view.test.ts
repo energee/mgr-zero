@@ -205,6 +205,28 @@ describe("Portal invoice view", () => {
     ]);
   });
 
+  it("shows the remaining balance separately from a partially paid invoice total", () => {
+    const model = toPortalInvoiceViewProps({
+      ...portalInvoiceUnpaid,
+      invoice: { ...portalInvoiceUnpaid.invoice, qbo_balance_cents: 20000 },
+    });
+    expect(model.balanceDue).toBe("$200.00");
+    expect(model.total).toBe("$948.00");
+    const html = htmlOf(createElement(PortalInvoiceView, { model, variant: "unavailable" }));
+    expect(html).toMatch(/Balance due[\s\S]*\$200\.00/);
+    expect(html).toMatch(/Invoice total[\s\S]*\$948\.00/);
+    expect(html.indexOf("$200.00")).toBeLessThan(html.indexOf("Ask about this invoice"));
+  });
+
+  it("does not invent an outstanding balance when none is supplied", () => {
+    const model = toPortalInvoiceViewProps({
+      ...portalInvoiceUnpaid,
+      invoice: { ...portalInvoiceUnpaid.invoice, qbo_balance_cents: null },
+    });
+    expect(model.balanceDue).toBeUndefined();
+    expect(htmlOf(createElement(PortalInvoiceView, { model }))).not.toContain("Balance due");
+  });
+
   it("maps a paid invoice onto status without claiming a settlement date", () => {
     const model = toPortalInvoiceViewProps(portalInvoicePaid);
     expect(model.title).toBe("INV-1037");
@@ -229,10 +251,12 @@ describe("Portal invoice view", () => {
       variant: "unavailable",
     }));
     expect(html).toMatch(/Online payment isn’t available/);
-    expect(html).toMatch(/Contact Demo Brewing/);
-    expect(html).toMatch(/Demo Brewing/);
-    expect(html).toMatch(/\(610\) 555-0142/);
-    expect(html).toMatch(/Question this invoice/);
+    expect(html).toMatch(/Ask Demo Brewing how to pay this invoice/);
+    expect(html).toContain("(610) 555-0142");
+    expect(html).toMatch(/Balance due/);
+    expect(html).toMatch(/Ask about this invoice/);
+    expect(html.indexOf("Ask about this invoice")).toBeLessThan(html.indexOf("What you ordered"));
+    expect(html.match(/Online payment isn’t available/g)).toHaveLength(1);
     expect(html).not.toMatch(/>Pay invoice</);
     expect(html).not.toMatch(/>Download PDF</);
   });
@@ -243,7 +267,7 @@ describe("Portal invoice view", () => {
     }));
     expect(html).toMatch(/Online payment isn’t available/);
     expect(html).not.toMatch(/>Pay invoice</);
-    expect(html).toMatch(/Question this invoice/);
+    expect(html).toMatch(/Ask about this invoice/);
   });
 
   it("starts the payment handoff only through an explicit POST form, never a prefetched link", () => {
@@ -272,7 +296,7 @@ describe("Portal invoice view", () => {
       question: "Ask about this invoice" as unknown as ReactNode,
     }));
     expect(html).toMatch(/Ask about this invoice/);
-    expect(html).not.toMatch(/Question this invoice/);
+    expect(html.match(/Ask about this invoice/g)).toHaveLength(1);
   });
 });
 
@@ -348,6 +372,8 @@ describe("portal invoice lines, order and total", () => {
     const html = renderToStaticMarkup(createElement(PortalInvoiceView, { model, linkRows: true }));
     expect(html).toContain('href="/portal/orders/o-1"');
     expect(renderToStaticMarkup(createElement(PortalInvoiceView, { model }))).not.toContain('href="/portal/orders/o-1"');
-    expect(html).toMatch(/Amount[\s\S]*<dt[^>]*>Total<\/dt><dd[^>]*>\$948\.00</);
+    expect(html).toMatch(/What you ordered[\s\S]*<dt[^>]*>Invoice total<\/dt><dd[^>]*>\$948\.00</);
+    expect(html).toContain("4 × $150.00");
+    expect(html).not.toContain("<table");
   });
 });

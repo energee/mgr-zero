@@ -240,9 +240,10 @@ describe("per-form reasons", () => {
 
   it("Close packaging run names every missing field and the material actuals (#1122)", () => {
     const plan = { revision: "r", planned: [], sources: [], materials: [], lots: [] };
-    const filled = { bblDrawn: "3.5", outputs: [{ id: "a", name: "Hazy case", qty: "60" }], lotCode: "L1", packagedOn: "2026-10-25", bestBy: "", locationId: "loc", binId: "bin", locations: [], bins: [], plan, actuals: [] };
+    const output = { id: "a", name: "Hazy case", planned: 60, recorded: null, qty: "60" };
+    const filled = { bblDrawn: "3.5", outputs: [output], lotCode: "L1", packagedOn: "2026-10-25", bestBy: "", locationId: "loc", binId: "bin", locations: [], bins: [], plan, actuals: [] };
     expect(packagingCloseReason(filled)).toBeNull();
-    expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ id: "a", name: "Hazy case", qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
+    expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
     const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
     expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals for every planned material.");

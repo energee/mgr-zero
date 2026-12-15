@@ -95,9 +95,11 @@ export function SearchSheet({ roles }: { roles: readonly StaffRole[] }) {
   const pages = searchDestinations(roles, term);
   const shown = !term ? recent : hits;
   const byKey = new Map(shown.map(hit => [`${hit.kind}:${hit.id}`, hit]));
-  const groups = Map.groupBy(shown, hit => !term ? "recent" : hit.kind);
+  // Keep word matches in later groups so regrouping cannot move them above
+  // a prefix match from another kind.
+  const groups = Map.groupBy(shown, hit => !term ? "recent" : `${hit.kind}${hit.wordMatch ? ":word" : ""}`);
   const viewGroups: SearchViewModel["groups"] = Array.from(groups, ([kind, items]) => ({
-    heading: kind === "recent" ? "Recent" : HEADING[kind],
+    heading: kind === "recent" ? "Recent" : `${HEADING[items[0].kind]}${items[0].wordMatch ? " · word matches" : ""}`,
     items: items.map(hit => [hit.label, hit.detail, `${hit.kind}:${hit.id}`]),
   }));
   // NavItem.about is optional in the type, so a page with no line renders an
@@ -107,12 +109,13 @@ export function SearchSheet({ roles }: { roles: readonly StaffRole[] }) {
     items: pages.map(page => [page.label, page.about ?? "", `page:${page.href}`]),
   });
   const before = <>
+    <p className="px-3 py-2 text-sm text-muted-foreground">Try any word in a name or alias, or a document number such as ORD-0002.</p>
     {loading && <div role="status" aria-label="Loading results" className="space-y-2 p-3">{[1, 2, 3].map(n => <Skeleton key={n} className="h-12" />)}</div>}
     {currentStatus === "offline" && <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Offline · {hits.length ? "cached matches only" : "no cached matches"}</p>}
     {currentStatus === "error" && <p role="alert" className="px-3 py-2 text-sm text-destructive">Search failed · {error}</p>}
   </>;
   return <CommandForm open={isOpen} onOpenChange={changeOpen} title="Search" trigger={<Button variant="ghost" size="sm" aria-label="Search"><Icon icon={Search01Icon} />Search</Button>}>
-    <SearchView model={{ placeholder: "Search", groups: viewGroups }}
+    <SearchView model={{ placeholder: "Search pages, records or document numbers", groups: viewGroups }}
     value={q} onValueChange={setQ} shouldFilter={false} before={before}
     emptyMessage={searchEmptyMessage(term, currentStatus)}
     onSelect={key => {
