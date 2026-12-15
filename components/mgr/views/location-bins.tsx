@@ -1,8 +1,7 @@
 // components/mgr/views/location-bins.tsx — the Bins section of Location
 // detail (#1507). Both paths draw the adapter's rows under a Bins heading;
 // live passes BinForm as createAction and as each row's action, and the Move
-// stock form (drawing MoveStockFields) as footer; inventory uses Add bin and
-// nav rows; each row folds the bin's stock under Contents. Nothing stored
+// stock form (drawing MoveStockFields) as footer. Each row folds the bin's stock under Contents. Nothing stored
 // draws the empty state.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -32,7 +31,7 @@ export function LocationBinsView({
   model: LocationBinsViewModel;
   createAction?: ReactNode;
   footer?: ReactNode;
-  /** Live: each bin's action (BinForm's Edit) by row key; the inventory taps the row instead. */
+  /** Edit controls by bin row key. */
   rowActions?: Record<string, ReactNode>;
 }) {
   return (
@@ -56,8 +55,7 @@ export function LocationBinsView({
   );
 }
 
-/** Under the rows: the empty state, why Move stock is unavailable, the live
- *  footer (Move stock), or the inventory's Add bin when no createAction came. */
+/** Explain why Move stock is unavailable below the rows. */
 function belowRows(model: LocationBinsViewModel, footer: ReactNode, createAction: ReactNode): ReactNode {
   if (model.empty) return E.blank(model.empty, undefined, E.btn("Record movement", "g", model.inventoryHref));
   if (model.moveUnavailable) return E.gated("Move stock", model.moveUnavailable);

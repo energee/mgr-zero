@@ -221,7 +221,7 @@ describe("production-readiness workflow contract", () => {
       expect(prePush).toContain(command);
     }
     expect(prePush).toContain("tests/mgr-screens.test.ts");
-    // The AGENTS.md screen proof names it; a new screen read fails it in CI otherwise.
+    // The reference must stay in sync with registered operations.
     expect(prePush).toContain("tests/api-docs.test.ts");
     // An edited migration fails here in a second instead of after the push.
     expect(prePush).toContain("tests/migrations-applied.test.ts");

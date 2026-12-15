@@ -13,6 +13,16 @@ export type VendorsVendor = {
   lead_time_days: number | null;
   observed: { sent_via: string; n: number; avg_lead_days: number }[];
   contracts: unknown[];
+  lead_time_evidence?: VendorLeadEvidence[];
+};
+
+export type VendorLeadEvidence = {
+  id: string;
+  po_no: number | null;
+  status: string;
+  ordered_on: string;
+  sent_via: string;
+  receipts: { id: string; received_on: string }[];
 };
 
 export type VendorsRowView = {
@@ -24,6 +34,8 @@ export type VendorsRowView = {
   /** Each observed average with how many orders it rests on and how they were
    *  sent (#1501), or "No received orders yet". */
   observed: string;
+  observedWarning?: boolean;
+  observedHref?: string;
   contracts: number;
   /** The vendor's own page (#1586). */
   href: string;
@@ -54,13 +66,15 @@ const days = (n: number) => `${fmtVendorQty(n)} ${n === 1 ? "day" : "days"}`;
 /** One vendor's row; the vendor page reads its status and lead times from it too. */
 export function toVendorsRow(v: VendorsVendor): VendorsRowView {
   const observed = v.observed.map((o) =>
-    `${days(o.avg_lead_days)} over ${plural(o.n, "order")} sent ${PO_SENT_VIA[o.sent_via] ?? o.sent_via}`);
+    `${o.avg_lead_days < 0 ? "Date discrepancy: " : ""}${days(o.avg_lead_days)} over ${plural(o.n, "order")} sent ${PO_SENT_VIA[o.sent_via] ?? o.sent_via}`);
+  const discrepancy = v.observed.some(o => o.avg_lead_days < 0);
   return {
     key: v.key,
     name: v.name,
     status: v.active ? "Active" : "Inactive",
     leadTime: v.lead_time_days === null ? "Not set" : days(v.lead_time_days),
     observed: observed.length ? observed.join(" · ") : "No received orders yet",
+    ...(discrepancy ? { observedWarning: true, observedHref: `/vendors/${v.key}#lead-time-evidence` } : {}),
     contracts: v.contracts.length,
     href: `/vendors/${v.key}`,
   };

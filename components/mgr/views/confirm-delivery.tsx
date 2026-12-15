@@ -1,5 +1,5 @@
 // components/mgr/views/confirm-delivery.tsx — Confirm delivery. Live slots
-// DeliveredForm; inventory and live share the outcome controls. Both outcome
+// DeliveredForm. Both outcome
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
 "use client";
 
@@ -96,10 +96,10 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: setSignedBy, required: !fullRefusal })}
     {error && E.status(error, "w")}
     <CommandFormFooter>
-      {E.btn("Not delivered · leave for a later route", "g", undefined, onLeave, { "data-preview-action": onLeave ? true : undefined })}
+      {E.btn("Not delivered · leave for a later route", "g", undefined, onLeave)}
       {E.submit(fullRefusal ? "Record refusal" : hasRefusal ? "Record partial delivery" : "Delivered", {
         id: "confirm-delivery", type: "button", reason: outcome.reason, submitting: busy, onClick: submit,
-        className: IRREVERSIBLE, "data-preview-action": onSubmit ? true : undefined,
+        className: IRREVERSIBLE,
       })}
     </CommandFormFooter>
     </fieldset>

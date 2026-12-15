@@ -58,8 +58,8 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
     return <div key={row.key} className={ROW_ACTIONS}>
       {E.row(row.name, <DetailParts text={isShort(row) ? `pulled ${packs(pulledQty(row), row.packSize, row.unit)} · ${pullDetail(row)}` : pullDetail(row)} />,
         <div className="flex items-center gap-1 max-md:w-full">
-          <Button type="button" size="sm" variant="ghost" className={ACTION} data-preview-action aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={busy} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
-          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} data-preview-action aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={busy} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
+          <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={busy} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
+          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={busy} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
         </div>,
         timelineTone(row, value.sources), undefined,
         editing === row.key ? <div className="flex flex-col gap-2">

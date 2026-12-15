@@ -178,7 +178,7 @@ export type ProcessColumns = {
 
 // Sheet field shapes (strings, as typed) and why each Save is withheld (null when
 // ready; ingredientReason's pattern), named beside the button. Pure, so a
-// server component (the inventory frame) can call them: a "use client" module
+// server component can call them: a "use client" module
 // cannot export a function the server invokes.
 export type MashStepFields = { name: string; kind: string; tempF: string; minutes: string };
 export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });
@@ -189,7 +189,7 @@ const durationOk = (s: string) => !numberNotationError(s) && isNumber(s) && isPo
 export const mashStepReason = (f: MashStepFields) => submitReason([
   ...(f.name.trim() ? [] : ["a step name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
-  ...(durationOk(f.minutes) ? [] : ["a duration above zero"]),
+  ...(durationOk(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
 ]);
 export type FermentationStageFields = { name: string; kind: string; tempF: string; days: string };
 export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });

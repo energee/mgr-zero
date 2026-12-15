@@ -25,6 +25,7 @@ describe("hosted jobs workflow", () => {
   it("POSTs each route with its own secret and fails the run on a non-2xx", () => {
     for (const [job, path, secret] of [
       ["order-email", "/api/email/jobs/deliver", "ORDER_EMAIL_JOB_SECRET"],
+      ["slack-agent", "/api/chat/jobs/slack-agent", "SLACK_AGENT_JOB_SECRET"],
       // The digest queues and sends through the order email outbox, so it shares that job's secret.
       ["release-digest", "/api/email/jobs/digest", "ORDER_EMAIL_JOB_SECRET"],
       ["retention", "/api/retention/jobs/prune", "RETENTION_JOB_SECRET"],

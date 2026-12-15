@@ -16,7 +16,7 @@ export function SimilarNamesNote({ kind, matches }: { kind: SimilarKind; matches
       const page = similarNamePage(kind, match.id);
       return <Fragment key={match.id}>
         {index > 0 && ", "}
-        {page ? <Link href={page.href} data-to={page.screen} className="text-primary underline underline-offset-4">{match.name}</Link> : match.name}
+        {page ? <Link href={page.href} className="text-primary underline underline-offset-4">{match.name}</Link> : match.name}
       </Fragment>;
     })}
   </p>;

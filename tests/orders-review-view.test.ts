@@ -2,23 +2,19 @@
 // Put back share one drawing each with their live pages. Fixtures are
 // get_order snapshots painted by the adapters.
 import { readFileSync } from "node:fs";
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AtpWarnings } from "../app/(app)/orders/[id]/atp-warnings";
-import { SCREENS } from "../components/mgr/screens";
-import { CompleteTransferView } from "../components/mgr/views/complete-transfer";
 import { ConfirmOrderView } from "../components/mgr/views/confirm-order";
 import { PutBackView } from "../components/mgr/views/put-back";
-import { orderPickedRestock, orderPickedRestockPutBack, orderSubmittedRidgeline, orderTransferComplete } from "../lib/mgr/fixtures/orders";
+import { orderPickedRestock, orderPickedRestockPutBack, orderSubmittedRidgeline, orderTransferComplete } from "./fixtures/orders";
 import { toCompleteTransferViewProps } from "../lib/mgr/complete-transfer-view";
 import { toConfirmOrderViewProps } from "../lib/mgr/confirm-order-view";
 import { stagedQty, toPutBackViewProps } from "../lib/mgr/put-back-view";
 import { toOrderViewProps } from "../lib/mgr/order-view";
 import { OUNCES_PER_BBL } from "../lib/volume";
 
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
-const html = (name: string) => renderToStaticMarkup(createElement("div", null, screen(name).body));
 const noSecondTree = (file: string) => {
   const src = readFileSync(file, "utf8");
   expect(src, file).not.toMatch(/from "@\/components\/mgr\/e"/);
@@ -157,17 +153,12 @@ describe("Confirm order view loop", () => {
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
-  it("the inventory record is ConfirmOrderView painted from that fixture", () => {
-    const body = screen("Confirm order").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Confirm order").body)).toBe(true);
-    expect(body.type).toBe(ConfirmOrderView);
-    expect(body.props.model).toEqual(toConfirmOrderViewProps(orderSubmittedRidgeline));
-  });
 
-  it("the inventory drawing still shows the two-tap confirm verbs", () => {
-    expect(html("Confirm order")).toMatch(/Submitted · ships Sep 10, 2026/);
-    expect(html("Confirm order")).toMatch(/>Confirm order</);
-    expect(html("Confirm order")).not.toMatch(/Next: confirm/);
+  it("shows the submitted state without inventing confirm or cancel actions", () => {
+    const html = renderToStaticMarkup(createElement(ConfirmOrderView, { model: toConfirmOrderViewProps(orderSubmittedRidgeline) }));
+    expect(html).toMatch(/Submitted · ships Sep 10, 2026/);
+    expect(html).not.toMatch(/>Confirm order<|>Cancel order</);
+    expect(html).not.toMatch(/Next: confirm/);
   });
 
   it("the live page mounts ConfirmOrderView with no second E.* tree", () => {
@@ -209,11 +200,6 @@ describe("Complete transfer view loop", () => {
     expect(model.tape.map(([, volume]) => volume)).toEqual(["12 oz", "12 oz"]);
   });
 
-  it("the inventory record is CompleteTransferView painted from that fixture", () => {
-    const body = screen("Complete transfer").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(CompleteTransferView);
-    expect(body.props.model).toEqual(toCompleteTransferViewProps(orderTransferComplete));
-  });
 
   it("the live page mounts CompleteTransferView with no second E.* tree", () => {
     const src = noSecondTree("app/(app)/orders/[id]/complete/page.tsx");
@@ -267,11 +253,6 @@ describe("Put back view loop", () => {
     expect(html).not.toContain("flag");
   });
 
-  it("the inventory record is PutBackView painted from that fixture", () => {
-    const body = screen("Put back").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(PutBackView);
-    expect(body.props.model).toEqual(toPutBackViewProps(orderPickedRestockPutBack));
-  });
 
   it("the live page mounts PutBackView with no second E.* tree", () => {
     const src = noSecondTree("app/(app)/orders/[id]/restock/page.tsx");

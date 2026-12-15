@@ -2,8 +2,7 @@
 // that opens a record over the current list (an order on Today, Work or Orders;
 // a customer on Customers) by adding ?<param>=<id> to its address, and the sheet
 // that closes by removing it again (lib/mgr/order-sheet.ts says why the address,
-// not a route). Live only: the screen inventory draws RecordSheet and plain
-// names, because its frames are static and have no address to change.
+// not a route).
 "use client";
 
 import Link from "next/link";

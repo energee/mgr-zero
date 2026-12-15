@@ -34,10 +34,10 @@ function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: C
 export function MonthlyComplianceView({ model, lossAction, fileAction }: {
   model: MonthlyComplianceViewModel;
   lossAction?: (loss: LossReview) => ReactNode;
-  /** The live Save (FileButton). Absent in the inventory, which draws the inert form; null draws none. */
+  /** FileButton, or null to hide Save. */
   fileAction?: ReactNode;
 }) {
-  // Step 3, one case at a time: already filed, not yet ended, the live Save, or the inventory's.
+  // Check filing status and period end before offering Save.
   const record = model.filingDate ? E.status(`Snapshot saved ${model.filingDate}`, "ok")
     : model.periodStatus !== "Past" ? E.status(`You can record the filing after ${model.title} ends`, "w")
     : fileAction !== undefined ? fileAction

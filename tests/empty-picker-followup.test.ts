@@ -9,8 +9,8 @@ import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { WaterAdditionView } from "@/components/mgr/views/water";
 import { BrandView } from "@/components/mgr/views/brand";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
-import { brandHazy } from "@/lib/mgr/fixtures/catalog";
-import { scheduleBatchHazy } from "@/lib/mgr/fixtures/production";
+import { brandHazy } from "./fixtures/catalog";
+import { scheduleBatchHazy } from "./fixtures/production";
 
 it("distinguishes an empty order SKU catalog from search misses and pending reads", () => {
   const props = { value: "", label: "SKU", options: [], catalogHref: "/catalog" };

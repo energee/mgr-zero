@@ -3,7 +3,7 @@ import { varianceBbl, varianceReason } from "../lib/mgr/taproom-variance-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TaproomVarianceView } from "../components/mgr/views/taproom-variance";
-import { taproomVariance } from "../lib/mgr/fixtures/taproom";
+import { taproomVariance } from "./fixtures/taproom";
 
 it("keeps unavailable variance distinct from measured zero and labels incomplete comparisons", () => {
   expect(varianceBbl(null)).toBe("—");
@@ -62,13 +62,12 @@ it("#1118 a window holding only a first count lists it under Count periods, not 
   expect(html).toContain("First count, so there is nothing to compare against · coverage");
 });
 
-it("#1118 shows the week-by-week tip only beside a trend, and reading help as neutral info", () => {
-  const html = renderToStaticMarkup(createElement(TaproomVarianceView, { model: { ...taproomVariance, trend: undefined } }));
+it("#1118 omits unsupported trend advice and presents reading help as neutral info", () => {
+  const html = renderToStaticMarkup(createElement(TaproomVarianceView, { model: taproomVariance }));
   expect(html).not.toContain("Not available yet.");
   expect(html).not.toContain("A brand short every week");
   expect(html).toContain("A dash means a value is unavailable");
   expect(html).not.toContain("bg-warning");
-  expect(renderToStaticMarkup(createElement(TaproomVarianceView, { model: taproomVariance }))).toContain("A brand short every week");
 });
 
 it("#1118 titles the page once, with the name the nav uses", () => {

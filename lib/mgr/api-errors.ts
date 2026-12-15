@@ -31,7 +31,7 @@ export const API_ERRORS: ApiError[] = [
   { code: "invalid_origin", status: 403, meaning: "A supplied Origin header matches neither the origin the request was sent to nor the configured APP_URL origin.",
     remedy: "Call from an MGR page or the configured MGR origin. Non-browser clients may omit Origin; a supplied Origin must match exactly." },
   { code: "unknown_command", status: 404, meaning: "No operation is registered under that `name`.",
-    remedy: "Check the spelling. An operation marked designed is not registered yet and answers this." },
+    remedy: "Check the spelling." },
   { code: "not_found", status: 404, meaning: "An id in the input matches no record the caller may see.",
     remedy: "Confirm the id belongs to this brewery. Row-level security makes another tenant's row indistinguishable from a missing one." },
   { code: "conflict", status: 409, meaning: "A `requestId` was reused with a different payload, a confirmed preview changed before its first commit, the write would duplicate a record that must be unique (such as a second location with the same name; a duplicate name also carries an `error.issues` entry at path `[\"name\"]` with code `duplicate`), or a long list read saw rows added or removed between its pages (message: \"… changed while loading. Reload and try again.\").",

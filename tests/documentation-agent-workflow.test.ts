@@ -145,7 +145,7 @@ describe("documentation agent workflow", () => {
   });
 
   it("rejects edits outside the allowed guide suite before artifact transfer", () => {
-    checkPublication((repo) => writeFileSync(join(repo, "content/docs/screens.mdx"), "forbidden\n"), ({ validated, published }) => {
+    checkPublication((repo) => writeFileSync(join(repo, "content/docs/integrations.mdx"), "forbidden\n"), ({ validated, published }) => {
       expect(validated.status).toBe(1);
       expect(validated.stdout).toContain("outside the guides, README.md, and the docs this change added");
       expect(published).toBeUndefined();
@@ -232,7 +232,8 @@ describe("documentation agent workflow", () => {
   });
 
   it.each([
-    ["safe prose", '<Card title="Orders"><Callout type="info">Read on.</Callout></Card>\n\n<Screen name="Orders" />', true],
+    ["safe prose", '<Card title="Orders"><Callout type="info">Read on.</Callout></Card>\n\n![Order summary](/docs/images/order-summary.png)', true],
+    ["retired embed", '<Screen name="Orders" />', false],
     ["expression", "{process.env.X}", false],
     ["prop expression", "<Card title={x} />", false],
     ["include", "<include>../../synthetic-outside.txt</include>", false],
@@ -253,7 +254,7 @@ describe("documentation agent workflow", () => {
       const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
       const run = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
       // Exercise the real non-evaluating gate through patch creation, without
-      // importing the API generator's unrelated command/screen application code.
+      // importing the API generator's unrelated application code.
       const gate = run.slice(run.indexOf("# Parse untrusted"), run.indexOf("# Everything else"));
       const result = command(root, "bash", ["-e", "-o", "pipefail", "-c", gate]);
       expect(result.status === 0, result.stderr).toBe(accepted);

@@ -8,7 +8,7 @@ import { RecordTable } from "@/components/mgr/views/record-table";
 import type { ReplenishmentAllocation, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { compareSortValues } from "@/lib/mgr/table-sort";
 import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
-import { WORK_CHIPS, WORK_TABS } from "@/lib/mgr/work-view";
+import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { WorkKindTabs } from "@/components/mgr/views/work-kind-tabs";
 
 export type ReplenishmentViewProps = {
@@ -63,7 +63,7 @@ export function ReplenishmentView({
 
   return <>
     {E.back("Work", "Replenishment", undefined, model.backHref)}
-    <WorkKindTabs chips={WORK_CHIPS} current="replenishment" tabs={WORK_TABS} hrefs={workHrefs} />
+    <WorkKindTabs chips={WORK_CHIPS} current="replenishment" hrefs={workHrefs} />
     <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div className="md:w-64"><ScopePick label="Location" value={model.locationId ?? ""} options={model.locations} /></div>
       {model.locationId && model.canEdit && <div className="flex flex-wrap gap-2">

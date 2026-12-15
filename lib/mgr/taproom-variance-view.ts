@@ -26,7 +26,6 @@ export type TaproomVarianceViewModel = {
   timeZone: string;
   /** Taprooms; `location` is the selected option's value (a location id live). */
   locations?: ScopeOption[]; location?: string; weeks: number;
-  /** Live: where each week tab goes, keyed by its VARIANCE_WEEK_TABS label. The inventory leaves it out. */
+  /** Live: where each week tab goes, keyed by its VARIANCE_WEEK_TABS label. */
   weekHrefs?: Record<(typeof VARIANCE_WEEK_TABS)[number], string>;
-  trend?: { brand: string; detail: string; href?: string };
 };

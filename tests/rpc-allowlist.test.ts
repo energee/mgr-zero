@@ -47,7 +47,13 @@ const AUTHENTICATED_RPCS = [
   "import_csv_row(uuid,uuid,integer)",
   "accept_account_invitation(uuid,uuid)",
   "begin_agent_proposal(uuid,uuid,jsonb)",
-  "create_agent_proposal(uuid,text,jsonb)",
+  "create_agent_proposal(uuid,text,jsonb,uuid,uuid)",
+  "get_slack_bot_settings(uuid)",
+  "set_slack_bot_settings(uuid,text,boolean,boolean,boolean,uuid)",
+  "list_slack_messages(uuid)",
+  "mark_slack_message_handled(uuid,uuid)",
+  "reserve_slack_post(uuid,uuid,text,boolean,uuid)",
+  "slack_routine_step(uuid,uuid,text,text,text,jsonb,uuid)",
   "decline_agent_proposal(uuid,uuid)",
   "finish_agent_proposal(uuid,text,text)",
   "leave_agent_note(uuid,text,text)",
@@ -87,6 +93,7 @@ const AUTHENTICATED_RPCS = [
   "write_off_invoice(uuid,uuid,text,uuid)",
   "record_invoice_payment(uuid,uuid,integer,date,text,text,uuid)",
   "void_invoice_payment(uuid,uuid,text,uuid)",
+  "invoice_has_unpaid_balance(invoices)",
   "invoice_push_facts(uuid,uuid[])",
   "start_qbo_push(uuid,uuid,text,uuid)",
   "set_qbo_vendor_mapping(uuid,uuid,text,uuid)",
@@ -103,7 +110,7 @@ const AUTHENTICATED_RPCS = [
   "correct_packaging_material_record(uuid,uuid,text,jsonb,uuid)",
   "get_packaging_output_corrections(uuid,uuid)",
   "correct_packaging_run_outputs(uuid,uuid,uuid,text,numeric,jsonb,uuid,uuid,uuid)",
-  "complete_batch(uuid,uuid,uuid,numeric)",
+  "complete_batch(uuid,uuid,uuid,numeric,date)",
   "confirm_delivery(uuid,text,uuid,jsonb,text,text,boolean)",
   "check_in_refused_return(uuid,uuid,jsonb,uuid)",
   "confirm_order(uuid,uuid)",
@@ -294,6 +301,13 @@ it("grants the caller-RLS Beer aggregate only to authenticated callers", () => {
   expect(sql(`select r.role from pg_proc p
     cross join (values ('anon'),('authenticated'),('service_role')) r(role)
     where p.pronamespace = 'public'::regnamespace and p.proname = 'get_beer_overview_aggregates'
+      and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["authenticated"]);
+});
+
+it("grants the Slack routine step only to authenticated callers", () => {
+  expect(sql(`select r.role from pg_proc p
+    cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+    where p.oid='public.slack_routine_step(uuid,uuid,text,text,text,jsonb,uuid)'::regprocedure
       and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["authenticated"]);
 });
 

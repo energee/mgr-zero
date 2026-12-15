@@ -1,9 +1,8 @@
 "use client";
-// components/mgr/views/work-kind-tabs.tsx — the Work kind strip (All · Orders ·
+// components/mgr/views/work-kind-tabs.tsx — the Work kind strip (Queue · Orders ·
 // Transfers · Batches · Packaging · Purchase orders · Deliveries, the sidebar
 // names; WORK_LABELS). Every Work page draws it here, so it renders one way
-// everywhere (#992). Live passes `hrefs`, the chips the role may open; the
-// inventory draws every chip as an inert tab. At desktop width with the
+// everywhere (#992). `hrefs` selects the chips the role may open. At desktop width with the
 // sidebar open the strip hides, since the sidebar lists the same pages (#1513);
 // phones and a collapsed sidebar keep it.
 import { useEffect, useRef } from "react";
@@ -20,19 +19,17 @@ export function nearestScroll(strip: Span, item: Span, pad: number) {
   return 0;
 }
 
-export function WorkKindTabs({ chips, current, tabs, hrefs }: {
+export function WorkKindTabs({ chips, current, hrefs }: {
   chips: string[];
   /** This page's chip identity, e.g. "orders". */
   current: string;
-  /** Inventory destination per chip. */
-  tabs: Record<string, string>;
   hrefs?: Record<string, string>;
 }) {
   const names = hrefs ? chips.filter(name => hrefs[name]) : chips;
   const box = useRef<HTMLDivElement>(null);
   // At phone width the strip scrolls, and a late tab such as Deliveries starts
   // off-screen (#1129). Scroll the strip, not scrollIntoView: that also scrolls
-  // the page, and a docs page jumped when an inventory frame loaded. Setting
+  // the page. Setting
   // scrollLeft is instant, so it adds no motion. The pad is the scroll-cue
   // utility's scroll-padding (2rem on both edges, app/globals.css), which keeps
   // the tab clear of its edge fade.
@@ -45,7 +42,7 @@ export function WorkKindTabs({ chips, current, tabs, hrefs }: {
   }, [current]);
   return (
     <div ref={box} className="contents print:hidden md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden">
-      <TabBar names={names} on={names.indexOf(current)} cls="w-full overflow-x-auto justify-start scroll-cue" to={tabs} hrefs={hrefs} labels={WORK_LABELS} />
+      <TabBar names={names} on={names.indexOf(current)} cls="w-full overflow-x-auto justify-start scroll-cue" hrefs={hrefs} labels={WORK_LABELS} label="Work destinations" />
     </div>
   );
 }

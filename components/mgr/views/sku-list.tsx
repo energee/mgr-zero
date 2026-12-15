@@ -1,6 +1,4 @@
-// components/mgr/views/sku-list.tsx — SKU list for one brand. Live and the
-// inventory pass createAction null (packages are switched on under Brand's
-// Sells as); live slots SkuEditForm as rowAction, the inventory an unlabeled Edit.
+// Packages are enabled under Brand → Sells as. SkuEditForm edits each existing SKU.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { SkuListViewModel } from "@/lib/mgr/sku-list-view";
@@ -17,7 +15,7 @@ export function SkuListView({
   /** Live: Edit opens the update_sku sheet for that row. */
   rowAction?: (row: SkuListViewModel["rows"][number]) => ReactNode;
   footer?: ReactNode;
-  /** Live: Edit is a link. Inventory leaves it an unlabeled tap. */
+  /** Live: Edit is a link. */
   linkRows?: boolean;
 }) {
   return (

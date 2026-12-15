@@ -4,7 +4,6 @@
 // that also replaces the URL a moment after typing stops; a scope is a labeled
 // ScopePick whose options are links (Catalog's Sort and Category), sharing the
 // search's row on desk and sitting side by side under it on a phone.
-// The screen inventory passes no `path` and no option hrefs, so its box and picks stay inert.
 // A client component because typing navigates.
 "use client";
 
@@ -33,8 +32,7 @@ export function searchHref(path: string, keep: Record<string, string>, q: string
 
 export function ListControls({ search, scopes = [], resultCount }: {
   /** `keep` carries the other params through a search, so it keeps the sort.
-   *  `path` is the list's route; a live page passes it so typing searches.
-   *  The inventory leaves it out (useRouter throws outside the app router). */
+   *  `path` is the list's route; a live page passes it so typing searches. */
   search: ListSearch;
   scopes?: ListScope[];
   resultCount?: number;

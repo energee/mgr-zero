@@ -43,11 +43,10 @@ Compare the staff guide against every staff route and the portal guide against
 every portal route on every run. Keep the master chooser linked to both. Remove
 claims for controls that no longer exist.
 
-Removal needs proof, not suspicion. Do not delete a section that
-still names a screen in `components/mgr/screens.tsx`, or that still describes
-a reachable route. A section can look stale merely because it is worded
-differently than you would word it. Confirm the screen or route is gone
-before the section goes.
+Removal needs proof, not suspicion. Do not delete a section that still describes
+a reachable route or action. A section can look stale merely because it is worded
+differently than you would word it. Follow the live route and its controls to
+confirm the behavior is gone before the section goes.
 
 Do not document a registered operation as available unless a customer can reach
 it through the current application.
@@ -138,12 +137,20 @@ the headings, so write no HTML, CSS, imports, exports, or scripts. Use `##`
 sections with stable anchors (`## Orders [#orders]`), `###` for tasks, numbered
 steps, Markdown tables, `**Label**` for on-screen labels, backticks for literal
 values, and the built-in components `<Callout type="info|warn">`, `<Cards>` and
-`<Card title="…" href="…">`. A section that describes a screen shows it: put
-`<Screen name="Orders" />` on its own line right under the heading, where the
-name is the screen's exact name in `components/mgr/screens.tsx` (an unknown
-name fails the build). Keep existing embeds, move them with their section, and
-add one when a new section describes a screen the inventory draws. Cross-link guides as `/docs/staff-guide` and
-`/docs/portal-guide`; `content/docs/meta.json` fixes the sidebar order.
+`<Card title="…" href="…">`. Use the live application as the source of truth.
+Do not add simulated screen embeds, frame links, or screen lookup components.
+Preserve existing heading IDs and useful task examples.
+
+Use ordinary Markdown images with useful alt text for reviewed screenshots.
+Screenshots illustrate spatial relationships, not every page or action. Keep
+existing images with their relevant instructions, but report a stale image in
+the findings file rather than replacing its asset. Do not create or modify
+image assets; the publication allowlist does not grant that authority.
+
+Cross-link guides as `/docs/staff-guide` and `/docs/portal-guide`;
+`content/docs/meta.json` fixes the sidebar order. Link integration guidance at
+`/docs/integrations`, reporting changes needed there in the findings file since
+it is outside your edit scope.
 
 Use literal component attributes, never JavaScript expressions or spreads.
 The chooser may keep `icon={<DocIcon name="staff" />}` (with a literal icon

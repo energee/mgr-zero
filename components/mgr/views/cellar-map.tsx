@@ -28,7 +28,7 @@ const readingLink = (tile: Tile, linkClassName?: string): ReactNode => {
     : <>Add reading<span className="sr-only"> for {tile.name}</span></>;
   const className = cn("whitespace-nowrap text-sm", tile.readToday ? "text-muted-foreground" : "text-primary", linkClassName ?? cn(TOUCH_HIT, "pointer-coarse:after:-top-0.5 pointer-coarse:after:-bottom-6.5"));
   return tile.readingHref
-    ? <Link href={tile.readingHref} prefetch={rowLinkPrefetch(tile.readingHref)} data-tap data-to="Fermentation reading" className={className}>{label}</Link>
+    ? <Link href={tile.readingHref} prefetch={rowLinkPrefetch(tile.readingHref)} data-tap className={className}>{label}</Link>
     : <span className={className}>{label}</span>;
 };
 
@@ -42,7 +42,7 @@ function tileReading(tile: Tile): ReactNode {
 
 /** A link to the tank's Vessel detail. */
 const vesselLink = (tile: Tile, text: ReactNode, className?: string): ReactNode =>
-  <Link key={tile.name} href={tile.href ?? "#"} prefetch={tile.href ? rowLinkPrefetch(tile.href) : false} data-to="Vessel detail" className={className}>{text}</Link>;
+  <Link key={tile.name} href={tile.href ?? "#"} prefetch={tile.href ? rowLinkPrefetch(tile.href) : false} className={className}>{text}</Link>;
 
 /** A tile's first line: the tank, then its beer, quieter. */
 const tileName = (tile: Tile): ReactNode => <>{tile.name}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></>;
@@ -95,7 +95,7 @@ export function CellarMapView({ model, transfer, addition, complete }: { model: 
         model.addHref !== null && E.btn("Add vessel", "p", model.addHref),
       )}
     {hasVessels && <div className="flex flex-wrap items-center justify-between gap-2">
-      {E.link("Start a brew day in Batches", "Batches", model.brewHref)}
+      {E.link("Start a brew day in Batches", model.brewHref)}
       {model.addHref !== null && E.btn("Add vessel", "g", model.addHref)}
     </div>}
     {E.sp()}

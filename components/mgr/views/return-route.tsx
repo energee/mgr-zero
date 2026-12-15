@@ -12,7 +12,7 @@ export function ReturnRouteView({
 }) {
   return (
     <>
-      {E.back("Deliveries", model.title, undefined, model.backHref, "Routes")}
+      {E.back("Deliveries", model.title, undefined, model.backHref)}
       {E.fld("Driver · vehicle", model.driverVehicle)}
       {E.fld("Departed", model.departed)}
       {model.stops.map((row) => (

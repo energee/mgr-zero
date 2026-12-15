@@ -5,8 +5,7 @@
 // collapses it to a 48px icon rail — each tab keeps its glyph and names
 // itself in a tooltip, and the sub-items fold away (#305)); below md the sidebar is hidden and a bottom tab bar with
 // 48px targets and safe-area padding takes over. Breakpoints are viewport
-// media queries, which is why the screen inventory renders each frame in an
-// iframe. (pointer: coarse) sizing comes from app/globals.css.
+// media queries. (pointer: coarse) sizing comes from app/globals.css.
 "use client";
 
 import { Fragment } from "react";
@@ -33,16 +32,14 @@ export type AppShellProps = {
   headerRight?: React.ReactNode;
   /** Header workspace switch and its conversation overlay. */
   composer?: React.ReactNode;
-  /** Force the active tab (the inventory renders screens off their real route). */
-  active?: string;
   /** Initial rail state; layouts read it with lib/mgr/sidebar-state.ts. */
   sidebarOpen?: boolean;
   children: React.ReactNode;
 };
 
-export function AppShell({ brand, items, headerRight, composer, active, sidebarOpen, children }: AppShellProps) {
+export function AppShell({ brand, items, headerRight, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
-  const current = active ?? activeTab(items, pathname)?.label;
+  const current = activeTab(items, pathname)?.label;
   const guideHref = guideHrefFor(pathname);
   const brandMark = (
     <span className="flex items-center gap-2 truncate">
@@ -53,8 +50,8 @@ export function AppShell({ brand, items, headerRight, composer, active, sidebarO
   return (
     <TooltipProvider>
     <SidebarProvider defaultOpen={sidebarOpen} className="h-dvh min-h-0 print:h-auto">
-      {/* The first Tab stop, so keyboard users jump past every sidebar link. It acts in place, so the screen explorer leaves it alone. */}
-      <a href="#main" data-preview-action className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">Skip to main content</a>
+      {/* The first Tab stop, so keyboard users jump past every sidebar link. */}
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">Skip to main content</a>
       <Sidebar collapsible="icon">
         <SidebarHeader className="h-12 justify-center px-4 text-sm font-medium">{brandMark}</SidebarHeader>
         <SidebarContent>

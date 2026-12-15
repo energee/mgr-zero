@@ -1,11 +1,4 @@
-// components/mgr/views/price-group.tsx — one price-group row. Inventory
-// draws name / position / ceiling edits (name required; Position and the
-// optional Cost ceiling explain themselves under the field) and the group's
-// UPC per packaged format; live keeps GroupForm as the wrapper and slots a
-// barcode editor in.
-// Each pour row carries Edit pour (rename, resize) beside Remove.
-// Removing a pour and deleting the group confirm first; both surfaces draw the
-// same two controls below, live binding onDelete to the commands.
+// GroupForm edits the name, position and optional cost ceiling. Each package has a UPC editor. Confirm both pour removal and group deletion.
 "use client";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -39,7 +32,7 @@ export function PriceGroupView({ model, controls = {}, validationAttempted = fal
   /** Live: the save's refusal of the name, such as a duplicate. */
   nameError?: string;
   renderPour?: (pour: { id: string; name: string; ounces: string }) => ReactNode;
-  /** Live: the row's edit control for one format's UPC. Inventory draws the code, or "none". */
+  /** Live: the row's edit control for one format's UPC. */
   renderBarcode?: (barcode: { formatId: string; format: string; upc: string }) => ReactNode;
 }) {
   const touched = useTouchedLines(validationAttempted);

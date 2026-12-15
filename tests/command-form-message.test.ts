@@ -13,7 +13,10 @@ describe("CommandFormMessage", () => {
     const source = readFileSync("components/mgr/command-form.tsx", "utf8");
     expect(source).toContain('type="button"');
     expect(source).toContain("onClick={() => onClose?.(false)}");
-    expect(source.match(/onClose={onOpenChange}/g)).toHaveLength(3);
+    for (const boundary of ["SheetContent", "DialogPrimitive.Content"]) {
+      const body = source.split(`<${boundary}`)[1].split(`</${boundary}>`)[0];
+      expect(body).toMatch(/<FormClose\b[^>]*onClose=\{onOpenChange\}/);
+    }
     expect(source).toContain('variant="ghost" size="icon-sm"');
     expect(source).not.toContain('variant="destructive"');
   });

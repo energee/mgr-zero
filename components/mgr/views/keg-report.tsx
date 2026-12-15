@@ -1,7 +1,4 @@
-// components/mgr/views/keg-report.tsx — Keg report: utilization, unreturned
-// kegs by age with deposits at risk, who to follow up with, and whose
-// deposit count disagrees with their kegs out (#577). Inventory
-// and live both render a KegReport through toKegReportViewProps.
+// Keg utilization, deposits at risk, overdue returns and deposit discrepancies (#577).
 import { E } from "@/components/mgr/e";
 import type { KegReportViewModel } from "@/lib/mgr/keg-report-view";
 

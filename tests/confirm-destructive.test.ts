@@ -12,12 +12,12 @@ import { TeamMemberView } from "../components/mgr/views/team-controls";
 import { PriceGroupView } from "../components/mgr/views/price-group";
 import { BinView } from "../components/mgr/views/bin";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
-import { priceGroupTwo } from "../lib/mgr/fixtures/pricing";
+import { priceGroupTwo } from "./fixtures/pricing";
 import { toPriceGroupViewProps } from "../lib/mgr/price-group-view";
-import { binCold } from "../lib/mgr/fixtures/locations";
+import { binCold } from "./fixtures/locations";
 import { toBinViewProps } from "../lib/mgr/bin-view";
 import { MonthlyComplianceView } from "../components/mgr/views/monthly-compliance";
-import { monthlyComplianceAugust } from "../lib/mgr/fixtures/monthly-compliance";
+import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
 import { toMonthlyComplianceViewProps } from "../lib/mgr/monthly-compliance-view";
 
 const buttons = (html: string) => html.match(/<button[^>]*>.*?<\/button>/g) ?? [];
@@ -47,7 +47,7 @@ describe("ConfirmDeleteControl", () => {
 });
 
 describe("Save filed snapshot", () => {
-  it("is one shared confirm control in the inventory frame and on the live page", () => {
+  it("uses the shared confirm control", () => {
     const html = renderToStaticMarkup(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     const save = buttons(html).find(button => button.includes("Save filed snapshot"));
     expect(save).toContain('aria-haspopup="dialog"');
@@ -78,7 +78,7 @@ it("Remove member confirms before revoke_staff", () => {
 });
 
 describe("row deletes go through the confirm sheet", () => {
-  it("the Price group and Bin inventory frames draw confirm triggers, not one-click verbs", () => {
+  it("the Price group and Bin views draw confirm triggers, not one-click verbs", () => {
     const group = renderToStaticMarkup(createElement(PriceGroupView, { model: { ...toPriceGroupViewProps(priceGroupTwo), pours: [{ id: "p1", name: "14 oz pour", ounces: "14" }] } }));
     for (const label of ["Remove 14 oz pour", `Delete ${priceGroupTwo.groups.find(g => g.id === priceGroupTwo.groupId)!.name}`]) {
       expect(buttons(group).find(button => button.includes(`aria-label="${label}"`))).toContain('aria-haspopup="dialog"');

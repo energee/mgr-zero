@@ -10,9 +10,9 @@ export type EntryViewModel = {
   secondary?: string;
   /** The secondary sign-in action requires only the email field. */
   secondaryEmailOnly?: boolean;
-  link?: { label: string; to: string };
+  link?: { label: string };
   /** The other audience's sign-in: staff and portal sign-in link each other. */
-  switchLink?: { label: string; to: string };
+  switchLink?: { label: string; description: string };
   info?: string;
   note?: string;
   error?: string;
@@ -22,23 +22,23 @@ export type EntryViewModel = {
 };
 
 export const signInModel: EntryViewModel = {
-  title: "Sign in",
+  title: "Brewery staff sign in",
   inputs: ["Email", "Password"],
   primary: "Sign in",
   pendingLabel: "Signing in…",
   secondary: "Email me a link",
   secondaryEmailOnly: true,
-  link: { label: "Forgot password?", to: "Reset password" },
-  switchLink: { label: "Customer? Sign in to the portal", to: "Portal sign in" },
+  link: { label: "Forgot password?" },
+  switchLink: { label: "Customer? Sign in to the portal", description: "Manage brewery operations and orders." },
 };
 
 export const portalSignInModel: EntryViewModel = {
-  title: "Sign in to your account",
+  title: "Wholesale buyer sign in",
   inputs: ["Email", "Password"],
-  primary: "Sign in",
+  primary: "Sign in to the portal",
   pendingLabel: "Signing in…",
-  link: { label: "Forgot password?", to: "Portal forgot password" },
-  switchLink: { label: "Brewery staff? Sign in to MGR", to: "Sign in" },
+  link: { label: "Forgot password?" },
+  switchLink: { label: "Brewery staff? Sign in to MGR", description: "Order beer and check invoices." },
 };
 
 export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[]): EntryViewModel {
@@ -108,7 +108,7 @@ export function toSetPasswordViewProps(account: string, error?: string, recovery
     field: { label: "Account", value: account }, primary: "Save password", secondary: "Back to MGR",
     passwordRules: "Use at least 8 characters and choose a password different from your current one.",
     info: recovery ? "Your reset link verified this account. Choose and confirm your new password." : undefined,
-    link: { label: "Need a reset link?", to: "Reset password" },
+    link: { label: "Need a reset link?" },
     // A field's error is drawn beside that field; only the rest go in the top alert.
     error: Object.keys(passwordErrors).length ? undefined : message, passwordErrors,
   };

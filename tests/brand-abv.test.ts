@@ -8,7 +8,7 @@ import { z } from "zod";
 import { getCommandDefinition } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { BrandView } from "../components/mgr/views/brand";
-import { brandHazy } from "../lib/mgr/fixtures/catalog";
+import { brandHazy } from "./fixtures/catalog";
 import { toBrandViewProps } from "../lib/mgr/brand-view";
 
 const input = getCommandDefinition("upsert_brand")!.input;

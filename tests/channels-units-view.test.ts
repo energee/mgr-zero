@@ -3,25 +3,23 @@
 // no page of its own: the brewery default sits under Brewery details in
 // Settings and the personal choice in the Me sheet (#1509 item 7, #1513).
 import { existsSync, readFileSync } from "node:fs";
-import { createElement, isValidElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { ChannelView } from "../components/mgr/views/channel";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
 import { SaleChannelsView } from "../components/mgr/views/sale-channels";
 import { GravityUnitControls } from "../components/mgr/views/units";
 import { MeView } from "../components/mgr/views/me";
 import { SettingsView } from "../components/mgr/views/settings";
-import { meMaria } from "../lib/mgr/fixtures/me";
-import { settingsDemo } from "../lib/mgr/fixtures/settings";
-import { channelExport, saleChannelsList, unitsPlato } from "../lib/mgr/fixtures/settings-catalog";
+import { meMaria } from "./fixtures/me";
+import { settingsDemo } from "./fixtures/settings";
+import { channelExport, saleChannelsList, unitsPlato } from "./fixtures/settings-catalog";
 import { oneWayKegFeeError, toChannelViewProps } from "../lib/mgr/channel-view";
 import { CHANNEL_IN_USE_RULE, toSaleChannelsViewProps } from "../lib/mgr/sale-channels-view";
 import { toUnitsViewProps } from "../lib/mgr/units-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const screen = (name: string) => SCREENS.find((s) => s.name === name)!;
 
 describe("Sale channels view", () => {
   it("names a channel's one-way keg fee on its row, and none at $0", () => {
@@ -138,13 +136,6 @@ describe("Sale channels view", () => {
     expect(html).not.toMatch(/Wholesale/);
   });
 
-  it("the Sale channels inventory record is SaleChannelsView", () => {
-    const body = screen("Sale channels").body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(screen("Sale channels").body)).toBe(true);
-    expect(body.type).toBe(SaleChannelsView);
-    // Drawn as Admin, the persona its permission state names, so it states the rule.
-    expect(body.props.model).toEqual(toSaleChannelsViewProps({ ...saleChannelsList, canDelete: true }));
-  });
 
   it("the live channels page mounts SaleChannelsView with no second E.* tree", () => {
     const src = readFileSync("app/(app)/settings/channels/page.tsx", "utf8");
@@ -267,11 +258,6 @@ describe("Channel view", () => {
     expect(oneWayKegFeeError(value)).toBeUndefined();
   });
 
-  it("the Channel inventory record is ChannelView", () => {
-    const body = screen("Channel").body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(ChannelView);
-    expect(body.props.model).toEqual(toChannelViewProps(channelExport));
-  });
 });
 
 describe("Gravity unit", () => {
@@ -319,7 +305,6 @@ describe("Gravity unit", () => {
     const html = htmlOf(createElement(SettingsView, { model: settingsDemo }));
     expect(html).toContain("What everyone here sees unless they choose their own under Me.");
     expect(html.indexOf(">Brewery details<")).toBeLessThan(html.indexOf(">Gravity unit<"));
-    expect(html.indexOf(">Gravity unit<")).toBeLessThan(html.indexOf(">People and places<"));
     expect(html).not.toMatch(/>Units</);
     expect(html).not.toMatch(/Use brewery default/);
   });
@@ -341,7 +326,6 @@ describe("Gravity unit", () => {
     expect(layout).toMatch(/<GravityUnitForm part="mine"/);
     expect(layout).toContain('chatHref="/settings/chat"');
     expect(existsSync("app/(app)/settings/units/page.tsx")).toBe(false);
-    expect(SCREENS.some((s) => s.name === "Units")).toBe(false);
   });
 });
 

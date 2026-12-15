@@ -129,8 +129,8 @@ batch, and packaging run.
 - **Q2 Who may connect.** Off per brewery until an Admin turns it on. Each
   person then consents per agent.
 - **Q3 What a token may do.** An agent token reads and proposes. It never
-  commits, though a preview may write its own preview token. A person's own
-  session commits. Supabase scopes cannot enforce this:
+  commits, though a preview may write its own preview token. The human assigned
+  to a proposal commits on their own MGR session. Supabase scopes cannot enforce this:
   its token guide says scopes "do not control access to your database tables
   or API endpoints". MGR defines no scopes and gates on the `client_id` claim
   instead (Phase 1).
@@ -149,8 +149,19 @@ batch, and packaging run.
   serves the 2025 protocol and 2026-07-28 from one endpoint.
 - **Q9 Limits.** Keep the per-user budget. Add a per-client budget only if
   Phase 5 shows one client crowding out a person's own use.
-- **Q10 Who approves.** Only the person the agent acts for, on their own
-  session. Their roles are checked again when the command runs.
+- **Q10 Who approves.** Only the human assigned to the proposal, on their own
+  MGR session. Normally this is the person who authorized the agent. For a new
+  Slack-linked proposal, use the verified linked requester when the root message
+  is stored, the entire stored thread has one human author (including previously
+  handled messages), and that author is current staff allowed to run the command.
+  The link must be active for the brewery and the same Slack workspace as the
+  channel bot. An unlinked requester, wrong workspace, absent root, multiple
+  participants or insufficient permission leaves approval with the proposing
+  agent's authorizing Admin. Existing proposals are never reassigned by this
+  routing. The assigned person's roles are checked again when the command runs.
+  Only that person can approve or decline; the connector owner cannot approve a
+  requester-assigned proposal. The proposing agent can still track its own
+  proposals.
 - **Q11 Proposal life.** 24 hours, then `expired`.
 - **Q12 Which brewery (settled 2026-11-05).** A Supabase grant holds only the
   client, scopes and date, so it cannot store a brewery. The token reaches every
@@ -268,8 +279,9 @@ today and what's below par at the taproom?" in a few tool calls.
 
 **Test first:** any registered command can be proposed, with no code for that
 command, and a command registered in the test works unchanged. A bad input or a
-role the person lacks is refused when proposing. Only the person's own session
-can approve: a bearer approval returns 403, and so does another staff member. An
+role the person lacks is refused when proposing. Only the assigned human's own
+MGR session can approve: an agent-token approval returns 403, and so does another
+staff member, including the connector owner for a requester-assigned proposal. An
 expired proposal cannot be approved. A double approval commits once. Every id
 field in every command's schema has a label, or the test fails.
 
@@ -292,7 +304,7 @@ field in every command's schema has a label, or the test fails.
   `{ status: "awaiting_approval", proposalId, approveUrl, expiresAt }`.
 - New `get_proposal_status` query.
 - New `approve_agent_proposal` and `decline_agent_proposal` commands. Approve
-  runs the stored command through `runCommand` on the person's session, with the
+  runs the stored command through `runCommand` on the assigned person's session, with the
   proposal's request id. `pending` to `approved` is one atomic step, so two
   approvals cannot both run it. The command's own checks are the staleness check;
   a refusal marks the proposal `failed` and shows why.
@@ -316,14 +328,14 @@ field in every command's schema has a label, or the test fails.
   - Begin, decline and finish require the person's current staff membership of
     the proposal's brewery (`assert_staff`), as create does. Decline takes the
     active brewery, as begin does, and refuses an expired proposal.
-  - An agent token reads only the proposals its own client made. A person's
-    session still reads all of theirs.
+  - An agent token reads only its own proposals, including those routed to linked
+    Slack requesters. A person's session reads the proposals assigned to them.
   - `create_agent_proposal` refuses a 51st waiting proposal from one agent at
     one brewery, and an input over 64 kB. Both are plain refusals the agent
     reads as a message.
   - Not done: proof that a `committed` status matches a ledger row, and a
     database check of edit keys. `checkEdits` still checks edits only in the app.
-- Attribution needs no ledger change. The person's session commits, so `ui` is
+- Attribution needs no ledger change. The assigned person's session commits, so `ui` is
   the true origin, and `agent_proposals.request_id` links the agent to the
   ledger row. No RPC changes.
 - New `lib/mgr/proposal-labels.ts`: turn a proposal's input into readable fields.
@@ -340,8 +352,17 @@ field in every command's schema has a label, or the test fails.
   - An id with no label shows as an unrecognised record with a warning. It is
     never hidden.
 - Today inbox card that shows the command's description and labelled fields, and
-  the effects from its preview hook where one exists. Add a hook only where the
-  input alone does not say what will happen.
+  the effects from its preview hook where one exists. Slack-routed cards show the
+  linked requester and thread. Add a hook only where the input alone does not say
+  what will happen.
+- Slack requester setup reuses the existing notifications app, separate from the
+  channel bot but connected to the same brewery and workspace. Each person opens
+  the notifications app's Home tab, chooses **Link MGR account**, signs in to MGR,
+  checks both verified identities and chooses **Link accounts**. Slack and
+  MGR emails may differ. Matching email, name or domain never establishes a link.
+  Older installations need `users:read` granted through a notifications manifest
+  update and Admin reauthorization before Home can verify a Slack profile.
+  See `docs/operations/slack-setup.md` for setup and fallback conditions.
 - Once this ships, move Ask MGR onto the same tools and delete `aiExposed`.
 - Enhancements: wrap a proposal in an MCP Task where the client supports
   Tasks; offer `approveUrl` through URL-mode elicitation where supported.

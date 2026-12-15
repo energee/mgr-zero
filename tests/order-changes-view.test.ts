@@ -1,10 +1,13 @@
 // tests/order-changes-view.test.ts — the staff report of changes after confirm
 // (Phase C of docs/plans/portal-release-windows.md): rows, filters and empty
-// states from list_order_changes, and the inventory record drawing the same view.
+// states from list_order_changes.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SCREENS } from "../components/mgr/screens";
+import { createElement } from "react";
+import { PortalOrderView } from "../components/mgr/views/portal-order";
+import { portalOrderChangedAfterConfirm } from "./fixtures/portal-orders";
+import { toPortalOrderViewProps } from "../lib/mgr/portal-order-view";
 import { OrderChangesView } from "../components/mgr/views/order-changes";
 import { orderChangesScope, toOrderChangesViewProps, type OrderChangeRow } from "../lib/mgr/order-changes-view";
 import { ORDER_CHANGE_REASONS } from "../lib/mgr/enums";
@@ -49,11 +52,13 @@ describe("order changes report view-model", () => {
 });
 
 describe("Changes after confirm screen", () => {
-  it("the inventory record draws OrderChangesView from the fixture", () => {
-    const record = SCREENS.find(s => s.name === "Changes after confirm");
-    const body = record?.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(OrderChangesView);
-    expect(renderToStaticMarkup(body as never)).toContain("Changes after confirm");
+  it("draws the report title and returned changes", () => {
+    const model = toOrderChangesViewProps({ rows: [row], staffNames: { u1: "Maria" }, timeZone: "America/New_York", backHref: "/orders" });
+    const html = renderToStaticMarkup(createElement(OrderChangesView, { model }));
+    expect(html).toContain("Changes after confirm");
+    expect(html).toContain("ORD-0231 · Ridgeline Taproom");
+    expect(html).toContain("Dropped on the dock");
+    expect(html).toContain('href="/orders/o1"');
   });
 });
 
@@ -67,7 +72,7 @@ describe("reason codes", () => {
 
 describe("Order detail screen (portal)", () => {
   it("draws a change after confirm", () => {
-    const record = SCREENS.find(s => s.portal && s.name === "Order detail");
-    expect(renderToStaticMarkup(record?.body as never)).toContain("Changed after confirm: Damaged, Hazy IPA");
+    const model = toPortalOrderViewProps(portalOrderChangedAfterConfirm);
+    expect(renderToStaticMarkup(createElement(PortalOrderView, { model }))).toContain("Changed after confirm: Damaged, Hazy IPA");
   });
 });

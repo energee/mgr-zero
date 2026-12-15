@@ -1,27 +1,23 @@
-import { createElement, isValidElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReportingBasisView } from "@/components/mgr/views/reporting-basis";
 import { MonthlyComplianceView } from "@/components/mgr/views/monthly-compliance";
 import { SettingsView } from "@/components/mgr/views/settings";
-import { SCREENS } from "@/components/mgr/screens";
-import { monthlyComplianceAmended } from "@/lib/mgr/fixtures/monthly-compliance";
-import { settingsDemo } from "@/lib/mgr/fixtures/settings";
+import { monthlyComplianceAmended } from "./fixtures/monthly-compliance";
+import { settingsDemo } from "./fixtures/settings";
 import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
-import { deniedFor, needsFor } from "@/lib/mgr/demo-personas";
+import { getCommandDefinition } from "@/lib/commands/registry";
+import "@/lib/commands/all";
 
 describe("reporting basis correction presentation", () => {
   it("keeps the correction form admin-only and amended filing review available to Sales", () => {
-    expect(needsFor("Settings")).toEqual(["admin"]);
-    expect(needsFor("Filed period needs amendment")).toEqual(["admin", "sales"]);
-    expect(deniedFor(["brewer"], "Filed period needs amendment")).toBe(true);
+    expect(getCommandDefinition("correct_reporting_basis")?.roles).toEqual(["admin"]);
+    expect(getCommandDefinition("list_compliance_reports")?.roles).toEqual(["admin", "sales"]);
   });
 
-  it("shares the amendment surface with the inventory and preserves original balances beside corrected evidence", () => {
-    const body = SCREENS.find(screen => screen.name === "Filed period needs amendment")!.body;
-    expect(isValidElement(body) && body.type).toBe(MonthlyComplianceView);
+  it("preserves original balances beside corrected evidence", () => {
     const model = toMonthlyComplianceViewProps(monthlyComplianceAmended);
-    expect(isValidElement<{ model: unknown }>(body) && body.props.model).toEqual(model);
     expect(model.lines.find(line => line[0] === "Cans")).toEqual(["Cans", "12.60", "18.00", "14.90", "15.70"]);
     expect(model.amendments?.[0].figures.lines.find(line => line[0] === "Cans")).toEqual(["Cans", "14.60", "18.00", "14.90", "17.70"]);
     const html = renderToStaticMarkup(createElement(MonthlyComplianceView, { model }));

@@ -59,12 +59,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Close a brewed batch and its open occupancies; beer still in tanks at the threshold requires confirmInTankBbl equal to the previewed inTankBbl being written off as loss
+Close a brewed batch and its open occupancies; beer still in tanks at the threshold requires confirmInTankBbl equal to the previewed inTankBbl being written off as loss. With completedOn the tanks end on that earlier day, so the next brew in them can be dated then, and the write-off is reported on that day
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `batchId` | uuid | yes |
 | `confirmInTankBbl` | number | no |
+| `completedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

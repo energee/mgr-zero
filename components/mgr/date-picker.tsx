@@ -60,8 +60,6 @@ export function DatePicker({ label, defaultValue = "", value, onChange, disabled
             aria-invalid={invalid}
             variant="outline"
             className="w-full min-w-0 shrink justify-start text-left font-normal"
-            // The trigger opens its calendar in place, so the screen explorer never routes it.
-            data-preview-action
           >
             <Icon icon={Calendar03Icon} data-icon="inline-start" />
             {isoDate ? formatDate(isoDate) : "Pick a date"}

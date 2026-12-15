@@ -2,8 +2,7 @@
 // it was picked from, so the list stays where it was: a sheet from the right
 // edge, the full width of a phone and a wide column on the desk. It overlays
 // the page rather than docking beside it. Presentational: the live order sheet
-// (components/mgr/order-sheet-link.tsx) closes it through the address, and the
-// screen inventory passes no onClose, so its frame stays open.
+// (components/mgr/order-sheet-link.tsx) closes it through the address.
 "use client";
 
 import { keepKeyboardDown } from "@/components/mgr/command-form";

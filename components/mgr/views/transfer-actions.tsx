@@ -27,7 +27,7 @@ export function TransferActionsView({ lines, busy = false, error, onReceive, onC
   }
 
   return (
-    <div data-preview-action className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
       {lines.map(line => (
         <div key={line.id} className="flex flex-col gap-2 border-b pb-3">
           <p>Choose sources totaling {line.qty} units</p>
@@ -44,9 +44,9 @@ export function TransferActionsView({ lines, busy = false, error, onReceive, onC
           })}
         </div>
       ))}
-      {E.btn("Receive", busy ? "irr disabled" : "irr", undefined, () => onReceive?.(transferReceiveSources(lines, quantities)), { "data-preview-action": true })}
-      <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", busy ? "g disabled" : "g")} previewAction>
-        <form data-preview-action className="flex flex-col gap-4" onSubmit={async event => {
+      {E.btn("Receive", busy ? "irr disabled" : "irr", undefined, () => onReceive?.(transferReceiveSources(lines, quantities)))}
+      <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", busy ? "g disabled" : "g")}>
+        <form className="flex flex-col gap-4" onSubmit={async event => {
           event.preventDefault();
           event.stopPropagation();
           if (busy || reasonMissing) return;

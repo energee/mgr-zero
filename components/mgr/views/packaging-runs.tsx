@@ -13,8 +13,7 @@ function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
-      to: "Schedule packaging run",
-      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, "Brew day", row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act("Schedule", "info", row.href)}</Fragment>],
+      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act("Schedule", "info", row.href)}</Fragment>],
       sort: [row.tank, row.brand, row.batch, row.volume, null],
     }))}
   />;
@@ -27,7 +26,6 @@ function UpcomingTable({ rows }: { rows: PackagingRunRowView[] }) {
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
-      to: "Packaging plan",
       note: row.shortfall ? <span className="text-warning-foreground">{row.shortfall}</span> : undefined,
       cells: [
         row.runNo,
@@ -80,7 +78,6 @@ function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
       rows={rows.map(row => ({
         key: row.key,
         href: row.href,
-        to: "Run closed",
         heading: row.heading,
         cells: [
           row.runNo,
@@ -96,7 +93,7 @@ function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
 export function PackagingRunsView({ model, ready = [], actions, workHrefs, pagination }: { model: PackagingRunsViewModel; ready?: ReadyTankRowView[]; actions?: ReactNode; workHrefs?: Record<string, string>; pagination?: HistoryNavigationProps }) {
   return <>
     {E.hd("Packaging", actions !== undefined ? actions : E.btn("Schedule run"))}
-    <WorkKindTabs chips={model.workChips} current={model.workChips[4]} tabs={model.workTabs} hrefs={workHrefs} />
+    <WorkKindTabs chips={model.workChips} current={model.workChips[4]} hrefs={workHrefs} />
     {model.empty && ready.length === 0 && (pagination?.currentPage ?? 1) === 1 ? E.blank(model.empty) : <>
       {ready.length > 0 && <>{E.ttl("Ready to package")}<ReadyTable rows={ready} /></>}
       {E.ttl("Upcoming")}

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { FinishedGoodsView } from "@/components/mgr/views/finished-goods";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
-import { INVENTORY_DETAIL } from "@/lib/mgr/fixtures/inventory-detail";
+import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { OrdersView } from "@/components/mgr/views/orders-list";
 import { InvoicesView } from "@/components/mgr/views/invoices";
 import { PortalOrdersView } from "@/components/mgr/views/portal-orders";
