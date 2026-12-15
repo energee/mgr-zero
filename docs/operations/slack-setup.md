@@ -51,7 +51,53 @@ For manual MCP use, `list_slack_messages` returns newest pending messages.
 Use the returned `messageId` for `reply_in_slack_thread`, `react_to_slack_message`
 or `mark_slack_message_handled`, and pass it as `slackMessageId` to
 `propose_command`. A thread accepts one reply per 30 seconds across agents.
-Only the proposing agent's authorizing human can approve, in MGR.
+Only the human assigned to the proposal can approve or decline it, in MGR.
+The proposing agent can still track its own proposals.
+
+## Route requests to the linked requester
+
+Keep the channel bot and notifications as **separate Slack apps**, installed in
+the **same Slack workspace**. Requester identity comes from the existing
+notifications app's verified account links, not from the channel bot's token,
+Slack email or display name.
+
+1. Configure the existing notifications app using [Slack notifications](#slack-notifications)
+   below. If it is already installed, update that app rather than creating a
+   replacement. In **Settings → Chat settings**, an Admin connects or
+   reauthorizes it for the same brewery and workspace as the channel bot.
+2. Confirm that app's **Home** tab is enabled and `app_home_opened` events go to
+   `/api/webhooks/slack`, not the channel bot's `/api/webhooks/slack/mgr`.
+   Its OAuth and interactivity callbacks must use the current public `APP_URL`.
+   The existing notifications manifest supplies these settings. An older
+   installation may need the manifest update and reauthorization described below
+   to grant `users:read`; code and migrations do not grant Slack permissions.
+3. Each requester opens the **notifications app**, not the channel bot, in Slack.
+   On **Home**, choose **Link MGR account**, sign in to MGR, check the displayed
+   brewery, MGR account, Slack user and workspace, then choose **Link these accounts**.
+   Slack and MGR emails can differ. MGR verifies the Slack identity and the
+   signed-in MGR identity; it never matches accounts by email, name or domain.
+   If the Slack profile cannot be verified, reauthorize the notification app's
+   profile permission and restart from Home.
+
+For a new proposal tied to a saved Slack message, MGR routes approval to the
+linked requester only when the root message is stored and every stored human
+message in that thread has the same author. Previously handled messages still
+count; a new batch does not reset the thread's authorship. The account link must
+be active for this brewery and the channel bot's workspace. The linked person
+must still be staff with permission to run that command.
+
+An unlinked requester, wrong workspace, missing root message, multiple human
+participants or insufficient permissions leaves the proposal assigned to the
+Admin who authorized the proposing connector. The channel bot stores new events,
+not earlier Slack history, so a reply to an older, unsaved root cannot qualify.
+Do not pick the latest speaker or ask the agent to infer identity from email.
+
+This routing applies to new proposals only. Linking accounts, changing roles or
+adding thread participants does not reassign an existing proposal. Its assigned
+human alone can approve or decline, using their current permissions in MGR.
+Proposal cards show the linked requester and Slack thread when routed. The
+connector owner cannot approve a requester-assigned proposal, but the proposing
+agent can still read its status.
 
 ## Automatic Claude worker
 
@@ -63,7 +109,8 @@ The routine uses the Claude subscription. The direct worker bills the Messages A
 1. Complete [outside-agent setup](agent-hosted-setup.md). In
    [Claude connectors](https://claude.ai/customize/connectors) add **MGR Slack**
    at `https://YOUR-MGR-HOST/api/slack/mcp` with OAuth automatic registration.
-   Connect as the brewery Admin who will review proposals. This is **not** the
+   Connect as the brewery Admin who will review fallback proposals. Linked,
+   eligible requesters review their own routed proposals. This is **not** the
    general `/api/mcp` connector. Only the dedicated endpoint restricts every
    tool to a single active run. It does not expose the manual inbox.
 2. In [Claude Code scheduled tasks](https://claude.ai/code/routines) create a
@@ -125,7 +172,8 @@ manual review. On uncertain delivery, stop and report it. Never replay.
 1. Complete [outside-agent setup](agent-hosted-setup.md). On a trusted local
    machine set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    for that project. Run `bun scripts/connect-slack-agent.ts` and open the URL.
-   Sign in as the brewery Admin who will review proposals. Approve **MGR Slack
+   Sign in as the brewery Admin who will review fallback proposals. Linked,
+   eligible requesters review their own routed proposals. Approve **MGR Slack
    worker**. The PKCE callback returns to localhost.
 2. Move `SLACK_AGENT_CLIENT_ID` and `SLACK_AGENT_REFRESH_TOKEN` from the
    owner-only `.env.slack-agent.local` into server secrets. Never commit that
@@ -187,9 +235,12 @@ Slack manifest after setting the public origin:
 bun run render:slack-manifest
 ```
 
-Import `.local/slack-app-manifest.yml` in Slack, then confirm the generated
-OAuth redirect, events URL, and interactivity URL use the same tunnel or
-preview origin. Rotate Slack client/signing secrets and `CHAT_JOB_SECRET` in
+Import `.local/slack-app-manifest.yml` into the existing notifications app in
+Slack, or create that app if this is the first installation. Do not import it
+into the separate channel bot. Confirm the generated OAuth redirect, events URL,
+and interactivity URL use the same public origin as `APP_URL`. Connect the
+notifications app to the channel bot's workspace when requester routing is
+needed. Rotate Slack client/signing secrets and `CHAT_JOB_SECRET` in
 the deployment secret store. To rotate `CHAT_SDK_ENCRYPTION_KEY`, disconnect
 installations and finish credential cleanup first, replace the key, then
 reauthorize each workspace; old encrypted installation tokens cannot be read

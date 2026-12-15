@@ -158,13 +158,19 @@ describe("agent proposals", () => {
   });
 
   it.each(["C0123456789", "G0123456789"])("reads a Slack proposal's trusted thread metadata without changing who can approve it (%s)", async slackChannel => {
-    const proposalId = sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input, slack_channel, slack_thread_ts)
-      values ('${breweryId}', '${person.id}', '${agent.clientId}', 'proposal_probe', '{"note":"from Slack"}', '${slackChannel}', '1700000000.123456')
+    const proposalId = sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name)
+      values ('${breweryId}', '${person.id}', '${agent.clientId}', 'proposal_probe', '{"note":"from Slack"}', '${slackChannel}', '1700000000.123456', 'Sam (sam@mgr.test)', 'MGR connector')
       returning id`, true)[0];
     handler.mockClear();
     const status = await runCommand("get_proposal_status", { proposalId }, ctx) as StoredProposal;
-    expect(status).toMatchObject({ status: "pending", slackChannel, slackThreadTs: "1700000000.123456" });
-    const model = await proposalModel(ctx, status, () => "Slack bot", "UTC");
+    expect(status).toMatchObject({ status: "pending", slackChannel, slackThreadTs: "1700000000.123456", slackRequesterName: "Sam (sam@mgr.test)", slackAgentName: "MGR connector" });
+    const waiting = await runCommand("list_agent_proposals", {}, ctx) as Record<string, unknown>[];
+    expect(waiting.find(row => row.id === proposalId)).toMatchObject({
+      slack_channel: slackChannel, slack_thread_ts: "1700000000.123456", slack_requester_name: "Sam (sam@mgr.test)", slack_agent_name: "MGR connector",
+    });
+    const model = await proposalModel(ctx, status, () => "Your agent", "UTC");
+    expect(model.agentName).toBe("MGR connector");
+    expect(model.requesterName).toBe("Sam (sam@mgr.test)");
     expect(model.slackThreadHref).toBe(`https://slack.com/archives/${slackChannel}/p1700000000123456`);
     expect(handler).not.toHaveBeenCalled();
 
@@ -181,8 +187,12 @@ describe("agent proposals", () => {
   it("reads an existing proposal with no Slack source", async () => {
     const proposalId = sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input)
       values ('${breweryId}', '${person.id}', '${agent.clientId}', 'proposal_probe', '{"note":"without Slack"}') returning id`, true)[0];
-    expect(await runCommand("get_proposal_status", { proposalId }, ctx))
-      .toMatchObject({ status: "pending", slackChannel: null, slackThreadTs: null });
+    const status = await runCommand("get_proposal_status", { proposalId }, ctx) as StoredProposal;
+    expect(status).toMatchObject({ status: "pending", slackChannel: null, slackThreadTs: null, slackRequesterName: null, slackAgentName: null });
+    const model = await proposalModel(ctx, status, () => "Existing agent", "UTC");
+    expect(model.agentName).toBe("Existing agent");
+    expect(model.requesterName).toBeUndefined();
+    expect(model.slackThreadHref).toBeUndefined();
   });
 
   it("runs the person's edits, and keeps the agent's input beside them", async () => {
