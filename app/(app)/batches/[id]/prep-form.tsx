@@ -15,7 +15,8 @@ export function PrepForm({ batchId, model, planActions, brand, tabHrefs }: { bat
   const router = useRouter();
   const [values, setValues] = useState(model);
   const { busy, error, run } = useCommandAction();
-  return <BrewPrepView model={values} tabHrefs={tabHrefs} planActions={planActions} brand={brand} submitting={busy}
+  // The Planned line comes from the page, not from held state: Reschedule changes it while the pulls stay typed.
+  return <BrewPrepView model={{ ...values, planned: model.planned }} tabHrefs={tabHrefs} planActions={planActions} brand={brand} submitting={busy}
     onChange={patch => setValues(current => ({ ...current, ...patch }))}
     onSave={() => { void run("save_batch_pulls", { batchId, ...brewPullsPayload(values) }, () => router.push(tabHrefs["Brew day"])); }}
     onPrint={() => window.print()} messages={<CommandFormMessage error={error} />} />;
