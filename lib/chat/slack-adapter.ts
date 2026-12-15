@@ -154,11 +154,11 @@ export function slackOAuthPort(): SlackOAuthPort {
 
 // Interactive receipts must exist before SDK dispatch. The SDK still verifies
 // again; this exact-byte check is the pre-dispatch durability boundary.
-export function validSlackSignature(request: Request, raw: string): boolean {
+ export function validSlackSignature(request: Request, raw: string, secret = required("SLACK_SIGNING_SECRET")): boolean {
   const timestamp = request.headers.get("x-slack-request-timestamp") ?? "";
   const signature = request.headers.get("x-slack-signature") ?? "";
   if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 || !/^v0=[0-9a-f]{64}$/.test(signature)) return false;
-  const expected = "v0=" + createHmac("sha256", required("SLACK_SIGNING_SECRET")).update(`v0:${timestamp}:${raw}`).digest("hex");
+   const expected = "v0=" + createHmac("sha256", secret).update(`v0:${timestamp}:${raw}`).digest("hex");
   return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 

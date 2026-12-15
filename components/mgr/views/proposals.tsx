@@ -1,4 +1,4 @@
-// components/mgr/views/proposals.tsx — the changes a person's agents have proposed
+// components/mgr/views/proposals.tsx — the agent-proposed changes assigned to a person
 // that are still waiting for their approval, each shown in full, with its agent and when
 // it was proposed, and with Approve, Edit and Decline, so a change can be fixed and decided without opening it. `agentAccessOff` says agent
 // access is turned off for this MGR; changes already waiting stay listed and can still be decided.
