@@ -726,8 +726,12 @@ describe("vendor filters for the vendor page (#1586)", () => {
     const contract = await runCommand("upsert_material_contract", { vendorId: vendor.id, materialId: material.id, qtyCommitted: 100 }, own) as { id: string };
     const received = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 5 }] }, own) as { id: string };
     await runCommand("send_purchase_order", { poId: received.id, sentVia: "external" }, own);
-    const detail = await runCommand("get_purchase_order", { poId: received.id }, own) as { lines: { id: string }[] };
-    await runCommand("receive_purchase_order", { poId: received.id, locationId: wh.id, binId: wh.binId, lines: [{ poLineId: detail.lines[0].id, qtyCounted: 5 }] }, own);
+    const detail = await runCommand("get_purchase_order", { poId: received.id }, own) as { ordered_on: string; lines: { id: string }[] };
+    // A same-day delivery has zero lead time even when the database and brewery dates differ.
+    await runCommand("receive_purchase_order", {
+      poId: received.id, locationId: wh.id, binId: wh.binId, receivedOn: detail.ordered_on,
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 5 }],
+    }, own);
     const draft = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 2 }] }, own) as { id: string };
     return { vendor, material, contract, received, draft };
   }
