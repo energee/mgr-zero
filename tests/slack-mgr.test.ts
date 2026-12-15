@@ -7,14 +7,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/slack/mgr/route";
 import { POST as recover } from "@/app/api/chat/jobs/slack-agent/route";
 import { processSlackThread } from "@/lib/agent/slack-worker";
+import { proposeCommand } from "@/lib/agent/mcp-tools";
+import { issueChatLinkProof } from "@/lib/chat/linking";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
-import { claimSlackRun, leaseSlackGrant, saveSlackGrant } from "@/lib/chat/jobs";
+import { claimSlackRun, leaseSlackGrant, recordSlackRun, saveSlackGrant } from "@/lib/chat/jobs";
 import { mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { runCommand, unwrap } from "@/lib/commands/registry";
 import { sha256 } from "@/lib/hash";
 import { connectAgent } from "./agent-oauth";
-import { asUser, makeBrewery, makeStaff, sql } from "./helpers";
+import { admin, asUser, makeBrewery, makeStaff, makeStaffCtx, seedLocation, sql } from "./helpers";
 
 const { scheduled, cooldown } = vi.hoisted(() => ({ scheduled: vi.fn(), cooldown: vi.fn() }));
 vi.mock("node:timers/promises", async importOriginal => ({ ...await importOriginal<typeof import("node:timers/promises")>(), setTimeout: cooldown }));
@@ -87,6 +89,96 @@ async function setup(automatic = false, routine = false) {
 }
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); scheduled.mockClear(); cooldown.mockReset(); });
+
+describe("Slack proposal ownership", () => {
+  async function linkedThread() {
+    const bot = await setup(true, true);
+    const { breweryId, owner } = bot;
+    const requester = await makeStaffCtx(breweryId, ["sales", "warehouse"]);
+    const team = `T${crypto.randomUUID().slice(0, 8)}`;
+    vi.stubEnv("SLACK_MGR_TEAM_ID", team);
+    const installation = await unwrap(admin.from("chat_installations").insert({
+      brewery_id: breweryId, provider: "slack", external_installation_id: team, state: "active",
+      display_label: "Brewery", installer_user_id: owner.userId, token_store_key: `slack:installation:${team}`,
+    }).select("id").single().throwOnError());
+    const proof = await issueChatLinkProof(admin, installation.id, "U1", "different-address@slack.example");
+    await runCommand("consume_chat_link_proof", { proof: proof.proof }, requester);
+    const location = await seedLocation(breweryId);
+    const bin = { name: "create_bin", input: { locationId: location.id, name: "Pantry" } };
+    return { ...bot, requester, team, bin, linkId: proof.linkId };
+  }
+
+  it("routes a routine to the verified sender, preserves the agent's receipt and commits only as the reviewer", async () => {
+    const { ctx, owner, requester, breweryId, team, bin, age } = await linkedThread();
+    await deliver({ text: "Add a bin" }, team);
+    await deliver({ ts: reply, thread_ts: root, text: "Call it Pantry" }, team);
+    age();
+    const run = (await claimSlackRun(breweryId, root))!;
+    await recordSlackRun(run.id, { provider: "routine" });
+    const { proposalId } = await proposeCommand(ctx, bin, run.id);
+    const account = await requester.db.auth.getUser();
+    expect(await runCommand("list_agent_proposals", {}, requester)).toMatchObject([{
+      id: proposalId, slack_thread_ts: root, slack_requester_name: account.data.user!.email, slack_agent_name: "Test agent",
+    }]);
+    expect(await runCommand("list_agent_proposals", {}, owner)).toEqual([]);
+    await expect(runCommand("get_proposal_status", { proposalId }, owner)).rejects.toMatchObject({ code: "not_found" });
+    await expect(runCommand("approve_agent_proposal", { proposalId }, owner)).rejects.toMatchObject({ code: "conflict" });
+    await expect(runCommand("decline_agent_proposal", { proposalId }, owner)).rejects.toMatchObject({ code: "conflict" });
+    expect(await runCommand("get_proposal_status", { proposalId }, ctx)).toMatchObject({ status: "pending" });
+    const posts = interceptProviders([]);
+    await postInSlack(ctx, run.messages[1].messageId!, { purpose: "proposal", text: "adding Pantry", proposalId });
+    expect(posts).toMatchObject([{ thread_ts: root }]);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, requester)).toEqual({ status: "committed" });
+    expect(sql(`select actor_id from private.command_requests where request_id=(select request_id from public.agent_proposals where id='${proposalId}')`)).toEqual([requester.userId]);
+    expect(await runCommand("get_proposal_status", { proposalId }, ctx)).toMatchObject({ status: "committed" });
+    await expect(runCommand("approve_agent_proposal", { proposalId }, requester)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("cannot send another command to a staff inbox with a forged, reused or mismatched permit", async () => {
+    const { ctx, owner, requester, breweryId, team, bin, pending } = await linkedThread();
+    await deliver({}, team);
+    const message = (await pending())[0].messageId;
+    const gate = { p_brewery: breweryId, p_actor: owner.userId, p_client: ctx.agent!.clientId, p_command: bin.name,
+      p_roles: ["warehouse" as const], p_message: message, p_run: null };
+    expect((await ctx.db.rpc("prepare_slack_proposal", gate)).error?.code).toBe("42501");
+    const permit = await unwrap(admin.rpc("prepare_slack_proposal", gate));
+    const args = { p_brewery: breweryId, p_slack_message: message, p_command: bin.name, p_input: bin.input, p_permit: permit };
+    expect((await ctx.db.rpc("create_agent_proposal", { ...args, p_command: "create_location" })).error?.code).toBe("42501");
+    const result = await unwrap(ctx.db.rpc("create_agent_proposal", args)) as { id: string };
+    expect((await ctx.db.rpc("create_agent_proposal", args)).error?.code).toBe("42501");
+    expect(await runCommand("decline_agent_proposal", { proposalId: result.id }, requester)).toEqual({ status: "declined" });
+    expect(await runCommand("list_agent_proposals", {}, requester)).toEqual([]);
+  });
+
+  it("uses the same requester for manual Slack proposals and rechecks roles before executing", async () => {
+    const { ctx, requester, team, bin, pending, breweryId } = await linkedThread();
+    await deliver({}, team);
+    const { proposalId } = await proposeCommand(ctx, { ...bin, slackMessageId: (await pending())[0].messageId });
+    expect(await runCommand("list_agent_proposals", {}, requester)).toMatchObject([{ id: proposalId }]);
+    sql(`update public.brewery_users set roles='{sales}' where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, { ...requester, roles: ["sales"] })).toMatchObject({ status: "failed" });
+    expect(sql(`select name from public.bins where brewery_id='${breweryId}' and name='Pantry'`)).toEqual([]);
+  });
+
+  it.each(["permission", "unlinked", "workspace", "unknown root", "another participant", "removed member", "unlinked after delivery"])(
+    "leaves the proposal with the connecting Admin: %s", async reason => {
+      const { ctx, requester, owner, team, bin, pending, breweryId, linkId } = await linkedThread();
+      if (reason === "workspace") vi.stubEnv("SLACK_MGR_TEAM_ID", "TOTHER");
+      if (reason === "another participant") {
+        await deliver({ user: "U2" }, team);
+        await ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: (await pending())[0].messageId }).throwOnError();
+      }
+      const replying = reason === "unknown root" || reason === "another participant";
+      await deliver({ user: reason === "unlinked" ? "U2" : "U1", ...(replying && { ts: reply, thread_ts: root }) }, reason === "workspace" ? "TOTHER" : team);
+      if (reason === "unlinked after delivery") await runCommand("unlink_chat_user", { linkId }, owner);
+      if (reason === "removed member") sql(`delete from public.brewery_users where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
+      const change = reason === "permission" ? { name: "create_location", input: { name: "West", uses: ["warehouse"] } } : bin;
+      const { proposalId } = await proposeCommand(ctx, { ...change, slackMessageId: (await pending())[0].messageId });
+      expect(await runCommand("list_agent_proposals", {}, owner)).toMatchObject([{ id: proposalId }]);
+      expect((await requester.db.from("agent_proposals").select("id").eq("id", proposalId)).data).toEqual([]);
+      expect(await runCommand("decline_agent_proposal", { proposalId }, owner)).toMatchObject({ status: "declined" });
+    });
+});
 
 describe("Slack routine configuration", () => {
   it("distinguishes absent configuration from valid routine credentials", () => {

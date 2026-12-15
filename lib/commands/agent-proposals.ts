@@ -25,19 +25,22 @@ defineQuery({
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   handler: async (ctx, { proposalId: id }) => {
-    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, created_at, expires_at, slack_channel, slack_thread_ts").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
+    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
     if (!row) throw new CommandError("No such proposal.", 404, "not_found");
-    return { command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, createdAt: row.created_at, expiresAt: row.expires_at, slackChannel: row.slack_channel, slackThreadTs: row.slack_thread_ts };
+    return {
+      command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, createdAt: row.created_at, expiresAt: row.expires_at,
+      slackChannel: row.slack_channel, slackThreadTs: row.slack_thread_ts, slackRequesterName: row.slack_requester_name, slackAgentName: row.slack_agent_name,
+    };
   },
 });
 
 defineQuery({
   name: "list_agent_proposals", agentHidden: true,
-  description: "The changes your agents have proposed that are still waiting for your approval",
+  description: "Proposed changes waiting for your approval",
   input: z.object({}),
   roles: STAFF_ROLES,
   handler: (ctx) => completeRows("Proposal list", start => ctx.db.from("agent_proposals")
-    .select("id, client_id, command, input, created_at, expires_at", { count: "exact" })
+    .select("id, client_id, command, input, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name", { count: "exact" })
     .eq("brewery_id", ctx.breweryId).eq("status", "pending").gt("expires_at", new Date().toISOString())
     .order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
 });
@@ -59,7 +62,7 @@ async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | n
 
 defineCommand({
   name: "approve_agent_proposal",
-  description: "Approve a change your agent proposed, which runs it now as you",
+  description: "Approve a change assigned to you and run it now with your permissions",
   input: z.object({
     proposalId,
     edits: z.record(z.string(), z.union([z.string(), z.number()])).optional()
@@ -89,7 +92,7 @@ defineCommand({
 
 defineCommand({
   name: "decline_agent_proposal",
-  description: "Decline a change your agent proposed, so it never runs",
+  description: "Decline a change assigned to you so it never runs",
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   agentHidden: true,

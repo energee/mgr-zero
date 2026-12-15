@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agent_proposals": {
                   Row: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"decided_at": string | null,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"slack_channel": string | null,"slack_thread_ts": string | null,"status": string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"decided_at": string | null,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"reviewer_id": string | null,"slack_agent_name": string | null,"slack_channel": string | null,"slack_requester_id": string | null,"slack_requester_name": string | null,"slack_thread_ts": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"slack_channel"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
                   }
                   Update: {
-                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"slack_channel"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
+                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -5370,7 +5370,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_corrections": Json,"p_count": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
 "create_agent_proposal":
-{ Args: { "p_brewery": string,"p_command": string,"p_input": Json,"p_slack_message"?: string }; Returns: Json
+{ Args: { "p_brewery": string,"p_command": string,"p_input": Json,"p_permit"?: string,"p_slack_message"?: string }; Returns: Json
                            },
 "create_bin":
 { Args: { "p_brewery": string,"p_location": string,"p_name": string,"p_request_id": string }; Returns: Json
@@ -5494,7 +5494,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_materials": (string)[],"p_request_id": string }; Returns: Json
                            },
 "enqueue_slack_message":
-{ Args: { "p_brewery": string,"p_channel": string,"p_text": string,"p_thread": string,"p_ts": string,"p_user": string }; Returns: boolean
+{ Args: { "p_brewery": string,"p_channel": string,"p_team"?: string,"p_text": string,"p_thread": string,"p_ts": string,"p_user": string }; Returns: boolean
                            },
 "fail_qbo_oauth":
 { Args: { "p_actor": string,"p_intent": string }; Returns: boolean
@@ -5910,6 +5910,9 @@ isOneToOne: false
               "brewery_id": string,"connection_id": string,"external_order_id": string,"source_version": number
             }[]
                            },
+"prepare_slack_proposal":
+{ Args: { "p_actor": string,"p_brewery": string,"p_client": string,"p_command": string,"p_message": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_run": string }; Returns: string
+                           },
 "prepare_square_publication":
 { Args: { "p_actor": string,"p_brewery": string,"p_item_version": number,"p_publication": string,"p_request_body": string,"p_variation_versions": Json }; Returns: boolean
                            },
@@ -6276,7 +6279,7 @@ isOneToOne: false
             }[]
                            },
 "slack_routine_step":
-{ Args: { "p_brewery": string,"p_command"?: string,"p_input"?: Json,"p_purpose"?: string,"p_run": string,"p_tool": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_command"?: string,"p_input"?: Json,"p_permit"?: string,"p_purpose"?: string,"p_run": string,"p_tool": string }; Returns: Json
                            },
 "snooze_notification":
 { Args: { "p_brewery": string,"p_delivery": string,"p_request_id": string,"p_until": string }; Returns: Json

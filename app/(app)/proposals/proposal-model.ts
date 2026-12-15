@@ -11,15 +11,16 @@ import { toProposalViewProps } from "@/lib/mgr/proposal-view";
  *  `createdAt` is when the agent proposed it. */
 export type StoredProposal = {
   command: string; input: unknown; edits?: Record<string, unknown> | null; clientId: string; status: string; failure: string | null; createdAt: string;
-  slackChannel?: string | null; slackThreadTs?: string | null;
+  slackChannel?: string | null; slackThreadTs?: string | null; slackRequesterName?: string | null; slackAgentName?: string | null;
 };
 
 /** `timeZone` is the brewery's, so the card reads the proposal's time on the brewery's clock. */
 export async function proposalModel(ctx: Ctx, proposal: StoredProposal, agentName: (clientId: string) => string, timeZone: string) {
   const definition = getCommandDefinition(proposal.command);
   return toProposalViewProps({
-    agentName: agentName(proposal.clientId), proposed: { at: proposal.createdAt, timeZone }, status: proposal.status, failure: proposal.failure, edited: Boolean(proposal.edits),
-    slackChannel: proposal.slackChannel, slackThreadTs: proposal.slackThreadTs,
+    // A Slack request may be assigned to someone without the connector's OAuth grant.
+    agentName: proposal.slackAgentName ?? agentName(proposal.clientId), proposed: { at: proposal.createdAt, timeZone }, status: proposal.status, failure: proposal.failure, edited: Boolean(proposal.edits),
+    slackChannel: proposal.slackChannel, slackThreadTs: proposal.slackThreadTs, slackRequesterName: proposal.slackRequesterName,
     // A token can store any command name, and a command can be renamed while a change waits. Such a card
     // has no fields to name, says it cannot run, and can still be declined; it must not break the list.
     unrecognised: !definition,
