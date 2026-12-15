@@ -38,6 +38,6 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   if (lines[0].invoice_timing === "now") return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
   return <RefusedReturnForm deliveryId={id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref: `/work/deliveries/${id}`, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
     locations: locations.map((l) => ({ value: l.id, label: l.name })), bins: bins.map((b) => ({ value: b.id, label: b.name, locationId: b.location_id })),
-    lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty) })) })),
+    lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty), packageType: s.package_type })) })),
   }} />;
 }

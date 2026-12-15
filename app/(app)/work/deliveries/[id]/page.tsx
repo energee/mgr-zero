@@ -56,7 +56,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   if (delivery.delivered_at) {
     readout = {
       kind: "delivered", receivedBy: delivery.signed_by ?? "", outcome: deliveryOutcomeLabel(delivery.outcome),
-      transfer: Boolean(transfer), invoice: docNo("INV", invoice?.invoice_no ?? null, "Delivered"),
+      transfer: Boolean(transfer), invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"), checkInHref: `/work/deliveries/${delivery.id}/return`,
     };
   } else if (!delivery.routes?.departed_at) {

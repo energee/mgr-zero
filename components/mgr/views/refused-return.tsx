@@ -2,12 +2,13 @@
 
 import { Fragment, useState } from "react";
 import { E } from "@/components/mgr/e";
+import { toTicks } from "@/lib/mgr/quantity-input";
 
 export type RefusedReturnModel = {
   backHref?: string; title: string; locationId: string;
   locations: { value: string; label: string }[];
   bins: { value: string; label: string; locationId: string }[];
-  lines: { id: string; name: string; outstanding: number; sources: { id: string; label: string; shipped: number }[] }[];
+  lines: { id: string; name: string; outstanding: number; sources: { id: string; label: string; shipped: number; packageType?: "keg" | "can" | "bottle" }[] }[];
 };
 export type RefusedReturnEntry = { qty: number; binId: string; damaged: boolean };
 
@@ -44,7 +45,7 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
     onSubmit?.({ locationId, lines });
   }
   const selected = Object.values(entries).filter((e) => e.qty > 0);
-  const invalid = model.lines.some((l) => l.sources.reduce((n, s) => n + (entries[s.id]?.qty ?? 0), 0) > l.outstanding);
+  const invalid = model.lines.some((l) => l.sources.reduce((n, s) => n + toTicks(entries[s.id]?.qty ?? 0), 0) > toTicks(l.outstanding));
   return <>
     {E.back("Confirm delivery", model.title, undefined, model.backHref)}
     {E.note("Record only beer physically received. Choose its shipped source and destination bin. Damaged beer is checked in and posted as loss together.")}
@@ -55,7 +56,7 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
         const entry = entries[s.id] ?? { qty: 0, binId: "", damaged: false };
         return <Fragment key={s.id}>
           {E.fld("Shipped source", s.label)}
-          {E.edit("Received quantity", String(entry.qty), "number", undefined, { min: 0, max: Math.min(s.shipped, l.outstanding), step: 1, onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, qty: Number(value) } }) })}
+          {E.edit("Received quantity", String(entry.qty), "number", undefined, { min: 0, max: Math.min(s.shipped, l.outstanding), step: s.packageType === "keg" ? 1 : 0.01, onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, qty: Number(value) } }) })}
           {E.pick("Destination bin", entry.binId, model.bins.filter((b) => b.locationId === locationId), { onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, binId: value } }) })}
           {E.row("Damaged", "Post received quantity as loss", E.sw(entry.damaged, `Damaged ${s.label}`, (value) => setEntries({ ...entries, [s.id]: { ...entry, damaged: value } })))}
         </Fragment>;

@@ -44,6 +44,23 @@ type Fleet = {
 };
 const fleet = (ctx: Ctx) => runCommand("get_keg_fleet", {}, ctx) as Promise<Fleet>;
 
+it("keeps outstanding kegs and their zero-balance refund warning past the customer row cap", async () => {
+  const customerId = "00000000-0000-4000-8000-000000000001";
+  const key = { brewery_id: breweryId, customer_id: customerId, keg_size: "half_bbl" };
+  const pools = Array.from({ length: 1001 }, (_, n) => ({ brewery_id: breweryId, id: id(n), name: `Pool ${id(n)}` }));
+  const result = await runCommand("get_customer_keg_balance", { customerId }, context({
+    keg_pools: pools,
+    keg_customer_balances: pools.map(pool => ({ ...key, pool_id: pool.id, qty: 1 })),
+    keg_deposit_balances: pools.map((pool, n) => ({
+      ...key, keg_pool_id: pool.id, kegs_on_deposit: n === 1000 ? 0 : 1, deposit_cents: n === 1000 ? 0 : 3000, refunded: n === 1000,
+    })),
+  })) as { kegs_out: number; rows: { pool_id: string; mismatch: boolean }[] };
+  expect(result.kegs_out).toBe(1001);
+  expect(result.rows.filter(row => row.mismatch)).toEqual([
+    expect.objectContaining({ pool_id: id(1000), kegs_out: 1, kegs_on_deposit: 0 }),
+  ]);
+});
+
 describe("complete keg fleet (#726)", () => {
   it("sums every customer/pool/size combination, including a split customer and customers past the cap", async () => {
     const result = await fleet(context(fixture()));

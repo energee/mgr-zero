@@ -10,6 +10,11 @@ fully refused), and `return_route` refuses until every stop on the route has
 an outcome. Refused beer stays outstanding until `check_in_refused_return`
 puts it back, even after the route has returned.
 
+Refusal counts are whole units. Check-in allocations for non-keg beer can
+split a refused unit across shipped movements to two decimal places. Each
+allocation must fit its original movement. Kegs return in whole units.
+An on-delivery invoice is created only when the customer accepts goods.
+
 An unattempted open stop leaves a departed route through `leave_delivery_for_later`. Its shipment or transfer becomes unassigned for another route without refusal, invoicing or stock movement. Only the assigned driver or an Admin may do this; a shipment also records an order event. `confirm_delivery` accepts `closed` only for compatibility with exact completed request replay. Fresh `closed` requests are refused after replay lookup; historical database rows remain valid.
 
 {/* ops:delivery */}

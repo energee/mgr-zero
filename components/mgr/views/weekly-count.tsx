@@ -78,11 +78,27 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const state = onQuantity ? controlledState : internalState;
   const changeQuantity = onQuantity ?? ((key: string, value: string) => setInternalState(current => updateCountQuantity(current, key, value)));
   const changeDisposition = onDisposition ?? ((key: string, value: "sold" | "destroyed") => setInternalState(current => updateCountDisposition(current, key, value)));
+  // Hide counted leaves out the buckets counted when it was switched on; one counted after that stays
+  // in place, so a row never disappears under the hand typing in it.
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null);
+  const prior = state.draft.priorCount;
+  if (prior?.counted_on === state.draft.countedOn && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
+    return <>
+      <section aria-label="Count already saved" className="flex flex-col gap-3 print:hidden">
+        {E.ttl(`Count already saved · ${formatDate(prior.counted_on)}`)}
+        {E.info("This taproom already has a saved count for today. A second count cannot be recorded on the same brewery day.")}
+        <p className="text-sm text-muted-foreground">{hasAnyRole(roles, ["admin"])
+          ? "Open the saved count to review it. If eligible, use Correct count there."
+          : "Open the saved count to review it. Ask Admin to review any mistake."}</p>
+        <Button variant="outline" className="min-h-11 self-start" asChild><Link href={`${priorHref ?? `/taproom?location=${state.draft.locationId}&count=${prior.id}`}#saved-count`}>Open saved count</Link></Button>
+      </section>
+      {print}
+    </>;
+  }
   const locked = countLocked(state);
   const aligned = projectionMatchesCountDraft(state);
   const projection = state.projection as { expected_bbl: number | null; starts_at?: string | null; as_of?: string; reason?: string | null; unmapped_lines?: number; ignored_lines?: number; excluded_bbl?: number; unattributed_bbl?: number; coverage_complete?: boolean } | null;
   const expected = projectionExpectedText(projection ?? { expected_bbl: null });
-  const prior = state.draft.priorCount;
   // A brand with no expectation has nothing to compare, so it draws no row (#1516).
   const comparison = countBrandComparison(state).filter(row => row.expectedBbl !== null);
   // With no expectation the block has nothing to compare, so it follows the count inputs; a changed baseline stays on top (#1516).
@@ -94,9 +110,6 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const reason = countSubmitReason(state);
   const next = groups.flatMap(group => group.rows).find(({ line }) => countQuantityError(line));
   const counted = lines.reduce((total, line) => total + Number(!countQuantityError(line)), 0);
-  // Hide counted leaves out the buckets counted when it was switched on; one counted after that stays
-  // in place, so a row never disappears under the hand typing in it.
-  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null);
   const expectation = <div className="contents print:hidden">
     {E.ttl("Expected consumption")}
     {prior && <p className="text-xs text-muted-foreground">Last count {priorHref ? <Link href={priorHref}>{formatDate(prior.counted_on)}</Link> : formatDate(prior.counted_on)}</p>}

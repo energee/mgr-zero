@@ -15,10 +15,16 @@ export const plannedBatchChoices = (batches: { id: string; batch_no: number | nu
 /** The tank a cellar sheet starts on when it was opened for none: the only open one, else none, so a choice is never guessed (#1508). */
 export const onlyOccupancy = (occupancies: { occupancy_id: string }[]) => occupancies.length === 1 ? occupancies[0].occupancy_id : "";
 
+// Shift the typed decimal before parsing, so half ticks such as 4.0005 do not
+// become 4000.4999999999995 through floating-point multiplication.
+const storedBbl = (value: string) => Math.round(Number(`${value.trim() || "0"}e3`)) / 1000;
+
 export function transferPreview(available: number | undefined, volume: string, lossValue: string) {
-  const moving = Number(volume), loss = Number(lossValue);
-  const remainder = available === undefined ? undefined : Number((available - moving - loss).toFixed(8));
-  return { moving, loss, remainder, valid: available !== undefined && Number.isFinite(available) && isNumber(volume) && moving > 0 && (lossValue.trim() === "" || isNumber(lossValue)) && loss >= 0 && remainder !== undefined && remainder >= 0 };
+  const moving = storedBbl(volume), loss = storedBbl(lossValue);
+  const total = Number((moving + loss).toFixed(3));
+  const remainder = available === undefined ? undefined : Number((available - total).toFixed(8));
+  // Match the RPC's raw half-tick allowance as well as its stored-volume guard.
+  return { moving, loss, remainder, valid: available !== undefined && Number.isFinite(available) && isNumber(volume) && moving > 0 && (lossValue.trim() === "" || isNumber(lossValue)) && Number(lossValue) >= 0 && Number(volume) + Number(lossValue) <= available + 0.0005 && remainder !== undefined && remainder >= 0 };
 }
 
 /** The Remainder read-out. Moving and loss above what the tank holds would leave a negative figure,
@@ -86,7 +92,7 @@ export function transferReason(model: CellarTransferViewModel): string | null {
   else {
     const occupied = model.occupancies.find(o => o.vessel_id === target.id);
     const room = Number((target.capacity_bbl - (occupied?.bbl ?? 0)).toFixed(8));
-    if (preview.moving > room) missing.push(`at most ${room} bbl into ${target.name}`);
+    if (Number(model.volume) > room || preview.moving > room) missing.push(`at most ${room} bbl into ${target.name}`);
     if (occupied && model.toBatchId) missing.push("an empty destination vessel to start another batch");
   }
   if (model.toBatchId === NEW_BATCH && !model.newBrandId) missing.push("a brand for the new batch");
@@ -95,17 +101,16 @@ export function transferReason(model: CellarTransferViewModel): string | null {
   // record_cellar_transfer refuses a loss on an earlier day: the reports date a loss by when it was recorded.
   else if (model.on < model.today && preview.loss > 0) missing.push("no loss on a transfer dated before today");
   if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero in decimal notation");
-  if (model.loss.trim() !== "" && (!isNumber(model.loss) || preview.loss < 0)) missing.push("a loss of zero or more in decimal notation");
-  if (source && preview.remainder !== undefined && preview.remainder < 0) missing.push(`at most ${source.bbl} bbl moving and loss combined`);
+  if (model.loss.trim() !== "" && (!isNumber(model.loss) || Number(model.loss) < 0)) missing.push("a loss of zero or more in decimal notation");
+  if (source && (Number(model.volume) + Number(model.loss) > source.bbl + 0.0005 || (preview.remainder !== undefined && preview.remainder < 0))) missing.push(`at most ${source.bbl} bbl moving and loss combined`);
   return submitReason(missing);
 }
 
 /** The command Record transfer sends: split_batch for a new batch, else record_cellar_transfer.
  *  `transferredOn` is left out for today, so the transfer is timed now. */
 export function transferSubmission(model: CellarTransferViewModel) {
-  const source = model.occupancies.find(o => o.occupancy_id === model.fromId);
-  const preview = transferPreview(source?.bbl, model.volume, model.loss);
-  const moved = { fromOccupancyId: model.fromId, toVesselId: model.toId, volumeBbl: preview.moving, lossBbl: model.loss ? preview.loss : undefined };
+  // Keep the operator's raw values for capacity checks and request identity.
+  const moved = { fromOccupancyId: model.fromId, toVesselId: model.toId, volumeBbl: Number(model.volume), lossBbl: model.loss ? Number(model.loss) : undefined };
   const transferredOn = model.on === model.today ? undefined : model.on;
   return model.toBatchId === NEW_BATCH
     ? { command: "split_batch", input: { ...moved, intendedBrandId: model.newBrandId, transferredOn } }
