@@ -198,9 +198,27 @@ describe("keg deposit refund credit memo", () => {
     expect((await admin.from("invoice_lines").select("id").eq("credited_invoice_line_id", deposit.data!.id)).data).toEqual([]);
   });
 
-  it("refunds one keg's deposit as a keg_deposit_refund line and reduces the customer's deposit balance", async () => {
+  it("refunds deposits one at a time without reserving a refused keg, then rejects an exhausted refund", async () => {
     const invoiceId = await shipTwoKegs(f);
-    const deposit = (await admin.from("invoice_lines").select("id,keg_pool_id,keg_size,unit_price_cents").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single()).data!;
+    const deposit = (await admin.from("invoice_lines").select("id,order_line_id,keg_pool_id,keg_size,unit_price_cents").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single().throwOnError()).data!;
+    const readInvoice = async () => await runCommand("get_invoice", { invoiceId }, f.adminCtx) as {
+      invoice: { shipment_id: string };
+      lines: { id: string; kind: string; qty_returnable: number; qty_creditable: number }[];
+    };
+    const invoiced = await readInvoice();
+    expect(invoiced.lines.find(line => line.id === deposit.id)).toMatchObject({ qty_returnable: 2, qty_creditable: 2 });
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-10-20", stops: [{ shipmentId: invoiced.invoice.shipment_id, stopNo: 1 }],
+    }, f.adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, f.adminCtx);
+    const stop = (await admin.from("deliveries").select("id").eq("route_id", routeId).single().throwOnError()).data!;
+    await runCommand("confirm_delivery", {
+      deliveryId: stop.id, signedBy: "Pat", reason: "customer_refused",
+      refused: [{ orderLineId: deposit.order_line_id, qty: 1 }],
+    }, f.adminCtx);
+    const refused = await readInvoice();
+    expect(refused.lines.find(line => line.kind === "sku")).toMatchObject({ qty_returnable: 1, qty_creditable: 2 });
+    expect(refused.lines.find(line => line.id === deposit.id)).toMatchObject({ qty_returnable: 2, qty_creditable: 2 });
     expect(await balance(f)).toEqual({ kegs: 2, cents: 5000 });
 
     const result = await runCommand("return_shipment", {
@@ -215,6 +233,7 @@ describe("keg deposit refund credit memo", () => {
     const moved = await admin.from("inventory_movements").select("id").eq("ref", result.credit_memo_id);
     expect(moved.data).toEqual([]);
     expect(await balance(f)).toEqual({ kegs: 1, cents: 2500 });
+    expect((await readInvoice()).lines.find(line => line.id === deposit.id)).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
 
     await expect(runCommand("return_shipment", {
       invoiceId, locationId: f.source.id, reason: "unsold", lines: [{ invoiceLineId: deposit.id, qty: 2 }],
@@ -223,6 +242,13 @@ describe("keg deposit refund credit memo", () => {
       invoiceId, locationId: f.source.id, reason: "unsold", lines: [{ invoiceLineId: deposit.id, qty: 0.5 }],
     }, f.adminCtx)).rejects.toThrow(/whole kegs/);
     expect(await balance(f)).toEqual({ kegs: 1, cents: 2500 });
+
+    await runCommand("return_shipment", { invoiceId, lines: [{ invoiceLineId: deposit.id, qty: 1 }] }, f.adminCtx);
+    expect(await balance(f)).toEqual({ kegs: 0, cents: 0 });
+    expect((await readInvoice()).lines.find(line => line.id === deposit.id)).toMatchObject({ qty_returnable: 0, qty_creditable: 0 });
+    await expect(runCommand("return_shipment", { invoiceId, lines: [{ invoiceLineId: deposit.id, qty: 1 }] }, f.adminCtx))
+      .rejects.toThrow(/exceeds remaining/);
+    expect(await runCommand("list_refused_returns", { deliveryId: stop.id }, f.adminCtx)).toMatchObject([{ outstanding_qty: 1 }]);
   });
 
   // #577: the refund and the Returned keg event stay separate, so the balance

@@ -144,7 +144,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not. Credit an invoice: negative lines at original prices + return_in movements
+Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |

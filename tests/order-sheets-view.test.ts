@@ -381,8 +381,8 @@ describe("Return and credit view", () => {
   it("credits the beer and the refunded keg deposit in one memo, in whole kegs, with no stock for the deposit", () => {
     const model = toReturnCreditViewProps(orderReturnCredit);
     expect(model.title).toBe("Beer return");
-    expect(model.lines[0]).toMatchObject({ detail: "shipped 4", qty: 1, step: "0.01" });
-    expect(model.lines[1]).toMatchObject({ name: "Keg deposit · ½ bbl", detail: "deposit on 4 kegs", qty: 1, step: "1" });
+    expect(model.lines[0]).toMatchObject({ detail: "shipped 4 · 4 remaining to return", qty: 1, step: "0.01" });
+    expect(model.lines[1]).toMatchObject({ name: "Keg deposit · ½ bbl", detail: "deposit on 4 kegs · 4 remaining to refund", qty: 1, step: "1" });
     expect(model.reasons).toEqual(["Damaged · written to loss", "Wrong item · back to stock", "Unsold · back to stock"]);
     expect(model.returnTo).toBe("Warehouse · original fulfillment source");
     expect(model.creditInfo).toMatch(/INV-1042/);
@@ -397,7 +397,7 @@ describe("Return and credit view", () => {
   it("the drawing still shows Return shipment", () => {
     const markup = html(createElement(ReturnCreditView, { model: toReturnCreditViewProps(orderReturnCredit) }));
     expect(markup).toMatch(/Beer return/);
-    expect(markup).toMatch(/shipped 4</);
+    expect(markup).toContain("shipped 4 · 4 remaining to return");
     expect(markup).not.toMatch(/· returning/);
     expect(markup).toMatch(/Damaged · written to loss/);
     expect(markup).toMatch(/Wrong item · back to stock/);
@@ -418,6 +418,51 @@ describe("Return and credit view", () => {
     expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$30.00"]);
     const checkIn = html(createElement(ReturnCreditView, { model, returnEmptyKegs: true, bins: [{ id: "cold", name: "Cold" }] }));
     expect(checkIn).toContain("Return to bin");
+  });
+
+  it("shows partial-credit balances without changing the original shipped quantities, and rejects overages immediately", () => {
+    const model = toReturnCreditViewProps({
+      ...orderReturnCredit,
+      lines: orderReturnCredit.lines.map(line => ({ ...line, qty_returnable: line.kind === "keg_deposit" ? 1 : 0.5, qty_returning: 0 })),
+    });
+    expect(model.lines[0]).toMatchObject({ shipped: 4, maxReturning: 0.5, detail: "shipped 4 · 0.5 remaining to return" });
+    expect(model.lines[1]).toMatchObject({ shipped: 4, maxReturning: 1, detail: "deposit on 4 kegs · 1 remaining to refund" });
+    const quantities = { "l-hazy": "0.51", "l-hazy-deposit": "2" };
+    const markup = html(createElement(ReturnCreditView, { model, quantities, onQuantity: () => {} }));
+    expect(markup).toContain("Enter a quantity from 0 to 0.5, with at most two decimal places.");
+    expect(markup).toContain("Enter a whole number of kegs from 0 to 1.");
+    expect(returnCreditReason({ lines: model.lines, quantities, reason: "unsold", locationId: "warehouse", binMissing: false }))
+      .toBe("Still needed: a valid quantity for Hazy IPA · ½ bbl keg and a valid quantity for Keg deposit · ½ bbl.");
+  });
+
+  it("keeps exhausted lines visible and permits only an available deposit refund when beer is skipped", () => {
+    const model = toReturnCreditViewProps({
+      ...orderReturnCredit,
+      reason: "",
+      lines: orderReturnCredit.lines.map(line => ({ ...line, qty_returnable: line.kind === "keg_deposit" ? 1 : 0, qty_returning: 0 })),
+    });
+    const markup = html(createElement(ReturnCreditView, { model }));
+    expect(markup).toContain("shipped 4 · 0 remaining to return");
+    expect(returnQuantityError("0", model.lines[0])).toBeUndefined();
+    expect(returnQuantityError("", model.lines[0])).toBeUndefined();
+    expect(returnQuantityError("0.01", model.lines[0])).toBe("Enter a quantity from 0 to 0, with at most two decimal places.");
+    const ready = { lines: model.lines, reason: "", locationId: "", binMissing: true };
+    expect(returnCreditReason({ ...ready, quantities: { "l-hazy": "0", "l-hazy-deposit": "1" } })).toBeNull();
+    expect(returnCreditReason({ ...ready, quantities: { "l-hazy-deposit": "1" } })).toBeNull();
+    expect(returnCreditReason({ ...ready, quantities: { "l-hazy": "0", "l-hazy-deposit": "0" } })).toBe("Still needed: a quantity to return.");
+  });
+
+  it("explains when every line is exhausted without hiding the original quantities", () => {
+    const model = toReturnCreditViewProps({
+      ...orderReturnCredit,
+      lines: orderReturnCredit.lines.map(line => ({ ...line, qty_returnable: 0, qty_returning: 0 })),
+    });
+    const markup = html(createElement(ReturnCreditView, { model }));
+    expect(markup).toContain("No quantities remaining to return or refund");
+    expect(markup).not.toContain("Check in empty kegs with this refund");
+    expect(markup).toContain("shipped 4 · 0 remaining to return");
+    expect(markup).toContain("deposit on 4 kegs · 0 remaining to refund");
+    expect(returnQuantityError("1", model.lines[1])).toBe("Enter a whole number of kegs from 0 to 0.");
   });
 
   // A count above what shipped is wrong however the typing ends, so it is marked before the field is left.
