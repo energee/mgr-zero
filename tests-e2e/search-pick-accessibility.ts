@@ -1,48 +1,54 @@
-// Against this worktree's running local app; fixture-only, with no login or writes:
-// bun tests-e2e/search-pick-accessibility.ts <named-session> <base-url>
-// Caller owns starting the app and closing the browser session.
+// bun tests-e2e/search-pick-accessibility.ts <local-origin>
+// Uses seeded recipe/SKU data; selections stay in unsaved forms. No domain writes.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { SCREENS } from "../components/mgr/screens";
-import { newOrderDraft } from "../lib/mgr/fixtures/orders";
+import { localApp } from "./local-app";
 
-const [session, base] = process.argv.slice(2);
-assert(session && base, "Provide a named browser session and this worktree's local app URL");
-assert(["localhost", "127.0.0.1"].includes(new URL(base).hostname), "Local app only");
+const { browser, open, signIn, wait, close } = localApp("search-pick");
+const sku = "Demo Lantern Pale Ale · 16 oz case";
+const recipe = "Demo Lantern Pale Ale";
 
-function browser(...args: string[]) {
-  const response = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 35000 }));
-  assert(response.success, response.error);
-  return response.data;
-}
+try {
+  signIn();
+  for (const width of [1024, 390]) {
+    browser("set", "viewport", String(width), "844");
+    open("/orders/new");
+    browser("wait", "--text", "Select SKU");
+    browser("find", "role", "button", "click", "--name", "Line 1 SKU Select SKU", "--exact");
+    browser("fill", "[cmdk-input]", sku);
+    wait("document.querySelectorAll('[cmdk-item]').length === 1");
+    browser("press", "Enter");
+    wait("!document.querySelector('[cmdk-input]')");
+    browser("find", "role", "button", "text", "--name", `Line 1 SKU ${sku}`, "--exact");
 
-const cases = [
-  { screen: "New order", names: newOrderDraft.lines.map((line, index) => `Line ${index + 1} SKU ${line.name}`) },
-  { screen: "New order unavailable SKU", names: newOrderDraft.lines.map((line, index) => `Line ${index + 1} SKU ${line.name}`) },
-  { screen: "Ingredient", names: ["Material Citra · hop"] },
-  { screen: "Keg event history", names: ["Customer All customers"] },
-];
+    open("/recipes");
+    browser("wait", "--text", recipe);
+    const recipePath = browser("eval", `[...document.querySelectorAll('main a')].find(link => link.innerText === ${JSON.stringify(recipe)} && link.getClientRects().length)?.pathname`).result;
+    assert.match(recipePath, /^\/recipes\/[0-9a-f-]+$/);
+    open(recipePath);
+    browser("wait", "--text", "Add ingredient");
+    browser("find", "role", "button", "click", "--name", "Add ingredient to brew day", "--exact");
+    browser("wait", "--text", "Choose a material");
+    browser("find", "role", "button", "click", "--name", "Material Choose a material", "--exact");
+    wait("document.querySelector('[cmdk-item]')");
+    const material = browser("eval", "document.querySelector('[cmdk-item]').textContent.trim()").result;
+    assert.match(material, / · /, "Material option must include its category");
+    browser("press", "Enter");
+    wait("!document.querySelector('[cmdk-input]')");
+    browser("find", "role", "button", "text", "--name", `Material ${material}`, "--exact");
+    const ingredientUrl = browser("get", "url").url;
+    browser("find", "role", "button", "click", "--name", `Material ${material}`, "--exact");
+    assert.equal(browser("get", "url").url, ingredientUrl, "Opening Material must not navigate away from the live ingredient editor");
+    browser("press", "Escape");
 
-for (const width of [1024, 390]) {
-  browser("set", "viewport", String(width), "844");
-  for (const { screen, names } of cases) {
-    const index = SCREENS.findIndex(record => record.name === screen);
-    assert(index >= 0, `Missing inventory screen: ${screen}`);
-    browser("open", `${base}/screens/frame/${index}`);
-    for (const name of names) {
-      // Role lookup uses Chromium's accessible name, not textContent or ARIA source inspection.
-      browser("find", "role", "button", "text", "--name", name, "--exact");
-    }
-    console.log(JSON.stringify({ screen, width, names }));
+    open("/kegs/history");
+    browser("wait", "--text", "All customers");
+    browser("find", "role", "button", "text", "--name", "Customer All customers", "--exact");
+    browser("find", "role", "button", "click", "--name", "Customer All customers", "--exact");
+    wait("document.querySelector('[cmdk-item]')");
+    browser("press", "Escape");
+    console.log(JSON.stringify({ width, sku, material, customer: "All customers" }));
   }
+  console.log("Accessible names passed for selected SKU, selected material, and customer filter on the real seeded app.");
+} finally {
+  close();
 }
-
-browser("set", "viewport", "1024", "844");
-browser("open", `${base}/docs/screens-explore`);
-browser("find", "label", "Find a screen", "fill", "Ingredient");
-browser("find", "role", "button", "click", "--name", "Ingredient", "--exact");
-browser("find", "role", "button", "text", "--name", "Material Citra · hop", "--exact");
-const ingredientUrl = browser("get", "url").url;
-browser("find", "role", "button", "click", "--name", "Material Citra · hop", "--exact");
-assert.equal(browser("get", "url").url, ingredientUrl, "A material picker must not navigate away from the ingredient editor");
-console.log("Explorer material picker retains its screen after accessible naming changes.");

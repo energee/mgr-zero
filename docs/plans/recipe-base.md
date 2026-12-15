@@ -105,9 +105,10 @@ Each step starts with its failing test. Steps 3, 4 and 5 can run in parallel aft
 5. Transfer sheet: `lib/mgr/cellar-transfer-view.ts` and
    `components/mgr/views/cellar-transfer.tsx` name the recipe the split will use.
    Test: `tests/cellar-transfer-view.test.ts`.
-6. Screens and docs: `components/mgr/screens.tsx`, `lib/mgr/fixtures/production.ts`,
-   `content/docs/staff-guide.mdx`, `content/docs/api/`. Proof: the screen list in
-   `AGENTS.md`, then a look at the recipe page, a split batch's page and the transfer sheet.
+6. Docs: `content/docs/staff-guide.mdx`, `content/docs/api/`. (The screen inventory,
+   `components/mgr/screens.tsx`, was retired on main by #2012, so this feature has no inventory
+   entries.) Proof: the screen list in `AGENTS.md`, then a look at the recipe page, a split
+   batch's page and the transfer sheet.
 
 ## After it ships, for Lolev
 

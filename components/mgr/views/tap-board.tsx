@@ -1,5 +1,5 @@
 // components/mgr/views/tap-board.tsx — Tap board and its Tap / Kick / Swap
-// sheet, shared by the inventory and /taproom/board. The sheet's submit is
+// sheet, used by /taproom/board. The sheet's submit is
 // withheld with a reason, and a guest field the user has left is marked, from one rule set
 // (tapSheetNeeds); an empty keg SKU picker says where keg SKUs are made (#1114).
 "use client";
@@ -35,9 +35,9 @@ function fillChips<Fill extends number>(label: string, options: readonly (readon
 const NO_KEG_SKUS = "No keg SKUs with a keg volume yet. Choose Guest keg under Identity to tap a guest without a packaged keg SKU.";
 /** Builds the keg SKU picker's empty state, shown when no active keg SKU has
  *  a keg volume. With `skusHref` (Catalog, for a user who may create a SKU) it
- *  links there; without it (the inventory, or anyone else) it says who adds them. */
+ *  links there; without it it says who adds them. */
 const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => skusHref
-  ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref, to: "Catalog" }
+  ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref }
   : { text: `${NO_KEG_SKUS} An admin or sales member adds keg SKUs in Catalog.` };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */

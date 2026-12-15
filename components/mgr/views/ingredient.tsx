@@ -6,7 +6,7 @@
 // a count of packs follows it ("Bags (55 lb) for 22 bbl"). Typing either works
 // the per-barrel amount out, and typing the per-barrel amount moves them, so
 // all three stay in step. Only the per-barrel amount is kept.
-// Inventory draws a fixture with no onChange; the live sheet
+// The sheet
 // (recipes/[id]/schedule-sheets.tsx) edits a draft version. Material and
 // stage are picked by id and enum value; the labels are display. Material is
 // a searchable picker (E.searchPick), since a brewery's material list outgrows

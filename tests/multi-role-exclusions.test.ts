@@ -8,9 +8,9 @@ import { qboInvoicePresentation, qboStaffInvoiceLink } from "../lib/mgr/qbo-ui";
 import { waterProfilesBack } from "../lib/mgr/water-profiles-view";
 import { searchDestinations } from "../lib/mgr/search-palette-state";
 import { WeeklyCountDraftView, WeeklyCountView } from "../components/mgr/views/weekly-count";
-import { weeklyCount } from "../lib/mgr/fixtures/taproom";
-import { asPersona } from "../components/mgr/demo-screens";
-import { SCREENS } from "../components/mgr/screens";
+import { weeklyCount } from "./fixtures/taproom";
+import { ChatPersonalPreferencesView } from "../components/mgr/views/chat";
+import { personalChatPreferences } from "./fixtures/chat";
 import { defaultWorkKinds } from "../lib/commands/landings";
 import AppLayout from "../app/(app)/layout";
 import TodayPage from "../app/(app)/page";
@@ -181,9 +181,10 @@ describe("role-only exclusions", () => {
     expect(defaultWorkKinds(roles)).toContain("batches");
   });
 
-  it("keeps quiet-hours behavior in the shared persona view", () => {
-    const screen = SCREENS.find(screen => screen.name === "My notification preferences")!;
-    const render = (roles: StaffRole[]) => renderToStaticMarkup(createElement("div", null, asPersona(screen, { id: "taproom", roles, name: "Taproom staff", handle: "@taproom" }).body));
+  it("keeps quiet-hours behavior for the role union", () => {
+    const render = (roles: StaffRole[]) => renderToStaticMarkup(createElement(ChatPersonalPreferencesView, {
+      preferences: personalChatPreferences, canSetQuietHours: !onlyRoles(roles, ["taproom"]),
+    }));
     expect(render(["taproom"])).not.toContain("Save my quiet hours");
     expect(render(["taproom", "brewer"])).toContain("Save my quiet hours");
   });

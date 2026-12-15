@@ -64,7 +64,6 @@ import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
 import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
-import { SCREENS } from "@/components/mgr/screens";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
 import RecipesPage from "@/app/(app)/recipes/page";
@@ -220,15 +219,6 @@ it("explicit null suppresses new shared view fixture actions", async () => {
   expect(render(createElement(CustomersView, { model: customers.props.model, createAction: null }))).not.toContain("New customer");
 });
 
-it("converted inventory frames never navigate into the live catalog/customer/location/settings pages", () => {
-  const names = ["Catalog", "Customers", "Customer detail", "Locations", "Location detail", "SKU", "SKU list", "Formats", "Format", "Package BOM", "Price groups", "Price group", "Sale channels", "Channel"];
-  for (const name of names) {
-    const screen = SCREENS.find(s => s.name === name)!;
-    expect(screen, name).toBeDefined();
-    const html = render(createElement("div", null, screen.body));
-    expect(html, name).not.toMatch(/href="\//);
-  }
-});
 
 it("asks the registered customer query for the missing-email subset", async () => {
   const page = await CustomersPage({ searchParams: Promise.resolve({ missingEmail: "1" }) });

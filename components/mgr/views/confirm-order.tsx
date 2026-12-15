@@ -1,5 +1,4 @@
-// components/mgr/views/confirm-order.tsx — Confirm order drawing. Inventory
-// and the live page both pass toConfirmOrderViewProps(get_order-shaped data).
+// Confirm order drawing from toConfirmOrderViewProps(get_order-shaped data).
 // Lines sit under a brand heading, each named by its format, with its quantity
 // in the shared number field (the live page edits it before confirming). A
 // line over stock carries its warning in words under its detail; a wrong
@@ -11,9 +10,6 @@ import { E } from "@/components/mgr/e";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import type { ConfirmOrderViewModel } from "@/lib/mgr/confirm-order-view";
 import { OrderQuantity } from "./new-order";
-import { BrewFooter } from "./brew-prep";
-import { CancelOrderControl } from "./cancel-order";
-import { CancelOrderButton, OrderCancelRow } from "./order";
 
 export function ConfirmOrderView({
   model,
@@ -57,10 +53,7 @@ export function ConfirmOrderView({
       {complianceNote ? E.note(complianceNote) : null}
       {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { onChange: onReason, required: true }) : null}
       {E.sp()}
-      {footer !== undefined ? footer : <>
-        <BrewFooter>{E.btn("Confirm order")}</BrewFooter>
-        <OrderCancelRow><CancelOrderControl trigger={<CancelOrderButton />} /></OrderCancelRow>
-      </>}
+      {footer}
     </>
   );
 }

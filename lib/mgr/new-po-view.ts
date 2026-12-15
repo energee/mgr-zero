@@ -9,28 +9,22 @@ import { isPastDay } from "@/lib/date-format";
 
 export type NewPoLineView = {
   key: string;
-  title: string;
-  detail: string;
   qty: number | string;
-  materialId?: string;
+  materialId: string;
   cost: string;
   lot?: string;
 };
 
 export type NewPoViewModel = {
-  backHref?: string;
   /** The heading: "New PO" unless given; Edit PO names the draft (#1584). */
   title?: string;
-  /** Where vendors and materials are made, on a live page; the inventory leaves them inert. */
-  vendorsHref?: string;
-  materialsHref?: string;
   vendor: string;
-  vendors?: { id: string; name: string }[];
-  materials?: { id: string; name: string; purchase_uom: string; lot_tracked: boolean }[];
+  vendors: { id: string; name: string }[];
+  materials: { id: string; name: string; purchase_uom: string; lot_tracked: boolean }[];
   expected: string;
   /** Under Expected, while it still holds the vendor's lead-time prefill (leadTimeNote). */
   expectedNote?: string;
-  /** The brewery's day (breweryDate), so a past Expected date warns; the inventory leaves it out. */
+  /** The brewery's day (breweryDate), so a past Expected date warns. */
   today?: string;
   lines: NewPoLineView[];
 };

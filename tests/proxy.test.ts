@@ -67,7 +67,7 @@ describe("Supabase proxy refresh", () => {
     }
   });
 
-  it.each(["/docs", "/docs/staff-guide", "/screens/frame/0", "/mock/missing.jpg", "/_next/static/missing.js"])("protects public %s without a session check", async (path) => {
+  it.each(["/docs", "/docs/staff-guide", "/docs/integrations", "/_next/static/missing.js"])("protects public %s without a session check", async (path) => {
     const response = await proxy(new NextRequest(`http://localhost:3000${path}`));
     expect(createServerClient).not.toHaveBeenCalled();
     expect(response.headers.get("content-security-policy")).toContain("'strict-dynamic'");

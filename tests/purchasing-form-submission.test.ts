@@ -1,0 +1,272 @@
+import { draftControls } from "./fixtures/purchase-controls";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, isValidElement } from "react";
+import type * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { E } from "@/components/mgr/e";
+import { NewPoView } from "@/components/mgr/views/new-po";
+import { ReceiptView } from "@/components/mgr/views/receipt";
+import { CommandForm, CommandFormFooter } from "@/components/mgr/command-form";
+import type { NewPoControls } from "@/components/mgr/views/new-po";
+import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
+import type { RecoveryAttempt } from "@/lib/commands/recovery";
+
+const harness = vi.hoisted(() => ({
+  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null,
+  pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
+}));
+vi.mock("react", async original => ({
+  ...await original<typeof React>(),
+  useId: () => "purchase",
+  useState: (initial: unknown) => {
+    const index = harness.cursor++;
+    if (!(index in harness.states)) harness.states[index] = typeof initial === "function" ? initial() : initial;
+    return [harness.states[index], (next: unknown) => {
+      harness.states[index] = typeof next === "function" ? next(harness.states[index]) : next;
+    }];
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: harness.error, run: harness.run, pending: harness.pending }) }));
+import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
+import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
+
+const props = {
+  vendors: [{ id: "vendor", name: "Saved inactive vendor", active: false, lead_time_days: 3 }], today: "2026-12-30",
+  materials: [
+    { id: "untracked", name: "Cans", purchase_uom: "each", lot_tracked: false, default_vendor_id: null },
+    { id: "tracked", name: "Malt", purchase_uom: "sack", lot_tracked: true, default_vendor_id: "vendor" },
+  ],
+  contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null }],
+  draft: { id: "draft", title: "Edit PO-0001", vendorId: "vendor", expectedOn: "2027-01-02", lines: [{ materialId: "tracked", qty: "1.5", cost: "28.50", lot: "MALT-1" }] },
+};
+function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
+  harness.cursor = 0;
+  const form = NewPoForm(input);
+  const view = form.props.children;
+  const controls: NewPoControls = view.props.controls;
+  return { form, view, controls };
+}
+beforeEach(() => {
+  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null;
+  harness.push.mockReset(); harness.run.mockReset();
+});
+
+describe("live purchase draft recovery", () => {
+  it("shows quantity and cost corrections in their labelled fields only after blur", () => {
+    const model = { vendors: [], materials: [], vendor: "", expected: "", lines: [{ key: "a", materialId: "", qty: "-4", cost: "-3" }] };
+    const edit = vi.spyOn(E, "edit");
+    try {
+      NewPoView({ model, controls: draftControls() });
+      const quantity = edit.mock.calls.find(([label]) => label === "Quantity")?.[4];
+      expect(quantity?.error).toBeUndefined();
+      quantity?.onBlur?.({} as React.FocusEvent<HTMLInputElement>);
+      harness.cursor = 0;
+      const markup = renderToStaticMarkup(createElement(NewPoView, { controls: draftControls(), model }));
+      expect(markup).toMatch(/<label[^>]*>Quantity<\/label>/);
+      expect(markup).toMatch(/<label[^>]*>Unit cost \(\$\)<\/label>/);
+      expect(markup).toContain('aria-describedby="purchase-qty-0-error"');
+      expect(markup).toContain('aria-describedby="purchase-cost-0-error"');
+      expect(markup).toMatch(/id="purchase-qty-0-error"[^>]*>Enter a quantity above zero\./);
+      expect(markup).toMatch(/id="purchase-cost-0-error"[^>]*>Enter a cost of zero or more\./);
+    } finally { edit.mockRestore(); }
+  });
+  it("creates a draft from entered lines without pretending it was sent", () => {
+    harness.run.mockImplementation(async (_name, _input, success) => { success?.({ id: "created" }); return true; });
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor?.("vendor");
+    draftForm(input).controls.material?.(0, "tracked");
+    draftForm(input).controls.quantity?.(0, "2.25");
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["create_purchase_order", {
+      vendorId: "vendor", expectedOn: "2027-01-02",
+      lines: [{ materialId: "tracked", qtyOrdered: 2.25, unitCostCents: 2850, contractId: "contract", expectedLotCode: undefined }],
+    }]);
+    expect(harness.run).toHaveBeenCalledTimes(1);
+    expect(harness.push).toHaveBeenCalledWith("/purchase-orders");
+  });
+  it("updates decimal quantities and cents, then sends the saved ID rather than the input draft ID", async () => {
+    harness.run.mockImplementation(async (_name, _input, success) => { success?.({ id: "saved-id" }); return true; });
+    const { controls } = draftForm();
+    await controls.saveAndSend?.();
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["update_purchase_order", {
+      poId: "draft", vendorId: "vendor", expectedOn: "2027-01-02",
+      lines: [{ materialId: "tracked", qtyOrdered: 1.5, unitCostCents: 2850, contractId: "contract", expectedLotCode: "MALT-1" }],
+    }]);
+    expect(harness.run.mock.calls[1].slice(0, 2)).toEqual(["send_purchase_order", { poId: "saved-id", sentVia: "mailto" }]);
+    expect(harness.push).toHaveBeenCalledWith("/purchase-orders/saved-id");
+  });
+  it("never sends or navigates when saving fails", async () => {
+    harness.run.mockResolvedValue(false);
+    await draftForm().controls.saveAndSend?.();
+    expect(harness.run).toHaveBeenCalledTimes(1);
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("exposes the saved draft after send failure and prevents another save from either verb", async () => {
+    harness.run.mockImplementation(async (name, _input, success) => {
+      if (name === "send_purchase_order") { harness.error = "Send refused"; return false; }
+      success?.({ id: "saved-id" }); return true;
+    });
+    await draftForm().controls.saveAndSend?.();
+    const { form, view, controls } = draftForm();
+    expect(view.props.reason).toBe("The draft is saved. Open it to mark it sent.");
+    expect(view.props.messages.props.children[0].props.error).toContain("The draft is saved, but it was not marked sent: Send refused");
+    expect(renderToStaticMarkup(view.props.messages.props.children[1])).toContain('href="/purchase-orders/saved-id"');
+    await controls.saveAndSend?.();
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).toHaveBeenCalledTimes(2);
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("keeps a saved inactive vendor and derives a picked vendor's expected date from the brewery day", () => {
+    const first = draftForm();
+    expect(first.view.props.model.vendor).toBe("vendor");
+    expect(first.view.props.model.materials.map((material: { id: string }) => material.id)).toEqual(["tracked", "untracked"]);
+    first.controls.vendor?.("vendor");
+    expect(draftForm().view.props.model.expected).toBe("2027-01-02");
+  });
+  it.each([0, 2])("does not guess a contract when %i contracts are active", count => {
+    const input = { ...props, contracts: Array.from({ length: count }, (_, index) => ({ ...props.contracts[0], id: `contract-${index}` })) };
+    harness.run.mockResolvedValue(true);
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines).toEqual([{
+      materialId: "tracked", qtyOrdered: 1.5, unitCostCents: 2850, contractId: undefined, expectedLotCode: "MALT-1",
+    }]);
+  });
+  it("defaults a newly picked material's contract cost but preserves an operator override", () => {
+    draftForm().controls.cost?.(0, "19.41");
+    draftForm().controls.material?.(0, "untracked");
+    expect(draftForm().view.props.model.lines[0]).toMatchObject({ materialId: "untracked", cost: "19.41", lot: undefined });
+    draftForm().controls.cost?.(0, "");
+    draftForm().controls.material?.(0, "tracked");
+    expect(draftForm().view.props.model.lines[0]).toMatchObject({ materialId: "tracked", cost: "28.50", lot: "" });
+  });
+});
+
+it("requires explicit Bill confirmation, keeps a failed attempt open, and closes only after success", async () => {
+  const post = vi.fn().mockResolvedValue(false);
+  const model = {
+    title: "Receipt", status: "received", stillOwed: "Nothing owed", tape: [], info: "Committed receipt",
+    bill: { receiptId: "receipt", status: "not_posted" as const, action: "post" as const },
+  };
+  const dialog = () => {
+    harness.cursor = 0;
+    const view = ReceiptView({ model, onPostBill: post });
+    return view.props.children[5].props.children.find((child: React.ReactElement) => isValidElement(child) && child.type === CommandForm);
+  };
+  expect(post).not.toHaveBeenCalled();
+  dialog().props.onOpenChange(true);
+  const confirmation = dialog();
+  expect(confirmation.props.open).toBe(true);
+  const footer = confirmation.props.children.props.children.find((child: React.ReactElement) => isValidElement(child) && child.type === CommandFormFooter);
+  await footer.props.children.props.onClick();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(dialog().props.open).toBe(true);
+  post.mockResolvedValue(true);
+  await footer.props.children.props.onClick();
+  expect(dialog().props.open).toBe(false);
+});
+
+describe("live Bill recovery", () => {
+  const model = {
+    title: "Receipt", status: "received", stillOwed: "Nothing owed", tape: [], info: "Committed receipt",
+    bill: { receiptId: "frozen", status: "pending" as const, action: "retry" as const },
+  };
+  it("retries the exact recovered command and request ID without rebuilding a Bill attempt", async () => {
+    harness.pending = { input: { receiptId: "frozen", newAttemptReason: "corrected" }, requestId: "original-command" };
+    harness.run.mockResolvedValue(true);
+    const view = ReceiptBillAdapter({ model });
+    expect(await view.props.onPostBill()).toBe(true);
+    expect(harness.run).toHaveBeenCalledWith("post_receipt_bill", harness.pending.input, undefined, {
+      target: "receipt-bill:frozen", requestId: "original-command", refresh: false,
+    });
+  });
+  it("does not post before recovery is loaded or when the role has no Bill action", async () => {
+    harness.pending = undefined;
+    const loading = ReceiptBillAdapter({ model });
+    expect(loading.props.busy).toBe(true);
+    expect(await loading.props.onPostBill()).toBe(false);
+    expect(harness.run).not.toHaveBeenCalled();
+    const denied = ReceiptBillAdapter({ model: { ...model, bill: { receiptId: "frozen", status: "pending" } } });
+    expect(denied.props.onPostBill).toBeUndefined();
+  });
+});
+
+const receiptProps = {
+  poId: "po", today: "2026-12-30", locations: [{ id: "loc", name: "Warehouse" }, { id: "other", name: "Cold room" }],
+  bins: [{ id: "bin", location_id: "loc", name: "Shelf" }, { id: "cold", location_id: "other", name: "Cold shelf" }],
+  onHand: [{ location_id: "loc", bin_id: "bin", qty: 20 }],
+  lines: [{ id: "line", material_id: "malt", qty_ordered: 4, qty_received: 0, qty_open: 4, expected_lot_code: "NL26-M123", unit_cost_cents: 2850,
+    material: { name: "Malt", purchase_uom: "sack", purchase_uom_factor: 55, base_uom: "lb", lot_tracked: true } }],
+  model: { title: "PO-0001", state: "sent", closure: "cancel" as const },
+};
+function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
+  harness.cursor = 0;
+  const tree = ReceiveForm(input);
+  const [form, closure] = tree.props.children;
+  const view = form.props.children;
+  const controls: ReceivePoControls = view.props.controls;
+  return { form, closure, view, controls };
+}
+describe("live receiving commands", () => {
+  it.each(["received", "cancelled"])("refuses a receipt submission in %s state", state => {
+    receiptForm({ ...receiptProps, model: { title: "Closed PO", state } }).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+  it("does not post just the valid lines when another count has a fifth decimal", () => {
+    const input = { ...receiptProps, lines: [...receiptProps.lines, { ...receiptProps.lines[0], id: "second" }] };
+    receiptForm(input).controls.quantity("second", "2.00001");
+    const { form, view } = receiptForm(input);
+    expect(view.props.model.tape).toHaveLength(1);
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+  it("sends every correction count with its reason and leaves frozen lot years alone", () => {
+    const input = { ...receiptProps, correctionReceiptId: "original", model: {
+      title: "Correct receipt", state: "correction", locationId: "loc", binId: "bin",
+    } };
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+    receiptForm(input).controls.reason?.("Two sacks counted twice");
+    receiptForm(input).controls.quantity?.("line", "2");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["correct_purchase_receipt", {
+      receiptId: "original", reason: "Two sacks counted twice", locationId: "loc", binId: "bin",
+      lines: [{ poLineId: "line", qtyCounted: 2, unitCostCents: 2850, lotCode: "NL26-M123", bestBy: undefined, cropYear: undefined }],
+    }]);
+  });
+  it("closes only the outstanding remainder through its reason-bearing sibling form", () => {
+    const input = { ...receiptProps, model: { title: "Partial PO", state: "partially_received", closure: "short" as const } };
+    receiptForm(input).controls.closureReason?.("Remainder unavailable");
+    receiptForm(input).closure.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["close_purchase_order_short", { poId: "po", reason: "Remainder unavailable" }]);
+  });
+  it("posts partial counts and actual costs to the selected bin, then opens the committed receipt", () => {
+    harness.run.mockImplementation((_name, _input, success) => { success?.({ receipt_id: "receipt" }); return Promise.resolve(true); });
+    receiptForm().controls.quantity?.("line", "1.5");
+    receiptForm().controls.cost?.("line", "19.41");
+    receiptForm().controls.location?.("other");
+    const { form, view } = receiptForm();
+    expect(view.props.model.binId).toBe("cold");
+    expect(view.props.model.tape[0][0]).toContain("+82.5 lb Malt");
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["receive_purchase_order", {
+      poId: "po", locationId: "other", binId: "cold", receivedOn: "2026-12-30",
+      lines: [{ poLineId: "line", qtyCounted: 1.5, unitCostCents: 1941, lotCode: "NL26-M123", bestBy: undefined, cropYear: 2026 }],
+    }]);
+    expect(harness.push).toHaveBeenCalledWith("/purchase-orders/po?receipt=receipt");
+  });
+  it("keeps closure in a sibling form, requires a reason, and never receives when it is submitted", () => {
+    receiptForm().closure.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+    receiptForm().controls.closureReason?.("Vendor cancelled");
+    receiptForm().closure.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["cancel_purchase_order", { poId: "po", reason: "Vendor cancelled" }]);
+  });
+  it("does not navigate on receipt failure and keeps the operator's counts available", () => {
+    harness.run.mockResolvedValue(false);
+    receiptForm().controls.quantity?.("line", "2.25");
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.push).not.toHaveBeenCalled();
+    expect(receiptForm().view.props.model.lines[0].qty).toBe("2.25");
+  });
+});

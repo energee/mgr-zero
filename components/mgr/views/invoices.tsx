@@ -1,8 +1,7 @@
 // components/mgr/views/invoices.tsx — the staff Invoices register, drawn by the
 // shared RecordTable from structured invoice facts; financial detail is never
-// recovered from display text. The document number is each row's one link; a
-// row without an href (the inventory) draws it as an inert tap. Filters and
-// invoices lead; healthy QuickBooks status follows. Eligible rows carry Record payment.
+// recovered from display text. The document number is each row's one link. Filters and
+// invoices lead; QuickBooks setup follows. Eligible balances carry Record payment.
 // A customer filter (from the customer page's Open balance) names the customer with Clear.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -33,15 +32,18 @@ function accounting(row: InvoiceListRow) {
   </div>;
 }
 
-/** A row's Record payment control: the live form from the caller; null for a
- *  viewer who may not record payments; undefined (the inventory) the inert button. */
+/** Pass null for viewers who may not record payments. */
 type RecordPaymentSlot = null | ((row: InvoiceListRow) => ReactNode);
 
-/** The Payment fact, with Record payment under it on a row that takes one. */
-function payment(row: InvoiceListRow, recordPayment: RecordPaymentSlot | undefined) {
-  if (row.paymentBalanceCents == null || recordPayment === null) return row.payment;
+/** Keep MGR's manual payment action beside the amount it can settle. */
+function balance(row: InvoiceListRow, recordPayment: RecordPaymentSlot | undefined) {
+  if (row.paymentBalanceCents == null || recordPayment === null) return row.balance.value;
   const action = recordPayment ? recordPayment(row) : <Button variant="outline" size="sm" type="button">Record payment</Button>;
-  return <div key="payment" className="flex min-w-0 flex-col items-start gap-1">{row.payment}{action}</div>;
+  return <div key="balance" className="flex min-w-0 flex-col gap-1">
+    <span>{row.balance.value}</span>
+    {action}
+    <span className="text-xs text-muted-foreground">Manual payment in MGR</span>
+  </div>;
 }
 
 function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayment?: RecordPaymentSlot }) {
@@ -51,16 +53,15 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
     rows={rows.map(row => ({
       key: row.id,
       href: row.href,
-      to: "Invoice",
       // INV- already says invoice; only the exception is labeled.
       note: row.document.kind === "credit_memo" ? "Credit memo" : undefined,
       cells: [
         row.document.number,
         row.customer,
         total(row),
-        row.balance.value,
+        balance(row, recordPayment),
         row.overdue ? <Fragment key="due">{E.status("Overdue", "w")} {row.due.value}</Fragment> : row.due.value,
-        payment(row, recordPayment),
+        row.payment,
         accounting(row),
       ],
       // Money by its cents and Due by its day, so the local subtotal line, an
@@ -78,19 +79,16 @@ function emptyRegister(status: InvoiceFilter | undefined, customer: string | und
   return E.blank({ title: "No invoices yet" });
 }
 
-/** The staff Invoices register. `sync` is the manual sync control: the live
- *  page passes its QboSyncButton, the inventory a QboSyncView with fixture
- *  status; omitted, a static QboSyncView is drawn. `statusOptions` supplies
- *  linked live filters or inert fixture choices. `recordPayment` supplies
- *  the live payment form; omitted draws the inert button, null hides it.
- *  `customer` names the customer list_invoices was filtered to. */
+/** The register receives its sync control, status filters and payment forms. `customer` identifies the list_invoices filter. */
 export function InvoicesView({ rows, backHref, connection, sync, pagination, status, statusOptions = invoiceStatusOptions(false), recordPayment, customer }: { pagination?: HistoryNavigationProps; rows: InvoiceListRow[]; backHref?: string; connection?: { connected: boolean; configured?: boolean; reconnect?: boolean; detail: string; connectHref?: string; canConnect: boolean }; sync?: ReactNode; status?: InvoiceFilter; statusOptions?: ScopeOption[]; recordPayment?: RecordPaymentSlot; customer?: { name: string; clearHref?: string } }) {
   let connectAction: ReactNode = null;
-  if (connection && !connection.connected) {
-    if (connection.configured === false) connectAction = E.act("Connect", "attention", undefined, undefined, true);
-    else if (connection.canConnect) connectAction = E.act("Connect", "attention", connection.connectHref);
-    else connectAction = "Admin must connect";
+  if (connection && !connection.connected && connection.configured !== false) {
+    if (connection.canConnect && connection.connectHref) connectAction = E.act("Connect", "attention", connection.connectHref);
+    else if (!connection.canConnect) connectAction = "Admin must connect";
   }
+  let connectionState = "not connected";
+  if (connection?.connected) connectionState = "connected";
+  else if (connection?.reconnect) connectionState = "needs reconnect";
   const quickbooks = <>
     {connection ? E.row("QuickBooks", connection.detail, connectAction, connection.connected ? "ok" : "w", QuickBooksMark) : E.fld("QuickBooks", "Financial actions require Admin or Sales")}
     {connection && !connection.connected && connection.configured === false && <p className="text-sm text-muted-foreground">{integrationUnavailableReason.quickbooks}</p>}
@@ -99,13 +97,18 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
   </>;
   return <>
     {E.back("More", "Invoices", undefined, backHref)}
-    {/* A missing connection is a next step, so it leads; a healthy status follows the rows. */}
-    {connection && !connection.connected && quickbooks}
-    {(rows.length > 0 || status || customer) && <ScopePick label="Show" value={status ?? "all"} options={statusOptions} />}
-    {customer && <CustomerScope {...customer} to="Invoices" />}
-    {connection && !connection.connected && connection.reconnect && E.info("Payment status may be stale until QuickBooks is reconnected and synced.")}
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      {(rows.length > 0 || status || customer) && <div className="w-full md:w-64"><ScopePick label="Show" value={status ?? "all"} options={statusOptions} /></div>}
+      {connection && <p className="pb-2 text-sm text-muted-foreground">
+        QuickBooks {connectionState}
+        {recordPayment !== null && " · Manual payments available in MGR"}
+      </p>}
+    </div>
+    {customer && <CustomerScope {...customer} />}
+    {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until QuickBooks is reconnected and synced.</p>}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name)}
     <HistoryNavigation {...pagination} />
-    {(!connection || connection.connected) && quickbooks}
+    {recordPayment !== null && <p className="text-sm text-muted-foreground">Payments recorded here stay in MGR. QuickBooks sync is separate and does not record a manual payment.</p>}
+    {quickbooks}
   </>;
 }

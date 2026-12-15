@@ -994,13 +994,17 @@ defineQuery({
 
 defineCommand({
   name: "complete_batch",
-  description: "Close a brewed batch and its open occupancies; beer still in tanks at the threshold requires confirmInTankBbl equal to the previewed inTankBbl being written off as loss",
+  description: "Close a brewed batch and its open occupancies; beer still in tanks at the threshold requires confirmInTankBbl equal to the previewed inTankBbl being written off as loss. With completedOn the tanks end on that earlier day, so the next brew in them can be dated then, and the write-off is reported on that day",
   compensation: "Cannot be undone; a batch never reopens, but reattribute_loss can reclassify its loss.",
-  input: z.object({ batchId: z.string().uuid(), confirmInTankBbl: z.number().nonnegative().optional() }),
+  input: z.object({
+    batchId: z.string().uuid(),
+    confirmInTankBbl: z.number().nonnegative().optional(),
+    completedOn: isoDate.optional().describe("The day the tanks were emptied, when it was not today: not in the future, not before the tanks held the beer, and not before a later reading, transfer, adjustment, addition, brew turn or packaged lot"),
+  }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("complete_batch", {
     p_brewery: ctx.breweryId, p_batch: i.batchId, p_request_id: execution.requestId,
-    p_confirm_in_tank_bbl: i.confirmInTankBbl,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_on: i.completedOn,
   })),
 });
 

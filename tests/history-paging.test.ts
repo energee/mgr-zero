@@ -1,5 +1,5 @@
 import { beforeAll, expect, it } from "vitest";
-import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
+import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import type { NumberedHistoryPage } from "@/lib/commands/history";
 import "@/lib/commands/all";
@@ -28,6 +28,11 @@ beforeAll(async () => {
     ...common, id, customer_id, ...(id === ids[0] ? { paid_at: "2026-09-21T12:00:00Z" } : {}),
   })));
   if (invoices.error) throw invoices.error;
+  const { skuId } = await seedCatalog(brewery.id);
+  await admin.from("invoice_lines").insert(rows.map(({ id }) => ({
+    brewery_id: brewery.id, invoice_id: id, sku_id: skuId,
+    description: "Beer", qty: 1, unit_price_cents: 100,
+  }))).throwOnError();
 });
 
 for (const name of ["list_orders", "list_invoices", "portal_orders", "portal_invoices"]) {
@@ -69,7 +74,7 @@ for (const name of ["list_orders", "list_invoices", "portal_orders", "portal_inv
     expect(await runCommand(name, { ...input, page: 1_000_000, limit: 20 }, ctx))
       .toEqual({ rows: [], nextCursor: null, total: 55 });
     if (name === "list_invoices") {
-      expect(middle.rows[0]).toMatchObject({ subtotal_cents: 0, total_cents: 0, local_paid_cents: 0, was_pushed_to_qbo: false });
+      expect(middle.rows[0]).toMatchObject({ subtotal_cents: 100, total_cents: 100, local_paid_cents: 0, was_pushed_to_qbo: false });
     }
   });
 }

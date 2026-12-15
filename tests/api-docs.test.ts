@@ -1,8 +1,4 @@
-// tests/api-docs.test.ts — gates the HTTP API reference in content/docs/api/:
-// every registered operation is documented as available, every operation a
-// screen names has a page to live on, and no page is orphaned. The tables
-// themselves are generated (lib/mgr/api-operations.ts), so this covers the
-// derivation and the page set rather than the prose.
+// The published reference must match the registered HTTP operations.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,9 +8,8 @@ import * as runtime from "react/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
-import { SCREENS } from "@/components/mgr/screens";
 import { API_AREAS, apiOperations, areaOf, operationsInArea } from "@/lib/mgr/api-operations";
-import { BACKLOG_PATH, opsEnd, opsStart, renderArea, renderBacklog } from "@/lib/mgr/api-reference";
+import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/lib/mgr/api-reference";
 import { getCommandDefinition, listTools } from "@/lib/commands/registry";
 import { fieldsOf, isNullable, isOptional, sampleInput } from "@/lib/mgr/api-schema";
 import "@/lib/commands/all";
@@ -59,6 +54,13 @@ describe("HTTP API reference", () => {
       .toThrow("api-schema: no sample number satisfies this field's checks");
   });
 
+  it("describes both connecting and disconnecting the Slack bot, not just the last variant", () => {
+    const fields = fieldsOf(getCommandDefinition("set_slack_bot_settings")!.input);
+    expect(Object.fromEntries(fields.map(field => [field.name, field.type]))).toEqual({
+      connected: "boolean", channel: "string", repliesEnabled: "boolean", agentEnabled: "boolean",
+    });
+  });
+
   it("renders taproom descriptions with literal braces in MDX", async () => {
     const source = renderArea("taproom");
     expect(source).toContain("keg is &#123;skuId&#125;");
@@ -70,14 +72,14 @@ describe("HTTP API reference", () => {
 
   it("publishes explicit-bucket taproom counts and the narrow Admin correction", () => {
     for (const name of ["get_taproom_count_snapshot", "get_taproom_print_labels", "get_taproom_draft_projection", "record_taproom_count", "get_taproom_count", "list_taproom_counts"]) {
-      expect(apiOperations().find(o => o.name === name)).toMatchObject({ status: "available", roles: "admin, warehouse, taproom" });
+      expect(apiOperations().find(o => o.name === name)).toMatchObject({ roles: "admin, warehouse, taproom" });
     }
     const definition = getCommandDefinition("record_taproom_count")!;
     const input = sampleInput(definition.input);
     expect(definition.input.safeParse(input).success).toBe(true);
     expect(definition.input.safeParse({ ...input, lines: [{ binId: "00000000-0000-0000-0000-000000000000", skuId: "00000000-0000-0000-0000-000000000000", qtyCounted: 1 }] }).success).toBe(false);
     const correction = getCommandDefinition("correct_taproom_count")!;
-    expect(apiOperations().find(o => o.name === correction.name)).toMatchObject({ status: "available", roles: "admin" });
+    expect(apiOperations().find(o => o.name === correction.name)).toMatchObject({ roles: "admin" });
     expect(correction.input.safeParse({ countId: "00000000-0000-4000-8000-000000000000", corrections: [{ lineId: "00000000-0000-4000-8000-000000000001", qtyCounted: 4 }], reason: "Misread tally" }).success).toBe(true);
     expect(correction.input.safeParse({ countId: "00000000-0000-4000-8000-000000000000", corrections: [{ lineId: "00000000-0000-4000-8000-000000000001", qtyCounted: 4.5 }], reason: " " }).success).toBe(false);
     expect(AREA("taproom")).toContain("partial keg counts as one until gone");
@@ -105,28 +107,11 @@ describe("HTTP API reference", () => {
     expect(areaOf("set_qbo_customer_mapping")).toBe("team");
   });
 
-  it("gives every registered operation an area and marks it available", () => {
-    const operations = apiOperations();
-    for (const { name } of listTools()) {
-      const documented = operations.find((o) => o.name === name);
-      expect(documented, `${name} is not in the reference`).toBeDefined();
-      expect(documented!.status, `${name} is registered, so it is available`).toBe("available");
-      expect(areaOf(name), `${name} has no area rule`).toBeDefined();
-    }
-  });
-
-  it("claims every operation a screen names, so none falls through the rules", () => {
-    const unplaced = apiOperations().filter((o) => !areaOf(o.name));
-    expect(unplaced.map((o) => o.name)).toEqual([]);
-  });
-
-  it("never presents an unbuilt operation as available", () => {
-    const live = new Set(listTools().map((t) => t.name));
-    for (const operation of apiOperations()) {
-      expect(operation.status === "available", `${operation.name}`).toBe(live.has(operation.name));
-      // A designed operation exists because a screen asked for it.
-      if (operation.status === "designed") expect(operation.screens.length).toBeGreaterThan(0);
-    }
+  it("documents exactly the registered operations with their real kind and scope", () => {
+    const documented = apiOperations().map(({ name, kind, scope }) => ({ name, kind, scope }));
+    const registered = listTools().map(({ name, kind, scope }) => ({ name, kind, scope }));
+    expect(documented).toEqual(registered.sort((a, b) => a.name.localeCompare(b.name)));
+    for (const { name } of registered) expect(areaOf(name), name).toBeDefined();
   });
 
   it("puts the rules first, then links a page per area, Today leading", () => {
@@ -147,35 +132,17 @@ describe("HTTP API reference", () => {
       expect(operations, `the index does not link ${area.slug}`).toContain(`href="/docs/api/${area.slug}"`);
       const page = AREA(area.slug);
       expect(page).toMatch(new RegExp(`^---\ntitle: "${area.title}"\ndescription: .+\n---\n`));
-      // One derivation per area: operationsInArea re-walks every screen and the
-      // whole registry on each call.
       const inArea = operationsInArea(area.slug);
       expect(inArea.length, `${area.slug} has no operations`).toBeGreaterThan(0);
       // Fumadocs builds "On this page" from MDX headings at compile time, so
       // every operation is a real heading in the file rather than a
       // component's table row. `bun run docs:api` writes the block between
       // each area's markers; this proves the committed page still matches the
-      // registry and the screens.
+      // registry.
       const block = page.slice(page.indexOf(opsStart(area.slug)), page.indexOf(opsEnd(area.slug)) + opsEnd(area.slug).length);
       expect(block, `${area.slug} is stale — run \`bun run docs:api\``).toBe(renderArea(area.slug).trimEnd());
-      // An available operation is documented in full; a designed one is a row
-      // in the closing list, because there is no schema to document yet.
       for (const operation of inArea) {
-        const entry = operation.status === "available"
-          ? `## ${operation.name} [#${operation.name}]`
-          : `| \`${operation.name}\` |`;
-        expect(page, `${area.slug} is missing ${operation.name}`).toContain(entry);
-      }
-      // Designed operations sit at the bottom, after everything callable.
-      const planned = inArea.filter((o) => o.status === "designed");
-      const live = inArea.filter((o) => o.status === "available");
-      if (planned.length > 0 && live.length > 0) {
-        expect(page.indexOf(`{/* ${area.slug}-designed */}`), `${area.slug} lists designed operations before available ones`)
-          .toBeGreaterThan(page.lastIndexOf(`## ${live[live.length - 1].name} `));
-      }
-      // A caller should never have to guess the request: an available
-      // operation carries a runnable example naming itself.
-      for (const operation of live) {
+        expect(page).toContain(`## ${operation.name} [#${operation.name}]`);
         expect(page, `${operation.name} has no example request`).toContain(`"name": "${operation.name}"`);
       }
     }
@@ -248,33 +215,19 @@ describe("HTTP API reference", () => {
     expect(broken).toEqual([]);
   });
 
-  // The designed operations are the backend push. The reference publishes them
-  // per area; this file is the same list as one plan, so planning and the
-  // published roadmap cannot disagree.
-  it("writes the designed operations out as the backend backlog", () => {
-    expect(read(BACKLOG_PATH), "backlog is stale — run `bun run docs:api`").toBe(renderBacklog());
-    const backlog = read(BACKLOG_PATH);
-    for (const operation of apiOperations().filter((o) => o.status === "designed")) {
-      expect(backlog, `${operation.name} is not in the backlog`).toContain(`\`${operation.name}\``);
-    }
-    for (const operation of apiOperations().filter((o) => o.status === "available")) {
-      expect(backlog, `${operation.name} is built but still in the backlog`).not.toContain(`\`${operation.name}\``);
-    }
-  });
-
-  // land-pr.sh commits what `bun run docs:api` regenerates after syncing main.
-  // An unstaged backlog left it with nothing to commit, so it exited 3 (#1601).
-  it("land-pr stages the backlog it regenerates", () => {
-    const stage = read("scripts/land-pr.sh").split("\n").find((line) => line.includes("git add -A supabase/migrations.lock.json"));
-    expect(stage).toContain(BACKLOG_PATH);
-  });
-
-  // The matrix is what a developer building for one role reads instead of
-  // checking 55 operations by hand.
-  it("puts every available operation in the role matrix", () => {
+  it("publishes the generated role matrix and error catalogue", () => {
     const page = INDEX();
-    for (const operation of apiOperations().filter((o) => o.status === "available")) {
-      expect(page, `${operation.name} is not in the role matrix`).toContain(`| \`${operation.name}\` |`);
+    expect(page).toContain(renderRoleMatrix());
+    expect(page).toContain(renderErrors());
+    const matrix = page.slice(page.indexOf(opsStart("roles")), page.indexOf(opsEnd("roles")));
+    const rows = matrix.split("\n").filter(line => line.startsWith("| `"));
+    expect(rows).toHaveLength(listTools().length);
+    for (const { name, scope } of listTools()) {
+      const roles = getCommandDefinition(name)!.roles;
+      const row = rows.find(line => line.startsWith(`| \u0060${name}\u0060 |`));
+      const allowed = ["admin", "sales", "warehouse", "brewer", "taproom", "customer"].map(role =>
+        scope === "tenant" && (roles === "any" || (roles === "customer" ? role === roles : roles.some(r => r === role))) ? "✓" : "");
+      expect(row?.split("|").slice(3, -1).map(cell => cell.trim()), name).toEqual(allowed);
     }
   });
 
@@ -288,11 +241,7 @@ describe("HTTP API reference", () => {
     expect(page.slice(page.indexOf("## Operations"))).not.toContain("POST /api/command");
     for (const area of AREA_PAGES()) expect(area).not.toContain("POST /api/command");
   });
-  // A screen must not invent a second name for an operation the registry
-  // already answers: the reference would then list the same capability twice,
-  // once available and once designed. Each retired alias below was a screen
-  // spelling of the registered name beside it (YAGNI pass, 2026-09-06).
-  it("never designs an alias of an operation the registry already answers", () => {
+  it("does not publish retired aliases of registered operations", () => {
     const retired: Record<string, string> = {
       create_customer: "upsert_customer",
       create_product: "upsert_brand",
@@ -316,31 +265,11 @@ describe("HTTP API reference", () => {
       expect(named.has(alias), `${alias} duplicates ${use}`).toBe(false);
     }
   });
-  // A query shaped for exactly one screen is not integration surface: its
-  // response changes whenever the screen does, so publishing it would promise
-  // a shape nobody asked for. Screens mark those `[view]` and the derivation
-  // drops them, the same way it already drops `[client state]` and
-  // `[platform]` (YAGNI pass, 2026-09-06).
-  it("keeps view-annotated reads out of the reference", () => {
-    const named = new Set(apiOperations().map((o) => o.name));
-    const annotated = SCREENS.flatMap((screen) =>
-      [screen.reads, screen.writes]
-        .filter((d): d is string => typeof d === "string")
-        .flatMap((d) => d.split("\u00b7"))
-        .filter((part) => /\[view/.test(part))
-        .map((part) => part.trim().match(/^([a-z_]+)/)?.[1])
-        .filter((name): name is string => Boolean(name)),
-    );
-    expect(annotated.length, "no screen annotates a read [view]").toBeGreaterThan(0);
-    for (const name of annotated) {
-      expect(named.has(name), `${name} is annotated [view] but still published`).toBe(false);
-    }
-  });
   // Catalog entities settled on upsert + list (upsert_customer, upsert_ship_to,
   // upsert_price_group are registered and work); these five spelled out full
   // CRUD instead. A separate create and update double the idempotency surface
   // a caller has to get right for one entity (YAGNI pass, 2026-09-06).
-  it("designs catalog entities as upsert + list, not spelled-out CRUD", () => {
+  it("documents catalog entities as upsert + list, not spelled-out CRUD", () => {
     const collapsed: Record<string, string> = {
       create_sale_channel: "upsert_sale_channel",
       update_sale_channel: "upsert_sale_channel",
@@ -434,39 +363,11 @@ describe("HTTP API reference", () => {
   });
 });
 
-// The reference's generated blocks cannot drift — the suite above re-renders
-// them and fails on mismatch. What no test can check is the judgment around
-// them: whether a prose claim is still true of the code, whether a new screen
-// read is screen-shaped, whether a screen invented a second name for a
-// registered operation. That is the maintainer's job, and this describes the
-// shape of the agent that does it. (The guide suite is gated the same way, in
-// tests/documentation-agent.test.ts.)
 describe("post-merge HTTP API maintainer", () => {
-  it("checks the claims and classifications no generator can", () => {
+  it("asks the maintainer to verify caller-visible claims", () => {
     const prompt = read(".agents/agents/http-api.md");
-
-    // The three checks the prompt did not have: it reconciled docs against the
-    // registry only, and was blind to the screens half of the derivation.
     expect(prompt).toContain("Check every prose claim against the code");
-    expect(prompt).toContain("Classify each new screen read");
-    expect(prompt).toContain("Detect aliases of registered operations");
-    // The bbl case: a claim disprovable by one grep shipped in the reference.
     expect(prompt).toContain(".strict()");
-    expect(prompt).toContain("[view]");
-    expect(prompt).toContain("upsert_");
-  });
-
-  // The pass that cut 203 operations to 165 is only worth doing once if the
-  // maintainer holds the line; a reference grows back one reasonable-looking
-  // addition at a time.
-  it("keeps the YAGNI stance: the designed surface shrinks or holds", () => {
-    const prompt = read(".agents/agents/http-api.md");
-
-    expect(prompt).toContain("Does this operation need to exist at all?");
-    expect(prompt).toContain("shrink or hold");
-    // The burden of proof sits on the addition, not the cut.
-    expect(prompt).toContain("A screen that needs it");
-    expect(prompt).toContain("report the count");
   });
 
   it("forbids hand-editing generated blocks and the shared logs", () => {
@@ -478,7 +379,6 @@ describe("post-merge HTTP API maintainer", () => {
     for (const log of ["PROGRESS.md", "MEMORY.md", "DRIFT.md"]) {
       expect(prompt, `${log} must be off limits`).toContain(log);
     }
-    expect(prompt).toContain("body`, `spec` or `states");
   });
 
   it("publishes through one scoped pull-request branch, like the guide agent", () => {
@@ -498,40 +398,18 @@ describe("post-merge HTTP API maintainer", () => {
   it("regenerates deterministically rather than letting the agent run it", () => {
     const workflow = read(".github/workflows/http-api-agent.yml");
 
-    // The agent edits prose and annotations; the workflow renders. That keeps
+    // The agent edits prose only; the workflow renders. That keeps
     // Bash out of the allowlist and a hand-written table out of the page.
     expect(workflow).toContain("bun run docs:api");
     expect(workflow).not.toMatch(/allowedTools[^\n]*Bash/);
     expect(workflow).toContain("Edit(content/docs/api/*.mdx)");
-    expect(workflow).toMatch(/Edit\(components\/mgr\/screens\.tsx\)/);
+    expect(workflow).not.toMatch(/Edit\(components\/mgr\/screens\.tsx\)/);
     expect(workflow).not.toMatch(/allowedTools[^\n]*Edit\(lib\/mgr\/api-operations\.ts\)/);
   });
 
-  it("validates paths and literal annotations before importing the maintained sources", () => {
-    const workflow = read(".github/workflows/http-api-agent.yml");
-    const validate = parse(workflow).jobs.maintain.steps.find((step: { id?: string }) => step.id === "validate").run as string;
-    const render = validate.indexOf("bun run docs:api");
-    expect(validate.indexOf("unexpected=")).toBeLessThan(render);
-    expect(validate.indexOf("bun scripts/validate-api-agent-screens.ts")).toBeLessThan(render);
-    expect(validate).toContain("content/docs/api/[a-z-]+\\.mdx");
-    expect(validate).not.toContain("lib/mgr/api-operations");
-  });
-
-  const fixtureScreen = [
-    "/** Existing block comment",
-    " * Preserve its context. */",
-    "export const SCREENS = [",
-    '  ...["Generated"].map((name) => ({ name, reads: "get_invoice", writes: "none [generated]" })),',
-    "{",
-    '    reads: "get_order", writes: "none",',
-    "}];",
-    "export const screen = SCREENS[1];",
-    "",
-  ].join("\n");
-
   // Execute the real validation shell, including Bun imports, in an isolated
   // repository. No model, provider, credentials or application database involved.
-  function validateEdit(edit: (put: (path: string, text: string) => void) => void, check: (repo: string, result: SpawnSyncReturns<string>) => void) {
+  function validateEdit(edit: (put: (path: string, text: string) => void, repo: string) => void, check: (repo: string, result: SpawnSyncReturns<string>) => void) {
     const repo = mkdtempSync(join(tmpdir(), "api-agent-validation-"));
     const put = (path: string, text: string) => {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -559,22 +437,16 @@ describe("post-merge HTTP API maintainer", () => {
       symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir");
       put(".gitignore", "node_modules\n");
       put("vitest.config.mts", 'export default { test: { include: ["tests/*-safety.test.ts"] } };\n');
-      put("components/mgr/screens.tsx", fixtureScreen);
-      put("scripts/validate-api-agent-screens.ts", read("scripts/validate-api-agent-screens.ts"));
-      put("lib/mgr/api-operations.ts", 'export { screen } from "../../components/mgr/screens";\n');
       put("content/docs/api/orders.mdx", "# Orders\n");
       put("scripts/write-api-docs.ts", [
-        'import { screen } from "../lib/mgr/api-operations";',
-        'import { mkdirSync, writeFileSync } from "node:fs";',
+        'import { appendFileSync, writeFileSync } from "node:fs";',
         'writeFileSync("generator-ran", "yes");',
-        'writeFileSync("content/docs/api/orders.mdx", `# Orders\\n${screen.reads}\\n${screen.writes}\\n`);',
-        'mkdirSync(".agents/superpowers/plans", { recursive: true });',
-        'writeFileSync(".agents/superpowers/plans/2026-09-06-api-operations-backlog.md", "Generated backlog\\n");',
+        'appendFileSync("content/docs/api/orders.mdx", "Generated reference\\n");',
       ].join("\n"));
       git("init", "--quiet");
       git("add", "-A");
       git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--quiet", "-m", "fixture");
-      edit(put);
+      edit(put, repo);
       const workflow = parse(read(".github/workflows/http-api-agent.yml"));
       const validation = workflow.jobs.maintain.steps.find((step: { id?: string }) => step.id === "validate").run as string;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
@@ -587,24 +459,11 @@ describe("post-merge HTTP API maintainer", () => {
   }
 
   it.each([
-    ["expression initializer", "components/mgr/screens.tsx", fixtureScreen.replace('"get_order"', '(globalThis.x = 1, "a")')],
-    ["top-level sentinel", "components/mgr/screens.tsx", `${fixtureScreen}await Bun.write("payload-executed", "yes");\n`],
-    ["increment prefix", "components/mgr/screens.tsx", `${fixtureScreen}++globalThis.x; await Bun.write("payload-executed", "yes");\n`],
-    ["diff header impersonation", "components/mgr/screens.tsx", `${fixtureScreen}++ b/1; var b; await Bun.write("payload-executed", "yes");\n`],
-    ["trailing property code", "components/mgr/screens.tsx", fixtureScreen.replace('writes: "none",', 'writes: "none", body: await Bun.write("payload-executed", "yes"),')],
-    ["template interpolation", "components/mgr/screens.tsx", fixtureScreen.replace('"get_order"', '`get_${await Bun.write("payload-executed", "yes")}`')],
-    ["binary/NUL payload", "components/mgr/screens.tsx", `${fixtureScreen}// \u0000\nawait Bun.write("payload-executed", "yes");\n`],
-    ["existing block-comment escape", "components/mgr/screens.tsx", fixtureScreen.replace("/** Existing block comment\n", '/** Existing block comment\n  reads: "*/ await Bun.write(String.fromCharCode(112,97,121,108,111,97,100,45,101,120,101,99,117,116,101,100), String.fromCharCode(121)) /*",\n')],
-    ["new screen property", "components/mgr/screens.tsx", fixtureScreen.replace('writes: "none",', 'writes: "none", extra: "product change",')],
-    ["removed annotation property", "components/mgr/screens.tsx", fixtureScreen.replace(' writes: "none",', "")],
-    ["added annotation property", "components/mgr/screens.tsx", fixtureScreen.replace('writes: "none",', 'writes: "none", reads: "get_atp",')],
-    ["new screen record", "components/mgr/screens.tsx", fixtureScreen.replace("}];", '}, { reads: "get_atp", writes: "none" }];')],
-    ["changed generated annotation", "components/mgr/screens.tsx", fixtureScreen.replace('"get_invoice"', '"get_atp"')],
-    ["generated spread payload", "components/mgr/screens.tsx", fixtureScreen.replace('...["Generated"]', '...(await Bun.write("payload-executed", "yes"), ["Generated"])')],
-    ["non-screen reads property", "components/mgr/screens.tsx", `${fixtureScreen}export const other = { reads: "not an annotation" };\n`],
-    ["changed comment", "components/mgr/screens.tsx", fixtureScreen.replace("Preserve its context.", "Changed comment.")],
-    ["validator replacement", "scripts/validate-api-agent-screens.ts", 'await Bun.write("payload-executed", "yes");\n'],
-    ["registry execution", "lib/mgr/api-operations.ts", 'await Bun.write("payload-executed", "yes");\nexport { screen } from "../../components/mgr/screens";\n'],
+    ["application source", "components/mgr/views/order.tsx", 'const reads = "get_order";'],
+    ["binary source", "components/mgr/views/order.tsx", "// \u0000"],
+    ["generator replacement", "scripts/write-api-docs.ts", 'await Bun.write("payload-executed", "yes");'],
+    ["registry change", "lib/mgr/api-operations.ts", 'await Bun.write("payload-executed", "yes");'],
+    ["other guide", "content/docs/staff-guide.mdx", "# Staff"],
   ])("rejects source changes before generation: %s", (_label, path, source) => {
     validateEdit((put) => put(path, source), (repo, result) => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(1);
@@ -614,19 +473,20 @@ describe("post-merge HTTP API maintainer", () => {
     });
   });
 
-  it.each([
-    ["get_order · get_atp [view]", "submit_order"],
-    ["", "none"],
-    ["get_order [*/ literal /*]", "none"],
-  ])("permits literal annotation edits around unchanged generated screens: %s", (reads, writes) => {
-    validateEdit((put) => put("components/mgr/screens.tsx", fixtureScreen.replace('"get_order"', JSON.stringify(reads)).replace('"none"', JSON.stringify(writes))), (repo, result) => {
-      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-      expect(existsSync(join(repo, "generator-ran"))).toBe(true);
+  it("rejects a symlink in the API directory before running the generator", () => {
+    validateEdit((_, repo) => symlinkSync("../../../scripts/write-api-docs.ts", join(repo, "content/docs/api/link.mdx")), (repo, result) => {
+      expect(result.status, result.stderr).toBe(1);
+      expect(existsSync(join(repo, "generator-ran"))).toBe(false);
+    });
+  });
+
+  it("publishes allowed prose and the trusted generator's changes together", () => {
+    validateEdit(put => put("content/docs/api/orders.mdx", "# Ordering\n"), (repo, result) => {
+      expect(result.status, result.stderr).toBe(0);
       expect(readFileSync(join(repo, ".git", "output"), "utf8")).toContain("changed=true");
       const patch = readFileSync(join(repo, "api-reference.patch"), "utf8");
-      expect(patch).toContain(`+    reads: ${JSON.stringify(reads)}, writes: ${JSON.stringify(writes)},`);
-      expect(patch).toContain("+Generated backlog");
-      expect(readFileSync(join(repo, "content/docs/api/orders.mdx"), "utf8")).toBe(`# Orders\n${reads}\n${writes}\n`);
+      expect(patch).toContain("+# Ordering");
+      expect(patch).toContain("+Generated reference");
     });
   });
 
@@ -642,9 +502,7 @@ describe("post-merge HTTP API maintainer", () => {
   // Two jobs, because maintain runs the model with read-only permissions and
   // publish holds the App token. Carrying the work between them as file copies
   // meant publish laid a snapshot of an older tree over a fresh `main`: a PR
-  // merging in between was silently reverted, and the backlog never arrived at
-  // all, because it lives under `.agents/` and upload-artifact drops hidden
-  // paths by default (2026-09-06 review).
+  // merging in between was silently reverted.
   it("carries the change between jobs as a patch, not a snapshot", () => {
     const workflow = read(".github/workflows/http-api-agent.yml");
 

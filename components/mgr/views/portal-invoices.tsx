@@ -1,6 +1,4 @@
-// components/mgr/views/portal-invoices.tsx — Portal Invoice history. Live
-// passes linkRows so every row opens its invoice (an unpaid row by its number
-// and its total); inventory leaves Pay unlabeled. Rows come from toPortalInvoicesViewProps(portal_invoices).
+// Portal invoice history links each invoice by number and unpaid invoices by total too.
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -23,7 +21,7 @@ export function PortalInvoicesView({
 }: {
   pagination?: HistoryNavigationProps;
   model: PortalInvoicesViewModel;
-  /** Live list: every row opens its invoice; an unpaid row's total is a link too. Inventory draws Pay. */
+  /** Live list: every row opens its invoice; an unpaid row's total is a link too. */
   linkRows?: boolean;
 }) {
   return (

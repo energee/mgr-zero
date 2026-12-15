@@ -25,7 +25,7 @@ export function RouteView({ model, controls, busy = false, error, onSave, onDepa
   const reason = routeReason(value);
   const noStops = !model.stops?.length && E.blank({ title: "No stops ready for a route" }, undefined, E.act("Open orders", "primary", model.ordersHref));
   return <>
-    {E.back("Deliveries", model.title, undefined, model.backHref, "Routes")}
+    {E.back("Deliveries", model.title, undefined, model.backHref)}
     {noStops && !model.saved ? noStops : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onSave?.(); }}>
       <fieldset disabled={busy}><DatePicker label="Delivery date" value={value.date ?? ""} onChange={date => change({ date })} /></fieldset>
 

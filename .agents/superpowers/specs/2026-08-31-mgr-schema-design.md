@@ -615,7 +615,9 @@ is involved. idx on both occupancy columns.
 `occupancy_id → vessel_occupancies, bbl unconstrained numeric` with finite, nonzero and
 at-most-eight-decimal checks, `reason volume_adjustment_reason`, nullable
 `removal_class cellar_removal_class`, frozen `tax_treatment` / `dest_state`,
-`affects_occupancy bool`, at, note, created_by. Existing negative loss and dump rows map
+`affects_occupancy bool`, at, nullable `occurred_on date`, note, created_by. The removal
+reports date a row by `occurred_on`, or by the day it was recorded when that is null; only
+a completion dated on an earlier day writes it. Existing negative loss and dump rows map
 to loss and destruction; signed gain/measurement rows remain unclassified. Sample
 requires a two-letter state, Taproom freezes tax from the tenant channel whose immutable
 `system_code='taproom'`, and loss/destruction carry neither.
@@ -627,7 +629,7 @@ losses among them), and frozen positive production movements from closed runs. I
 unbrewed or already-completed batches, missing occupancy, nonpositive baselines, open
 packaging runs and negative residuals (and, per #808, beer still in open tanks unless the
 caller confirms the named volume). It closes all still-open scoped occupancies at one
-valid timestamp and appends one nonphysical generic-loss root only when the residual is
+valid timestamp (now, or the last instant of an earlier day given as `p_on`) and appends one nonphysical generic-loss root only when the residual is
 at least `greatest(0.05, baseline * 0.005)`. A deferred same-tenant reciprocal constraint
 proves that root is referenced by exactly one completed batch and belongs to that batch's
 occupancy scope. Nonphysical rows do not change `occupancy_volumes`; all other adjustment

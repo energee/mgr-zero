@@ -1,10 +1,4 @@
-// lib/mgr/repack-view.ts — the Repack sheet's model. The inventory draws the
-// fixture (lib/mgr/fixtures/packaging.ts); the live sheet derives the outbound
-// leg from the parent's composition through toRepackView, so nobody types both
-// halves and the two legs cannot disagree on volume. Like the cycle-count
-// model, the option lists and selected ids ride on the model when the sheet is
-// live; the fixture leaves them off and the view draws plain fields, except
-// the Lot picker, which both draw so its Untracked stock help shows (#1125).
+// lib/mgr/repack-view.ts — the Repack sheet's model. Derive both legs from the parent composition.
 // `lots` are the finished-goods lots the cases come out of (#613); the
 // four-packs keep the picked one.
 import { submitReason } from "@/lib/mgr/submit-reason";

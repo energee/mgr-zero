@@ -8,7 +8,8 @@ import { runCommand, listTools, getCommandDefinition } from "@/lib/commands/regi
 import "@/lib/commands/all";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { admin, asUser, ins, makeStaff, sql } from "./helpers";
+import { admin, asUser, ins, makeBrewery, makeStaff, sql } from "./helpers";
+import { client, connectAgent } from "./agent-oauth";
 import { day, now, fixtures, matrix, keys, tenantRows, type Fixture, type Table, type Row } from "./rls-fixtures";
 import { checkSchema, localEnvironment, localExpectation } from "../scripts/test-db-schema.mjs";
 
@@ -159,6 +160,173 @@ describe("taproom complete public RLS read boundary", () => {
   });
 });
 
+describe("Slack routine run boundary", () => {
+  const channel = "C12345678";
+  let brewery: string;
+  let person: { id: string; email: string };
+  let agent: { token: string; clientId: string; userId: string };
+  let otherAgent: { token: string };
+
+  beforeAll(async () => {
+    brewery = (await makeBrewery()).id;
+    person = await makeStaff(brewery);
+    agent = await connectAgent(person.email);
+    otherAgent = await connectAgent(person.email);
+    sql(`update public.breweries set agents_enabled=true where id='${brewery}';
+      insert into private.slack_bot_settings values('${brewery}','${channel}',true,true)`);
+  });
+
+  function seedRun(tenant = brewery) {
+    const id = crypto.randomUUID();
+    const first = crypto.randomUUID(), latest = crypto.randomUUID(), context = crypto.randomUUID(), followup = crypto.randomUUID();
+    const thread = `${Date.now()}.000001`;
+    const messages = [
+      { messageId: latest, ts: "1800000000.000002", user: "U1", text: "Latest request", context: false },
+      { messageId: context, ts: "1800000000.000003", user: "U1", text: "Context, not a new request", context: true },
+      { messageId: first, ts: "1800000000.000001", user: "U1", text: "First request", context: false },
+    ];
+    sql(`insert into private.slack_agent_runs(id,brewery_id,channel,thread_ts,messages,events)
+      values('${id}','${tenant}','${channel}','${thread}','${JSON.stringify(messages)}','[{"provider":"routine"}]');
+      insert into private.slack_messages(id,brewery_id,channel,ts,thread_ts,"user",text,queued,run_id,handled_at) values
+        ('${first}','${tenant}','${channel}','${id}-1','${thread}','U1','First request',false,'${id}',null),
+        ('${latest}','${tenant}','${channel}','${id}-2','${thread}','U1','Latest request',false,'${id}',null),
+        ('${context}','${tenant}','${channel}','${id}-3','${thread}','U1','Context',false,null,now()),
+        ('${followup}','${tenant}','${channel}','${id}-4','${thread}','U1','Followup',true,null,null)`);
+    return { id, first, latest, context, followup, messages, thread };
+  }
+
+  function step(id: string, tool: string, token = agent.token, tenant = brewery) {
+    return client(token).rpc("slack_routine_step", {
+      p_brewery: tenant, p_run: id, p_tool: tool,
+      p_purpose: tool === "reply_in_slack_thread" ? "confirm" : undefined,
+      p_command: tool === "propose_command" ? "create_location" : undefined, p_input: { name: "West", uses: ["warehouse"] },
+    });
+  }
+
+  async function success(id: string, event: Record<string, string>) {
+    await admin.rpc("record_slack_run", { p_id: id, p_event: event }).throwOnError();
+  }
+
+  it("returns only the claimed batch and handles every assigned message, not later arrivals", async () => {
+    const run = seedRun();
+    expect(await step(run.id, "list_slack_messages")).toMatchObject({
+      error: null, data: { messageId: run.latest, thread: run.thread, proposalId: null, messages: run.messages },
+    });
+    for (const tool of ["run_query", "find_operations", "describe_operation"]) {
+      const result = await step(run.id, tool);
+      expect(result).toMatchObject({
+        error: null, data: { messageId: run.latest, thread: run.thread, proposalId: null },
+      });
+      expect(result.data).not.toHaveProperty("messages");
+    }
+    expect(await step(run.id, "mark_slack_message_handled")).toMatchObject({
+      error: null, data: { messageId: run.latest, thread: run.thread, proposalId: null },
+    });
+    expect(sql(`select count(*) from private.slack_messages where run_id='${run.id}' and handled_at is not null and not queued;
+      select status || ':' || (finished_at is not null)::text from private.slack_agent_runs where id='${run.id}';
+      select (handled_at is null)::text || ':' || queued::text from private.slack_messages where id='${run.followup}'`))
+      .toEqual(["2", "completed:true", "true:true"]);
+    expect((await step(run.id, "run_query")).error?.code).toBe("MG409");
+  });
+
+  it("denies people, anonymous and service clients, non-Admins, and cross-tenant runs", async () => {
+    const run = seedRun();
+    for (const db of [await asUser(person.email), client(), admin]) {
+      expect((await db.rpc("slack_routine_step", {
+        p_brewery: brewery, p_run: run.id, p_tool: "list_slack_messages",
+      })).error?.code).toBe("42501");
+    }
+    const taproom = await makeStaff(brewery, "taproom");
+    const taproomAgent = await connectAgent(taproom.email);
+    expect((await step(run.id, "list_slack_messages", taproomAgent.token)).error?.code).toBe("42501");
+    const foreign = (await makeBrewery()).id;
+    sql(`update public.breweries set agents_enabled=true where id='${foreign}';
+      insert into private.slack_bot_settings values('${foreign}','${channel}',true,true)`);
+    const foreignRun = seedRun(foreign);
+    expect((await step(foreignRun.id, "list_slack_messages")).error?.code).toBe("MG404");
+    expect((await step(foreignRun.id, "list_slack_messages", agent.token, foreign)).error?.code).toBe("42501");
+    expect((await step(run.id, "create_location")).error?.code).toBe("42501");
+  });
+
+  it("pins the first actor and client, even before any side effect", async () => {
+    const run = seedRun();
+    expect((await step(run.id, "find_operations")).error).toBeNull();
+    expect((await step(run.id, "run_query", otherAgent.token)).error?.code).toBe("42501");
+    sql(`update private.slack_agent_runs set events=jsonb_set(events,'{1,actorId}',to_jsonb('${crypto.randomUUID()}'::text)) where id='${run.id}'`);
+    expect((await step(run.id, "run_query")).error?.code).toBe("42501");
+  });
+
+  it("rejects cancelled, expired, non-routine and old-channel runs", async () => {
+    for (const change of [
+      "status='cancelled'", "status='failed'", "created_at=now()-interval '3 minutes'",
+      "events='[]'::jsonb", "channel='COTHER123'",
+    ]) {
+      const run = seedRun();
+      sql(`update private.slack_agent_runs set ${change} where id='${run.id}'`);
+      expect((await step(run.id, "list_slack_messages")).error?.code).toBe(change.startsWith("channel") ? "MG404" : "MG409");
+    }
+    const run = seedRun();
+    sql(`update private.slack_bot_settings set agent_enabled=false where brewery_id='${brewery}'`);
+    try {
+      expect((await step(run.id, "run_query")).error?.code).toBe("MG409");
+    } finally {
+      sql(`update private.slack_bot_settings set agent_enabled=true where brewery_id='${brewery}'`);
+    }
+    sql(`update public.breweries set agents_enabled=false where id='${brewery}'`);
+    try {
+      expect((await step(run.id, "run_query")).error?.code).toBe("42501");
+    } finally {
+      sql(`update public.breweries set agents_enabled=true where id='${brewery}'`);
+    }
+  });
+
+  it("reserves one proposal and waits for proposal and reply success before completing", async () => {
+    const run = seedRun();
+    const attempts = await Promise.all([step(run.id, "propose_command"), step(run.id, "propose_command")]);
+    expect(attempts.filter(result => result.error === null)).toHaveLength(1);
+    expect(attempts.find(result => result.error)?.error?.code).toBe("MG409");
+    expect((await step(run.id, "reply_in_slack_thread")).error?.code).toBe("MG409");
+    expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
+    const proposalId = attempts.find(result => !result.error)!.data!.proposal!.id;
+    expect(sql(`select status,slack_thread_ts from public.agent_proposals where id='${proposalId}'`)).toEqual([`pending|${run.thread}`]);
+    expect(await client(agent.token).rpc("slack_routine_step", {
+      p_brewery: brewery, p_run: run.id, p_tool: "reply_in_slack_thread", p_purpose: "proposal",
+    })).toMatchObject({ error: null, data: { proposalId } });
+    expect((await step(run.id, "reply_in_slack_thread")).error?.code).toBe("MG409");
+    expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
+    await success(run.id, { replyTs: "1800000001.000001" });
+    expect(await step(run.id, "mark_slack_message_handled")).toMatchObject({
+      error: null, data: { proposalId, messageId: run.latest, thread: run.thread },
+    });
+  });
+
+  it("never retries an attempted reply or reaction and never proposes after replying", async () => {
+    const run = seedRun();
+    expect((await step(run.id, "reply_in_slack_thread")).error).toBeNull();
+    expect((await step(run.id, "propose_command")).error?.code).toBe("MG409");
+    expect((await step(run.id, "reply_in_slack_thread")).error?.code).toBe("MG409");
+    expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
+    expect((await step(run.id, "react_to_slack_message")).error).toBeNull();
+    expect((await step(run.id, "react_to_slack_message")).error?.code).toBe("MG409");
+    await success(run.id, { replyTs: "1800000001.000002" });
+    expect((await step(run.id, "mark_slack_message_handled")).error?.code).toBe("MG409");
+    await success(run.id, { emoji: "eyes" });
+    expect((await step(run.id, "mark_slack_message_handled")).error).toBeNull();
+  });
+
+  it("stops after a person manually handles any new message in the batch", async () => {
+    const run = seedRun();
+    expect((await step(run.id, "list_slack_messages")).error).toBeNull();
+    expect((await client(otherAgent.token).rpc("mark_slack_message_handled", {
+      p_brewery: brewery, p_message: run.first,
+    })).error).toBeNull();
+    for (const tool of ["run_query", "propose_command", "reply_in_slack_thread", "react_to_slack_message", "mark_slack_message_handled"]) {
+      expect((await step(run.id, tool)).error?.code).toBe("MG409");
+    }
+    expect(sql(`select handled_at is null from private.slack_messages where id='${run.latest}'`)).toEqual(["t"]);
+  });
+});
+
 // Existing real lifecycle matrix covers the other writes; this complements it,
 // rather than treating an invalid resource ID as proof of role authorization.
 it("classifies and rejects every remaining tenant RPC using owned resources", async () => {
@@ -209,6 +377,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     revoke_account_invitation: [B,consentInvite,R()], resend_account_invitation: [B,consentInvite,R()],
     record_keg_event: [B,f.pool.id,"half_bbl",1,"acquired",W,BIN,null,null,R()], update_keg_pool: [B,f.pool.id,name,null,null,0,true,R()], create_keg_pool: [B,name,"owned",null,null,0,R()],
     begin_chat_installation: [B,"slack","https://example.test/chat/callback","state",R()], begin_chat_reauthorization: [B,I,"https://example.test/chat/callback","state",R()],
+    get_slack_bot_settings: [B], set_slack_bot_settings: [B,"C12345678",true,false,false,R()],
+    list_slack_messages: [B], mark_slack_message_handled: [B,R()], reserve_slack_post: [B,R(),"Question?",false,null],
+    slack_routine_step: [B,R(),"list_slack_messages",null,null,null,null],
     begin_qbo_oauth: [B,"https://example.test/qbo/callback","state","connect",R(),["com.intuit.quickbooks.accounting"]], begin_qbo_invoice_sync: [B,R()], get_qbo_sync_status: [B],
     begin_square_oauth: [B,"https://example.test/square/callback","state","connect",R(),["ITEMS_READ","ITEMS_WRITE","MERCHANT_PROFILE_READ","ORDERS_READ"]],
     begin_square_catalog_sync: [B,R()],
@@ -224,7 +395,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     get_packaging_output_corrections: [B,readyRun.id],
     correct_packaging_run_outputs: [B,readyRun.id,null,"Correction",0,[],W,BIN,R()],
     close_packaging_run: [B,readyRun.id,0.0645,[{sku_id:SKU,qty_actual:1}],name,day,null,W,BIN,R(),[],"reviewed"],
-    complete_batch: [B,f.batch.id,R(),1],
+    complete_batch: [B,f.batch.id,R(),1,null],
     reattribute_loss: [B,(await admin.from("volume_adjustments").select("id").eq("brewery_id", B).eq("reason", "loss").limit(1).single()).data!.id,0.01,"destruction",null,R()],
     create_purchase_order: [B,VENDOR,day,null,[{material_id:MAT,qty_ordered:1,unit_cost_cents:100}],R()], create_recipe: [B,BRAND,name,null,R(),null],
     create_recipe_version: [B,f.recipe.id,[{name:"Sacc",kind:"infusion",tempF:152,minutes:60}],[],{},0.75,0.75,60,40,null,[{material_id:MAT,per_bbl_qty:1,stage:"mash"}],R()],
@@ -270,8 +441,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const readNames = ["list_agent_sessions","get_beer_overview_aggregates","trace_lot_ingredients","trace_material_lot","trace_lot_sources","trace_batch_lots","get_material_count_preview","list_my_invitations","get_order_email_status","get_batch_completion_preview","get_loss_review","get_pos_menu","get_pos_menu_item","get_taproom_draft_projection","get_taproom_variance","list_open_taps","list_tap_history","get_taproom_count_snapshot","get_taproom_print_labels","get_taproom_count","list_taproom_counts","taproom_can","staff_brewery_rows","keg_bin_on_hand_rows","taproom_on_hand_rows","pos_order_versions","get_chat_integration_health","get_chat_link_intent","list_chat_user_links","generate_compliance_report","get_today_items","is_staff_of","my_brewery_ids","my_staff_brewery_ids","my_customer_ids","portal_availability","portal_brand_rows","portal_cola_label_image","portal_brewery_rows","portal_customer_rows","portal_invoice_rows","portal_keg_deposit_rows","portal_order_event_rows","portal_order_rows","portal_shipment_rows","portal_sku_price_rows","portal_schedule_rows","staff_roles","has_staff_role","today_live_reasons","list_team_members","list_customer_users","customers_missing_portal_email","list_chat_conversations","get_chat_history"];
   readNames.push("order_packaging_shortfall_rows");
   readNames.push("get_keg_report_aging");
-  // list_invoices and get_invoice read the QuickBooks push facts through it (#1045).
-  readNames.push("invoice_push_facts");
+  // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
+  readNames.push("invoice_has_unpaid_balance", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
@@ -303,7 +474,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const readSignatures = ["list_agent_sessions(uuid,uuid)","get_beer_overview_aggregates(uuid)","trace_lot_ingredients(uuid,uuid)","trace_material_lot(uuid,uuid)","trace_lot_sources(uuid,uuid)","trace_batch_lots(uuid,uuid)","get_material_count_preview(uuid,uuid,uuid,jsonb)","list_my_invitations()","get_order_email_status(uuid,uuid)","get_batch_completion_preview(uuid,uuid)","get_loss_review(uuid,date,date)","get_pos_menu(uuid,text)","get_pos_menu_item(uuid,text,uuid,uuid)","get_taproom_draft_projection(uuid,uuid)","get_taproom_variance(uuid,uuid,integer)","list_open_taps(uuid,uuid)","list_tap_history(uuid,uuid)","get_taproom_count_snapshot(uuid,uuid)","get_taproom_print_labels(uuid,uuid,text)","get_taproom_count(uuid,uuid)","list_taproom_counts(uuid,uuid)","taproom_can(uuid,text)","staff_brewery_rows()","keg_bin_on_hand_rows()","taproom_on_hand_rows()","pos_order_versions()","get_chat_integration_health(uuid)","get_chat_link_intent(uuid,text)","list_chat_user_links(uuid)","generate_compliance_report(uuid,text,date,date)","get_today_items(uuid,timestamp with time zone)","is_staff_of(uuid)","my_brewery_ids()","my_staff_brewery_ids(staff_role[])","my_customer_ids()","portal_availability(uuid)","portal_brand_rows(uuid)","portal_cola_label_image(uuid,uuid)","portal_brewery_rows()","portal_customer_rows()","portal_invoice_rows()","portal_keg_deposit_rows()","portal_order_event_rows()","portal_order_rows(uuid)","portal_shipment_rows()","portal_sku_price_rows()","portal_schedule_rows()","staff_roles(uuid)","has_staff_role(uuid,staff_role[])","today_live_reasons()","list_team_members(uuid)","list_customer_users(uuid,uuid)","customers_missing_portal_email(uuid)","list_chat_conversations(uuid)","get_chat_history(uuid,uuid,integer)"];
   readSignatures.push("order_packaging_shortfall_rows()");
   readSignatures.push("get_keg_report_aging(uuid)");
-  readSignatures.push("invoice_push_facts(uuid,uuid[])");
+  readSignatures.push("invoice_has_unpaid_balance(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");
@@ -312,7 +483,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
   readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
-  const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
+  const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb,uuid,uuid)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
   expect(catalog.filter(c => readNames.includes(c.name)).map(c => c.signature).sort()).toEqual(readSignatures.sort());
   expect(catalog.filter(c => ownNames.includes(c.name)).map(c => c.signature).sort()).toEqual([...ownSignatures].sort());
   // #467: brewery bootstrap is service-role only; the server passes the verified actor.
@@ -381,6 +552,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     chat_fanout_deliveries: [B,now,f.occurrence.id], scan_chat_notification_occurrences: [B,now], lease_chat_deliveries: [1,60,now], chat_take_lease: [delivery,now],
     complete_chat_delivery: [delivery,now,"fixture-conversation","fixture-message"], retry_chat_delivery: [delivery,now,now,"network"], suppress_chat_delivery: [delivery,now,"suppressed","fixture"],
     record_chat_callback_receipt: ["slack",B,R(),"action",f.taproom.id,"fixture-hash"], chat_assert_job: [], list_chat_scan_targets: [],
+    enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"],
+    prepare_slack_proposal: [B,f.taproom.id,"client",R(),null,"create_bin",["warehouse"]],
+    claim_slack_run: [B,null], claim_slack_routine: [B,null], record_slack_run: [R(),{},null], lease_slack_grant: [B,"hash"], save_slack_grant: [B,R(),"a","r",3600],
     claim_chat_callback_receipts: [1,now], complete_chat_callback_receipt: [callback,"ignored",null], get_chat_home_items: [I,f.taproom.id], get_chat_delivery_context: [delivery,now],
     block_notification_destination: [destination,"fixture"], issue_chat_action_intent: [I,f.taproom.id,"mgr_refresh",null], consume_chat_action_intent: [callback,action,"mgr_refresh",{}],
     activate_chat_installation: [I,"fixture-state","https://example.test/chat/callback",B,null,"Fixture",`fixture-${B}`,{ scopes: ["chat:write","im:write","groups:read"] },f.owner.id],

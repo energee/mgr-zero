@@ -14,7 +14,7 @@ vi.mock("@/components/mgr/command-form", async (original) => {
 });
 import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import { CellarAdditionForm } from "@/app/(app)/cellar/cellar-addition-form";
-import { cellarAdditionCitra, cellarTransferPils } from "@/lib/mgr/fixtures/production";
+import { cellarAdditionCitra, cellarTransferPils } from "./fixtures/production";
 
 const off = (verb: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${verb}</button>`);
 const { occupancies, vessels } = cellarTransferPils;

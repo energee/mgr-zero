@@ -6,8 +6,7 @@
 // and Remove; the field is an empty password input, never filled from the server.
 // Flipping the switch is the save; a failed save puts it back. The switch stays
 // disabled until a key is saved. Once a name has been asked, "Last 30 days" counts how
-// the suggestions turned out. Shared by the Settings
-// inventory frames and the live SuggestionSettingsForm; the fixture passes no callbacks.
+// the suggestions turned out.
 import { useState } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
@@ -46,7 +45,7 @@ export function SuggestionSettingsView({ status, onSaveKey, onRemoveKey, onEnabl
       ? <>
         {E.row("TypeSafe API key", `Saved · ends in …${status.last4}`)}
         <div className="flex flex-wrap justify-end gap-2">
-          {E.btn("Replace", "g", undefined, () => setReplacing(true), { "data-preview-action": true })}
+          {E.btn("Replace", "g", undefined, () => setReplacing(true))}
           <ConfirmDeleteControl title="Remove TypeSafe key" triggerLabel="Remove" busy={busy} error={error} busyLabel="Removing…"
             name="Remove this brewery's TypeSafe key?" warning="Kind suggestions stop until an Admin saves a key again. MGR cannot show the removed key."
             onDelete={onRemoveKey} />
@@ -55,8 +54,8 @@ export function SuggestionSettingsView({ status, onSaveKey, onRemoveKey, onEnabl
       : <form className="flex flex-col gap-2" onSubmit={save}>
         {E.edit("TypeSafe API key", draft, "password", undefined, { id: "typesafe-api-key", autoComplete: "off", disabled: busy, onChange: setDraft })}
         <div className="flex flex-wrap justify-end gap-2">
-          {replacing && E.btn("Cancel", "g", undefined, () => { setReplacing(false); setDraft(""); }, { "data-preview-action": true })}
-          {E.btn("Save key", draft.trim().length >= 8 && !busy ? "p" : "p disabled", undefined, undefined, { type: "submit", "data-preview-action": true })}
+          {replacing && E.btn("Cancel", "g", undefined, () => { setReplacing(false); setDraft(""); })}
+          {E.btn("Save key", draft.trim().length >= 8 && !busy ? "p" : "p disabled", undefined, undefined, { type: "submit" })}
         </div>
       </form>}
     {/* The switch waits for a saved key; the database refuses it otherwise, and removing the key turns it off.

@@ -2,12 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WorkList } from "../app/(app)/work/work-list";
-import { SCREENS } from "../components/mgr/screens";
+import { WorkView } from "../components/mgr/views/work";
+import { QueueTable } from "../components/mgr/views/queue-table";
+import { workWarehouse } from "./fixtures/work";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
 import { workHrefsFor } from "../components/mgr/work-tabs";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
-import { toWorkViewProps } from "../lib/mgr/work-view";
+import { toWorkViewProps, workFromQuery } from "../lib/mgr/work-view";
 
 const replenishment = {
   backHref: "/work", locationId: null, locationName: null,
@@ -31,13 +33,6 @@ describe("Work task layout (#1259)", () => {
     expect(html).toContain('href="/replenishment"');
   });
 
-  it.each([["Pick sheet", "Pick"], ["Pars and allocation", "Replenishment"]])("keeps %s inventory on the same task view with inert navigation", (name, title) => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === name)!.body));
-    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-    expect(html).toContain('role="tablist"');
-    expect(html).not.toMatch(/href="\/(?:work|pick|replenishment)"/);
-  });
-
   it("keeps task navigation role-filtered without adding nonexistent Work result kinds", () => {
     expect(workHrefsFor(["warehouse"])).toMatchObject({ pick: "/pick", replenishment: "/replenishment" });
     expect(workHrefsFor(["sales"]).pick).toBeUndefined();
@@ -57,16 +52,37 @@ describe("Work task layout (#1259)", () => {
     expect(sales).toContain('href="/replenishment"');
   });
 
-  it("draws the inventory Work navigation in the shared filter bar without live destinations", () => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === "Work")!.body));
-    expect(html.match(/role="tablist"/g)).toHaveLength(1);
-    expect(html).toMatch(/<a\b[^>]*href="#"[^>]*>Pick<\/a>/);
-    expect(html).toMatch(/<a\b[^>]*href="#"[^>]*>Replenishment<\/a>/);
-    expect(html).not.toMatch(/href="\/(?:pick|replenishment)"/);
+  it("keeps full-list destinations separate from queue filters", () => {
+    const html = renderToStaticMarkup(createElement(WorkView, {
+      model: { ...toWorkViewProps(workWarehouse), workHrefs: workHrefsFor(["warehouse"]) },
+    }));
+    expect(html).toContain('aria-label="Work destinations"');
+    expect(html).toContain('aria-label="Filter work"');
+    expect(html).toMatch(/<a\b[^>]*href="\/packaging"[^>]*>Packaging<\/a>/);
+    expect(html).not.toMatch(/<button\b[^>]*role="tab"[^>]*>Packaging<\/button>/);
+    expect(html).not.toMatch(/<button\b[^>]*role="tab"[^>]*>Transfers<\/button>/);
+    expect(html).toMatch(/<a\b[^>]*href="\/pick"[^>]*>Pick<\/a>/);
+    expect(html).toMatch(/<a\b[^>]*href="\/replenishment"[^>]*>Replenishment<\/a>/);
+  });
+
+  it("keeps same-supplier receipts and an unscheduled pick distinguishable", () => {
+    const supplierName = "Demo Meadow Supply";
+    const po = { kind: "POs" as const, supplierName, href: "/purchase-orders/po", verb: "Receive", tone: "info" as const, dueAt: null };
+    const model = workFromQuery([
+      { ...po, id: "po-2", poNumber: "PO-0002", label: `PO-0002 · ${supplierName}`, detail: "partially received · due Dec 13, 2026" },
+      { ...po, id: "po-3", poNumber: "PO-0003", label: `PO-0003 · ${supplierName}`, detail: "sent · due Dec 20, 2026" },
+      { kind: "orders", id: "order", orderId: "order", customerName: "Demo Juniper Bottle Shop", label: "ORD-0002", detail: "pick due · no ship date", href: "/orders/order/pick", verb: "Pick", tone: "info", dueAt: null },
+    ], ["orders", "POs"], { timeZone: "UTC", today: "2026-12-13" });
+    expect(model.rows.map(row => row.title)).toEqual(["PO-0002", "PO-0003", "ORD-0002"]);
+    expect(model.rows.every(row => !row.overdue)).toBe(true);
+    const html = renderToStaticMarkup(createElement(QueueTable, { rows: model.rows }));
+    expect(html).toMatch(/PO-0002[^]*?Demo Meadow Supply[^]*?partially received · due Dec 13, 2026/);
+    expect(html).toMatch(/PO-0003[^]*?Demo Meadow Supply[^]*?sent · due Dec 20, 2026/);
+    expect(html).toMatch(/ORD-0002[^]*?Demo Juniper Bottle Shop[^]*?pick due · no ship date/);
   });
 
   it("draws the Work rows as Today's dense queue table, one row per item with its verb (rows-like-today task 2)", () => {
-    const html = renderToStaticMarkup(createElement("div", null, SCREENS.find(screen => screen.name === "Work")!.body));
+    const html = renderToStaticMarkup(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     expect(html.match(/<table/g)).toHaveLength(1);
     expect(html).toContain("[&amp;_td]:py-1");
     expect(html).not.toContain('data-slot="item"');

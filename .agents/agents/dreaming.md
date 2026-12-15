@@ -93,8 +93,7 @@ together:
   citing the file; MEMORY.md stays a ledger of decisions, not a changelog.
 - Look past the window too: an older spec, plan, or runbook that no agent doc
   links to is missed documentation. Link it the same way.
-- A file whose first line says it is generated (for example the API operations
-  backlog `bun run docs:api` writes) needs no link and no report.
+- A file whose first line says it is generated needs no link and no report.
 
 Specs and plans stay read-only (Flag, never fix). Where two of them say the
 same thing, or a newer one supersedes an older one, report it (below) rather

@@ -322,6 +322,27 @@ describe("backdated transfers and split_batch", () => {
     await expect(transferOn(read.occupancyId, (await tank()).id, "2026-09-03")).rejects.toThrow("that tank has entries after 2026-09-03");
   });
 
+  // A run entered late closes today; the day its lot was packaged is what places it before or after the transfer.
+  it("counts packaging on the source by the day its lot was packaged, not when the run was closed", async () => {
+    const packaged = async () => {
+      const source = await brew(10);
+      const run = await runCommand("schedule_packaging_run", {
+        brandId: source.brandId, plannedOn: "2026-09-02", occupancyId: source.occupancyId,
+        outputs: [{ skuId: source.skuId, qtyPlanned: 200 }],
+      }, ctx) as { id: string };
+      await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, ctx);
+      await closeWithConfirmedMaterials({
+        runId: run.id, bblDrawn: 2, outputs: [{ skuId: source.skuId, qtyActual: 200 }], lotCode: `LOT-${crypto.randomUUID()}`,
+        packagedOn: "2026-09-02", locationId: location.id, binId: location.binId,
+      }, ctx);
+      return source;
+    };
+
+    const moved = await transferOn((await packaged()).occupancyId, (await tank()).id, "2026-09-02");
+    expect(moved.from_occupancy.ended_at).toBe(moved.transfer.at);
+    await expect(transferOn((await packaged()).occupancyId, (await tank()).id, "2026-09-01")).rejects.toThrow("that tank has entries after 2026-09-01");
+  });
+
   it("refuses a day before the source held the beer, in the future, or while the destination held other beer", async () => {
     const source = await brew(20);
     const empty = await tank();

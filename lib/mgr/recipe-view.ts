@@ -1,5 +1,5 @@
 // lib/mgr/recipe-view.ts — view-model for Recipe, the one brewsheet page: the
-// inventory frame, the live editor and the read-out of an earlier copy. The
+// editor and the read-out of an earlier copy. The
 // model the page draws from (RecipeViewModel): the lines, the batch size and
 // the eight process numbers (RECIPE_NUMBERS), the two schedules and the water
 // (waterFacts); lib/mgr/recipe-day-view.ts works the day at a glance out of

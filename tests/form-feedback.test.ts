@@ -18,9 +18,9 @@ import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 import { RepackView } from "@/components/mgr/views/repack";
-import { repackCase } from "@/lib/mgr/fixtures/packaging";
+import { repackCase } from "./fixtures/packaging";
 import { NewOrderView } from "@/components/mgr/views/new-order";
-import { newOrderDraft } from "@/lib/mgr/fixtures/orders";
+import { newOrderDraft } from "./fixtures/orders";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { routeReason } from "@/lib/mgr/route-view";
 import { repackReason } from "@/lib/mgr/repack-view";
@@ -29,9 +29,9 @@ import { pickSheetPrintReason } from "@/lib/mgr/pick-sheet-view";
 import { vesselCapacityError, vesselReason } from "@/lib/mgr/vessel-detail-view";
 import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
 import { VesselForm } from "@/app/(app)/batches/vessel-form";
-import { vesselFv3 } from "@/lib/mgr/fixtures/production";
+import { vesselFv3 } from "./fixtures/production";
 import { ContractView } from "@/components/mgr/views/contract";
-import { contractEdit } from "@/lib/mgr/fixtures/purchasing";
+import { contractEdit } from "./fixtures/purchasing";
 import { prepReason, timelineReason, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { kegEventReason } from "@/lib/mgr/keg-fleet-view";
@@ -48,6 +48,26 @@ vi.mock("@/lib/commands/use-command-form", () => ({
 }));
 
 const html = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
+
+it("changing PO vendors replaces contract prices, clears unmatched ones and keeps overrides", () => {
+  const vendors = ["old", "new"].map(id => ({ id, name: id, lead_time_days: null }));
+  const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", lot_tracked: false, default_vendor_id: null }));
+  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200 };
+  const contracts = [contract, { ...contract, id: "old-hops", material_id: "hops" }, { ...contract, id: "new-malt", vendor_id: "new", unit_cost_cents: 300 }];
+  const line = { materialId: "malt", cost: "2.00", qty: "10", lot: "" };
+  const draft = { id: "po", title: "Edit PO", vendorId: "old", expectedOn: "", lines: [line, { ...line, materialId: "hops" }, { ...line, cost: "4.00" }] };
+  function ChangeVendor() {
+    const form = NewPoForm({ vendors, materials, contracts, today: "2026-10-23", draft });
+    const { model, controls } = form.props.children.props;
+    if (model.vendor === "old") controls.vendor("new");
+    return form;
+  }
+  const markup = html(createElement(ChangeVendor));
+  expect(markup).toContain("Line total $30.00");
+  expect(markup).toContain("Line total $40.00");
+  expect(markup).not.toContain("Line total $20.00");
+  expect(markup).not.toContain("PO total");
+});
 
 describe("submitReason", () => {
   it("names what is missing as one sentence, or null when nothing is", () => {
@@ -220,9 +240,10 @@ describe("per-form reasons", () => {
 
   it("Close packaging run names every missing field and the material actuals (#1122)", () => {
     const plan = { revision: "r", planned: [], sources: [], materials: [], lots: [] };
-    const filled = { bblDrawn: "3.5", outputs: [{ id: "a", name: "Hazy case", qty: "60" }], lotCode: "L1", packagedOn: "2026-10-25", bestBy: "", locationId: "loc", binId: "bin", locations: [], bins: [], plan, actuals: [] };
+    const output = { id: "a", name: "Hazy case", planned: 60, recorded: null, qty: "60" };
+    const filled = { bblDrawn: "3.5", outputs: [output], lotCode: "L1", packagedOn: "2026-10-25", bestBy: "", locationId: "loc", binId: "bin", locations: [], bins: [], plan, actuals: [] };
     expect(packagingCloseReason(filled)).toBeNull();
-    expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ id: "a", name: "Hazy case", qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
+    expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
     const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
     expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals for every planned material.");
@@ -242,7 +263,7 @@ describe("per-form reasons", () => {
   it("the recipe schedule sheets name a blank name, temperature, duration or amount (#1122)", () => {
     expect(stageReason({ name: "", kind: "primary", tempF: "", days: "0" })).toBe("Still needed: a stage name, a temperature from 25 to 212 °F, and a duration above zero.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "66", days: "7" })).toBeNull();
-    expect(mashStepReason({ name: " ", kind: "infusion", tempF: "152", minutes: "" })).toBe("Still needed: a step name and a duration above zero.");
+    expect(mashStepReason({ name: " ", kind: "infusion", tempF: "152", minutes: "" })).toBe("Still needed: a step name and a whole number of minutes above zero.");
     expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "60" })).toBeNull();
     expect(additionReason({ materialId: "", qty: "", unit: "g", stage: "mash" })).toBe("Still needed: a material and an amount above zero.");
     expect(additionReason({ materialId: "gypsum", qty: "5", unit: "g", stage: "mash" })).toBeNull();
@@ -312,14 +333,13 @@ describe("other withheld buttons", () => {
 });
 
 describe("E.pick and E.searchPick empty", () => {
-  const empty = { text: "No vendors yet.", label: "Add a vendor", href: "/vendors", to: "Vendors" };
+  const empty = { text: "No vendors yet.", label: "Add a vendor", href: "/vendors" };
 
   it("says so and links to where the record is made when only the placeholder is offered", () => {
     const markup = html(E.pick("Vendor", "", [{ value: "", label: "Select vendor" }], { id: "v", empty }));
     expect(markup).toContain("No vendors yet.");
     const link = markup.match(/<a [^>]*>Add a vendor<\/a>/)?.[0];
     expect(link).toContain('href="/vendors"');
-    expect(link).toContain('data-to="Vendors"');
     expect(markup).toMatch(/aria-describedby="v-empty"/);
   });
 
@@ -444,7 +464,6 @@ describe("line errors in the views", () => {
     expect(markup).toMatch(new RegExp(`aria-describedby="${materialEmpty}"`));
     const link = markup.match(/<a [^>]*>Add a material<\/a>/)?.[0];
     expect(link).toContain('href="/materials"');
-    expect(link).toContain('data-to="Materials on hand"');
     expect(html(createElement(ContractView, { model: contractEdit }))).not.toMatch(/No vendors yet|No materials yet/);
   });
 

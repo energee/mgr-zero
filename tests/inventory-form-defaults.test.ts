@@ -14,7 +14,7 @@ import { onlyActiveContract, vendorMaterialsFirst } from "@/lib/mgr/new-po-view"
 import { onlyOtherLocation } from "@/lib/mgr/new-transfer-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
 import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
-import { kegBalanceRidgeline } from "@/lib/mgr/fixtures/kegs";
+import { kegBalanceRidgeline } from "./fixtures/kegs";
 import { toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 
 describe("Cycle count default bin", () => {

@@ -1,8 +1,7 @@
 // components/mgr/views/units.tsx — the gravity unit chips. Gravity is the only
 // unit a brewery chooses, and it has no page of its own (#1509 item 7): the
 // brewery default sits under Brewery details in Settings and the personal
-// choice in the Me sheet. Live passes GravityUnitForm in each place; the
-// inventory draws GravityUnitControls. The preview sits with the personal
+// choice in the Me sheet. Live passes GravityUnitForm in each place. The preview sits with the personal
 // chips so it reads the same model: live, a tapped chip and the preview
 // change together.
 import { E } from "@/components/mgr/e";

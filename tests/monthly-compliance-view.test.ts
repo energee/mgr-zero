@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { isValidElement, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCREENS } from "../components/mgr/screens";
 import { MonthlyComplianceView, PeriodBeforeBooksView } from "../components/mgr/views/monthly-compliance";
 import { DestinationStateExport } from "../components/mgr/views/destination-state-export";
-import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceUnbalanced } from "../lib/mgr/fixtures/monthly-compliance";
+import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceSeptember, monthlyComplianceUnbalanced } from "./fixtures/monthly-compliance";
 import { beforeBooksState, toMonthlyComplianceViewProps } from "../lib/mgr/monthly-compliance-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
@@ -77,9 +76,6 @@ describe("Monthly compliance view", () => {
       detail: BEFORE_BOOKS_REASON,
       action: { label: "Open Settings", href: "/settings" },
     });
-    const body = SCREENS.find((screen) => screen.name === "Period before the books opened")!.body as { type: unknown };
-    expect(body.type).toBe(PeriodBeforeBooksView);
-    expect(htmlOf(body as ReactNode)).not.toMatch(/href="\/settings/);
     const admin = htmlOf(createElement(PeriodBeforeBooksView, { title: "October 2026", state: beforeBooksState("2026-10-15", true, "2026-10-20"), backHref: "/compliance" }));
     expect(admin).toMatch(/href="\/settings"[^>]*>Open Settings/);
     expect(admin).toMatch(/Oct 15, 2026/);
@@ -98,12 +94,6 @@ describe("Monthly compliance view", () => {
     expect(beforeBooksState("2026-11-01", false, "2026-10-26").title).toBe("Books open Nov 1, 2026");
   });
 
-  it("owns the inventory drawing", () => {
-    const body = SCREENS.find((screen) => screen.name === "Monthly compliance")!.body as { type: unknown; props: { model: unknown } };
-    expect(isValidElement(body)).toBe(true);
-    expect(body.type).toBe(MonthlyComplianceView);
-    expect(body.props.model).toEqual(toMonthlyComplianceViewProps(monthlyComplianceAugust));
-  });
 
   it("dates the filing by the brewery's day, not filed_at's UTC prefix (#991)", () => {
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAmended, timeZone: "America/New_York", filing: { ...monthlyComplianceAmended.filing!, filed_at: "2026-09-03T02:00:00Z" } });
@@ -111,10 +101,9 @@ describe("Monthly compliance view", () => {
   });
 
   it("draws the period in progress: reviewable, a when-to-record line replaces Save (#579, #1143)", () => {
-    const body = SCREENS.find((screen) => screen.name === "Period in progress")!.body as { type: unknown; props: { model: { periodStatus: string } } };
-    expect(body.type).toBe(MonthlyComplianceView);
-    expect(body.props.model.periodStatus).toBe("Current");
-    const html = htmlOf(body as ReactNode);
+    const model = toMonthlyComplianceViewProps(monthlyComplianceSeptember);
+    expect(model.periodStatus).toBe("Current");
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toMatch(/September 2026/);
     expect(html).toMatch(/You can record the filing after September 2026 ends/);
     expect(html).not.toMatch(/Save filed snapshot/);
@@ -148,10 +137,7 @@ describe("Monthly compliance view", () => {
       "Some transactions have no recorded destination. Check the Unassigned row; MGR does not guess a state.",
     ]);
     expect(model.fileReason).toBe("Save is off: Kegs do not balance. Keg swap movements have no report column.");
-    const body = SCREENS.find((screen) => screen.name === "Report does not balance")!.body as { type: unknown; props: { model: unknown } };
-    expect(body.type).toBe(MonthlyComplianceView);
-    expect(body.props.model).toEqual(model);
-    const html = htmlOf(body as ReactNode);
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).not.toMatch(/\bfacts\b|does not balance|unclassified/);
     const save = html.match(/<button[^>]*>Save filed snapshot<\/button>/)?.[0] ?? "";
     expect(save).toMatch(/\sdisabled=""/);

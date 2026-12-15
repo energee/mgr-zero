@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ResetPage from "@/app/(auth)/reset/page";
 import { EntryView } from "@/components/mgr/views/entry";
-import { portalForgotPassword } from "@/lib/mgr/fixtures/entry";
+import { portalForgotPasswordModel as portalForgotPassword } from "@/lib/mgr/entry-view";
 
 const confirmation = "If that email is on an account, a reset link is on its way.";
 

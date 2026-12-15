@@ -108,9 +108,9 @@ through `Permissions-Policy`. It retains the global frame, MIME-sniffing, and
 referrer protections.
 
 After an owner-approved deployment, inspect `/login`, `/portal/login`, `/docs`,
-and a `/screens/frame/` document. Confirm each document has a matching CSP and
+and `/docs/integrations`. Confirm each document has a matching CSP and
 script nonce, two loads use different nonces, inline scripts without a nonce
-are blocked, and login, theme switching, docs search, and embedded frames still
+are blocked, and login, theme switching, docs search, and guide images still
 work without CSP violations. Local proof does not establish hosted enforcement;
 deployment and this read-only hosted check remain owner-controlled.
 

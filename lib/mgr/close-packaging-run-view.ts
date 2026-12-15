@@ -12,15 +12,12 @@ export type ClosePackagingRunViewModel = {
   /** A cancelled plan shows only its planned facts and the cancelled notice. */
   cancelled?: boolean;
   plannedOutputs?: [string, string | number, string | number][];
-  showCloseReview?: boolean;
-  closeFields?: PackagingCloseFieldsModel;
   source?: string;
-
 };
 
 export type PackagingCloseFieldsModel = {
   /** whole: a keg output, counted in whole kegs (#1477). */
-  bblDrawn: string; outputs: { id: string; name: string; qty: string; whole?: boolean }[];
+  bblDrawn: string; outputs: { id: string; name: string; qty: string; planned: number; recorded: number | null; whole?: boolean }[];
   lotCode: string; packagedOn: string; bestBy: string; locationId: string; binId: string;
   locations: { id: string; name: string }[]; bins: { id: string; location_id: string; name: string }[];
   plan: PackagingClosePlan; actuals: PackagingActualDraft[];

@@ -9,7 +9,6 @@ export type TeamRowView = {
   title: string;
   detail: string;
   you?: boolean;
-  src?: string;
 };
 
 /** The RPC's name is `Profile name <email>`, or the email alone when no name is

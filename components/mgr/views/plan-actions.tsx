@@ -59,7 +59,7 @@ export function BatchRecipePick({ recipeId, options, busy = false, error, onChan
 
 export type PackagingSourceOccupancy = { occupancy_id: string; vessel_name: string | null; brand_name: string | null; bbl: number };
 
-/** The unsourced run's one step, shared with its inventory frame: choose the source tank (the only
+/** The unsourced run's one step: choose the source tank (the only
  *  open one is already chosen) and Start run, which picks the tank and starts the run together (#1508). */
 export function PackagingSourcePicker({ occupancies, busy = false, error, onPick }: {
   occupancies: PackagingSourceOccupancy[]; busy?: boolean; error?: string | null;

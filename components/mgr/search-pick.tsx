@@ -18,7 +18,7 @@ export type SearchPickOption = { value: string; label: string };
 /** The caller supplies options and request feedback. While `optionsReady` is
  *  false nothing says "no match", so a pending read never looks empty; a
  *  retained value missing from `options` still shows `selectedLabel`. */
-export function SearchPick({ value, label, options, onChange, title, placeholder, searchPlaceholder, noMatchMessage, emptyMessage = noMatchMessage, selectedLabel, feedback, optionsReady = true, errorId, invalid, id, disabled, previewAction, outlined }: {
+export function SearchPick({ value, label, options, onChange, title, placeholder, searchPlaceholder, noMatchMessage, emptyMessage = noMatchMessage, selectedLabel, feedback, optionsReady = true, errorId, invalid, id, disabled, outlined }: {
   value: string;
   /** Field label announced before the trigger's current value or placeholder. */
   label: string;
@@ -43,8 +43,6 @@ export function SearchPick({ value, label, options, onChange, title, placeholder
   invalid?: boolean;
   id?: string;
   disabled?: boolean;
-  /** Lets an inventory preview keep this picker interaction local. */
-  previewAction?: boolean;
   /** A select-like trigger for page filters, rather than an inline picked value. */
   outlined?: boolean;
 }) {
@@ -53,13 +51,13 @@ export function SearchPick({ value, label, options, onChange, title, placeholder
   // A self-reference would read a caller's <label htmlFor={id}> instead of the
   // button's contents. Name the visible value directly so both are announced.
   const valueId = `${labelId}-value`;
-  return <CommandForm title={title} open={open} onOpenChange={setOpen} previewAction={previewAction}
+  return <CommandForm title={title} open={open} onOpenChange={setOpen}
     trigger={
       <Button type="button" id={id} disabled={disabled} variant={outlined ? "outline" : "ghost"}
         className={cn("max-w-full whitespace-normal text-left", outlined
           ? "h-8 w-fit justify-between gap-1.5 border-input bg-transparent py-2 pr-2 pl-2.5 font-normal shadow-none dark:bg-input/30 dark:hover:bg-input/50"
           : "h-auto min-h-11 justify-start")}
-        aria-labelledby={`${labelId} ${valueId}`} aria-describedby={errorId} aria-invalid={invalid || undefined} data-preview-action={previewAction || undefined}>
+        aria-labelledby={`${labelId} ${valueId}`} aria-describedby={errorId} aria-invalid={invalid || undefined}>
         <span id={labelId} hidden>{label}</span>
         <span id={valueId}>{options.find(option => option.value === value)?.label ?? (value && selectedLabel ? selectedLabel : placeholder)}</span>
         {/* The chevron marks a picked value as still changeable, borderless or outlined (orders-L46). */}

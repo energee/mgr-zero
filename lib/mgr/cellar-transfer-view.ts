@@ -36,7 +36,7 @@ export type SplitRecipeChoice = { id: string; brand_id: string | null; title: st
 
 /** The recipe split_batch gives a new batch of `brandId`: the one recipe that brews that brand, when it has a saved
  *  version (the batch takes the latest). With no such recipe, several, or one with no version, none: the same rule as
- *  split_batch in 20261212230000_recipe_base.sql. `recipes` is the brewery's whole list_recipes (no q), so a recipe's
+ *  split_batch in 20261215052200_recipe_base.sql. `recipes` is the brewery's whole list_recipes (no q), so a recipe's
  *  base is in it too; baseTitle is that base's title, null for a recipe with no base. */
 export function splitRecipe(brandId: string, recipes: SplitRecipeChoice[]): (SplitRecipeChoice & { baseTitle: string | null }) | null {
   const brewing = recipes.filter(recipe => recipe.brand_id === brandId);

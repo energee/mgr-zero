@@ -4,9 +4,7 @@
 // two-line card per record, separated by rules: the name, then its facts side
 // by side, each labeled by its column header (#1516). The first cell names the
 // record and is its one link; it covers each whole record, so no row repeats
-// an Open button. Without an href (the inventory) the name is an inert tap, the
-// way E.act draws one; an href of null (a live page withholding the link)
-// draws it as plain text. Other cells may hold any node, including their own
+// an Open button. Without an href the name is plain text. Other cells may hold any node, including their own
 // links and actions, which sit above the covering link. Headers sort the rows
 // (components/mgr/sort-head.tsx), and both surfaces draw the sorted order; the
 // last sort is remembered per browser.
@@ -14,7 +12,6 @@
 
 import { Fragment, isValidElement, type ReactNode } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { SortHead, useSortedRows, type DefaultSort } from "@/components/mgr/sort-head";
@@ -41,16 +38,12 @@ export type RecordTableRow = {
   /** A fixed-size thumbnail before the name, such as a brand's COLA label.
    *  An element here needs a key for the same reason a cell does (#1137). */
   media?: ReactNode;
-  /** Where the name links on a live page; the inventory leaves it out (an
-   *  inert tap). null: the live viewer may not open it, so the name is plain text. */
+  /** Without a destination or sheet, the name is plain text. */
   href?: string | null;
   /** Live only: the name opens this record in a sheet over the list (an order
    *  under ?order=, a customer under ?customer=, a brand under ?brand=; lib/mgr/order-sheet.ts)
    *  instead of leaving it for the record's page. */
   sheet?: { param: string; id: string };
-  /** The screen the name opens, when the name is a record rather than a
-   *  screen name (data-to; tests/mgr-screens.test.ts resolves every link). */
-  to?: string;
   /** Sort values parallel to cells: sort[i] replaces cells[i]'s own text, for
    *  a component cell whose text is not in the tree (lib/mgr/table-sort.ts). */
   sort?: SortValue[];
@@ -80,18 +73,16 @@ export const RECORD_LINK = "inline-flex min-h-6 min-w-0 max-w-full shrink items-
 const ABOVE_COVER = "[&_a]:relative [&_a]:z-10 [&_button]:relative [&_button]:z-10";
 const said = (cell: ReactNode) => cell != null && cell !== false;
 
-/** The name as a link (live), a record sheet's link (a live order, customer or brand row), or a tap (inventory); it covers its whole record.
+/** The name as a link (live), a record sheet's link (a live order, customer or brand row), or plain text; it covers its whole record.
  *  A live name without a link is plain text, so nothing looks tappable.
  *  A link to a record page is not prefetched (lib/mgr/row-link-prefetch.ts). */
 function name(row: RecordTableRow) {
   const cls = cn(RECORD_LINK, "after:absolute after:inset-0");
   return row.sheet
     ? <SheetLink param={row.sheet.param} id={row.sheet.id} className={cls}>{row.cells[0]}</SheetLink>
-    : row.href === null
-    ? <span className="font-medium wrap-anywhere">{row.cells[0]}</span>
     : row.href
-      ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} data-to={row.to} className={cls}>{row.cells[0]}</Link>
-      : <Button variant="link" type="button" data-tap data-to={row.to} className={cn(cls, "h-auto p-0 text-foreground")}>{row.cells[0]}</Button>;
+      ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className={cls}>{row.cells[0]}</Link>
+      : <span className="font-medium wrap-anywhere">{row.cells[0]}</span>;
 }
 
 export function RecordTable({ headers, align, rows: given, sortable = true, defaultSort, noteBeside }: {

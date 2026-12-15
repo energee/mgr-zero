@@ -1,5 +1,5 @@
 // components/mgr/views/lot-trace.tsx — Lot trace. Live slots recipient and
-// movement extras; inventory draws the tape and empty recipients.
+// movement extras.
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
@@ -54,7 +54,7 @@ export function LotTraceView({
 }
 
 
-/** A live value links to its record; an inventory value (no href) is plain text. */
+/** Values without a record link are plain text. */
 const linked = (text: string, href?: string) => href ? <Link href={href} prefetch={rowLinkPrefetch(href)} className="underline">{text}</Link> : text;
 
 /** Shared recorded recipients, one labeled field per fact; trace screens do not draw a second shipment/customer block. */

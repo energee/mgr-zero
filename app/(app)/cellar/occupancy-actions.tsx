@@ -20,8 +20,8 @@ export function additionChoices(materials: AdditionMaterial[], lots: (AdditionLo
 }
 
 /** `readingHref` draws Reading, outline beside the batch page's own primary; Vessel detail leaves it out because its view already has one. */
-export async function OccupancyActions({ ctx, occupancyId, batch, readingHref }: {
-  ctx: Ctx; occupancyId: string; batch: { id: string; label: string }; readingHref?: string;
+export async function OccupancyActions({ ctx, occupancyId, batch, readingHref, separateCompletion = false }: {
+  ctx: Ctx; occupancyId: string; batch: { id: string; label: string }; readingHref?: string; separateCompletion?: boolean;
 }) {
   const [occupancies, vessels, materials, lots, planned, brands, recipes, today] = await Promise.all([
     runPageQuery("list_occupancies", {}, ctx), runPageQuery("list_vessels", {}, ctx),
@@ -30,10 +30,18 @@ export async function OccupancyActions({ ctx, occupancyId, batch, readingHref }:
     runPageQuery("list_recipes", {}, ctx), breweryToday(ctx),
   ]) as [TransferOccupancy[], TransferVessel[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], CellarTransferViewModel["recipes"], string];
   const choices = additionChoices(materials, lots);
-  return <div className="flex flex-wrap gap-2">
-    {readingHref && E.btn("Reading", "g", readingHref)}
-    <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={today} fromId={occupancyId} />
-    <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} occupancyId={occupancyId} />
-    <BatchCompletionForm batches={[batch]} />
-  </div>;
+  const completion = <BatchCompletionForm batches={[batch]} />;
+  return <>
+    <div className="flex flex-wrap gap-2">
+      {readingHref && E.btn("Reading", "g", readingHref)}
+      <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={today} fromId={occupancyId} />
+      <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} occupancyId={occupancyId} />
+      {!separateCompletion && completion}
+    </div>
+    {separateCompletion && <section className="mt-5 flex flex-col items-start gap-3 border-t pt-5" aria-label="Batch completion">
+      {E.ttl("Batch completion")}
+      {E.nav(batch.label, "Review the batch before completing it.", "", undefined, `/batches/${batch.id}`)}
+      {completion}
+    </section>}
+  </>;
 }

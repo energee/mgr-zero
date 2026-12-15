@@ -13,13 +13,13 @@ export function TransfersView({
   model: TransfersViewModel;
   createAction?: ReactNode;
   workHrefs?: Record<string, string>;
-  /** Live: verbs and verb-less rows are links. Inventory leaves them unlabeled taps. */
+  /** Live: verbs and verb-less rows are links. */
   linkRows?: boolean;
 }) {
   return (
     <>
       {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New transfer"))}
-      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} tabs={model.workTabs} hrefs={workHrefs} />
+      <WorkKindTabs chips={model.workChips} current={model.workChips[model.workChipIndex]} hrefs={workHrefs} />
       {model.empty
         ? E.blank(model.empty)
         : model.rows.map((row) => (

@@ -4,7 +4,7 @@
 // quantity, with the message under that field after blur (#1121).
 "use client";
 
-import { useId, type FocusEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEventHandler, type ReactNode } from "react";
 import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
@@ -13,7 +13,6 @@ import { orderLineError, type LineErrors } from "@/lib/order-form-rules";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { pastShipDateWarning, type NewOrderViewModel, type OrderOption } from "@/lib/mgr/new-order-view";
-import { Fragment } from "react";
 
 export type NewOrderControls = {
   customer?: (value: string) => void; shipTo?: (value: string) => void;
@@ -35,7 +34,7 @@ function OrderPick({ label, value, options, onChange, empty }: { label: string; 
 // The adapter supplies options and request feedback. SearchPick keeps pending
 // reads from looking empty and retained unavailable selections labelled.
 // Called as a function so it still returns SearchPick's CommandForm element.
-export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHref ? <>No active SKUs yet. {E.link("Add a SKU", "Catalog", catalogHref)}</> : "No SKUs available for this order.", ...props }: { value: string; label: string; options: { id: string; label: string }[]; onChange?: (id: string) => void; selectedLabel?: string; feedback?: ReactNode; optionsReady?: boolean; emptyMessage?: ReactNode; catalogHref?: string; errorId?: string; invalid?: boolean }) {
+export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHref ? <>No active SKUs yet. {E.link("Add a SKU", catalogHref)}</> : "No SKUs available for this order.", ...props }: { value: string; label: string; options: { id: string; label: string }[]; onChange?: (id: string) => void; selectedLabel?: string; feedback?: ReactNode; optionsReady?: boolean; emptyMessage?: ReactNode; catalogHref?: string; errorId?: string; invalid?: boolean }) {
   return SearchPick({ ...props, emptyMessage, options: options.map(option => ({ value: option.id, label: option.label })), title: "Select SKU", placeholder: "Select SKU", searchPlaceholder: "Search SKUs", noMatchMessage: "No matching SKUs" });
 }
 
@@ -65,52 +64,90 @@ export function PickupSwitch({ on, onChange, disabled = false }: { on: boolean; 
  *  `disabled` withholds it without one, while SKU options load or a setup hint shows. */
 export function NewOrderView({ model, controls = {}, messages, feedback, skuFeedback, skuOptionsReady = true, skuEmptyMessage, footer, submitting = false, disabled = false, reason }: { model: NewOrderViewModel; controls?: NewOrderControls; messages?: ReactNode; feedback?: ReactNode; skuFeedback?: ReactNode; skuOptionsReady?: boolean; skuEmptyMessage?: string; footer?: ReactNode; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   const errorPrefix = useId();
+  const [referencesOpen, setReferencesOpen] = useState(Boolean(model.po || model.note));
+  const surface = useRef<HTMLDivElement>(null);
+  // Mobile keyboards can shrink the visual viewport without resizing the app shell.
+  // Keep this form's footer in that visible area, outside its scrolling fields.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = surface.current;
+    if (!viewport || !element) return;
+    const resize = () => {
+      element.style.maxHeight = `${Math.max(0, viewport.height + viewport.offsetTop - element.getBoundingClientRect().top)}px`;
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, []);
   const touched = useTouchedLines(!controls.lineQty);
   const lineErrors = model.lines.map((line, index) => touched.shown(index) ? orderLineError({ skuId: line.skuId ?? line.name, qty: String(line.qty) }, index, model.lines.length) : {});
   const skus = model.skus ?? model.lines.map(line => ({ id: line.name, label: line.name }));
   const source = model.sources.find(option => typeof option !== "string" && option.id === model.source);
   const sourceLabel = typeof source === "object" ? source.label : model.source;
   const dateWarning = pastShipDateWarning(model.requestedShip, model.today);
-  return <>
-    {E.back("Orders", "New order", undefined, model.backHref)}
-    {feedback}
-    <OrderPick label="Kind" value={model.kind ?? "wholesale"} options={[{ id: "wholesale", label: "Wholesale" }, { id: "taproom_transfer", label: "Taproom transfer" }]} onChange={controls.kind && (value => controls.kind?.(value as "wholesale" | "taproom_transfer"))} />
-    {E.cols(
-      model.kind === "taproom_transfer"
-        ? <OrderPick key="destination" label="To location" value={model.destination ?? ""} options={model.sources} onChange={controls.destination} />
-        : <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={{ text: "No customers yet.", label: "Add a customer", href: model.customersHref, to: "Customers" }} />,
-      model.kind === "taproom_transfer" ? null :
-        <Fragment key={"ship-to"}>{E.pick("Ship-to", model.shipTo, [{ value: "", label: (model.customer ? "Select ship-to" : "Select a customer first") }, ...(model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: (typeof option === "string" ? option : option.label) })))], { onChange: controls.shipTo, disabled: !model.customer })}</Fragment>,
-      <OrderPick key="source" label="Source location" value={model.source} options={model.sources} onChange={controls.source} />,
-      <DatePicker key="date" label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />,
-    )}
-    {dateWarning && E.note(dateWarning)}
-    {model.kind === "taproom_transfer" ? null : <>
-      {E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
-      <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />
-    </>}
-    {E.edit("Note", model.note ?? "", "text", undefined, { onChange: controls.note })}
-    {skuFeedback}
-    {model.lines.map((line, index) => {
-      const errors = lineErrors[index];
-      const ids = lineErrorIds(`${errorPrefix}-line-${index}`, errors);
-      const unavailableId = line.skuError ? `${errorPrefix}-sku-${index}` : undefined;
-      return <div key={index}>
-      {E.row(
-        <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
-        line.atp == null ? "" : `${line.atp} available at ${sourceLabel}`,
-        <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
-        line.warning ? "w" : "",
-      )}
-      <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />
-      {line.skuError && <p id={unavailableId} role="alert" className="text-sm text-destructive">{line.skuError}</p>}
-      {model.lines.length > 1 && <Button type="button" variant="ghost" size="sm" onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button>}
-    </div>;
-    })}
-    <Button type="button" variant="ghost" className="w-fit" onClick={controls.addLine}>Add line</Button>
-    {E.info("Order number is assigned when you save the draft.")}
-    {messages}
-    {E.sp()}
-    {footer !== undefined ? footer : E.pin(E.submit("Save draft", { submitting, disabled, reason }))}
-  </>;
+  return <div ref={surface} className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-3">
+      {E.back("Orders", "New order", undefined, model.backHref)}
+      {feedback}
+      <details open={!model.source || undefined}>
+        <summary className="min-h-6 cursor-pointer text-sm font-medium pointer-coarse:min-h-12">
+          {model.kind === "taproom_transfer" ? "Taproom transfer" : "Wholesale"} · From {sourceLabel || "Choose source"} · Change
+        </summary>
+        <div className="pt-3">{E.cols(
+          <OrderPick key="kind" label="Kind" value={model.kind ?? "wholesale"} options={[{ id: "wholesale", label: "Wholesale" }, { id: "taproom_transfer", label: "Taproom transfer" }]} onChange={controls.kind && (value => controls.kind?.(value as "wholesale" | "taproom_transfer"))} />,
+          <OrderPick key="source" label="Source location" value={model.source} options={model.sources} onChange={controls.source} />,
+        )}</div>
+      </details>
+      {model.kind === "taproom_transfer"
+        ? <OrderPick label="To location" value={model.destination ?? ""} options={model.sources} onChange={controls.destination} />
+        : <>
+          {E.cols(
+            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={{ text: "No customers yet.", label: "Add a customer", href: model.customersHref }} />,
+            E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { onChange: controls.shipTo, disabled: !model.customer }),
+          )}
+          {!model.customer && <p className="text-sm text-muted-foreground">Choose a customer to see their ship-to addresses and priced beer.</p>}
+        </>}
+      {E.group("Beer")}
+      {skuFeedback}
+      {model.lines.map((line, index) => {
+        const errors = lineErrors[index];
+        const ids = lineErrorIds(`${errorPrefix}-line-${index}`, errors);
+        const unavailableId = line.skuError ? `${errorPrefix}-sku-${index}` : undefined;
+        return <div key={index}>
+          {E.row(
+            <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
+            line.atp == null ? "" : `${line.atp} available at ${sourceLabel}`,
+            <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
+            line.warning ? "w" : "",
+          )}
+          <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />
+          {line.skuError && <p id={unavailableId} role="alert" className="text-sm text-destructive">{line.skuError}</p>}
+          {model.lines.length > 1 && <Button type="button" variant="ghost" size="sm" onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button>}
+        </div>;
+      })}
+      <Button type="button" variant="ghost" className="w-fit" onClick={controls.addLine}>Add line</Button>
+      {E.group("Fulfillment")}
+      {model.kind !== "taproom_transfer" && <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />}
+      <DatePicker label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />
+      {dateWarning && E.note(dateWarning)}
+      <details open={referencesOpen} onToggle={event => setReferencesOpen(event.currentTarget.open)}>
+        <summary className="min-h-6 cursor-pointer text-sm font-medium pointer-coarse:min-h-12">
+          {model.kind === "taproom_transfer" ? "Note" : "Customer PO and note"} · Optional
+        </summary>
+        <div className="flex flex-col gap-3 pt-3">
+          {model.kind !== "taproom_transfer" && E.edit("Customer PO", model.po, "text", undefined, { onChange: controls.po })}
+          {E.edit("Note", model.note ?? "", "text", undefined, { onChange: controls.note })}
+        </div>
+      </details>
+      {E.info("Order number is assigned when you save the draft.")}
+    </div>
+    {footer !== undefined ? <>{messages}{footer}</> : E.pin(<>
+      {messages}
+      {E.submit("Save draft", { submitting, disabled, reason })}
+    </>, "shrink-0 border-t bg-background pt-3 md:flex-col")}
+  </div>;
 }

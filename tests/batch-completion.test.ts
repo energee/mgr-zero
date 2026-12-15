@@ -1,6 +1,6 @@
 import { closeWithConfirmedMaterials } from "./packaging-fixture";
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
+import { admin, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -73,6 +73,102 @@ const complete = async (batchId: string, actor = ctx, requestId = crypto.randomU
   }, actor, { requestId, correlationId: crypto.randomUUID() }) as Promise<Completion>;
 };
 const n = (value: number | string) => Number(value);
+
+// A batch can be completed on the day its tank was emptied, entered later, so the next
+// brew in that tank keeps its real day. Brews here start 2026-09-01 and are packaged 2026-09-02.
+// Kept above the reconciliation tests: one of them re-rates the 0.01 bbl format packageBeer shares.
+describe("a completion dated on an earlier day", () => {
+  const completeOn = (batchId: string, completedOn: string, confirmInTankBbl: number) =>
+    runCommand("complete_batch", { batchId, completedOn, confirmInTankBbl }, ctx) as Promise<Completion>;
+
+  it("ends the tank on that day, so the next brew in it starts the same day", async () => {
+    const first = await brew(20);
+    // The lot is dated 2026-09-02; the run is closed today, as it is when entered late.
+    await packageBeer(first, 2);
+    const input = { batchId: first.batchId, completedOn: "2026-09-02", confirmInTankBbl: 18 };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const saved = await runCommand("complete_batch", input, ctx, execution) as Completion;
+    // The day is part of the request: the same request cannot carry another day.
+    await expect(runCommand("complete_batch", { ...input, completedOn: "2026-09-03" }, ctx, execution)).rejects.toThrow(/different payload/);
+
+    // The last instant of that day on the brewery's clock.
+    expect(sql(`select b.closed_at = ('2026-09-03'::timestamp at time zone w.timezone) - interval '1 microsecond'
+      from batches b join breweries w on w.id = b.brewery_id where b.id='${first.batchId}'`, true)).toEqual(["t"]);
+    expect(sql(`select ended_at = '${saved.closedAt}' from vessel_occupancies where id='${first.occupancyId}'`, true)).toEqual(["t"]);
+    // The write-off is reported on that day, not the day it was entered, so the period the tank left in balances.
+    const reportedOn = (start: string, end: string) => sql(
+      `select d::text from private.report_cellar_removals('${breweryId}', ${start}, ${end}) where id='${saved.adjustmentId}'`, true);
+    expect(reportedOn("'2026-09-01'", "'2026-09-30'")).toEqual(["2026-09-02"]);
+    expect(reportedOn("current_date - 1", "current_date + 1")).toEqual([]);
+
+    const next = await runCommand("schedule_batch", { intendedBrandId: first.brandId, plannedOn: "2026-09-02", plannedBbl: 20 }, ctx) as { id: string };
+    const day = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
+      batchId: next.id, vesselId: first.vesselId, initialBbl: 20, brewedOn: "2026-09-02",
+    }, ctx) as { occupancy: { id: string } };
+    expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
+  });
+
+  it("is not held back by a loss on the tank that was reclassified later", async () => {
+    const source = await brew(20);
+    const lossId = sql(`insert into volume_adjustments (brewery_id, occupancy_id, bbl, reason, removal_class, at, created_by)
+      values ('${breweryId}', '${source.occupancyId}', -1, 'loss', 'loss', '2026-09-02T12:00:00Z', '${ctx.userId}') returning id`, true)[0];
+    // The two legs are written now, but they change the loss's class, not what the tank held.
+    await runCommand("reattribute_loss", { adjustmentId: lossId, bbl: 1, classification: "destruction" }, owner);
+    await completeOn(source.batchId, "2026-09-03", 19);
+    expect(sql(`select count(*) from batches where id='${source.batchId}' and closed_at is not null`, true)).toEqual(["1"]);
+  });
+
+  it("refuses a future day, a day before the tank held the beer, and a day before a later entry", async () => {
+    const source = await brew(20);
+    await expect(completeOn(source.batchId, "2099-01-01", 20)).rejects.toThrow("a completion cannot be dated in the future");
+    await expect(completeOn(source.batchId, "2026-08-30", 20)).rejects.toThrow("the batch was not in its tank on 2026-08-30");
+    await packageBeer(source, 2);
+    await expect(completeOn(source.batchId, "2026-09-01", 18)).rejects.toThrow("the batch has entries after 2026-09-01");
+
+    const read = await brew(8);
+    await runCommand("record_fermentation_reading", { occupancyId: read.occupancyId, at: new Date().toISOString(), gravityPlato: 3 }, ctx);
+    await expect(completeOn(read.batchId, "2026-09-03", 8)).rejects.toThrow("the batch has entries after 2026-09-03");
+    expect(sql(`select count(*) from batches where id in ('${source.batchId}','${read.batchId}') and closed_at is null`, true)).toEqual(["2"]);
+  });
+
+  it("refuses a day before a later blend, volume correction, addition or brew turn", async () => {
+    const refused = (batchId: string, inTankBbl: number) =>
+      expect(completeOn(batchId, "2026-09-03", inTankBbl)).rejects.toThrow("the batch has entries after 2026-09-03");
+
+    const blended = await brew(20);
+    const topUp = await brew(5);
+    await runCommand("record_cellar_transfer", { fromOccupancyId: topUp.occupancyId, toVesselId: blended.vesselId, volumeBbl: 5, lossBbl: 0 }, ctx);
+    await refused(blended.batchId, 25);
+
+    const corrected = await brew(20);
+    const recordId = sql(`select id from brew_records where occupancy_id='${corrected.occupancyId}'`, true)[0];
+    await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 19, actuals: [], confirmEmpty: true }, ctx);
+    await refused(corrected.batchId, 19);
+
+    const salted = await brew(20);
+    const salt = await seedMaterial(breweryId, { name: `Salt ${crypto.randomUUID()}`, category: "other" });
+    await seedMovement(breweryId, { materialId: salt, locationId: location.id, binId: location.binId, qty: 5, createdBy: ctx.userId });
+    await runCommand("record_batch_addition", { occupancyId: salted.occupancyId, materialId: salt, stage: "fermentation", qty: 1 }, ctx);
+    await refused(salted.batchId, 20);
+
+    const topped = await brew(20);
+    await runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
+      batchId: topped.batchId, vesselId: topped.vesselId, initialBbl: 5, brewedOn: "2026-09-05",
+    }, ctx);
+    await refused(topped.batchId, 25);
+  });
+
+  it("refuses a day on or before the end of a filed period", async () => {
+    const source = await brew(20);
+    const filing = (await admin.from("report_filings").insert({ brewery_id: breweryId, jurisdiction: "TTB", period_start: "2026-09-01",
+      period_end: "2026-09-30", figures: {}, filed_at: "2026-10-01T12:00:00Z", filed_by: owner.userId }).select("id").single().throwOnError()).data!;
+    try {
+      await expect(completeOn(source.batchId, "2026-09-03", 20)).rejects.toThrow("a report is filed for a period ending on or after 2026-09-03");
+    } finally {
+      await admin.from("report_filings").delete().eq("id", filing.id).throwOnError();
+    }
+  });
+});
 
 describe("batch completion reconciliation", () => {
   it("refuses to write off beer still in a named tank without acknowledgement (#808)", async () => {

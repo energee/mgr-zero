@@ -4,11 +4,11 @@
 export type SimilarKind = "customer" | "vendor" | "material" | "brand";
 export type SimilarName = { id: string; name: string };
 
-/** Where a close name's record opens, and that page's name in the screen inventory.
+/** Where a close name's record opens.
  *  A material has no page of its own, so its name is plain text. */
-export function similarNamePage(kind: SimilarKind, id: string): { href: string; screen: string } | undefined {
-  if (kind === "customer") return { href: `/customers/${id}`, screen: "Customer detail" };
-  if (kind === "vendor") return { href: `/vendors/${id}`, screen: "Vendor detail" };
-  if (kind === "brand") return { href: `/catalog/brands/${id}`, screen: "Brand" };
+export function similarNamePage(kind: SimilarKind, id: string): { href: string } | undefined {
+  if (kind === "customer") return { href: `/customers/${id}` };
+  if (kind === "vendor") return { href: `/vendors/${id}` };
+  if (kind === "brand") return { href: `/catalog/brands/${id}` };
   return undefined;
 }

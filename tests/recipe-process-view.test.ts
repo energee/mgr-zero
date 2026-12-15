@@ -139,8 +139,18 @@ describe("ingredient timing and schedule rows (#1478)", () => {
     expect(f("dry_hop", "120")).toBeNull();
     expect(f("boil", "")).toBeNull();
   });
+  it("requires whole positive mash minutes but accepts fractional fermentation days", () => {
+    const step = { name: "Sacch", kind: "infusion", tempF: "152", minutes: "60" };
+    for (const minutes of ["", "0", "-1", "0.5", "7.5"]) {
+      expect(mashStepReason({ ...step, minutes })).toBe("Still needed: a whole number of minutes above zero.");
+    }
+    for (const minutes of ["1", "60", "60.0"]) {
+      expect(mashStepReason({ ...step, minutes })).toBeNull();
+    }
+    expect(stageReason({ name: "Primary", kind: "primary", tempF: "68", days: "0.5" })).toBeNull();
+  });
   it("refuses exponent notation and out-of-range temperatures on mash steps and fermentation stages", () => {
-    expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "1e1" })).toBe("Still needed: a duration above zero.");
+    expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "1e1" })).toBe("Still needed: a whole number of minutes above zero.");
     expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "300", minutes: "60" })).toBe("Still needed: a temperature from 25 to 212 °F.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "68", days: "1e1" })).toBe("Still needed: a duration above zero.");
     expect(stageReason({ name: "Primary", kind: "primary", tempF: "-10", days: "7" })).toBe("Still needed: a temperature from 25 to 212 °F.");

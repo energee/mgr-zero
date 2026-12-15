@@ -1,8 +1,7 @@
 // components/mgr/views/cellar-transfer.tsx — Cellar transfer sheet: From
 // (an occupancy), To (a vessel), the planned or new batch an empty To tank may start (a new batch names the recipe it
 // takes, splitRecipe), the day the beer moved,
-// the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. Inventory passes a
-// fixture with no onChange; live wraps it in cellar-transfer-form.tsx.
+// the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. The form wraps it in cellar-transfer-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
@@ -16,7 +15,7 @@ import { occupancyIdentity as identity, destinationChange, NEW_BATCH, remainderT
 /** The To list's empty note when the source is the only vessel (#1481); see addVesselHref. */
 const noOtherVessel = (href: string | null | undefined): PickEmpty => href === null
   ? { text: "No other vessel. Ask Admin to add one." }
-  : { text: "No other vessel.", label: "Add a vessel", href, to: "New vessel" };
+  : { text: "No other vessel.", label: "Add a vessel", href };
 
 /** The line under New batch's brand: the recipe split_batch will give the new batch, or that it gets none. */
 const splitRecipeLine = (recipe: ReturnType<typeof splitRecipe>) => recipe

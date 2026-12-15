@@ -1,6 +1,6 @@
 // components/mgr/views/keg-history.tsx — Keg event history: the keg ledger
 // newest first, scoped by the Keg pool and Customer picks (ScopePick, so the
-// URL holds the scope). Inventory and the live page draw the same controls.
+// URL holds the scope).
 import { Fragment } from "react";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";

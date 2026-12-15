@@ -1,6 +1,6 @@
 // The dev seed finds its user past GoTrue's first page of listUsers (#479).
 import { expect, it, vi } from "vitest";
-import { findUserByEmail } from "@/scripts/seed-dev-user";
+import { assertSeedUserOwnership, findUserByEmail, seedRequestId } from "@/scripts/seed-dev-user";
 
 const user = (n: number) => ({ id: `id-${n}`, email: `user${n}@test.local` });
 
@@ -27,4 +27,17 @@ it("returns undefined after the last page when no user matches", async () => {
 it("throws a listUsers error", async () => {
   const admin = { listUsers: vi.fn(async () => ({ data: { users: [], nextPage: null }, error: new Error("boom") })) };
   await expect(findUserByEmail(admin, "dev@mgr.local")).rejects.toThrow("boom");
+});
+
+it("refuses an existing developer identity rather than taking over its password or roles", () => {
+  expect(() => assertSeedUserOwnership({ app_metadata: {} }, "demo", "admin")).toThrow(/owned/);
+  expect(() => assertSeedUserOwnership({ app_metadata: { local_demo_seed: "other", local_demo_role: "admin" } }, "demo", "admin")).toThrow(/owned/);
+  expect(() => assertSeedUserOwnership({ app_metadata: { local_demo_seed: "demo", local_demo_role: "sales" } }, "demo", "admin")).toThrow(/role/);
+  expect(() => assertSeedUserOwnership({ app_metadata: { local_demo_seed: "demo", local_demo_role: "admin" } }, "demo", "admin")).not.toThrow();
+});
+
+it("replays the same workflow request without sharing an identity with another step", () => {
+  expect(seedRequestId("receipt")).toBe(seedRequestId("receipt"));
+  expect(seedRequestId("receipt")).not.toBe(seedRequestId("shipment"));
+  expect(seedRequestId("receipt")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });

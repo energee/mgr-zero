@@ -5,13 +5,13 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { E } from "@/components/mgr/e";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
-/** Inventory and live orders share the reason field, submit guard, and dialog. */
+/** Requires a reason and closes only after the caller confirms cancellation. */
 export function CancelOrderControl({ trigger, busy = false, error, onOpenChange, onCancel }: {
   trigger: ReactNode;
   busy?: boolean;
   error?: string | null;
   onOpenChange?: () => void;
-  onCancel?: (reason: string) => Promise<boolean>;
+  onCancel: (reason: string) => Promise<boolean>;
 }) {
   const reasonId = useId();
   const [open, setOpen] = useState(false);
@@ -25,13 +25,13 @@ export function CancelOrderControl({ trigger, busy = false, error, onOpenChange,
     setTouched(false);
     if (!next) setReason("");
   }
-  return <CommandForm open={open} onOpenChange={changeOpen} title="Cancel order" trigger={trigger} previewAction>
-    <form data-preview-action noValidate className="flex flex-col gap-4" onSubmit={async event => {
+  return <CommandForm open={open} onOpenChange={changeOpen} title="Cancel order" trigger={trigger}>
+    <form noValidate className="flex flex-col gap-4" onSubmit={async event => {
       event.preventDefault();
       event.stopPropagation();
       setTouched(true);
       if (busy || reasonError) return;
-      if (!onCancel || await onCancel(trimmedReason)) changeOpen(false);
+      if (await onCancel(trimmedReason)) changeOpen(false);
     }}>
       {E.edit("Reason", reason, "text", undefined, { id: reasonId, onChange: setReason, onBlur: () => setTouched(true), required: true, disabled: busy, error: touched ? reasonError : undefined })}
       <CommandFormMessage error={error} />

@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { expect, it } from "vitest";
 import { batchesFromQuery } from "@/lib/mgr/batches-view";
 import { toPackagingRunsViewProps } from "@/lib/mgr/packaging-runs-view";
-import { brewDayHazy } from "@/lib/mgr/fixtures/production";
+import { brewDayHazy } from "./fixtures/production";
 
 it("retains cancelled plans as history without offering physical work", () => {
   const batch = { id: "cancelled", batch_no: 7, planned_on: "2026-09-28", planned_bbl: 10, brewed_on: null, closed_at: null, cancelled_at: "2026-09-27", brand_name: null, recipe_name: null, vessel_name: null, active_occupancies: [] };
@@ -20,7 +20,7 @@ it("retains cancelled plans as history without offering physical work", () => {
   expect(runs.recent[0]?.verb).toBeUndefined();
 });
 
-it("shares plan controls across inventory and live views and hides them for cancelled work", () => {
+it("shows plan feedback and hides plan controls for cancelled work", () => {
   const controls = renderToStaticMarkup(createElement(PlanActions, { plannedOn: "2026-09-28", busy: true, error: "Plan already started" }));
   expect(controls).toContain("Plan already started");
   expect(controls).toContain("disabled");
@@ -39,8 +39,6 @@ it("shares plan controls across inventory and live views and hides them for canc
     expect(html).not.toContain("Close packaging run");
   }
   expect(readFileSync("app/(app)/plan-actions.tsx", "utf8")).toContain("<PlanActions");
-  // Inventory frames pass the same PlanActions the live pages bind.
-  expect(readFileSync("components/mgr/screens.tsx", "utf8").match(/planActions=\{<PlanActions /g)).toHaveLength(3);
 });
 
 it("confirms plan cancellation with the shared destructive confirm sheet", () => {

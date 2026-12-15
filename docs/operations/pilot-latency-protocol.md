@@ -111,7 +111,7 @@ A page read's round trips are logged before the read's own line, so a slow read 
 The plan that uses these lines is [`docs/plans/hosted-latency.md`](../plans/hosted-latency.md).
 Stages after it are missing because they never ran.
 
-Public `/docs` pages and `/screens/frame/` documents skip session refresh but
+Public `/docs` pages skip session refresh but
 render per request for a fresh CSP nonce. They no longer report `prerendered`;
 their HTML is not a deploy-time cache artifact.
 

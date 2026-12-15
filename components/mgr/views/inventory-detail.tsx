@@ -6,11 +6,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { bblFixed } from "@/lib/volume";
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 
-/** `headerAction` is Record movement for this SKU: live links the movement
- *  deep link, or null for a user who may not record one; the inventory leaves
- *  it out and draws it inert. `pagination` is the live page's movement pages.
- *  The meta line names a movement's source document unless `movementAction`
- *  already links it (opensSource). */
+/** Record movement requires permission. Name the source document unless movementAction already links to it. */
 export function InventoryDetailView({ model, headerAction, movementAction, footer, pagination }: {
   model: InventoryDetailViewModel; headerAction?: ReactNode; movementAction?: (movement: InventoryMovement) => ReactNode; footer?: ReactNode; pagination?: HistoryNavigationProps;
 }) {
