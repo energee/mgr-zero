@@ -745,6 +745,39 @@ it("rejects every malformed or mismatched bucket atomically", async () => {
   expect(state(f)).toEqual(before);
 });
 
+it("guides a same-day recount to the saved count while retaining eligible Admin correction and exact replay", async () => {
+  const f = await fixture(3);
+  const adminCtx = await makeStaffCtx(f.brewery.id, "admin");
+  const input = await args(f);
+  input.p_lines[0].qty_counted = 2;
+  const saved = await adminCtx.db.rpc("record_taproom_count", input);
+  expect(saved.error).toBeNull();
+  assert(saved.data !== null);
+  expect(saved.data.correction_eligible).toBe(true);
+
+  const fresh = await args(f);
+  expect(fresh.p_lines).toMatchObject([{ qty_counted: 2 }]);
+  const before = state(f);
+  for (const ctx of [adminCtx, f.ctx]) {
+    const duplicate = await ctx.db.rpc("record_taproom_count", { ...fresh, p_request_id: crypto.randomUUID() });
+    expect(duplicate.error?.message).toMatch(/already exists.*open the saved count.*Admin can correct eligible counts/i);
+    expect(duplicate.error?.message).not.toMatch(/not yet available/);
+    expect(state(f)).toEqual(before);
+  }
+
+  const corrected = await runCommand("correct_taproom_count", {
+    countId: saved.data.id,
+    corrections: [{ lineId: saved.data.lines[0].id, qtyCounted: 3 }],
+    reason: "Rechecked the original tally",
+  }, adminCtx);
+  expect(corrected).toMatchObject({ correction_eligible: false, lines: [{ qty_counted: 3 }] });
+  const afterCorrection = state(f);
+  const replay = await adminCtx.db.rpc("record_taproom_count", input);
+  expect(replay.error).toBeNull();
+  expect(replay.data).toEqual(saved.data);
+  expect(state(f)).toEqual(afterCorrection);
+});
+
 it("permits the next chronological current-day count, rejects same/earlier/future day, and binds prior identity", async () => {
   const f = await fixture(); const stale = await args(f);
   const yesterday = sql(`select (now() at time zone 'America/New_York')::date - 1`)[0];

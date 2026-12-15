@@ -29,6 +29,31 @@ it("freezes the shared bucket controls while keeping exact retry available", () 
   expect(html).not.toContain('href="/taproom');
 });
 
+it.each(["admin", "taproom", "warehouse"] as const)("guides a fresh same-day %s worksheet to the saved count without offering a duplicate", (role) => {
+  const prior = { id: "saved-today", counted_on: "2026-09-12" };
+  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: prior.counted_on, prior_count: prior, revision: "fresh", lines: [
+    { bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: null, qty_before: 2 },
+  ] }, { prior_count: prior });
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: [role], lotLabels: {}, timeZone: "America/New_York", print: createElement(WeeklyCountPrintAction) }));
+  expect(html).toContain("Print current stock labels");
+  expect(html).toContain('href="/taproom?location=taproom&amp;count=saved-today#saved-count"');
+  expect(html).toContain("Open saved count");
+  expect(html).not.toContain("Record count");
+  expect(html).not.toContain("Physical count");
+  if (role === "admin") expect(html).toContain("If eligible, use Correct count");
+  else {
+    expect(html).toContain("Ask Admin to review");
+    expect(html).not.toContain("use Correct count");
+  }
+});
+
+it.each([false, true])("respects saved correction eligibility (%s) rather than offering every same-day count a correction", (eligible) => {
+  const receipt = { ...weeklyCount.receipt!, canCorrect: eligible };
+  const render = (roles: StaffRole[]) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, roles, receipt }, draft: null }));
+  expect(render(["admin"]).includes(">Correct count<")).toBe(eligible);
+  expect(render(["taproom"])).not.toContain(">Correct count<");
+});
+
 it.each([
   { quantity: "", status: "No count entered yet.", counted: 0 },
   { quantity: "0", status: "Count entered: 0.", counted: 1 },

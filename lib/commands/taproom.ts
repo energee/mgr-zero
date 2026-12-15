@@ -125,22 +125,6 @@ defineQuery({
   }),
 });
 
-// Keg deposit refund quantities per customer × pool × size, for
-// kegDepositRows: a row is only reconciled once a deposit on it was refunded.
-// Paged by line id; `customerId` narrows it to one customer's credit memos.
-// Only live credit memos count, the same test keg_deposit_balances applies
-// (#617): a voided or written-off refund reconciles nothing.
-function refundRows(ctx: Ctx, customerId?: string) {
-  return completeRows("Keg deposit refunds", start => {
-    const q = ctx.db.from("invoice_lines").select("id, keg_pool_id, keg_size, qty, invoices!inner(customer_id)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("kind", "keg_deposit_refund")
-      .eq("invoices.qbo_remote_state", "live").is("invoices.written_off_at", null);
-    return (customerId ? q.eq("invoices.customer_id", customerId) : q).order("id").range(start, start + PAGE_SIZE - 1);
-  }).then((lines) => (lines ?? []).map((l) => ({
-    customer_id: (l.invoices as unknown as { customer_id: string }).customer_id, pool_id: l.keg_pool_id as string, keg_size: l.keg_size as string, qty: Number(l.qty),
-  })));
-}
-
 // What one customer holds: net shipped − returned − lost per pool × size from
 // the ledger, and the deposit invoiced for those kegs from keg_deposit_balances
 // (zero when no deposit line was ever invoiced). The refund and the Returned
@@ -151,15 +135,16 @@ defineQuery({
   name: "get_customer_keg_balance", description: "Kegs a customer has out per pool and size, with the deposit held for them and whether the kegs on deposit disagree with the kegs out",
   input: z.object({ customerId: z.string().uuid() }), roles: ROLES,
   handler: async (ctx, i) => {
-    const [kegs, deposits, pools, lost, refunded] = await Promise.all([
-      unwrap(ctx.db.from("keg_customer_balances").select("customer_id, pool_id, keg_size, qty").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId)),
-      unwrap(ctx.db.from("keg_deposit_balances").select("customer_id, keg_pool_id, keg_size, kegs_on_deposit, deposit_cents").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId)),
+    const [kegs, deposits, pools, lost] = await Promise.all([
+      completeRows("Customer keg balances", start => ctx.db.from("keg_customer_balances").select("customer_id, pool_id, keg_size, qty", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Customer keg deposits", start => ctx.db.from("keg_deposit_balances").select("customer_id, keg_pool_id, keg_size, kegs_on_deposit, deposit_cents, refunded", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("keg_pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
       listPools(ctx),
       completeRows("Customer keg losses", start => ctx.db.from("keg_events").select("id, customer_id, pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).eq("reason", "lost").order("id").range(start, start + PAGE_SIZE - 1)),
-      refundRows(ctx, i.customerId),
     ]);
-    const rows = kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], { lost: (lost ?? []) as KegBalanceRow[], refunded }).map((r) => ({
+    const rows = kegDepositRows(kegs as KegBalanceRow[], deposits as DepositBalanceRow[], lost as KegBalanceRow[]).map((r) => ({
       ...r, pool_name: pools?.find((p) => p.id === r.pool_id)?.name ?? "",
     })).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
     return { rows, kegs_out: rows.reduce((n, r) => n + r.kegs_out, 0), deposit_cents: rows.reduce((n, r) => n + r.deposit_cents, 0) };
@@ -177,7 +162,7 @@ defineQuery({
   name: "get_keg_report", description: "Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
   input: z.object({}), roles: ROLES,
   handler: async (ctx) => {
-    const [pools, totals, aged, kegs, deposits, refunded] = await Promise.all([
+    const [pools, totals, aged, kegs, deposits] = await Promise.all([
       listPools(ctx),
       completeRows("Keg report totals", start => ctx.db.from("keg_fleet_totals").select("pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
@@ -185,9 +170,8 @@ defineQuery({
       // Each balance view has one row per customer × pool × size.
       completeRows("Keg report", start => ctx.db.from("keg_customer_balances").select("customer_id, pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("customer_id").order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Keg report", start => ctx.db.from("keg_deposit_balances").select("customer_id, keg_pool_id, keg_size, kegs_on_deposit, deposit_cents", { count: "exact" })
+      completeRows("Keg report", start => ctx.db.from("keg_deposit_balances").select("customer_id, keg_pool_id, keg_size, kegs_on_deposit, deposit_cents, refunded", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("customer_id").order("keg_pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
-      refundRows(ctx),
     ]);
     if (!aged) throw new Error("Keg aging report returned no data");
     const poolById = new Map((pools ?? []).map((p) => [p.id as string, p]));
@@ -203,9 +187,8 @@ defineQuery({
       fleet: { out, total, utilization: total ? out / total : null }, bySize, aging,
       activePools: (pools ?? []).filter((p) => p.active).length,
       customers: aged.customers.sort((a, b) => b.over_90 - a.over_90 || a.name.localeCompare(b.name)),
-      mismatches: kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], {
-        lost: aged.lost, refunded,
-      }).filter((r) => r.mismatch)
+      mismatches: kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], aged.lost)
+        .filter((r) => r.mismatch)
         .map((r) => ({ customer_id: r.customer_id, name: customerName.get(r.customer_id) ?? "", pool_id: r.pool_id, pool_name: poolById.get(r.pool_id)?.name ?? "", keg_size: r.keg_size, kegs_out: r.kegs_out, kegs_on_deposit: r.kegs_on_deposit }))
         .sort((a, b) => a.name.localeCompare(b.name) || a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size)),
     };

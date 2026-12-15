@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConfirmDeliveryView } from "../components/mgr/views/confirm-delivery";
+import { ConfirmDeliveryView, DeliveryReadoutView } from "../components/mgr/views/confirm-delivery";
+import { RefusedReturnFormView } from "../components/mgr/views/refused-return";
 import { DriverRouteView } from "../components/mgr/views/driver-route";
 import { ReturnRouteView } from "../components/mgr/views/return-route";
 import { RouteView } from "../components/mgr/views/route";
@@ -218,6 +219,31 @@ describe("Driver route", () => {
 });
 
 describe("Confirm delivery", () => {
+  it("omits a success badge for an invoice-less refusal, keeping invoice and transfer readouts", () => {
+    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, refused: true, checkInHref: "/work/deliveries/refused/return" };
+    const refused = htmlOf(createElement(DeliveryReadoutView, { state }));
+    expect(refused).toContain("Refused");
+    expect(refused).toContain('href="/work/deliveries/refused/return"');
+    expect(refused).not.toContain("Delivered");
+    expect(refused).not.toContain("bg-dot-success");
+    expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, invoice: "INV-0007" } }))).toContain("INV-0007");
+    expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, transfer: true } }))).toContain("Transfer remains in transit until received or cancelled");
+  });
+
+  it("allows hundredth-case return allocations while keeping keg controls whole", () => {
+    const model = {
+      title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
+      bins: [{ value: "cold", label: "Cold", locationId: "wh" }],
+      lines: [
+        { id: "case", name: "Case", outstanding: 1, sources: [{ id: "half", label: "Half case", shipped: 0.5, packageType: "can" as const }] },
+        { id: "keg", name: "Keg", outstanding: 1, sources: [{ id: "whole", label: "Whole keg", shipped: 1, packageType: "keg" as const }] },
+      ],
+    };
+    const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
+    expect(markup).toMatch(/step="0.01"[^>]*value="0.5"/);
+    expect(markup).toMatch(/step="1"[^>]*value="1"/);
+  });
+
   it("distinguishes an unrecorded customer ship-to from an internal transfer", () => {
     const missing = htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, shipTo: null } }));
     expect(missing).toContain('role="alert"');

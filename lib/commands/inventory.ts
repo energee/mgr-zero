@@ -297,12 +297,12 @@ defineQuery({
 defineQuery({
   name: "list_standing_allocations", description: "Open standing taproom allocations (source 'taproom_standing'), with SKU names",
   input: z.object({ locationId: z.string().uuid().optional() }), roles: [...readRoles],
-  handler: (ctx, i) => {
-    let q = ctx.db.from("allocations").select("id, sku_id, qty, ref, skus(name)")
+  handler: (ctx, i) => completeRows("Standing allocations", start => {
+    let q = ctx.db.from("allocations").select("id, sku_id, qty, ref, skus(name)", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("source", "taproom_standing").eq("status", "open");
     if (i.locationId) q = q.eq("ref", i.locationId);
-    return unwrap(q);
-  },
+    return q.order("id").range(start, start + PAGE_SIZE - 1);
+  }),
 });
 
 export type BinMoveStock = {

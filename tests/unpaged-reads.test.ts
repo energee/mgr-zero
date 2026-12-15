@@ -34,13 +34,12 @@ const ALLOWED: Record<string, number> = {
   "compliance.ts": 5,
   "customers.ts": 1,
   "delivery.ts": 1,
-  "inventory.ts": 6,
-  "orders.ts": 9,
+  "inventory.ts": 5,
+  "orders.ts": 8,
   "packaging.ts": 8,
   "portal.ts": 5,
   "production.ts": 12,
   "purchasing.ts": 12,
-  "taproom.ts": 2,
   "transfers.ts": 2,
 };
 

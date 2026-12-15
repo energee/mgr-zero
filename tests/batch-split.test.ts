@@ -63,6 +63,58 @@ const baseline = async (batchId: string) =>
 const brewedOn = (batchId: string) => sql(`select coalesce(brewed_on::text, 'null') from batches where id='${batchId}'`, true)[0];
 
 describe("batch split by cellar transfer", () => {
+  describe.each(["same", "planned", "new"] as const)("stored transfer precision into %s batch", (destination) => {
+    it.each([
+      [9.4994, 0.5006, 9.499, 0.501, true],
+      [9.4995, 0.5005, 9.5, 0.501, false],
+      [9.4996, 0.5004, 9.5, 0.5, true],
+      [9.4995, 0.5, 9.5, 0.5, true],
+      [9.49949, 0.50102, 9.499, 0.501, false],
+    ])("conserves volume or atomically refuses movement %s plus loss %s", async (volumeBbl, lossBbl, storedMoving, storedLoss, accepted) => {
+      const source = await brew(10);
+      const empty = await tank();
+      const target = destination === "planned" ? await plan() : null;
+      const beforeBatches = sql(`select count(*) from batches where brewery_id='${breweryId}'`, true);
+      const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+      const command = destination === "new" ? "split_batch" : "record_cellar_transfer";
+      const input = {
+        fromOccupancyId: source.occupancyId, toVesselId: empty.id, volumeBbl, lossBbl,
+        ...(destination === "new" ? { intendedBrandId: source.brandId } : { toBatchId: target?.batchId }),
+      };
+      const send = () => runCommand(command, input, ctx, execution);
+      if (!accepted) {
+        await expect(send()).rejects.toThrow(/only .* bbl in that vessel/);
+        expect(sql(`select bbl from occupancy_volumes where occupancy_id='${source.occupancyId}'`, true).map(Number)).toEqual([10]);
+        expect(sql(`select ended_at is null from vessel_occupancies where id='${source.occupancyId}'`, true)).toEqual(["t"]);
+        expect(sql(`select count(*) from transfers where from_occupancy_id='${source.occupancyId}'`, true)).toEqual(["0"]);
+        expect(sql(`select count(*) from volume_adjustments where occupancy_id='${source.occupancyId}'`, true)).toEqual(["0"]);
+        expect(sql(`select count(*) from vessel_occupancies where vessel_id='${empty.id}'`, true)).toEqual(["0"]);
+        expect(sql(`select count(*) from batches where brewery_id='${breweryId}'`, true)).toEqual(beforeBatches);
+        if (target) expect(brewedOn(target.batchId)).toBe("null");
+        expect(sql(`select count(*) from private.command_requests where request_id='${execution.requestId}'`, true)).toEqual(["0"]);
+        return;
+      }
+      const moved = await send() as Transfer & { transfer: { bbl: number }; from_occupancy: { ended_at: string | null } };
+      expect(Number(moved.transfer.bbl)).toBe(storedMoving);
+      expect(moved.from_occupancy.ended_at).not.toBeNull();
+      expect(sql(`select bbl from occupancy_volumes where occupancy_id='${source.occupancyId}'`, true).map(Number)).toEqual([0]);
+      expect(sql(`select bbl from occupancy_volumes where occupancy_id='${moved.to_occupancy.id}'`, true).map(Number)).toEqual([storedMoving]);
+      expect(sql(`select -bbl from volume_adjustments where occupancy_id='${source.occupancyId}' and reason='loss'`, true).map(Number)).toEqual([storedLoss]);
+      expect(await send()).toEqual(moved);
+      await expect(runCommand(command, { ...input, lossBbl: lossBbl + 0.00001 }, ctx, execution)).rejects.toMatchObject({ code: "conflict" });
+      const reviewed = await runCommand("get_batch_completion_preview", { batchId: source.batchId }, ctx) as {
+        residualBbl: number; attributedBbl: number; inTankBbl: number; inTankRequiresConfirmation: boolean;
+      };
+      expect(Number(reviewed.residualBbl)).toBe(destination === "same" ? storedMoving : 0);
+      expect(Number(reviewed.attributedBbl)).toBe(storedLoss);
+      const closed = await runCommand("complete_batch", {
+        batchId: source.batchId,
+        ...(reviewed.inTankRequiresConfirmation ? { confirmInTankBbl: Number(reviewed.inTankBbl) } : {}),
+      }, ctx) as { closedAt: string };
+      expect(closed.closedAt).toBeTruthy();
+    });
+  });
+
   it("starts the planned batch in the empty tank and moves the volume between the two balances", async () => {
     const source = await brew(20);
     const target = await plan();
@@ -126,7 +178,9 @@ describe("batch split by cellar transfer", () => {
     const source = await brew(20);
     const target = await plan();
     const empty = await tank();
-    const moved = await transfer(source.occupancyId, empty.id, 8, target.batchId);
+    const moved = await runCommand("record_cellar_transfer", {
+      fromOccupancyId: source.occupancyId, toVesselId: empty.id, volumeBbl: 8, toBatchId: target.batchId, transferredOn: "2026-09-02",
+    }, ctx) as Transfer;
 
     const run = await runCommand("schedule_packaging_run", {
       brandId: target.brandId, plannedOn: "2026-09-02", occupancyId: moved.to_occupancy.id,

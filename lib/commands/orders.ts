@@ -569,15 +569,17 @@ defineQuery({
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [pars, onHand] = await Promise.all([
-      unwrap(ctx.db.from("taproom_pars").select("*, skus(name)").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)),
-      unwrap(ctx.db.from("on_hand").select().eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)),
-    ]);
-    const oh = new Map((onHand ?? []).map((r: { sku_id: string; qty: number }) => [r.sku_id, Number(r.qty)]));
-    return (pars ?? []).map((p: { sku_id: string; par_qty: number; skus: { name: string } }) => ({
-      skuId: p.sku_id, sku: p.skus.name, par: Number(p.par_qty), onHand: oh.get(p.sku_id) ?? 0,
-      suggested: Math.max(0, Number(p.par_qty) - (oh.get(p.sku_id) ?? 0)),
-    }));
+    const pars = await completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
+      .select("sku_id, par_qty, skus(name)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+      .order("sku_id").range(start, start + PAGE_SIZE - 1));
+    const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
+      .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
+    const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
+    return pars.map(p => {
+      const onHand = bySku.get(p.sku_id) ?? 0;
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+    });
   },
 });
 
@@ -598,7 +600,7 @@ defineQuery({
   },
 });
 
-export type ReturnSource = { id: string; sku_id: string; qty: number; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null };
+export type ReturnSource = { id: string; sku_id: string; qty: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null };
 defineQuery({
   name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities",
   roles: ["admin", "warehouse", "sales"], input: z.object({ invoiceId: z.string().uuid().optional(), deliveryId: z.string().uuid().optional().describe("The delivery stop whose shipment to read; send this or invoiceId") }).refine((i) => Boolean(i.invoiceId) !== Boolean(i.deliveryId), "Choose an invoice or delivery"),
@@ -609,7 +611,7 @@ defineQuery({
     if (!invoice?.shipment_id) return [];
     const shipment = await unwrap(ctx.db.from("shipments").select("order_id").eq("id", invoice.shipment_id).single());
     if (!shipment) throw new Error("Shipment not found");
-    return await completeRows("Shipped sources", start => ctx.db.from("inventory_movements").select("id,sku_id,qty,lot_id,location_id,lots(code),bins(name)", { count: "exact" })
+    return await completeRows("Shipped sources", start => ctx.db.from("inventory_movements").select("id,sku_id,qty,package_type,lot_id,location_id,lots(code),bins(name)", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("ref", shipment.order_id).eq("type", "sale_removal").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as ReturnSource[];
   },
 });

@@ -44,6 +44,29 @@ const snapshot = {
 };
 
 describe("taproom count controlled state", () => {
+  it("blocks a fresh aligned same-day worksheet in favor of its saved count", () => {
+    const prior = { id: "saved-today", counted_on: snapshot.counted_on };
+    let state = countDraftFromSnapshot({ ...snapshot, prior_count: prior }, { prior_count: prior });
+    for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, String(line.qtyBefore));
+    expect(projectionMatchesCountDraft(state)).toBe(true);
+    expect(countSubmitReason(state)).toMatch(/already saved.*saved count/i);
+    expect(() => beginCountAttempt(state, "new-request")).toThrow(/already saved.*saved count/i);
+
+    const nextDay = countDraftFromSnapshot({ ...snapshot, prior_count: prior, counted_on: "2026-09-09", lines: [] }, { prior_count: prior });
+    expect(countSubmitReason(nextDay)).toBeNull();
+    expect(beginCountAttempt(nextDay, "next-day").attempt.kind).toBe("submitting");
+  });
+
+  it("keeps an uncertain original request recoverable when today's saved count becomes visible", () => {
+    let state = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, String(line.qtyBefore));
+    const started = beginCountAttempt(state, "original-request");
+    state = failCountAttempt(started, "unknown", "No response");
+    state = replaceCountProjection(state, { prior_count: { id: "saved-today", counted_on: snapshot.counted_on } });
+    expect(countSubmitReason(state)).toBeNull();
+    expect(beginCountAttempt(state, "replacement-request").attempt).toEqual(started.attempt);
+  });
+
   it("#814 sends only destroyed disposition and freezes it with the request", () => {
     let state = countDraftFromSnapshot(snapshot, null);
     const [tracked, untracked] = state.draft.lines;
