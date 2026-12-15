@@ -2,7 +2,9 @@
 
 import { Fragment, useState } from "react";
 import { E } from "@/components/mgr/e";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { toTicks } from "@/lib/mgr/quantity-input";
+import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type RefusedReturnModel = {
   backHref?: string; title: string; locationId: string;
@@ -33,6 +35,17 @@ export function defaultRefusedEntries(model: RefusedReturnModel, locationId: str
     : []));
 }
 
+/** What Check in refused beer still needs, or null. A location with several bins opens with the
+ *  quantity filled and no bin, so the button would otherwise wait with nothing said. */
+export function refusedReturnReason(locationId: string, entries: Record<string, RefusedReturnEntry>): string | null {
+  const received = Object.values(entries).filter((e) => e.qty > 0);
+  return submitReason([
+    ...(locationId ? [] : ["a return location"]),
+    ...(received.length ? [] : ["a received quantity above zero"]),
+    ...(received.some((e) => !e.binId) ? ["a destination bin for each received quantity"] : []),
+  ]);
+}
+
 export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
   model: RefusedReturnModel; busy?: boolean; error?: string | null;
   onSubmit?: (input: { locationId: string; lines: { orderLineId: string; sources: (RefusedReturnEntry & { movementId: string })[] }[] }) => void;
@@ -44,7 +57,6 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
       .filter((s) => (entries[s.id]?.qty ?? 0) > 0).map((s) => ({ movementId: s.id, ...entries[s.id] })) })).filter((l) => l.sources.length);
     onSubmit?.({ locationId, lines });
   }
-  const selected = Object.values(entries).filter((e) => e.qty > 0);
   const invalid = model.lines.some((l) => l.sources.reduce((n, s) => n + toTicks(entries[s.id]?.qty ?? 0), 0) > toTicks(l.outstanding));
   return <>
     {E.back("Confirm delivery", model.title, undefined, model.backHref)}
@@ -64,6 +76,7 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
     </Fragment>)}
     {error && E.status(error, "w")}
     {invalid && E.status("Received quantity exceeds the outstanding refusal", "w")}
-    {E.btn(busy ? "Saving…" : "Check in refused beer", busy || invalid || !locationId || !selected.length || selected.some((e) => !e.binId) ? "irr disabled" : "irr", undefined, submit)}
+    {/* The class is E.btn's lone-verb layout, which this button had before it carried a reason. */}
+    <IrreversibleSubmit label="Check in refused beer" type="button" reason={refusedReturnReason(locationId, entries)} submitting={busy} disabled={invalid} onClick={submit} className="w-full md:w-fit md:self-end" />
   </>;
 }
