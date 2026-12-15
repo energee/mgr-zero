@@ -134,7 +134,9 @@ export function clearWorkingCart(storage: CartStorage, scope: PortalScope) {
  *  Packages no longer in the catalog are dropped and named in `removed`; a
  *  ship-to that no longer exists falls back to the account default.
  *  `releasesClosed` names the ordered lines whose release is no longer offered:
- *  those lines drop it, as a draft's do (reconcilePortalOrder). */
+ *  those lines drop it, as a draft's do (reconcilePortalOrder), and then order
+ *  from what the catalog offers now. A line with no quantity orders nothing, so
+ *  it drops the release without being named. */
 export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
   let saved;
   try {
