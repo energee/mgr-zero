@@ -25,8 +25,9 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
   const edit = skuUpdateCommand({ skuId: sku.id, active, upc, batchSharePercent, ...(portalFromStock !== sku.portal_from_stock ? { portalFromStock } : {}), ...(packageType === "keg" && kegPool !== (sku.keg_pool_id ?? "") ? { kegPoolId: kegPool || null } : {}) });
   const form = useCommandForm(edit.name, {
     build: () => edit.input, reset,
-    // The sheet closes onto a Sells as row that shows the format, price and on/off switch, so a changed UPC,
-    // share, keg pool or stock setting leaves the brand page looking the same.
+    // Neither screen that opens this sheet shows every field. The brand page's Sells as row shows the format,
+    // price and on/off switch; the SKU list row adds the UPC and a missing keg pool. A change to the batch share
+    // or stock setting leaves both looking the same.
     onSuccess: () => toast.success("SKU saved"),
   });
   return (
