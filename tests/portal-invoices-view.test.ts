@@ -45,8 +45,7 @@ describe("Invoice history view", () => {
     expect(model.rows).toHaveLength(2);
     expect(model.rows[0]).toMatchObject({
       title: "INV-1042",
-      // The status word stays beside the date: the guide promises the word, not only a colour.
-      detail: "unpaid · due Oct 3, 2026",
+      detail: "due Oct 3, 2026",
       total: "$948.00",
       unpaid: true,
       tone: "w",

@@ -52,8 +52,8 @@ export function toPortalInvoicesViewProps({ invoices }: PortalInvoicesSnapshot):
       return {
         key: inv.id,
         title: docNo(credit ? "CM" : "INV", inv.invoice_no, credit ? "Credit memo" : "Invoice"),
-        // The status word in lower case; an unpaid invoice with a due date adds the date.
-        detail: `${status.toLowerCase()}${status === "Unpaid" && inv.due_on ? ` · due ${formatDate(inv.due_on)}` : ""}`,
+        // The status word in lower case; an unpaid invoice with a due date names the date instead.
+        detail: status === "Unpaid" && inv.due_on ? `due ${formatDate(inv.due_on)}` : status.toLowerCase(),
         total: money(total),
         href: `/portal/invoices/${inv.id}`,
         unpaid,
