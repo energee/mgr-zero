@@ -649,7 +649,7 @@ Retrying blindly risks a duplicate order. Not retrying risks losing one. The
 `requestId` removes the guess.
 
 Every command (every write) must carry a client-generated RFC 9562/4122 UUID as
-`requestId`. Queries may omit it. A repeated read costs nothing.
+`requestId`. Queries may omit it. A repeated read changes nothing, but each call still spends from the account's request budget (see the rate limit in [the endpoint](#endpoint)).
 
 ```ts
 const requestId = crypto.randomUUID();   // once, before the first attempt
@@ -702,7 +702,8 @@ so a retry is a new call that passes the same id.
 
 Timeouts, `5xx` responses, and `429` (after waiting for `Retry-After`) are the
 cases worth retrying, with the same id. Any other `4xx` will not change on
-retry. Fix the request instead.
+retry until its cause is fixed: sign in again for `401`, return to the original
+context for `409 context_changed`, and correct the request for the rest.
 
 ## Errors [#errors]
 
