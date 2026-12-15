@@ -8,11 +8,12 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { CycleCountView, CycleCountFooter } from "@/components/mgr/views/cycle-count";
-import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineView, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
+import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineView, countRecordedMessage, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
 import { E } from "@/components/mgr/e";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -93,6 +94,7 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     setPhase("submitting"); setError(null);
     try {
       await command(breweryId, "record_material_count", frozen.input, frozen.requestId, expectedContext.current);
+      toast.success(countRecordedMessage(frozen.input.lines.length));
       attempt.current = null; setOpen(false); setCounts({}); clearPreview(); router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not record count");
