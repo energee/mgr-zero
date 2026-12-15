@@ -98,13 +98,26 @@ describe("complete finished-goods reads", () => {
       type: "opening_balance",
       created_by: ctx.userId,
     })));
-    expect((await admin.from("allocations").insert({
+    expect((await admin.from("allocations").insert(skuRows.map(sku => ({
       brewery_id: brewery.id,
-      sku_id: target.id,
-      qty: 3,
-      source: "taproom_standing",
+      sku_id: sku.id,
+      qty: sku.id === target.id ? 3 : 1,
+      source: "taproom_standing" as const,
       ref: location.id,
-    })).error).toBeNull();
+    })))).error).toBeNull();
+    expect((await admin.from("taproom_pars").insert(skuRows.map(sku => ({
+      brewery_id: brewery.id, location_id: location.id, sku_id: sku.id, par_qty: sku.id === target.id ? 510 : 1,
+    })))).error).toBeNull();
+
+    const taproom = { locationId: location.id };
+    const suggestions = await runCommand("replenishment_suggestions", taproom, ctx) as { skuId: string; onHand: number; suggested: number }[];
+    expect(new Set(suggestions.map(row => row.skuId)).size).toBe(skuRows.length);
+    expect(suggestions.filter(row => row.suggested > 0)).toEqual([
+      expect.objectContaining({ skuId: target.id, onHand: 508, suggested: 2 }),
+    ]);
+    const holds = await runCommand("list_standing_allocations", taproom, ctx) as { sku_id: string; qty: number }[];
+    expect(new Set(holds.map(row => row.sku_id)).size).toBe(skuRows.length);
+    expect(holds.find(row => row.sku_id === target.id)?.qty).toBe(3);
 
     const foreign = await makeBrewery();
     const foreignCtx = await makeStaffCtx(foreign.id, "admin");
