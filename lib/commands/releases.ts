@@ -100,7 +100,9 @@ defineQuery({
   roles: [...WRITE_ROLES],
   input: z.object({}),
   handler: async (ctx) => {
-    const rows = await unwrap(ctx.db.rpc("release_share_rows", { p_brewery: ctx.breweryId })) ?? [];
+    const rows = await completeRows("Customer limits", start =>
+      ctx.db.rpc("release_share_rows", { p_brewery: ctx.breweryId }, { count: "exact" })
+        .order("customer_name").order("customer_id").range(start, start + PAGE_SIZE - 1));
     return rows.map((r) => ({ ...r, manual_pct: num(r.manual_pct), base_pct: num(r.base_pct), pct: num(r.pct) }));
   },
 });
