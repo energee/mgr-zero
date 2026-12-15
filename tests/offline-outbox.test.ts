@@ -326,6 +326,33 @@ describe("action-specific offline outbox", () => {
     expect(readOutbox(storage)[0]).toMatchObject({ requestId: ids.request, input, state: "uncertain", hadUncertainOutcome: true, attempts: 6 });
   });
 
+  it.each([[429, "rate_limited"], [503, "admission_unavailable"]] as const)(
+    "retries the exact saved reading after a first %i admission refusal",
+    async (status, code) => {
+      const storage = new MemoryStorage();
+      storeOutboxAttempt(storage, attempt());
+      const refused = async () => { throw new CommandResponseError("Try later", status, code); };
+
+      await flushOutbox(storage, scope, refused);
+      expect(readOutbox(storage)[0]).toMatchObject({ state: "queued", hadUncertainOutcome: false, lastError: "Try later" });
+
+      const retry = vi.fn(async () => ({}));
+      await flushOutbox(storage, scope, retry);
+      expect(retry).toHaveBeenCalledWith(ids.brewery, "record_fermentation_reading", input, ids.request, {
+        actorId: ids.actor, breweryId: ids.brewery,
+      });
+      expect(readOutbox(storage)).toEqual([]);
+    },
+  );
+
+  it("keeps a lost response uncertain when a later retry is rate limited", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    await flushOutbox(storage, scope, async () => { throw new TypeError("offline"); });
+    await flushOutbox(storage, scope, async () => { throw new CommandResponseError("Try later", 429, "rate_limited"); });
+    expect(readOutbox(storage)[0]).toMatchObject({ state: "uncertain", hadUncertainOutcome: true });
+  });
+
   it("marks a definitive first refusal Fix but never silently discards it", async () => {
     const storage = new MemoryStorage();
     storeOutboxAttempt(storage, attempt());

@@ -54,7 +54,7 @@ type OutboxTransport = (
   requestId: string,
   expectedContext: CommandContextExpectation,
 ) => Promise<unknown>;
-export type OutboxSendResult = { status: "sent" | "uncertain" | "fix" | "permission_changed" | "not_current"; entry?: OutboxAttempt };
+export type OutboxSendResult = { status: "sent" | "not_current" | OutboxAttempt["state"]; entry?: OutboxAttempt };
 
 const sends = new WeakMap<object, Map<string, { startedAt: number; pending: Promise<OutboxSendResult> }>>();
 
@@ -322,13 +322,11 @@ async function sendOne(storage: OutboxStorage, id: string, scope: OfflineScope, 
   } catch (error) {
     const status = error instanceof CommandResponseError ? error.status : null;
     const code = error instanceof CommandResponseError ? error.code : undefined;
-    const firstPermanent = status !== null && canRetireCommandFailure(status, false, code) && !previouslyUncertain;
-    const failed = {
-      ...sending,
-      state: firstPermanent ? "fix" as const : "uncertain" as const,
-      hadUncertainOutcome: !firstPermanent,
-      lastError: failureMessage(error),
-    };
+    const definitive = status !== null && canRetireCommandFailure(status, previouslyUncertain, code);
+    // A known admission refusal ran no command and needs no edit to the reading.
+    let state: OutboxAttempt["state"] = "uncertain";
+    if (definitive) state = status === 429 || status === 503 ? "queued" : "fix";
+    const failed = { ...sending, state, hadUncertainOutcome: !definitive, lastError: failureMessage(error) };
     replaceAttempt(storage, failed, id, startedAt);
     return { status: failed.state, entry: failed };
   }

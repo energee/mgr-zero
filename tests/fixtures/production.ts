@@ -371,7 +371,7 @@ export const cellarTransferPils = {
 export const cellarTransferPlannedBatch = { ...cellarTransferPils, toId: "bt2", toBatchId: "b-0420" };
 
 export const cellarAdditionCitra = {
-  occupancyId: "fv2-occupancy", materialId: "citra", lotId: "l-0790", stage: "dry_hop" as const, qty: "18",
+  occupancyId: "fv2-occupancy", materialId: "citra", lotId: "l-0790", stage: "dry_hop" as const, qty: "18", on: "2026-09-08", today: "2026-09-08",
   occupancies: cellarTransferPils.occupancies,
   materials: [
     { id: "citra", name: "Citra", category: "hop", base_uom: "lb", lot_tracked: true },

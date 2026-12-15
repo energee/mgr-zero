@@ -49,6 +49,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           const requirement = count.trim() ? countRequirement(count) : null;
           const lotRequired = line.lot !== undefined && !requirement && Number(count) > 0;
           const balance = correcting || line.due === undefined ? null : receiptLineBalance(line.due, count);
+          // A blank count leaves the line out of a new receipt, so its cost and lot details are inactive.
+          const skipped = !correcting && count.trim() === "";
           let remaining = "";
           if (count.trim() === "") remaining = `Not receiving this line · ${line.due} ${line.unit} still due.`;
           else if (balance) remaining = `${balance.remaining} ${line.unit} remaining after this receipt${balance.excess ? ` · ${balance.excess} ${line.unit} over the amount due` : ""}.`;
@@ -65,14 +67,16 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
                 id: `receipt-${line.key}-count`, onChange: value => controls.quantity(line.key, value), min: 0, step: "any",
                 "aria-label": `${line.title} counted`, error: requirement ? `Enter ${requirement}.` : undefined,
               })}
-              {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
-                onChange: value => controls.cost(line.key, value),
-                min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
-              })}
+              <fieldset className="contents" disabled={skipped}>
+                {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
+                  onChange: value => controls.cost(line.key, value),
+                  min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
+                })}
+              </fieldset>
             </div>
             {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
             {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
-            {line.lot !== undefined && <>
+            {line.lot !== undefined && <fieldset className="contents" disabled={skipped}>
               {E.edit(lotRequired ? "Lot code · Required" : "Lot code", line.lot, "text", undefined, {
                 id: `receipt-${line.key}-lot`, onChange: value => controls.lot(line.key, value),
                 onBlur: () => touchedLots.touch(index),
@@ -83,7 +87,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
                 <DatePicker label="Best by" value={line.bestBy ?? ""} onChange={value => controls.bestBy(line.key, value)} />
                 {line.cropYear !== undefined && E.edit("Crop year (optional)", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
               </div>
-            </>}
+            </fieldset>}
           </section>;
         })}
         {mode === "draft" && <>

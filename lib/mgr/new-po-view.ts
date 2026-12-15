@@ -3,7 +3,7 @@
 // line and PO totals, and what its Save draft still needs.
 import { toCents } from "@/lib/mgr/money";
 import { plural } from "@/lib/mgr/plural";
-import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { fromTicks, MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isPastDay } from "@/lib/date-format";
 
@@ -54,8 +54,12 @@ export function costOnMaterialPick(cost: string, oldContractCost: string, newCon
 
 /** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */
 export function poLineCents(line: { qty: number | string; cost: string }): number | undefined {
-  const qty = Number(line.qty), cents = toCents(line.cost);
-  return line.qty !== "" && qty > 0 && cents !== undefined && cents >= 0 ? Math.round(qty * cents) : undefined;
+  // Shift the decimal before parsing, as in toCents. The stored quantity
+  // rounds to four places first; the line amount rounds to cents second.
+  const ticks = Number(`${String(line.qty).trim()}e4`);
+  const cents = toCents(line.cost);
+  if (!Number.isFinite(ticks) || ticks <= 0 || cents === undefined || !Number.isFinite(cents) || cents < 0) return undefined;
+  return Math.round(fromTicks(Math.round(ticks) * cents));
 }
 
 /** The PO's total in cents, or undefined while any line has no amount (poLineCents). */

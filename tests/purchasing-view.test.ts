@@ -216,9 +216,17 @@ describe("Purchase orders", () => {
   it("omits a blank-count line's invalid cost when receiving but requires it on correction", () => {
     const lines = [
       { key: "included", title: "Malt", detail: "", qty: "1", cost: "12.34" },
-      { key: "omitted", title: "Hops", detail: "", qty: "", cost: "-1" },
+      { key: "omitted", title: "Hops", detail: "", qty: "", cost: "-1", lot: "", cropYear: "1800" },
     ];
-    expect(receiveReason({ ...receivePoSent, lines })).toBeNull();
+    const model = { ...receivePoSent, lines };
+    expect(receiveReason(model)).toBeNull();
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    const skipped = html.match(/<fieldset[^>]*disabled[^>]*>.*?<\/fieldset>/g);
+    expect(skipped).toHaveLength(2);
+    expect(skipped![0]).toContain('aria-label="Hops unit cost"');
+    expect(skipped![1]).toContain('aria-label="Hops lot"');
+    expect(skipped![1]).toContain('aria-label="Hops crop year"');
+    expect(skipped!.join("")).not.toContain('aria-label="Hops counted"');
     const correcting = receiveReason({ ...correctReceiptPo, lines });
     expect(correcting).toContain("a count for Hops");
     expect(correcting).toContain("a unit cost");
@@ -911,6 +919,11 @@ describe("New PO lines", () => {
 
   it("a line's amount is quantity times unit cost; the PO total needs every line priced", () => {
     expect(poLineCents({ qty: "40", cost: "28.50" })).toBe(114000);
+    expect(poLineCents({ qty: "1.15", cost: "0.50" })).toBe(58);
+    expect(poLineCents({ qty: 1.1499, cost: "0.50" })).toBe(57);
+    expect(poLineCents({ qty: "0.00015", cost: "40.00" })).toBe(1);
+    expect(poLineCents({ qty: "0.000149", cost: "40.00" })).toBe(0);
+    expect(poTotalCents([{ qty: 1.15, cost: "0.50" }, { qty: "0.0005", cost: "10" }])).toBe(59);
     expect(poLineCents({ qty: 0.5, cost: "9.41" })).toBe(471);
     expect(poLineCents({ qty: "4", cost: "" })).toBeUndefined();
     expect(poLineCents({ qty: "", cost: "9.40" })).toBeUndefined();
