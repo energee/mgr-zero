@@ -17,8 +17,9 @@ import type { CommandContextExpectation } from "./registry";
 
 
 const notMember = () => new CommandError("not a member of this brewery", 403, "not_member");
+const unauthenticated = () => new CommandError("unauthenticated", 401, "unauthenticated");
 
-// Exported for tests; production callers go through buildContextFromBearer.
+// Exported for tests; production callers go through bearerCaller.
 // Both membership reads go through unwrap so a database failure is a 500
 // db_error rather than being mistaken for "not a member" (403). Both the bearer
 // and cookie contexts reject a malformed breweryId up front (Postgres would
@@ -62,7 +63,7 @@ function scopeHeaders(ctx: OperationCtx): Record<string, string> {
 
 async function buildCookieContext(breweryId: string | undefined, request: RequestAuthContext, expected?: CommandContextExpectation, customerId?: string): Promise<OperationCtx> {
   const identity = await request.getIdentity();
-  if (!identity) throw new CommandError("unauthenticated", 401, "unauthenticated");
+  if (!identity) throw unauthenticated();
 
   const discoveryDb = await request.getSupabaseClient();
   if (breweryId === undefined) {
@@ -102,27 +103,42 @@ function cookieContext(breweryId?: string, customerId?: string): Promise<Operati
 }
 export const buildContext = cache(cookieContext);
 
-// Route handlers have no React Server Component cache, so compose explicitly.
-export async function buildRouteContext(breweryId?: string, expected?: CommandContextExpectation): Promise<OperationCtx> {
+/** A caller whose session or token is verified, before their membership is
+ *  read. `db` acts as them with no brewery scope. `context` reads the
+ *  membership and returns the scoped command context. /api/command checks the
+ *  rate limit on `db` while `context` runs (docs/plans/hosted-latency.md). */
+type Caller = { db: SupabaseClient<Database>; context: () => Promise<OperationCtx> };
+
+/** The signed-in caller of a route handler, from the session cookie.
+ *  Route handlers have no React Server Component cache, so compose explicitly. */
+export async function routeCaller(breweryId?: string, expected?: CommandContextExpectation): Promise<Caller> {
   // A buyer's request resolves the customer they currently have selected, so a
   // stale tab expecting another account fails assertExpectedContext.
   const customerId = expected?.customerId ? await pickedCustomerId() ?? expected.customerId : undefined;
-  return buildCookieContext(breweryId, createRequestAuthContext(), expected, customerId);
+  const request = createRequestAuthContext();
+  // buildCookieContext checks this again for pages. It is checked here so a
+  // request with no session never reaches the rate limit.
+  if (!(await request.getIdentity())) throw unauthenticated();
+  return { db: await request.getSupabaseClient(), context: () => buildCookieContext(breweryId, request, expected, customerId) };
 }
 
-// API clients supply a bearer token. Its validation and RLS-bound client are
-// intentionally explicit rather than sharing cookie-scoped request state.
-export async function buildContextFromBearer(breweryId: string | undefined, accessToken: string, expected?: CommandContextExpectation): Promise<OperationCtx> {
-  if (!accessToken) throw new CommandError("unauthenticated", 401, "unauthenticated");
+/** The command context of a route handler's signed-in caller. */
+export async function buildRouteContext(breweryId?: string, expected?: CommandContextExpectation): Promise<OperationCtx> {
+  return (await routeCaller(breweryId, expected)).context();
+}
+
+/** The caller of an API request, from its bearer token. The token's validation
+ *  and RLS-bound client are intentionally explicit rather than sharing
+ *  cookie-scoped request state. */
+export async function bearerCaller(breweryId: string | undefined, accessToken: string, expected?: CommandContextExpectation): Promise<Caller> {
+  if (!accessToken) throw unauthenticated();
 
   const verifier = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await verifier.auth.getClaims(accessToken);
   const userId = data?.claims.sub;
-  if (error || typeof userId !== "string") {
-    throw new CommandError("unauthenticated", 401, "unauthenticated");
-  }
+  if (error || typeof userId !== "string") throw unauthenticated();
 
   const discoveryDb = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -132,17 +148,25 @@ export async function buildContextFromBearer(breweryId: string | undefined, acce
   // agent token with no live session is a 401: the client must connect again.
   const clientId: unknown = data?.claims.client_id;
   const agent = typeof clientId === "string" ? { clientId } : undefined;
-  if (agent && !(await unwrap(discoveryDb.rpc("agent_session_is_live")))) {
-    throw new CommandError("unauthenticated", 401, "unauthenticated");
-  }
-  const discovered = breweryId === undefined
-    ? ({ db: discoveryDb, userId, breweryId: null, roles: [] } satisfies PreTenantCtx)
-    : await ctxForBearer(discoveryDb, userId, breweryId, expected?.customerId);
-  assertExpectedContext(discovered, expected);
-  const db = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    accessToken: async () => accessToken,
-    global: { headers: scopeHeaders(discovered) },
-  });
-  return { ...discovered, db, agent };
+  if (agent && !(await unwrap(discoveryDb.rpc("agent_session_is_live")))) throw unauthenticated();
+  return {
+    db: discoveryDb,
+    async context() {
+      const discovered = breweryId === undefined
+        ? ({ db: discoveryDb, userId, breweryId: null, roles: [] } satisfies PreTenantCtx)
+        : await ctxForBearer(discoveryDb, userId, breweryId, expected?.customerId);
+      assertExpectedContext(discovered, expected);
+      const db = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        accessToken: async () => accessToken,
+        global: { headers: scopeHeaders(discovered) },
+      });
+      return { ...discovered, db, agent };
+    },
+  };
+}
+
+/** The command context of a bearer token's caller. */
+export async function buildContextFromBearer(breweryId: string | undefined, accessToken: string, expected?: CommandContextExpectation): Promise<OperationCtx> {
+  return (await bearerCaller(breweryId, accessToken, expected)).context();
 }

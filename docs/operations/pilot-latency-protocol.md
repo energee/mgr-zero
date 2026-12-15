@@ -98,7 +98,7 @@ The code is `lib/server-timing.ts`.
 | --- | --- | --- |
 | `session` | `Server-Timing` header on every staff and portal page load and client navigation (`proxy.ts`) | The session refresh before the page renders |
 | `auth` | `Server-Timing` header on every `/api/command` response | Building the caller's context: session or bearer token, and membership |
-| `admission` | Same header | The per-account rate-limit check |
+| `admission` | Same header | The per-account rate-limit check. It starts once the session or token is verified and runs while `auth` reads the membership |
 | `command` | Same header | The command or query itself, including its RPC |
 | `shell` | Function log line | The staff layout's brewery, identity and membership reads, including brewery and personal gravity units (`app/(app)/layout.tsx`) |
 | `<command name>`, for example `trace_lot` | Function log line | One staff page read through `runPageQuery` or `optionalPageQuery`; the layout reuses its membership reads instead of calling `get_gravity_unit` |
@@ -107,6 +107,8 @@ The code is `lib/server-timing.ts`.
 | `db_upstream`, `supabase_upstream` | Same line as its round trip | The time Supabase reports spending behind its gateway. The rest of the round trip is network and gateway time |
 
 A stage that fails is still timed.
+`auth` and `admission` overlap, so a request's server time is the longer of the two plus `command`, not the sum of all three.
+A request refused for membership therefore lists both `auth` and `admission`.
 A page read's round trips are logged before the read's own line, so a slow read can be split into its trips.
 The plan that uses these lines is [`docs/plans/hosted-latency.md`](../plans/hosted-latency.md).
 Stages after it are missing because they never ran.
