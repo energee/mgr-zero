@@ -6,6 +6,8 @@ description: "A member's work list, notifications, search and chat."
 Today is the one read a member starts from: work assigned to them, due now, or
 overdue, filtered by their roles. `get_today` takes an optional offset-aware ISO
 `now`, which is what makes the view testable at a fixed moment.
+Pass `occupancyId` to check just that tank occupancy. The result is empty if
+no reading is overdue or the caller cannot see it.
 
 Confirmed orders without a requested ship date emit `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
@@ -300,6 +302,7 @@ Role-filtered work that is assigned, due, or overdue right now (submitted orders
 | Field | Type | Required |
 | --- | --- | --- |
 | `now` | string | no |
+| `occupancyId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

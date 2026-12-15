@@ -123,16 +123,15 @@ function OrderSummaryBar({ model, controls, locked, disabled, preparing, typing 
   const { summary } = model;
   if (typing) return null;
   const empty = summary.lines.length === 0;
-  const facts = [
-    ...summary.shipments.map(shipment => shipment.key === "now" && summary.shipments.length === 1
-      ? `Stock beer · ${summary.shipsOn ?? shipment.title}`
-      : shipment.title),
-    summary.palletHint,
-  ].filter(Boolean).join(" · ");
+  const [first] = summary.shipments;
+  const shipping = summary.shipments.length === 1 && first.key === "now"
+    ? `Stock beer · ${summary.shipsOn ?? first.title}`
+    : summary.shipsOn;
+  const facts = [shipping, summary.palletHint].filter(Boolean).join(" · ");
   const review = () => { setOpen(false); controls.review?.(); };
   return <section aria-label="Order summary" className="sticky -bottom-4 z-10 -mx-4 flex items-center gap-3 border-t bg-background px-4 py-2 md:hidden">
     <CommandForm title="Your order" open={open} onOpenChange={setOpen}
-      trigger={<button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={empty ? "Show your empty order" : `Show your order: ${summary.items}, ${model.subtotal}`}>
+      trigger={<button type="button" className="flex min-h-12 min-w-0 flex-1 flex-col justify-center text-left" aria-label={empty ? "Show your empty order" : `Show your order: ${summary.items}, ${model.subtotal}${shipping ? `, ${shipping}` : ""}`}>
         <span aria-live="polite" className="text-sm font-medium tabular-nums">{empty ? "Your cart is empty" : `${summary.items} · ${model.subtotal}`}</span>
         {facts ? <span className="text-xs text-muted-foreground">{facts}</span> : null}
       </button>}

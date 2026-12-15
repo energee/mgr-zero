@@ -136,6 +136,25 @@ describe("Purchase orders", () => {
     expect(receiveReason(model)).toContain("a lot code for Cascade");
   });
 
+  it("keeps the PO lot visible when the package has a different code", () => {
+    const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 60, received: 0, due: 60, unit: "lb", expectedLot: "PO-A", lot: "BOX-B" }] };
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    expect(html).toMatch(/Expected lot[^]*?PO-A/);
+    expect(html).toContain('value="BOX-B"');
+  });
+
+  it("rejects excess precision instead of previewing a rounded receipt or correction", () => {
+    const line = { key: "hops", title: "Cascade", detail: "", qty: "0.12345", ordered: 1, received: 0, due: 1, unit: "lb" };
+    const model = { ...receivePoSent, lines: [line] };
+    expect(receiptLineBalance(1, line.qty)).toBeNull();
+    expect(receiptLineBalance(1, "0.1234")).toEqual({ remaining: 0.8766, excess: 0 });
+    expect(receiveReason(model)).toContain("at most four decimal places for Cascade");
+    expect(receiveReason({ ...correctReceiptPo, lines: [line] })).toContain("at most four decimal places for Cascade");
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    expect(html).toContain("Check count");
+    expect(html).not.toContain("Remaining after receipt");
+  });
+
   it("a vendor's observed lead time reads as orders and how they were sent (#1501)", () => {
     const vendor = { key: "v", name: "Hop Co", active: true, lead_time_days: null, contracts: [], observed: [
       { sent_via: "mailto", n: 2, avg_lead_days: 0 },

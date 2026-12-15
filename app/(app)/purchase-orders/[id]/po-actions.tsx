@@ -54,6 +54,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       detail: correcting ? `originally counted ${line.qty_counted} ${line.material?.purchase_uom ?? "purchase units"}` : poLineDetail(line),
       qty: receiving ? counts[line.id] ?? "" : poLineQty(line.qty_ordered, line.material),
       ordered: line.qty_ordered, received: line.qty_received, due: line.qty_open, unit: line.material?.purchase_uom ?? "purchase units",
+      expectedLot: line.expected_lot_code,
       cost: costs[line.id] ?? "",
       lot: line.material?.lot_tracked ? lots[line.id] ?? "" : undefined, bestBy: bestBy[line.id],
       // A correction keeps the lot's recorded facts, so only a new receipt asks for a crop year.

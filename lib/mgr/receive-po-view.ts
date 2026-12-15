@@ -13,6 +13,7 @@ export type ReceivePoLineView = {
   received?: number;
   due?: number;
   unit?: string;
+  expectedLot?: string | null;
   cost?: string;
   warning?: boolean;
   lot?: string;
@@ -82,8 +83,14 @@ export function cropYearFromLotCode(code: string): string {
 /** A crop year receive_purchase_order takes: four digits from 1900 to 2100. */
 export const isCropYear = (year: string) => /^\d{4}$/.test(year.trim()) && Number(year) >= 1900 && Number(year) <= 2100;
 
-/** A typed count posts when it is a plain number of zero or more. */
-export const isCount = (qty: string) => isNumber(qty) && Number(qty) >= 0;
+/** Receipts accept whole ten-thousandths. Never preview a rounded count the command would reject. */
+export function countRequirement(qty: string): string | null {
+  const value = Number(qty);
+  if (!isNumber(qty) || value < 0) return "a count of zero or more";
+  return fromTicks(toTicks(value)) === value ? null : "a count with at most four decimal places";
+}
+
+export const isCount = (qty: string) => countRequirement(qty) === null;
 
 /** Why Receive purchase order or Correct receipt is withheld, or null when
  *  ready (and in a mode that receives nothing). A new receipt needs its
@@ -105,12 +112,13 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
   const lines = model.lines ?? [];
   for (const line of lines) {
     const qty = String(line.qty);
+    const requirement = countRequirement(qty);
     if (qty.trim() === "") {
       if (mode === "correct") missing.push(`a count for ${line.title}`);
-    } else if (!isCount(qty)) missing.push(`a count of zero or more for ${line.title}`);
+    } else if (requirement) missing.push(`${requirement} for ${line.title}`);
     else if (line.lot !== undefined && Number(qty) > 0 && !line.lot.trim()) missing.push(`a lot code for ${line.title}`);
     if (line.cropYear?.trim() && !isCropYear(line.cropYear)) missing.push(`a crop year from 1900 to 2100 for ${line.title}`);
-    if ((mode === "correct" || isCount(qty)) && line.cost && (numberNotationError(line.cost) || poLineErrors({ qty: 1, cost: line.cost }).cost)) {
+    if ((mode === "correct" || !requirement) && line.cost && (numberNotationError(line.cost) || poLineErrors({ qty: 1, cost: line.cost }).cost)) {
       missing.push(`a unit cost from $0 to $21,474,836.47 for ${line.title}`);
     }
   }

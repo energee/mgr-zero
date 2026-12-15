@@ -4,7 +4,7 @@
 // quantity, with the message under that field after blur (#1121).
 "use client";
 
-import { useEffect, useId, useRef, type FocusEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEventHandler, type ReactNode } from "react";
 import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
@@ -64,6 +64,7 @@ export function PickupSwitch({ on, onChange, disabled = false }: { on: boolean; 
  *  `disabled` withholds it without one, while SKU options load or a setup hint shows. */
 export function NewOrderView({ model, controls = {}, messages, feedback, skuFeedback, skuOptionsReady = true, skuEmptyMessage, footer, submitting = false, disabled = false, reason }: { model: NewOrderViewModel; controls?: NewOrderControls; messages?: ReactNode; feedback?: ReactNode; skuFeedback?: ReactNode; skuOptionsReady?: boolean; skuEmptyMessage?: string; footer?: ReactNode; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   const errorPrefix = useId();
+  const [referencesOpen, setReferencesOpen] = useState(Boolean(model.po || model.note));
   const surface = useRef<HTMLDivElement>(null);
   // Mobile keyboards can shrink the visual viewport without resizing the app shell.
   // Keep this form's footer in that visible area, outside its scrolling fields.
@@ -133,7 +134,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       {model.kind !== "taproom_transfer" && <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />}
       <DatePicker label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />
       {dateWarning && E.note(dateWarning)}
-      <details open={Boolean(model.po || model.note) || undefined}>
+      <details open={referencesOpen} onToggle={event => setReferencesOpen(event.currentTarget.open)}>
         <summary className="min-h-6 cursor-pointer text-sm font-medium pointer-coarse:min-h-12">
           {model.kind === "taproom_transfer" ? "Note" : "Customer PO and note"} · Optional
         </summary>

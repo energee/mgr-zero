@@ -414,6 +414,9 @@ describe("Shop ship dates, limits and suggestions", () => {
       ["Ships now", "$300.00", 2], ["Ships Dec 9, 2026", "$300.00", 1], ["Ships Dec 16, 2026", "$100.00", 1],
     ]);
     expect(model.summary.shipsOn).toBe("3 orders");
+    const bar = htmlOf(createElement(ShopView, { model })).split('aria-label="Order summary"')[1].split("</section>")[0];
+    expect(bar).toContain(">3 orders");
+    expect(bar).not.toContain("Ships Dec 9");
     expect(model.shipsFromNote).toBe("This cart becomes 3 orders, one for each ship date.");
     // One ship date is one order, as before.
     expect(toShopViewProps({ ...ridgelineShop, catalog: [cart[2]] })).toMatchObject({ shipsFromNote: "This order ships from Dec 9, 2026.", summary: { shipsOn: "Ships Dec 9, 2026" } });

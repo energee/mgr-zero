@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { CLOSURE_FORM_ID, isCount, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, countRequirement, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
@@ -46,9 +46,10 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
         {(model.lines ?? []).map((line, index) => {
           if (!receiving) return <Fragment key={line.key}>{E.row(line.title, line.detail, String(line.qty))}</Fragment>;
           const count = String(line.qty);
-          const lotRequired = line.lot !== undefined && isCount(count) && Number(count) > 0;
-          const balance = line.due === undefined ? null : receiptLineBalance(line.due, count);
-          let remaining = "Enter a count of zero or more.";
+          const requirement = count.trim() ? countRequirement(count) : null;
+          const lotRequired = line.lot !== undefined && !requirement && Number(count) > 0;
+          const balance = correcting || line.due === undefined ? null : receiptLineBalance(line.due, count);
+          let remaining = "";
           if (count.trim() === "") remaining = `Not receiving this line · ${line.due} ${line.unit} still due.`;
           else if (balance) remaining = `${balance.remaining} ${line.unit} remaining after this receipt${balance.excess ? ` · ${balance.excess} ${line.unit} over the amount due` : ""}.`;
           return <section key={line.key} className="flex min-w-0 flex-col gap-3" aria-label={line.title}>
@@ -57,11 +58,12 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
               {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
               {E.fld("Already received", `${line.received} ${line.unit}`)}
               {E.fld("Still due", `${line.due} ${line.unit}`)}
+              {line.expectedLot && E.fld("Expected lot", line.expectedLot)}
             </div> : <p className="text-sm text-muted-foreground">{line.detail}</p>}
             <div className="grid gap-3 sm:grid-cols-2">
               {E.edit(`${correcting ? "Corrected count" : "Received this time"}${line.unit ? ` (${line.unit})` : ""}`, String(line.qty), "number", undefined, {
                 id: `receipt-${line.key}-count`, onChange: value => controls.quantity(line.key, value), min: 0, step: "any",
-                "aria-label": `${line.title} counted`,
+                "aria-label": `${line.title} counted`, error: requirement ? `Enter ${requirement}.` : undefined,
               })}
               {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
                 onChange: value => controls.cost(line.key, value),
@@ -69,7 +71,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
               })}
             </div>
             {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
-            {!correcting && line.due !== undefined && <p className="text-sm" aria-live="polite">{remaining}</p>}
+            {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
             {line.lot !== undefined && <>
               {E.edit(lotRequired ? "Lot code · Required" : "Lot code", line.lot, "text", undefined, {
                 id: `receipt-${line.key}-lot`, onChange: value => controls.lot(line.key, value),
@@ -99,10 +101,10 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
             <p className="text-sm font-medium">{line.title}</p>
             {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
             {E.fld("Previously received", `${line.received} ${line.unit}`)}
-            {E.fld("Receiving now", count.trim() === "" ? "Skipped" : `${line.qty} ${line.unit}`)}
+            {E.fld("Receiving now", count.trim() === "" ? "Skipped" : balance ? `${line.qty} ${line.unit}` : "Check count")}
             {balance && E.fld("Remaining after receipt", `${balance.remaining} ${line.unit}`)}
             {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit}`)}
-            {line.lot !== undefined && isCount(count) && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
+            {line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
           </div>;
         })}
         {E.tape(model.tape ?? [])}
