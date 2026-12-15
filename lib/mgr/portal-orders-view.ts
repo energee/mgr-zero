@@ -5,6 +5,7 @@ import { plural } from "@/lib/mgr/plural";
 import type { EmptyState } from "./empty-state";
 import { docNo } from "./doc-no";
 import { money } from "./money";
+import { orderLineCents } from "./order-view";
 import { buyerStatus } from "./order-status";
 import { formatDate } from "@/lib/date-format";
 
@@ -50,8 +51,13 @@ export type PortalOrdersSnapshot = {
 };
 
 function lineTotal(lines: PortalOrdersLineSnapshot[]): number | undefined {
-  if (lines.length === 0 || lines.some((l) => typeof l.unit_price_cents !== "number")) return undefined;
-  return lines.reduce((sum, l) => sum + l.unit_price_cents! * Number(l.qty_shipped ?? l.qty_ordered), 0);
+  if (!lines.length) return undefined;
+  let total = 0;
+  for (const line of lines) {
+    if (typeof line.unit_price_cents !== "number") return undefined;
+    total += orderLineCents(line.qty_shipped ?? line.qty_ordered, line.unit_price_cents);
+  }
+  return total;
 }
 
 function shortCopy(lines: PortalOrdersLineSnapshot[]): string | undefined {

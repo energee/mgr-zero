@@ -12,7 +12,7 @@ import type { VendorRecord } from "@/lib/mgr/vendor-detail-view";
 import type { Vendor } from "./vendor-form";
 import "@/lib/commands/all";
 
-type VendorRow = Vendor & Pick<VendorRecord, "observed" | "contracts">;
+type VendorRow = Vendor & Pick<VendorRecord, "observed" | "contracts" | "lead_time_evidence">;
 
 /** Share the authorized vendor read between the page and metadata within one request. */
 export const getVendorPageData = cache(async function getVendorPageData(id: string) {

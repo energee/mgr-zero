@@ -358,7 +358,7 @@ field in every command's schema has a label, or the test fails.
 - Slack requester setup reuses the existing notifications app, separate from the
   channel bot but connected to the same brewery and workspace. Each person opens
   the notifications app's Home tab, chooses **Link MGR account**, signs in to MGR,
-  checks both verified identities and chooses **Link these accounts**. Slack and
+  checks both verified identities and chooses **Link accounts**. Slack and
   MGR emails may differ. Matching email, name or domain never establishes a link.
   Older installations need `users:read` granted through a notifications manifest
   update and Admin reauthorization before Home can verify a Slack profile.

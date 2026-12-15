@@ -33,6 +33,14 @@ describe("order email job", () => {
     expect(rpc).toHaveBeenLastCalledWith("finish_order_email", expect.objectContaining({ p_error: retryable ? "provider_uncertain" : "provider_rejected" }));
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/buyer@|orders@|test-key|Confirmed|private-name/);
   });
+  it.each([[408, "network"], [409, "malformed_response"]] as const)("keeps an unreadable HTTP %i outcome retryable", async (status, category) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValueOnce({ data: [delivery], error: null }).mockResolvedValueOnce({ data: true, error: null });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("truncated", { status })));
+    await expect(runOrderEmailBatch()).resolves.toEqual({ accepted: 0, retry: 1, blocked: 0 });
+    expect(log).toHaveBeenCalledWith("Order email delivery failure", { stage: "send", category, providerStatus: status, deliveryId: delivery.id });
+    expect(rpc).toHaveBeenLastCalledWith("finish_order_email", expect.objectContaining({ p_error: "provider_uncertain" }));
+  });
   it.each(["network", "malformed_response"] as const)("logs %s as uncertain without leaking exception or payload", async category => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     rpc.mockResolvedValueOnce({ data: [delivery], error: null }).mockResolvedValueOnce({ data: true, error: null });

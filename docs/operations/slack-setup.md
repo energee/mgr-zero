@@ -73,7 +73,7 @@ Slack email or display name.
    to grant `users:read`; code and migrations do not grant Slack permissions.
 3. Each requester opens the **notifications app**, not the channel bot, in Slack.
    On **Home**, choose **Link MGR account**, sign in to MGR, check the displayed
-   brewery, MGR account, Slack user and workspace, then choose **Link these accounts**.
+   brewery, MGR account, Slack user and workspace, then choose **Link accounts**.
    Slack and MGR emails can differ. MGR verifies the Slack identity and the
    signed-in MGR identity; it never matches accounts by email, name or domain.
    If the Slack profile cannot be verified, reauthorize the notification app's
