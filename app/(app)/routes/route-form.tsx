@@ -2,9 +2,10 @@
 // date, driver, vehicle, name, and the stops as a checklist of this route's
 // documents plus every shipped order and picked transfer on no route, each
 // checked stop with its stop number. Save route plan → save_route, and a new
-// route's first save opens /routes/{id}, where Depart route waits; Depart
-// route → depart_route once the route is saved. `add` (from /routes/new?add=)
-// ticks that document as stop 1 when it is a candidate. A departed route is
+// route's first save opens /routes/{id}, where Depart route waits; a later
+// save stays on the page and says Route plan saved. Depart route →
+// depart_route once the route is saved. `add` (from /routes/new?add=) ticks
+// that document as stop 1 when it is a candidate. A departed route is
 // read-only here; route-run.tsx takes over.
 "use client";
 
@@ -12,6 +13,7 @@ import { useState } from "react";
 import { RouteView } from "@/components/mgr/views/route";
 import { formatDate } from "@/lib/date-format";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { StopDoc } from "@/lib/commands/delivery";
 import { driverOptions, type Driver, type Route } from "./labels";
@@ -37,6 +39,8 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
   function save() {
     void run("save_route", input(), (data) => {
       if (!route) router.push(`/routes/${(data as { routeId: string }).routeId}`);
+      // An open route stays on the same fields after a save, so the message is the sign it saved.
+      else toast.success("Route plan saved");
     });
   }
   return <RouteView model={{
