@@ -326,6 +326,66 @@ describe("QuickBooks current invoice state", () => {
     expect(await runCommand("get_qbo_sync_status", {}, f.ctx)).toMatchObject({ retryRequestId: null });
   });
 
+  it.each([false, true])("refreshes a linked payment 401 once and commits only complete evidence (denied=%s)", async (denied) => {
+    const f = await stateFixture();
+    const requestId = crypto.randomUUID();
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(invoiceResponse({
+        Balance: 0, LinkedTxn: [{ TxnId: "expired-payment", TxnType: "Payment" }],
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({
+        access_token: "next-access", refresh_token: "next-refresh", expires_in: 3600,
+      }))
+      .mockResolvedValueOnce(invoiceResponse({
+        Balance: 0, LinkedTxn: [{ TxnId: "expired-payment", TxnType: "Payment" }],
+      }))
+      .mockResolvedValueOnce(denied
+        ? new Response(null, { status: 401 })
+        : paymentResponse("expired-payment", 100));
+    const sync = syncQboInvoices(f.ctx, requestId, new QboOAuthClient(config, transport));
+    if (denied) {
+      await expect(sync).rejects.toThrow("QuickBooks is unavailable");
+      expect(sql(`select result is null from private.command_requests where request_id='${requestId}'`)).toEqual(["t"]);
+      expect(sql(`select qbo_cash_collected_cents || '|' || (paid_at is not null)::text from invoices where id='${f.invoice.id}'`))
+        .toEqual(["0|false"]);
+      expect(await runCommand("get_qbo_sync_status", {}, f.ctx)).toMatchObject({ retryRequestId: requestId });
+    } else {
+      await expect(sync).resolves.toMatchObject({ synced: 1, paid: 1, deleted: 0 });
+      expect(sql(`select qbo_cash_collected_cents || '|' || (paid_at is not null)::text from invoices where id='${f.invoice.id}'`))
+        .toEqual(["10000|true"]);
+    }
+    expect(transport).toHaveBeenCalledTimes(5);
+    expect(String(transport.mock.calls[0][0])).toBe(String(transport.mock.calls[3][0]));
+    expect(String(transport.mock.calls[1][0])).toBe(String(transport.mock.calls[4][0]));
+    expect(String(transport.mock.calls[2][0])).toContain("/tokens/bearer");
+    for (const index of [3, 4]) {
+      expect(transport.mock.calls[index][1]?.headers).toMatchObject({ Authorization: "Bearer next-access" });
+    }
+  });
+
+  it.each(["missing", "malformed"] as const)("does not replace prior observations with %s linked payment evidence", async (failure) => {
+    const f = await stateFixture();
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(invoiceResponse());
+    const client = new QboOAuthClient(config, transport);
+    await syncQboInvoices(f.ctx, crypto.randomUUID(), client);
+    const before = sql(`select qbo_remote_state || '|' || qbo_balance_cents || '|' || qbo_cash_collected_cents || '|' || (paid_at is not null)::text
+      from invoices where id='${f.invoice.id}'`);
+    transport.mockReset()
+      .mockResolvedValueOnce(invoiceResponse({
+        Balance: 0, LinkedTxn: [{ TxnId: "invalid-payment", TxnType: "Payment" }],
+      }))
+      .mockResolvedValueOnce(failure === "missing"
+        ? new Response(null, { status: 404 })
+        : Response.json({ Payment: { Id: "invalid-payment", TotalAmt: 100, UnappliedAmt: 101, Line: [] } }));
+    const requestId = crypto.randomUUID();
+    await expect(syncQboInvoices(f.ctx, requestId, client)).rejects.toThrow("QuickBooks is unavailable");
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(sql(`select result is null from private.command_requests where request_id='${requestId}'`)).toEqual(["t"]);
+    expect(sql(`select qbo_remote_state || '|' || qbo_balance_cents || '|' || qbo_cash_collected_cents || '|' || (paid_at is not null)::text
+      from invoices where id='${f.invoice.id}'`)).toEqual(before);
+  });
+
   it("stores sync confirmation rather than invoice modification time after cash payment", async () => {
     const f = await stateFixture();
     const transport = vi.fn<typeof globalThis.fetch>()

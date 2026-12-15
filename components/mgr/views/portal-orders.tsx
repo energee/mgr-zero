@@ -29,7 +29,7 @@ export function PortalOrdersView({
               : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}
-      {E.info(model.info)}
+      {E.info(<>{model.info}{model.breweryPhone && E.call(model.breweryPhone)}</>)}
       <HistoryNavigation {...pagination} />
     </>
   );

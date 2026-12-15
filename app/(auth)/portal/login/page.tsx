@@ -8,7 +8,8 @@ import { signInDestination } from "@/lib/auth/invite";
 
 export const metadata = { title: "Portal sign in" };
 
-const ERRORS: Record<string, string> = { "1": "Incorrect email or password." };
+// "expired" is where lib/commands/client.ts sends a buyer whose session lapsed.
+const ERRORS: Record<string, string> = { "1": "Incorrect email or password.", expired: "Your session expired. Sign in again." };
 
 export default async function PortalLoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const auth = getRequestAuthContext();

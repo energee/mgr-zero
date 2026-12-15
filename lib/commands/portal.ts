@@ -6,7 +6,7 @@ import { z } from "zod";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { breweryDate } from "@/lib/date-format";
 import { integrationFailureCause } from "@/lib/integration-failure";
-import { isoDate, defineCommand, defineQuery, unwrap, CommandError, Ctx } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, Ctx } from "./registry";
 import type { QboOAuthClient } from "@/lib/qbo";
 import type { Database } from "@/lib/supabase/database";
 
@@ -165,14 +165,20 @@ defineQuery({
     // portal_availability returns only SKUs orderable from stock (the stock
     // offer); portal_releases the open releases (the release offers).
     const [prices, avail, releases] = await Promise.all([
-      unwrap(ctx.db.from("portal_sku_prices").select("sku_id, sku_name, brand_name, brand_alias, format_name, unit_price_cents, package_type, keg_size, units_per_case, pallet_fit, pallet_fit_mixed, bbl_per_unit, packaging_lb, height_in")
-        .eq("brewery_id", ctx.breweryId).eq("sale_channel_id", customer.sale_channel_id)),
-      unwrap(ctx.db.rpc("portal_availability", { p_customer: customerId })),
-      unwrap(ctx.db.rpc("portal_releases", { p_customer: customerId })),
+      completeRows("Portal prices", start => ctx.db.from("portal_sku_prices").select("sku_id, sku_name, brand_name, brand_alias, format_name, unit_price_cents, package_type, keg_size, units_per_case, pallet_fit, pallet_fit_mixed, bbl_per_unit, packaging_lb, height_in", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("sale_channel_id", customer.sale_channel_id)
+        .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Portal availability", start => ctx.db.rpc("portal_availability", { p_customer: customerId }, { count: "exact" })
+        .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Portal releases", start => ctx.db.rpc("portal_releases", { p_customer: customerId }, { count: "exact" })
+        .order("release_id").range(start, start + PAGE_SIZE - 1)),
     ]);
     const badges = new Map((avail as { sku_id: string; badge: string }[]).map(a => [a.sku_id, a.badge]));
-    const offers = Map.groupBy(releases ?? [], r => r.sku_id);
+    // Names and ship dates can change between pages. Page by ID, then sort for display.
+    releases.sort((a, b) => a.ships_from.localeCompare(b.ships_from));
+    const offers = Map.groupBy(releases, r => r.sku_id);
     const priceRows = prices as { sku_id: string; sku_name: string; brand_name: string; brand_alias: string | null; format_name: string; unit_price_cents: number; package_type: string | null; keg_size: string | null; units_per_case: number | null; pallet_fit: number | null; pallet_fit_mixed: number | null; bbl_per_unit: number | null; packaging_lb: number; height_in: number | null }[];
+    priceRows.sort((a, b) => a.brand_name.localeCompare(b.brand_name) || a.sku_name.localeCompare(b.sku_name));
     return priceRows.filter(p => badges.has(p.sku_id) || offers.has(p.sku_id)).map(p => ({
       skuId: p.sku_id, name: p.sku_name, product: p.brand_name, brandAlias: p.brand_alias, formatName: p.format_name,
       unitPriceCents: p.unit_price_cents, badge: badges.get(p.sku_id) ?? null,
