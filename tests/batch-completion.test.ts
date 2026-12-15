@@ -108,6 +108,16 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
   });
 
+  it("is not held back by a loss on the tank that was reclassified later", async () => {
+    const source = await brew(20);
+    const lossId = sql(`insert into volume_adjustments (brewery_id, occupancy_id, bbl, reason, removal_class, at, created_by)
+      values ('${breweryId}', '${source.occupancyId}', -1, 'loss', 'loss', '2026-09-02T12:00:00Z', '${ctx.userId}') returning id`, true)[0];
+    // The two legs are written now, but they change the loss's class, not what the tank held.
+    await runCommand("reattribute_loss", { adjustmentId: lossId, bbl: 1, classification: "destruction" }, owner);
+    await completeOn(source.batchId, "2026-09-03", 19);
+    expect(sql(`select count(*) from batches where id='${source.batchId}' and closed_at is not null`, true)).toEqual(["1"]);
+  });
+
   it("refuses a future day, a day before the tank held the beer, and a day before a later entry", async () => {
     const source = await brew(20);
     await expect(completeOn(source.batchId, "2099-01-01", 20)).rejects.toThrow("a completion cannot be dated in the future");

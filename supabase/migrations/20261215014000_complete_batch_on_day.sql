@@ -118,7 +118,9 @@ begin
         exists (select 1 from public.fermentation_readings f where f.occupancy_id = o.id and f.at > v_close)
         or exists (select 1 from public.transfers t
           where (t.from_occupancy_id = o.id or t.to_occupancy_id = o.id) and t.at > v_close)
-        or exists (select 1 from public.volume_adjustments a where a.occupancy_id = o.id and a.at > v_close)
+        -- A loss reclassified later writes its two legs now; they change its class, not the tank.
+        or exists (select 1 from public.volume_adjustments a
+          where a.occupancy_id = o.id and a.at > v_close and a.reclassification_id is null)
         or exists (select 1 from public.brew_records b where b.occupancy_id = o.id and b.brewed_on > p_on)
         or exists (select 1 from public.packaging_runs r join public.lots l on l.packaging_run_id = r.id
           where r.occupancy_id = o.id and l.packaged_on > p_on)))
