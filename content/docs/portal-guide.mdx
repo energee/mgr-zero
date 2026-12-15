@@ -101,6 +101,8 @@ For returnable kegs, the submitted order keeps the reviewed deposit price with t
 
 From a shipped order, **Reorder** starts a new cart with still-active, currently priced packages and the previous quantities. Removed or unpriced packages are listed explicitly, by name, including packages the brewery has since retired; when none of the order can be ordered now, the cart starts empty with **None of these can be ordered now:** and their names. Prices come from the current catalog, not the previous invoice. A still-valid ship-to is kept; the old PO, note and requested date are not copied. Review the new cart before submitting.
 
+A new cart is shared between **Order now** and **Pre-order**, and each page links to the other under its beers. A cart opened from a saved draft or from **Reorder** stays on the page it opened on. It is not carried to the other page, so that link is not shown for it.
+
 ## Pre-order [#pre-order]
 
 **Pre-order** in the menu lists beer the brewery has planned and opened for ordering ahead of packaging. Beers are listed by ship date, soonest first, under headings like **Ships Dec 4, 2026 · order by Nov 27, 2026**. The heading stays at the top of the page while that date's beers scroll under it. Each package also says **few left** or **sold out** when little or none remains. Every package of a beer draws from the same batch, so ordering kegs leaves fewer cases. Enter a quantity there to pre-order. It goes in the same cart as anything you add on **Order now**, and each ship date becomes its own order when you submit. A package offered both from stock and from a planned batch appears on both pages, and a cart takes it one way: entering a quantity on one page moves it from the other.
