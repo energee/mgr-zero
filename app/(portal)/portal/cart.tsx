@@ -94,14 +94,16 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const removed = initial?.removed ?? working?.removed ?? [];
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
+  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const untouched = useRef({ fields, qty, offers, shipWith });
   useEffect(() => {
-    // Save edits only: re-saving the restored cart would restart its 7-day clock on every visit.
-    if (!keepWorking || (fields === untouched.current.fields && qty === untouched.current.qty && offers === untouched.current.offers && shipWith === untouched.current.shipWith)) return;
+    // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
+    const edited = fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
+    untouched.current = { fields, qty, offers, shipWith };
+    if (!keepWorking || attempt || !edited) return;
     saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);
-  }, [keepWorking, scope, fields, qty, offers, shipWith, items, cartStorage]);
+  }, [keepWorking, attempt, scope, fields, qty, offers, shipWith, items, cartStorage]);
   const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
-  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const ready = !recovery.error;
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -176,7 +178,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
             // A draft being submitted becomes the first order; the others are new.
             active = { scope, purpose, fields: { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines }, command: "portal_submit_quote", requestId: crypto.randomUUID(), input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId } : {}) } };
           } else {
-            const snapshot = { ...fields, requestedShipDate, lines: lines! };
+            // A draft keeps the buyer's date; release floors apply to each quoted order, not the whole saved cart.
+            const snapshot = { ...fields, lines: lines! };
             const plan = planDraftSync(draftId);
             active = { scope, purpose, fields: snapshot, command: plan.command, requestId: crypto.randomUUID(), input: { ...snapshot, ...identity, ...(plan.command === "portal_update_draft_order" ? { orderId: plan.orderId } : {}) } };
           }
@@ -227,9 +230,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           else if (stagedRest) clearWorkingCart(cartStorage, scope);
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
-        // The orders already placed leave the cart; the refused one and those after it stay to be fixed.
-        if (placed) setQty(left);
       }
+      // Confirmed orders leave memory too, including when a later request is uncertain.
+      // The working-cart effect must not persist that pending request's lines.
+      if (placed) setQty(left);
       const message = err instanceof Error ? err.message : "Order response could not be confirmed.";
       // The placed orders have left the cart, so their quotes no longer match it.
       if (placed) { setReview(false); setQuotes(null); }
@@ -283,7 +287,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     : reviews?.[0].model.placeVerb ?? "";
   const placingLabel = splitTotals ? "Placing orders…" : "Placing order…";
   return <>
-    <ShopView model={shopModel} section={section} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
+    <ShopView model={shopModel} section={section} sharedCart={keepWorking} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
       brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),

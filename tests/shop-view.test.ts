@@ -378,6 +378,15 @@ describe("Shop Pre-order page", () => {
     expect(order).not.toMatch(/From Dec 4, 2026|Planned for the week/);
   });
 
+  it("says the cart is shared only when it is: a draft or reorder cart is not kept between the pages", () => {
+    const model = shop([sku("2", "Stout", { qty: 1 })]);
+    expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Your cart is shared with Order now.");
+    expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Your cart is shared");
+    expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Your cart is shared");
+    // The live cart says whether it is the one this browser keeps between the two pages.
+    expect(readFileSync("app/(portal)/portal/cart.tsx", "utf8")).toContain("sharedCart={keepWorking}");
+  });
+
   it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {
     const stockOnly = shop([sku("2", "Stout", { qty: 1 })]);
     const preOrder = htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order" }));

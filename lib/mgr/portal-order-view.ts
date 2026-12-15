@@ -73,6 +73,8 @@ export type PortalOrderSnapshot = {
     qty_refused?: number;
     short_reason?: string | null;
     unit_price_cents: number;
+    /** The release this line orders from; absent or null for stock. */
+    release_id?: string | null;
     /** portal_order_rows embeds the brand (id, name, alias) and format names. */
     skus: (NonNullable<BrandedSku> & { brands?: { id?: string; name: string; alias?: string | null } | null }) | null;
   }[];
@@ -117,7 +119,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    status: buyerStatus(order.status, order.requested_ship_date, shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined),
+    status: buyerStatus(order.status, order.requested_ship_date, shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined, lines.some((line) => line.release_id)),
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
     requested: order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined,
