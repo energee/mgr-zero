@@ -180,9 +180,16 @@ describe("Purchase orders", () => {
   it("omits a blank-count line's invalid cost when receiving but requires it on correction", () => {
     const lines = [
       { key: "included", title: "Malt", detail: "", qty: "1", cost: "12.34" },
-      { key: "omitted", title: "Hops", detail: "", qty: "", cost: "-1" },
+      { key: "omitted", title: "Hops", detail: "", qty: "", cost: "-1", lot: "", cropYear: "1800" },
     ];
-    expect(receiveReason({ ...receivePoSent, lines })).toBeNull();
+    const model = { ...receivePoSent, lines };
+    expect(receiveReason(model)).toBeNull();
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    const skipped = html.match(/<fieldset[^>]*disabled[^>]*>.*?<\/fieldset>/g);
+    expect(skipped).toHaveLength(1);
+    expect(skipped![0]).toContain('aria-label="Hops unit cost"');
+    expect(skipped![0]).toContain('aria-label="Hops crop year"');
+    expect(skipped![0]).not.toContain('aria-label="Hops counted"');
     const correcting = receiveReason({ ...correctReceiptPo, lines });
     expect(correcting).toContain("a count for Hops");
     expect(correcting).toContain("a unit cost");

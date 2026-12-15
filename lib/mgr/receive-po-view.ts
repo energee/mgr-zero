@@ -95,7 +95,8 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
   for (const line of lines) {
     const qty = String(line.qty);
     if (qty.trim() === "") {
-      if (mode === "correct") missing.push(`a count for ${line.title}`);
+      if (mode === "receive") continue;
+      missing.push(`a count for ${line.title}`);
     } else if (!isCount(qty)) missing.push(`a count of zero or more for ${line.title}`);
     else if (line.lot !== undefined && Number(qty) > 0 && !line.lot.trim()) missing.push(`a lot code for ${line.title}`);
     if (line.cropYear?.trim() && !isCropYear(line.cropYear)) missing.push(`a crop year from 1900 to 2100 for ${line.title}`);

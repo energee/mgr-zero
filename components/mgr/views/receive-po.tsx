@@ -45,7 +45,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
         {receiving ? E.row(line.title, line.detail,
           <OrderQuantity label={`${line.title} counted`} value={line.qty} onChange={value => controls.quantity(line.key, value)} />,
           line.warning ? "w" : "", undefined,
-          <>
+          <fieldset className="contents" disabled={!correcting && String(line.qty).trim() === ""}>
             {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
               onChange: value => controls.cost(line.key, value),
               min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
@@ -55,7 +55,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
               <DatePicker label="Best by" value={line.bestBy ?? ""} onChange={value => controls.bestBy(line.key, value)} />
               {line.cropYear !== undefined && E.edit("Crop year", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
             </>}
-          </>,
+          </fieldset>,
         ) : E.row(line.title, line.detail, String(line.qty))}
       </Fragment>)}
       {mode === "draft" && <>
