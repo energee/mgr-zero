@@ -65,7 +65,7 @@ describe("request authentication", () => {
     await expect(getPortalContext()).rejects.toThrow("redirect:/portal/login");
     await expect(getActiveBrewery()).rejects.toThrow("redirect:/login");
     const html = renderToStaticMarkup(await PortalLoginPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Sign in to your account");
+    expect(html).toContain("Wholesale buyer sign in");
     expect(html).toContain('href="/reset?portal=1"');
     expect(html).not.toContain("Email me a link");
   });

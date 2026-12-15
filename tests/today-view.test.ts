@@ -1,8 +1,11 @@
 // tests/today-view.test.ts — Today rows keep a real dueAt and print it in the brewery's zone (#717).
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { toTodayViewProps } from "../lib/mgr/today-view";
+import { TodayView } from "../components/mgr/views/today";
+import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
-import { todayWarehouse } from "./fixtures/today";
+import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
 
 const item = (subjectId: string, dueAt: string | null, reason: TodayItem["reason"] = "fermentation_reading_overdue"): TodayItem => ({
   reason,
@@ -118,23 +121,33 @@ describe("Today order rows", () => {
   });
 });
 
+describe("Sales queue context", () => {
+  it.each([{ roles: ["sales"] }, { roles: ["admin"] }, { roles: ["sales", "taproom"] }])("opens sales lists without inventing due tasks for $roles", ({ roles }) => {
+    const model = toTodayViewProps({ items: [], roles, actions: todayActions(roles) });
+    expect(model.rows).toEqual([]);
+    const html = renderToStaticMarkup(createElement(TodayView, { model, linkRows: true }));
+    expect(html).toContain("No tasks due in your queue");
+    expect(html).toContain("Drafts and open balances are in their own lists.");
+    for (const href of ["/orders", "/customers", "/invoices", "/orders/new"]) expect(html).toContain(`href="${href}"`);
+    expect(html).not.toContain("Overdue");
+  });
+
+  it.each([{ roles: ["taproom"] }, { roles: ["warehouse"] }, { roles: ["brewer"] }])("does not expose sales lists to $roles", ({ roles }) => {
+    expect(toTodayViewProps({ items: [], roles }).salesLinks).toBeUndefined();
+  });
+});
+
 describe("Today table", () => {
-  it("draws one table line per entry, its detail cut short rather than wrapped", async () => {
-    const { createElement } = await import("react");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { TodayView } = await import("../components/mgr/views/today");
-    const { todaySales } = await import("./fixtures/today");
+  it("keeps one row per entry, with wrapping phone content and dense desktop cells", () => {
     const markup = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
     const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));
     expect(body.match(/<tr\b/g)).toHaveLength(todaySales.rows.length);
-    expect(body).toContain("truncate");
+    expect(body).toContain("whitespace-normal");
+    expect(body).toContain("md:truncate");
+    expect(body).toContain("flex flex-col gap-1");
   });
 
-  it("heads its columns on the desk, and leaves out Customer when no row has one", async () => {
-    const { createElement } = await import("react");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { TodayView } = await import("../components/mgr/views/today");
-    const { todaySales, todayTaproom } = await import("./fixtures/today");
+  it("heads its columns on the desk, and leaves out Customer when no row has one", () => {
     const heads = (model: typeof todaySales) => [...renderToStaticMarkup(createElement(TodayView, { model })).matchAll(/<th [^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<span class="sr-only">.*?<\/span>/g, ""));
     expect(heads(todaySales)).toEqual(["", "Item", "Customer", "State", "Ships", "Amount", "Detail", ""]);
     expect(heads(todayTaproom)).toEqual(["", "Item", "Detail", ""]);

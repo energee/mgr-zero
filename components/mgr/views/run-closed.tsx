@@ -34,9 +34,15 @@ export function RunClosedView({
       </> : null}
       {model.outputs ? <>
         {E.ttl("Actual outputs")}
-        {model.outputs.length ? E.tbl(["SKU", "Actual quantity"], model.outputs.map(row => [
-          row.sku_name ?? row.sku_id, row.qty_actual === null ? "Not recorded" : row.qty_actual,
-        ]), ["l", "r"]) : E.info("No outputs recorded.")}
+        {model.outputs.length ? <>
+          <div className="hidden md:block">{E.tbl(["SKU", "Actual quantity"], model.outputs.map(row => [
+            row.sku_name ?? row.sku_id, row.qty_actual === null ? "Not recorded" : row.qty_actual,
+          ]), ["l", "r"])}</div>
+          <div className="flex flex-col gap-3 md:hidden">{model.outputs.map(row => <section key={row.sku_id} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
+            {E.ttl(row.sku_name ?? row.sku_id)}
+            {E.fld("Recorded units", row.qty_actual === null ? "Not recorded" : row.qty_actual.toLocaleString("en-US"))}
+          </section>)}</div>
+        </> : E.info("No outputs recorded.")}
       </> : null}
       {model.records ? <PackagingMaterialHistory records={model.records} timeZone={model.timeZone} /> : null}
       {model.correction ? <PackagingMaterialCorrection {...model.correction} /> : null}

@@ -5,6 +5,7 @@ import { BotIcon } from "@hugeicons/core-free-icons";
 import { E } from "@/components/mgr/e";
 import { SlackMark } from "@/components/mgr/brand-icons";
 import { GravityUnitControls } from "@/components/mgr/views/units";
+import { ThemeToggle } from "@/components/mgr/theme-toggle";
 import { navAbout } from "@/lib/mgr/nav";
 import type { MeViewModel } from "@/lib/mgr/me-view";
 
@@ -38,6 +39,7 @@ export function MeView({ model, footer, switchAction, chatHref, agentsHref, unit
       {E.nav("Chat", navAbout("Chat"), "", SlackMark, chatHref)}
       {E.nav("Agents", navAbout("Agents"), "", BotIcon, agentsHref)}
       {units !== undefined ? units : model.units && <GravityUnitControls model={model.units} part="mine" />}
+      <ThemeToggle />
       {E.sp()}
       {footer !== undefined ? footer : E.btns([["Guide", "g"], ["Change password", "g"], ["Sign out", "del"]])}
     </>
