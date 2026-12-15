@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ProposalView } from "@/components/mgr/views/proposal";
+import { ProposalCard, ProposalView } from "@/components/mgr/views/proposal";
 import { ProposalsView } from "@/components/mgr/views/proposals";
 import { proposalEdits, toProposalViewProps } from "@/lib/mgr/proposal-view";
 
@@ -25,16 +25,47 @@ describe("when a change was proposed (#1966)", () => {
   });
 });
 
-describe("proposal Slack thread", () => {
-  it.each(["C0123456789", "G0123456789"])("links the detail page to the root message in %s", channel => {
+describe("proposal Slack attribution", () => {
+  it.each(["C0123456789", "G0123456789"])("links each approval card to the root message in %s", channel => {
     const model = toProposalViewProps({ ...proposal, slackChannel: channel, slackThreadTs: "1700000000.000006" });
     const href = `https://slack.com/archives/${channel}/p1700000000000006`;
     expect(model.slackThreadHref).toBe(href);
-    const html = renderToStaticMarkup(createElement(ProposalView, { model, decide: createElement("p", null, "Approval remains in MGR") }));
-    expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
-    expect(html).toContain("View Slack thread");
-    expect(html).toContain("Approval remains in MGR");
+    const screens = [
+      createElement(ProposalView, { model }),
+      createElement(ProposalView, { model, decide: createElement(ProposalCard, { model }) }),
+      createElement(ProposalsView, { rows: [{ id: "p", model }], decide: (_id, card, title) => createElement(ProposalCard, { model: card, title }) }),
+    ];
+    for (const screen of screens) {
+      const html = renderToStaticMarkup(screen);
+      expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
+      expect(html.match(/View Slack thread/g)).toHaveLength(1);
+    }
     expect(model.canDecide).toBe(true);
+  });
+
+  it("shows the verified requester identity and agent on list and detail cards", () => {
+    const model = toProposalViewProps({
+      ...proposal, agentName: "MGR connector", slackRequesterName: "Sam (sam@mgr.test)",
+      slackChannel: "C0123456789", slackThreadTs: "1700000000.000006",
+    });
+    for (const screen of [
+      createElement(ProposalView, { model }),
+      createElement(ProposalsView, { rows: [{ id: "p", model }] }),
+    ]) {
+      const html = renderToStaticMarkup(screen);
+      expect(html).toContain("Requested by");
+      expect(html).toContain("Sam (sam@mgr.test)");
+      expect(html).toContain("MGR connector");
+      expect(html).toContain("View Slack thread");
+    }
+  });
+
+  it.each([undefined, null])("does not invent a requester when its trusted label is %s", slackRequesterName => {
+    const model = toProposalViewProps({ ...proposal, slackRequesterName, slackChannel: "C0123456789", slackThreadTs: "1700000000.000006" });
+    const html = renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", model }] }));
+    expect(html).not.toContain("Requested by");
+    expect(html).toContain("From Claude");
+    expect(html).toContain("View Slack thread");
   });
 
   it.each([
@@ -44,7 +75,10 @@ describe("proposal Slack thread", () => {
   ])("omits the link without both stored Slack identifiers: %j", source => {
     const model = toProposalViewProps({ ...proposal, ...source });
     expect(model.slackThreadHref).toBeUndefined();
-    expect(renderToStaticMarkup(createElement(ProposalView, { model }))).not.toContain("View Slack thread");
+    const html = renderToStaticMarkup(createElement(ProposalView, { model }));
+    expect(html).not.toContain("View Slack thread");
+    expect(html).not.toContain("Requested by");
+    expect(html).toContain("Proposed by Claude");
     expect(model.canDecide).toBe(true);
   });
 

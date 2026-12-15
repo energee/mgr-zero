@@ -954,14 +954,38 @@ It runs nothing.
 }
 ```
 
-Share `approveUrl` with the person. Only that person can approve, in their own
-signed-in session, within 24 hours. An agent's token cannot approve.
+Share `approveUrl` with the human assigned to the proposal. Only that person can
+approve or decline, in their own signed-in MGR session, within 24 hours. Their
+current roles are checked when the command runs. An agent's token cannot approve.
+Normally the assigned person is the one who authorized the proposing agent.
 
-One agent can have 50 proposals waiting at a brewery. A further one is refused
-with code `bad_request` until the person decides some. An input over 64 kB is
+For a Slack request, pass the stored message's `messageId` as `slackMessageId`
+to `propose_command`. MGR can assign the new proposal to the verified linked
+requester instead. The brewery's Slack notifications app must be connected in
+the same workspace as the channel bot. The requester must explicitly link their
+Slack and MGR identities through the notifications app's **Home** tab, even when
+the two accounts use different emails. Email, profile names and workspace
+domains are never identity proof.
+
+Requester routing requires a stored root message and exactly one human author
+across the entire stored thread, including earlier handled messages. That
+author's active link must match the brewery and workspace, and their current
+staff roles must allow the proposed command. An unlinked requester, wrong
+workspace, absent root, multiple human participants or insufficient permission
+leaves approval with the proposing agent's authorizing Admin. Routing happens
+only when creating a proposal; existing proposals keep their assignment.
+
+A routed proposal appears in the requester's MGR approval queue with the linked
+requester and Slack thread. The connector's authorizing Admin cannot approve it
+instead. Slack replies and reactions never approve a proposal.
+
+One agent can have 50 proposals waiting at a brewery, including Slack proposals
+assigned to other reviewers. Further proposals return `bad_request` until an
+assigned reviewer approves or declines one, or a proposal expires. An input over 64 kB is
 refused the same way; propose it in smaller parts. An agent reads only the
-proposals it made itself; another agent's proposal for the same person answers
-`not_found`.
+proposals it made itself, including those routed to linked Slack requesters;
+another agent's proposal for the same person answers `not_found`. Routing changes
+who may approve, not the proposing agent's ability to track its own proposal.
 
 To follow a proposal, call `get_proposal_status` with `run_query`. Its `status` is
 `pending`, `approved`, `declined`, `committed`, `failed` or `expired`. A `failed`

@@ -1,5 +1,5 @@
 // app/(app)/proposals/[id]/page.tsx — one change an agent proposed. approveUrl points
-// here. Only the person the agent acts for can read it, by RLS.
+// here. Only its assigned approver can read it, by RLS.
 import { cache } from "react";
 import { ProposalView } from "@/components/mgr/views/proposal";
 import { agentGrants, agentNames } from "@/lib/agent/agent-names";

@@ -12,7 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readAppUrl } from "@/lib/env/server-parser";
 import { sha256 } from "@/lib/hash";
 import { isUuid } from "@/lib/uuid";
-import { CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
+import { CommandError, unwrap, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { paced } from "@/lib/chat/pacing";
 import { assertPortableNotification, NOTIFICATION_REASON_LABEL, type NotificationReason, type PortableNotification, type Occurrence } from "./contracts";
 import type { ChatProviderTransport, ProviderMessageRef } from "./provider";
@@ -30,8 +30,17 @@ export function serviceClient(): SupabaseClient<Database> {
 export function enqueueSlackMessage(breweryId: string, message: { channel: string; user: string; text: string; ts: string; thread_ts?: string }, signal: AbortSignal) {
   return unwrap(serviceClient().rpc("enqueue_slack_message", {
     p_brewery: breweryId, p_channel: message.channel, p_ts: message.ts, p_thread: message.thread_ts ?? message.ts,
-    p_user: message.user, p_text: message.text,
+    p_user: message.user, p_text: message.text, p_team: process.env.SLACK_MGR_TEAM_ID,
   }).abortSignal(signal));
+}
+
+/** Attest to the registry's role gate, not to a reviewer. Only the agent's
+ * authenticated insert can consume this permit; the tool never receives it. */
+export function prepareSlackProposal(ctx: Ctx, command: string, roles: readonly StaffRole[], message?: string, run?: string) {
+  return unwrap(serviceClient().rpc("prepare_slack_proposal", {
+    p_brewery: ctx.breweryId, p_actor: ctx.userId, p_client: ctx.agent!.clientId, p_command: command,
+    p_roles: roles as StaffRole[], p_message: message ?? null, p_run: run ?? null,
+  }));
 }
 
 export function finishSlackPost(id: string, ts: string) {
