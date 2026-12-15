@@ -1,5 +1,5 @@
-// lib/mgr/route-view.ts — view-model for Route (planned builder), and what
-// its Save route plan still needs.
+// lib/mgr/route-view.ts — view-model for Route (planned builder), what its
+// Save route plan still needs, and whether the form has edits not yet saved.
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type RouteStopView = {
@@ -23,7 +23,20 @@ export type RouteViewModel = {
   selection: Record<string, number>;
   saved?: boolean;
   savedDriverId?: string | null;
+  /** The form differs from the saved route (routePlanEdited), so Depart route waits for a save. */
+  edited?: boolean;
 };
+
+/** The five things Save route plan writes; "" is a value not set. */
+export type RoutePlan = { date: string; driverId: string; vehicle: string; name: string; selection: Record<string, number> };
+
+/** Whether the form differs from the saved route. Depart route departs the saved route, so an
+ *  unsaved edit would be left behind. Vehicle and name compare trimmed, as save_route stores them. */
+export function routePlanEdited(form: RoutePlan, saved: RoutePlan): boolean {
+  const stops = (plan: RoutePlan) => JSON.stringify(Object.entries(plan.selection).sort());
+  return form.date !== saved.date || form.driverId !== saved.driverId || form.vehicle.trim() !== saved.vehicle
+    || form.name.trim() !== saved.name || stops(form) !== stops(saved);
+}
 
 export function toggleRouteStop(selection: Record<string, number>, id: string, on: boolean) {
   const next = { ...selection };

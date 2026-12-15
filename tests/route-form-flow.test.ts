@@ -9,7 +9,7 @@ import { createElement } from "react";
 const { action, view, router, toast } = vi.hoisted(() => ({
   toast: vi.fn(),
   action: { busy: false, error: null, run: vi.fn() },
-  view: { props: {} as { model: { selection: Record<string, number> }; onSave: () => void } },
+  view: { props: {} as { model: { selection: Record<string, number>; edited?: boolean }; onSave: () => void } },
   router: { push: vi.fn(), refresh: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -42,6 +42,8 @@ it("opens the new route after its first save", () => {
 it("says Route plan saved when an open route is saved, and stays on it", () => {
   const route = { id: "route-9", name: "North loop", delivery_date: "2026-10-27", driver_user_id: "u1", vehicle: "Van 1", note: null, stops: [{ shipment_id: "sh-1", stock_transfer_id: null, stop_no: 1, delivered_at: null }] };
   renderToStaticMarkup(createElement(RouteForm, { route, candidates, drivers: [], today: "2026-10-27" } as never));
+  // The form opens on the saved plan, so nothing holds Depart route yet.
+  expect(view.props.model.edited).toBe(false);
   view.props.onSave();
   action.run.mock.calls[0][2]({ routeId: "route-9" });
   expect(toast).toHaveBeenCalledWith("Route plan saved");

@@ -4,7 +4,8 @@
 // checked stop with its stop number. Save route plan → save_route, and a new
 // route's first save opens /routes/{id}, where Depart route waits; a later
 // save stays on the page and says Route plan saved. Depart route →
-// depart_route once the route is saved. `add` (from /routes/new?add=) ticks
+// depart_route once the route is saved and the form holds no unsaved edit
+// (routePlanEdited). `add` (from /routes/new?add=) ticks
 // that document as stop 1 when it is a candidate. A departed route is
 // read-only here; route-run.tsx takes over.
 "use client";
@@ -16,7 +17,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { StopDoc } from "@/lib/commands/delivery";
+import { routePlanEdited } from "@/lib/mgr/route-view";
 import { driverOptions, type Driver, type Route } from "./labels";
+
+const savedStops = (route: Route) => Object.fromEntries(route.stops.map((s) => [s.shipment_id ?? s.stock_transfer_id ?? "", s.stop_no]));
 
 export function RouteForm({ route, candidates, drivers, today, add }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string }) {
   const router = useRouter();
@@ -25,7 +29,7 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
   const [vehicle, setVehicle] = useState(route?.vehicle ?? "");
   const [name, setName] = useState(route?.name ?? "");
   const [stops, setStops] = useState<Record<string, number>>(() => {
-    if (route) return Object.fromEntries(route.stops.map((s) => [s.shipment_id ?? s.stock_transfer_id ?? "", s.stop_no]));
+    if (route) return savedStops(route);
     // ?add= ticks a document only when this route can take it.
     return add && candidates.some((c) => c.id === add) ? { [add]: 1 } : {};
   });
@@ -36,6 +40,11 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
     id: route?.id, name: name || undefined, deliveryDate, driverUserId: driverUserId || undefined, vehicle: vehicle || undefined, note: route?.note ?? undefined,
     stops: candidates.filter((c) => c.id in stops).map((c) => ({ [c.kind === "shipment" ? "shipmentId" : "stockTransferId"]: c.id, stopNo: stops[c.id] })),
   });
+  // Depart route departs the saved route, so it waits while the form holds an edit that is not saved.
+  const edited = route !== null && routePlanEdited(
+    { date: deliveryDate, driverId: driverUserId, vehicle, name, selection: stops },
+    { date: route.delivery_date, driverId: route.driver_user_id ?? "", vehicle: route.vehicle ?? "", name: route.name ?? "", selection: savedStops(route) },
+  );
   function save() {
     void run("save_route", input(), (data) => {
       if (!route) router.push(`/routes/${(data as { routeId: string }).routeId}`);
@@ -47,7 +56,7 @@ export function RouteForm({ route, candidates, drivers, today, add }: { route: R
     title: route ? (route.name ?? "Route") + " · " + formatDate(route.delivery_date) : "New route", backHref: "/routes",
     // Shipped delivery orders become stops, so the empty builder points to orders waiting to ship.
     ordersHref: "/orders?status=picked",
-    date: deliveryDate, driverId: driverUserId, vehicle, name, selection: stops, saved: Boolean(route), savedDriverId: route?.driver_user_id,
+    date: deliveryDate, driverId: driverUserId, vehicle, name, selection: stops, saved: Boolean(route), savedDriverId: route?.driver_user_id, edited,
     driverOptions: driverOptions(drivers, route),
     stops: candidates.map(candidate => ({ key: candidate.id, title: candidate.label, detail: "Shipped · no route", locked: delivered.has(candidate.id), warning: !(candidate.id in stops) })),
   }} controls={{ date: setDeliveryDate, driverId: setDriverUserId, vehicle: setVehicle, name: setName, selection: setStops }} busy={busy} error={error}
