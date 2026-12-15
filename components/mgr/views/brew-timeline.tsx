@@ -101,8 +101,8 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
       </details>)}
       <section className="rounded border p-3"><CellarPlan rows={value.later} /></section>
       {!anyPulled(value) && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
-      <CommandFormMessage error={error} />
       <BrewFooter>
+        <CommandFormMessage error={error} />
         <IrreversibleSubmit label="Record brew day" reason={reason} submitting={busy} busy="Recording…" />
       </BrewFooter>
     </form>
