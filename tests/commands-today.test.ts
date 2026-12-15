@@ -237,6 +237,25 @@ describe("today candidates (shared projection) and internal scan", () => {
     return occupancy.id;
   }
 
+  it("finds an overdue tank beyond the first 1,000 tasks without widening access", async () => {
+    const occupancyId = await overdueOccupancy("FV-LATE");
+    await overdueOccupancy("FV-OTHER");
+    const { rows } = await sql.query<{ id: string }>(`insert into public.orders
+      (brewery_id, status, customer_id, ship_to_id, from_location_id, sale_channel_id, created_by, requested_ship_date)
+      select $1, 'submitted', $2, $3, $4, (select sale_channel_id from public.customers where id = $2), $5, '2026-09-01'
+      from generate_series(1, 1000) returning id`, [b.id, customerId, shipToId, whId, adminCtx.userId]);
+    try {
+      const input = { occupancyId, now: "2026-09-05T12:00:00Z" };
+      expect(await runCommand("get_today", input, adminCtx)).toEqual([
+        expect.objectContaining({ reason: "fermentation_reading_overdue", subjectId: occupancyId }),
+      ]);
+      expect(await runCommand("get_today", input, sales)).toEqual([]);
+      expect(await runCommand("get_today", { ...input, now: "2026-09-05T05:59:00Z" }, brewer)).toEqual([]);
+    } finally {
+      await sql.query("delete from public.orders where brewery_id = $1 and id = any($2::uuid[])", [b.id, rows.map(row => row.id)]);
+    }
+  });
+
   it("derives delivery-next and fermentation-overdue rules once, honouring cadence", async () => {
     const driver = await makeStaff(b.id, "warehouse");
     const orderA = await createOrder("2026-09-05", true, true);

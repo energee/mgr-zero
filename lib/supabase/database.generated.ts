@@ -4033,14 +4033,14 @@ isOneToOne: false
                   ]
                 },"volume_adjustments": {
                   Row: {
-                    "affects_occupancy": boolean,"at": string,"bbl": number,"brewery_id": string,"created_at": string,"created_by": string,"dest_state": string | null,"id": string,"note": string | null,"occupancy_id": string,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id": string | null,"reclassification_leg": string | null,"removal_class": Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy": boolean,"at": string,"bbl": number,"brewery_id": string,"created_at": string,"created_by": string,"dest_state": string | null,"id": string,"note": string | null,"occupancy_id": string,"occurred_on": string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id": string | null,"reclassification_leg": string | null,"removal_class": Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "affects_occupancy"?: boolean,"at"?: string,"bbl": number,"brewery_id": string,"created_at"?: string,"created_by": string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id": string,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy"?: boolean,"at"?: string,"bbl": number,"brewery_id": string,"created_at"?: string,"created_by": string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id": string,"occurred_on"?: string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
                   }
                   Update: {
-                    "affects_occupancy"?: boolean,"at"?: string,"bbl"?: number,"brewery_id"?: string,"created_at"?: string,"created_by"?: string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id"?: string,"reason"?: Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy"?: boolean,"at"?: string,"bbl"?: number,"brewery_id"?: string,"created_at"?: string,"created_by"?: string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id"?: string,"occurred_on"?: string | null,"reason"?: Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
                   }
                   Relationships: [
                     {
@@ -5305,7 +5305,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_po": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
 "complete_batch":
-{ Args: { "p_batch": string,"p_brewery": string,"p_confirm_in_tank_bbl"?: number,"p_request_id": string }; Returns: Json
+{ Args: { "p_batch": string,"p_brewery": string,"p_confirm_in_tank_bbl"?: number,"p_on"?: string,"p_request_id": string }; Returns: Json
                            },
 "complete_chat_callback_receipt":
 { Args: { "p_disposition": string,"p_error_code": string,"p_receipt": string }; Returns: undefined

@@ -34,10 +34,16 @@ type Row = {
 defineQuery({
   name: "get_today",
   description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, buyer questions about invoices)",
-  input: z.object({ now: z.string().datetime({ offset: true }).optional() }),
+  input: z.object({
+    now: z.string().datetime({ offset: true }).optional(),
+    occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
+  }),
   roles: STAFF_ROLES,
   handler: async (ctx, i): Promise<TodayItem[]> => {
-    const rows = await unwrap(ctx.db.rpc("get_today_items", { p_brewery: ctx.breweryId, p_now: i.now ?? new Date().toISOString() })) as Row[];
+    const query = ctx.db.rpc("get_today_items", { p_brewery: ctx.breweryId, p_now: i.now ?? new Date().toISOString() });
+    // Filter the RPC result before PostgREST caps the queue, not after fetching its first page.
+    if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
+    const rows = await unwrap(query) as Row[];
     return rows
       .map((r) => ({
         reason: r.reason, subjectType: r.subject_type, subjectId: r.subject_id, sourceVersion: r.source_version,
