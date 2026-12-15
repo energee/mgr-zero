@@ -29,6 +29,13 @@ describe("buyer confirmation transport", () => {
     await expect(sendOrderEmail("delivery-42", message, "test-key")).rejects.toThrow("Email provider response has no id");
   });
 
+  it("cannot treat a conflict without a provider error name as a rejected key", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 409 })));
+    await expect(sendOrderEmail("delivery-42", message, "test-key")).rejects.toMatchObject({
+      category: "malformed_response", retryable: true, providerStatus: 409,
+    });
+  });
+
   it("retries our own configuration errors but not a rejected message", async () => {
     for (const [status, retryable] of [[401, true], [403, true], [422, false]] as const) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ name: "error" }, { status })));

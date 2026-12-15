@@ -50,6 +50,16 @@ describe("Order history view", () => {
     expect(bare.rows[0]?.detail).not.toMatch(/\$/);
   });
 
+  it("adds rounded merchandise lines using the quantities shipped, even when zero", () => {
+    const order = { ...portalOrdersList.orders[1], order_lines: [
+      { id: "a", qty_ordered: 2, qty_shipped: 1.15, unit_price_cents: 50 },
+      { id: "b", qty_ordered: 0.5, qty_shipped: 0.5, unit_price_cents: 1 },
+      { id: "c", qty_ordered: 1, qty_shipped: 0, unit_price_cents: 500 },
+    ] };
+    const { rows } = toPortalOrdersViewProps({ ...portalOrdersList, orders: [order] });
+    expect(rows[0].detail).toMatch(/\$0\.59$/);
+  });
+
   it("names an empty list without inventing rows", () => {
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", orders: [] });
     expect(model.empty?.title).toBe("No orders yet");
