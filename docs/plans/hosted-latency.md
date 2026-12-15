@@ -340,7 +340,7 @@ What a caller can notice:
 - A signed-in request that is refused for membership now counts against that caller's limit. Before, it was refused before it was counted.
 - The browser does not repeat a refused read. A 403 or 409 is not retried (`lib/commands/query-cache.ts`), and it replaces the page with the error screen, which ends that page's refresh timer. A reading kept in the offline outbox after a 409 is sent once more on each full page load or reconnect.
 - This changes what the rate limit counts, which the owner settled in the [request-overhead decisions](../operations/request-overhead-decisions.md). The owner accepted it on 2026-12-15.
-- A request with no valid session or token (401) still costs no database read and no slot.
+- A request with no valid session or token (401) still costs no membership read and no slot. An agent token whose session was ended still costs the one read that checks it, as before.
 - The `Server-Timing` header keeps its three names and their order. `auth` and `admission` now overlap, so the three no longer add up.
 
 ### Decisions still open

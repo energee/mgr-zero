@@ -107,7 +107,7 @@ export async function POST(req: Request) {
     }
     const token = bearerToken(req);
     // Verified before any brewery is read, so a request with no valid session
-    // or token costs no database read and no rate-limit slot.
+    // or token costs no membership read and no rate-limit slot.
     const caller = token === null
       ? routeCaller(body.breweryId, expectedContext)
       : bearerCaller(body.breweryId, token, expectedContext);
