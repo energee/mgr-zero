@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,6 +55,13 @@ it("uses weighted shards only for database-only selections", async () => {
   for (const selection of [pure, [...files.slice(0, 6), ...pure.slice(6)]]) {
     expect(await sequencer.shard(selection)).toEqual(await defaults.shard(selection));
   }
+});
+
+it("weighs only existing database files", () => {
+  const { default: config } = createRequire(import.meta.url)("../vitest.config.mts");
+  const pure: string[] = config.test.projects[0].test.include;
+  const stale = Object.keys(snapshot.filesMs).filter(key => !existsSync(key) || pure.includes(key));
+  expect(stale).toEqual([]);
 });
 
 it("refreshes rounded medians from serial completions after database setup", () => {

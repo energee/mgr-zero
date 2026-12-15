@@ -179,8 +179,8 @@ Database-only `--shard` runs assign the longest files first to the lightest
 shard. New files use the median in `tests/database-shard-times.json`. Unsharded
 runs and pure or mixed selections keep Vitest's normal behavior.
 
-Refresh when shard times diverge or many files are unmeasured. The initial
-snapshot used successful shards from 150 CI runs through `49004068079`.
+Refresh when shard times diverge or many files are unmeasured. The current
+snapshot used successful shards from 10 `main` CI runs through `49470758948`.
 Use Bash to collect raw timestamped job logs, not `gh run view --log`.
 
 ```bash
