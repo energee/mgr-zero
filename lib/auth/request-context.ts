@@ -31,6 +31,8 @@ export interface CustomerMembership {
   customerName: string;
   /** breweries.timezone (IANA), from portal_brewery: a portal timestamp prints its day in it. */
   timeZone: string;
+  /** breweries.customer_phone, from portal_brewery: the number a buyer calls; null when the brewery set none. */
+  breweryPhone: string | null;
 }
 
 type StaffMembershipRow = {
@@ -132,7 +134,7 @@ export function createRequestAuthContext(createClient: RequestClientFactory = cr
     // my_customer_ids(), so the brewery read needs no id filter and runs alongside.
     const [{ data, error }, { data: breweries, error: breweryError }] = await Promise.all([
       db.from("portal_customers").select("id, brewery_id, name").returns<CustomerMembershipRow[]>(),
-      db.from("portal_brewery").select("id, name, timezone"),
+      db.from("portal_brewery").select("id, name, timezone, customer_phone"),
     ]);
     if (error) throw error;
     if (breweryError) throw breweryError;
@@ -141,7 +143,7 @@ export function createRequestAuthContext(createClient: RequestClientFactory = cr
     return (data ?? []).map(({ id, brewery_id, name }) => {
       const brewery = breweriesById.get(brewery_id);
       if (!brewery?.name || !brewery.timezone) throw new Error("customer membership brewery is unavailable");
-      return { customerId: id, breweryId: brewery_id, breweryName: brewery.name, customerName: name, timeZone: brewery.timezone };
+      return { customerId: id, breweryId: brewery_id, breweryName: brewery.name, customerName: name, timeZone: brewery.timezone, breweryPhone: brewery.customer_phone };
     });
   })());
 

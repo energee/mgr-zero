@@ -29,7 +29,7 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
   const page = numberedHistoryPage(records, "/portal/orders", currentPage, limit);
   return (
     <PortalOrdersView
-      model={toPortalOrdersViewProps({ breweryName: customer.breweryName, timeZone: customer.timeZone, orders: page.rows })}
+      model={toPortalOrdersViewProps({ breweryName: customer.breweryName, breweryPhone: customer.breweryPhone, timeZone: customer.timeZone, orders: page.rows })}
       pagination={page.pagination}
       linkRows
     />
