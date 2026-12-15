@@ -20,7 +20,7 @@ export function FormatRowsForm({ formatId, kind, initial, options }: {
     build: () => bom ? { formatId, lines: rows.map((r) => ({ materialId: r.id, qtyPerUnit: Number(r.qty), onBreak: r.onBreak ?? "consumed" })) }
       : { formatId, components: rows.map((r) => ({ childFormatId: r.id, qty: Number(r.qty) })) },
     reset: () => { setRows(initial); setConfirmClear(false); },
-    // The Edit format sheet stays open on the same rows after a save, so this message is the only sign of it.
+    // The Edit format sheet stays open on the same rows after a save, so nothing inside it marks the save.
     onSuccess: () => toast.success(bom ? "Materials saved" : "Contents saved"),
   });
   return <form className="flex flex-col gap-4" onSubmit={(event) => { if (!valid) { event.preventDefault(); return; } void form.submit(event); }}>
