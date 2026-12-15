@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { ReplenishmentView } from "@/components/mgr/views/replenishment";
@@ -17,10 +19,17 @@ export function ReplenishForm({ model, skus, workHrefs }: {
   const initialQtys = () => Object.fromEntries(model.suggestions.map(s => [s.skuId, String(s.suggested)]));
   const [fromLocationId, setFromLocationId] = useState(model.sources[0]?.id ?? "");
   const [qtys, setQtys] = useState<Record<string, string>>(initialQtys);
+  const router = useRouter();
   const lines = replenishmentLines(model.suggestions, qtys);
   const form = useCommandForm("create_replenishment_order", {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
     reset: () => setQtys(initialQtys()),
+    // Suggestions come from taproom stock, which an unshipped order leaves alone:
+    // the page looks the same after a create, and a second tap made a duplicate.
+    onSuccess: data => toast.success("Replenishment order created", {
+      description: "Confirmed and ready to pick.",
+      action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },
+    }),
   });
   const parValues = Object.fromEntries(model.suggestions.map(s => [s.skuId, s.par]));
   const standingValues = Object.fromEntries(model.allocations.map(a => [a.skuId, a.qty]));
