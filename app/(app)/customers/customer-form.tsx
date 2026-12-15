@@ -5,7 +5,7 @@
 "use client";
 
 import { useSimilarNames } from "@/components/mgr/similar-names";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
@@ -83,7 +83,6 @@ export function CustomerForm({
   const nameError = customerNameError(name);
   const similar = useSimilarNames("customer", customer);
   const router = useRouter();
-  const search = useSearchParams();
   const form = useCommandForm("upsert_customer", {
     validationFields: ["name", "alias", "country", "state", "saleChannelId", "licenseNumber"],
     build: () => upsertCustomerInput({ name, alias, type, country, state, saleChannelId, licenseNumber, paymentTerms, taxTreatment }, customer?.id),
@@ -99,9 +98,10 @@ export function CustomerForm({
       setTaxTreatment(customer?.taxTreatment ?? "");
     },
     // A searched list leaves out a new customer whose name misses the search, and ship-tos are added on the
-    // customer itself, so the message opens it the way a list row does, keeping the search.
-    onSuccess: data => toast.success(isEdit ? "Customer saved" : "Customer created", {
-      action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", search.toString(), CUSTOMER_SHEET_PARAM, (data as { id: string }).id)) },
+    // customer itself, so the message opens it over the list as a row link does. The search is read at the
+    // click, so one changed while the message is up is kept.
+    onSuccess: isEdit ? undefined : data => toast.success("Customer created", {
+      action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, (data as { id: string }).id), { scroll: false }) },
     }),
   });
 
