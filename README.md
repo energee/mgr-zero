@@ -184,7 +184,7 @@ snapshot used successful shards from 10 `main` CI runs through `49470758948`.
 Use Bash to collect raw timestamped job logs, not `gh run view --log`.
 
 ```bash
-set -euo pipefail
+bash -euo pipefail <<'REFRESH'
 logs=$(mktemp -d)
 runs=$(gh run list --workflow ci.yml --branch main --status success --limit 10 --json databaseId --jq '.[].databaseId')
 for run in $runs; do
@@ -194,10 +194,13 @@ for run in $runs; do
   done
 done
 node scripts/refresh-database-shard-times.mts "$logs"/*.log > "$logs/times.json"
+echo "$logs/times.json"
+REFRESH
 ```
 
-Check the reported coverage and review the generated weights before copying
-`$logs/times.json` to `tests/database-shard-times.json`. Commit the snapshot
+The strict mode stays inside that child shell, so a failed call does not close your
+terminal. Check the reported coverage and review the generated weights before copying
+the printed `times.json` to `tests/database-shard-times.json`. Commit the snapshot
 so all runners use the same inputs.
 
 For an uninterrupted reset plus proof, keep the same exclusive lock throughout:

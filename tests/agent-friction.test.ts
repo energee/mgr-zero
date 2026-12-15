@@ -1,7 +1,7 @@
 // tests/agent-friction.test.ts — the weekly report lands in a public issue, so it may hold
 // only tool names, error codes, input paths, sanitized client names and counts.
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderFrictionReport, type FrictionReport } from "@/lib/agent/friction";
 import { makeBrewery, makeStaff, sql } from "./helpers";
 
@@ -31,6 +31,12 @@ describe("agent friction report", () => {
     sql(`insert into public.agent_session_notes (brewery_id, session_id, kind, body) values ('${breweryId}', '${sessionId}', 'friction', '${CUSTOMER}')`);
     sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input, expires_at) values
       ('${breweryId}', '${person.id}', 'fixture', 'create_bin', '{"name":"${CUSTOMER}"}', now() - interval '1 hour')`);
+  });
+
+  // A test database lives across runs, so a probe left behind would tie the next run's at
+  // PROBE_REFUSALS and bring the arbitrary tie order back. Only this run's rows go.
+  afterAll(() => {
+    sql(`delete from public.agent_session_steps where operation = '${PROBE}'`);
   });
 
   it("counts the last seven days by operation, code and path", () => {
