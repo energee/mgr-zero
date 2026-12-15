@@ -43,16 +43,16 @@ describe("Work filter tab accessibility (#727)", () => {
   it("associates every inventory filter tab with its result panel, not the navigation links", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     const { selected, shown } = expectTabsToControlPanels(html);
-    expect(selected).toBe("All");
+    expect(selected).toBe("All tasks");
     expect(shown).toContain("ORD-0231 · Ridgeline");
   });
 
   it("labels each tab with the sidebar's name for its page, not its kind identity (#1104)", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text);
-    expect(tabs).toEqual(["All", "Orders", "Transfers", "Batches", "Packaging", "Purchase orders", "Deliveries"]);
+    expect(tabs).toEqual(["All tasks", "Orders", "Batches", "Purchase orders", "Deliveries"]);
     const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*>(.*?)<\/a>/g)].map(([, text]) => text);
-    expect(links).toEqual(["Pick", "Replenishment"]);
+    expect(links).toEqual(["Queue", "Orders", "Transfers", "Batches", "Packaging", "Purchase orders", "Deliveries", "Pick", "Replenishment"]);
   });
 
   it("keeps the live WorkList on the same panel-backed WorkView", () => {
@@ -79,10 +79,10 @@ describe("Work filter tab accessibility (#727)", () => {
   it("puts the empty state, with its next-step line, inside the shown panel (#1129)", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps({ rows: [] }) }));
     const { shown } = expectTabsToControlPanels(html);
-    expect(shown).toContain("Nothing in motion");
+    expect(shown).toContain("No tasks in your queue");
   });
 
-  it("offers the same authorized New order action in a truly empty All or Orders panel (#1129)", () => {
+  it("offers the same authorized New order action in a truly empty queue or Orders panel (#1129)", () => {
     const createAction = createElement("a", { href: "/orders/new" }, "New order");
     for (const chip of ["all", "orders"]) {
       const { shown } = expectTabsToControlPanels(render(createElement(WorkView, { model: toWorkViewProps({ rows: [] }), chip, createAction })));
@@ -94,7 +94,7 @@ describe("Work filter tab accessibility (#727)", () => {
 
   it("does not suggest a new order for another kind or an empty filter over existing work (#1129)", () => {
     const createAction = createElement("a", { href: "/orders/new" }, "New order");
-    for (const chip of ["transfers", "batches", "runs", "POs", "routes"]) {
+    for (const chip of ["batches", "POs", "routes"]) {
       const { shown } = expectTabsToControlPanels(render(createElement(WorkView, { model: toWorkViewProps({ rows: [] }), chip, createAction })));
       expect(shown).not.toContain("New order");
     }
@@ -106,14 +106,14 @@ describe("Work filter tab accessibility (#727)", () => {
   it("falls back to the first chip when the chosen one is not offered", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse), chip: "bogus" }));
     const { selected, shown } = expectTabsToControlPanels(html);
-    expect(selected).toBe("All");
+    expect(selected).toBe("All tasks");
     expect(shown).toContain("ORD-0231 · Ridgeline");
   });
 
-  it.each(["pick", "replenishment"])("does not select %s as a result filter", chip => {
+  it.each(["pick", "replenishment", "transfers", "runs"])("does not select %s as a result filter", chip => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse), chip }));
     const { selected, shown } = expectTabsToControlPanels(html);
-    expect(selected).toBe("All");
+    expect(selected).toBe("All tasks");
     expect(shown).toContain("ORD-0231 · Ridgeline");
   });
 

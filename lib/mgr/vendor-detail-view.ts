@@ -10,8 +10,10 @@ import { contractRowView, toContractsViewProps, type ContractBalance, type Contr
 import { poNo } from "./doc-no";
 import { paymentTermLabel, sentenceCase } from "./labels";
 import { unitWord } from "./pack-qty";
-import { poListStatus, purchaseOrderNext, type PurchaseOrdersRowView } from "./purchase-orders-view";
+import { PO_SENT_VIA, poListStatus, purchaseOrderNext, type PurchaseOrdersRowView } from "./purchase-orders-view";
 import { toVendorsRow, type VendorsVendor } from "./vendors-view";
+import { formatDate } from "@/lib/date-format";
+import { receiptHref } from "./receipt-view";
 
 /** One list_vendors_and_contracts row, keyed by its id. */
 export type VendorRecord = Omit<VendorsVendor, "contracts"> & {
@@ -46,6 +48,10 @@ export type VendorDetailViewModel = {
   /** Label, value, and the email's mailto: link. */
   facts: [string, string, string?][];
   contracts: ContractsViewModel;
+  leadEvidence: {
+    warning: boolean;
+    orders: { key: string; title: string; sent: string; sentVia: string; status: string; discrepancy: boolean; receipts: { key: string; date: string; href?: string }[] }[];
+  };
   purchaseOrders: Rows<PurchaseOrdersRowView> | null;
   materials: Rows<{ key: string; title: string; detail: string; href: string }>;
 };
@@ -63,13 +69,25 @@ export function toVendorDetailViewProps(s: VendorDetailSnapshot): VendorDetailVi
   if (v.phone) facts.push(["Phone", v.phone]);
   facts.push(
     ["Terms", paymentTermLabel(v.payment_terms)],
-    ["Lead time", row.leadTime],
-    ["Observed lead time", row.observed],
+    ["Planning lead time", row.leadTime],
+    row.observedHref ? ["Observed lead time", row.observed, row.observedHref] : ["Observed lead time", row.observed],
   );
   return {
     backHref: s.backHref,
     title: v.name,
     facts,
+    leadEvidence: {
+      warning: Boolean(row.observedWarning) || (v.lead_time_evidence ?? []).some(order => order.receipts.some(receipt => receipt.received_on < order.ordered_on)),
+      orders: (v.lead_time_evidence ?? []).map(order => ({
+        key: order.id, title: poNo(order.po_no), sent: formatDate(order.ordered_on), sentVia: PO_SENT_VIA[order.sent_via] ?? order.sent_via,
+        status: order.status === "partially_received" ? "Partially received · not included in the completed-order average" : "Received",
+        discrepancy: order.receipts.some(receipt => receipt.received_on < order.ordered_on),
+        receipts: order.receipts.map(receipt => ({
+          key: receipt.id, date: formatDate(receipt.received_on),
+          ...(s.purchaseOrders !== null ? { href: receiptHref(`/purchase-orders/${order.id}`, receipt.id) } : {}),
+        })),
+      })),
+    },
     contracts: toContractsViewProps({ rows: v.contracts.map((c) => contractRowView(c)) }),
     purchaseOrders: s.purchaseOrders && withEmpty(s.purchaseOrders.map((po) => ({
       key: po.id,

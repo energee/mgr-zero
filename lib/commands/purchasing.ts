@@ -178,17 +178,29 @@ defineQuery({
       balanceQuery = balanceQuery.eq("vendor_id", i.vendorId);
       observedQuery = observedQuery.eq("vendor_id", i.vendorId);
     }
-    const [vendors, contracts, balances, observed] = await Promise.all([
+    // Keep completed-order evidence at vendor_lead_times' exact rolling ten;
+    // partial receipts are separate evidence, never added to that average.
+    const vendorId = i.vendorId;
+    const evidenceQuery = vendorId ? Promise.all((["received", "partially_received"] as const).map(status =>
+      unwrap(ctx.db.from("purchase_orders")
+        .select("id, po_no, status, ordered_on, sent_via, receipts!inner(id, received_on)")
+        .eq("brewery_id", ctx.breweryId).eq("vendor_id", vendorId).eq("status", status)
+        .not("ordered_on", "is", null).order("ordered_on", { ascending: false }).order("id")
+        .order("received_on", { referencedTable: "receipts" }).limit(10)),
+    )).then(rows => rows.flat()) : Promise.resolve([]);
+    const [vendors, contracts, balances, observed, evidence] = await Promise.all([
       unwrap(vendorQuery.order("name")),
       unwrap(contractQuery.order("created_at")),
       unwrap(balanceQuery),
       unwrap(observedQuery),
+      evidenceQuery,
     ]);
     const balance = new Map((balances ?? []).map((b) => [b.contract_id as string, b]));
     const observedBy = Map.groupBy(observed ?? [], (o) => o.vendor_id as string);
     const contractsBy = Map.groupBy(contracts ?? [], (c) => c.vendor_id as string);
     return (vendors ?? []).map((v) => ({
       ...v,
+      ...(i.vendorId ? { lead_time_evidence: evidence } : {}),
       // Observed, never stored: n says how weak the evidence is ("14 days (n=3)").
       observed: (observedBy.get(v.id as string) ?? []).map((o) => ({
         sent_via: o.sent_via as string, n: o.n as number, avg_lead_days: Number(o.avg_lead_days),
