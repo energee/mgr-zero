@@ -1,5 +1,5 @@
 "use client";
-// components/mgr/views/work-kind-tabs.tsx — the Work kind strip (All · Orders ·
+// components/mgr/views/work-kind-tabs.tsx — the Work kind strip (Queue · Orders ·
 // Transfers · Batches · Packaging · Purchase orders · Deliveries, the sidebar
 // names; WORK_LABELS). Every Work page draws it here, so it renders one way
 // everywhere (#992). `hrefs` selects the chips the role may open. At desktop width with the
@@ -42,7 +42,7 @@ export function WorkKindTabs({ chips, current, hrefs }: {
   }, [current]);
   return (
     <div ref={box} className="contents print:hidden md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden">
-      <TabBar names={names} on={names.indexOf(current)} cls="w-full overflow-x-auto justify-start scroll-cue" hrefs={hrefs} labels={WORK_LABELS} />
+      <TabBar names={names} on={names.indexOf(current)} cls="w-full overflow-x-auto justify-start scroll-cue" hrefs={hrefs} labels={WORK_LABELS} label="Work destinations" />
     </div>
   );
 }

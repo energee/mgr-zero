@@ -27,7 +27,7 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineQty, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
@@ -119,6 +119,42 @@ describe("Purchase orders", () => {
     expect(poLineQty(10, null)).toBe("10");
   });
 
+  it("shows exactly what remains after partial, zero and excess receipt counts", () => {
+    expect(receiptLineBalance(60, "15")).toEqual({ remaining: 45, excess: 0 });
+    expect(receiptLineBalance(60, "0")).toEqual({ remaining: 60, excess: 0 });
+    expect(receiptLineBalance(60, "65")).toEqual({ remaining: 0, excess: 5 });
+    expect(receiptLineBalance(0.3, "0.1")).toEqual({ remaining: 0.2, excess: 0 });
+    expect(receiptLineBalance(60, "")).toBeNull();
+    expect(receiptLineBalance(60, "-1")).toBeNull();
+    const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 80, received: 20, due: 60, unit: "lb", lot: "" }] };
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    expect(html).toContain("45 lb remaining after this receipt");
+    expect(html).toContain("Previously received");
+    expect(html).toContain("Received this time (lb)");
+    expect(html).toContain("Lot code · Required");
+    expect(html).toContain('href="#receipt-hops-lot"');
+    expect(receiveReason(model)).toContain("a lot code for Cascade");
+  });
+
+  it("keeps the PO lot visible when the package has a different code", () => {
+    const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 60, received: 0, due: 60, unit: "lb", expectedLot: "PO-A", lot: "BOX-B" }] };
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    expect(html).toMatch(/Expected lot[^]*?PO-A/);
+    expect(html).toContain('value="BOX-B"');
+  });
+
+  it("rejects excess precision instead of previewing a rounded receipt or correction", () => {
+    const line = { key: "hops", title: "Cascade", detail: "", qty: "0.12345", ordered: 1, received: 0, due: 1, unit: "lb" };
+    const model = { ...receivePoSent, lines: [line] };
+    expect(receiptLineBalance(1, line.qty)).toBeNull();
+    expect(receiptLineBalance(1, "0.1234")).toEqual({ remaining: 0.8766, excess: 0 });
+    expect(receiveReason(model)).toContain("at most four decimal places for Cascade");
+    expect(receiveReason({ ...correctReceiptPo, lines: [line] })).toContain("at most four decimal places for Cascade");
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
+    expect(html).toContain("Check count");
+    expect(html).not.toContain("Remaining after receipt");
+  });
+
   it("a vendor's observed lead time reads as orders and how they were sent (#1501)", () => {
     const vendor = { key: "v", name: "Hop Co", active: true, lead_time_days: null, contracts: [], observed: [
       { sent_via: "mailto", n: 2, avg_lead_days: 0 },
@@ -186,10 +222,11 @@ describe("Purchase orders", () => {
     expect(receiveReason(model)).toBeNull();
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
     const skipped = html.match(/<fieldset[^>]*disabled[^>]*>.*?<\/fieldset>/g);
-    expect(skipped).toHaveLength(1);
+    expect(skipped).toHaveLength(2);
     expect(skipped![0]).toContain('aria-label="Hops unit cost"');
-    expect(skipped![0]).toContain('aria-label="Hops crop year"');
-    expect(skipped![0]).not.toContain('aria-label="Hops counted"');
+    expect(skipped![1]).toContain('aria-label="Hops lot"');
+    expect(skipped![1]).toContain('aria-label="Hops crop year"');
+    expect(skipped!.join("")).not.toContain('aria-label="Hops counted"');
     const correcting = receiveReason({ ...correctReceiptPo, lines });
     expect(correcting).toContain("a count for Hops");
     expect(correcting).toContain("a unit cost");
@@ -676,7 +713,7 @@ describe("Vendors", () => {
   it("draws vendors through RecordTable with Edit on each row", () => {
     const html = htmlOf(createElement(VendorsView, { model: toVendorsViewProps(vendorsList) }));
     expect(html).toContain("<table");
-    for (const header of ["Vendor", "Status", "Lead time", "Observed lead time", "Contracts"]) expect(html).toContain(`>${header}<`);
+    for (const header of ["Vendor", "Status", "Planning lead time", "Observed lead time", "Contracts"]) expect(html).toContain(`>${header}<`);
     expect(html.match(/>Edit</g)).toHaveLength(vendorsList.rows!.length * 2);
     expect(html).toContain(">7 days<");
   });

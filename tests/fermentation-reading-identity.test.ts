@@ -11,6 +11,21 @@ const render = (identity: { vessel: string; batch?: string }) =>
   renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "sg", timeZone: "America/New_York", values, identity }));
 
 describe("fermentation reading identity (#716)", () => {
+  it("keeps the overdue handoff and prior time visible without turning previous measurements into new values", () => {
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, {
+      formId: "f", unit: "sg", timeZone: "America/New_York", values, identity: { vessel: "FV1" },
+      prior: { tempF: "68", gravity: "1.013", ph: "4.3" }, priorAt: "Dec 2, 2026, 7:00 AM",
+      overdueSince: "Dec 3, 2026, 7:00 AM",
+    }));
+    expect(html).toContain("Reading overdue since Dec 3, 2026, 7:00 AM");
+    expect(html).toContain("Last reading");
+    expect(html).toContain("Dec 2, 2026, 7:00 AM");
+    expect(html).toContain('placeholder="Prior 68"');
+    expect(html).toContain('placeholder="Prior 1.013"');
+    expect(html).toContain('placeholder="Prior 4.3"');
+    for (const prior of ["68", "1.013", "4.3"]) expect(html).not.toContain(`value="${prior}"`);
+  });
+
   it("shows the vessel and the batch", () => {
     const html = render(readingIdentity({ vessel_name: "FV3", batch_no: 416, brand_name: "Hazy IPA" }));
     expect(html).toContain("FV3");
