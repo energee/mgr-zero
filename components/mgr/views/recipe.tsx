@@ -328,9 +328,9 @@ export function RecipeView({
     lines.some((row) => row.pack) && !(bbl > 0) && !readOnly ? "Enter a batch size to see each amount for the batch." : "",
   ].filter(Boolean);
   const assumed = !final && (model.efficiency !== undefined || model.attenuation !== undefined || !readOnly) ? assumptions(model) : undefined;
-  // A recipe link, as As brewed's Open is: inert in the inventory, which passes no href.
+  // A recipe link, as As brewed's Open is.
   const recipeLink = (r: { title: string; href?: string }) => (
-    <Link href={r.href ?? "#"} prefetch={rowLinkPrefetch(r.href ?? "#")} data-to="Recipe" className="rounded-sm text-primary underline-offset-4 hover:underline">{r.title}</Link>
+    <Link href={r.href ?? "#"} prefetch={rowLinkPrefetch(r.href ?? "#")} className="rounded-sm text-primary underline-offset-4 hover:underline">{r.title}</Link>
   );
   const madeFromThis = model.madeFromThis ?? [];
 

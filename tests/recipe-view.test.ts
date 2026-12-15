@@ -947,7 +947,7 @@ describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
     expect(model.madeFromThis).toEqual([{ title: "Apricot sour", href: "/recipes/r-a" }, { title: "Raspberry sour", href: "/recipes/r-b" }]);
     const html = draw({ model, readOnly: true });
     expect(words(html)).toContain("Beers made from this:");
-    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-a")[^>]*data-to="Recipe"[^>]*>Apricot sour<\/a>/);
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-a")[^>]*>Apricot sour<\/a>/);
     expect(toRecipePageModel(snapshot, ctx).madeFromThis).toBeUndefined();
   });
 
@@ -956,7 +956,7 @@ describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
     const html = draw({ model, controls: { onSubmit: () => {}, dirty: false } });
     const read = words(html);
     expect(read).toContain("Starts from");
-    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-base")[^>]*data-to="Recipe"[^>]*>House sour<\/a>/);
+    expect(html).toMatch(/<a\b(?=[^>]*href="\/recipes\/r-base")[^>]*>House sour<\/a>/);
     expect(read).toContain("In the cellar");
     expect(read).toContain("Add ingredient");
     for (const gone of ["Goes in on brew day", "Edit mash schedule", "Edit recipe numbers", "Edit water", "Assumes", "Schedule batch", "Knock-out temperature not set"]) expect(read).not.toContain(gone);
