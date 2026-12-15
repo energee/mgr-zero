@@ -293,4 +293,13 @@ describe("Order history pre-orders (portal releases)", () => {
     expect(model.rows[1]?.detail).not.toMatch(/Pre-order/);
     expect(model.rows[2]?.detail).not.toMatch(/Pre-order/);
   });
+  it("gives the order page the same pre-order line as Order history", () => {
+    const page = (status: string, releaseId: string | null) => toPortalOrderViewProps({
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-12-04" },
+      lines: portalOrderShipped.lines.map((line) => ({ ...line, release_id: releaseId })), events: [], shipment: null,
+    }).status;
+    expect(page("submitted", "r1")).toBe("Pre-order: may change until the brewery confirms · requested Dec 4, 2026");
+    expect(page("submitted", null)).toBe("Placed · requested Dec 4, 2026");
+    expect(page("confirmed", "r1")).toBe("Confirmed · ships Dec 4, 2026");
+  });
 });

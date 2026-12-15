@@ -5,7 +5,7 @@ import { plural } from "@/lib/mgr/plural";
 import type { EmptyState } from "./empty-state";
 import { docNo } from "./doc-no";
 import { money } from "./money";
-import { buyerShipDate, buyerStatus } from "./order-status";
+import { buyerStatus } from "./order-status";
 import { formatDate } from "@/lib/date-format";
 
 export type PortalOrdersRowView = {
@@ -69,12 +69,10 @@ export function toPortalOrdersViewProps({ breweryName, timeZone, orders }: Porta
     info: `Need a change? Call ${breweryName}. Orders can’t be edited here after they’re placed.`,
     rows: orders.map((o) => {
       const adjusted = shortCopy(o.order_lines);
-      // A submitted order ordering from a release is a pre-order until the brewery confirms it.
-      const preOrder = o.status === "submitted" && o.order_lines.some((l) => l.release_id);
       const shippedOn = o.shipped_at ? formatDate(o.shipped_at, timeZone) : undefined;
       // A short line has shipped, so its adjusted copy follows the shipped day.
       const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
-        : preOrder ? `Pre-order: may change until the brewery confirms${buyerShipDate(o.status, o.requested_ship_date)}` : buyerStatus(o.status, o.requested_ship_date, shippedOn);
+        : buyerStatus(o.status, o.requested_ship_date, shippedOn, o.order_lines.some((l) => l.release_id));
       const total = lineTotal(o.order_lines);
       const reorder = o.status === "shipped";
       return {

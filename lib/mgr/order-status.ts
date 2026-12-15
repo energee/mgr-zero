@@ -119,7 +119,7 @@ const BUYER: Record<OrderStatus, string> = {
  *  in buyer words, empty without one. The date is the buyer's request until the
  *  brewery confirms the order, so a draft and a placed order say "requested".
  *  requested_ship_date is a date column, so it needs no time zone. */
-export const buyerShipDate = (status: string, requestedShipDate?: string | null) => {
+const buyerShipDate = (status: string, requestedShipDate?: string | null) => {
   if (!requestedShipDate) return "";
   const word = status === "draft" || status === "submitted" ? "requested" : "ships";
   return ` · ${word} ${formatDate(requestedShipDate)}`;
@@ -129,10 +129,12 @@ export const buyerShipDate = (status: string, requestedShipDate?: string | null)
  *  "Shipped Oct 30, 2026" — the one line both portal order surfaces print.
  *  shippedOn is the shipped day, already formatted in the brewery's zone. Only
  *  an open order carries its date: a shipped order says when it shipped, and a
- *  cancelled one says neither. */
-export const buyerStatus = (status: string, requestedShipDate?: string | null, shippedOn?: string) => {
+ *  cancelled one says neither. A placed order with a line from a release is a
+ *  pre-order: the brewery may trim it before confirming, so the line says so. */
+export const buyerStatus = (status: string, requestedShipDate?: string | null, shippedOn?: string, ordersFromRelease = false) => {
   const label = BUYER[status as OrderStatus] ?? status;
   if (status === "shipped") return shippedOn ? `${label} ${shippedOn}` : label;
   if (status === "cancelled") return label;
-  return `${label}${buyerShipDate(status, requestedShipDate)}`;
+  const opening = status === "submitted" && ordersFromRelease ? "Pre-order: may change until the brewery confirms" : label;
+  return `${opening}${buyerShipDate(status, requestedShipDate)}`;
 };
