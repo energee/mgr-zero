@@ -3,7 +3,9 @@
 // fruit or adjunct posted against an open occupancy with its lot. `disabled`
 // is the map's actionsOff: no tank holds beer, and the map's note says why (#1115).
 // `occupancyId` is the tank the page is about (Vessel detail, a batch); without
-// one the sheet starts on the only open tank (#1508).
+// one the sheet starts on the only open tank (#1508). `today` is the brewery's
+// date: Added on starts there and goes no later. The chosen day is always sent,
+// so a sheet left open past midnight still dates the addition on the day it showed.
 "use client";
 import { useId, useState } from "react";
 import { E } from "@/components/mgr/e";
@@ -16,17 +18,17 @@ import { onlyOccupancy } from "@/lib/mgr/cellar-transfer-view";
 
 const EMPTY = { materialId: "", lotId: "", stage: "dry_hop" as AdditionStage, qty: "" };
 
-export function CellarAdditionForm({ occupancies, materials, lotsByMaterial, disabled, occupancyId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; materials: AdditionMaterial[]; lotsByMaterial: Record<string, AdditionLot[]>; disabled?: boolean; occupancyId?: string }) {
+export function CellarAdditionForm({ occupancies, materials, lotsByMaterial, today, disabled, occupancyId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; materials: AdditionMaterial[]; lotsByMaterial: Record<string, AdditionLot[]>; today: string; disabled?: boolean; occupancyId?: string }) {
   const formId = useId();
-  const empty = { ...EMPTY, occupancyId };
+  const empty = { ...EMPTY, occupancyId, on: today };
   const [fields, setFields] = useState(empty);
-  const model = { ...fields, occupancies, materials, lotsByMaterial };
+  const model = { ...fields, occupancies, materials, lotsByMaterial, today };
   const preview = additionPreview(model);
   const reason = additionReason(preview);
   const form = useCommandForm("record_batch_addition", {
     build: () => {
       if (!preview.valid) throw new Error(preview.need);
-      return { occupancyId: fields.occupancyId, materialId: fields.materialId, stage: fields.stage, qty: preview.qty, lotId: fields.lotId || undefined };
+      return { occupancyId: fields.occupancyId, materialId: fields.materialId, stage: fields.stage, qty: preview.qty, lotId: fields.lotId || undefined, addedOn: fields.on };
     },
     reset: () => setFields(empty),
   });

@@ -1,9 +1,7 @@
-// tests/document-line-completeness.test.ts — get_order and get_invoice return
-// every line of a document past PostgREST's max_rows (1000), not the first
-// page (prerequisite named in #976 and #977). Database-backed.
+// Document and delivery reads must include lines past PostgREST's max_rows (1000).
 import { describe, expect, it } from "vitest";
 import { runCommand } from "@/lib/commands/registry";
-import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 import "@/lib/commands/all";
 
 const LINES = 1_001;
@@ -11,7 +9,7 @@ const fixtureId = (prefix: string, index: number) =>
   `${prefix}-0000-4000-8000-${index.toString(16).padStart(12, "0")}`;
 
 describe("document line reads past the row cap", () => {
-  it("get_order and get_invoice return every line", async () => {
+  it("returns every order, invoice, shipment stop and transfer stop line", async () => {
     const brewery = await makeBrewery();
     const ctx = await makeStaffCtx(brewery.id, "admin");
     const catalog = await seedCatalog(brewery.id);
@@ -28,11 +26,11 @@ describe("document line reads past the row cap", () => {
 
     const order = await admin.from("orders").insert({
       brewery_id: brewery.id, kind: "wholesale", customer_id: customer.customerId, ship_to_id: customer.shipToId,
-      sale_channel_id: customer.saleChannelId, from_location_id: location.id, created_by: ctx.userId,
+      sale_channel_id: customer.saleChannelId, from_location_id: location.id, created_by: ctx.userId, status: "shipped",
     }).select("id").single();
     expect(order.error).toBeNull();
     expect((await admin.from("order_lines").insert(skus.map(sku => ({
-      brewery_id: brewery.id, order_id: order.data!.id, sku_id: sku.id, qty_ordered: 1, unit_price_cents: 100,
+      brewery_id: brewery.id, order_id: order.data!.id, sku_id: sku.id, qty_ordered: 1, qty_shipped: 1, unit_price_cents: 100,
     })))).error).toBeNull();
 
     const invoice = await admin.from("invoices").insert({ brewery_id: brewery.id, customer_id: customer.customerId, kind: "invoice" }).select("id").single();
@@ -47,5 +45,22 @@ describe("document line reads past the row cap", () => {
     ]);
     expect({ orderLines: gotOrder.lines.length, invoiceLines: gotInvoice.lines.length })
       .toEqual({ orderLines: LINES, invoiceLines: LINES });
+
+    const shipment = await ins("shipments", { brewery_id: brewery.id, order_id: order.data!.id, created_by: ctx.userId, invoice_timing: "on_delivery" });
+    const destination = await seedLocation(brewery.id, { name: "Storage" });
+    const transfer = await ins("stock_transfers", {
+      brewery_id: brewery.id, from_location_id: location.id, to_location_id: destination.id, status: "in_transit", created_by: ctx.userId,
+    });
+    expect((await admin.from("stock_transfer_lines").insert(skus.map(sku => ({
+      brewery_id: brewery.id, transfer_id: transfer.id, sku_id: sku.id, qty: 1, qty_picked: 1,
+      from_bin_id: location.binId, to_bin_id: destination.binId,
+    })))).error).toBeNull();
+    const route = await ins("routes", { brewery_id: brewery.id, delivery_date: "2026-12-15", departed_at: "2026-12-15T12:00:00Z" });
+    const customerStop = await ins("deliveries", { brewery_id: brewery.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    const transferStop = await ins("deliveries", { brewery_id: brewery.id, route_id: route.id, stock_transfer_id: transfer.id, stop_no: 2 });
+    for (const stop of [customerStop, transferStop]) {
+      const { lines } = await runCommand("get_delivery_stop", { deliveryId: stop.id }, ctx) as { lines: { id: string }[] };
+      expect.soft(new Set(lines.map(line => line.id)).size).toBe(LINES);
+    }
   }, 30_000);
 });

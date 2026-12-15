@@ -6,7 +6,7 @@ allowed-tools: Bash(pwd), Bash(git worktree list), Bash(git branch:*), Bash(git 
 
 # orient
 
-Before doing anything else, run:
+Run first, even for a small task; wrong-checkout starts have cost hours here.
 
 ```sh
 pwd
@@ -18,21 +18,15 @@ git rev-list --left-right --count origin/main...HEAD
 gh pr view --json number,state,mergedAt,baseRefName,headRefName 2>/dev/null
 ```
 
-Report all of it verbatim. The `rev-list` line prints two numbers: commits
-behind `origin/main`, then commits ahead. No PR yet is normal, not a red flag.
+Report it verbatim. `rev-list` prints commits behind `origin/main`, then ahead.
+No PR yet is normal.
 
-Then continue with the task, unless a red flag is present. On a red flag, stop,
-name it, and ask the user:
+Then continue, unless a red flag is present. On one, stop, name it, and ask:
 
-- The tree is dirty: those changes belong to someone, maybe another session.
-- The current branch is `main`: work never lands on `main` directly.
-- The task will edit files and `pwd` is the repository root, not a worktree
-  under `.agents/worktrees/<branch>`: the root is shared by every session.
-- The branch's PR is merged or closed (`state` is not `OPEN`, or `mergedAt` is
-  set): a push to its branch reaches no one.
-- The PR base is not `main`: PRs here are never stacked (AGENTS.md Negative 16).
-- The branch or worktree name plainly does not match the task: it is someone
-  else's work.
-
-Do not skip this because the task looks small; wrong-checkout starts have cost
-multi-hour tangents here (see `.agents/MEMORY.md`).
+- The tree is dirty: the changes may be another session's.
+- The branch is `main`.
+- The task edits files and `pwd` is the repository root, not a worktree under
+  `.agents/worktrees/<branch>`.
+- The PR is merged or closed: a push reaches no one.
+- The PR base is not `main` (no stacked PRs).
+- The branch or worktree name plainly does not match the task.
