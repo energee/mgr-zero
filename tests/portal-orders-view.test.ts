@@ -259,6 +259,29 @@ describe("shipped date (portal-L317, portal-L318)", () => {
   });
 });
 
+describe("Order date wording before and after the brewery confirms", () => {
+  const listed = (status: string) => toPortalOrdersViewProps({
+    breweryName: "Demo Brewing",
+    orders: [{ id: "o1", order_no: 231, status, requested_ship_date: "2026-09-10", order_lines: [{ id: "l1", qty_ordered: 4, qty_shipped: null }] }],
+  }).rows[0]?.detail;
+  it("calls the date requested on a draft and a placed order", () => {
+    expect(listed("draft")).toBe("Draft · requested Sep 10, 2026");
+    expect(listed("submitted")).toBe("Placed · requested Sep 10, 2026");
+  });
+  it("says when the order ships once the brewery has confirmed it", () => {
+    expect(listed("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
+    expect(listed("picked")).toBe("Being picked · ships Sep 10, 2026");
+  });
+  it("uses the same wording on the order page", () => {
+    const page = (status: string) => toPortalOrderViewProps({
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-09-10" },
+      lines: portalOrderShipped.lines, events: [], shipment: null,
+    }).status;
+    expect(page("submitted")).toBe("Placed · requested Sep 10, 2026");
+    expect(page("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
+  });
+});
+
 describe("Order history pre-orders (portal releases)", () => {
   const order = (status: string, releaseId: string | null) => ({
     id: `o-${status}-${releaseId ?? "stock"}`, order_no: 300, status, requested_ship_date: "2026-12-04",
@@ -266,7 +289,7 @@ describe("Order history pre-orders (portal releases)", () => {
   });
   it("labels a submitted order with a release line a pre-order, and nothing else", () => {
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", orders: [order("submitted", "r1"), order("submitted", null), order("confirmed", "r1")] });
-    expect(model.rows[0]?.detail).toMatch(/^Pre-order: may change until the brewery confirms · ships Dec 4, 2026/);
+    expect(model.rows[0]?.detail).toMatch(/^Pre-order: may change until the brewery confirms · requested Dec 4, 2026/);
     expect(model.rows[1]?.detail).not.toMatch(/Pre-order/);
     expect(model.rows[2]?.detail).not.toMatch(/Pre-order/);
   });

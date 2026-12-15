@@ -5,7 +5,7 @@ import { plural } from "@/lib/mgr/plural";
 import type { EmptyState } from "./empty-state";
 import { docNo } from "./doc-no";
 import { money } from "./money";
-import { buyerStatus } from "./order-status";
+import { buyerShipDate, buyerStatus } from "./order-status";
 import { formatDate } from "@/lib/date-format";
 
 export type PortalOrdersRowView = {
@@ -74,7 +74,7 @@ export function toPortalOrdersViewProps({ breweryName, timeZone, orders }: Porta
       const shippedOn = o.shipped_at ? formatDate(o.shipped_at, timeZone) : undefined;
       // A short line has shipped, so its adjusted copy follows the shipped day.
       const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
-        : preOrder ? `Pre-order: may change until the brewery confirms${o.requested_ship_date ? ` · ships ${formatDate(o.requested_ship_date)}` : ""}` : buyerStatus(o.status, o.requested_ship_date, shippedOn);
+        : preOrder ? `Pre-order: may change until the brewery confirms${buyerShipDate(o.status, o.requested_ship_date)}` : buyerStatus(o.status, o.requested_ship_date, shippedOn);
       const total = lineTotal(o.order_lines);
       const reorder = o.status === "shipped";
       return {
