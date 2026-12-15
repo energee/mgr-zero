@@ -26,6 +26,11 @@
 // shown copy (outcomeSummary).
 // As brewed lists the earlier copies this recipe's batches brewed (recipeHistory); Use
 // this again loads one into the editor and says where it came from (loadedNotice).
+// A recipe that starts from a base is a final recipe (startsFrom): it has no
+// brew day, so draftBlocker asks it for no mash or assumptions, versionInput
+// sends no brew-day facts, and the page predicts and schedules nothing. A
+// base's page lists the recipes made from it (madeFromThis); basePickOptions
+// are the recipes the Starts from pick offers.
 // The database calls a saved copy a recipe version; the page never says so.
 import type { ReactNode } from "react";
 import { formatDate } from "@/lib/date-format";
@@ -42,7 +47,7 @@ import { submitReason } from "./submit-reason";
 import type { RecipeCostTable } from "./recipe-cost-view";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
-  ingredientTiming, lineReady, materialLookup, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
+  ingredientTiming, isBrewDayStage, lineReady, materialLookup, optionalNumber, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
 } from "./recipe-process-view";
 /** A line's per-bbl amount with its material's pack: its size (base units per pack), base unit and pack word (hasPack says whether it has one). */
@@ -151,6 +156,14 @@ export type RecipeViewModel = {
   /** Ingredient cost: the sheet's cost broken out by ingredient, with its total and summary line (recipeCostTable).
    *  Only the editable sheet has it. */
   cost?: RecipeCostTable;
+  /** The recipe this one starts from. Set, this is a final recipe: it has no brew day, only what goes in after the
+   *  split, so the page draws no band, figures, assumptions, water or Schedule batch. `href` opens the base; fixtures leave it out. */
+  startsFrom?: { title: string; href?: string };
+  /** The Starts from pick, offered while the base may still change (no saved copy, and no recipe starts from this one);
+   *  "" is no base. Drawn in place of the Starts from link. */
+  basePick?: { value: string; options: { value: string; label: string }[] };
+  /** Beers made from this: the recipes that start from this one, each opening its page. */
+  madeFromThis?: { title: string; href?: string }[];
 };
 
 /** What get_recipe returns: the recipe, its selected version (null before the
@@ -158,10 +171,14 @@ export type RecipeViewModel = {
  * Postgres numerics may arrive as strings, so readers coerce with Number. */
 export type RecipeSnapshot = {
   /** name is the stored name (null on a branded recipe without one); title and description are get_recipe's (recipeTitle). */
-  recipe: { id: string; name: string | null; title: string; description: string | null; brand_id: string | null; note: string | null };
+  recipe: { id: string; name: string | null; title: string; description: string | null; brand_id: string | null; note: string | null; base_recipe_id: string | null };
+  /** The recipe this one starts from, or null; and the recipes that start from this one, by title. */
+  startsFrom: { id: string; title: string } | null;
+  madeFromThis: { id: string; title: string }[];
   versions: number[];
   version: (ProcessColumns & {
-    id: string; version: number; created_at: string; mash_temp_f: number | null; brewhouse_efficiency: number; yeast_attenuation: number;
+    // The two assumptions are null on a final recipe's copy, which assumes neither.
+    id: string; version: number; created_at: string; mash_temp_f: number | null; brewhouse_efficiency: number | null; yeast_attenuation: number | null;
     boil_minutes: number | null; note: string | null;
     mash_schedule: MashStep[]; fermentation_schedule: FermentationStage[];
   }) | null;
@@ -187,7 +204,8 @@ export function versionNumbers(v: SnapshotVersion): Record<RecipeNumberKey, stri
   return {
     preBoil: text(v.pre_boil_bbl), boilMin: text(v.boil_minutes),
     whirlpoolMin: text(v.whirlpool_minutes), whirlpoolTemp: text(v.whirlpool_temp_f), whirlpoolRest: text(v.whirlpool_rest_minutes), knockoutTemp: text(v.knockout_temp_f),
-    efficiency: percent(v.brewhouse_efficiency), attenuation: percent(v.yeast_attenuation),
+    efficiency: v.brewhouse_efficiency === null ? "" : percent(v.brewhouse_efficiency),
+    attenuation: v.yeast_attenuation === null ? "" : percent(v.yeast_attenuation),
   };
 }
 
@@ -223,14 +241,18 @@ const wholeAtLeast = (min: number) => (n: number) => Number.isInteger(n) && n >=
 /** What a draft still needs before it can be saved, as one "Still needed: …" sentence (submitReason), or null when it
  * is ready (#1481). `name` is the new recipe's name and is passed only when the recipe is being created. The process
  * numbers and each line's timing are checked against create_recipe_version's bounds, because a cut version cannot be
- * edited (#1478). */
+ * edited (#1478). A final recipe (`final`: it starts from a base) has no brew day: it needs no mash step or
+ * assumptions, its hidden brew-day numbers are not sent (versionInput) so they are not checked, and a mash, boil or
+ * whirlpool line on it is named, because the save refuses one. */
 export function draftBlocker(input: {
   name?: string; lines: IngredientLine[]; mashSchedule: MashStep[]; efficiency: string; attenuation: string;
   numbers?: Partial<Record<RecipeNumberKey, string>>; fermentationSchedule?: FermentationStage[]; batchBbl?: string;
   /** The Water sheet's numbers, in gallons whichever unit they were typed in. */
   water?: Pick<WaterDraft, "mashGal" | "spargeGal" | "targetMashPh">;
+  final?: boolean;
 }): string | null {
-  const n = input.numbers ?? {}, w = input.water;
+  const { final = false } = input;
+  const n = final ? {} : input.numbers ?? {}, w = final ? undefined : input.water;
   const limits = { boilMinutes: n.boilMin?.trim() ? Number(n.boilMin) : undefined, fermentationDays: scheduleDays(input.fermentationSchedule ?? []) };
   const timings = input.lines.filter((l) => l.materialId).flatMap((line) => {
     const range = timingOutOfRange(line.stage, toIngredientFields(line).timing, limits);
@@ -239,9 +261,10 @@ export function draftBlocker(input: {
   const needs: [boolean, string][] = [
     [input.name !== undefined && input.name.trim() === "", "a recipe name"],
     [!input.lines.some(lineReady), "an ingredient with a quantity per bbl"],
-    [input.mashSchedule.length === 0, "a mash step"],
-    [!validPercent(input.efficiency), "brewhouse efficiency from 0 to 100%"],
-    [!validPercent(input.attenuation), "yeast attenuation from 0 to 100%"],
+    [!final && input.mashSchedule.length === 0, "a mash step"],
+    [!final && !validPercent(input.efficiency), "brewhouse efficiency from 0 to 100%"],
+    [!final && !validPercent(input.attenuation), "yeast attenuation from 0 to 100%"],
+    [final && input.lines.some((l) => isBrewDayStage(l.stage)), "no mash, boil or whirlpool ingredient, because the recipe starts from a base"],
     // Optional; a typed one must be a size the copy can store (batchSize is 0 otherwise).
     [Boolean(input.batchBbl?.trim()) && batchSize(input.batchBbl) === 0, "a batch size above zero, up to 9,999,999.999 bbl"],
     [!optionalOk(n.preBoil, (v) => v > 0), "a pre-boil volume above zero"],
@@ -256,6 +279,33 @@ export function draftBlocker(input: {
   ];
   return submitReason([...needs.filter(([missing]) => missing).map(([, need]) => need), ...timings]);
 }
+
+export const pctToFraction = (s: string) => Number(s) / 100;
+
+/** What Save sends to create_recipe_version for this draft: the ready lines, the schedules, the batch size, the
+ *  process numbers and water, and the two assumptions typed as percents, sent as fractions. A final recipe (one that
+ *  starts from a base) sends no brew day: no mash schedule, boil time, water, process number but the batch size, or
+ *  assumption, because the save refuses them and the page does not draw them. */
+export function versionInput(recipeId: string, draft: RecipeDraft, final: boolean) {
+  const { batchBbl, numbers, notes, water } = draft;
+  const shared = {
+    recipeId, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
+    ingredients: draft.lines.filter(lineReady).map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
+  };
+  if (final) return { ...shared, mashSchedule: [], process: { batchBbl: optionalNumber(batchBbl) } };
+  return {
+    ...shared, mashSchedule: draft.mashSchedule,
+    process: { batchBbl: optionalNumber(batchBbl), preBoilBbl: optionalNumber(numbers.preBoil), whirlpoolMinutes: optionalNumber(numbers.whirlpoolMin), whirlpoolTempF: optionalNumber(numbers.whirlpoolTemp), whirlpoolRestMinutes: optionalNumber(numbers.whirlpoolRest), knockoutTempF: optionalNumber(numbers.knockoutTemp) },
+    water: { targetProfileId: water.targetProfileId || undefined, sourceProfileId: water.sourceProfileId || undefined, mashGal: optionalNumber(water.mashGal), spargeGal: optionalNumber(water.spargeGal), targetMashPh: optionalNumber(water.targetMashPh), additions: water.additions },
+    brewhouseEfficiency: pctToFraction(numbers.efficiency), yeastAttenuation: pctToFraction(numbers.attenuation),
+    boilMinutes: optionalNumber(numbers.boilMin),
+  };
+}
+
+/** The Starts from pick's recipes: those `recipes` (list_recipes with bases, so none starts from a base itself) but the
+ *  recipe being edited, which cannot start from itself. */
+export const basePickOptions = (recipes: readonly { id: string; title: string }[], selfId?: string) =>
+  recipes.filter((r) => r.id !== selfId).map((r) => ({ value: r.id, label: r.title }));
 
 /** Why there is no prediction, naming the first blocked line, or null when nothing blocks it.
  * `saved` tells a saved copy (which froze the gap, so the fix is picked up by Refresh from Materials) from a draft (fixed under Materials).
@@ -536,9 +586,16 @@ export function toRecipePageModel(
 ): RecipeViewModel {
   const { recipe, version: v, ingredients } = s;
   const material = materialLookup(ctx.materials);
-  const base = { title: recipePageTitle(s), description: recipe.description ?? undefined, backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined };
+  const link = (r: { id: string; title: string }) => ({ title: r.title, href: `/recipes/${r.id}` });
+  const base = {
+    title: recipePageTitle(s), description: recipe.description ?? undefined, backHref: "/recipes", recipeNote: recipe.note?.replace(IMPORT_ID, "") || undefined,
+    ...(s.startsFrom && { startsFrom: link(s.startsFrom) }),
+    ...(s.madeFromThis.length > 0 && { madeFromThis: s.madeFromThis.map(link) }),
+  };
   const draft = versionToDraft(s);
   if (!v || !draft) return base;
+  // A final recipe has no brew day, so nothing is predicted and it is never scheduled: it is split from its base.
+  const final = s.startsFrom !== null;
   const latest = s.versions[0];
   const history = recipeHistory(ctx.outcomes, v.version, latest);
   const shown = history.find((h) => h.selected);
@@ -547,14 +604,14 @@ export function toRecipePageModel(
   const blockers = gravityBlockers(ingredients.map((i) => ({ perBblQty: Number(i.per_bbl_qty), extractPotential: i.extract_snapshot, stage: i.stage, unit: i.materials?.base_uom })));
   const why = gravityBlockerText(blockers, (n) => material.name(ingredients[n].material_id), (n) => ingredients[n].materials?.base_uom, { saved: true })
     ?? noMashText(ingredients.map((i) => i.stage));
-  const { figures, notes: figureNotes } = figureStrip(s, ctx.unit, { saved: true, why });
+  const { figures, notes: figureNotes } = final ? { figures: [], notes: [] } : figureStrip(s, ctx.unit, { saved: true, why });
   const shares = gristShares(ingredients.map((i) => ({ stage: i.stage, perBbl: Number(i.per_bbl_qty), unit: i.materials?.base_uom ?? material.unit(i.material_id) })));
   // What the shown copy predicts and assumes: the top row of Batch actuals, and what its summary measures against.
   const basis = { version: v.version, predicted: s.ogPlato !== null && s.fgPlato !== null && s.abv !== null ? { ogPlato: s.ogPlato, fgPlato: s.fgPlato, abv: s.abv } : null, assumedEfficiency: Number(v.brewhouse_efficiency), assumedAttenuation: Number(v.yeast_attenuation) };
   return {
     ...base,
     ...(v.version === latest
-      ? { scheduleHref: `/batches?recipe=${recipe.id}` }
+      ? { scheduleHref: final ? undefined : `/batches?recipe=${recipe.id}` }
       : {
         backHref: `/recipes/${recipe.id}`, backLabel: "Current recipe", useAgainHref: `/recipes/${recipe.id}?from=${v.version}`,
         asBrewed: `${shown ? `As brewed in ${shown.title}` : "An earlier recipe no batch brewed"} · read only`,

@@ -55,8 +55,12 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {E.fld("Written off as loss", model.completion.writeOffBbl === null ? "None" : bblExact(model.completion.writeOffBbl, 8))}
       </>}
       {!(model.records?.length) && E.note(model.startedFrom
-        ? "No brew sheet. This batch started from a transfer, so its ingredients are on the batch it came from."
+        ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from."
         : "Historical frozen brew sheet unavailable. This brew predates confirmed material records.")}
+      {model.startedFrom && <>
+        {E.fld("Recipe", `${planRecipe(model.plan) ?? "No recipe"}${model.baseRecipe ? ` · starts from ${model.baseRecipe}` : ""}`)}
+        {model.plan?.version && <CellarPlan title="Cellar plan" rows={cellarPlanRows(model.plan, model.startedFrom.bbl)} />}
+      </>}
       {(model.records ?? []).map(record => <section key={record.id} className="flex flex-col gap-2 rounded border p-3">
         {E.ttl(`Turn ${record.turn} · ${record.corrects_id ? "Corrected brew record" : "Original brew record"}`)}
         {showsTurnKnockout(model.records ?? [], model.initialBbl) && E.fld("Confirmed knockout", `${record.initial_bbl} bbl`)}
@@ -100,12 +104,17 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
 /** The stages the sheet prints a brewTargets row for; the mash reads as its own steps above them. */
 const SHEET_TARGETS = ["boil", "whirlpool", "knockout"] as const;
 
+/** A plan's recipe as "Hazy IPA v4": its title (recipeTitle) and version; undefined for a plan with no recipe. */
+function planRecipe(plan: BrewPlan = {}) {
+  const version = plan.version?.version;
+  const title = plan.recipe || plan.recipeBrand ? recipeTitle({ name: plan.recipe ?? null, brand: plan.recipeBrand ?? null }) : undefined;
+  return title && version ? `${title} v${version}` : title;
+}
+
 /** A plan as a folded read-out: brew-day lines and targets, then what happens after knockout. `bbl` is this turn's own
  *  barrels, its knockout once recorded, so cellar totals never read planned barrels. */
 function BrewPlanSheet({ plan = {}, bbl, frozen }: { plan?: BrewPlan; bbl: number; frozen: boolean }) {
-  const version = plan.version?.version;
-  const title = plan.recipe || plan.recipeBrand ? recipeTitle({ name: plan.recipe ?? null, brand: plan.recipeBrand ?? null }) : undefined;
-  const recipe = title && version ? `${title} v${version}` : title;
+  const recipe = planRecipe(plan);
   const targets = brewTargets(plan);
   return <>
       <details><summary className="font-medium">{frozen ? "Frozen recipe plan" : "Pinned recipe plan"}</summary>

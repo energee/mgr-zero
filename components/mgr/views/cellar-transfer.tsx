@@ -1,5 +1,6 @@
 // components/mgr/views/cellar-transfer.tsx — Cellar transfer sheet: From
-// (an occupancy), To (a vessel), the planned or new batch an empty To tank may start, the day the beer moved,
+// (an occupancy), To (a vessel), the planned or new batch an empty To tank may start (a new batch names the recipe it
+// takes, splitRecipe), the day the beer moved,
 // the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. The form wraps it in cellar-transfer-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
@@ -9,12 +10,17 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { brandPickOptions, nameWithAlias } from "@/lib/mgr/labels";
-import { occupancyIdentity as identity, destinationChange, NEW_BATCH, remainderText, transferDestinations, transferPreview, transferReason, type CellarTransferViewModel } from "@/lib/mgr/cellar-transfer-view";
+import { occupancyIdentity as identity, destinationChange, NEW_BATCH, remainderText, splitRecipe, transferDestinations, transferPreview, transferReason, type CellarTransferViewModel } from "@/lib/mgr/cellar-transfer-view";
 
 /** The To list's empty note when the source is the only vessel (#1481); see addVesselHref. */
 const noOtherVessel = (href: string | null | undefined): PickEmpty => href === null
   ? { text: "No other vessel. Ask Admin to add one." }
   : { text: "No other vessel.", label: "Add a vessel", href };
+
+/** The line under New batch's brand: the recipe split_batch will give the new batch, or that it gets none. */
+const splitRecipeLine = (recipe: ReturnType<typeof splitRecipe>) => recipe
+  ? `Recipe: ${recipe.title}${recipe.baseTitle ? `, starts from ${recipe.baseTitle}` : ""}.`
+  : "No recipe: the new batch starts without one. Set it on the batch's page.";
 
 export function CellarTransferFooter(props: { formId?: string; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   return <IrreversibleSubmit label="Record transfer" {...props} />;
@@ -45,7 +51,7 @@ export function CellarTransferView({ model, onChange, messages, footer, submitti
       {E.pick("From", model.fromId, [{ value: "", label: "Source occupancy" }, ...(model.occupancies.map(o => ({ value: o.occupancy_id, label: (o.vessel_name ?? "Unnamed vessel") + " · " + (identity(o)) + " · " + o.bbl + " bbl" })))], { onChange: onChange ? (nextValue: string) => onChange?.({ fromId: nextValue, loss: "" }) : undefined, required: true, "aria-describedby": fromHelp, description: <FieldDescription id={fromHelp}>The tank the beer leaves.</FieldDescription> })}
       {E.pick("To", model.toId, [{ value: "", label: "Destination vessel" }, ...destinations.map(v => { const o = model.occupancies.find(o => o.vessel_id === v.id); return { value: v.id, label: v.name + " · " + (o ? `${identity(o)} · ${o.bbl} / ${v.capacity_bbl} bbl` : "empty") }; })], { onChange: onChange ? (nextValue: string) => onChange?.(destinationChange(model, nextValue)) : undefined, required: true, "aria-describedby": toHelp, description: <FieldDescription id={toHelp}>The tank the beer goes into. One that already holds beer is a blend.</FieldDescription>, empty: noOtherVessel(model.addVesselHref) })}
       {target && !occupied && (model.plannedBatches.length > 0 || model.brands.length > 0) && E.pick("Split into another batch", model.toBatchId, [{ value: "", label: "No, keep this beer in its batch" }, ...model.plannedBatches.map(b => ({ value: b.id, label: b.label })), ...(model.brands.length ? [{ value: NEW_BATCH, label: "A new batch" }] : [])], { onChange: onChange ? (nextValue: string) => onChange?.({ toBatchId: nextValue }) : undefined, "aria-describedby": batchHelp, description: <FieldDescription id={batchHelp}>The beer moved becomes that batch.</FieldDescription> })}
-      {target && !occupied && model.toBatchId === NEW_BATCH && E.pick("New batch's brand", model.newBrandId, brandPickOptions(model.brands, { value: "", label: "Brand" }), { onChange: onChange ? (nextValue: string) => onChange?.({ newBrandId: nextValue }) : undefined, required: true })}
+      {target && !occupied && model.toBatchId === NEW_BATCH && E.pick("New batch's brand", model.newBrandId, brandPickOptions(model.brands, { value: "", label: "Brand" }), { onChange: onChange ? (nextValue: string) => onChange?.({ newBrandId: nextValue }) : undefined, required: true, description: model.newBrandId ? <FieldDescription>{splitRecipeLine(splitRecipe(model.newBrandId, model.recipes))}</FieldDescription> : undefined })}
       {E.edit("Transferred on", model.on, "date", undefined, { onChange: onChange ? (nextValue: string) => onChange?.({ on: nextValue }) : undefined, max: model.today, required: true })}
       <Qty label="Barrels moving" value={model.volume} unit="bbl" onChange={onChange ? volume => onChange({ volume, loss: "" }) : undefined} />
       {source && target && preview.valid && E.info(`${occupied ? "Blend" : "Transfer"} preview: ${target.name} ${occupied?.bbl ?? 0} + ${preview.moving} = ${targetVolume} / ${target.capacity_bbl} bbl${occupied ? ` · keeps ${identity(occupied) || "its existing batch identity"}` : starting ? ` · starts ${starting}` : " · opens a new occupancy"}.`)}

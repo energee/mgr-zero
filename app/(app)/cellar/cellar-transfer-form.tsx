@@ -9,13 +9,13 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 /** `disabled` is the map's actionsOff: no tank holds beer, and the map's note says why (#1115).
  *  `fromId` scopes the sheet to its tank; otherwise it starts on the only open tank.
  *  `plannedBatches` are the unstarted plans an empty destination tank may start (toBatchId), and `brands`
- *  the brands a new batch may take (split_batch). `today` is the brewery's date, the default and latest transfer day.
+ *  the brands a new batch may take (split_batch), and `recipes` (list_recipes) name the recipe it takes (splitRecipe). `today` is the brewery's date, the default and latest transfer day.
  *  `addVesselHref` links to New vessel when the source is the only vessel. */
-export function CellarTransferForm({ occupancies, vessels, plannedBatches, brands, today, addVesselHref, disabled, fromId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; vessels: TransferVessel[]; plannedBatches: CellarTransferViewModel["plannedBatches"]; brands: CellarTransferViewModel["brands"]; today: string; addVesselHref?: string | null; disabled?: boolean; fromId?: string }) {
+export function CellarTransferForm({ occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref, disabled, fromId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; vessels: TransferVessel[]; plannedBatches: CellarTransferViewModel["plannedBatches"]; brands: CellarTransferViewModel["brands"]; recipes: CellarTransferViewModel["recipes"]; today: string; addVesselHref?: string | null; disabled?: boolean; fromId?: string }) {
   const formId = useId();
   const empty = { fromId, toId: "", volume: "", loss: "", toBatchId: "", newBrandId: "", on: today };
   const [fields, setFields] = useState(empty);
-  const model = { ...fields, occupancies, vessels, plannedBatches, brands, today, addVesselHref };
+  const model = { ...fields, occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref };
   const submission = transferSubmission(model);
   const reason = transferReason(model);
   const form = useCommandForm(submission.command, {

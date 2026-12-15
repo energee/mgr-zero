@@ -32,7 +32,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
     runCommand("list_batches", { open: false }, ctx), runCommand("list_batches", { readings: true, open: true }, ctx),
     runCommand("list_batch_history", { status: "completed", page: completedPageNumber, limit: completedLimit }, ctx),
     runCommand("list_batch_history", { status: "cancelled", page: cancelledPageNumber, limit: cancelledLimit }, ctx),
-    runCommand("list_brands", {}, ctx), runCommand("list_recipes", {}, ctx),
+    runCommand("list_brands", {}, ctx), runCommand("list_recipes", { bases: true }, ctx),
     runCommand("list_vessels", { retired: true }, ctx), runCommand("get_gravity_unit", {}, ctx),
   ])) as [BatchListRow[], BatchListRow[], NumberedHistoryPage<BatchListRow & HistoryRow>, NumberedHistoryPage<BatchListRow & HistoryRow>, Brand[], Recipe[], BatchVessel[], { effective: GravityUnit }];
   const completedPage = numberedHistoryPage(completed, "/batches", completedPageNumber, completedLimit, { recipe: linkedRecipe, cancelledPage: params.cancelledPage === undefined ? undefined : String(cancelledPageNumber), cancelledLimit: params.cancelledLimit === undefined ? undefined : String(cancelledLimit) }, "completedPage");

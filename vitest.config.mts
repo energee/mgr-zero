@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolveTestEnv } from "./scripts/test-env.mjs";
+import { databaseShard } from "./scripts/database-shard.mjs";
 import { configDefaults, defineConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
+import shardTimes from "./tests/database-shard-times.json" with { type: "json" };
 import { loadEnv } from "vite";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -179,8 +182,17 @@ const pureTests = [
   "tests/pick-sheet-view.test.ts",
   "tests/mgr-nav.test.ts",
   "tests/work-task-layout.test.ts",
-  "tests/run-closed-heel.test.ts"
+  "tests/run-closed-heel.test.ts",
+  "tests/database-sharding.test.ts",
 ];
+
+class DatabaseSequencer extends BaseSequencer {
+  override async shard(files: TestSpecification[]) {
+    const { shard } = this.ctx.config;
+    if (!shard || files.some(file => file.project.name !== "database")) return super.shard(files);
+    return databaseShard(files, projectRoot, shard, shardTimes);
+  }
+}
 
 export default defineConfig({
   resolve: {
@@ -192,6 +204,7 @@ export default defineConfig({
     },
   },
   test: {
+    sequence: { sequencer: DatabaseSequencer },
     projects: [
       { extends: true, test: { name: "pure", include: pureTests } },
       {

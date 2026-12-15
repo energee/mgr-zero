@@ -33,7 +33,7 @@ const ALLOWED: Record<string, number> = {
   "chat.ts": 2,
   "compliance.ts": 5,
   "customers.ts": 1,
-  "delivery.ts": 3,
+  "delivery.ts": 1,
   "inventory.ts": 6,
   "orders.ts": 9,
   "packaging.ts": 8,

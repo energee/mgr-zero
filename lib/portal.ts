@@ -18,6 +18,7 @@ export async function getActiveCustomer() {
     breweryName: membership.breweryName,
     customerName: membership.customerName,
     timeZone: membership.timeZone,
+    breweryPhone: membership.breweryPhone,
   };
 }
 

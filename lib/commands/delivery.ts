@@ -122,7 +122,10 @@ defineQuery({
     if (shipments) {
       const shipToId = shipments.orders.ship_to_id;
       const [lines, invoice, signed] = await Promise.all([
-        rows<{ id: string; qty_shipped: number; qty_refused: number; skus: BrandedSku }>(ctx.db.from("order_lines").select("id, qty_shipped, qty_refused, skus(name, brands(name, alias), formats(name))").eq("order_id", shipments.orders.id).gt("qty_shipped", 0)),
+        completeRows("Shipment lines", start => ctx.db.from("order_lines")
+          .select("id, qty_shipped, qty_refused, skus(name, brands(name, alias), formats(name))", { count: "exact" })
+          .eq("order_id", shipments.orders.id).gt("qty_shipped", 0).order("id").range(start, start + PAGE_SIZE - 1)
+        ) as unknown as Promise<{ id: string; qty_shipped: number; qty_refused: number; skus: BrandedSku }[]>,
         unwrap(ctx.db.from("invoices").select("id, invoice_no").eq("shipment_id", shipments.id).eq("kind", "invoice").maybeSingle()),
         // Received by suggestions (#1505): the latest signatures at this ship-to; 50 is ample for a handful of names.
         shipToId ? rows<{ signed_by: string }>(ctx.db.from("deliveries").select("signed_by, shipments!inner(orders!inner(ship_to_id))")
@@ -132,8 +135,10 @@ defineQuery({
       const signers = [...new Set(signed.map((d) => d.signed_by))];
       return { delivery, lines: lines.map((l) => ({ id: l.id, ...lineLabel(l.skus), qty: Number(l.qty_shipped), refused: Number(l.qty_refused) })), invoice, signers };
     }
-    const picked = await rows<{ id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }>(
-      ctx.db.from("stock_transfer_lines").select("id, qty_picked, skus(name), materials(name), keg_pools(name)").eq("transfer_id", stock_transfers!.id));
+    const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
+      .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
+      .eq("transfer_id", stock_transfers!.id).order("id").range(start, start + PAGE_SIZE - 1)
+    ) as unknown as { id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
     return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [] };
   },
 });

@@ -11,6 +11,7 @@ import { batchesFromQuery, type BatchListRow } from "@/lib/mgr/batches-view";
 import { brewedAsPlanned, brewPlanActuals, canRecordBrewDay, currentBrewRecords, type BrewMaterialSource, type BrewPlan, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import type { RecipeOutcome } from "@/lib/mgr/recipe-view";
 import { batchLabel } from "@/lib/mgr/doc-no";
+import { splitRecipe, type SplitRecipeChoice } from "@/lib/mgr/cellar-transfer-view";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 
 type Transfer = {
@@ -304,7 +305,7 @@ describe("a split batch on its own pages", () => {
     expect(html).toContain(label);
     expect(html).toContain("8 bbl by transfer");
     expect(html).toContain("Started on");
-    expect(html).toContain("No brew sheet. This batch started from a transfer, so its ingredients are on the batch it came from.");
+    expect(html).toContain("No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from.");
     expect(html).toContain("Started by transfer.");
     for (const brewedWording of ["Knockout", "Brewed on", "Already brewed", "Historical frozen brew sheet"]) expect(html).not.toContain(brewedWording);
   });
@@ -458,7 +459,7 @@ describe("backdated transfers and split_batch", () => {
 
   const split = (fromOccupancyId: string, toVesselId: string, intendedBrandId: string, transferredOn?: string) =>
     runCommand("split_batch", { fromOccupancyId, toVesselId, volumeBbl: 8, intendedBrandId, transferredOn }, ctx) as
-      Promise<Transfer & { batch: { id: string; intended_brand_id: string; planned_bbl: number; planned_on: string; brewed_on: string } }>;
+      Promise<Transfer & { batch: { id: string; intended_brand_id: string; planned_bbl: number; planned_on: string; brewed_on: string; recipe_version_id: string | null } }>;
 
   it("split_batch creates the batch for its brand and starts it from the beer moved", async () => {
     const source = await brew(20);
@@ -470,6 +471,28 @@ describe("backdated transfers and split_batch", () => {
     expect(moved.to_occupancy.batch_id).toBe(moved.batch.id);
     expect(await baseline(source.batchId)).toBe(12);
     expect(await baseline(moved.batch.id)).toBe(8);
+  });
+
+  // The transfer sheet names the recipe with splitRecipe; it must be the one split_batch stores.
+  it("split_batch gives the new batch the recipe the transfer sheet names", async () => {
+    const source = await brew(20);
+    const { brandId } = await seedCatalog(breweryId, { product: `Brand ${crypto.randomUUID()}`, sku: `Case ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
+    const fruit = await seedMaterial(breweryId, { name: `Fruit ${crypto.randomUUID()}`, category: "other" });
+    const base = await runCommand("create_recipe", { name: `Base ${crypto.randomUUID()}` }, ctx) as { id: string };
+    const recipe = await runCommand("create_recipe", { brandId, baseRecipeId: base.id }, ctx) as { id: string };
+    await runCommand("create_recipe_version", { recipeId: recipe.id, mashSchedule: [], ingredients: [{ materialId: fruit, perBblQty: 10, stage: "fermentation" }] }, ctx);
+
+    const named = splitRecipe(brandId, await runCommand("list_recipes", {}, ctx) as SplitRecipeChoice[]);
+    const moved = await split(source.occupancyId, (await tank()).id, brandId);
+
+    expect(named).toMatchObject({ id: recipe.id, baseTitle: expect.stringMatching(/^Base /) });
+    expect(moved.batch.recipe_version_id).toBe(named!.latest_version_id);
+
+    // A second recipe of the brand: the sheet names none and the split stores none.
+    await runCommand("create_recipe", { brandId, name: "Second" }, ctx);
+    expect(splitRecipe(brandId, await runCommand("list_recipes", {}, ctx) as SplitRecipeChoice[])).toBeNull();
+    const again = await split((await brew(20)).occupancyId, (await tank()).id, brandId);
+    expect(again.batch.recipe_version_id).toBeNull();
   });
 
   it("split_batch leaves no batch behind when the transfer is refused", async () => {

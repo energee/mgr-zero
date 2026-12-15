@@ -134,7 +134,7 @@ describe("portal customer identity boundary (#793)", () => {
     expect(foreign.data).toEqual([]);
     const request = createRequestAuthContext(async () => customerDb);
     expect(await request.getCustomerMemberships()).toEqual([{
-      customerId: ownCustomerId, customerName: "Buyer", breweryId: custCtx.breweryId, breweryName: expect.any(String), timeZone: expect.any(String),
+      customerId: ownCustomerId, customerName: "Buyer", breweryId: custCtx.breweryId, breweryName: expect.any(String), timeZone: expect.any(String), breweryPhone: null,
     }]);
     expect(await request.getCustomerMembership(custCtx.breweryId, otherCustomerId)).toBeNull();
     expect(await ctxForBearer(customerDb, custCtx.userId, custCtx.breweryId, ownCustomerId)).toMatchObject({ roles: ["customer"], customerId: ownCustomerId });
