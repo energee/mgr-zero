@@ -84,9 +84,9 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
       setPrice(dollarsInput(material?.purchase_unit_cost_cents));
       setAskedName("");
     },
-    // An added material shows as a new row. An edit's row shows the name, type, on hand, lot tracking and
-    // status, so a changed price, vendor or pack leaves the list looking the same.
-    onSuccess: () => { if (material) toast.success("Material saved"); },
+    // The Materials row shows the name, type, on hand, lot tracking and status, so a changed price or
+    // default vendor leaves the list looking the same.
+    onSuccess: () => toast.success("Material saved"),
   });
   const changeKind = (kind: string) => {
     const filled = fieldsForKind({ unit: baseUom, purchaseUnit: purchaseUom, lotTracked }, category, kind, ADD_FIELDS);

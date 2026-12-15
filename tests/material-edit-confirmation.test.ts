@@ -1,6 +1,6 @@
-// tests/material-edit-confirmation.test.ts — Save material on an edit says it saved.
-// The Materials row shows the name, type, on hand, lot tracking and status, so a
-// changed price, vendor or pack left the list identical. An added material shows as a new row.
+// tests/material-edit-confirmation.test.ts — Save material says it saved. The
+// Materials row shows the name, type, on hand, lot tracking and status, so a
+// changed price or default vendor left the list identical.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -25,14 +25,12 @@ const material: Material = {
 
 beforeEach(() => { vi.clearAllMocks(); });
 
-it("toasts Material saved once an edit succeeds", () => {
-  renderToStaticMarkup(createElement(MaterialForm, { material, vendors: [] }));
+it.each([
+  ["an edit", material],
+  ["an add", undefined],
+])("toasts Material saved once %s succeeds", (_case, given) => {
+  renderToStaticMarkup(createElement(MaterialForm, { material: given, vendors: [] }));
+  expect(seen.toast).not.toHaveBeenCalled();
   seen.onSuccess?.();
   expect(seen.toast).toHaveBeenCalledWith("Material saved");
-});
-
-it("stays quiet after Add material, which shows as a new row", () => {
-  renderToStaticMarkup(createElement(MaterialForm, { vendors: [] }));
-  seen.onSuccess?.();
-  expect(seen.toast).not.toHaveBeenCalled();
 });
