@@ -748,8 +748,12 @@ describe("vendor filters for the vendor page (#1586)", () => {
     const contract = await runCommand("upsert_material_contract", { vendorId: vendor.id, materialId: material.id, qtyCommitted: 100 }, own) as { id: string };
     const received = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 5 }] }, own) as { id: string };
     await runCommand("send_purchase_order", { poId: received.id, sentVia: "external" }, own);
-    const detail = await runCommand("get_purchase_order", { poId: received.id }, own) as { lines: { id: string }[] };
-    await runCommand("receive_purchase_order", { poId: received.id, locationId: wh.id, binId: wh.binId, lines: [{ poLineId: detail.lines[0].id, qtyCounted: 5 }] }, own);
+    const detail = await runCommand("get_purchase_order", { poId: received.id }, own) as { ordered_on: string; lines: { id: string }[] };
+    // A same-day delivery has zero lead time even when the database and brewery dates differ.
+    await runCommand("receive_purchase_order", {
+      poId: received.id, locationId: wh.id, binId: wh.binId, receivedOn: detail.ordered_on,
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 5 }],
+    }, own);
     const draft = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 2 }] }, own) as { id: string };
     return { vendor, material, contract, received, draft };
   }
@@ -766,12 +770,51 @@ describe("vendor filters for the vendor page (#1586)", () => {
   });
 
   it("list_vendors_and_contracts vendorId returns that vendor with only its contracts and observed lead times", async () => {
-    const rows = await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, own) as { id: string; contracts: { id: string }[]; observed: { n: number }[] }[];
+    const rows = await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, own) as { id: string; contracts: { id: string }[]; observed: { n: number }[]; lead_time_evidence: { id: string; ordered_on: string; receipts: { id: string; received_on: string }[] }[] }[];
     expect(rows.map((v) => v.id)).toEqual([a.vendor.id]);
     expect(rows[0].contracts.map((c) => c.id)).toEqual([a.contract.id]);
     expect(rows[0].observed.map((o) => o.n)).toEqual([1]);
+    expect(rows[0].lead_time_evidence.map(order => order.id)).toEqual([a.received.id]);
+    expect(rows[0].lead_time_evidence[0].receipts[0].received_on).toBe(rows[0].lead_time_evidence[0].ordered_on);
+    const brewer = await makeStaffCtx(own.breweryId, "brewer");
+    const [visible] = await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, brewer) as typeof rows;
+    expect(visible.lead_time_evidence).toEqual(rows[0].lead_time_evidence);
+    expect(await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, ctx)).toEqual([]);
     expect(await runCommand("list_vendors_and_contracts", { vendorId: crypto.randomUUID() }, own)).toEqual([]);
     await expect(runCommand("list_vendors_and_contracts", { vendorId: "not-a-uuid" }, own)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("keeps a backdated partial receipt separate from the completed-order lead average", async () => {
+    const wh = await seedLocation(own.breweryId, { name: "Date evidence warehouse" });
+    const history = await vendorWithHistory(own, "Date evidence supply", wh);
+    const partial = await runCommand("create_purchase_order", {
+      vendorId: history.vendor.id, lines: [{ materialId: history.material.id, qtyOrdered: 5 }],
+    }, own) as { id: string };
+    await runCommand("send_purchase_order", { poId: partial.id, sentVia: "external" }, own);
+    const detail = await runCommand("get_purchase_order", { poId: partial.id }, own) as { ordered_on: string; lines: { id: string }[] };
+    const receipt = await runCommand("receive_purchase_order", {
+      poId: partial.id, locationId: wh.id, binId: wh.binId, receivedOn: "2000-01-01",
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 1 }],
+    }, own) as { receipt_id: string };
+    const [vendor] = await runCommand("list_vendors_and_contracts", { vendorId: history.vendor.id }, own) as {
+      observed: { n: number; avg_lead_days: number }[];
+      lead_time_evidence: { id: string; status: string; ordered_on: string; receipts: { id: string; received_on: string }[] }[];
+    }[];
+    expect(vendor.observed).toMatchObject([{ n: 1, avg_lead_days: 0 }]);
+    expect(vendor.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
+      status: "partially_received", ordered_on: detail.ordered_on,
+      receipts: [{ id: receipt.receipt_id, received_on: "2000-01-01" }],
+    });
+    await runCommand("receive_purchase_order", {
+      poId: partial.id, locationId: wh.id, binId: wh.binId, receivedOn: "2000-01-02",
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 4 }],
+    }, own);
+    const [completed] = await runCommand("list_vendors_and_contracts", { vendorId: history.vendor.id }, own) as typeof vendor[];
+    expect(completed.observed[0].n).toBe(2);
+    expect(completed.observed[0].avg_lead_days).toBeLessThan(0);
+    expect(completed.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
+      status: "received", receipts: expect.arrayContaining([{ id: receipt.receipt_id, received_on: "2000-01-01" }]),
+    });
   });
 
   it("list_purchase_orders vendorId returns only that vendor's orders, open unless includeClosed", async () => {

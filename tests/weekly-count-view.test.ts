@@ -23,7 +23,7 @@ it("freezes the shared bucket controls while keeping exact retry available", () 
   expect(html).toContain("Retry unchanged count");
   expect(html).toContain("disabled");
   // Taproom sees the worksheet row in place of the lot code, so the field is named by it.
-  expect(html).toContain('aria-label="Same as recorded · Actual keg · Cold · Worksheet row 1"');
+  expect(html).toContain('aria-label="Same as recorded: 3 · Actual keg · Cold · Worksheet row 1"');
   expect(html).not.toContain("worksheet row 1");
   expect(html).not.toContain("private-lot-id");
   expect(html).not.toContain('href="/taproom');
@@ -39,7 +39,7 @@ it.each(["admin", "taproom", "warehouse"] as const)("guides a fresh same-day %s 
   expect(html).toContain('href="/taproom?location=taproom&amp;count=saved-today#saved-count"');
   expect(html).toContain("Open saved count");
   expect(html).not.toContain("Record count");
-  expect(html).not.toContain("Remaining units");
+  expect(html).not.toContain("Physical count");
   if (role === "admin") expect(html).toContain("If eligible, use Correct count");
   else {
     expect(html).toContain("Ask Admin to review");
@@ -52,6 +52,37 @@ it.each([false, true])("respects saved correction eligibility (%s) rather than o
   const render = (roles: StaffRole[]) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, roles, receipt }, draft: null }));
   expect(render(["admin"]).includes(">Correct count<")).toBe(eligible);
   expect(render(["taproom"])).not.toContain(">Correct count<");
+});
+
+it.each([
+  { quantity: "", status: "No count entered yet.", counted: 0 },
+  { quantity: "0", status: "Count entered: 0.", counted: 1 },
+  { quantity: "3", status: "Matches recorded stock.", counted: 1 },
+  { quantity: "2", status: "Count entered: 2.", counted: 1 },
+])("distinguishes an explicit physical count of $quantity from unanswered stock", ({ quantity, status, counted }) => {
+  const initial = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 3 }] }, null);
+  const state = updateCountQuantity(initial, initial.draft.lines[0].key, quantity);
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
+  const input = html.match(/<input[^>]*aria-label="Physical count[^>]*>/)![0];
+  expect(html).toMatch(/<label[^>]*>Physical count<\/label>/);
+  expect(input).toContain(`value="${quantity}"`);
+  expect(input).toContain('placeholder="Blank"');
+  expect(html).toContain(status);
+  expect(html).toContain(`${counted} of 1 counted`);
+  for (const label of ["Same as recorded: 3", "None: 0"]) {
+    expect(html).toMatch(new RegExp(`<button[^>]*type="button"[^>]*>${label}</button>`));
+  }
+  if (quantity === "") expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
+  else expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*type="submit"[^>]*>Record count<\/button>/);
+});
+
+it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", () => {
+  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 0 }] }, null);
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
+  expect(html).toContain("No count entered yet.");
+  expect(html).toContain("0 of 1 counted");
+  expect(html).toMatch(/<input[^>]*value=""/);
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
 });
 
 it("keeps correction permission and explicit slot suppression in the shared page", () => {
@@ -138,14 +169,14 @@ it("#1516 puts an unavailable expectation below the count inputs and keeps a cha
   const snapshot = { location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: null, qty_before: 3 }] };
   const render = (projection: Parameters<typeof countDraftFromSnapshot>[1]) => renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: countDraftFromSnapshot(snapshot, projection), roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
   const unavailable = render({ prior_count: null, expected_bbl: null, reason: "missing_baseline", rows: [] });
-  expect(unavailable.indexOf("Remaining units")).toBeGreaterThan(-1);
-  expect(unavailable.indexOf("Remaining units")).toBeLessThan(unavailable.indexOf("Expected consumption unavailable."));
-  expect(unavailable.indexOf("Remaining units")).toBeLessThan(unavailable.indexOf("Refresh expected"));
+  expect(unavailable.indexOf("Physical count")).toBeGreaterThan(-1);
+  expect(unavailable.indexOf("Physical count")).toBeLessThan(unavailable.indexOf("Expected consumption unavailable."));
+  expect(unavailable.indexOf("Physical count")).toBeLessThan(unavailable.indexOf("Refresh expected"));
   const known = render({ prior_count: null, expected_bbl: 1.5, rows: [] });
-  expect(known.indexOf("Expected total")).toBeLessThan(known.indexOf("Remaining units"));
+  expect(known.indexOf("Expected total")).toBeLessThan(known.indexOf("Physical count"));
   const moved = render({ prior_count: { id: "newer", counted_on: "2026-09-11" }, expected_bbl: null, rows: [] });
   expect(moved.indexOf("newer saved count changed its baseline")).toBeGreaterThan(-1);
-  expect(moved.indexOf("newer saved count changed its baseline")).toBeLessThan(moved.indexOf("Remaining units"));
+  expect(moved.indexOf("newer saved count changed its baseline")).toBeLessThan(moved.indexOf("Physical count"));
 });
 
 it("#1117 draws Refresh expected and Print current stock labels as visible buttons", () => {
@@ -197,8 +228,8 @@ it.each(["", "-1", "1.5", "1e1", "4"])("#1117 disables invalid draft submission 
   if (quantity !== "") {
     expect(html).toContain('aria-invalid="true"');
     const input = html.match(/<input[^>]*aria-invalid="true"[^>]*>/)![0];
-    const errorId = input.match(/aria-describedby="([^"]+)"/)![1];
-    expect(html).toContain(`id="${errorId}"`);
+    const describedIds = input.match(/aria-describedby="([^"]+)"/)![1].split(" ");
+    for (const id of describedIds) expect(html).toContain(`id="${id}"`);
   }
 });
 
@@ -241,10 +272,10 @@ it("#1516 lists buckets alphabetically without repeating untracked worksheet row
   expect(html).not.toContain("Cold · ");
   expect(html).not.toContain("Untracked stock");
   // The fill button shows the number it fills.
-  expect(html.match(/>= 4<\/button>/g)).toHaveLength(2);
+  expect(html.match(/>Same as recorded: 4<\/button>/g)).toHaveLength(2);
   // Each control is named by what its row shows: the package, then its lot code when it has one.
-  expect(html).toContain('aria-label="Same as recorded · Pils · ½ bbl keg"');
-  expect(html).toContain('aria-label="Same as recorded · Hazy · ½ bbl keg · Lot L-7"');
+  expect(html).toContain('aria-label="Same as recorded: 4 · Pils · ½ bbl keg"');
+  expect(html).toContain('aria-label="Same as recorded: 4 · Hazy · ½ bbl keg · Lot L-7"');
   expect(html).not.toContain("worksheet row");
   // Quantities still start empty: a count is entered on purpose.
   expect(html).not.toMatch(/value="4"/);
@@ -270,7 +301,7 @@ it("groups buckets by brand, names a differing bin on its row, and shows progres
   expect(html).not.toContain("Every bucket is in");
   // The reason names what is left, and is the control that goes to the next uncounted bucket.
   expect(html).toMatch(/<button type="button"[^>]*>Still needed: a count for 1 of 2 buckets\.<\/button>/);
-  expect(html).not.toContain("1 of 2 counted");
+  expect(html).toContain("1 of 2 counted");
   expect(html).toContain("Hide counted");
   expect(html).toContain('aria-label="2 short of recorded"');
 });

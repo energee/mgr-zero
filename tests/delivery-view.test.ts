@@ -114,7 +114,7 @@ describe("Routes", () => {
     const html = htmlOf(createElement(RoutesView, { model: toRoutesViewProps(routesDriver), workHrefs: workHrefsFor(["warehouse"]) }));
     const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map(([, href, text]) => [text, href]);
     expect(links).toEqual([
-      ["All", "/work"], ["Orders", "/orders"], ["Transfers", "/transfers"], ["Packaging", "/packaging"], ["Purchase orders", "/purchase-orders"], ["Deliveries", "/routes"],
+      ["Queue", "/work"], ["Orders", "/orders"], ["Transfers", "/transfers"], ["Packaging", "/packaging"], ["Purchase orders", "/purchase-orders"], ["Deliveries", "/routes"],
       ["Pick", "/pick"], ["Replenishment", "/replenishment"],
     ]);
   });
