@@ -5,12 +5,13 @@
 // The sheet (CommandForm) carries the title, so the body draws no back link.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { Button } from "@/components/ui/button";
 import { OrderQuantity } from "./new-order";
 import type { ShortPickViewModel } from "@/lib/mgr/short-pick-view";
 
-export function ShortPickView({ model, footer, reason, reasonValue = "", onReason, countedValue, onCounted, messages, submitting = false, disabled = false }: {
+export function ShortPickView({ model, footer, reason, reasonValue = "", onReason, countedValue, onCounted, messages, needs, submitting = false, disabled = false }: {
   model: ShortPickViewModel; footer?: ReactNode; reason?: ReactNode;
+  /** What the adjustment still needs (shortPickNeeds), printed above the withheld button. */
+  needs?: ReactNode;
   reasonValue?: string; onReason?: (value: string) => void;
   countedValue?: string; onCounted?: (value: string) => void;
   messages?: ReactNode; submitting?: boolean; disabled?: boolean;
@@ -23,6 +24,6 @@ export function ShortPickView({ model, footer, reason, reasonValue = "", onReaso
     {E.info(<>Preview: order line {model.ordered} {E.arrow()} {model.counted}. Customer sees “adjusted”. The missing quantity is cancelled, not backordered. For a zero count, ask Sales or Admin to remove the line or cancel the order.</>)}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : <Button type="submit" className="w-full md:w-fit md:self-end" disabled={submitting || disabled}>{submitting ? "Saving…" : model.verb}</Button>}
+    {footer !== undefined ? footer : E.submit(model.verb, { reason: needs, submitting, disabled, className: "w-full md:w-fit md:self-end" })}
   </>;
 }

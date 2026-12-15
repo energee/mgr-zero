@@ -42,7 +42,7 @@ describe("shared order-entry controls", () => {
     invoke(nodes.find(node => node.props.label === "Counted")!, "onChange", "0.5");
     invoke(nodes.find(node => node.props["aria-label"] === "Reason")!, "onChange", { target: { value: "damage" } });
     expect(counted).toHaveBeenCalledWith("0.5"); expect(reason).toHaveBeenCalledWith("damage");
-    expect(nodes.find(node => node.props.type === "submit")!.props.disabled).toBe(true);
+    expect(nodes.find(node => node.props.label === model.verb)!.props.submitting).toBe(true);
     expect(renderToStaticMarkup(node)).toContain("command failed");
     expect(elements(ShortPickView({ model, footer: null })).some(node => node.props.type === "submit")).toBe(false);
   });
