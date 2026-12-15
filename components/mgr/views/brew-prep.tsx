@@ -47,10 +47,11 @@ export function BrewFooter({ children }: { children: ReactNode }) {
   return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:static md:mx-0 md:flex-row md:items-center md:justify-end md:border-0 md:bg-transparent md:p-0">{children}</div>;
 }
 
-/** What happens after knockout: the rows cellarPlanRows made, on Prep, Brew day and the recorded plan sheet. */
-export function CellarPlan({ rows }: { rows: [string, string][] }) {
+/** What happens after knockout: the rows cellarPlanRows made, on Prep, Brew day and the recorded plan sheet, under
+ *  "Later, in cellar"; a batch started from a transfer, which has no brew day before it, titles it "Cellar plan". */
+export function CellarPlan({ rows, title = "Later, in cellar" }: { rows: [string, string][]; title?: string }) {
   return <>
-    {E.ttl("Later, in cellar")}
+    {E.ttl(title)}
     {rows.map(([label, detail], index) => <Fragment key={index}>{E.fld(label, <DetailParts text={detail} />)}</Fragment>)}
   </>;
 }

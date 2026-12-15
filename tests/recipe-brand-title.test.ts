@@ -79,3 +79,26 @@ describe("a recipe titled by its brand", () => {
     await expect(runCommand("update_recipe", { recipeId: unbranded.id, name: "", note: null }, brewer)).rejects.toThrow(/needs a name or a brand/);
   });
 });
+
+describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
+  it("get_recipe names the base and the beers made from it, by title, and list_recipes can ask for bases only", async () => {
+    const base = await createRecipe({ name: "Lineage sour base" });
+    const fruited = await brand("Lineage Fruited");
+    const final = await createRecipe({ brandId: fruited.id, baseRecipeId: base.id });
+
+    const finalRead = await runCommand("get_recipe", { recipeId: final.id }, brewer) as { recipe: { base_recipe_id: string | null }; startsFrom: unknown; madeFromThis: unknown[] };
+    expect(finalRead.recipe.base_recipe_id).toBe(base.id);
+    expect(finalRead.startsFrom).toEqual({ id: base.id, title: "Lineage sour base" });
+    expect(finalRead.madeFromThis).toEqual([]);
+    const baseRead = await runCommand("get_recipe", { recipeId: base.id }, brewer) as { startsFrom: unknown; madeFromThis: unknown[] };
+    expect(baseRead).toMatchObject({ startsFrom: null, madeFromThis: [{ id: final.id, title: "Lineage Fruited" }] });
+
+    expect(await listed(final.id)).toMatchObject({ base_recipe_id: base.id });
+    const bases = await runCommand("list_recipes", { bases: true }, brewer) as Listed[];
+    expect(bases.map((r) => r.id)).toContain(base.id);
+    expect(bases.map((r) => r.id)).not.toContain(final.id);
+    // With a search too, a final recipe is left out.
+    const found = await runCommand("list_recipes", { q: "Lineage", bases: true }, brewer) as Listed[];
+    expect(found.map((r) => r.id)).toEqual([base.id]);
+  });
+});

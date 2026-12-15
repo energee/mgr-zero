@@ -12,7 +12,7 @@ import { isUuid } from "@/lib/uuid";
 import { orNotFound, orNull } from "@/lib/mgr/not-found";
 import { navTitle } from "@/lib/mgr/nav";
 import { periodLabel, periodRange } from "@/lib/compliance-period";
-import { recipePageTitle } from "@/lib/mgr/recipe-view";
+import { basePickOptions, recipePageTitle } from "@/lib/mgr/recipe-view";
 import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { docNo } from "@/lib/mgr/doc-no";
@@ -318,11 +318,11 @@ describe("the recipe page picks the editor or the read-out", () => {
       runPageQuery: async (_name: string, input: { version?: number }) => {
         if (input.version !== undefined && !copies.includes(input.version)) throw new CommandError("recipe version not found", 404, "not_found");
         const number = input.version ?? copies[0];
-        return { recipe: { id: MISSING, name: "Cedar pale", title: "Cedar pale", description: null, brand_id: null }, versions: copies, version: number === undefined ? null : { id: `copy-${number}`, version: number } };
+        return { recipe: { id: MISSING, name: "Cedar pale", title: "Cedar pale", description: null, brand_id: null, base_recipe_id: null }, startsFrom: null, madeFromThis: [], versions: copies, version: number === undefined ? null : { id: `copy-${number}`, version: number } };
       },
     });
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", {
-      ...bindings, ...data, RecipeEditor, RecipeView,
+      ...bindings, ...data, RecipeEditor, RecipeView, basePickOptions,
       runCommand: async (name: string) => (name === "get_recipe_outcomes" ? { batches: [] } : name === "get_gravity_unit" ? { effective: "plato" } : []),
       toRecipeMaterial: (m: unknown) => m, toWaterProfileOption: (p: unknown) => p, toMaterialCosts: (rows: unknown) => rows,
       toRecipePageModel: (s: { recipe: { name: string } }) => ({ title: s.recipe.name, description: "Pale test 2", saved: "Nov 3, 2026" }),

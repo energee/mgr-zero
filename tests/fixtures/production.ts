@@ -360,6 +360,11 @@ export const cellarTransferPils = {
   vessels: [{ id: "bt1", name: "BT1", capacity_bbl: 10 }, { id: "bt2", name: "BT2", capacity_bbl: 10 }],
   plannedBatches: [{ id: "b-0420", label: "Dry-Hopped Pils · B-0420" }], toBatchId: "",
   brands: [{ id: "fruited", name: "Fruited Sour" }], newBrandId: "",
+  // Fruited Sour's recipe starts from Sour Base, so a split into a new Fruited Sour batch names both.
+  recipes: [
+    { id: "sour-base", brand_id: null, title: "Sour Base", latest_version_id: "sour-base-v1", base_recipe_id: null },
+    { id: "fruited-sour", brand_id: "fruited", title: "Fruited Sour", latest_version_id: "fruited-sour-v1", base_recipe_id: "sour-base" },
+  ],
   on: "2026-09-08", today: "2026-09-08",
 };
 

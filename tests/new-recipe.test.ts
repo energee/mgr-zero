@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 import { NewRecipeFieldsView, RecipeNameView } from "../components/mgr/views/new-recipe";
-import { INGREDIENT_STAGE_OPTIONS, IngredientView } from "../components/mgr/views/ingredient";
+import { CELLAR_STAGE_OPTIONS, INGREDIENT_STAGE_OPTIONS, IngredientView } from "../components/mgr/views/ingredient";
 import { MashStepView } from "../components/mgr/views/mash-schedule";
 import { FermentationScheduleView, FermentationStageView } from "../components/mgr/views/fermentation-schedule";
 import { WaterAdditionView, WaterView } from "../components/mgr/views/water";
@@ -31,7 +31,7 @@ describe("Recipe creation", () => {
   });
 
   it("a picked brand makes the name an optional description; without one the name is required", () => {
-    const branded = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [{ id: "b1", name: "Hazy IPA" }], values: { name: "", brandId: "b1", note: "" }, onChange: () => {} }));
+    const branded = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [{ id: "b1", name: "Hazy IPA" }], values: { name: "", brandId: "b1", note: "", baseId: "" }, onChange: () => {} }));
     expect(branded).toMatch(/Description · optional/);
     expect(branded).not.toMatch(/>Name</);
     expect(branded).not.toMatch(/required=""/);
@@ -41,6 +41,30 @@ describe("Recipe creation", () => {
     // The rename sheet has no Brand field: the saved recipe's brand decides the label and whether a name is needed.
     expect(renderToStaticMarkup(createElement(RecipeNameView, { branded: true, values: { name: "", note: "" } }))).toMatch(/Description · optional[^]*Save description and note/);
     expect(renderToStaticMarkup(createElement(RecipeNameView, { values: { name: "", note: "" } }))).toMatch(/Enter a name\./);
+  });
+
+  it("offers Starts from among the parent fields only when there are bases to start from", () => {
+    const bases = [{ value: "r-base", label: "House sour" }];
+    const fields = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [], bases, values: { name: "", brandId: "", note: "", baseId: "r-base" }, onChange: () => {} }));
+    expect(fields).toMatch(/Starts from · optional/);
+    expect(fields).toContain("House sour");
+    expect(renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [] }))).not.toMatch(/Starts from/);
+  });
+
+  it("a new recipe that starts from a base sends it with create_recipe, and an unsaved one sets it with set_recipe_base", () => {
+    const form = src("app/(app)/recipes/[id]/recipe-version-form.tsx");
+    expect(form).toMatch(/"create_recipe", \{[^}]*baseRecipeId: parent\.baseId \|\| undefined/);
+    expect(form).toMatch(/"set_recipe_base", \{ recipeId, baseRecipeId: value \|\| null \}/);
+    // The pick's options are recipes that start from no base, asked of the query, not filtered on the page.
+    expect(src("app/(app)/recipes/new/page.tsx")).toMatch(/runCommand\("list_recipes", \{ bases: true \}/);
+    expect(src("app/(app)/recipes/[id]/page.tsx")).toMatch(/runCommand\("list_recipes", \{ bases: true \}/);
+  });
+
+  it("a final recipe's Ingredient sheet offers only the stages after knockout", () => {
+    // A closed pick draws only its value, so the options are checked where the view takes them.
+    expect(CELLAR_STAGE_OPTIONS.map((o) => o.value)).toEqual(["fermentation", "dry_hop", "packaging", "other"]);
+    expect(src("components/mgr/views/ingredient.tsx")).toMatch(/E\.pick\("Stage", fields\.stage, cellarOnly \? CELLAR_STAGE_OPTIONS : INGREDIENT_STAGE_OPTIONS/);
+    expect(src("app/(app)/recipes/[id]/recipe-version-form.tsx")).toMatch(/cellarOnly: final/);
   });
 
   it("the creating state draws the parent fields in RecipeView's parentForm slot, above the recipe sheet", () => {
@@ -241,8 +265,8 @@ describe("Recipe creation", () => {
     // and never guesses when it cannot see a line's material.
     expect(form).toMatch(/materialsNowGive\(savedFigures, lines\.every\(\(l\) => material\.get\(l\.materialId\)\) \? live : null, unit\)/);
     expect(form).toMatch(/refresh: refreshText \? \{ text: refreshText, onRefresh: \(\) => void submit\(\) \} : undefined/);
-    // The batch size is part of the sheet: sent with every save (blank sends none), and checked before it.
-    expect(form).toMatch(/process: \{ batchBbl: num\(batchBbl\),/);
+    // The batch size is part of the sheet: sent with every save (blank sends none; versionInput), and checked before it.
+    expect(form).toMatch(/"create_recipe_version", versionInput\(id, draft, final\)/);
     expect(form).toMatch(/draftBlocker\(\{[^}]*\bbatchBbl\b/);
     // The Ingredient sheet gets the batch size and each material's pack, so a line can be typed in packs.
     expect(form).toMatch(/batchBbl: batchSize\(batchBbl\)/);

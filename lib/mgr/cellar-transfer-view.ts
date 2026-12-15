@@ -31,8 +31,23 @@ export function remainderText(source: Pick<TransferOccupancy, "bbl" | "vessel_na
 /** The `toBatchId` that splits into a batch the transfer creates (split_batch), of the brand `newBrandId`. */
 export const NEW_BATCH = "new";
 
+/** A recipe as list_recipes returns it, with what splitRecipe reads. */
+export type SplitRecipeChoice = { id: string; brand_id: string | null; title: string; latest_version_id: string | null; base_recipe_id: string | null };
+
+/** The recipe split_batch gives a new batch of `brandId`: the one recipe that brews that brand, when it has a saved
+ *  version (the batch takes the latest). With no such recipe, several, or one with no version, none: the same rule as
+ *  split_batch in 20261215052200_recipe_base.sql. `recipes` is the brewery's whole list_recipes (no q), so a recipe's
+ *  base is in it too; baseTitle is that base's title, null for a recipe with no base. */
+export function splitRecipe(brandId: string, recipes: SplitRecipeChoice[]): (SplitRecipeChoice & { baseTitle: string | null }) | null {
+  const brewing = recipes.filter(recipe => recipe.brand_id === brandId);
+  const [recipe] = brewing;
+  if (brewing.length !== 1 || !recipe.latest_version_id) return null;
+  return { ...recipe, baseTitle: recipes.find(base => base.id === recipe.base_recipe_id)?.title ?? null };
+}
+
 /** `plannedBatches` are the unstarted plans this transfer may start; `toBatchId` is the one chosen, NEW_BATCH for a
- *  new batch of `newBrandId` (one of `brands`), "" for none: the beer then stays in its batch. Another batch can
+ *  new batch of `newBrandId` (one of `brands`), "" for none: the beer then stays in its batch. `recipes` are the
+ *  brewery's recipes, which name the recipe a new batch takes (splitRecipe). Another batch can
  *  only start in an empty destination. `on` is the day the beer moved, `today` the brewery's date and its latest.
  *  `addVesselHref` is New vessel for an admin; null for anyone else (vessels are
  *  admin-managed), and absent in the inventory, whose link stays "#". */
@@ -41,6 +56,7 @@ export type CellarTransferViewModel = {
   fromId: string; toId: string; volume: string; loss: string;
   plannedBatches: { id: string; label: string }[]; toBatchId: string;
   brands: { id: string; name: string; alias?: string | null }[]; newBrandId: string;
+  recipes: SplitRecipeChoice[];
   on: string; today: string;
   addVesselHref?: string | null;
 };
