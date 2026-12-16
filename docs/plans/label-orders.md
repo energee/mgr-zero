@@ -635,7 +635,7 @@ Branch `feat/label-orders`.
 ```sql
 alter table public.breweries
   add column label_vendor_id uuid,
-  add column label_price_per_1000_cents numeric check (label_price_per_1000_cents >= 0),
+  add column label_price_per_1000_cents integer check (label_price_per_1000_cents >= 0),
   add foreign key (label_vendor_id, id) references public.vendors (id, brewery_id);
 alter table public.brands
   add column label_material_id uuid unique,
@@ -646,16 +646,28 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   writes nothing when the brewery has no label vendor.
 - A new label material is named `Label · <brand name>`, category `packaging`,
   base and purchase unit `each`, factor 1, default vendor the label vendor,
-  typed price `label_price_per_1000_cents / 1000`.
+  typed price `label_price_per_1000_cents / 1000.0`. The setting is whole cents
+  per 1,000, so the price per label never has more than three decimals and
+  fits Phase 2's four-decimal rule. Divide by `1000.0`: integer division would
+  price a label at 8 cents, not 8.25.
 - `private.replace_packaging_run_outputs` (latest in
   `20261026130001_packaging_plan_whole_kegs.sql`) calls it when an output's
   format has `package_type = 'can'`.
 - `set_brewery_operating_defaults` (latest in
-  `20261017143500_projected_packaging_demand.sql`) gains `p_label_vendor` and
-  `p_label_price_per_1000_cents`. When the label vendor goes from null to set,
-  it calls `ensure_brand_label` for every brand on an open can run.
+  `20261017143500_projected_packaging_demand.sql`) gains three parameters,
+  each with a default: `p_label_vendor uuid default null`,
+  `p_label_price_per_1000_cents integer default null` and
+  `p_set_label boolean default false`. Drop the old signature so no overload
+  remains.
+- The two label values are written together, and only when `p_set_label` is
+  true. Then a null vendor clears the label vendor ("None"). When it is false
+  both keep their stored values, so today's callers are unchanged. The existing
+  `coalesce` keep rule cannot do this, because null has to mean "None".
+- When the label vendor goes from null to set, it calls `ensure_brand_label`
+  for every brand on an open can run.
 - It refuses a label vendor with no label price: "type the label price per
-  1,000 to set a label vendor".
+  1,000 to set a label vendor". Clearing the vendor is never refused, with or
+  without a price. Label items already made stay.
 - Both composite keys exist: every tenant table has `unique (id, brewery_id)`,
   and `breweries.portal_fulfillment_location_id` uses the same `(column, id)`
   foreign key (`00001_baseline.sql:540`).
@@ -667,7 +679,11 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   - scheduling the same brand again creates no second material;
   - a keg-only run creates none;
   - setting the label vendor afterwards backfills brands on open can runs;
-  - a label vendor with no label price is refused.
+  - a label vendor with no label price is refused;
+  - a call that leaves `p_set_label` false keeps both stored values;
+  - setting the vendor, then clearing it with `p_set_label` true and a null
+    vendor, reads back null, and a can run scheduled after that creates no
+    label material.
   Run; it fails on the missing columns.
 - [ ] Write the migration. Run `bun run migrations:lock` and the test.
 
@@ -760,11 +776,14 @@ Planning does not draft labels:
 
 **Interfaces**
 - `set_brewery_operating_defaults` input gains `labelVendorId: string | null`
-  and `labelPricePer1000Cents: number | null`. Omitted keeps the value.
+  and `labelPricePer1000Cents: number | null`, whole cents. The two travel
+  together: send both or neither. Both omitted keeps the stored values
+  (`p_set_label` false). Both sent writes both, and a null vendor is "None".
 
 - [ ] Add tests: both values save and read back; a vendor of another brewery
-  is refused; the form shows the price as dollars per 1,000, "$82.50", and
-  sends `8250`. Run; they fail.
+  is refused; one of the two sent without the other is refused; a call with
+  neither keeps both; "None" clears the vendor; the form shows the price as
+  dollars per 1,000, "$82.50", and sends `8250`. Run; they fail.
 - [ ] Add a **Label vendor** pick of active vendors with a "None" choice, and
   a **Label price per 1,000** money field, to the operating defaults form.
 - [ ] Run `bun run docs:api`, then the three test files, `tests/api-docs.test.ts`
@@ -799,7 +818,12 @@ A labelled beer on a can format with null `units_per_case` still gets a row,
 with `qty_needed` and `qty_to_order` null. It is never zero.
 
 - Produces query `list_label_needs`, input `{}`, roles `PO_ROLES` plus
-  `brewer`, rows as above with `brandName`, `brandAlias`, `poNumber`.
+  `brewer`, rows as above with `brandName`, `brandAlias`, `draftPoNumber` and
+  `openPoNumber`. A row can hold both a draft and an earlier open order, and
+  the label line names each by its own number.
+- `late` and the "five business days out" test use the database's own
+  `current_date`. The test derives its dates from it with `add_business_days`,
+  never from a literal date.
 
 - [ ] Write `tests/label-orders.test.ts` with these cases:
   - one beer, one run of 136 Cases: `qty_to_order` 3,264;
@@ -850,7 +874,9 @@ Rules:
 
 - [ ] Add tests for each rule, plus: the draft for 2026-12-23 holds four lines
   of 3,168, 3,168, 3,672 and 3,264; a late date still drafts; a second call
-  with the same request id returns the same PO. Run; they fail.
+  with the same request id returns the same PO. Run; they fail. A database
+  test takes its packaging date from `current_date`, not a literal, so it
+  does not start failing when the literal date passes.
 - [ ] Write the function and register the command. Add its `API_AREAS` rule
   and run `bun run docs:api`.
 - [ ] Run `tests/label-orders.test.ts`, `tests/api-docs.test.ts` and
@@ -879,7 +905,9 @@ export type LabelLineView = {
 export function toLabelLines(rows: LabelNeedRow[], today: string): LabelLineView[];
 ```
 
-The text for one date, by state:
+The text for one date, by state. This table is the wording that ships. Where
+the Design section's table differs ("sent Dec 16", "Labels received"), this one
+wins.
 
 | State | Text |
 | --- | --- |
