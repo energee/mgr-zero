@@ -70,7 +70,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
               <fieldset className="contents" disabled={skipped}>
                 {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
                   onChange: value => controls.cost(line.key, value),
-                  min: 0, step: "0.01", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
+                  min: 0, step: "any", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
                 })}
               </fieldset>
             </div>

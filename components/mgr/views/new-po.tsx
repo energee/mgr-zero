@@ -7,6 +7,7 @@ import { DatePicker } from "@/components/mgr/date-picker";
 import { FieldDescription, FieldGroup } from "@/components/ui/field";
 import { money } from "@/lib/mgr/money";
 import { pastExpectedWarning, poLineCents, poLineErrors, poTotalCents, type NewPoViewModel } from "@/lib/mgr/new-po-view";
+import { PRICE_DECIMALS } from "@/lib/mgr/money";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
@@ -51,7 +52,7 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
         {lines.map((line, index) => {
           const { cost } = line;
           const amount = poLineCents(line);
-          const errors = touched.shown(index) ? poLineErrors({ qty: line.qty, cost }) : {};
+          const errors = touched.shown(index) ? poLineErrors({ qty: line.qty, cost }, PRICE_DECIMALS) : {};
           return <section key={line.key} aria-label={`Line ${index + 1}`} className="min-w-0">
             <FieldGroup className="grid min-w-0 grid-cols-1 gap-4 min-[390px]:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div className="min-w-0 min-[390px]:col-span-2 lg:col-span-1">
