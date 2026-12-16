@@ -303,6 +303,16 @@ describe("POST /api/command bearer auth", () => {
     expect(json).toMatchObject({ ok: false, error: { message: "not a member of this brewery" }, correlationId: expect.any(String) });
   });
 
+  // The rate-limit check runs beside the membership read, so a signed-in
+  // caller's request counts even when the membership read refuses it.
+  it("counts a non-member's refused request against their rate limit", async () => {
+    const other = await makeStaff((await makeBrewery()).id, "admin");
+    const res = await POST(commandReq({ breweryId, name: "list_brands", input: {} }, await signIn(other.email)));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("server-timing")).toMatch(/^auth;dur=[\d.]+, admission;dur=[\d.]+$/);
+    expect(sql(`select request_count from private.command_admissions where user_id='${other.id}'`)).toEqual(["1"]);
+  });
+
   it("treats a non-UUID breweryId as not-a-member, never a 500", async () => {
     const res = await POST(commandReq({ breweryId: "not-a-uuid", name: "list_brands", input: {} }, adminToken));
     expect(res.status).toBe(403);

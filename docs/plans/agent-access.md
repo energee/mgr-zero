@@ -147,6 +147,23 @@ batch, and packaging run.
 - **Q8 Dependencies (approved).** `mcp-handler` 2.x and its required peer
   `@modelcontextprotocol/server` 2.x. Phase 2's contract test must prove it
   serves the 2025 protocol and 2026-07-28 from one endpoint.
+  Neither endpoint serves a `subscriptions/listen` stream (since 2026-12-15).
+  Each says its tool list never changes (`tools.listChanged: false`), so a
+  client has no reason to subscribe, and refuses one that asks anyway
+  (`maxSubscriptions: 0`). The handler answers that call with a stream that
+  stays open.
+  On hosted, the function call is then held until Vercel ends it: after 300
+  seconds on `/api/mcp` and 240 on `/api/slack/mcp`. On 2026-12-15 about half
+  the logged `/api/mcp` calls ended that way, 37 of them in one hour, each
+  followed by a new call 301 seconds after the last began. Each had already
+  answered HTTP 200, so a response had begun. Supabase's API log shows the
+  same cycle: token checks from one agent connection 240 and 300 seconds
+  apart. Vercel blocked the account that evening for function running time.
+  Neither log names the MCP method, so that these were subscription calls is
+  inferred from the timing and from `tests/mcp-subscription-streams.test.ts`,
+  which shows the stream staying open. How much of the overage they were was
+  not measured. MGR publishes no change event, so a subscription could never
+  deliver one.
 - **Q9 Limits.** Keep the per-user budget. Add a per-client budget only if
   Phase 5 shows one client crowding out a person's own use.
 - **Q10 Who approves.** Only the human assigned to the proposal, on their own
@@ -417,6 +434,12 @@ a `leave_note` text fails the test.
 - `leave_note` text is never exported. It may hold tenant data, and it is a
   prompt-injection path into the coding agents. Ted reads it on an internal
   operator page and files an issue by hand when it matters.
+- One exception, decided by the owner on 2026-12-15: the Slack channel bot's
+  `request_feature` tool files a public issue labelled `needs review`
+  (`lib/agent/feature-requests.ts`). It carries the model's own summary, with
+  links, mentions and markup refused, the detail in a code block and a fixed
+  title prefix. No workflow acts on that label. `leave_note` itself stays
+  unexported.
 - Lolev, with its own consent, supplies anonymized failing sequences as
   cases for the planned `tests/ai-chat-evals.test.ts`.
 

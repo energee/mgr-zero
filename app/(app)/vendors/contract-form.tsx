@@ -5,6 +5,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
@@ -37,6 +38,9 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
       startsOn: startsOn || undefined, endsOn: endsOn || undefined, contractNo: contractNo || undefined,
     }),
     reset: () => { setVendorId(initialVendorId); setMaterialId(contract?.material_id ?? ""); setQty(contract?.qty_committed?.toString() ?? ""); setCost(initialCost); setStartsOn(contract?.starts_on ?? ""); setEndsOn(contract?.ends_on ?? ""); setContractNo(contract?.contract_no ?? ""); },
+    // The contract row shows the vendor, the material or contract number and the quantities, so a changed
+    // unit cost or date leaves the list looking the same.
+    onSuccess: () => toast.success("Contract saved"),
     target: contract?.id,
   });
   const trigger = contract ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm" variant="outline">Add contract</Button>;
