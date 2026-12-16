@@ -648,9 +648,13 @@ alter table public.brands
   add foreign key (label_material_id, brewery_id) references public.materials (id, brewery_id);
 create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns uuid ...;
 ```
-- `ensure_brand_label` returns the brand's label material. It returns null and
-  writes nothing when the brewery has no label vendor.
-- A new label material is named `Label · <brand name>`, category `packaging`,
+- `ensure_brand_label` returns the brand's label material. A brand that already
+  has one gets it back even after the label vendor is cleared. Otherwise it
+  returns null and writes nothing when the brewery has no label vendor.
+- A new label material is named `Label · <brand name>`. When that name is
+  taken in the brewery it is `Label · <brand name> · <first 8 characters of
+  the brand's id>`, so a name never stops a packaging run. The name is display
+  only: the order prints the brand's own name. It is category `packaging`,
   base and purchase unit `each`, factor 1, default vendor the label vendor,
   typed price `label_price_per_1000_cents / 1000.0`. The setting is whole cents
   per 1,000, so the price per label never has more than three decimals and
