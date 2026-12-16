@@ -3,7 +3,7 @@
 import { formatDateTime } from "@/lib/date-format";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { dollarsInput, money, optionalMoneyError, toCents } from "@/lib/mgr/money";
+import { dollarsInput, money, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
 
@@ -27,8 +27,11 @@ function fieldLabel(field: string, unit?: string) {
 function fieldValue(value: unknown, unit?: string) {
   if (value === null || value === undefined) return "None";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  // "cents" and "cents per bbl": money is stored in cents and read in dollars.
-  if (typeof value === "number" && unit?.startsWith("cents")) return `${money(value)}${unit.slice("cents".length)}`;
+  // "cents" and "cents per bbl": money is stored in cents and read in dollars. Only a purchase price holds a
+  // fraction of a cent; it reads as its field does, "$0.0825", so 8.25 and 8.3 cents never look the same.
+  if (typeof value === "number" && unit?.startsWith("cents")) {
+    return `${Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`}${unit.slice("cents".length)}`;
+  }
   return unit ? `${String(value)} ${unit}` : String(value);
 }
 
@@ -41,7 +44,10 @@ function fieldEdit({ field, value, unit }: ProposalRow): FieldEdit | undefined {
   if (!isTopLevel(field) || isIdField(field)) return undefined;
   if (typeof value === "string") return value === "" ? undefined : { kind: "text", text: value };
   if (typeof value !== "number") return undefined;
-  return unit?.startsWith("cents") ? { kind: "money", text: dollarsInput(value) } : { kind: "number", text: String(value) };
+  if (!unit?.startsWith("cents")) return { kind: "number", text: String(value) };
+  // Only top-level fields are editable, and the only top-level purchase price is a material's: a PO or receipt
+  // line's unitCostCents is nested, and a top-level unitCostCents is a contract's, which stays whole cents.
+  return { kind: "money", text: dollarsInput(value), ...(field === "purchaseUnitCostCents" && { decimals: PRICE_DECIMALS }) };
 }
 
 /** On an edit (`editing`), a field the change sets to something else says what it was, and one it leaves as it is is
@@ -63,8 +69,9 @@ function uncompared(rows: ProposalRow[]) {
   return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field, row.unit));
 }
 
-/** `text` is what the field's input starts with; a money field is typed in dollars. */
-export type FieldEdit = { kind: "text" | "number" | "money"; text: string };
+/** `text` is what the field's input starts with; a money field is typed in dollars, to two decimal places
+ *  unless `decimals` says a purchase price takes PRICE_DECIMALS. */
+export type FieldEdit = { kind: "text" | "number" | "money"; text: string; decimals?: typeof PRICE_DECIMALS };
 
 export type ProposalViewModel = {
   agentName: string;
@@ -117,18 +124,18 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
 }
 
 /** One typed field as the value its command takes (dollars back in cents), or the message refusing it. */
-function typedValue(kind: FieldEdit["kind"], text: string, label: string): string | number | { error: string } {
+function typedValue({ kind, decimals }: FieldEdit, text: string, label: string): string | number | { error: string } {
   if (kind === "text") return text;
   if (kind === "number") return isNumber(text) ? Number(text) : { error: `Enter a number for ${label}.` };
-  const error = optionalMoneyError(text);
-  return error ? { error } : toCents(text)!;
+  const error = optionalMoneyError(text, decimals);
+  return error ? { error } : toCents(text, decimals)!;
 }
 
 /** The value an input's starting text stands for. It is MGR's own text, so it needs no checking, and a very
  *  small or large number reads here though typedValue would refuse its exponent form ("1e-7"). */
-function proposedValue(kind: FieldEdit["kind"], text: string): string | number | undefined {
+function proposedValue({ kind, decimals }: FieldEdit, text: string): string | number | undefined {
   if (kind === "text") return text;
-  return kind === "number" ? Number(text) : toCents(text);
+  return kind === "number" ? Number(text) : toCents(text, decimals);
 }
 
 /** What a person typed into an edited card, as approve_agent_proposal's `edits`: only the fields whose value
@@ -142,10 +149,10 @@ export function proposalEdits(rows: ProposalViewModel["rows"], typed: Record<str
     // Left as the agent wrote it, whatever stray spaces or part cents that value holds.
     if (!edit || text === undefined || text === proposed) continue;
     if (text === "") return { error: `Enter ${label}, or decline the change.` };
-    const value = typedValue(edit.kind, text, label);
+    const value = typedValue(edit, text, label);
     if (typeof value === "object") return value;
     // "45" over "45.00" is the same value, so it is not an edit.
-    if (value !== proposedValue(edit.kind, proposed!)) edits[field] = value;
+    if (value !== proposedValue(edit, proposed!)) edits[field] = value;
   }
   return { edits };
 }
