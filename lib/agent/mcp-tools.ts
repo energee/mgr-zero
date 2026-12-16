@@ -182,7 +182,7 @@ export function registerAgentTools(server: McpServer) {
   }));
   server.registerTool("reply_in_slack_thread", {
     description: "Ask a question you need answered, answer a listening check or a cancellation, or say you cannot do a request. For a proposed change, supply its proposalId and purpose proposal. MGR adds the approval reminder. Plain text, no mentions.",
-    inputSchema: slackReply.extend({ breweryId, messageId }),
+    inputSchema: slackReply.omit({ featureIssue: true }).extend({ purpose: z.enum(["clarify", "confirm", "proposal"]), breweryId, messageId }),
   }, ({ breweryId, messageId, ...reply }, ctx) => answer(tokenOf(ctx), { breweryId }, { tool: "reply_in_slack_thread" },
     async () => postInSlack(await slackContext(tokenOf(ctx), { breweryId }), messageId, reply)));
   server.registerTool("react_to_slack_message", {
