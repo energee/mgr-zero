@@ -745,10 +745,13 @@ Planning does not draft labels:
   some brand's `label_material_id`.
 - `draft_purchase_order_from_requirements` skips a label row with reason
   `label`, beside `no_vendor` and `out_of_reach`.
-- `toPlanningViewProps` (`lib/mgr/planning-view.ts:103`) leaves label rows out
+- `canDraftMaterialRequirement` (`lib/mgr/supply-workflow.ts:64`, from #2015)
+  is the one rule for what Planning may draft. It refuses a label row, so
+  `toPlanningViewProps` (`lib/mgr/planning-view.ts:111`) leaves label rows out
   of `draftIds`. Their detail ends "order from the packaging schedule".
 
-**More files:** `lib/mgr/planning-view.ts`, `tests/planning-view.test.ts`,
+**More files:** `lib/mgr/supply-workflow.ts` and its test,
+`lib/mgr/planning-view.ts`, `tests/planning-view.test.ts`,
 `lib/commands/purchasing.ts` (the requirements row type).
 
 - [ ] Add tests: a run of 136 Cases for a labelled brand plans 3,264 of its
