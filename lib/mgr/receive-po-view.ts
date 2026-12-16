@@ -3,6 +3,7 @@
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 import { poLineErrors } from "./new-po-view";
+import type { DraftEmail } from "./po-email";
 
 export type ReceivePoLineView = {
   key: string;
@@ -42,6 +43,8 @@ export type ReceivePoViewModel = {
   sentVia?: string;
   /** The saved draft's edit route. */
   editHref?: string;
+  /** A draft's Email link to the vendor, or the note to add their address (draftEmail). */
+  email?: DraftEmail;
   history?: { key: string; label: string; detail: string; href?: string }[];
 };
 

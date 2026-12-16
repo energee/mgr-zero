@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { BUSINESS_DAY_CASES } from "./business-day-cases";
 import "@/lib/commands/all";
 
 let b: { id: string };
@@ -423,6 +424,11 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(plain.pack_name).toBeNull();
     const listed = (await runCommand("list_materials", { q: "Pack word" }, ctx)) as { name: string; pack_name: string | null }[];
     expect(listed.map((row) => [row.name, row.pack_name])).toEqual([["Pack word malt 2", "sack"], ["Pack word none", null]]);
+    // A purchase order's lines carry the word, so the order's email can say "163 sacks".
+    const vendor = await runCommand("upsert_vendor", { name: "Pack word vendor" }, ctx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: m.id, qtyOrdered: 3 }] }, ctx) as { id: string };
+    const detail = await runCommand("get_purchase_order", { poId: po.id }, ctx) as { lines: { material: { pack_name: string | null } }[] };
+    expect(detail.lines.map((line) => line.material.pack_name)).toEqual(["sack"]);
     await expect(runCommand("upsert_material", { name: "Typo pack", ...base, packName: "crate" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
     // Past the command's own check: the column refuses a word off the list from any writer.
     const { error } = await ctx.db.rpc("upsert_material", {
@@ -640,7 +646,7 @@ describe("planning: draft purchase orders from material gaps", () => {
     const pale = (await runCommand("upsert_material", { name: "Pale malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const wheat = (await runCommand("upsert_material", { name: "Wheat malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const orphan = (await runCommand("upsert_material", { name: "Mystery yeast", category: "yeast", baseUom: "each", purchaseUom: "each" }, ctx)) as { id: string };
-    // 90 days out on a need 30 days away: buy-by is already past, so it is out of reach.
+    // 90 business days out on a need 30 days away: buy-by is already past, so it is out of reach.
     const slow = (await runCommand("upsert_vendor", { name: "Slow Boat Rice", leadTimeDays: 90 }, ctx)) as { id: string };
     const hulls = (await runCommand("upsert_material", { name: "Slow-boat rice hulls", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: slow.id }, ctx)) as { id: string };
 
@@ -664,9 +670,10 @@ describe("planning: draft purchase orders from material gaps", () => {
       vendor_id: string | null; vendor_name: string | null; lead_time_days: number | null; contract_id: string | null; purchase_units_short: number;
       buy_by: string | null; out_of_reach: boolean;
     }[];
-    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, buy_by: day(25), out_of_reach: false });
+    // buy_by's date is pinned by the add_business_days fixture test and the Wednesday test below, not derived here.
+    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, out_of_reach: false });
     expect(reqs.find((r) => r.material_id === orphan.id)).toMatchObject({ short: 2, vendor_id: null, buy_by: null, out_of_reach: false });
-    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, buy_by: day(-60), out_of_reach: true });
+    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, out_of_reach: true });
 
     // Out of reach and no vendor are both reported, never drafted (the RPC owns the rule, not the page).
     const drafted = (await runCommand("draft_purchase_order_from_requirements", { materialIds: [pale.id, wheat.id, orphan.id, hulls.id] }, ctx)) as {
@@ -690,6 +697,36 @@ describe("planning: draft purchase orders from material gaps", () => {
     const gaps = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as { material_id: string; short: number }[];
     expect(gaps.map((g) => g.material_id).sort()).toEqual(all.filter((r) => r.short > 0).map((r) => r.material_id).sort());
     expect(gaps.map((g) => g.material_id)).not.toContain(wheat.id);
+  });
+});
+
+describe("lead time counts business days", () => {
+  it("add_business_days matches every shared case", () => {
+    for (const c of BUSINESS_DAY_CASES) {
+      expect(sql(`select public.add_business_days('${c.from}', ${c.days})`)[0], `${c.from} ${c.days}`).toBe(c.expected);
+    }
+  });
+
+  it("buy_by is lead time business days before the need; a null lead time has no buy_by", async () => {
+    // A Wednesday at least two weeks out (UTC, like current_date): five business days back is the Wednesday before.
+    const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const soon = new Date(Date.now() + 14 * 86_400_000);
+    const wednesday = soon.getTime() + ((3 - soon.getUTCDay() + 7) % 7) * 86_400_000;
+    const brewer = await makeStaffCtx(b.id, "admin");
+    const fiveDay = (await runCommand("upsert_vendor", { name: "Weekday Labels", leadTimeDays: 5 }, ctx)) as { id: string };
+    const unset = (await runCommand("upsert_vendor", { name: "Undated Supply" }, ctx)) as { id: string };
+    const labels = (await runCommand("upsert_material", { name: "Business-day adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: fiveDay.id }, ctx)) as { id: string };
+    const undated = (await runCommand("upsert_material", { name: "Undated adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: unset.id }, ctx)) as { id: string };
+    const recipe = (await runCommand("create_recipe", { name: "Business Day Ale" }, brewer)) as { id: string };
+    const version = (await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: labels.id, perBblQty: 1, stage: "mash" }, { materialId: undated.id, perBblQty: 1, stage: "mash" }],
+    }, brewer)) as { id: string };
+    await runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: date(wednesday), plannedBbl: 10 }, brewer);
+
+    const reqs = (await runCommand("get_material_requirements", {}, ctx)) as { material_id: string; needed_by: string; buy_by: string | null; out_of_reach: boolean }[];
+    expect(reqs.find((r) => r.material_id === labels.id)).toMatchObject({ needed_by: date(wednesday), buy_by: date(wednesday - 7 * 86_400_000), out_of_reach: false });
+    expect(reqs.find((r) => r.material_id === undated.id)).toMatchObject({ needed_by: date(wednesday), buy_by: null, out_of_reach: false });
   });
 });
 

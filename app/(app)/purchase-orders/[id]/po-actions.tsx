@@ -11,12 +11,13 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
 import { dollarsInput, toCents } from "@/lib/mgr/money";
+import type { PackName } from "@/lib/mgr/enums";
 
 export type PoLine = {
   id: string; material_id: string; qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null;
   qty_counted?: number; recorded_best_by?: string | null;
   unit_cost_cents?: number | null;
-  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean } | null;
+  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean; pack_name?: PackName | null } | null;
 };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };

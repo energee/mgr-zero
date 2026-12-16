@@ -7,7 +7,7 @@ import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
-import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
@@ -21,7 +21,7 @@ const PO_ROLES = ["admin", "warehouse"] as const;
 const SENT_VIA = ["mailto", "external"] as const;
 
 defineCommand({
-  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time Planning dates a buy-by from",
+  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from",
   compensation: "Reverse an edit with upsert_vendor and the previous values; a new vendor cannot be deleted, only set inactive.",
   input: z.object({
     id: z.string().uuid().optional().describe("The vendor to edit; omit to create one"),
@@ -147,7 +147,7 @@ defineCommand({
 
 // The picker's list: PO and material forms need a name, not the contract report.
 defineQuery({
-  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time; unmapped keeps only those with no QuickBooks id in the connected company",
+  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company",
   input: z.object({ unmapped: unmappedInput }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const unmapped = i.unmapped ? await qboUnmappedFilter(ctx, "qbo_vendor_id") : null;
@@ -163,7 +163,7 @@ defineQuery({
 // available) so Contracts and Contract read the same figures. vendorId narrows
 // all four reads to one vendor for its page (#1586).
 defineQuery({
-  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed and observed lead time and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
+  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed lead time in business days, observed lead time, and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only vendors whose name contains this text"),
     vendorId: z.string().uuid().optional().describe("Only this vendor"),
@@ -423,15 +423,15 @@ defineQuery({
 });
 
 // Lines carry ordered / received / open from po_open_balances (derived, never
-// stored) plus the material's name, units and lot tracking, so Receive PO
-// knows which lines ask for a lot; receipts list what has posted so far.
+// stored) plus the material's name, units, pack word and lot tracking, so Receive PO
+// knows which lines ask for a lot and the draft's email names its packs; receipts list what has posted so far.
 defineQuery({
-  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open), and its receipts",
+  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, and each material's pack word), and its receipts",
   input: z.object({ poId: z.string().uuid(), correctionReceiptId: z.string().uuid().optional() }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
     const [po, lines, balances, receipts] = await Promise.all([
       unwrap(ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name, email, qbo_vendor_id, qbo_realm_id)`).eq("brewery_id", ctx.breweryId).eq("id", i.poId).maybeSingle()),
-      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked)", { count: "exact" })
+      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
@@ -472,7 +472,7 @@ defineQuery({
         const amounts = balance.get(l.id);
         if (!amounts) throw new CommandError("Purchase order lines changed while loading. Reload and try again.", 409, "conflict");
         return {
-          ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean } | null,
+          ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null } | null,
           qty_received: Number(amounts.qty_received), qty_open: Number(amounts.qty_open),
         };
       }),
@@ -499,7 +499,7 @@ defineQuery({
 // vendor and contract, names, and the vendor's typed lead time).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates, and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {

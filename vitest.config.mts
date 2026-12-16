@@ -43,6 +43,8 @@ const pureTests = [
   "tests/material-category-keywords.test.ts",
   "tests/suggest-material-category-query.test.ts",
   "tests/similar-names-view.test.ts",
+  "tests/business-days.test.ts",
+  "tests/po-email.test.ts",
   "tests/typesafe-key-check.test.ts",
   "tests/agent-eval-score.test.ts",
   "tests/agent-evals-cli.test.ts",

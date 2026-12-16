@@ -99,7 +99,7 @@ const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDi
 const shortText = (short: number) => (fmt(short) === "0" ? "<0.1" : fmt(short));
 
 const leadText = (row: MaterialRequirementSnapshot) =>
-  row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
+  row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} business day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
 
 export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewModel {
   const { roles } = snapshot;

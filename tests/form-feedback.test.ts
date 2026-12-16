@@ -540,7 +540,7 @@ describe("vendorReason (#1485)", () => {
     expect(vendorReason({ ...blank, name: "  " })).toBe("Still needed: a vendor name.");
     expect(vendorReason({ ...blank, name: "Fictional Hop Supply" })).toBeNull();
     expect(vendorReason({ name: "Fictional Hop Supply", email: "nope", phone: "abc", leadDays: "-1" }))
-      .toBe("Still needed: a valid email, a valid phone number, and a lead time of zero or more whole days.");
+      .toBe("Still needed: a valid email, a valid phone number, and a lead time of zero or more whole business days.");
   });
 });
 
