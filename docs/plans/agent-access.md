@@ -147,8 +147,11 @@ batch, and packaging run.
 - **Q8 Dependencies (approved).** `mcp-handler` 2.x and its required peer
   `@modelcontextprotocol/server` 2.x. Phase 2's contract test must prove it
   serves the 2025 protocol and 2026-07-28 from one endpoint.
-  Both endpoints refuse `subscriptions/listen` (`maxSubscriptions: 0`, since
-  2026-12-15). The handler answers that call with a stream that stays open.
+  Neither endpoint serves a `subscriptions/listen` stream (since 2026-12-15).
+  Each says its tool list never changes (`tools.listChanged: false`), so a
+  client has no reason to subscribe, and refuses one that asks anyway
+  (`maxSubscriptions: 0`). The handler answers that call with a stream that
+  stays open.
   On hosted, the function call is then held until Vercel ends it: after 300
   seconds on `/api/mcp` and 240 on `/api/slack/mcp`. On 2026-12-15 about half
   the logged `/api/mcp` calls ended that way, 37 of them in one hour, each
