@@ -502,7 +502,7 @@ ordered_on date, expected_on date, note, created_by`. unique `(brewery_id, po_no
 
 ### `purchase_order_lines`
 `po_id → purchase_orders, material_id → materials, qty_ordered numeric > 0` (purchase
-uom), `unit_cost_cents int, contract_id → material_contracts` (drawdown),
+uom), `unit_cost_cents numeric` (cents; a fraction of a cent allowed), `contract_id → material_contracts` (drawdown),
 `expected_lot_code text`. idx `(po_id)`, `(material_id)`, `(contract_id)`.
 - `expected_lot_code` is the lot the vendor named when the order was placed — a
   contracted hop lot or crop year — and is advisory only. It creates no

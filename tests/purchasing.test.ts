@@ -187,6 +187,78 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(sql(`select count(*) from public.receipts where po_id='${po.id}'`)).toEqual(["1"]);
   });
 
+  describe("a price may carry a fraction of a cent (labels at 8.25 cents each)", () => {
+    // Written through the SQL functions: the commands still take whole cents until the screens change.
+    const setup = async (lineCents: number) => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const wh = await seedLocation(own.breweryId);
+      const vendor = await runCommand("upsert_vendor", { name: "Fictional label printer" }, own) as { id: string };
+      const label = await runCommand("upsert_material", {
+        name: "Front label", category: "packaging", baseUom: "each", purchaseUom: "each",
+      }, own) as { id: string };
+      const created = await own.db.rpc("create_purchase_order", {
+        p_brewery: own.breweryId, p_vendor: vendor.id, p_expected_on: null, p_note: null,
+        p_lines: [{ material_id: label.id, qty_ordered: 3120, unit_cost_cents: lineCents }], p_request_id: crypto.randomUUID(),
+      });
+      expect(created.error).toBeNull();
+      const poId = (created.data as { id: string }).id;
+      await runCommand("send_purchase_order", { poId, sentVia: "external" }, own);
+      const lineId = sql(`select id from public.purchase_order_lines where po_id='${poId}'`)[0];
+      const receive = (line: Record<string, unknown>) => own.db.rpc("receive_purchase_order", {
+        p_brewery: own.breweryId, p_po: poId, p_location: wh.id, p_bin: wh.binId, p_received_on: "2026-12-15",
+        p_lines: [{ po_line_id: lineId, qty_counted: 3120, ...line }], p_request_id: crypto.randomUUID(),
+      });
+      return { own, poId, lineId, receive };
+    };
+    const receiptCosts = (receiptId: string) => sql(`select rl.purchase_unit_cost_cents, m.unit_cost_cents
+      from public.receipt_lines rl join public.material_movements m on m.id=rl.movement_id where rl.receipt_id='${receiptId}'`)[0].split("|").map(Number);
+
+    it("a PO line saved at 8.25 reads back 8.25, and receiving 3,120 of it costs the receipt line and the movement 8.25", async () => {
+      const { lineId, receive } = await setup(8.25);
+      expect(sql(`select unit_cost_cents from public.purchase_order_lines where id='${lineId}'`).map(Number)).toEqual([8.25]);
+      const received = await receive({});
+      expect(received.error).toBeNull();
+      expect(receiptCosts((received.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+    });
+
+    it("a material's typed price of 8.25 reads back 8.25", async () => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const { data, error } = await own.db.rpc("upsert_material", {
+        p_brewery: own.breweryId, p_material: null, p_name: "Back label", p_category: "packaging", p_base_uom: "each",
+        p_purchase_uom: "each", p_purchase_uom_factor: 1, p_lot_tracked: null, p_default_vendor: null, p_reorder_point: null,
+        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: 8.25,
+        p_request_id: crypto.randomUUID(),
+      });
+      expect(error).toBeNull();
+      expect(sql(`select purchase_unit_cost_cents from public.materials where id='${(data as { id: string }).id}'`).map(Number)).toEqual([8.25]);
+    });
+
+    it("a typed receipt cost of 8.25 is accepted and stored; five decimals or a negative cost is refused", async () => {
+      const { poId, receive } = await setup(8);
+      for (const cost of [8.12345, -1]) {
+        expect((await receive({ unit_cost_cents: cost })).error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
+      }
+      expect(sql(`select count(*) from public.receipts where po_id='${poId}'`)).toEqual(["0"]);
+      const received = await receive({ unit_cost_cents: 8.25 });
+      expect(received.error).toBeNull();
+      expect(receiptCosts((received.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+    });
+
+    it("a receipt correction takes a typed cost of 8.25 and refuses five decimals", async () => {
+      const { own, lineId, receive } = await setup(8);
+      const received = await receive({ unit_cost_cents: 8 });
+      expect(received.error).toBeNull();
+      const correct = (cost: number) => own.db.rpc("correct_purchase_receipt", {
+        p_brewery: own.breweryId, p_receipt: (received.data as { receipt_id: string }).receipt_id, p_reason: "Invoice price",
+        p_lines: [{ po_line_id: lineId, qty_counted: 3120, unit_cost_cents: cost }], p_request_id: crypto.randomUUID(),
+      });
+      expect((await correct(8.12345)).error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
+      const corrected = await correct(8.25);
+      expect(corrected.error).toBeNull();
+      expect(receiptCosts((corrected.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+    });
+  });
+
   it("records an overreceipt once and makes the missing damage/disposition contract explicit", async () => {
     const wh = await seedLocation(b.id, { name: "Overreceipt dock" });
     const vendor = await runCommand("upsert_vendor", { name: "Variance supplier" }, ctx) as { id: string };
