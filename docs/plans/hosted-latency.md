@@ -342,7 +342,7 @@ One full load of Orders made 83 requests before, and 32 and 34 after.
 Of those, 53 were prefetches before, and 2 and 4 after.
 Nine clicks on Customers and Orders took 108 to 445 ms before, and 114 to 243 ms across two runs of nine after.
 
-**Packaging loaded slowly three times with prefetch off, and prefetch was not the cause.**
+**Packaging loaded slowly three times with prefetch off, and the evidence does not point to prefetch.**
 Each row is a first visit to Packaging after a full page load, timed as the navigation response in the browser.
 The server logged each database read the page made, 44 per load.
 
@@ -367,19 +367,23 @@ It came two minutes after the second build went live, from a page the first buil
 On the second build the 2.85 s load was the third time that build rendered Packaging, and on the first build the second render was slower than the first.
 So a page's first render on a build is not what was slow.
 
-Supabase's own API log shows where the time went.
+Supabase's own API log places part of the time.
 In each slow load, one request waited 1.1 to 3.7 s at Supabase's front, its API gateway, while the service behind it answered in 4 to 14 ms.
 A different request waited each time: `get_packaging_material_plan`, `occupancy_volumes` and `bins`.
 Supabase logged 1,814 requests for the project in the two hours around the measurements.
 Six of them waited 0.3 s or more at the front beyond the service's own time, and four of those six were in these three loads.
 Its gateway retried none of them.
-So the time was not spent in the database.
+So that time was not spent running queries in the database.
+The gateway wait does not cover all of it.
+It was 1.1, 3.7 and 1.8 s in the three loads, against slowest reads of 2.9, 4.1 and 2.6 s as the function timed them.
+The other 0.5 to 1.7 s passed before Supabase logged the request, and where it went is not known.
 It was not a cold function either: Vercel reported a hot start for the two slow loads on the first build after, and each slow response began within 0.15 s.
 
-Prefetch could not have prevented this.
+Prefetch could not have prevented the gateway wait.
 A prefetch request reads nothing from Supabase.
 The server logged no database read for the three prefetch requests sent by hand, and Supabase logged no request at those moments.
-On the same build, two first visits with no prefetch took 1.0 s (the rows at 44 and 52 minutes).
+The log alone does not rule prefetch out for the part that was not placed.
+The control speaks to that: on the same build, two first visits with no prefetch took 1.0 s (the rows at 44 and 52 minutes).
 
 Why Supabase's front made those requests wait is not known.
 All three loads came within 11 minutes of a build going live, and Packaging sends its 44 reads at once.
@@ -475,5 +479,8 @@ The gain was measured from a desk only.
 Whether a Vercel function keeps a socket across requests is not known, so this needs hosted `db` lines from live traffic first.
 Measured on Production on 2026-12-15 without signing in: the public menu route answered in 59 ms with no database read and 146 ms with one, so one trip took about 87 ms.
 After a 10 second pause the first trip took 84 ms.
-A pause of that length costs nothing, so there is nothing here for a longer keep-alive to save.
-`undici` was not added.
+So a pause of that length adds nothing to a trip.
+That does not settle the question.
+87 ms is close to the desk's reading for a new connection (84 ms), not its warm one (32 ms), so every hosted trip may already pay for a new connection.
+The measurement cannot tell a connection that stays open from one that is opened every time.
+Not adopted: `undici` was not added.
