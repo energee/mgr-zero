@@ -1,20 +1,20 @@
 // tests/mcp-subscription-streams.test.ts — both MCP endpoints refuse a
-// subscriptions/listen call. The SDK answers one with a stream that stays
-// open. On Vercel that holds a function call until the platform ends it, and
-// the client then opens the next. MGR publishes no change event, so the stream
-// could never carry one. tests/mcp-route.test.ts covers the token check with a
-// real token; it is stubbed here so this file needs no database.
+// subscriptions/listen call; app/api/mcp/route.ts says why. The token check is
+// stubbed so this file needs no database. tests/mcp-route.test.ts covers the
+// real token.
 import { describe, expect, it, vi } from "vitest";
 import { POST as agents } from "@/app/api/mcp/route";
 import { POST as routine } from "@/app/api/slack/mcp/route";
 
 vi.mock(import("@/lib/agent/mcp-tools"), async original => ({
   ...await original(),
-  verifyAgentToken: async (_request: Request, token?: string) => token ? { token, clientId: "test-agent", scopes: [] } : undefined,
+  verifyAgentToken: async () => ({ token: "test-token", clientId: "test-agent", scopes: [] }),
 }));
 
 describe("subscriptions/listen", () => {
   it.each([["/api/mcp", agents], ["/api/slack/mcp", routine]] as const)("%s refuses the stream instead of holding the call open", async (path, endpoint) => {
+    // The SDK serves subscriptions/listen only to a call that carries the
+    // 2026-07-28 header and _meta envelope, so the test sends both.
     const hangUp = new AbortController();
     const response = await endpoint(new Request(`http://localhost${path}`, {
       method: "POST",
@@ -32,8 +32,10 @@ describe("subscriptions/listen", () => {
       }),
     }));
     const body = await Promise.race([response.text(), new Promise<string>(resolve => setTimeout(resolve, 1500, "still open"))]);
+    // If the stream did open, close it so a failing run leaves nothing running.
     hangUp.abort();
     expect(body).not.toBe("still open");
+    // -32603 with this message is the SDK's answer when the limit is 0.
     expect(JSON.parse(body).error).toMatchObject({ code: -32603, message: "Subscription limit reached" });
   });
 });

@@ -152,12 +152,15 @@ batch, and packaging run.
   On hosted, the function call is then held until Vercel ends it: after 300
   seconds on `/api/mcp` and 240 on `/api/slack/mcp`. On 2026-12-15 about half
   the logged `/api/mcp` calls ended that way, 37 of them in one hour, each
-  followed by a new call 301 seconds after the last began. Vercel blocked the
-  account that evening for function running time. The log names the timeout,
-  not the MCP method, so that these were subscription calls is inferred from
-  the timing and from `tests/mcp-subscription-streams.test.ts`, which shows
-  the stream staying open. How much of the overage they were was not measured.
-  MGR publishes no change event, so a subscription could never deliver one.
+  followed by a new call 301 seconds after the last began. Each had already
+  answered HTTP 200, so a response had begun. Supabase's API log shows the
+  same cycle: token checks from one agent connection 240 and 300 seconds
+  apart. Vercel blocked the account that evening for function running time.
+  Neither log names the MCP method, so that these were subscription calls is
+  inferred from the timing and from `tests/mcp-subscription-streams.test.ts`,
+  which shows the stream staying open. How much of the overage they were was
+  not measured. MGR publishes no change event, so a subscription could never
+  deliver one.
 - **Q9 Limits.** Keep the per-user budget. Add a per-client budget only if
   Phase 5 shows one client crowding out a person's own use.
 - **Q10 Who approves.** Only the human assigned to the proposal, on their own
