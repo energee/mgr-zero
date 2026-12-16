@@ -21,7 +21,7 @@ const PO_ROLES = ["admin", "warehouse"] as const;
 const SENT_VIA = ["mailto", "external"] as const;
 
 defineCommand({
-  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time Planning dates a buy-by from",
+  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time in business days Planning dates a buy-by from",
   compensation: "Reverse an edit with upsert_vendor and the previous values; a new vendor cannot be deleted, only set inactive.",
   input: z.object({
     id: z.string().uuid().optional().describe("The vendor to edit; omit to create one"),

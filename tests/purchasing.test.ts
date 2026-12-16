@@ -670,9 +670,10 @@ describe("planning: draft purchase orders from material gaps", () => {
       vendor_id: string | null; vendor_name: string | null; lead_time_days: number | null; contract_id: string | null; purchase_units_short: number;
       buy_by: string | null; out_of_reach: boolean;
     }[];
-    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, buy_by: sql(`select public.add_business_days('${day(30)}', -5)`)[0], out_of_reach: false });
+    // buy_by's date is pinned by the add_business_days fixture test and the Wednesday test below, not derived here.
+    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, out_of_reach: false });
     expect(reqs.find((r) => r.material_id === orphan.id)).toMatchObject({ short: 2, vendor_id: null, buy_by: null, out_of_reach: false });
-    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, buy_by: sql(`select public.add_business_days('${day(30)}', -90)`)[0], out_of_reach: true });
+    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, out_of_reach: true });
 
     // Out of reach and no vendor are both reported, never drafted (the RPC owns the rule, not the page).
     const drafted = (await runCommand("draft_purchase_order_from_requirements", { materialIds: [pale.id, wheat.id, orphan.id, hulls.id] }, ctx)) as {
@@ -714,7 +715,7 @@ describe("lead time counts business days", () => {
     const brewer = await makeStaffCtx(b.id, "admin");
     const fiveDay = (await runCommand("upsert_vendor", { name: "Weekday Labels", leadTimeDays: 5 }, ctx)) as { id: string };
     const unset = (await runCommand("upsert_vendor", { name: "Undated Supply" }, ctx)) as { id: string };
-    const labels = (await runCommand("upsert_material", { name: "Business-day labels", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: fiveDay.id }, ctx)) as { id: string };
+    const labels = (await runCommand("upsert_material", { name: "Business-day adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: fiveDay.id }, ctx)) as { id: string };
     const undated = (await runCommand("upsert_material", { name: "Undated adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: unset.id }, ctx)) as { id: string };
     const recipe = (await runCommand("create_recipe", { name: "Business Day Ale" }, brewer)) as { id: string };
     const version = (await runCommand("create_recipe_version", {
