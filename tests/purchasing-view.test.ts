@@ -313,6 +313,15 @@ describe("Purchase orders", () => {
     expect(form).toMatch(/expectedFromLeadTime\(today, vendors\.find/);
   });
 
+  it("a draft shows its Email link, or the note to add an address, from the page's draftEmail", () => {
+    const linked = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email: { label: "Email Can Co", href: "mailto:orders@can.example?subject=PO" } } }));
+    expect(linked).toMatch(/<a href="mailto:orders@can\.example\?subject=PO"[^>]*>Email Can Co<\/a>/);
+    const noted = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email: { note: "Add an email address on the vendor to email this order." } } }));
+    expect(noted).toContain("Add an email address on the vendor to email this order.");
+    expect(noted).not.toContain("mailto:");
+    expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toContain("email: draftEmail(po)");
+  });
+
   it("#1584 a draft puts Mark sent before Cancel, which folds behind a disclosure", () => {
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: draftPoCanSource }));
     expect(html.indexOf(">Mark sent<")).toBeGreaterThan(-1);

@@ -5,7 +5,6 @@
 // draftEmail is what a PO's page shows for it (the link, a note, or nothing).
 import type { PackName } from "./enums";
 import { unitWord } from "./pack-qty";
-import { plural } from "./plural";
 import { poNo } from "./doc-no";
 import { receiveMode } from "./receive-po-view";
 
@@ -21,9 +20,9 @@ const longDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString
 function lineQty({ qty, unit, packName }: PoEmailLine) {
   // unitWord owns when the pack word applies and gives its plural; when it does, one pack reads as the word itself.
   const many = unitWord(unit, packName);
-  const one = many === unit ? unit : packName!;
-  // plural prints the bare number; the email groups thousands and keeps all four decimals a quantity can have.
-  return plural(qty, one, many).replace(/^\S+/, qty.toLocaleString("en-US", { maximumFractionDigits: 4 }));
+  const one = many !== unit && packName ? packName : unit;
+  // Thousands grouped, and all four decimals a quantity can have.
+  return `${qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${qty === 1 ? one : many}`;
 }
 
 /** The order's title: the body's first line and the email's subject. */
@@ -39,14 +38,16 @@ export function poEmailBody(po: PoEmail): string {
   ].filter(Boolean).join("\n\n");
 }
 
-/** A mailto: link to the vendor with the subject and body filled in; null when the vendor has no email.
- *  Per RFC 6068 the address keeps its "@" and the body's line breaks are CRLF. */
-export function poEmailHref(po: PoEmail): string | null {
-  if (!po.vendorEmail) return null;
-  const address = encodeURIComponent(po.vendorEmail).replace(/%40/g, "@");
-  const body = poEmailBody(po).replace(/\n/g, "\r\n");
+/** A mailto: link to `email` with the subject and body filled in. Per RFC 6068
+ *  the address keeps its "@" and every line break, even one inside a name, is one CRLF. */
+function mailto(po: PoEmail, email: string): string {
+  const address = encodeURIComponent(email).replace(/%40/g, "@");
+  const body = poEmailBody(po).replace(/\r?\n/g, "\r\n");
   return `mailto:${address}?subject=${encodeURIComponent(heading(po))}&body=${encodeURIComponent(body)}`;
 }
+
+/** The order's mailto: link to its vendor; null when the vendor has no email. */
+export const poEmailHref = (po: PoEmail): string | null => (po.vendorEmail ? mailto(po, po.vendorEmail) : null);
 
 /** The text a draft shows in place of the link when its vendor has no email. */
 export const NO_VENDOR_EMAIL = "Add an email address on the vendor to email this order.";
@@ -64,10 +65,10 @@ export function draftEmail(po: DraftPo): DraftEmail | undefined {
   if (receiveMode(po.status) !== "draft") return undefined;
   const vendor = po.vendor;
   if (!vendor?.email) return { note: NO_VENDOR_EMAIL };
-  const href = poEmailHref({
+  const href = mailto({
     poNumber: poNo(po.po_no), vendorEmail: vendor.email, expectedOn: po.expected_on,
     // A PO line's material is a not-null foreign key in the same brewery; these fallbacks only satisfy the nullable query type.
     lines: po.lines.map(line => ({ name: line.material?.name ?? "line", qty: line.qty_ordered, unit: line.material?.purchase_uom ?? "each", packName: line.material?.pack_name })),
-  });
-  return { label: `Email ${vendor.name}`, href: href! };
+  }, vendor.email);
+  return { label: `Email ${vendor.name}`, href };
 }

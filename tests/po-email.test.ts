@@ -45,6 +45,13 @@ describe("poEmailHref", () => {
     expect(href).not.toMatch(/[#\r\n]/);
     expect(href.split("?")[1].split("&").map(part => part.split("=")[0])).toEqual(["subject", "body"]);
     expect(href).toContain("%0D%0A");
+    expect(href).toContain("?subject=Purchase%20Order%20PO-0007&body=");
+    expect(href).not.toContain("+");
+  });
+
+  it("sends one CRLF for a line break already inside a name", () => {
+    const href = poEmailHref({ ...po, lines: [{ name: "A\r\nB", qty: 2, unit: "lb" }] })!;
+    expect(href).toContain("A%0D%0AB%20x%202%20lb");
   });
 
   it("keeps the @ of the address and encodes the rest", () => {
