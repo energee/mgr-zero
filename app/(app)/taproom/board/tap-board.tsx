@@ -2,8 +2,8 @@
 
 import { formatDateTime } from "@/lib/date-format";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { command, CommandResponseError } from "@/lib/commands/client";
-import { useCommandContext } from "@/lib/brewery-provider";
+import { command, type CommandFailureDetail } from "@/lib/commands/client";
+import { useCommandAction } from "@/lib/commands/use-command-form";
 import {
   beginTapBoardAttempt,
   beginTapBoardRefresh,
@@ -36,7 +36,7 @@ function closingFact(history: TapHistory[], interval: TapInterval | null, timeZo
 
 /** `timeZone` is breweries.timezone, passed from the server page so SSR and hydration print the same times (#442). */
 export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navigation }: { breweryId: string; locationId: string; initial: TapBoardSnapshot; skus: TapSku[]; timeZone: string; navigation: TapBoardNavigation }) {
-  const expectedContext = useRef(useCommandContext());
+  const action = useCommandAction(`tap-board:${locationId}`);
   const [state, setState] = useState<TapBoardState>({ snapshot: initial, sheet: null });
   const [pollError, setPollError] = useState<string | null>(null);
   const refreshGuard = useRef(createTapBoardRefreshGuard());
@@ -70,6 +70,10 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
   }, [refresh]);
 
   function open(kind: "tap" | "kick" | "swap", interval: TapInterval | null) {
+    if (action.blocked || action.busy) {
+      setPollError(action.pending === undefined ? "Checking saved tap requests." : "An earlier tap request is unresolved. Use Retry saved request before changing the tap board.");
+      return;
+    }
     setState(openTapBoardSheet(state.snapshot, kind, interval, locationId));
   }
 
@@ -79,6 +83,7 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (action.busy || action.pending === undefined) return;
     const retrying = state.sheet?.attempt.kind === "unknown";
     let started: TapBoardState;
     try { started = beginTapBoardAttempt(state, crypto.randomUUID()); }
@@ -87,26 +92,33 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
     const submitted = started.sheet;
     if (!submitted || submitted.attempt.kind !== "submitting") return;
     const attempt = submitted.attempt;
+    let writeFailure: CommandFailureDetail | undefined;
     const result = await submitAndRefreshTapBoard(
-      () => command(breweryId, tapBoardCommand(submitted), attempt.payload, attempt.requestId, expectedContext.current),
+      async () => {
+        const saved = await action.run(tapBoardCommand(submitted), attempt.payload, undefined, {
+          requestId: attempt.requestId, refresh: false, onFailure: detail => { writeFailure = detail; },
+        });
+        if (!saved) throw new Error(writeFailure?.message ?? "Tap action failed");
+      },
       loadLatest,
       () => setState(current => beginTapBoardRefresh(current)),
     );
     if (result.kind === "write_failed") {
       const error = result.error;
-      const status = error instanceof CommandResponseError ? error.status : null;
-      const code = error instanceof CommandResponseError ? error.code : undefined;
+      const status = writeFailure?.status ?? null;
+      const code = writeFailure?.code;
       let message = error instanceof Error ? error.message : "Tap action failed";
       let snapshot: TapBoardSnapshot | null = null;
       if (status === 409 && submitted.interval) {
-        message = error instanceof CommandResponseError ? error.message : "This keg was already closed. Reload the board before acting.";
+        message = writeFailure?.message ?? "This keg was already closed. Reload the board before acting.";
         try {
           snapshot = await loadLatest();
           if (snapshot) message = closingFact(snapshot.history, submitted.interval, timeZone) ?? message;
         }
         catch { /* keep the safe conflict copy returned by the close command */ }
       }
-      setState((current) => failTapBoardAttempt(snapshot ? replaceTapBoardSnapshot(current, snapshot) : current, status, message, retrying, code));
+      setState(current => failTapBoardAttempt(snapshot ? replaceTapBoardSnapshot(current, snapshot) : current,
+        writeFailure?.kind === "definitive" ? status : null, message, retrying, code));
       return;
     }
     setState((current) => completeTapBoardAttempt(current, result.snapshot, result.refreshError));

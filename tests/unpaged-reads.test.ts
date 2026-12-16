@@ -29,18 +29,15 @@ function unpagedReads(src: string): string[] {
 
 // Unpaged reads per file when the guard landed. Only ever lower these.
 const ALLOWED: Record<string, number> = {
-  "catalog.ts": 5,
+  "catalog.ts": 4,
   "chat.ts": 2,
   "compliance.ts": 5,
   "customers.ts": 1,
-  "delivery.ts": 1,
   "inventory.ts": 5,
-  "orders.ts": 8,
+  "orders.ts": 7,
   "packaging.ts": 8,
   "portal.ts": 5,
-  "production.ts": 12,
-  "purchasing.ts": 12,
-  "transfers.ts": 2,
+  "production.ts": 9,
 };
 
 describe("unpagedReads", () => {

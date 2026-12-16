@@ -92,7 +92,7 @@ describe("integration transport failure boundaries", () => {
     vi.spyOn(client, "findReceiptBill").mockRejectedValue(failure);
     const create = vi.spyOn(client, "createTransaction");
     await expect(postReceiptBill(ctx, receiptId, requestId, client)).rejects.toMatchObject({
-      status: 409, code: "conflict",
+      status: 409, code: "conflict", outcomeUnknown: true,
     });
     expect(create).not.toHaveBeenCalled();
     expect(boundary.recordBill).not.toHaveBeenCalled();

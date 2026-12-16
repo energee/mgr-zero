@@ -13,7 +13,7 @@ import { CommandRecovery } from "@/components/mgr/command-recovery";
 import { beginRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
 import { useExactCommand } from "@/components/mgr/views/pos-controls";
 import { readFileSync } from "node:fs";
-import { command } from "@/lib/commands/client";
+import { command, COMMAND_DATA_CHANGED } from "@/lib/commands/client";
 import { submitEvent } from "./helpers";
 let retrySaved: (id: string) => Promise<void>;
 let discardSaved: (id: string) => void;
@@ -76,6 +76,74 @@ it("only hands a committed result to the form receipt after success, including e
   await form!.submit(submitEvent().event);
   expect(ids[0]).toBe(ids[1]);
   expect(received).toEqual([receipt]);
+});
+
+it("replays a saved chat movement with its original provenance after the proposal unmounts", async () => {
+  const previewToken = "11111111-1111-4111-8111-111111111111";
+  const provenance = { origin: "chat" as const, conversationId: "conversation", previewToken };
+  const saved = beginRecovery(sessionStorage, renderedContext, "/inventory", "record_movement", { qty: 2 }, { requestId: previewToken, provenance }).attempt;
+  vi.stubGlobal("location", { pathname: "/inventory", reload: vi.fn() });
+  const fetch = vi.fn(async (_url, init) => {
+    expect(JSON.parse(init.body)).toMatchObject({ requestId: previewToken, input: saved.input, ...provenance });
+    return { status: 200, json: async () => ({ ok: true, data: { id: "original" } }) };
+  });
+  vi.stubGlobal("fetch", fetch);
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(previewToken);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
+});
+
+it("does not send a competing sheet action in the same render as submit", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const fetch = vi.fn(async () => { await promise; return { status: 200, json: async () => ({ ok: true, data: {} }) }; });
+  vi.stubGlobal("fetch", fetch);
+  let form!: { submit: (event: React.FormEvent) => Promise<void>; run: CommandAction["run"] };
+  function Harness() { form = useCommandForm("update_bin", { build: () => ({ name: "New name" }), reset: vi.fn() }); return null; }
+  renderToStaticMarkup(createElement(Harness));
+  const saving = form.submit(submitEvent().event);
+  expect(await form.run("delete_bin", { binId: "bin" })).toBe(false);
+  resolve();
+  await saving;
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("retains recovery when an error HTTP status carries a contradictory success envelope", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 502, json: async () => ({ ok: true, data: { id: "unconfirmed" } }) })));
+  const changed = vi.fn();
+  window.addEventListener(COMMAND_DATA_CHANGED, changed);
+  const success = vi.fn();
+  let action!: CommandAction;
+  function Harness() { action = useCommandAction(); return null; }
+  renderToStaticMarkup(createElement(Harness));
+  expect(await action.run("create_order", {}, success)).toBe(false);
+  expect(success).not.toHaveBeenCalled();
+  expect(readRecoveries(sessionStorage, renderedContext).map(row => row.name)).toEqual(["create_order"]);
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("retains and reports a rejected request when storage cleanup fails instead of rejecting the action promise", async () => {
+  const removeItem = sessionStorage.removeItem;
+  sessionStorage.removeItem = () => { throw new Error("Recovery storage is unavailable"); };
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 400, json: async () => ({ ok: false, error: { message: "Refused" } }) })));
+  let action!: CommandAction;
+  function Harness() { action = useCommandAction(); return null; }
+  renderToStaticMarkup(createElement(Harness));
+  try {
+    await expect(action.run("create_order", {})).resolves.toBe(false);
+    expect(readRecoveries(sessionStorage, renderedContext).map(row => row.name)).toEqual(["create_order"]);
+  } finally { sessionStorage.removeItem = removeItem; }
+});
+
+it("does not let stale global controls retry or discard a screen-owned saved request", async () => {
+  const saved = beginRecovery(sessionStorage, renderedContext, "/settings/import", "import_csv", { rows: [] }, { owner: { id: "import", data: [] } }).attempt;
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(saved.requestId);
+  discardSaved(saved.requestId);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(readRecoveries(sessionStorage, renderedContext)).toEqual([saved]);
 });
 
 it("keeps a sheet's submit from reaching an enclosing page form", async () => {
@@ -174,6 +242,24 @@ it("persists a dropped response before fetch, survives reload and auth rejection
   expect(values.size).toBe(0);
 });
 
+it("does not replay a request while the original response is still pending", async () => {
+  const { promise: response, resolve: finish } = Promise.withResolvers<void>();
+  const fetch = vi.fn(async () => {
+    await response;
+    return { status: 200, json: async () => ({ ok: true, data: {} }) };
+  });
+  vi.stubGlobal("fetch", fetch);
+  let action!: CommandAction;
+  function Harness() { action = useCommandAction(); return createElement(CommandRecovery); }
+  renderToStaticMarkup(createElement(Harness));
+  const send = action.run("submit_order", { orderId: "order" });
+  const [saved] = readRecoveries(sessionStorage, renderedContext);
+  const staleRetry = retrySaved(saved.requestId);
+  finish();
+  await Promise.all([send, staleRetry]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
+});
 it("reloads after global recovery so mounted forms cannot resubmit stale fields", async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };

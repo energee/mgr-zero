@@ -10,7 +10,8 @@ import { FermentationReadingActionsView, FermentationReadingView } from "@/compo
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import { parseGravity } from "@/lib/mgr/gravity-unit";
 
-const base = { occupancyId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", at: "2026-09-23T12:00:00.000Z", tempF: 66 };
+const noTemp = { occupancyId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", at: "2026-09-23T12:00:00.000Z" };
+const base = { ...noTemp, tempF: 66 };
 
 describe("fermentation reading bounds (#468)", () => {
   it("accepts normal readings", () => {
@@ -36,7 +37,6 @@ describe("fermentation reading bounds (#468)", () => {
   });
 
   it("temperature is optional when gravity or pH is given; a reading needs at least one value", () => {
-    const { tempF: _t, ...noTemp } = base;
     expect(fermentationReadingInput.safeParse({ ...noTemp, gravityPlato: 12 }).success).toBe(true);
     expect(fermentationReadingInput.safeParse({ ...noTemp, ph: 5.2 }).success).toBe(true);
     expect(fermentationReadingInput.safeParse(noTemp).success).toBe(false);

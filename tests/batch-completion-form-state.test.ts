@@ -4,6 +4,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BatchCompletionView, type BatchCompletionPreview } from "@/components/mgr/views/batch-completion";
 import { canCloseBatchCompletion, isCurrentBatchCompletionReview, batchCompletionAcknowledgement } from "@/lib/mgr/batch-completion-state";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+
+function completionSubmit(node: ReactNode): { disabled?: boolean; reason?: string | null } | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = completionSubmit(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement<{ children?: ReactNode; disabled?: boolean; reason?: string | null }>(node)) return undefined;
+  return node.type === IrreversibleSubmit ? node.props : completionSubmit(node.props.children);
+}
 
 describe("batch completion form attempt ownership", () => {
   it("#1401 announces a saved completion neutrally", () => {
@@ -39,6 +52,38 @@ describe("batch completion form attempt ownership", () => {
     expect(batchCompletionAcknowledgement({ inTankRequiresConfirmation: false, inTank: [{ vesselName: "FV-2", bbl: 0.04 }] })).toBeNull();
     expect(batchCompletionAcknowledgement({})).toBeNull();
   });
+  it("withholds completion and explains review after a preview fails or belongs to another batch", () => {
+    const stale: BatchCompletionPreview = {
+      batchId: "other", closedAt: null, baselineBbl: 10, packagedBbl: 9.5,
+      attributedBbl: 0, residualBbl: 0.5, thresholdBbl: 0.05, adjustmentId: null,
+      inTankBbl: 0.5, inTankRequiresConfirmation: true, inTank: [],
+    };
+    for (const preview of [null, stale]) {
+      const view = BatchCompletionView({
+        batches: [{ id: "selected", label: "Selected batch" }], open: true, onOpenChange: () => {},
+        batchId: "selected", preview, phase: "ready", error: null,
+        confirmInTank: true, onConfirmInTank: () => {}, onReview: () => {}, onSubmit: () => {},
+      });
+      expect(completionSubmit(view)).toMatchObject({ disabled: true, reason: expect.stringContaining("a current completion preview") });
+    }
+  });
+
+  it("requires acknowledgement of the reviewed tank loss even when a preview has loaded", () => {
+    const preview: BatchCompletionPreview = {
+      batchId: "batch", closedAt: null, baselineBbl: 10, packagedBbl: 9.5,
+      attributedBbl: 0, residualBbl: 0.5, thresholdBbl: 0.05, adjustmentId: null,
+      inTankBbl: 0.5, inTankRequiresConfirmation: true,
+      inTank: [{ occupancyId: "stay", vesselId: "tank", vesselName: "FV1", bbl: 0.5 }],
+    };
+    const view = (confirmed: boolean) => BatchCompletionView({
+      batches: [{ id: "batch", label: "Batch" }], open: true, onOpenChange: () => {},
+      batchId: "batch", preview, phase: "ready", error: null,
+      confirmInTank: confirmed, onConfirmInTank: () => {}, onReview: () => {}, onSubmit: () => {},
+    });
+    expect(completionSubmit(view(false))?.reason).toContain("Write off 0.5 bbl in FV1 as loss");
+    expect(completionSubmit(view(true))?.reason).toBeNull();
+  });
+
   it("keeps an in-flight or unknown command open so its exact request can be recovered", () => {
     expect(canCloseBatchCompletion("submitting")).toBe(false);
     expect(canCloseBatchCompletion("unknown")).toBe(false);

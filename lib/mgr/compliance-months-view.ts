@@ -4,6 +4,7 @@ import { cadenceOf, firstPeriodFrom, periodLabel, periodOver, type Cadence } fro
 import { formatDate } from "@/lib/date-format";
 import { bblFixed } from "@/lib/volume";
 import type { EmptyState } from "./empty-state";
+import { filingState, reportingBooksState } from "./reporting-workflow";
 
 export type ComplianceNavView = {
   key: string;
@@ -35,7 +36,7 @@ export const noLotMatch: EmptyState = { title: "No lots match" };
 const CADENCE_WORD: Record<Cadence, string> = { month: "monthly", quarter: "quarterly", year: "annual" };
 
 /** "open" while the books-opened day is still after `today` (the brewery's day), else "opened" (#1496). */
-export const booksVerb = (booksOpenedOn: string, today: string) => (booksOpenedOn > today ? "open" : "opened");
+export const booksVerb = (booksOpenedOn: string, today: string) => (reportingBooksState(booksOpenedOn, today) === "books_scheduled" ? "open" : "opened");
 
 /** A cadence lists no period while every recent one starts before the books
  *  opened (#987); the title names the first one MGR will report, and the
@@ -61,7 +62,7 @@ export function periodRow(key: string, filing: Filing | undefined, today: string
     return { key, title, detail: `Not filed · ${active ? "Ready to review" : "No activity"}`, tone: "w" };
   }
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";
-  return filing.needs_amendment
+  return filingState(filing) === "needs_amendment"
     ? { key, title, detail: `Needs amendment · ${filed}`, tone: "w" }
     : { key, title, detail: `${filed} · ${bblFixed(filing.figures.removals.taxable ?? 0)} taxpaid`, tone: "ok" };
 }

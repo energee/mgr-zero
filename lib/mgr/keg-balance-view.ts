@@ -7,6 +7,7 @@ export type KegBalanceRowView = {
   trailing: string;
   warning?: boolean;
   verb?: string;
+  returnBlockedReason?: string;
 };
 
 export type KegBalanceViewModel = {

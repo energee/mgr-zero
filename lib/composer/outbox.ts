@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { CommandResponseError } from "@/lib/commands/client";
-import { canRetireCommandFailure } from "@/lib/commands/failure";
+import { classifyCommandFailure } from "@/lib/commands/client";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
-import { fermentationReadingInput, fermentationReadingOfflinePolicy } from "@/lib/composer/offline-policy";
+import { fermentationReadingInput, fermentationReadingOfflinePolicy, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { hasAnyRole } from "@/lib/mgr/roles";
 
 
@@ -56,7 +55,7 @@ type OutboxTransport = (
 ) => Promise<unknown>;
 export type OutboxSendResult = { status: "sent" | "not_current" | OutboxAttempt["state"]; entry?: OutboxAttempt };
 
-const sends = new WeakMap<object, Map<string, { startedAt: number; pending: Promise<OutboxSendResult> }>>();
+const sends = new WeakMap<object, Map<string, { startedAt: number; scope: OfflineScope; pending: Promise<OutboxSendResult> }>>();
 
 // Persisted readings predate the role-array cutover. Upgrade their scope once
 // on load; this is a storage migration, not an accepted command/context shape.
@@ -114,7 +113,7 @@ function quarantine(storage: OutboxStorage, rejected: string[]) {
 export function outboxQuarantineNotice(storage: OutboxStorage): string | null {
   const count = readQuarantine(storage).length;
   if (count === 0) return null;
-  return `${count} unreadable offline reading${count === 1 ? " was" : "s were"} set aside and not sent. Re-enter ${count === 1 ? "it" : "them"} if still needed.`;
+  return `${count} unreadable offline reading${count === 1 ? " was" : "s were"} set aside and not sent. Check tank history before re-entering ${count === 1 ? "it" : "them"} if still needed.`;
 }
 
 /** Drops the quarantined raw entries once staff have seen the notice. */
@@ -223,19 +222,31 @@ export function readOutbox(storage: OutboxStorage): OutboxAttempt[] {
   migrateLegacyOutbox(storage);
   pruneRetired(storage);
   const entries: OutboxAttempt[] = [];
-  for (let index = 0; index < storage.length; index += 1) {
-    const key = storage.key(index);
+  const rejected: { key: string; raw: string }[] = [];
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+  for (const key of keys) {
     if (!key?.startsWith(OUTBOX_ENTRY_PREFIX)) continue;
+    const id = key.slice(OUTBOX_ENTRY_PREFIX.length);
+    if (isRetired(storage, id)) continue;
+    const raw = storage.getItem(key);
+    if (raw === null) continue; // Another tab may have retired it.
     let parsed: ParsedStoredAttempt;
-    try { parsed = parseStoredAttempt(JSON.parse(storage.getItem(key) ?? "")); }
-    catch { continue; } // One malformed row cannot hide or replace valid siblings.
-    const { entry, upgraded } = parsed;
-    if (key === entryKey(entry.id) && !isRetired(storage, entry.id)) {
-      // Persist before exposing a replayable entry. A write failure retains the
-      // original row and surfaces instead of silently hiding an uncertain read.
-      if (upgraded) writeAttempt(storage, entry);
-      entries.push(entry);
+    try {
+      parsed = parseStoredAttempt(JSON.parse(raw));
+      if (parsed.entry.id !== id) throw new Error("key mismatch");
+    } catch {
+      rejected.push({ key, raw });
+      continue;
     }
+    const { entry, upgraded } = parsed;
+    // Persist before exposing a replayable entry. A write failure retains the
+    // original row and surfaces instead of silently hiding an uncertain read.
+    if (upgraded) writeAttempt(storage, entry);
+    entries.push(entry);
+  }
+  quarantine(storage, rejected.map(item => item.raw));
+  for (const { key, raw } of rejected) {
+    if (storage.getItem(key) === raw) storage.removeItem(key);
   }
   return entries.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.id.localeCompare(b.id));
 }
@@ -281,12 +292,12 @@ export function visibleOutbox(entries: OutboxAttempt[], scope: Pick<OfflineScope
 }
 
 function replaceAttempt(storage: OutboxStorage, replacement: OutboxAttempt | null, id: string, startedAt?: number) {
+  // Neither a late failure nor a late success may mutate a reused identity
+  // after its retirement guard has expired.
+  if (startedAt !== undefined && Date.now() - startedAt >= OUTBOX_RETIREMENT_MAX_AGE_MS) return;
   const current = storedAttempt(storage, id);
   if (!current) return;
   if (replacement) {
-    // An expired marker may be pruned only after this generation is old
-    // enough that its late result can no longer mutate durable state.
-    if (startedAt !== undefined && Date.now() - startedAt >= OUTBOX_RETIREMENT_MAX_AGE_MS) return;
     const parsed = attemptSchema.parse(replacement);
     if (!sameImmutableAttempt(current, parsed)) throw new Error("Outbox request identity changed.");
     writeAttempt(storage, parsed);
@@ -305,7 +316,7 @@ async function sendOne(storage: OutboxStorage, id: string, scope: OfflineScope, 
     replaceAttempt(storage, denied, id);
     return { status: "permission_changed", entry: denied };
   }
-  if (entry.state === "fix" || entry.state === "permission_changed") return { status: entry.state, entry };
+  if (entry.state === "fix") return { status: entry.state, entry };
 
   const previouslyUncertain = entry.hadUncertainOutcome;
   const sending = { ...entry, attempts: entry.attempts + 1, state: "uncertain" as const, hadUncertainOutcome: true, lastError: undefined };
@@ -317,15 +328,15 @@ async function sendOne(storage: OutboxStorage, id: string, scope: OfflineScope, 
     await send(entry.scope.breweryId, entry.name, entry.input, entry.requestId, {
       actorId: entry.scope.actorId, breweryId: entry.scope.breweryId,
     });
-    replaceAttempt(storage, null, id);
+    replaceAttempt(storage, null, id, startedAt);
     return { status: "sent" };
   } catch (error) {
-    const status = error instanceof CommandResponseError ? error.status : null;
-    const code = error instanceof CommandResponseError ? error.code : undefined;
-    const definitive = status !== null && canRetireCommandFailure(status, previouslyUncertain, code);
+    // classifyCommandFailure also keeps a response marked outcomeUnknown uncertain.
+    const failure = classifyCommandFailure(error, previouslyUncertain);
+    const definitive = failure.kind === "definitive";
     // A known admission refusal ran no command and needs no edit to the reading.
     let state: OutboxAttempt["state"] = "uncertain";
-    if (definitive) state = status === 429 || status === 503 ? "queued" : "fix";
+    if (definitive) state = failure.status === 429 || failure.status === 503 ? "queued" : "fix";
     const failed = { ...sending, state, hadUncertainOutcome: !definitive, lastError: failureMessage(error) };
     replaceAttempt(storage, failed, id, startedAt);
     return { status: failed.state, entry: failed };
@@ -336,16 +347,51 @@ export function sendOutboxAttempt(storage: OutboxStorage, id: string, scope: Off
   let active = sends.get(storage as object);
   if (!active) { active = new Map(); sends.set(storage as object, active); }
   const existing = active.get(id);
-  if (existing) return existing.pending;
+  if (existing) {
+    if (existing.scope.actorId !== scope.actorId || existing.scope.breweryId !== scope.breweryId) {
+      return Promise.resolve<OutboxSendResult>({ status: "not_current" });
+    }
+    return existing.pending;
+  }
   const startedAt = Date.now();
-  const pending = sendOne(storage, id, scope, send, startedAt).finally(() => active!.delete(id));
-  active.set(id, { startedAt, pending });
+  // Not Promise.withResolvers: supported Safari (before 17.4) and Chrome (before 119) lack it.
+  let resolve!: (result: OutboxSendResult) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<OutboxSendResult>((onResult, onError) => { resolve = onResult; reject = onError; });
+  const pending = promise.finally(() => active!.delete(id));
+  // Writing the uncertain state notifies subscribers synchronously. Reserve
+  // the identity first so a reentrant flusher joins this send.
+  active.set(id, { startedAt, scope, pending });
+  void sendOne(storage, id, scope, send, startedAt).then(resolve, reject);
   return pending;
 }
 
 export async function flushOutbox(storage: OutboxStorage, scope: OfflineScope, send: OutboxTransport) {
-  const entries = visibleOutbox(readOutbox(storage), scope).filter((entry) => entry.state === "queued" || entry.state === "uncertain");
+  // Queued/uncertain entries still enter sendOne after a demotion so it can
+  // persist permission_changed without sending anything.
+  const entries = visibleOutbox(readOutbox(storage), scope).filter(entry =>
+    readingRecoveryActions(entry.state).retryable
+    || entry.state === "permission_changed" && hasAnyRole(scope.roles, fermentationReadingOfflinePolicy.roles));
   return Promise.all(entries.map((entry) => sendOutboxAttempt(storage, entry.id, scope, send)));
+}
+
+const readingStatus = {
+  queued: "Waiting for a connection",
+  uncertain: "Result unknown. Retry the exact reading or check the tank history before starting over.",
+  fix: "Review the reading before saving a corrected copy.",
+  permission_changed: "Your role changed. This reading cannot be sent.",
+};
+
+export function readingOutboxRow(entry: OutboxAttempt, roles?: OfflineScope["roles"]) {
+  const { retryable, fixable } = readingRecoveryActions(entry.state, roles);
+  const { occupancyId } = entry.input;
+  let status = entry.lastError ? `${readingStatus[entry.state]} ${entry.lastError}` : readingStatus[entry.state];
+  if (entry.state === "permission_changed" && retryable) status = "Your permission is restored. Retry the exact saved reading.";
+  if (roles !== undefined && !hasAnyRole(roles, fermentationReadingOfflinePolicy.roles)) status = "Your current roles cannot send this reading.";
+  return {
+    id: entry.id, label: entry.label, retryable, status,
+    fixHref: fixable && occupancyId ? `/cellar/${occupancyId}/reading?fixReading=${entry.id}` : undefined,
+  };
 }
 
 export function outboxDiscardConfirmation(entries: OutboxAttempt[]) {
@@ -356,5 +402,8 @@ export function discardOutbox(storage: OutboxStorage, scope: OfflineScope, ids: 
   const selected = visibleOutbox(readOutbox(storage), scope).filter((entry) => ids.includes(entry.id));
   const expected = outboxDiscardConfirmation(selected);
   if (selected.length === 0 || confirmation !== expected) throw new Error("Named discard confirmation is required.");
+  if (selected.some(entry => sends.get(storage as object)?.has(entry.id))) {
+    throw new Error("A selected reading is still being sent. Wait for its outcome before discarding it.");
+  }
   for (const entry of selected) retireAttempt(storage, entry.id);
 }

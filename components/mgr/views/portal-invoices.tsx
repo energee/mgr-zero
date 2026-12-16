@@ -28,7 +28,7 @@ export function PortalInvoicesView({
     <>
       {E.hd("Invoices")}
       {model.empty
-        ? E.blank(model.empty)
+        ? E.blank((pagination?.currentPage ?? 1) > 1 ? { title: "No invoices on this page" } : model.empty)
         : model.rows.map((row) => (
           <Fragment key={row.key}>
             {linkRows ? liveRow(row) : E.row(row.title, row.unpaid ? `${row.detail} · ${row.total}` : row.detail, row.unpaid ? E.act("Pay", "info") : row.total, row.tone)}
