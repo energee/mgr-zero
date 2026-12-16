@@ -22,6 +22,7 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
       const query = {
         select(_columns: string, options?: { count?: string }) { counted = options?.count === "exact"; return query; },
         eq(column: string, value: unknown) { rows = rows.filter(row => row[column] === value); return query; },
+        gt(column: string, value: number) { rows = rows.filter(row => Number(row[column]) > value); return query; },
         in(column: string, values: unknown[]) { rows = rows.filter(row => values.includes(row[column])); return query; },
         is(column: string, value: null) { rows = rows.filter(row => row[column] === value); return query; },
         not(column: string, _op: "is", value: null) { rows = rows.filter(row => row[column] !== value); return query; },

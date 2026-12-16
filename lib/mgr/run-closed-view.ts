@@ -16,7 +16,7 @@ export type HeelOccupancy = { occupancy_id: string; vessel_name: string | null; 
 /** The closed run's prompt to complete its batch, or null. Complete batch writes off the beer
  *  in every open tank of the batch, so the prompt weighs them all (list_occupancies, open
  *  occupancies only) against HEEL_BBL. It stays quiet while an unfinished run
- *  (list_packaging_runs) draws on the batch, since complete_batch refuses then. An ended
+ *  (get_packaging_tanks.planned) draws on the batch, since complete_batch refuses then. An ended
  *  occupancy means the batch was completed or the beer moved on: no prompt. */
 export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupancy[], unfinishedRuns: { occupancy_id: string | null }[]) {
   const batchId = occupancies.find(o => o.occupancy_id === occupancyId)?.batch_id;

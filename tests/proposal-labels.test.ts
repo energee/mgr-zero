@@ -2,12 +2,12 @@
 // so every id on the card must read as a name. The coverage test at the end is
 // what scorecard row U6 in docs/plans/agent-access.md measures.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial } from "./helpers";
+import { admin, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial } from "./helpers";
 import { listTools, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { leafFields } from "@/lib/mgr/api-schema";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { CLEARED_WHEN_OMITTED, idFieldKinds, labelProposal, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
+import { CLEARED_WHEN_OMITTED, idFieldKinds, labelProposal, labelProposals, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
 let adminCtx: Ctx;
@@ -187,6 +187,44 @@ describe("labelProposal", () => {
 
   it("refuses a command that is not registered, because it has no schema to walk", async () => {
     await expect(labelProposal(adminCtx, "no_such_command", {})).rejects.toThrow("unknown command no_such_command");
+  });
+
+  it("batches card names and reuses the edited record's name without mixing each card's before", async () => {
+    const vendorA = (await ins("vendors", { brewery_id: adminCtx.breweryId, name: "Vendor A", email: "a@example.com" })).id;
+    const vendorB = (await ins("vendors", { brewery_id: adminCtx.breweryId, name: "Vendor B", email: "b@example.com" })).id;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const cards = await labelProposals(adminCtx, [
+      { command: "upsert_vendor", input: { id: vendorA, name: "New A" } },
+      { command: "upsert_vendor", input: { id: vendorB.toUpperCase(), name: "New B" } },
+      { command: "create_purchase_order", input: { vendorId: vendorA, lines: [] } },
+      { command: "upsert_vendor", input: { id: vendorA, name: "Approved A" }, before: false },
+    ]);
+    expect(cards[0]).toContainEqual(expect.objectContaining({ field: "id", value: "Vendor A" }));
+    expect(cards[0]).toContainEqual(expect.objectContaining({ field: "email", before: "a@example.com", value: null }));
+    expect(cards[1]).toContainEqual(expect.objectContaining({ field: "name", before: "Vendor B", value: "New B" }));
+    expect(cards[2]).toContainEqual(expect.objectContaining({ field: "vendorId", value: "Vendor A" }));
+    expect(cards[3].find(row => row.field === "name")).not.toHaveProperty("before");
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes("/rest/v1/vendors"))).toHaveLength(1);
+  });
+
+  it("keeps input-scoped membership names separate across cards", async () => {
+    const other = await seedCustomer(adminCtx.breweryId, { name: "Other buyer" });
+    const buyer = await makeCustomerUser(customerId);
+    const cards = await labelProposals(adminCtx, [
+      { command: "revoke_customer_user", input: { customerId, userId: buyer.id } },
+      { command: "revoke_customer_user", input: { customerId: other.customerId, userId: buyer.id } },
+    ]);
+    expect(cards[0].find(row => row.field === "userId")).toMatchObject({ value: buyer.email });
+    expect(cards[1].find(row => row.field === "userId")).toMatchObject({ warning: true, value: `Unrecognised record ${buyer.id}` });
+  });
+
+  it("keeps every edited record and name across more than 1000 cards", async () => {
+    const vendors = Array.from({ length: 1001 }, (_, n) => ({ id: crypto.randomUUID(), brewery_id: adminCtx.breweryId, name: `Batch vendor ${n}` }));
+    const inserted = await admin.from("vendors").insert(vendors);
+    if (inserted.error) throw inserted.error;
+    const cards = await labelProposals(adminCtx, vendors.map(vendor => ({ command: "upsert_vendor", input: { id: vendor.id, name: "Renamed" } })));
+    expect(cards.map(card => card.find(row => row.field === "id")?.value)).toEqual(vendors.map(vendor => vendor.name));
+    expect(cards.map(card => card.find(row => row.field === "name")?.before)).toEqual(vendors.map(vendor => vendor.name));
   });
 
   it("reads one kind in one query, however many ids it has", async () => {

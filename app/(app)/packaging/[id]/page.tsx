@@ -53,23 +53,21 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || !!run.closed_at;
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = !!run.closed_at && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [occupancies, locations, bins, today, closePlan, materialHistory] = (await Promise.all([
-    picking || askHeel ? runCommand("list_occupancies", {}, ctx) : [],
+  const [tanks, locations, bins, today, closePlan, materialHistory] = (await Promise.all([
+    picking || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     run.closed_at ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
-  ])) as [HeelOccupancy[], Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }];
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }];
+  const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   const title = runNo(run.run_no);
   if (run.closed_at) {
-    // list_packaging_runs also prices each run's material shortages, so it is read only once the tanks show a heel.
-    const heel = askHeel && heelPrompt(run.occupancy_id, occupancies, [])
-      ? heelPrompt(run.occupancy_id, occupancies, await runCommand("list_packaging_runs", {}, ctx) as { occupancy_id: string | null }[])
-      : null;
+    const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
         model={{
