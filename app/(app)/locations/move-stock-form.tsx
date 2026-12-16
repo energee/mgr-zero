@@ -6,6 +6,7 @@
 
 import { binStockKey, selectedBinStock } from "@/lib/movement-form";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { MoveStockFields } from "@/components/mgr/views/location-bins";
@@ -22,6 +23,8 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
   // The database refuses a move larger than the source bin holds (#451); the
   // form stops it first with the same bound.
   const valid = selected && value.toBinId && value.toBinId !== selected.bin_id && amount > 0 && Number.isFinite(amount) && amount <= Number(selected.qty) && (selected.kind !== "keg" || Number.isInteger(amount));
+  const binNames = new Map(bins.map(b => [b.id, b.name]));
+  const binName = (id: string) => binNames.get(id) ?? "Unknown bin";
   const form = useCommandForm("move_stock_bin", {
     build: () => ({
       skuId: selected?.kind === "sku" ? selected.stock_id : undefined,
@@ -33,9 +36,11 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
       qty: amount, fromBinId: selected?.bin_id, toBinId: value.toBinId, note: value.note || undefined,
     }),
     reset: () => setValue(EMPTY),
+    // The bin rows behind the sheet count kinds of stock, not quantities, so a move into a bin that already
+    // holds the stock changes nothing there. This runs before reset, with the values submitted; `selected`
+    // is set whenever the form can submit.
+    onSuccess: () => toast.success(`Moved ${amount} ${selected?.unit} of ${selected?.name} to ${binName(value.toBinId)}`),
   });
-  const binNames = new Map(bins.map(b => [b.id, b.name]));
-  const binName = (id: string) => binNames.get(id) ?? "Unknown bin";
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Move stock" trigger={<Button>Move stock</Button>}>
     <form className="flex flex-col gap-4" onSubmit={e => { if (!valid) { e.preventDefault(); return; } void form.submit(e); }}>
       <MoveStockFields value={value} onChange={setValue} options={{

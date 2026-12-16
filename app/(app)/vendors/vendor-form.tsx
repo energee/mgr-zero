@@ -5,6 +5,7 @@
 
 import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
@@ -32,6 +33,9 @@ export function VendorForm({ vendor }: { vendor?: Vendor }) {
     validationFields: ["name", "email", "phone", "leadTimeDays"],
     build,
     reset: () => { setName(vendor?.name ?? ""); setEmail(vendor?.email ?? ""); setPhone(vendor?.phone ?? ""); setTerms(vendor?.payment_terms ?? "net30"); setLead(vendor?.lead_time_days?.toString() ?? ""); setValidationAttempted(false); },
+    // The Vendors list row shows the name, status, lead times and contract count, so a changed email, phone
+    // or terms leaves the list looking the same.
+    onSuccess: () => toast.success("Vendor saved"),
   });
   const trigger = vendor ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm">Add vendor</Button>;
   return (

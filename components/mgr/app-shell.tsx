@@ -6,6 +6,9 @@
 // itself in a tooltip, and the sub-items fold away (#305)); below md the sidebar is hidden and a bottom tab bar with
 // 48px targets and safe-area padding takes over. Breakpoints are viewport
 // media queries. (pointer: coarse) sizing comes from app/globals.css.
+// No link here prefetches. No route has a loading boundary, so a prefetch
+// brings back nothing a click can use, and these links are on every page
+// (docs/plans/hosted-latency.md, decision D1). The guide link opens a new tab.
 "use client";
 
 import { Fragment } from "react";
@@ -72,7 +75,7 @@ export function AppShell({ brand, items, headerRight, composer, sidebarOpen, chi
                   return (
                     <SidebarMenuItem key={tab.label}>
                       <SidebarMenuButton asChild tooltip={tab.label} isActive={tabActive} className={cn(railActive && "group-data-[collapsible=icon]:bg-sidebar-accent group-data-[collapsible=icon]:font-medium group-data-[collapsible=icon]:text-sidebar-accent-foreground")}>
-                        <Link href={tab.href} aria-current={tabActive ? "page" : undefined}>{tab.icon && <Icon icon={tab.icon} />}<span>{tab.label}</span></Link>
+                        <Link prefetch={false} href={tab.href} aria-current={tabActive ? "page" : undefined}>{tab.icon && <Icon icon={tab.icon} />}<span>{tab.label}</span></Link>
                       </SidebarMenuButton>
                       {!leaf && (
                         <SidebarMenuSub>
@@ -82,7 +85,7 @@ export function AppShell({ brand, items, headerRight, composer, sidebarOpen, chi
                               {kids.map((c) => (
                                 <SidebarMenuSubItem key={c.href}>
                                   <SidebarMenuSubButton asChild isActive={c === child}>
-                                    <Link href={c.href} aria-current={c === child ? "page" : undefined}>{c.label}</Link>
+                                    <Link prefetch={false} href={c.href} aria-current={c === child ? "page" : undefined}>{c.label}</Link>
                                   </SidebarMenuSubButton>
                                 </SidebarMenuSubItem>
                               ))}
@@ -110,7 +113,7 @@ export function AppShell({ brand, items, headerRight, composer, sidebarOpen, chi
             {/* Opens the guide section for this page (#1741); absent where the map has no entry. */}
             {guideHref && (
               <Button variant="ghost" size="icon-sm" className="text-muted-foreground" asChild>
-                <Link href={guideHref} target="_blank" rel="noopener noreferrer" aria-label="Help for this page (opens in a new tab)"><Icon icon={HelpCircleIcon} /></Link>
+                <Link prefetch={false} href={guideHref} target="_blank" rel="noopener noreferrer" aria-label="Help for this page (opens in a new tab)"><Icon icon={HelpCircleIcon} /></Link>
               </Button>
             )}
             {headerRight}
@@ -143,6 +146,7 @@ function PhoneNavigation({ items, active, className }: { items: readonly NavItem
       {items.map((t) => (
         <Link
           key={t.label}
+          prefetch={false}
           href={t.href}
           aria-current={t.label === active ? "page" : undefined}
           className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5", t.label === active ? "font-medium text-foreground" : "text-muted-foreground")}

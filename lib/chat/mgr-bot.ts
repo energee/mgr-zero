@@ -53,22 +53,44 @@ export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line 
   + "Say only what a tool result confirmed. "
   + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
 
-export const slackReply = z.strictObject({
-  purpose: z.enum(["clarify", "confirm", "proposal"]),
+/** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
+export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed” and “Logged a feature request”. MGR writes them.";
+
+/** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
+export function plainLine(max: number) {
   // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
-  text: z.string().trim().min(1).max(SLACK_REPLY_MAX).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
-    "Use one line of plain text without mentions or links.")
-    .describe(`${SLACK_REPLY_STYLE} For proposals, give only the words after “I proposed”, like “adding West as a warehouse”.`),
+  return z.string().trim().min(1).max(max).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
+    "Use one line of plain text without mentions or links.");
+}
+
+export const slackReply = z.strictObject({
+  purpose: z.enum(["clarify", "confirm", "proposal", "feature"]),
+  text: plainLine(SLACK_REPLY_MAX)
+    // Whatever the purpose, the model gives only the words after the claim, so it cannot write the claim itself.
+    .refine(text => !SLACK_CLAIM.test(text), SLACK_CLAIM_REFUSAL)
+    .describe(`${SLACK_REPLY_STYLE} For proposals, give only the words after “I proposed”, like “adding West as a warehouse”. `
+    + "For feature requests, give only the words after “Logged a feature request:”, like “several additions at once on the additions page”."),
+  // The server fills these from the run. A model never supplies them.
   proposalId: z.uuid().optional(),
+  featureIssue: z.number().int().positive().optional(),
 });
 export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_check_mark"]) });
 
 type Reply = z.infer<typeof slackReply>;
+/** MGR writes the claim around the model's words, so a reply can only report a proposal or a feature request that exists. */
 function replyText(reply: Reply) {
-  if (reply.purpose !== "proposal") return reply.text;
-  if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
   const text = reply.text.replace(/[.!?…]+$/, "");
-  return `I proposed ${text}. It needs approval in MGR.`;
+  switch (reply.purpose) {
+    case "proposal":
+      if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
+      return `I proposed ${text}. It needs approval in MGR.`;
+    case "feature":
+      if (!reply.featureIssue) throw new CommandError("Log the feature request for this thread first.");
+      return `Logged a feature request: ${text}.`;
+    default:
+      return reply.text;
+  }
 }
 
 export async function handleSlackMessage(ctx: Ctx, messageId: string) {

@@ -179,14 +179,18 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           </div>;
         })}</Fragment>)}
       </fieldset>
-      {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
-      {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount; entered quantities will be cleared.</CommandFormMessage>}
-      {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
       {/* Record count stays in view down a long worksheet, beside what it still needs; that
           sentence goes to the next uncounted bucket (as Prep's goes to its line). The shadow paints
           the page's bottom padding, so no row shows under the bar (as the Brand footer does);
-          the margin keeps that shadow off whatever follows the worksheet. */}
+          the margin keeps that shadow off whatever follows the worksheet. A refused count's
+          message is in the bar too, on its own row: after the worksheet it would be below the
+          screen, far from the button that was tapped. */}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)] [&_button]:min-h-11">
+        <div className="basis-full empty:hidden">
+          {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
+          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount; entered quantities will be cleared.</CommandFormMessage>}
+          {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+        </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
         {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : state.attempt.kind === "submitting" ? "Recording…" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting",
           reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}

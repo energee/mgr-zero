@@ -5,7 +5,9 @@
 "use client";
 
 import { useSimilarNames } from "@/components/mgr/similar-names";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
 import { CustomerAccountFields, CustomerLicenseField, CustomerPaymentTermsField, CustomerSaleChannelField, CustomerTaxTreatmentField } from "@/components/mgr/views/customer";
 import { Button } from "@/components/ui/button";
@@ -14,6 +16,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { CustomerType, PaymentTerm } from "@/lib/mgr/enums";
 import { customerNameError, customerStateReason, type CustomerEditValues } from "@/lib/mgr/customer-view";
 import { paymentTermLabel } from "@/lib/mgr/labels";
+import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import type { TaxTreatment } from "@/lib/mgr/tax-treatments";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -79,6 +82,7 @@ export function CustomerForm({
   const touched = useTouchedLines(false);
   const nameError = customerNameError(name);
   const similar = useSimilarNames("customer", customer);
+  const router = useRouter();
   const form = useCommandForm("upsert_customer", {
     validationFields: ["name", "alias", "country", "state", "saleChannelId", "licenseNumber"],
     build: () => upsertCustomerInput({ name, alias, type, country, state, saleChannelId, licenseNumber, paymentTerms, taxTreatment }, customer?.id),
@@ -93,6 +97,12 @@ export function CustomerForm({
       setPaymentTerms(customer?.paymentTerms ?? "net30");
       setTaxTreatment(customer?.taxTreatment ?? "");
     },
+    // A searched list leaves out a new customer whose name misses the search, and ship-tos are added on the
+    // customer itself, so the message opens it over the list as a row link does. The search is read at the
+    // click, so one changed while the message is up is kept.
+    onSuccess: isEdit ? undefined : data => toast.success("Customer created", {
+      action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, (data as { id: string }).id), { scroll: false }) },
+    }),
   });
 
   const stateReason = customerStateReason({ country, state });
