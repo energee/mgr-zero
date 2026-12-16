@@ -38,7 +38,7 @@ const AUTHENTICATED_RPCS = [
   "get_square_connected(uuid)",
   "get_pos_menu_item(uuid,text,uuid,uuid)",
   "list_chat_user_links(uuid)",
-  "set_brewery_operating_defaults(uuid,integer,uuid,integer)",
+  "set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean)",
   "set_brewery_books_opened_on(uuid,date,uuid)",
   "correct_reporting_basis(uuid,date,date,text,uuid)",
   "list_compliance_active_months(uuid,date,date)",

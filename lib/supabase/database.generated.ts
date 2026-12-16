@@ -325,14 +325,14 @@ isOneToOne: false
                   ]
                 },"brands": {
                   Row: {
-                    "abv": number | null,"alias": string | null,"brewery_id": string,"category": string | null,"created_at": string,"description": string | null,"hops": string | null,"id": string,"name": string,"price_group_id": string | null,"style_id": string | null,"ttb_tax_class": string
+                    "abv": number | null,"alias": string | null,"brewery_id": string,"category": string | null,"created_at": string,"description": string | null,"hops": string | null,"id": string,"label_material_id": string | null,"name": string,"price_group_id": string | null,"style_id": string | null,"ttb_tax_class": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "abv"?: number | null,"alias"?: string | null,"brewery_id": string,"category"?: string | null,"created_at"?: string,"description"?: string | null,"hops"?: string | null,"id"?: string,"name": string,"price_group_id"?: string | null,"style_id"?: string | null,"ttb_tax_class"?: string
+                    "abv"?: number | null,"alias"?: string | null,"brewery_id": string,"category"?: string | null,"created_at"?: string,"description"?: string | null,"hops"?: string | null,"id"?: string,"label_material_id"?: string | null,"name": string,"price_group_id"?: string | null,"style_id"?: string | null,"ttb_tax_class"?: string
                   }
                   Update: {
-                    "abv"?: number | null,"alias"?: string | null,"brewery_id"?: string,"category"?: string | null,"created_at"?: string,"description"?: string | null,"hops"?: string | null,"id"?: string,"name"?: string,"price_group_id"?: string | null,"style_id"?: string | null,"ttb_tax_class"?: string
+                    "abv"?: number | null,"alias"?: string | null,"brewery_id"?: string,"category"?: string | null,"created_at"?: string,"description"?: string | null,"hops"?: string | null,"id"?: string,"label_material_id"?: string | null,"name"?: string,"price_group_id"?: string | null,"style_id"?: string | null,"ttb_tax_class"?: string
                   }
                   Relationships: [
                     {
@@ -347,6 +347,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "catalog_categories"
       referencedColumns: ["brewery_id","name"]
+    },{
+      foreignKeyName: "brands_label_material_id_brewery_id_fkey"
+      columns: ["label_material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "material_unit_costs"
+      referencedColumns: ["material_id","brewery_id"]
+    },{
+      foreignKeyName: "brands_label_material_id_brewery_id_fkey"
+      columns: ["label_material_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "materials"
+      referencedColumns: ["id","brewery_id"]
     },{
       foreignKeyName: "brands_price_group_id_brewery_id_fkey"
       columns: ["price_group_id","brewery_id"]
@@ -505,17 +517,23 @@ isOneToOne: false
                   ]
                 },"breweries": {
                   Row: {
-                    "agents_enabled": boolean,"books_opened_on": string | null,"closed_at": string | null,"created_at": string,"customer_phone": string | null,"days_to_package": number,"fermentation_reading_due_hours": number,"gravity_unit": string,"id": string,"name": string,"pallet_rules": NonNullable<Json>,"portal_fulfillment_location_id": string | null,"release_cap_lift_days": number,"release_digest_dow": number | null,"release_max_share_pct": number,"release_open_pct": number,"release_order_by_days": number,"release_share_window_days": number | null,"release_stock_multiplier": number,"settings": NonNullable<Json>,"suggestions_enabled": boolean,"timezone": string,"ttb_registry_no": string | null
+                    "agents_enabled": boolean,"books_opened_on": string | null,"closed_at": string | null,"created_at": string,"customer_phone": string | null,"days_to_package": number,"fermentation_reading_due_hours": number,"gravity_unit": string,"id": string,"label_price_per_1000_cents": number | null,"label_vendor_id": string | null,"name": string,"pallet_rules": NonNullable<Json>,"portal_fulfillment_location_id": string | null,"release_cap_lift_days": number,"release_digest_dow": number | null,"release_max_share_pct": number,"release_open_pct": number,"release_order_by_days": number,"release_share_window_days": number | null,"release_stock_multiplier": number,"settings": NonNullable<Json>,"suggestions_enabled": boolean,"timezone": string,"ttb_registry_no": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"gravity_unit"?: string,"id"?: string,"name": string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
+                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"gravity_unit"?: string,"id"?: string,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name": string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
                   }
                   Update: {
-                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"gravity_unit"?: string,"id"?: string,"name"?: string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
+                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"gravity_unit"?: string,"id"?: string,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name"?: string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "breweries_label_vendor_id_id_fkey"
+      columns: ["label_vendor_id","id"]
+isOneToOne: false
+      referencedRelation: "vendors"
+      referencedColumns: ["id","brewery_id"]
+    },{
       foreignKeyName: "breweries_portal_fulfillment_location_id_id_fkey"
       columns: ["portal_fulfillment_location_id","id"]
 isOneToOne: false
@@ -6261,7 +6279,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_request_id": string,"p_unit": string }; Returns: Json
                            },
 "set_brewery_operating_defaults":
-{ Args: { "p_brewery": string,"p_days_to_package"?: number,"p_reading_due_hours": number,"p_request_id": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_days_to_package"?: number,"p_label_price_per_1000_cents"?: number,"p_label_vendor"?: string,"p_reading_due_hours": number,"p_request_id": string,"p_set_label"?: boolean }; Returns: Json
                            },
 "set_brewery_quiet_hours":
 { Args: { "p_brewery": string,"p_end": string,"p_installation": string,"p_request_id": string,"p_start": string }; Returns: Json
