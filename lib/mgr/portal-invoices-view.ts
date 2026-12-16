@@ -49,11 +49,12 @@ export function toPortalInvoicesViewProps({ invoices }: PortalInvoicesSnapshot):
       const status = portalInvoiceStatus(inv);
       // Review is still owed: it keeps the row's link to the invoice page, which says why.
       const unpaid = status === "Unpaid" || status === "Review";
+      const due = status === "Unpaid" && inv.due_on ? ` · due ${formatDate(inv.due_on)}` : "";
       return {
         key: inv.id,
         title: docNo(credit ? "CM" : "INV", inv.invoice_no, credit ? "Credit memo" : "Invoice"),
-        // The status word in lower case; an unpaid invoice with a due date names the date instead.
-        detail: status === "Unpaid" && inv.due_on ? `due ${formatDate(inv.due_on)}` : status.toLowerCase(),
+        // The status word in lower case; an unpaid invoice with a due date adds the date.
+        detail: `${status.toLowerCase()}${due}`,
         total: money(total),
         href: `/portal/invoices/${inv.id}`,
         unpaid,

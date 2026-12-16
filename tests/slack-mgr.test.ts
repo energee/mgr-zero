@@ -524,9 +524,10 @@ describe("MGR bot", () => {
   });
 
   it("rejects broadcasts, markup, arbitrary reactions and destination overrides", () => {
-    for (const text of ["@channel", "@here", "<!channel>", "<!here>", "X".repeat(501), "*bold*"]) {
+    for (const text of ["@channel", "@here", "<!channel>", "<!here>", "X".repeat(201), "*bold*"]) {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
+    expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(200) }).success).toBe(true);
     expect(slackReply.safeParse({ purpose: "confirm", text: "Got it", channel: "D1" }).success).toBe(false);
     expect(slackReaction.safeParse({ emoji: "fire" }).success).toBe(false);
   });

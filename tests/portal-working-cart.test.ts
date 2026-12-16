@@ -20,13 +20,23 @@ describe("portal working cart (#710)", () => {
   it("round-trips fields and raw quantities", () => {
     const { storage } = memory();
     saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3", "sku-lager": "" } }, items, NOW);
-    expect(restoreWorkingCart(storage, scope, items, shipTos, NOW + 1000)).toEqual({ fields, qty: { "sku-ipa": "3" }, offers: {}, shipWith: {}, removed: [] });
+    expect(restoreWorkingCart(storage, scope, items, shipTos, NOW + 1000)).toEqual({ fields, qty: { "sku-ipa": "3" }, offers: {}, shipWith: {}, removed: [], releasesClosed: [] });
   });
 
   it("keeps the release a line orders from; stock lines keep none", () => {
     const { storage } = memory();
     saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3", "sku-lager": "1" }, offers: { "sku-ipa": "release-1", "sku-lager": "" } }, items, NOW);
-    expect(restoreWorkingCart(storage, scope, items, shipTos, NOW)?.offers).toEqual({ "sku-ipa": "release-1" });
+    const offered = [{ ...items[0], releases: [{ releaseId: "release-1" }] }, items[1]];
+    expect(restoreWorkingCart(storage, scope, offered, shipTos, NOW)).toMatchObject({ offers: { "sku-ipa": "release-1" }, releasesClosed: [] });
+  });
+
+  it("names a line whose release closed since the cart was kept, and drops that release, as a draft does", () => {
+    const { storage } = memory();
+    saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3", "sku-lager": "0" }, offers: { "sku-ipa": "release-1", "sku-lager": "release-2" } }, items, NOW);
+    const restored = restoreWorkingCart(storage, scope, [{ ...items[0], releases: [] }, items[1]], shipTos, NOW);
+    expect(restored?.releasesClosed).toEqual(["IPA 1/2 bbl"]);
+    expect(restored?.offers).toEqual({});
+    expect(restored?.qty).toEqual({ "sku-ipa": "3", "sku-lager": "0" });
   });
 
   it("keeps the buyer's Ship with choices", () => {
@@ -63,7 +73,7 @@ describe("portal working cart (#710)", () => {
   it("drops packages no longer in the catalog and returns their names", () => {
     const { storage } = memory();
     saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3", "sku-lager": "2" } }, items, NOW);
-    expect(restoreWorkingCart(storage, scope, [items[0]], shipTos, NOW)).toEqual({ fields, qty: { "sku-ipa": "3" }, offers: {}, shipWith: {}, removed: ["Lager 1/6 bbl"] });
+    expect(restoreWorkingCart(storage, scope, [items[0]], shipTos, NOW)).toEqual({ fields, qty: { "sku-ipa": "3" }, offers: {}, shipWith: {}, removed: ["Lager 1/6 bbl"], releasesClosed: [] });
   });
 
   it("falls back to the default ship-to when the saved one is gone", () => {

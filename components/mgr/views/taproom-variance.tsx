@@ -4,6 +4,7 @@ import { E } from "@/components/mgr/e";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { TabBar } from "@/components/mgr/qty";
 import { ScopePick } from "@/components/mgr/scope-pick";
+import { noTaproomLocations } from "@/components/mgr/views/taproom-empty";
 import { VARIANCE_WEEK_TABS, varianceBbl as bbl, varianceReason as reason, type TaproomVarianceViewModel } from "@/lib/mgr/taproom-variance-view";
 
 export function TaproomVarianceView({ model }: { model: TaproomVarianceViewModel }) {
@@ -13,7 +14,7 @@ export function TaproomVarianceView({ model }: { model: TaproomVarianceViewModel
     {(model.countHref || model.boardHref) && <div className="flex flex-wrap gap-3 text-sm">{model.countHref && <Link className="underline" href={model.countHref}>Weekly count</Link>}{model.boardHref && <Link className="underline" href={model.boardHref}>Tap board</Link>}</div>}
     {model.locations && <ScopePick label="Location" value={model.location ?? ""} options={model.locations} />}
     <TabBar names={[...VARIANCE_WEEK_TABS]} on={model.weeks === 12 ? 1 : 0} cls="w-full" hrefs={model.weekHrefs} label="Report window" />
-    {!report ? E.blank("No taproom locations yet. Ask Admin to add one under Locations.") : <>
+    {!report ? noTaproomLocations(model.locationsHref) : <>
       {report.rows.length === 0 ? E.blank(report.reason === "no_completed_periods" ? "No completed count periods in this window" : "No comparable brand totals yet") : E.tbl(["Brand", "Expected", "Actual", "Destroyed", "Variance"], report.rows.map(row => [row.brand_name, bbl(row.expected_bbl), bbl(row.actual_bbl), bbl(row.destroyed_bbl), bbl(row.variance_bbl)]), ["l", "r", "r", "r", "r"])}
       <p className="text-sm text-muted-foreground">Completed count endings {formatDate(report.window_start)} through {formatDate(report.window_end)} · as of <time dateTime={report.as_of}>{formatDateTime(report.as_of, model.timeZone)}</time>. Variance is expected minus actual.</p>
       {report.rows.map(row => <div key={row.brand_id} className="rounded-xl border p-3 text-sm">
