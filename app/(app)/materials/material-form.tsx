@@ -22,6 +22,7 @@
 
 import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
@@ -83,6 +84,9 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
       setPrice(dollarsInput(material?.purchase_unit_cost_cents));
       setAskedName("");
     },
+    // The Materials row shows the name, type, on hand, lot tracking and status, so a changed price or
+    // default vendor leaves the list looking the same.
+    onSuccess: () => toast.success("Material saved"),
   });
   const changeKind = (kind: string) => {
     const filled = fieldsForKind({ unit: baseUom, purchaseUnit: purchaseUom, lotTracked }, category, kind, ADD_FIELDS);

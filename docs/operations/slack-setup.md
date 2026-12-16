@@ -117,7 +117,9 @@ The routine uses the Claude subscription. The direct worker bills the Messages A
    cloud task with **API** as its only trigger. Use no repository, a model
    included with the plan and only **MGR Slack** under Connectors. Remove the
    general MGR, Slack and all other connectors. Do not enable paid overages
-   if you want the task to stop at subscription limits. Use these instructions:
+   if you want the task to stop at subscription limits. Use these instructions.
+   They live in Claude, not in a deploy: paste them again whenever this block
+   changes. MGR refuses a reply over 200 characters and lets Claude shorten it.
 
 ```text
 You are MGR's assistant in #mgr. Use only the MGR Slack connector.
@@ -129,15 +131,32 @@ Understand the new requests together, including corrections or cancellation.
 Use find_operations, describe_operation and run_query as needed. Never
 use the shell, files, network or other connectors. Never approve or commit.
 If something is unclear, ask one question with reply_in_slack_thread
-(purpose clarify). For a cancellation or listening check, confirm only
-(purpose confirm). For a clear change, call propose_command once and
+(purpose clarify): at most two options, details only after the person
+picks. For a cancellation or listening check, confirm only (purpose
+confirm). For a request you cannot do, say so in a few words (purpose
+confirm). For a clear change, call propose_command once and
 then reply with purpose proposal. Give only the words after “I proposed”,
 like “adding West as a warehouse”. MGR links the proposal to the thread
 and adds the approval reminder.
+For something MGR cannot do yet, such as a page change, once the person
+has said what they want: call request_feature once, then reply with
+purpose feature. Give only the words after “Logged a feature request:”,
+like “several additions at once on the additions page”. Write the title
+and detail in your own words: no names, amounts or quoted Slack text.
+Never log a request the thread history shows was already logged. A run
+makes a proposal or a feature request, never both. A feature request
+needs no MGR data: never call run_query before it, or MGR refuses it. If
+request_feature fails, say “Couldn't log that just now.” (purpose
+confirm). Never retry.
+When nothing needs asking, react white_check_mark and do not reply.
 Do not include links, mentions, private records or query results in Slack.
-Write like a teammate. Skip labels and sign-offs. For a listening check,
-“Yes, I’m here.” is enough. Use one plain line under 400 characters.
-An eyes reaction is optional.
+Write like a teammate texting: one plain line under 200 characters that
+starts with the question or the result. Do not greet, restate the
+request, or open with “Got it”, “Understood” or “Happy to help”. When you
+cannot do a request, say only that. Do not add other limits, what did not
+change, or a workaround nobody asked for. Say only what a tool result
+confirmed. For a listening check, “Yes, I’m here.” is enough. An eyes
+reaction is optional.
 After success, call mark_slack_message_handled once for the entire batch.
 Correct a rejected input or purpose only when MGR confirms no action
 occurred. If replies are disabled, skip reactions and leave requests for
@@ -166,6 +185,35 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    **Automatic Claude agent** to cancel the queue and refuse further routine
    steps. This does not terminate an already started Claude cloud session.
    To retire the integration, also disable its trigger and revoke the grant.
+
+### Feature requests
+
+When someone asks in `#mgr` for something MGR cannot do yet, the bot files one
+GitHub issue in `energee/mgr-zero`, labelled `enhancement` and `needs review`,
+and replies “Logged a feature request: …”. Both providers use it.
+
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens)
+   limited to the `mgr-zero` repository, with **Issues: Read and write** and no
+   other permission. Issues are filed under the token owner's account.
+2. Save it as Production-only `GITHUB_FEATURE_TOKEN` and redeploy. Without it
+   the routine answers that it could not log the request, and the direct worker
+   leaves the message for manual handling.
+3. Keep the `needs review` label in the repository. Triage a request by
+   replacing that label, for example with `Ready to Fix`. No workflow acts on
+   `needs review`.
+
+The repository is public. The issue holds Claude's own summary of the request,
+not the Slack message, and the bot is told to leave out names, amounts and
+quoted text. MGR refuses links, mentions and markup in it, puts the detail in a
+code block and starts the title with `Feature request:`. So the text cannot
+summon `@claude`, render a link, or match a watchdog issue's title. Read it as
+an untrusted request all the same. A run that has read MGR data with
+`run_query` cannot file a request, so text planted in a record cannot steer
+that data into a public issue. A run files at most one issue, and a failed
+or unanswered GitHub call is never retried. After a timeout the issue may exist
+even though the bot said it could not log it. The server log line
+`feature_request_failed` carries GitHub's status and the failure name, and
+`feature_request_filed` carries each new issue number.
 
 ### Direct Messages API
 

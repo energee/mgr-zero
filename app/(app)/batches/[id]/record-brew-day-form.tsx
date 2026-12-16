@@ -22,7 +22,8 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
 export function RecordBrewTimelineForm({ batchId, model, planActions, brand, tabHrefs }: { batchId: string; model: BrewTimelineViewModel; planActions?: ReactNode; brand?: ReactNode; tabHrefs: Record<string, string> }) {
   const [values, setValues] = useState(model);
   const { busy, error, run } = useCommandAction();
-  return <BrewTimelineView model={values} busy={busy} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
+  // The Planned line comes from the page, which a save refreshes, not from held state: Reschedule changes it while the readings stay typed.
+  return <BrewTimelineView model={{ ...values, planned: model.planned }} busy={busy} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
     onChange={patch => setValues(current => ({ ...current, ...patch }))}
     onRecord={() => { void run(...timelineRecordPayload(values, batchId)); }}
   />;

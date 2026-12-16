@@ -961,3 +961,15 @@ describe("cellar sheets label every field (#1115)", () => {
     expect(html).not.toMatch(/data-slot="button"[^>]*href="\/batches"/);
   });
 });
+
+describe("a refused Prep or Brew day save on a phone", () => {
+  // The verbs are pinned to the bottom of a long list, so the refusal has to be in that bar to be seen.
+  it("shows the refusal inside the pinned bar, not at the end of the list", () => {
+    const prep = htmlOf(createElement(BrewPrepView, { model: brewPrepQuarry, messages: "batch is cancelled" }));
+    const timeline = htmlOf(createElement(BrewTimelineView, { model: brewTimelineQuarry, error: "Vessel occupied" }));
+    for (const [html, message] of [[prep, "batch is cancelled"], [timeline, "Vessel occupied"]]) {
+      expect(html).toContain(message);
+      expect(html.indexOf(message)).toBeGreaterThan(html.indexOf("sticky -bottom-4"));
+    }
+  });
+});

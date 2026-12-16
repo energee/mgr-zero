@@ -9,6 +9,7 @@ import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand, unwrap, type Ctx } from "@/lib/commands/registry";
 import type { RpcResults } from "@/lib/supabase/rpc-results";
+import { FEATURE_REQUEST, featureRequest, fileFeatureRequest } from "./feature-requests";
 import { answer, proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "./operations";
 import { slackRoutineConfig } from "./slack-routine";
@@ -71,11 +72,19 @@ export function registerSlackRoutineTools(server: McpServer) {
     description: "Propose one change from this thread for human approval in MGR. Never executes it.", inputSchema: operation,
   }, ({ slackRunId, name, input }, req) => routineAnswer(req, { tool: "propose_command", operation: name, kind: "command" },
     ctx => proposeCommand(ctx, { name, input }, slackRunId)));
+  server.registerTool("request_feature", {
+    description: FEATURE_REQUEST, inputSchema: featureRequest.extend({ slackRunId }),
+  }, ({ slackRunId, ...request }, req) => step(req, slackRunId, { tool: "request_feature" }, async () => {
+    // The step above already spent this run's one request, so a GitHub failure is never retried.
+    await audit(slackRunId, { featureIssue: await fileFeatureRequest(request) });
+    return { status: "logged" };
+  }));
   server.registerTool("reply_in_slack_thread", {
-    description: "One plain-text clarification or confirmation. Use purpose proposal after proposing. MGR adds the approval reminder. No mentions, links or formatting.",
-    inputSchema: slackReply.omit({ proposalId: true }).extend({ slackRunId }),
+    description: "One short plain-text question, listening-check or cancellation answer, a few words that you cannot do a request, a proposal or a logged feature request. Skip it when nothing needs asking. Use purpose proposal after proposing and purpose feature after request_feature. MGR writes the claim around your words. No mentions, links or formatting.",
+    inputSchema: slackReply.omit({ proposalId: true, featureIssue: true }).extend({ slackRunId }),
   }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread", purpose: reply.purpose }, async (ctx, target) => {
-    const post = await postInSlack(ctx, target.messageId, { ...reply, proposalId: target.proposalId ?? undefined }, async () => {
+    const confirmed = { proposalId: target.proposalId ?? undefined, featureIssue: target.featureIssue ?? undefined };
+    const post = await postInSlack(ctx, target.messageId, { ...reply, ...confirmed }, async () => {
       await delay(30_000);
       await audit(slackRunId);
       await requireAdmission(ctx.db);

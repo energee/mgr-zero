@@ -117,3 +117,10 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
     adjustments: planned?.adjustments.map((row) => ({ key: row.lot_id ?? "untracked", lot: row.lot_code ?? "Untracked stock", expected: row.qty_expected, counted: row.qty_counted, delta: row.delta, unit: planned.base_uom })),
   };
 }
+
+/** What the toast says once a count is saved. The sheet closes on success, and a
+ *  count that matches stock changes nothing on the page, so this is the only sign
+ *  it was recorded. `materials` is how many lines the count sent. */
+export function countRecordedMessage(materials: number): string {
+  return materials === 1 ? "Count recorded" : `Count recorded for ${materials} materials`;
+}
