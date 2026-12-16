@@ -8,6 +8,7 @@
 // so a sheet left open past midnight still dates the addition on the day it showed.
 "use client";
 import { useId, useState } from "react";
+import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { CellarAdditionView, CellarAdditionFooter } from "@/components/mgr/views/cellar-addition";
@@ -31,6 +32,8 @@ export function CellarAdditionForm({ occupancies, materials, lotsByMaterial, tod
       return { occupancyId: fields.occupancyId, materialId: fields.materialId, stage: fields.stage, qty: preview.qty, lotId: fields.lotId || undefined, addedOn: fields.on };
     },
     reset: () => setFields(empty),
+    // The form closes on success and the Cellar map shows nothing about an addition.
+    onSuccess: () => toast.success("Addition recorded"),
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar addition" trigger={E.btn("Addition", disabled ? "g disabled" : "g")} footer={E.pin(<CellarAdditionFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
     <form id={formId} onSubmit={(event) => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">

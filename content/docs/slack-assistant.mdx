@@ -16,7 +16,7 @@ For real work, give the item, location and change you want. Keep each request in
 - “Rename the Dry bin at the taproom to Back bar.”
 - “We broke two cases of House Lager, 16 oz cans, in the Cold bin at North. Please record the loss.”
 
-MGR can look up records to understand your request. It replies to clarify a detail, confirm what it understood or tell you what it proposed. Open MGR for private records or reports.
+MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead. Open MGR for private records or reports.
 
 <Callout type="info">
   MGR saves new human messages and replies in the connected channel, even without a mention. Authorized agents can read them. Automatic processing shares messages and recent thread context with Claude. Keep passwords and private customer details out of the channel.
@@ -52,7 +52,7 @@ If the link expired, start again from **Home**. An Admin can check **Linked peop
 
 ## Why hasn’t MGR replied? [#no-reply]
 
-1. **Open the thread.** MGR doesn’t answer by DM or with a new channel post. An eyes or check mark reaction is an acknowledgment, not proof that anything was saved.
+1. **Open the thread.** MGR doesn’t answer by DM or with a new channel post. An eyes or check mark reaction is an acknowledgment, not proof that anything was saved. A check mark with no reply is normal when MGR has nothing to ask.
 2. **Give it a moment.** Automatic processing waits for 10 seconds of quiet after the last message in the thread. A burst can get one reply. Claude still needs time to start and respond. Slack may show a working indicator. MGR allows one reply per thread every 30 seconds.
 3. **Check before repeating a request.** A proposal can be waiting even if the reply failed. Ask the connecting Admin to check their queue too. If needed, test with the [listening check](#try-it) in a new thread.
 4. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
