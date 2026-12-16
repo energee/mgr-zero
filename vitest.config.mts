@@ -54,6 +54,7 @@ const pureTests = [
   "tests/agent-connect-view.test.ts",
   "tests/agent-hidden.test.ts",
   "tests/agent-readiness.test.ts",
+  "tests/mcp-subscription-streams.test.ts",
   "tests/command-undo.test.ts",
   "tests/field-vocabulary.test.ts",
   "tests/monthly-compliance-view.test.ts",

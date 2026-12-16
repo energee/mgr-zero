@@ -25,7 +25,7 @@ import { numberNotationError } from "../lib/mgr/quantity-input";
 import { returnCreditReason, returnQuantityError, toReturnCreditViewProps } from "../lib/mgr/return-credit-view";
 import { toShipViewProps } from "../lib/mgr/ship-view";
 import { toShipmentDoneViewProps } from "../lib/mgr/shipment-done-view";
-import { toShortPickViewProps } from "../lib/mgr/short-pick-view";
+import { shortPickNeeds, toShortPickViewProps } from "../lib/mgr/short-pick-view";
 
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 
@@ -50,6 +50,25 @@ describe("Short pick view", () => {
     expect(model.verb).toBe("Adjust order to 7 cases");
   });
 
+  it("names what Adjust order still needs", () => {
+    expect(shortPickNeeds(10, "7", "damaged")).toBeNull();
+    // The sheet opens with the count filled and no reason.
+    expect(shortPickNeeds(10, "7", " ")).toBe("Still needed: a reason.");
+    expect(shortPickNeeds(10, "10", "damaged")).toBe("Still needed: a count below the 10 ordered.");
+    expect(shortPickNeeds(10, "0", "damaged")).toBe("Still needed: a count above zero.");
+    expect(shortPickNeeds(10, "", "")).toBe("Still needed: a count above zero and a reason.");
+  });
+
+  it("prints what Adjust order still needs above the withheld button", () => {
+    const model = toShortPickViewProps(orderShortPick);
+    const waiting = html(createElement(ShortPickView, { model, needs: "Still needed: a reason." }));
+    expect(waiting).toContain("Still needed: a reason.");
+    expect(waiting).toMatch(/<button[^>]* disabled=""[^>]*>Adjust order to 7 cases/);
+    const ready = html(createElement(ShortPickView, { model, needs: null }));
+    expect(ready).not.toContain("Still needed");
+    expect(ready).not.toMatch(/<button[^>]* disabled=""[^>]*>Adjust order to 7 cases/);
+  });
+
   it("the drawing still shows the preview arrow and Adjust order to 7 cases", () => {
     const markup = html(createElement(ShortPickView, { model: toShortPickViewProps(orderShortPick) }));
     // The sheet carries the title; the body draws no back link to Pick.
@@ -63,6 +82,18 @@ describe("Short pick view", () => {
     expect(markup).toMatch(/>Adjust order to 7 cases</);
     expect(markup).toContain('data-direction="forward"');
     expect(markup).not.toMatch(/[→›]/);
+  });
+
+  it("marks the short reason required once, through the shared field marker", () => {
+    // The shared label prints (required) after a required field's label, so the label does not say it again.
+    const short = html(createElement(ShortPickView, { model: toShortPickViewProps(orderShortPick) }));
+    const base = toShipViewProps(orderShipInvoice);
+    const ship = html(createElement(ShipView, { model: { ...base, lines: base.lines.map(line => ({ ...line, tone: "w" as const })) } }));
+    for (const markup of [short, ship]) {
+      expect(markup).toMatch(/data-slot="field-label"[^>]*>Reason</);
+      expect(markup).toMatch(/<input[^>]* required=""[^>]* aria-label="[^"]*[Rr]eason"|<input[^>]* aria-label="[^"]*[Rr]eason"[^>]* required=""/);
+      expect(markup).not.toContain("Reason · required");
+    }
   });
 });
 

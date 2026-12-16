@@ -25,7 +25,7 @@ export function ShipView({ model, sources, footer, tape, invoiceTiming, quantiti
     {E.fld("Fulfillment source", model.fulfillmentSource)}
     {model.lines.map(line => <div key={line.key}>{E.row(<BrandedName name={line.name} alias={line.alias} />, line.detail,
       <OrderQuantity label={`${line.name} shipped quantity`} value={quantities?.[line.key] ?? line.qty} max={line.picked} step="0.01" required onChange={onQuantity && (value => onQuantity(line.key, value))} />, line.tone ?? "")}
-      {line.tone === "w" && E.edit("Reason · required", reasons?.[line.key] ?? line.shortReason ?? "", "text", undefined, {
+      {line.tone === "w" && E.edit("Reason", reasons?.[line.key] ?? line.shortReason ?? "", "text", undefined, {
         required: true, placeholder: "Why this line ships short", "aria-label": `${line.name} shortage reason`,
         onChange: onReason && (value => onReason(line.key, value)),
       })}</div>)}
