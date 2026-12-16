@@ -159,7 +159,7 @@ describe("Purchase orders", () => {
   });
 
   it("a vendor's observed lead time reads as orders and how they were sent (#1501)", () => {
-    const vendor = { key: "v", name: "Hop Co", active: true, lead_time_days: null, contracts: [], observed: [
+    const vendor = { key: "v", name: "Hop Co", active: true, lead_time_days: null, receipt_date_discrepancy: false, contracts: [], observed: [
       { sent_via: "mailto", n: 2, avg_lead_days: 0 },
       { sent_via: "external", n: 1, avg_lead_days: 3.5 },
     ] };
@@ -168,7 +168,24 @@ describe("Purchase orders", () => {
       observed: "0 calendar days over 2 orders sent from a mail client · 3.5 calendar days over 1 order sent outside MGR",
     });
     const typed = toVendorsViewProps({ rows: [{ ...vendor, active: false, lead_time_days: 1, observed: [], contracts: [{}] }] }).rows[0];
-    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 business day", observed: "No received orders yet", contracts: 1 });
+    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 business day", observed: "No valid completed orders yet", contracts: 1 });
+  });
+
+  it("flags excluded receipt dates and links to evidence whether a valid average exists or not", () => {
+    for (const observed of [[], [{ sent_via: "external", n: 1, avg_lead_days: 3 }]]) {
+      const model = toVendorsViewProps({ rows: [{
+        key: "v", name: "Hop Co", active: true, lead_time_days: 7,
+        receipt_date_discrepancy: true, contracts: [], observed,
+      }] });
+      expect(model.rows[0]).toMatchObject({
+        observed: `Date discrepancy: ${observed.length ? "3 calendar days over 1 order sent outside MGR" : "No valid completed orders yet"}`,
+        observedWarning: true, observedHref: "/vendors/v#lead-time-evidence",
+      });
+      const html = htmlOf(createElement(VendorsView, { model, linkRows: true }));
+      expect(html).toContain('href="/vendors/v#lead-time-evidence"');
+      expect(html).toContain("Check dates");
+      expect(html).not.toContain("No received orders yet");
+    }
   });
 
   it("the live POs list links to a full-page shared New PO form", () => {

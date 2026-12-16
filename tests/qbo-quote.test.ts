@@ -39,6 +39,24 @@ describe("portal order quote", () => {
     expect(quote).not.toHaveProperty("totalCents");
   });
 
+  it("sends the brewery date to QuickBooks for undated stock, while preserving an explicit requested date", async () => {
+    const f = await setup();
+    const [zone, today] = sql(`select concat_ws('|', zone, (now() at time zone zone)::date)
+      from (values ('Pacific/Kiritimati'), ('Pacific/Pago_Pago')) zones(zone)
+      where (now() at time zone zone)::date <> (now() at time zone 'UTC')::date limit 1`, true)[0].split("|");
+    expect((await admin.from("breweries").update({ timezone: zone }).eq("id", f.brewery.id)).error).toBeNull();
+    const { connectionId, config } = await enableTax(f);
+    sql(`update qbo_connections set access_expires_at=now()+interval '1 hour' where id='${connectionId}'`);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => calculatedTax());
+    const client = new QboOAuthClient(config, fetch);
+    for (const requestedShipDate of [null, "2099-10-10"]) {
+      await expect(quotePortalOrder(f.ctx, { ...quoteInput(f), requestedShipDate }, crypto.randomUUID(), client))
+        .resolves.toMatchObject({ taxStatus: "calculated" });
+      const body = JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body));
+      expect(body.variables.input.transactionDate).toBe(requestedShipDate ?? today);
+    }
+  });
+
   it("rejects price, ship-to, source, or deposit drift without writing an order", async () => {
     const submit = async () => {
       const quote = await runCommand("portal_quote_order", quoteInput(fixture), fixture.ctx) as import("@/lib/mgr/review-order-view").PortalQuote;
