@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { sql } from "./helpers";
 
 const AUTHENTICATED_RPCS = [
+  "add_business_days(date,integer)",
   "agent_session_is_live()",
   "consume_command_admission()",
   "get_beer_overview_aggregates(uuid)",
@@ -275,7 +276,7 @@ const AUTHENTICATED_RPCS = [
   "upsert_brewery_state_license(uuid,text,text,text,date,text,uuid,text[])",
   "upsert_customer(uuid,uuid,text,customer_type,text,uuid,text,text,tax_treatment,uuid,text,text,integer,numeric,boolean)",
   "upsert_format(uuid,uuid,text,format_basis,package_type,keg_size,integer,numeric,uuid,uuid,numeric,integer,boolean,integer,numeric,numeric)",
-  "upsert_material(uuid,uuid,text,material_category,uom,uom,numeric,boolean,uuid,numeric,boolean,numeric,numeric,uuid,text,integer)",
+  "upsert_material(uuid,uuid,text,material_category,uom,uom,numeric,boolean,uuid,numeric,boolean,numeric,numeric,uuid,text,numeric)",
   "upsert_material_contract(uuid,uuid,uuid,uuid,numeric,integer,date,date,text,uuid)",
   "upsert_price_group(uuid,uuid,text,integer,integer,uuid)",
   "upsert_sale_channel(uuid,uuid,text,tax_treatment,uuid,integer,boolean)",

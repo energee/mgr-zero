@@ -10,13 +10,14 @@ import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
-import { dollarsInput, toCents } from "@/lib/mgr/money";
+import { dollarsInput, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import type { PackName } from "@/lib/mgr/enums";
 
 export type PoLine = {
   id: string; material_id: string; qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null;
   qty_counted?: number; recorded_best_by?: string | null;
   unit_cost_cents?: number | null;
-  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean } | null;
+  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean; pack_name?: PackName | null } | null;
 };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
@@ -74,7 +75,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     if (busy) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
-    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? ""), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
+    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
     void run(correcting ? "correct_purchase_receipt" : "receive_purchase_order", correcting
       ? { receiptId: correctionReceiptId, reason, locationId, binId, lines: countedLines }
       : { poId, locationId, binId, receivedOn, lines: countedLines }, data => {

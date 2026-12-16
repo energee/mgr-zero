@@ -25,7 +25,7 @@ import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
-import { brandNames } from "./packaging";
+import { batchRunsFilter, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
@@ -240,18 +240,35 @@ const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, base_recipe_id, br
 type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string; base_recipe_id: string | null };
 const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r), description: recipeDescription(r) });
 
-/** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive), at most `limit` of each:
- *  what the title and description show. Postgres filters both reads; the brand one embeds the brand !inner, so only
- *  recipes whose brand matched come back. A recipe found by both is returned once. */
-export async function recipesMatching(ctx: Ctx, regex: string, limit: number, bases = false): Promise<RecipeRow[]> {
-  const pattern = quotedRegex(regex);
-  // bases: only recipes that start from no base.
-  const only = <Q extends { is(column: string, value: null): Q }>(q: Q) => bases ? q.is("base_recipe_id", null) : q;
-  const [byName, byBrand] = await Promise.all([
-    rows<RecipeRow>(only(ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId).regexIMatch("name", regex)).limit(limit)),
-    rows<RecipeRow>(only(ctx.db.from("recipes").select("id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)").eq("brewery_id", ctx.breweryId)
-      .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" })).limit(limit)),
-  ]);
+type ListedRecipe = RecipeRow & { latest: { id: string; version: number }[] };
+
+/** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive): what the title and
+ *  description show. Postgres filters both reads; the brand one embeds the brand !inner, so only recipes whose
+ *  brand matched come back. A recipe found by both is returned once. `bases`: only recipes that start from no base.
+ *  With `limit` (search), at most that many of each, names only. Without it (list_recipes), every match in full
+ *  pages, each embedding only its latest version, never a capped list of versions shared across recipes; no
+ *  `regex` then means every recipe. */
+export async function recipesMatching(ctx: Ctx, regex: string, limit: number, bases?: boolean): Promise<RecipeRow[]>;
+export async function recipesMatching(ctx: Ctx, regex: string | undefined, limit: undefined, bases?: boolean): Promise<ListedRecipe[]>;
+export async function recipesMatching(ctx: Ctx, regex?: string, limit?: number, bases = false) {
+  function read(byBrand: boolean) {
+    const columns = byBrand ? "id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)" : RECIPE_COLUMNS;
+    function query() {
+      const select = limit ? columns : `${columns}, latest:recipe_versions(id, version)`;
+      const all = ctx.db.from("recipes").select(select, { count: limit ? undefined : "exact" }).eq("brewery_id", ctx.breweryId);
+      const q = bases ? all.is("base_recipe_id", null) : all;
+      if (!regex) return q;
+      if (!byBrand) return q.regexIMatch("name", regex);
+      const pattern = quotedRegex(regex);
+      return q.or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" });
+    }
+    if (limit) return rows<RecipeRow>(query().limit(limit));
+    return completeRows<ListedRecipe>("Recipes", start => query()
+      .order("version", { referencedTable: "latest", ascending: false }).limit(1, { referencedTable: "latest" })
+      .order("id").range(start, start + PAGE_SIZE - 1).overrideTypes<ListedRecipe[], { merge: false }>());
+  }
+  if (!regex) return read(false);
+  const [byName, byBrand] = await Promise.all([read(false), read(true)]);
   return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
 }
 
@@ -265,19 +282,11 @@ defineQuery({
     bases: z.boolean().optional().describe("true: only recipes that start from no base, which are the ones a final recipe can start from"),
   }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
-    const all = ctx.db.from("recipes").select(RECIPE_COLUMNS).eq("brewery_id", ctx.breweryId);
-    const found = i.q ? await recipesMatching(ctx, escapeRegex(i.q), 1000, i.bases) : await rows<RecipeRow>(i.bases ? all.is("base_recipe_id", null) : all);
-    if (found.length === 0) return [];
+    const found = await recipesMatching(ctx, i.q ? escapeRegex(i.q) : undefined, undefined, i.bases);
     // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
-    const recipes = found.map(titled).sort((a, b) =>
-      (i.sort === "newest" ? b.created_at.localeCompare(a.created_at) : 0) || a.title.localeCompare(b.title));
-    const versions = (await unwrap(ctx.db.from("recipe_versions").select("id, recipe_id, version")
-      .in("recipe_id", recipes.map((r) => r.id)).order("version", { ascending: false }))) ?? [];
-    const latest = new Map<string, { id: string; version: number }>();
-    for (const v of versions) if (!latest.has(v.recipe_id as string)) latest.set(v.recipe_id as string, { id: v.id as string, version: v.version as number });
-    return recipes.map((r) => ({
-      ...r, latest_version_id: latest.get(r.id)?.id ?? null, latest_version: latest.get(r.id)?.version ?? null,
-    }));
+    return found.map(({ latest, ...recipe }) => ({
+      ...titled(recipe), latest_version_id: latest[0]?.id ?? null, latest_version: latest[0]?.version ?? null,
+    })).sort((a, b) => (i.sort === "newest" ? b.created_at.localeCompare(a.created_at) : 0) || a.title.localeCompare(b.title));
   },
 });
 
@@ -331,16 +340,22 @@ defineQuery({
     if (!recipe) throw new CommandError("recipe not found", 404, "not_found");
     if (!version && i.version !== undefined) throw new CommandError("recipe version not found", 404, "not_found");
     const versions = versionRows.map((row) => row.version);
+    // The parallel reads can straddle a save. Never present an earlier copy as editable.
+    if (i.version === undefined && version?.version !== versions[0]) {
+      throw new CommandError("The recipe changed while loading. Reload before editing.", 409, "conflict");
+    }
     const base = recipe.base_recipe_id === null ? null : await unwrap(ctx.db.from("recipes").select(RECIPE_COLUMNS)
       .eq("brewery_id", ctx.breweryId).eq("id", recipe.base_recipe_id).single()).then((r) => named(r as unknown as RecipeRow));
     const lineage = { startsFrom: base, madeFromThis: finals.map(named).sort((a, b) => a.title.localeCompare(b.title)) };
     if (!version) return { recipe, ...lineage, version: null, versions, ingredients: [], waterAdditions: [], ogPlato: null, fgPlato: null, abv: null, ibu: recipeIbu({ ogPlato: null, lines: [] }) };
 
     const [ingredients, waterAdditions] = await Promise.all([
-      unwrap(ctx.db.from("recipe_ingredients")
-        .select("id, material_id, per_bbl_qty, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)")
-        .eq("recipe_version_id", version.id).order("sort")).then((r) => (r ?? []).sort(byBrewingOrder)),
-      unwrap(ctx.db.from("recipe_water_additions").select("material_id, qty, unit, stage").eq("recipe_version_id", version.id).order("sort")).then((r) => r ?? []),
+      completeRows("Recipe ingredients", start => ctx.db.from("recipe_ingredients")
+        .select("id, material_id, per_bbl_qty, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
+        .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)).then(r => r.sort(byBrewingOrder)),
+      completeRows("Recipe water additions", start => ctx.db.from("recipe_water_additions")
+        .select("material_id, qty, unit, stage", { count: "exact" })
+        .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
 
     const predicted = recipeGravity({
@@ -949,11 +964,9 @@ async function startedFrom(ctx: Ctx, batchId: string) {
 /** The distinct brands of a batch's packaging runs that are not cancelled: the runs private.batch_packaged counts,
  *  drawn from one of its tanks or (history) naming the batch. Empty while the batch is unpackaged. */
 async function packagingBrandIds(ctx: Ctx, batchId: string) {
-  const tanks = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).eq("batch_id", batchId).order("id").range(start, start + PAGE_SIZE - 1));
-  const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
+  const filter = await batchRunsFilter(ctx, batchId);
   const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("brand_id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(`batch_id.eq.${batchId}${drawnFrom}`).order("id").range(start, start + PAGE_SIZE - 1));
+    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(filter).order("id").range(start, start + PAGE_SIZE - 1));
   return [...new Set(runs.map(run => run.brand_id))];
 }
 

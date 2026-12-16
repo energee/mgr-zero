@@ -5,11 +5,6 @@ import { LocationForm } from "./locations/location-form";
 
 export type FirstRun = { hasLocation: boolean; hasBrand: boolean; hasMovement: boolean; hasStaff: boolean };
 
-/** Today shows the checklist until a location and a brand both exist; import, staff and opening stock stay optional (#1511). */
-export function showFirstRun(state: FirstRun): boolean {
-  return !state.hasLocation || !state.hasBrand;
-}
-
 export function FirstRunChecklist({ brewery, state }: { brewery: string; state: FirstRun }) {
   return (
     <FirstRunView

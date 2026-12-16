@@ -100,7 +100,8 @@ export function brewPlanActuals(plan: BrewPlan, volume: number, sources: BrewMat
 }
 
 export function canRecordBrewDay(model: BrewDayViewModel) {
-  if (model.recorded || model.cancelled || (!model.correctionRecordId && !model.vessels.some(vessel => vessel.id === model.vesselId)) || !Number.isFinite(Number(model.initialBbl)) || Number(model.initialBbl) <= 0 || !model.brewedOn) return false;
+  // A new turn needs an open batch and its vessel. A correction of ingredients or process does not (correct_brew_record).
+  if (model.recorded || model.cancelled || (!model.correctionRecordId && (model.completion || !model.vessels.some(vessel => vessel.id === model.vesselId))) || !Number.isFinite(Number(model.initialBbl)) || Number(model.initialBbl) <= 0 || !model.brewedOn) return false;
   if (model.correctionRecordId && !model.correctionReason?.trim()) return false;
   const actuals = model.actuals ?? [];
   if (!actuals.length) return Boolean(model.confirmEmpty);

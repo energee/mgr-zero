@@ -101,3 +101,10 @@ it("says an over-limit field is too large before its format copy", () => {
   ] };
   expect(inputErrorPresentation(failure, ["leadTimeDays"]).fieldErrors).toEqual({ leadTimeDays: "Enter a smaller value." });
 });
+
+it("says a malformed lead time counts business days", () => {
+  const failure = { status: 400, code: "invalid_input", message: "Invalid input", issues: [
+    { path: ["leadTimeDays"], code: "invalid_type", message: "Invalid input: expected int, received number" },
+  ] };
+  expect(inputErrorPresentation(failure, ["leadTimeDays"]).fieldErrors).toEqual({ leadTimeDays: "Use a whole number of business days, zero or more." });
+});

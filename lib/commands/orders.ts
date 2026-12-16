@@ -369,7 +369,8 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
       completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
-      unwrap(ctx.db.from("order_events").select().eq("order_id", i.orderId).order("created_at")),
+      completeRows("Order history", start => ctx.db.from("order_events").select("*", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.from("shipments").select("*, deliveries(outcome), invoices(id, invoice_no)").eq("order_id", i.orderId).maybeSingle()),
       completeRows("Order deposits", start => ctx.db.from("order_deposit_lines")
         .select("id, order_line_id, description, qty_ordered, unit_price_cents, amount_cents", { count: "exact" })

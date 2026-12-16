@@ -108,7 +108,7 @@ describe("Today view", () => {
     expect(model.rows).toEqual([]);
   });
 
-  it("maps get_today items through TODAY_VERB without inventing labels", () => {
+  it("names the next step for get_today items without inventing labels", () => {
     const model = toTodayViewProps({
       items: [{
         reason: "pick_due",

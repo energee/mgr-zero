@@ -73,7 +73,8 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
 }
 
 /** What an empty register says, by its filters. */
-function emptyRegister(status: InvoiceFilter | undefined, customer: string | undefined) {
+function emptyRegister(status: InvoiceFilter | undefined, customer: string | undefined, currentPage: number) {
+  if (currentPage > 1) return E.blank({ title: "No invoices on this page" });
   if (status) return E.blank({ title: customer ? `No unpaid invoices for ${customer}` : "No unpaid invoices"});
   if (customer) return E.blank({ title: `No invoices for ${customer}` });
   return E.blank({ title: "No invoices yet" });
@@ -106,7 +107,7 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
     </div>
     {customer && <CustomerScope {...customer} />}
     {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until QuickBooks is reconnected and synced.</p>}
-    {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name)}
+    {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name, pagination?.currentPage ?? 1)}
     <HistoryNavigation {...pagination} />
     {recordPayment !== null && <p className="text-sm text-muted-foreground">Payments recorded here stay in MGR. QuickBooks sync is separate and does not record a manual payment.</p>}
     {quickbooks}

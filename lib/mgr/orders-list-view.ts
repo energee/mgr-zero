@@ -90,7 +90,7 @@ export function toOrdersListViewProps({ roles, status, customer, customerId, lin
         customer: o.customers?.name ?? null,
         shipDate: o.requested_ship_date ? formatDate(o.requested_ship_date) : null,
         status: o.status,
-        statusLabel: shownState(o.status, o.needs_restock, o.shipments?.[0]?.deliveries[0]?.outcome ?? null, Boolean(o.pickup)).label,
+        statusLabel: shownState(o.status, o.needs_restock, o.shipments?.[0]?.deliveries[0]?.outcome ?? null, Boolean(o.pickup), o.kind).label,
         restock: o.needs_restock,
         href: link(`/orders/${o.id}`),
         // Open is nextAction's documented fallback (no permitted next step, or nothing left to do) and the only verb that repeats the order link.
