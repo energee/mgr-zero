@@ -14,7 +14,7 @@ export const HEEL_BBL = 0.5;
 export type HeelOccupancy = { occupancy_id: string; vessel_name: string | null; batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
 
 /** The closed run's prompt to complete its batch, or null. Complete batch writes off the beer
- *  in every open tank of the batch, so the prompt weighs them all (list_occupancies, open
+ *  in every open tank of the batch, so the prompt weighs them all (get_packaging_tanks.occupancies, open
  *  occupancies only) against HEEL_BBL. It stays quiet while an unfinished run
  *  (get_packaging_tanks.planned) draws on the batch, since complete_batch refuses then. An ended
  *  occupancy means the batch was completed or the beer moved on: no prompt. */

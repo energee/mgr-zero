@@ -20,7 +20,7 @@ const PAGE_QUERIES: Record<string, readonly string[]> = {
   "/batches": ["list_batches", "list_batch_history", "list_brands", "list_recipes", "list_vessels", "get_brew_day", "list_occupancies"],
   "/cellar": ["list_occupancies", "list_vessels", "get_gravity_unit"],
   "/packaging": [
-    "list_packaging_runs", "list_packaging_history", "list_brands", "list_occupancies", "list_locations", "list_bins", "list_skus",
+    "list_packaging_runs", "list_packaging_history", "list_brands", "list_locations", "list_bins", "list_skus",
     "get_packaging_run", "get_packaging_tanks",
   ],
   "/materials": ["list_materials", "get_material_on_hand", "list_vendors", "list_locations", "list_bins"],

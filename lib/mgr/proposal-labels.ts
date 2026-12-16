@@ -161,7 +161,7 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
       records.set(kind, new Map(found.map(row => [row[key] as string, row])));
       names.set(kind, new Map(found.map(row => [row[key] as string, label(row)])));
     } catch (error) {
-      // A card still opens with warnings and no befores. Approval rechecks the record.
+      // Omit befores, but still try the narrower name read. Approval rechecks the record.
       console.error(`proposal labels: ${kind} record read failed:`, error);
     }
   }));
@@ -173,7 +173,7 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   for (const card of prepared) for (const [kind, ids] of card.idsByKind) {
     const key = nameReadKey(kind, card.input);
     const read = reads.get(key) ?? { kind, ids: new Set<string>(), input: card.input };
-    for (const id of ids) if (!recordIds.get(kind)?.has(id)) read.ids.add(id);
+    for (const id of ids) if (!names.has(kind) || !recordIds.get(kind)?.has(id)) read.ids.add(id);
     if (read.ids.size) reads.set(key, read);
   }
   await Promise.all([...reads].map(async ([key, { kind, ids, input }]) => {

@@ -207,6 +207,29 @@ describe("labelProposal", () => {
     expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes("/rest/v1/vendors"))).toHaveLength(1);
   });
 
+  it("still names shared records when reading their current columns fails", async () => {
+    const vendor = (await ins("vendors", { brewery_id: adminCtx.breweryId, name: "Readable vendor", email: "before@example.com" })).id;
+    const fetch = globalThis.fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation((...args) => {
+      const url = new URL(String(args[0]));
+      if (url.pathname.endsWith("/vendors") && url.searchParams.get("select")?.startsWith("*")) {
+        return Promise.resolve(new Response(JSON.stringify({ code: "42501", message: "Current columns unavailable" }), {
+          status: 403, headers: { "Content-Type": "application/json" },
+        }));
+      }
+      return fetch(...args);
+    });
+    const cards = await labelProposals(adminCtx, [
+      { command: "upsert_vendor", input: { id: vendor, name: "Renamed" } },
+      { command: "create_purchase_order", input: { vendorId: vendor, lines: [] } },
+    ]);
+    expect(cards[0].find(row => row.field === "id")).toMatchObject({ value: "Readable vendor" });
+    expect(cards[1].find(row => row.field === "vendorId")).toMatchObject({ value: "Readable vendor" });
+    expect(cards.flat().some(row => row.warning || Object.hasOwn(row, "before"))).toBe(false);
+    expect(cards[0].find(row => row.field === "email")).toBeUndefined();
+  });
+
   it("keeps input-scoped membership names separate across cards", async () => {
     const other = await seedCustomer(adminCtx.breweryId, { name: "Other buyer" });
     const buyer = await makeCustomerUser(customerId);
