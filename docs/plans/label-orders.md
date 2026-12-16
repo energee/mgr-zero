@@ -164,6 +164,11 @@ labels are materials, and leaves them out of its own draft.
   the command input schemas, every view that reads either column, and the
   QuickBooks bill rounding. Contract prices stay whole cents.
 - A label's price is shown and typed per 1,000 wherever it appears.
+- Settings can also hold one quantity break: a number of labels and a lower
+  price per 1,000. The vendor counts the break across the whole order, not per
+  beer (owner, 2026-12-16). **Create label order** prices every line at the
+  break price when the order's labels add up to the break quantity or more.
+  A draft whose quantities are changed afterwards is not re-priced.
 - `brands.label_material_id` records which material is the beer's label.
 
 ### 3. Label needs use the shared math
@@ -280,6 +285,7 @@ Each row says what this plan does. Approving the plan approves these choices.
 | D | Does MGR order extra labels as spare? | No. The count is exactly the planned cans. The owner raises it by hand for a stock-up. |
 | E | A beer has two open runs. What does the first order hold? | Only the first run's labels. The second run is ordered with its own date. |
 | F | Do labels have to be received in MGR? | Yes, when they were ordered through MGR. Receiving is one screen, prefilled with what was ordered, and run close links to it. |
+| R | Is a quantity break counted per beer or per order? | Per order, as the owner said on 2026-12-16. One break, in Settings. A draft edited across the break is not re-priced; the prices are changed by hand. |
 | G | Where does a label's price come from? | One price per 1,000 labels in Settings, copied to each new label item. It can be changed on a PO line. |
 | K | Does label cost count toward the cost of the packaged beer? | Yes, when the run recorded labels used. |
 | O | What does a label cost when it was never received with a price? | Its typed price. A lot's cost uses what was paid on the last receipt (`private.material_source_cost`), and stock from an opening estimate has no receipt. Without this, every can lot of a core beer would lose its cost. |
@@ -765,9 +771,10 @@ Planning does not draft labels:
 
 **Depends on:** Task 6.
 
-### Task 8: the two settings
+### Task 8: the label settings
 
 **Files**
+- Modify: the Task 6 migration
 - Modify: `lib/commands/settings.ts:122` (`BREWERY_COLUMNS`) and `:222`,
   `app/(app)/settings/settings-form.tsx`, the settings view model
 - Test: `tests/settings.test.ts`, `tests/settings-view.test.ts`,
@@ -779,13 +786,29 @@ Planning does not draft labels:
   and `labelPricePer1000Cents: number | null`, whole cents. The two travel
   together: send both or neither. Both omitted keeps the stored values
   (`p_set_label` false). Both sent writes both, and a null vendor is "None".
+- The quantity break. `breweries` gains `label_break_qty integer` (`> 0`) and
+  `label_break_price_per_1000_cents integer` (`>= 0`), with a CHECK that both
+  are null or both are set. `set_brewery_operating_defaults` gains
+  `p_label_break_qty integer default null` and
+  `p_label_break_price_per_1000_cents integer default null`, written with the
+  other two label values when `p_set_label` is true. Drop the Task 6
+  signature so no overload remains.
+- The command input gains `labelBreakQty: number | null` and
+  `labelBreakPricePer1000Cents: number | null`. They are sent with the other
+  two label fields. Both null means no break. One without the other is
+  refused: "type both the break quantity and its price, or neither".
 
 - [ ] Add tests: both values save and read back; a vendor of another brewery
   is refused; one of the two sent without the other is refused; a call with
   neither keeps both; "None" clears the vendor; the form shows the price as
-  dollars per 1,000, "$82.50", and sends `8250`. Run; they fail.
+  dollars per 1,000, "$82.50", and sends `8250`; a break of 10,000 labels at
+  "$75.00" saves and reads back as `10000` and `7500`; a break quantity with
+  no break price is refused; clearing both removes the break. Run; they fail.
 - [ ] Add a **Label vendor** pick of active vendors with a "None" choice, and
   a **Label price per 1,000** money field, to the operating defaults form.
+  Under them add **Break quantity**, a whole number of labels, and **Break
+  price per 1,000**, a money field, with one line of help: "An order of this
+  many labels or more uses the break price." Both are optional.
 - [ ] Run `bun run docs:api`, then the three test files, `tests/api-docs.test.ts`
   and `tests/mgr-screens.test.ts`.
 
@@ -865,7 +888,11 @@ Rules:
 - One line per `label_needs` row for the date with `qty_to_order > 0`, late or
   not.
 - Each line's `unit_cost_cents` is the material's `purchase_unit_cost_cents`,
-  which may be null. Nothing else fills a PO line's price from the material
+  which may be null. The exception is the quantity break: when the brewery
+  has one and the draft's labels, summed over its lines, are at or above
+  `label_break_qty`, every line's price is
+  `label_break_price_per_1000_cents / 1000.0`. Nothing else fills a PO line's
+  price from the material
   today, and a receipt line with no cost blocks its QuickBooks bill.
 - Refuse with "no label vendor set" when there is none.
 - Refuse with "nothing to order for that date" when every row is zero.
@@ -874,7 +901,11 @@ Rules:
 
 - [ ] Add tests for each rule, plus: the draft for 2026-12-23 holds four lines
   of 3,168, 3,168, 3,672 and 3,264; a late date still drafts; a second call
-  with the same request id returns the same PO. Run; they fail. A database
+  with the same request id returns the same PO. Add break tests, with a break
+  of 10,000 at `7500`: that four-line draft totals 13,272 and every line is
+  priced `7.5`; a draft of one line of 3,264 is priced `8.25`; a draft that
+  totals exactly 10,000 gets the break; with no break set the 13,272 draft is
+  priced `8.25`. Run; they fail. A database
   test takes its packaging date from `current_date`, not a literal, so it
   does not start failing when the literal date passes.
 - [ ] Write the function and register the command. Add its `API_AREAS` rule
