@@ -141,6 +141,17 @@ describe("live purchase draft recovery", () => {
     draftForm().controls.material?.(0, "tracked");
     expect(draftForm().view.props.model.lines[0]).toMatchObject({ materialId: "tracked", cost: "28.50", lot: "" });
   });
+  it("sends a price under a cent per unit exactly, without rounding it to a whole cent", () => {
+    draftForm().controls.material?.(0, "untracked");
+    draftForm().controls.cost?.(0, "0.0825");
+    draftForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({ materialId: "untracked", unitCostCents: 8.25 });
+  });
+  it("does not save a price with a seventh decimal place", () => {
+    draftForm().controls.cost?.(0, "0.0825001");
+    draftForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
 });
 
 it("requires explicit Bill confirmation, keeps a failed attempt open, and closes only after success", async () => {
@@ -269,5 +280,12 @@ describe("live receiving commands", () => {
     receiptForm().form.props.onSubmit({ preventDefault() {} });
     expect(harness.push).not.toHaveBeenCalled();
     expect(receiptForm().view.props.model.lines[0].qty).toBe("2.25");
+  });
+  it("prefills a price under a cent as typed and receives it unrounded", () => {
+    const input = { ...receiptProps, lines: [{ ...receiptProps.lines[0], unit_cost_cents: 8.25 }] };
+    expect(receiptForm(input).view.props.model.lines[0].cost).toBe("0.0825");
+    receiptForm(input).controls.quantity?.("line", "3120");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({ poLineId: "line", qtyCounted: 3120, unitCostCents: 8.25 });
   });
 });

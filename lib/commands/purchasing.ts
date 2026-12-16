@@ -6,7 +6,7 @@ import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // marking a PO sent is an attestation, so no email leaves here (§1).
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
-import { isoDate, completeRows, defineCommand, defineQuery, cents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, cents, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
@@ -69,7 +69,7 @@ defineCommand({
     // Omitted on an edit keeps the word the material had, so an edit cannot clear one.
     packName: z.enum(PACK_NAMES).optional().describe("The word one purchase unit is sold by, so a recipe line of whole packs reads in them (23 bags)"),
     // Omitted on an edit keeps the price the material had. Recipe cost reads it only until the material is received.
-    purchaseUnitCostCents: cents.optional().describe("The price of one purchase unit; a recipe costs the material at it until a purchase order receipt gives a cost"),
+    purchaseUnitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25); a recipe costs the material at it until a purchase order receipt gives a cost"),
   }),
   roles: [...PURCHASING],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_material", {
@@ -285,7 +285,7 @@ defineQuery({
 const poLine = z.object({
   materialId: z.string().uuid(),
   qtyOrdered: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
-  unitCostCents: cents.optional(),
+  unitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25)"),
   contractId: z.string().uuid().optional(),
   expectedLotCode: z.string().trim().optional(),
 });
@@ -356,7 +356,7 @@ defineCommand({
 const receiptCountLine = z.object({
   poLineId: z.string().uuid(), qtyCounted: z.number().nonnegative().multipleOf(0.0001, "A count takes at most four decimal places.").describe("How much was counted, in purchase units"),
   lotCode: z.string().trim().optional(), bestBy: isoDate.optional(),
-  unitCostCents: cents.optional().describe("Actual cost per purchase unit; omitted keeps the PO price on receive or the frozen receipt price on correction"),
+  unitCostCents: priceCents.optional().describe("Actual cost per purchase unit in cents, to at most four decimal places (8.25); omitted keeps the PO price on receive or the frozen receipt price on correction"),
 });
 
 defineCommand({

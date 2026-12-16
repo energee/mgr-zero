@@ -22,7 +22,8 @@ reason `upsert_material` keeps `purchaseUomFactor` to four decimal places
 exactly.
 
 Each line of `receive_purchase_order` and `correct_purchase_receipt` accepts
-optional `unitCostCents`: integer cents per purchase unit from 0 to 2147483647.
+optional `unitCostCents`: cents per purchase unit from 0 to 2147483647, with at
+most four decimal places (8.25 for a label priced at $82.50 per thousand).
 Omitting it keeps the ordered price on receive or the frozen receipt price on
 correction. Supplying it records the actual receipt price and derives the
 movement's cost per base unit using the receipt conversion. It does not rewrite
@@ -550,7 +551,7 @@ Create or edit a material definition: kind, base and purchase units with the fac
 | `extractPotential` | number | no |
 | `alphaAcid` | number | no |
 | `packName` | bag or sack or box or bottle or pitch or pail or drum or tote | no |
-| `purchaseUnitCostCents` | integer | no |
+| `purchaseUnitCostCents` | number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

@@ -814,9 +814,12 @@ channel id, and its field table says `string` for that reason. Read the table
 when it disagrees with this line. The table is generated from the schema. This
 sentence is not.
 
-**Money is integer cents.** `unitPriceCents: 1250` is $12.50. There are no
-floats in prices anywhere in the API, because a fraction of a cent that survives
-a few multiplications becomes a discrepancy on an invoice.
+**Money is integer cents.** `unitPriceCents: 1250` is $12.50. A fraction of a
+cent that survives a few multiplications becomes a discrepancy on an invoice.
+The one exception is a purchase price: a material's `purchaseUnitCostCents` and
+a purchase order or receipt line's `unitCostCents` take up to four decimal
+places, so a label at $82.50 per thousand is `8.25`. A line total multiplies it by
+the quantity and rounds once to the cent.
 
 **Dates are `YYYY-MM-DD` strings**, not timestamps, wherever the field means a
 calendar day. A requested ship date is a day, not an instant. Fields that

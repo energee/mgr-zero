@@ -247,3 +247,50 @@ describe("proposalEdits", () => {
     expect(proposalEdits(rows, { unitPriceCents: "1.234" })).toEqual({ error: "Enter dollars and cents, with at most two decimal places." });
   });
 });
+
+// A label priced per thousand costs 8.25 cents. The card shows that price as the material form does, and an
+// approver may type it to six decimal places; a contract's top-level unitCostCents stays whole cents.
+describe("a proposed purchase price with a fraction of a cent", () => {
+  const price = (value: number, before?: number) =>
+    toProposalViewProps({ ...proposal, rows: [{ field: "purchaseUnitCostCents", value, unit: "cents", ...(before !== undefined && { before }) }] }).rows;
+
+  it("sends the price the approver typed, even when it rounds to the proposal's whole cents", () => {
+    expect(proposalEdits(price(8.25), { purchaseUnitCostCents: "0.08" })).toEqual({ edits: { purchaseUnitCostCents: 8 } });
+  });
+
+  it("sends nothing for the price left as proposed", () => {
+    const rows = price(8.25);
+    expect(rows[0].edit!.text).toBe("0.0825");
+    expect(proposalEdits(rows, { purchaseUnitCostCents: "0.0825" })).toEqual({ edits: {} });
+  });
+
+  it("takes a typed price under a cent, and refuses a seventh decimal place", () => {
+    expect(proposalEdits(price(8.25), { purchaseUnitCostCents: "0.0830" })).toEqual({ edits: { purchaseUnitCostCents: 8.3 } });
+    expect(proposalEdits(price(8.25), { purchaseUnitCostCents: "0.0830001" }))
+      .toEqual({ error: "Enter a price with at most six decimal places, such as 0.0825." });
+  });
+
+  it("shows the fraction, and calls 8.25 to 8.3 cents a change", () => {
+    expect(price(8.25)[0].value).toBe("$0.0825");
+    const [changed] = price(8.3, 8.25);
+    expect(changed).toMatchObject({ value: "$0.0830", was: "$0.0825" });
+    expect(changed.unchanged).toBeUndefined();
+  });
+
+  it("shows and edits a whole-cent price exactly as before", () => {
+    const [row] = price(1250, 1250);
+    expect(row).toMatchObject({ value: "$12.50", unchanged: true, edit: { kind: "money", text: "12.50" } });
+    expect(proposalEdits([row], { purchaseUnitCostCents: "12.5" })).toEqual({ edits: {} });
+    expect(proposalEdits([row], { purchaseUnitCostCents: "12.75" })).toEqual({ edits: { purchaseUnitCostCents: 1275 } });
+  });
+
+  it("keeps a contract's cost to dollars and cents", () => {
+    const [row] = toProposalViewProps({ ...proposal, rows: [{ field: "unitCostCents", value: 1250, unit: "cents" }] }).rows;
+    expect(proposalEdits([row], { unitCostCents: "0.0825" })).toEqual({ error: "Enter dollars and cents, with at most two decimal places." });
+  });
+
+  it("shows a purchase order line's cost with its fraction", () => {
+    const [row] = toProposalViewProps({ ...proposal, rows: [{ field: "lines[0].unitCostCents", value: 8.25, unit: "cents" }] }).rows;
+    expect(row.value).toBe("$0.0825");
+  });
+});
