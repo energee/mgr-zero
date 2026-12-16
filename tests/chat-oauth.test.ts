@@ -594,7 +594,7 @@ it.each(["send", "update"] as const)("checks the delivery lease after real crede
   const initial = await beginSlackInstall(ctx, REDIRECT);
   await completeSlackInstall(ctx.db, callback(initial.authorizeUrl), port, REDIRECT);
   const client = slack.withBotToken("xoxb-test-prototype", () => slack.webClient);
-  const request = vi.spyOn(Object.getPrototypeOf(client) as typeof client, "apiCall").mockResolvedValue({ ok: true, channel: "D-lease", ts: "1" });
+  const request = vi.spyOn(Object.getPrototypeOf(client) as typeof client, "apiCall").mockRejectedValue(new Error("Unexpected Slack request"));
   const getInstallation = slack.getInstallation.bind(slack);
   const started = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(started);
