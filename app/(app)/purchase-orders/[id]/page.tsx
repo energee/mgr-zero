@@ -1,7 +1,8 @@
 // app/(app)/purchase-orders/[id]/page.tsx — one purchase order
 // (get_purchase_order): header, lines with ordered / received / still due
 // (derived from receipts, never stored), receipts so far, and the one next
-// action for its state (po-actions.tsx): Mark sent (with Edit draft) or Receive,
+// action for its state (po-actions.tsx): Mark sent (with Edit draft and the
+// Email link, draftEmail) or Receive,
 // then reason-bearing cancellation before receipts or short closure after
 // receiving, folded below it.
 import { cache } from "react";
@@ -9,6 +10,7 @@ import { formatVariance, receiptHref, toPostedReceiptViewProps, type ReceiptSnap
 import { notFound } from "next/navigation";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
+import { draftEmail } from "@/lib/mgr/po-email";
 import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -95,5 +97,6 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
         return `${count.material_name ?? line?.material?.name ?? "line"} ${count.qty_counted}${variance === 0 ? "" : ` (${formatVariance(variance)})`}`;
       }).join(" · "),
     })),
+    email: draftEmail(po),
   }} />;
 }

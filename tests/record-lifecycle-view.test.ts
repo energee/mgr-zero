@@ -91,13 +91,13 @@ describe("record lifecycle availability (#1311)", () => {
   it("keeps inactive vendors visible and editable with a textual status", () => {
     const html = renderToStaticMarkup(createElement(VendorsView, { model: {
       rows: [
-        { key: "active", name: "Active supplier", status: "Active", leadTime: "7 days", observed: "No received orders yet", contracts: 0, href: "/vendors/active" },
-        { key: "inactive", name: "Inactive supplier", status: "Inactive", leadTime: "14 days", observed: "No received orders yet", contracts: 0, href: "/vendors/inactive" },
+        { key: "active", name: "Active supplier", status: "Active", leadTime: "7 business days", observed: "No received orders yet", contracts: 0, href: "/vendors/active" },
+        { key: "inactive", name: "Inactive supplier", status: "Inactive", leadTime: "14 business days", observed: "No received orders yet", contracts: 0, href: "/vendors/inactive" },
       ],
       materials: "", contracts: "",
     } }));
-    expect(html).toMatch(/Active supplier[\s\S]*?>Active<[\s\S]*?>7 days</);
-    expect(html).toMatch(/Inactive supplier[\s\S]*?>Inactive<[\s\S]*?>14 days</);
+    expect(html).toMatch(/Active supplier[\s\S]*?>Active<[\s\S]*?>7 business days</);
+    expect(html).toMatch(/Inactive supplier[\s\S]*?>Inactive<[\s\S]*?>14 business days</);
     // Desk table and phone list each draw the row's Edit.
     expect(html.match(/>Edit</g)).toHaveLength(4);
   });

@@ -17,7 +17,7 @@ export type ReceivePoControls = {
 
 /** Receive purchase order and Correct receipt print why they are withheld
  *  (receiveReason), beside their own button rather than the closure block's.
- *  A draft offers Mark sent and Edit draft (`model.editHref`, Edit PO). */
+ *  A draft offers its Email link (`model.email`), Mark sent and Edit draft (`model.editHref`, Edit PO). */
 export function ReceivePoView({ model, controls, messages, submitting = false }: {
   model: ReceivePoViewModel; controls: ReceivePoControls; messages?: ReactNode;
   submitting?: boolean;
@@ -91,6 +91,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           </section>;
         })}
         {mode === "draft" && <>
+          {model.email && ("href" in model.email ? E.link(model.email.label, model.email.href) : E.info(model.email.note))}
           {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
           {E.info("MGR records that you sent it today; nothing is emailed from here.")}
         </>}
