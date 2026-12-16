@@ -1,5 +1,6 @@
 // lib/mgr/short-pick-view.ts — view-model for one Short pick line.
 import { docNo } from "./doc-no";
+import { submitReason } from "./submit-reason";
 
 export type ShortPickViewModel = {
   /** The sheet title. */
@@ -31,6 +32,17 @@ export type ShortPickSnapshot = {
   };
   locations: { id: string; name: string }[];
 };
+
+/** What Adjust order still needs, or null. `counted` is the count as typed. The sheet opens with no
+ *  reason, and a count of zero or of everything ordered is not a short pick to adjust. */
+export function shortPickNeeds(ordered: number, counted: string, reason: string): string | null {
+  const count = counted === "" ? NaN : Number(counted);
+  const missing: string[] = [];
+  if (!(count > 0)) missing.push("a count above zero");
+  else if (count >= ordered) missing.push(`a count below the ${ordered} ordered`);
+  if (!reason.trim()) missing.push("a reason");
+  return submitReason(missing);
+}
 
 /** Map get_order + the short line's count onto ShortPickView. */
 export function toShortPickViewProps({ order, line, locations }: ShortPickSnapshot): ShortPickViewModel {
