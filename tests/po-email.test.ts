@@ -3,7 +3,10 @@
 import { describe, expect, it } from "vitest";
 import { draftEmail, NO_VENDOR_EMAIL, poEmailBody, poEmailHref, type PoEmail } from "@/lib/mgr/po-email";
 
-const po: PoEmail = { poNumber: "PO-0007", vendorEmail: "orders@maltster.example", expectedOn: "2026-12-23", lines: [{ name: "Briess Pilsen", qty: 163, unit: "bag" }] };
+const po: PoEmail = { poNumber: "PO-0007", vendorEmail: "orders@maltster.example", expectedOn: "2026-12-23", lines: [{ name: "Briess Pilsen", qty: 163, unit: "each", packName: "bag" }] };
+
+/** The body a mail program reads from the link, with its CRLF line breaks back to "\n". */
+const bodyOf = (href: string) => new URL(href).searchParams.get("body")?.replace(/\r\n/g, "\n");
 
 describe("poEmailBody", () => {
   it("writes the order number, the day it is needed and each line", () => {
@@ -14,20 +17,38 @@ describe("poEmailBody", () => {
     expect(poEmailBody({ ...po, expectedOn: null })).toBe("Purchase Order PO-0007\n\nItems:\n\nBriess Pilsen x 163 bags");
   });
 
-  it("groups thousands, keeps one unit singular, and pluralizes pack words but not units of measure", () => {
+  it("names packs only for a material bought each, keeps one singular, and leaves units of measure as they are", () => {
     expect(poEmailBody({ ...po, expectedOn: null, lines: [
-      { name: "Pale malt", qty: 1200, unit: "bag" }, { name: "Yeast", qty: 1, unit: "pitch" },
-      { name: "Lactose", qty: 2, unit: "box" }, { name: "Citra", qty: 44, unit: "lb" },
-    ] })).toBe("Purchase Order PO-0007\n\nItems:\n\nPale malt x 1,200 bags\nYeast x 1 pitch\nLactose x 2 boxes\nCitra x 44 lb");
+      { name: "Pale malt", qty: 1200, unit: "each", packName: "bag" }, { name: "Yeast", qty: 1, unit: "each", packName: "pitch" },
+      { name: "Lactose", qty: 2, unit: "each", packName: "box" }, { name: "Citra", qty: 44, unit: "lb", packName: null },
+      { name: "Bagged oats", qty: 44, unit: "lb", packName: "bag" }, { name: "Whirlfloc", qty: 3, unit: "each", packName: null },
+    ] })).toBe("Purchase Order PO-0007\n\nItems:\n\nPale malt x 1,200 bags\nYeast x 1 pitch\nLactose x 2 boxes\nCitra x 44 lb\nBagged oats x 44 lb\nWhirlfloc x 3 each");
+  });
+
+  it("keeps a quantity's four decimals", () => {
+    expect(poEmailBody({ ...po, expectedOn: null, lines: [{ name: "Gypsum", qty: 1.2345, unit: "lb" }] })).toBe("Purchase Order PO-0007\n\nItems:\n\nGypsum x 1.2345 lb");
   });
 });
 
 describe("poEmailHref", () => {
-  it("is a mailto link to the vendor whose body decodes to the written order", () => {
-    const odd: PoEmail = { ...po, lines: [{ name: "Bird #3 & Kōwhai (test)", qty: 2, unit: "bag" }] };
-    const href = poEmailHref(odd);
-    expect(href?.startsWith(`mailto:${encodeURIComponent("orders@maltster.example")}?`)).toBe(true);
-    expect(decodeURIComponent(href!.split("body=")[1])).toBe(poEmailBody(odd));
+  const odd: PoEmail = { ...po, lines: [{ name: "Bird #3 & Kōwhai (test)", qty: 2, unit: "each", packName: "bag" }] };
+
+  it("is a mailto link whose subject and body a mail program reads back exactly", () => {
+    const href = poEmailHref(odd)!;
+    expect(href.startsWith("mailto:orders@maltster.example?")).toBe(true);
+    expect(new URL(href).searchParams.get("subject")).toBe("Purchase Order PO-0007");
+    expect(bodyOf(href)).toBe(poEmailBody(odd));
+  });
+
+  it("encodes everything that would end or split the query, with CRLF line breaks", () => {
+    const href = poEmailHref(odd)!;
+    expect(href).not.toMatch(/[#\r\n]/);
+    expect(href.split("?")[1].split("&").map(part => part.split("=")[0])).toEqual(["subject", "body"]);
+    expect(href).toContain("%0D%0A");
+  });
+
+  it("keeps the @ of the address and encodes the rest", () => {
+    expect(poEmailHref({ ...po, vendorEmail: "orders+po@example.com" })!.startsWith("mailto:orders%2Bpo@example.com?")).toBe(true);
   });
 
   it("is null when the vendor has no email", () => {
@@ -45,9 +66,10 @@ describe("draftEmail", () => {
     expect(draftEmail(order)).toEqual({ label: "Email Maltster", href: poEmailHref(po) });
   });
 
-  it("uses the purchase unit when the material has no pack word", () => {
-    const loose = { ...order, lines: [{ qty_ordered: 44, material: { name: "Citra", purchase_uom: "lb", pack_name: null } }] };
-    expect(draftEmail(loose)).toEqual({ label: "Email Maltster", href: poEmailHref({ ...po, lines: [{ name: "Citra", qty: 44, unit: "lb" }] }) });
+  it("writes a material bought by weight in its weight, even when it has a pack word", () => {
+    const weighed = { ...order, lines: [{ qty_ordered: 44, material: { name: "Bagged oats", purchase_uom: "lb", pack_name: "bag" as const } }] };
+    const email = draftEmail(weighed);
+    expect(email && "href" in email && bodyOf(email.href)).toBe("Purchase Order PO-0007\n\nNeeded by: December 23, 2026\n\nItems:\n\nBagged oats x 44 lb");
   });
 
   it("says to add an address when the vendor has no email", () => {
