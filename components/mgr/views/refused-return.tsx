@@ -76,7 +76,7 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
     </Fragment>)}
     {error && E.status(error, "w")}
     {invalid && E.status("Received quantity exceeds the outstanding refusal", "w")}
-    {/* The class is E.btn's lone-verb layout, which this button had before it carried a reason. */}
+    {/* Full width on a phone and right-aligned on the desk, as E.btn draws a lone verb. */}
     <IrreversibleSubmit label="Check in refused beer" type="button" reason={refusedReturnReason(locationId, entries)} submitting={busy} disabled={invalid} onClick={submit} className="w-full md:w-fit md:self-end" />
   </>;
 }
