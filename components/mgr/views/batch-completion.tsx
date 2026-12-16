@@ -9,7 +9,7 @@ import { batchCompletionAcknowledgement, completionLoss, type BatchCompletionPha
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { bblExact } from "@/lib/volume";
-import { batchCompletionWorkflow } from "@/lib/mgr/production-workflow";
+import { batchCompletionState } from "@/lib/mgr/production-workflow";
 
 export type BatchCompletionPreview = {
   batchId: string; closedAt: string | null; baselineBbl: number; packagedBbl: number;
@@ -29,13 +29,13 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
   const frozen = phase === "loading" || phase === "submitting" || phase === "unknown" || phase === "saved";
   // Saved pre-upgrade receipts deliberately retain their original shape without tank metadata.
   const reviewed = preview?.batchId === batchId ? preview : null;
-  const workflow = batchCompletionWorkflow(reviewed, confirmInTank);
+  const completion = batchCompletionState(reviewed, confirmInTank);
   const acknowledgement = reviewed && phase !== "saved" && batchCompletionAcknowledgement(reviewed);
   // A batch, then the write-off switch. Nothing while the preview loads: the loading line already says so.
   const missing: string[] = [];
   if (!batchId) missing.push("a batch");
-  else if (workflow.state === "review_required") missing.push("a current completion preview");
-  else if (workflow.state === "acknowledgement_required") missing.push(`the “${acknowledgement}” switch turned on`);
+  else if (completion === "review_required") missing.push("a current completion preview");
+  else if (completion === "acknowledgement_required") missing.push(`the “${acknowledgement}” switch turned on`);
   const reason = phase === "loading" ? null : submitReason(missing);
   return <div className="flex flex-col items-start gap-2"><CommandForm open={open} title="Complete batch"
     onOpenChange={next => { onOpenChange(next); if (next && batches.length === 1 && !batchId) onReview(batches[0].id); }}
@@ -58,7 +58,7 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
       <div role="status">{E.polite(phase === "saved" ? "Batch completed and saved." : null)}</div>
       <CommandFormMessage error={error} />
       <CommandFormFooter><IrreversibleSubmit label={phase === "unknown" ? "Retry unchanged completion" : phase === "saved" ? "Batch completed" : "Complete batch"}
-        reason={reason} submitting={phase === "submitting"} busy="Completing..." disabled={!reviewed || workflow.state === "completed" || phase === "saved"} /></CommandFormFooter>
+        reason={reason} submitting={phase === "submitting"} busy="Completing..." disabled={!reviewed || completion === "completed" || phase === "saved"} /></CommandFormFooter>
     </form>
   </CommandForm>{none && <p id="completion-none" className="text-xs text-muted-foreground">No brewed batch is open to complete.</p>}</div>;
 }

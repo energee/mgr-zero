@@ -12,7 +12,7 @@ import { plural } from "./plural";
 import { suggestPriceGroup, type PriceGroupSuggestion } from "./price-group-suggestion";
 import type { PriceGroupRow } from "./price-groups-view";
 import { expires, type RegistryRowView } from "./registry-rows";
-import { brandLabelDecision } from "./reporting-workflow";
+import { brandLabelState } from "./reporting-workflow";
 
 
 /** A header badge: "w" is a warning; href makes it a jump link to its section. */
@@ -105,7 +105,7 @@ export function brandComplianceRows({ approvals, registrations }: NonNullable<Br
       verb: "Edit",
     })),
   ];
-  if (brandLabelDecision(approvals).state === "cola_not_on_file") rows.unshift({ key: "cola-missing", title: "COLA", detail: COLA_NOT_ON_FILE });
+  if (brandLabelState(approvals) === "cola_not_on_file") rows.unshift({ key: "cola-missing", title: "COLA", detail: COLA_NOT_ON_FILE });
   return rows;
 }
 

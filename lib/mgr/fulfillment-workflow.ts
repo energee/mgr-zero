@@ -1,5 +1,6 @@
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
 import type { DeliveryOutcome, OrderStatus } from "./order-status";
+import { hasAnyRole } from "./roles";
 
 export type OrderWorkflowFacts = {
   status: OrderStatus;
@@ -39,6 +40,11 @@ export function canReorderRefused(order: OrderWorkflowFacts, lines: readonly { q
 
 export type WorkflowActor = { userId: string; roles: readonly string[] };
 
+/** Without an actor, inventory previews keep their planning controls. */
+export function canPlanRoute(actor?: WorkflowActor): boolean {
+  return actor === undefined || hasAnyRole(actor.roles, ["admin", "warehouse"]);
+}
+
 export function driverBlock(driverId: string | null, actor?: WorkflowActor): string | undefined {
   if (!actor) return "driver_or_admin_required";
   if (actor.roles.includes("admin")) return undefined;
@@ -70,6 +76,21 @@ export function routeWorkflow(route: RouteWorkflowFacts, actor?: WorkflowActor):
   return routeSummaryWorkflow(route, route.stops.length, route.stops.some(stop => !stop.delivered_at), actor);
 }
 
+export function routeDeparturePolicy(route: Pick<RouteWorkflowFacts, "driver_user_id">, stopCount: number, actor?: WorkflowActor) {
+  const blockedBy = stopCount === 0 ? "stops_required" : driverBlock(route.driver_user_id, actor);
+  let recovery = "The assigned driver or an admin can depart this route.";
+  if (stopCount === 0) recovery = "Add a stop and save before departing.";
+  else if (!route.driver_user_id) recovery = "Assign a driver and save before departing, or ask an admin to depart the route.";
+  return { blockedBy, recovery };
+}
+
+export function routeReturnPolicy(route: Pick<RouteWorkflowFacts, "driver_user_id">, hasOpenStop: boolean, actor?: WorkflowActor) {
+  return {
+    blockedBy: hasOpenStop ? "open_stops" : driverBlock(route.driver_user_id, actor),
+    recovery: hasOpenStop ? "Give every remaining stop an outcome, or leave an unattempted stop for later." : "The assigned driver or an admin can record the route's return.",
+  };
+}
+
 export function routeSummaryWorkflow(
   route: RouteSummaryFacts,
   stopCount: number,
@@ -79,41 +100,48 @@ export function routeSummaryWorkflow(
   const state = routeSummaryState(route, hasOpenStop);
   if (state === "returned") return { state };
   if (state === "planned") {
-    const blockedBy = stopCount === 0 ? "stops_required" : driverBlock(route.driver_user_id, actor);
-    let recovery = "The assigned driver or an admin can depart this route.";
-    if (stopCount === 0) recovery = "Add a stop and save before departing.";
-    else if (!route.driver_user_id) recovery = "Assign a driver and save before departing, or ask an admin to depart the route.";
+    const { blockedBy, recovery } = routeDeparturePolicy(route, stopCount, actor);
     return {
       state: "planned",
       attention: !route.driver_user_id ? ["driver_unassigned"] : undefined,
       actions: [
-        { command: "save_route", label: "Save route plan", blockedBy: actor && !actor.roles.some(role => role === "admin" || role === "warehouse") ? "warehouse_role_required" : undefined },
+        { command: "save_route", label: "Save route plan", blockedBy: canPlanRoute(actor) ? undefined : "warehouse_role_required" },
         { command: "depart_route", label: "Depart route", blockedBy },
       ],
       recovery,
     };
   }
+  const { blockedBy, recovery } = routeReturnPolicy(route, hasOpenStop, actor);
   return {
     state,
-    actions: [{ command: "return_route", label: "Return route", blockedBy: hasOpenStop ? "open_stops" : driverBlock(route.driver_user_id, actor) }],
-    recovery: hasOpenStop ? "Give every remaining stop an outcome, or leave an unattempted stop for later." : "The assigned driver or an admin can record the route's return.",
+    actions: [{ command: "return_route", label: "Return route", blockedBy }],
+    recovery,
   };
 }
 
-/** A submitted transfer's Receive form first records its pick. */
+/** Receive includes a pick for submitted transfers; closing a route stop is separate from receiving stock. */
+export function stockTransferPolicy(status: string, hasOpenStop = false) {
+  const open = status !== "received" && status !== "cancelled";
+  const needsPick = status === "submitted";
+  const canReceive = needsPick || status === "picked" || status === "in_transit";
+  const cancelBlockedBy = canReceive && hasOpenStop ? "open_route_stop" : undefined;
+  let recovery = needsPick ? "Record the pick before receiving. The Receive form does both in sequence." : undefined;
+  if (open && hasOpenStop) recovery = "Remove this transfer from its planned route, or close its departed stop as refused, before cancelling.";
+  return { open, needsPick, canReceive, cancelBlockedBy, recovery };
+}
+
 export function stockTransferWorkflow(status: string, hasOpenStop = false): WorkflowDecision {
-  if (status === "received" || status === "cancelled") return { state: status };
+  const policy = stockTransferPolicy(status, hasOpenStop);
+  if (!policy.open) return { state: status };
   const actions: NonNullable<WorkflowDecision["actions"]> = [];
-  if (status === "submitted") actions.push({ command: "record_stock_transfer_pick", label: "Pick" });
-  if (status === "submitted" || status === "picked" || status === "in_transit") {
+  if (policy.needsPick) actions.push({ command: "record_stock_transfer_pick", label: "Pick" });
+  if (policy.canReceive) {
     actions.push(
-      { command: "receive_stock_transfer", label: "Receive", blockedBy: status === "submitted" ? "pick_required" : undefined },
-      { command: "cancel_stock_transfer", label: "Cancel transfer", blockedBy: hasOpenStop ? "open_route_stop" : undefined },
+      { command: "receive_stock_transfer", label: "Receive", blockedBy: policy.needsPick ? "pick_required" : undefined },
+      { command: "cancel_stock_transfer", label: "Cancel transfer", blockedBy: policy.cancelBlockedBy },
     );
   }
-  let recovery = status === "submitted" ? "Record the pick before receiving. The Receive form does both in sequence." : undefined;
-  if (hasOpenStop) recovery = "Remove this transfer from its planned route, or close its departed stop as refused, before cancelling.";
-  return { state: status, actions: actions.length ? actions : undefined, recovery };
+  return { state: status, actions: actions.length ? actions : undefined, recovery: policy.recovery };
 }
 
 /** Receipt cannot exceed either the request or the physical pick, including a zero pick. */
@@ -129,7 +157,11 @@ export type DeliveryWorkflowFacts = {
   stock_transfers: { status?: string } | null;
 };
 
-/** Assignment is checked by the live adapter; query results never imply actor identity. */
+/** Query results never imply actor identity, and even an admin must depart first. */
+export function deliveryBlock(delivery: Pick<DeliveryWorkflowFacts, "routes">, actor?: WorkflowActor): string | undefined {
+  return delivery.routes?.departed_at ? driverBlock(delivery.routes.driver_user_id, actor) : "route_not_departed";
+}
+
 export function deliveryWorkflow(delivery: DeliveryWorkflowFacts, actor?: WorkflowActor): WorkflowDecision {
   if (delivery.delivered_at) {
     const state = delivery.outcome ?? "delivered";
@@ -149,7 +181,7 @@ export function deliveryWorkflow(delivery: DeliveryWorkflowFacts, actor?: Workfl
     return { state };
   }
   const departed = Boolean(delivery.routes?.departed_at);
-  const blockedBy = departed ? driverBlock(delivery.routes?.driver_user_id ?? null, actor) : "route_not_departed";
+  const blockedBy = deliveryBlock(delivery, actor);
   return {
     state: departed ? "awaiting_outcome" : "not_departed",
     actions: [
@@ -162,13 +194,27 @@ export function deliveryWorkflow(delivery: DeliveryWorkflowFacts, actor?: Workfl
 
 type RefusedReturn = { invoice_timing: string; outstanding_qty: number };
 
+/** Billing determines the correction, but only physically outstanding beer needs one. */
+export function refusedReturnPolicy(lines: readonly RefusedReturn[]) {
+  let outstanding = false;
+  let checkIn = false;
+  let credit = false;
+  for (const line of lines) {
+    if (!(Number(line.outstanding_qty) > 0)) continue;
+    outstanding = true;
+    if (line.invoice_timing === "on_delivery") checkIn = true;
+    if (line.invoice_timing === "now") credit = true;
+  }
+  return { outstanding, checkIn, credit };
+}
+
 /** A refusal billed at ship needs a credit; deferred billing needs physical check-in only. */
 export function refusedReturnsWorkflow(lines: readonly RefusedReturn[]): WorkflowDecision {
-  const outstanding = lines.filter(line => Number(line.outstanding_qty) > 0);
-  if (outstanding.length === 0) return { state: "no_outstanding_returns" };
+  const policy = refusedReturnPolicy(lines);
+  if (!policy.outstanding) return { state: "no_outstanding_returns" };
   const actions: NonNullable<WorkflowDecision["actions"]> = [];
-  if (outstanding.some(line => line.invoice_timing === "on_delivery")) actions.push({ command: "check_in_refused_return", label: "Check in refused beer" });
-  if (outstanding.some(line => line.invoice_timing === "now")) actions.push({ command: "return_shipment", label: "Return and credit" });
+  if (policy.checkIn) actions.push({ command: "check_in_refused_return", label: "Check in refused beer" });
+  if (policy.credit) actions.push({ command: "return_shipment", label: "Return and credit" });
   return { state: "refused_returns_pending", attention: ["physical_check_in_required"], actions,
     recovery: "Check in only beer physically returned. Beer billed at ship uses Return and credit; on-delivery refusals need no credit." };
 }

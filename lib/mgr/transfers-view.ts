@@ -4,7 +4,7 @@ import { plural } from "./plural";
 import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
 import { WORK_CHIPS } from "./work-view";
-import { stockTransferWorkflow } from "./fulfillment-workflow";
+import { stockTransferPolicy } from "./fulfillment-workflow";
 import { hasAnyRole } from "./roles";
 
 export type TransfersRowView = {
@@ -47,16 +47,15 @@ export function toTransfersViewProps({ transfers, roles }: TransfersSnapshot): T
     workChips: WORK_CHIPS,
     workChipIndex: 2,
     rows: transfers.map((t) => {
-      const verb = stockTransferWorkflow(t.status).actions?.find(action => action.command === "receive_stock_transfer");
-      const open = t.status !== "received" && t.status !== "cancelled";
+      const policy = stockTransferPolicy(t.status);
       return {
         key: t.id,
         title: trfNo(t.transfer_no),
         detail: `${t.from_name} to ${t.to_name} · ${plural(t.line_count, "line")} · ${sentenceCase(t.status)}`,
         href: `/transfers/${t.id}`,
-        verb: canReceive ? verb?.label : undefined,
-        tone: canReceive && verb ? "success" : undefined,
-        warning: open,
+        verb: canReceive && policy.canReceive ? "Receive" : undefined,
+        tone: canReceive && policy.canReceive ? "success" : undefined,
+        warning: policy.open,
       };
     }),
   };

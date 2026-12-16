@@ -9,7 +9,7 @@ import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { classifyCommandFailure, command } from "@/lib/commands/client";
 import type { LossReview } from "@/lib/commands/compliance";
 import { lossReviewReason, remainingAmountText, type LossTarget } from "@/lib/mgr/monthly-compliance-view";
-import { lossReattributionDecision } from "@/lib/mgr/reporting-workflow";
+import { lossFullyAllocated } from "@/lib/mgr/reporting-workflow";
 
 type Payload = { adjustmentId: string; bbl: string; classification: LossTarget; destinationState?: string };
 
@@ -65,7 +65,7 @@ export function LossReviewForm({ loss }: { loss: LossReview }) {
     requestId.current = null; payload.current = null;
   }
 
-  return <CommandForm title="Reattribute loss" trigger={<Button size="sm" variant="outline" disabled={lossReattributionDecision(loss).state === "loss_fully_allocated"}>Reattribute loss</Button>} open={open} onOpenChange={changeOpen}>
+  return <CommandForm title="Reattribute loss" trigger={<Button size="sm" variant="outline" disabled={lossFullyAllocated(loss)}>Reattribute loss</Button>} open={open} onOpenChange={changeOpen}>
     <ReattributeLossView loss={loss} amount={amount} target={target} state={state} phase={phase} error={error}
       onAmount={setAmount} onTarget={setTarget} onState={setState} onSubmit={submit} />
   </CommandForm>;

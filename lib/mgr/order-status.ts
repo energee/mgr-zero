@@ -80,9 +80,9 @@ export function stepRedirect(command: OrderMove, order: { id: string; status: Or
  * Staged beer offers Put back in any status: adjusting down, shipping short
  * and cancelling a picked order all leave beer to put back. */
 export function nextAction(status: OrderStatus, needsRestock: boolean, id: string, heldRoles: readonly string[], transfer = false): { verb: string; tone: ActionTone; href: string } {
-  const roles = !needsRestock && (status === "draft" || status === "submitted") ? salesRoles : warehouseRoles;
-  if (!hasAnyRole(heldRoles, roles)) return { verb: "Open", tone: "primary", href: `/orders/${id}` };
   const next = orderNextStep({ status, needs_restock: needsRestock, kind: transfer ? "taproom_transfer" : "wholesale" });
+  const roles = next === "submit" || next === "confirm" ? salesRoles : warehouseRoles;
+  if (!hasAnyRole(heldRoles, roles)) return { verb: "Open", tone: "primary", href: `/orders/${id}` };
   const [verb, tone, path] = ACTION[next];
   return { verb, tone, href: `/orders/${id}${path}` };
 }

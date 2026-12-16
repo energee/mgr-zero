@@ -4,7 +4,7 @@ import { cadenceOf, firstPeriodFrom, periodLabel, periodOver, type Cadence } fro
 import { formatDate } from "@/lib/date-format";
 import { bblFixed } from "@/lib/volume";
 import type { EmptyState } from "./empty-state";
-import { filingDecision, reportingBooksState } from "./reporting-workflow";
+import { filingState, reportingBooksState } from "./reporting-workflow";
 
 export type ComplianceNavView = {
   key: string;
@@ -62,7 +62,7 @@ export function periodRow(key: string, filing: Filing | undefined, today: string
     return { key, title, detail: `Not filed · ${active ? "Ready to review" : "No activity"}`, tone: "w" };
   }
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";
-  return filingDecision(filing).state === "needs_amendment"
+  return filingState(filing) === "needs_amendment"
     ? { key, title, detail: `Needs amendment · ${filed}`, tone: "w" }
     : { key, title, detail: `${filed} · ${bblFixed(filing.figures.removals.taxable ?? 0)} taxpaid`, tone: "ok" };
 }

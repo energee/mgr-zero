@@ -3,8 +3,7 @@
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 import type { EmptyState } from "./empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
-import { driverBlock, routePhase, type WorkflowActor } from "./fulfillment-workflow";
-import { hasAnyRole } from "./roles";
+import { canPlanRoute, driverBlock, routePhase, type WorkflowActor } from "./fulfillment-workflow";
 
 export type RoutesRowView = {
   key: string;
@@ -49,7 +48,7 @@ export type RoutesSnapshot = {
 export function routeNext(route: { departed_at: string | null; returned_at: string | null; driver_user_id: string | null; stops: { delivered_at: string | null }[] }, actor?: WorkflowActor): { verb: string; tone: "info" | "attention" } | undefined {
   const state = routePhase(route);
   if (state === "returned") return undefined;
-  if (actor && (!hasAnyRole(actor.roles, ["admin", "warehouse"]) || (route.departed_at && driverBlock(route.driver_user_id, actor)))) return undefined;
+  if (!canPlanRoute(actor) || (actor && route.departed_at && driverBlock(route.driver_user_id, actor))) return undefined;
   if (state === "ready_to_return") return { verb: "Return", tone: "attention" };
   if (state === "in_progress") return { verb: "Resume", tone: "info" };
   if (!route.driver_user_id) return { verb: "Assign", tone: "attention" };

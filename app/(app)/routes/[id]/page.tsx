@@ -20,7 +20,7 @@ import { ReturnRoute } from "../route-run";
 import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { routeWorkflow } from "@/lib/mgr/fulfillment-workflow";
+import { routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 
 const getRouteData = cache(async function getRouteData(id: string) {
   if (!isUuid(id)) notFound();
@@ -41,7 +41,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function RoutePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, list, route } = await getRouteData(id);
-  const workflow = routeWorkflow(route, ctx);
   const title = `${route.name ?? "Route"} · ${formatDate(route.delivery_date)}`;
   if (!route.departed_at) {
     const candidates = [
@@ -54,8 +53,8 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
   const next = openStops[0];
   const driverVehicle = [driverLabel(route), route.vehicle].filter(Boolean).join(" · ");
   const departed = formatTime(route.departed_at, brewery.timeZone);
-  const returnBlocked = workflow.actions?.find(action => action.command === "return_route")?.blockedBy;
-  const action = route.returned_at ? E.status(`Returned ${formatTime(route.returned_at, brewery.timeZone)}`, "ok") : <ReturnRoute routeId={route.id} open={openStops.length} reason={returnBlocked && returnBlocked !== "open_stops" ? workflow.recovery : undefined} />;
+  const returnPolicy = routeReturnPolicy(route, openStops.length > 0, ctx);
+  const action = route.returned_at ? E.status(`Returned ${formatTime(route.returned_at, brewery.timeZone)}`, "ok") : <ReturnRoute routeId={route.id} open={openStops.length} reason={returnPolicy.blockedBy && returnPolicy.blockedBy !== "open_stops" ? returnPolicy.recovery : undefined} />;
   if (openStops.length === 0) {
     return (
       <ReturnRouteView

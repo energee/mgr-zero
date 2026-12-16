@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { InvoicesView } from "@/components/mgr/views/invoices";
 import { PortalInvoicesView } from "@/components/mgr/views/portal-invoices";
 import { PortalOrdersView } from "@/components/mgr/views/portal-orders";
-import { buyerInvoicePayable, buyerQuoteWorkflow, commerceWorkflow } from "@/lib/mgr/commerce-workflow";
+import { buyerInvoicePayment, buyerQuoteWorkflow, commerceWorkflow } from "@/lib/mgr/commerce-workflow";
 import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toInvoiceListRow } from "@/lib/mgr/invoices-view";
 import { toPortalInvoiceViewProps } from "@/lib/mgr/portal-invoice-view";
@@ -180,7 +180,7 @@ describe("buyer finance and ordering decisions", () => {
   ])("does not infer online payment availability from $qbo_balance_cents", ({ qbo_balance_cents, expected }) => {
     const invoice = { ...portalInvoiceUnpaid.invoice, qbo_remote_state: "live" as const, qbo_balance_cents };
     expect(commerceWorkflow("portal_invoice", { invoice })?.state).toBe(expected);
-    expect(buyerInvoicePayable(invoice)).toBe(false);
+    expect(buyerInvoicePayment(invoice).payable).toBe(false);
     expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, invoice }).payable).toBe(false);
   });
 
@@ -197,7 +197,7 @@ describe("buyer finance and ordering decisions", () => {
   it("still allows a question on a credit memo", () => {
     const invoice = { ...portalInvoiceUnpaid.invoice, kind: "credit_memo" as const };
     expect(commerceWorkflow("portal_invoice", { invoice })).toMatchObject({ state: "credit_memo", actions: [{ command: "raise_invoice_question", label: "Question this invoice" }] });
-    expect(buyerInvoicePayable(invoice)).toBe(false);
+    expect(buyerInvoicePayment(invoice).payable).toBe(false);
   });
 
   it("distinguishes editing a draft from reordering a shipment without resubmitting placed orders", () => {

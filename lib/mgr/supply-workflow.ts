@@ -15,30 +15,46 @@ type PurchaseOrder = {
 };
 
 /** A posted receipt is corrected through its latest revision, never by cancelling its PO. */
-export function receiptCorrectionWorkflow(status: string, receipt: Pick<ReceiptSnapshot, "corrected_by_receipt_id">): WorkflowDecision {
-  let blockedBy: string | undefined;
-  if (receipt.corrected_by_receipt_id) blockedBy = "receipt_superseded";
-  else if (status === "cancelled") blockedBy = "purchase_order_cancelled";
+export function receiptCorrectionIssue(status: string, receipt: Pick<ReceiptSnapshot, "corrected_by_receipt_id">) {
+  if (receipt.corrected_by_receipt_id) return { blockedBy: "receipt_superseded", recovery: "Open the corrected receipt to make another correction." };
+  if (status === "cancelled") return { blockedBy: "purchase_order_cancelled", recovery: "A cancelled purchase order cannot receive a receipt correction." };
+  return undefined;
+}
+
+function receiptCorrectionDecision(issue: ReturnType<typeof receiptCorrectionIssue>): WorkflowDecision {
   return {
-    state: blockedBy ?? "receipt_correctable",
-    actions: [{ command: "correct_purchase_receipt", label: "Correct receipt", ...(blockedBy ? { blockedBy } : {}) }],
-    ...(blockedBy ? { recovery: blockedBy === "receipt_superseded" ? "Open the corrected receipt to make another correction." : "A cancelled purchase order cannot receive a receipt correction." } : {}),
+    state: issue?.blockedBy ?? "receipt_correctable",
+    actions: [{ command: "correct_purchase_receipt", label: "Correct receipt", ...(issue ? { blockedBy: issue.blockedBy } : {}) }],
+    ...(issue ? { recovery: issue.recovery } : {}),
   };
+}
+
+export function receiptCorrectionWorkflow(status: string, receipt: Pick<ReceiptSnapshot, "corrected_by_receipt_id">): WorkflowDecision {
+  return receiptCorrectionDecision(receiptCorrectionIssue(status, receipt));
+}
+
+/** The correction query selects a revision; later receipts determine whether it is superseded. */
+export function purchaseOrderCorrectionIssue(po: PurchaseOrder) {
+  const receiptId = po.correction_receipt?.id;
+  const replacement = receiptId ? po.receipts.find(receipt => receipt.corrects_receipt_id === receiptId) : undefined;
+  return receiptCorrectionIssue(po.status, { corrected_by_receipt_id: replacement?.id ?? null });
+}
+
+export function purchaseOrderClosure(status: string, receiptCount: number): "short" | "cancel" | undefined {
+  if (!(OPEN_PO_STATUSES as readonly string[]).includes(status)) return undefined;
+  return receiptCount ? "short" : "cancel";
 }
 
 /** Lifecycle verbs depend on the document and effective receipts, not just its displayed status. */
 export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
-  if (po.correction_receipt) {
-    const receiptId = po.correction_receipt.id;
-    const replacement = po.receipts.find(receipt => receipt.corrects_receipt_id === receiptId);
-    return receiptCorrectionWorkflow(po.status, { corrected_by_receipt_id: replacement?.id ?? null });
-  }
+  if (po.correction_receipt) return receiptCorrectionDecision(purchaseOrderCorrectionIssue(po));
   const actions: NonNullable<WorkflowDecision["actions"]> = [];
   const mode = receiveMode(po.status);
   if (mode === "draft") actions.push({ command: "update_purchase_order", label: "Edit draft" }, { command: "send_purchase_order", label: "Mark sent" });
   if (mode === "receive") actions.push({ command: "receive_purchase_order", label: "Receive purchase order", ...(po.lines.some(line => line.qty_open > 0) ? {} : { blockedBy: "no_open_lines" }) });
-  if ((OPEN_PO_STATUSES as readonly string[]).includes(po.status)) {
-    actions.push(po.receipts.length ? { command: "close_purchase_order_short", label: "Close short" } : { command: "cancel_purchase_order", label: "Cancel purchase order" });
+  const closure = purchaseOrderClosure(po.status, po.receipts.length);
+  if (closure) {
+    actions.push(closure === "short" ? { command: "close_purchase_order_short", label: "Close short" } : { command: "cancel_purchase_order", label: "Cancel purchase order" });
   }
   if (po.receipts.some(receipt => !receipt.corrected_by_receipt_id) && po.status !== "cancelled") {
     actions.push({ command: "correct_purchase_receipt", label: "Correct receipt", blockedBy: "select_receipt" });
@@ -47,11 +63,22 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
 }
 
 type Requirement = { short: number; vendor_id: string | null; out_of_reach: boolean };
+
+export function materialRequirementBlocker(row: Requirement): "vendor_required" | "buy_by_passed" | undefined {
+  if (!row.vendor_id) return "vendor_required";
+  if (row.out_of_reach) return "buy_by_passed";
+  return undefined;
+}
+
+export function canDraftMaterialRequirement(row: Requirement): boolean {
+  return row.short > 0 && materialRequirementBlocker(row) === undefined;
+}
+
 /** Planning and automatic drafting use the database's resolved vendor and buy-by verdict. */
 export function materialRequirementWorkflow(row: Requirement): WorkflowDecision {
   if (row.short <= 0) return { state: "covered" };
   const attention = [...(!row.vendor_id ? ["vendor_required"] : []), ...(row.out_of_reach ? ["buy_by_passed"] : [])];
-  const blockedBy = attention[0];
+  const blockedBy = materialRequirementBlocker(row);
   return {
     state: blockedBy ?? "purchase_required",
     ...(blockedBy ? { attention, recovery: blockedBy === "vendor_required" ? "Set a default vendor or a usable contract for the material." : "Review the needed-by date and supplier lead time; this gap is left off automatic purchase orders." } : {}),
@@ -60,8 +87,10 @@ export function materialRequirementWorkflow(row: Requirement): WorkflowDecision 
 }
 
 /** Available commitment is already net of received and on-order amounts. */
+export const contractExhausted = (qtyAvailable: number): boolean => qtyAvailable <= 0;
+
 export function contractWorkflow(qtyAvailable: number): WorkflowDecision {
-  return qtyAvailable <= 0 ? { state: "commitment_exhausted", attention: ["no_available_commitment"] } : { state: "commitment_available" };
+  return contractExhausted(qtyAvailable) ? { state: "commitment_exhausted", attention: ["no_available_commitment"] } : { state: "commitment_available" };
 }
 
 /** Previewed material counts may post unchanged, including all-zero counts and matching stock. */
@@ -99,8 +128,10 @@ export function inventorySkuWorkflow(active: boolean): WorkflowDecision {
 }
 
 /** Missing frozen costs are not a zero valuation for those units. */
+export const hasUncostedStock = (uncostedQty: number): boolean => uncostedQty !== 0;
+
 export function inventoryCostWorkflow(uncostedQty: number): WorkflowDecision {
-  return uncostedQty !== 0 ? {
+  return hasUncostedStock(uncostedQty) ? {
     state: "inventory_cost_incomplete",
     attention: ["uncosted_stock"],
     recovery: "Inventory value includes only stock with a frozen packaging-close cost; some units have no cost.",
@@ -122,13 +153,24 @@ export function inventoryMovementWorkflow(movement: Pick<InventoryMovement, "typ
   };
 }
 
+type KegEventSetup = { activePools: number; locations?: number };
+
 /** Entry needs an in-service pool and a location; the read alone never chooses the event's bucket. */
-export function kegEventSetupWorkflow({ activePools, locations }: { activePools: number; locations?: number }): WorkflowDecision {
+export function kegEventSetupIssue({ activePools, locations }: KegEventSetup) {
+  if (activePools && locations !== 0) return undefined;
   const missing = [activePools ? null : "a keg pool in service", locations === 0 ? "a location" : null].filter(Boolean);
   return {
-    state: missing.length ? "keg_setup_required" : "keg_event_details_required",
-    actions: [{ command: "record_keg_event", label: "Record keg event", blockedBy: !activePools ? "active_pool_required" : locations === 0 ? "location_required" : "event_details_required" }],
-    ...(missing.length ? { recovery: `Recording a keg event needs ${missing.join(" and ")}.` } : {}),
+    blockedBy: !activePools ? "active_pool_required" : "location_required",
+    recovery: `Recording a keg event needs ${missing.join(" and ")}.`,
+  };
+}
+
+export function kegEventSetupWorkflow(setup: KegEventSetup): WorkflowDecision {
+  const issue = kegEventSetupIssue(setup);
+  return {
+    state: issue ? "keg_setup_required" : "keg_event_details_required",
+    actions: [{ command: "record_keg_event", label: "Record keg event", blockedBy: issue?.blockedBy ?? "event_details_required" }],
+    ...(issue ? { recovery: issue.recovery } : {}),
   };
 }
 
@@ -169,11 +211,14 @@ export function kegBalanceWorkflow(rows: readonly { mismatch: boolean; kegs_out:
   };
 }
 
+export function kegReportState(report: Pick<KegReport, "activePools" | "bySize">): "keg_report" | "no_kegs_recorded" | "keg_pool_required" {
+  if (report.bySize.length) return "keg_report";
+  return report.activePools ? "no_kegs_recorded" : "keg_pool_required";
+}
+
 export function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "customers" | "mismatches">): WorkflowDecision {
-  let state = "keg_report";
-  if (report.bySize.length === 0) state = report.activePools ? "no_kegs_recorded" : "keg_pool_required";
   return {
-    state,
+    state: kegReportState(report),
     attention: [
       ...(report.customers.some(customer => customer.over_90 > 0) ? ["overdue_kegs"] : []),
       ...(report.mismatches.length ? ["deposit_mismatch"] : []),
@@ -270,9 +315,9 @@ export function supplyWorkflow(name: string, data: unknown): WorkflowDecision | 
       for (const row of rows) {
         if (row.short <= 0) continue;
         shortages = true;
-        const decision = materialRequirementWorkflow(row);
-        if (decision.state === "purchase_required") draftable = true;
-        for (const reason of decision.attention ?? []) attention.add(reason);
+        if (canDraftMaterialRequirement(row)) draftable = true;
+        if (!row.vendor_id) attention.add("vendor_required");
+        if (row.out_of_reach) attention.add("buy_by_passed");
       }
       return {
         state: shortages ? "material_shortages" : "materials_covered",
@@ -285,7 +330,7 @@ export function supplyWorkflow(name: string, data: unknown): WorkflowDecision | 
     }
     case "list_vendors_and_contracts": {
       const vendors = data as { contracts: { qty_available: number }[] }[];
-      const exhausted = vendors.some(vendor => vendor.contracts.some(contract => contractWorkflow(Number(contract.qty_available)).state === "commitment_exhausted"));
+      const exhausted = vendors.some(vendor => vendor.contracts.some(contract => contractExhausted(Number(contract.qty_available))));
       return { state: exhausted ? "commitments_need_review" : "supplier_contracts", ...(exhausted ? { attention: ["no_available_commitment"] } : {}) };
     }
     case "list_movements": {

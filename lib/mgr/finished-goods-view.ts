@@ -6,7 +6,7 @@ import type { InventoryValue } from "@/lib/commands/inventory";
 import { plural } from "./plural";
 import { bblExact } from "@/lib/volume";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
-import { inventoryAvailability, inventoryCostWorkflow, inventorySkuWorkflow } from "./supply-workflow";
+import { inventoryAvailability, hasUncostedStock } from "./supply-workflow";
 /** One SKU in the register. Counts are display text in package units; `atp`
  *  (shown as Available) uses a true minus sign when negative, and `short` says so. */
 export type FinishedGoodsRowView = {
@@ -140,7 +140,7 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
     // Uncosted stock still needs an explicit count when there is no dollar value to show.
     valueLine: value ? [
       value.cents ? money(value.cents) : undefined,
-      inventoryCostWorkflow(value.uncostedUnits).state === "inventory_cost_incomplete" ? `${plural(value.uncostedUnits, "unit")} without cost` : undefined,
+      hasUncostedStock(value.uncostedUnits) ? `${plural(value.uncostedUnits, "unit")} without cost` : undefined,
     ].filter(Boolean).join(" · ") || undefined : undefined,
     empty: skus.length === 0 ? { title: "No finished goods yet" } : undefined,
     rows: sorted.map((s, i) => {
@@ -158,7 +158,7 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
         short,
         href: `/inventory/${s.id}`,
         shortfallHref: `/replenishment?sku=${s.id}#shortfalls`,
-        movementHref: inventorySkuWorkflow(s.active !== false).state === "inactive_sku" ? null : `/inventory?recordMovement=1&skuId=${s.id}`,
+        movementHref: s.active === false ? null : `/inventory?recordMovement=1&skuId=${s.id}`,
       };
     }),
   };

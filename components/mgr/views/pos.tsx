@@ -8,7 +8,7 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
-import { posLocationsWorkflow, posMenuItemWorkflow, posSaleWorkflow } from "@/lib/mgr/connections-workflow";
+import { posLocationsWorkflow, posMenuItemAvailability, posSaleWorkflow } from "@/lib/mgr/connections-workflow";
 import { reconcileBooleanChange, type PosLocationRow, type PosMenuModel, type PosSaleRow, type PosVariationRow } from "@/lib/mgr/pos-view";
 
 const SelectField = ({ id, label, value, options, onChange, disabled }: {
@@ -232,8 +232,8 @@ export function PosItemView({ item, price, busy, blockedReason, error, notice, o
   onSave?: (value: string) => void; onWebsite?: (published: boolean) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(price ?? item.override), [website, setWebsite] = useState(item.websitePublished);
-  const workflow = posMenuItemWorkflow({ available: item.available, priceCents: item.priceCents, websitePublished: website });
-  const websiteAction = workflow.actions?.find(action => action.command === "set_pos_website_publication");
+  const availability = posMenuItemAvailability(item);
+  const websiteBlocked = !website && Boolean(availability.blockedBy);
   return <>
     {E.fld("Brand", item.brand)}{E.fld("Format", item.format)}{E.fld("Pours from", item.sources || "No stocked keg in this menu bin")}
     {E.fld("Serving", item.serving)}{E.fld("Format price", item.price)}{E.fld("Availability", item.available ? "In the selected bin" : "Off register · no selected-bin stock")}
@@ -242,8 +242,8 @@ export function PosItemView({ item, price, busy, blockedReason, error, notice, o
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
     </form>
     {blockedReason && E.note(blockedReason)}
-    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || Boolean(websiteAction?.blockedBy)} /></label>
-    {websiteAction?.blockedBy && workflow.recovery && E.note(workflow.recovery)}
+    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || websiteBlocked} /></label>
+    {websiteBlocked && availability.recovery && E.note(availability.recovery)}
     {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
     {notice}<CommandFormMessage error={error ?? null} />
   </>;

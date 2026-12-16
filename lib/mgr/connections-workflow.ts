@@ -4,35 +4,51 @@ import { disconnectStatus, type DisconnectHealth } from "@/lib/mgr/integration-d
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
 
 type ConnectionHealth = DisconnectHealth & { connected: boolean };
-export function connectionIsReady(health: ConnectionHealth): boolean {
-  return health.connected && health.state === "connected";
+/** Credential expiry alone is not a fault: the existing transport refreshes it. */
+export function providerConnectionDecision(provider: "qbo" | "square", health: ConnectionHealth) {
+  const connected = health.connected && health.state === "connected";
+  const disconnect = disconnectStatus(health);
+  const name = provider === "qbo" ? "QuickBooks" : "Square";
+  let state: string = health.state;
+  let recovery: string | undefined;
+  if (connected) state = "connected";
+  else if (disconnect === "pending") {
+    state = "revocation_pending";
+    recovery = "Local access has stopped. Remote revocation has not completed; check connection health before reconnecting.";
+  } else if (disconnect === "unresolved") {
+    state = "revocation_unresolved";
+    recovery = provider === "square"
+      ? "Local access is disconnected. Retry revocation to confirm remote access was removed, or reconnect to continue."
+      : "Local access is disconnected. Remove MGR’s access in your QuickBooks company, or reconnect to continue.";
+  } else recovery = `Connect or reconnect ${name} before syncing.`;
+  return {
+    connected, disconnect, state, recovery, reconnect: Boolean(health.connectionId),
+    canDisconnect: disconnect === "available" || (provider === "square" && disconnect === "unresolved"),
+    connectBlocked: !connected && disconnect === "pending",
+  };
 }
 
-/** Credential expiry alone is not a fault: the existing transport refreshes it. */
 export function providerConnectionWorkflow(provider: "qbo" | "square", health: ConnectionHealth): WorkflowDecision {
-  const connected = connectionIsReady(health);
+  const decision = providerConnectionDecision(provider, health);
+  const { connected, disconnect } = decision;
   const name = provider === "qbo" ? "QuickBooks" : "Square";
-  const disconnect = disconnectStatus(health);
   const actions: NonNullable<WorkflowDecision["actions"]> = [{
     command: provider === "qbo" ? "sync_qbo_payments" : "sync_square_catalog",
     label: provider === "qbo" ? "Sync QuickBooks" : "Sync Square catalog",
     ...(!connected && { blockedBy: "connection_required" }),
   }];
   if (provider === "square") actions.push({ command: "sync_square_sales", label: "Sync Square sales", ...(!connected && { blockedBy: "connection_required" }) });
-  if (disconnect === "available" || (provider === "square" && disconnect === "unresolved")) {
+  if (decision.canDisconnect) {
     actions.push({ command: `disconnect_${provider}`, label: disconnect === "unresolved" ? "Retry revocation" : `Disconnect ${name}` });
   }
-  if (connected) return { state: "connected", actions };
-  actions.push({ command: `connect_${provider}`, label: `${health.connectionId ? "Reconnect" : "Connect"} ${name}`, ...(disconnect === "pending" && { blockedBy: "revocation_pending" }) });
-  if (disconnect === "pending") return { state: "revocation_pending", attention: ["revocation_pending"], actions, recovery: "Local access has stopped. Remote revocation has not completed; check connection health before reconnecting." };
-  if (disconnect === "unresolved") return { state: "revocation_unresolved", attention: ["revocation_unresolved"], actions, recovery: provider === "square"
-    ? "Local access is disconnected. Retry revocation to confirm remote access was removed, or reconnect to continue."
-    : "Local access is disconnected. Remove MGR’s access in your QuickBooks company, or reconnect to continue." };
-  return { state: health.state, attention: ["connection_required"], actions, recovery: `Connect or reconnect ${name} before syncing.` };
+  if (connected) return { state: decision.state, actions };
+  actions.push({ command: `connect_${provider}`, label: `${decision.reconnect ? "Reconnect" : "Connect"} ${name}`, ...(decision.connectBlocked && { blockedBy: "revocation_pending" }) });
+  const attention = disconnect === "pending" || disconnect === "unresolved" ? decision.state : "connection_required";
+  return { state: decision.state, attention: [attention], actions, recovery: decision.recovery };
 }
 
 /** The saved retry belongs to this operator; global latest activity can belong to someone else. */
-export function qboSyncWorkflow(status: QboSyncStatus | undefined, connected?: boolean): WorkflowDecision & { actions: NonNullable<WorkflowDecision["actions"]>; recovery: string } {
+export function qboSyncDecision(status: QboSyncStatus | undefined, connected?: boolean) {
   const retry = Boolean(status?.retryRequestId);
   let state = "never_synced";
   if (retry) state = "retry_pending";
@@ -46,51 +62,67 @@ export function qboSyncWorkflow(status: QboSyncStatus | undefined, connected?: b
   else if (retry) recovery = "Retry saved sync keeps your original invoice set and request identity.";
   else if (state === "superseded") recovery = "The saved batch was superseded. Start a new manual sync to read current payment status.";
 
+  return { state, recovery, label: retry ? "Retry saved sync" : "Sync QuickBooks" };
+}
+
+export function qboSyncWorkflow(status: QboSyncStatus | undefined, connected?: boolean): WorkflowDecision & { actions: NonNullable<WorkflowDecision["actions"]>; recovery: string } {
+  const decision = qboSyncDecision(status, connected);
   return {
-    state,
-    ...(state !== "synced" && { attention: [state === "retry_pending" ? "saved_retry_available" : "payment_status_may_be_stale"] }),
-    actions: [{ command: "sync_qbo_payments", label: retry ? "Retry saved sync" : "Sync QuickBooks", ...(connected !== true && { blockedBy: connected === false ? "connection_required" : "connection_status_unknown" }) }],
-    recovery,
+    state: decision.state,
+    ...(decision.state !== "synced" && { attention: [decision.state === "retry_pending" ? "saved_retry_available" : "payment_status_may_be_stale"] }),
+    actions: [{ command: "sync_qbo_payments", label: decision.label, ...(connected !== true && { blockedBy: connected === false ? "connection_required" : "connection_status_unknown" }) }],
+    recovery: decision.recovery,
   };
 }
 
 /** Disabled and recovery installations still have settings and linked people to manage. */
 export function chatInstallationAvailable(installation: ChatHealth["installation"]): installation is NonNullable<ChatHealth["installation"]> & { state: "active" | "disabled" | "needs_reauthorization" } {
-  return installation !== null && ["active", "disabled", "needs_reauthorization"].includes(installation.state);
+  return installation !== null && (installation.state === "active" || installation.state === "disabled" || installation.state === "needs_reauthorization");
+}
+
+export function chatConnectionDecision(health: ChatHealth) {
+  const installation = health.installation;
+  const managed = chatInstallationAvailable(installation);
+  const active = installation?.state === "active";
+  const cleanupPending = installation?.state === "disconnected" && installation.lastError === "credential_delete_failed";
+  const canConnect = !installation || (!cleanupPending && (installation.state === "disconnected" || installation.state === "pending"));
+  const canDisable = active || installation?.state === "needs_reauthorization";
+  let channelIssue: "operations_channel_required" | "operations_channel_blocked" | undefined;
+  if (active) {
+    if (!health.destinations.length) channelIssue = "operations_channel_required";
+    else if (health.destinations.some(destination => destination.state !== "active")) channelIssue = "operations_channel_blocked";
+  }
+  const retryPending = active && (health.queue.retrying ?? 0) > 0;
+  let recovery = "Slack delivery is enabled. Blocked channels do not receive team digests; eligible personal sends continue.";
+  if (!installation) recovery = "Slack is not connected yet. Your MGR work remains available.";
+  else if (cleanupPending) recovery = "Slack delivery has stopped. Retry credential cleanup to finish disconnecting.";
+  else if (installation.state === "pending") recovery = "Slack authorization is not complete. Finish connecting before enabling delivery.";
+  else if (!active) recovery = "Slack delivery is stopped. Your MGR work remains available.";
+  else if (channelIssue === "operations_channel_blocked") recovery = "The operations channel is blocked. Choose an eligible private channel; eligible personal reminders can still be delivered.";
+  else if (channelIssue === "operations_channel_required") recovery = "No operations channel selected. Eligible personal reminders can still be delivered.";
+  else if (retryPending) recovery = "Some Slack deliveries are waiting for an automatic retry. Do not reconnect or resend solely because a delivery is retrying.";
+  return {
+    state: cleanupPending ? "cleanup_pending" : installation?.state ?? "disconnected",
+    cleanupPending, canConnect, canReauthorize: managed, canDisable, canDisconnect: managed || cleanupPending,
+    channelIssue, retryPending, recovery,
+  };
 }
 
 export function chatConnectionWorkflow(health: ChatHealth): WorkflowDecision {
-  const installation = health.installation;
-  if (!installation) return { state: "disconnected", attention: ["connection_required"], actions: [{ command: "begin_chat_installation", label: "Connect Slack" }], recovery: "Slack is not connected yet. Your MGR work remains available." };
+  const decision = chatConnectionDecision(health);
   const actions: NonNullable<WorkflowDecision["actions"]> = [];
   const attention: string[] = [];
-  const cleanup = installation.state === "disconnected" && installation.lastError === "credential_delete_failed";
-  if (chatInstallationAvailable(installation)) {
-    actions.push({ command: "begin_chat_reauthorization", label: "Reauthorize Slack" });
-    if (["active", "needs_reauthorization"].includes(installation.state)) actions.push({ command: "disable_chat_installation", label: "Disable integration" });
-    actions.push({ command: "disconnect_chat_installation", label: "Disconnect Slack" });
-  } else if (cleanup) {
-    actions.push({ command: "disconnect_chat_installation", label: "Retry credential cleanup" });
-  } else if (["disconnected", "pending"].includes(installation.state)) {
-    actions.push({ command: "begin_chat_installation", label: "Connect Slack" });
-  }
-  if (cleanup) attention.push("credential_cleanup_pending");
-  if (installation.state === "needs_reauthorization") attention.push("reauthorization_required");
-  if (installation.state === "active") {
-    if (!health.destinations.length) attention.push("operations_channel_required");
-    else if (health.destinations.some(destination => destination.state !== "active")) attention.push("operations_channel_blocked");
-    if ((health.queue.retrying ?? 0) > 0) attention.push("delivery_retry_pending");
-    actions.push({ command: "list_chat_channels", label: "Review private operations channels" });
-  }
-  let recovery = "Slack delivery is enabled. Blocked channels do not receive team digests; eligible personal sends continue.";
-  if (cleanup) recovery = "Slack delivery has stopped. Retry credential cleanup to finish disconnecting.";
-  else if (installation.state === "pending") recovery = "Slack authorization is not complete. Finish connecting before enabling delivery.";
-  else if (installation.state !== "active") recovery = "Slack delivery is stopped. Your MGR work remains available.";
-  else if (attention.includes("operations_channel_blocked")) recovery = "The operations channel is blocked. Choose an eligible private channel; eligible personal reminders can still be delivered.";
-  else if (attention.includes("operations_channel_required")) recovery = "No operations channel selected. Eligible personal reminders can still be delivered.";
-  else if (attention.includes("delivery_retry_pending")) recovery = "Some Slack deliveries are waiting for an automatic retry. Do not reconnect or resend solely because a delivery is retrying.";
-
-  return { state: cleanup ? "cleanup_pending" : installation.state, ...(attention.length > 0 && { attention }), actions, recovery };
+  if (decision.canReauthorize) actions.push({ command: "begin_chat_reauthorization", label: "Reauthorize Slack" });
+  if (decision.canDisable) actions.push({ command: "disable_chat_installation", label: "Disable integration" });
+  if (decision.canDisconnect) actions.push({ command: "disconnect_chat_installation", label: decision.cleanupPending ? "Retry credential cleanup" : "Disconnect Slack" });
+  if (decision.canConnect) actions.push({ command: "begin_chat_installation", label: "Connect Slack" });
+  if (!health.installation) attention.push("connection_required");
+  if (decision.cleanupPending) attention.push("credential_cleanup_pending");
+  if (health.installation?.state === "needs_reauthorization") attention.push("reauthorization_required");
+  if (decision.channelIssue) attention.push(decision.channelIssue);
+  if (decision.retryPending) attention.push("delivery_retry_pending");
+  if (health.installation?.state === "active") actions.push({ command: "list_chat_channels", label: "Review private operations channels" });
+  return { state: decision.state, ...(attention.length > 0 && { attention }), actions, recovery: decision.recovery };
 }
 
 export function notificationWorkflow(preferences: Pick<ChatPreferences, "installationActive" | "link">): WorkflowDecision {
@@ -150,11 +182,19 @@ export function posSaleWorkflow(sale: PosSale): WorkflowDecision {
 
 type PosMenuItemFacts = { available: boolean; priceCents: number | null; websitePublished: boolean };
 
-/** Website publishing requires a price and selected-bin stock; removing publication does not. */
-export function posMenuItemWorkflow(item: PosMenuItemFacts): WorkflowDecision {
-  let blockedBy: string | undefined;
+export function posMenuItemAvailability(item: Pick<PosMenuItemFacts, "available" | "priceCents">) {
+  let blockedBy: "selected_bin_stock_required" | "price_required" | undefined;
   if (!item.available) blockedBy = "selected_bin_stock_required";
   else if (item.priceCents === null) blockedBy = "price_required";
+  let recovery: string | undefined;
+  if (blockedBy === "price_required") recovery = "Set a format price or save a price override before publishing on the website.";
+  else if (blockedBy) recovery = "Stock in the selected menu bin is required before publishing on the website. Existing website publication can still be removed.";
+  return { blockedBy, recovery };
+}
+
+/** Website publishing requires a price and selected-bin stock; removing publication does not. */
+export function posMenuItemWorkflow(item: PosMenuItemFacts): WorkflowDecision {
+  const { blockedBy, recovery } = posMenuItemAvailability(item);
   const publishing = !item.websitePublished;
   return {
     state: blockedBy ? "off_register" : "ready",
@@ -163,9 +203,7 @@ export function posMenuItemWorkflow(item: PosMenuItemFacts): WorkflowDecision {
       { command: "set_pos_price_override", label: "Change price override" },
       { command: "set_pos_website_publication", label: publishing ? "Publish on website" : "Unpublish from website", ...(publishing && blockedBy && { blockedBy }) },
     ],
-    ...(blockedBy && { recovery: blockedBy === "price_required"
-      ? "Set a format price or save a price override before publishing on the website."
-      : "Stock in the selected menu bin is required before publishing on the website. Existing website publication can still be removed." }),
+    ...(blockedBy && { recovery }),
   };
 }
 

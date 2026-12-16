@@ -56,8 +56,13 @@ export function reportDecision(report: Report): WorkflowDecision {
   };
 }
 
+export function filingState(filing: Pick<Filing, "needs_amendment">): "filed" | "needs_amendment" {
+  return filing.needs_amendment ? "needs_amendment" : "filed";
+}
+
 export function filingDecision(filing: Filing): WorkflowDecision & { state: "filed" | "needs_amendment" } {
-  if (filing.needs_amendment) {
+  const state = filingState(filing);
+  if (state === "needs_amendment") {
     return {
       state: "needs_amendment", attention: ["reporting_basis_corrected"],
       recovery: "Review the recorded corrected figures and resolve any amended filing outside MGR. The original snapshot and amendment history remain unchanged.",
@@ -71,12 +76,18 @@ export function reportingBooksState(booksOpenedOn: string | null, today: string)
   return booksOpenedOn > today ? "books_scheduled" : "books_open";
 }
 
+export const FULLY_ALLOCATED_LOSS = "All of this loss has already been reattributed. Existing allocations stay in history.";
+
+export function lossFullyAllocated(loss: Pick<LossReview, "remaining_bbl">): boolean {
+  return Number(loss.remaining_bbl) === 0;
+}
+
 export function lossReattributionDecision(loss: Pick<LossReview, "remaining_bbl">): WorkflowDecision {
-  if (Number(loss.remaining_bbl) === 0) {
+  if (lossFullyAllocated(loss)) {
     return {
       state: "loss_fully_allocated",
       actions: [{ command: "reattribute_loss", label: "Reattribute loss", blockedBy: "no_remaining_loss" }],
-      recovery: "All of this loss has already been reattributed. Existing allocations stay in history.",
+      recovery: FULLY_ALLOCATED_LOSS,
     };
   }
   return {
@@ -93,11 +104,22 @@ export function registryExpiry(expiresOn: string | null, today?: string): "no_ex
   return expiresOn < today ? "expired" : "current";
 }
 
+export function brandLabelState(approvals: readonly Pick<Approval, "kind" | "approved_on">[]): "cola_not_on_file" | "cola_date_unknown" | "cola_recorded" {
+  let hasCola = false;
+  for (const approval of approvals) {
+    if (approval.kind !== "cola") continue;
+    if (approval.approved_on === null) return "cola_date_unknown";
+    hasCola = true;
+  }
+  return hasCola ? "cola_recorded" : "cola_not_on_file";
+}
+
 export function brandLabelDecision(approvals: readonly Pick<Approval, "kind" | "approved_on">[]): WorkflowDecision {
-  if (!approvals.some(approval => approval.kind === "cola")) {
+  const state = brandLabelState(approvals);
+  if (state === "cola_not_on_file") {
     return { state: "cola_not_on_file", attention: ["cola_not_on_file"], actions: [{ command: "upsert_brand_approval", label: "Add brand approval" }] };
   }
-  if (approvals.some(approval => approval.kind === "cola" && approval.approved_on === null)) {
+  if (state === "cola_date_unknown") {
     return {
       state: "cola_date_unknown", attention: ["cola_approval_date_missing"],
       actions: [{ command: "upsert_brand_approval", label: "Review brand approval" }],
@@ -118,7 +140,7 @@ export function reportingWorkflow(name: string, data: unknown): WorkflowDecision
     case "get_loss_review": {
       const losses = data as LossReview[];
       if (losses.length === 0) return { state: "no_cellar_losses" };
-      const remaining = losses.some(loss => lossReattributionDecision(loss).state === "loss_remaining");
+      const remaining = losses.some(loss => !lossFullyAllocated(loss));
       if (!remaining) return { state: "losses_fully_allocated", recovery: "All recorded losses in this period have been reattributed. Existing allocations stay in history." };
       return {
         state: "loss_review_available", attention: ["unattributed_cellar_loss"],
@@ -128,7 +150,7 @@ export function reportingWorkflow(name: string, data: unknown): WorkflowDecision
     }
     case "list_compliance_reports": {
       const result = data as FilingsResult;
-      if (result.filings.some(filing => filingDecision(filing).state === "needs_amendment")) {
+      if (result.filings.some(filing => filingState(filing) === "needs_amendment")) {
         return {
           state: "needs_amendment", attention: ["reporting_basis_corrected"],
           actions: [{ command: "list_reporting_basis_corrections", label: "Review reporting basis corrections" }],
@@ -154,9 +176,9 @@ export function reportingWorkflow(name: string, data: unknown): WorkflowDecision
       let missingDate = false;
       let unknownExpiry = licenses.some(license => registryExpiry(license.expires_on) === "expiry_unknown");
       for (const brand of brands) {
-        const label = brandLabelDecision(brand.approvals);
-        if (label.state === "cola_not_on_file") missingCola = true;
-        if (label.state === "cola_date_unknown") missingDate = true;
+        const label = brandLabelState(brand.approvals);
+        if (label === "cola_not_on_file") missingCola = true;
+        if (label === "cola_date_unknown") missingDate = true;
         if (!unknownExpiry) unknownExpiry = brand.registrations.some(registration => registryExpiry(registration.expires_on) === "expiry_unknown");
       }
       if (missingCola) attention.push("cola_not_on_file");

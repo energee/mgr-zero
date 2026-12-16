@@ -19,8 +19,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { StopDoc } from "@/lib/commands/delivery";
 import { routePlanEdited } from "@/lib/mgr/route-view";
 import { driverOptions, type Driver, type Route } from "./labels";
-import { routeWorkflow, type WorkflowActor } from "@/lib/mgr/fulfillment-workflow";
-import { hasAnyRole } from "@/lib/mgr/roles";
+import { canPlanRoute, routeDeparturePolicy, type WorkflowActor } from "@/lib/mgr/fulfillment-workflow";
 
 export function RouteForm({ route, candidates, drivers, today, add, actor }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string; actor?: WorkflowActor }) {
   const router = useRouter();
@@ -35,10 +34,9 @@ export function RouteForm({ route, candidates, drivers, today, add, actor }: { r
   });
   const { busy, blocked, error, run } = useCommandAction(route?.id ?? "new-route");
   const delivered = new Set((route?.stops ?? []).filter((s) => s.delivered_at).map((s) => s.shipment_id ?? s.stock_transfer_id));
-  const departure = route ? routeWorkflow(route, actor) : undefined;
-  const departureBlocked = departure?.actions?.find(action => action.command === "depart_route")?.blockedBy;
-  const departReason = departureBlocked ? departure?.recovery : null;
-  const readOnly = actor !== undefined && !hasAnyRole(actor.roles, ["admin", "warehouse"]);
+  const departure = route ? routeDeparturePolicy(route, route.stops.length, actor) : undefined;
+  const departReason = departure?.blockedBy ? departure.recovery : null;
+  const readOnly = !canPlanRoute(actor);
 
   const input = () => ({
     id: route?.id, name: name || undefined, deliveryDate, driverUserId: driverUserId || undefined, vehicle: vehicle || undefined, note: route?.note ?? undefined,

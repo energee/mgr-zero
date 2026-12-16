@@ -21,7 +21,7 @@ import { PAYMENT_METHOD_LABEL, sentenceCase } from "@/lib/mgr/labels";
 import type { QboStaffInvoiceLink } from "@/lib/mgr/qbo-ui";
 import { invoicePaymentAmountError, type InvoicePaymentValue, type InvoicePaymentView, type InvoiceQuestionView, type InvoiceViewModel } from "@/lib/mgr/invoice-view";
 import { cn } from "@/lib/utils";
-import { invoiceQuestionWorkflow } from "@/lib/mgr/commerce-workflow";
+import { INVOICE_REPLY_REQUIRED } from "@/lib/mgr/commerce-workflow";
 
 const H2 = "text-base font-semibold";
 const LEGEND = "text-xs text-muted-foreground";
@@ -237,7 +237,7 @@ export function InvoiceView({
             <h2 id="invoice-questions" className={H2}>Buyer questions</h2>
             <span className={LEGEND}>{openCount} unanswered · {model.questions.length - openCount} answered</span>
           </div>
-          {openCount > 0 && questionAction !== null ? <p className="mt-2 text-sm text-muted-foreground">{invoiceQuestionWorkflow(null).recovery}</p> : null}
+          {openCount > 0 && questionAction !== null ? <p className="mt-2 text-sm text-muted-foreground">{INVOICE_REPLY_REQUIRED}</p> : null}
           <ul className="mt-1 divide-y">
             {model.questions.map((q) => (
               <li key={q.key} className="flex flex-col gap-2 py-4">

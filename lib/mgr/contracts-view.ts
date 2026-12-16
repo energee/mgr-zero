@@ -2,7 +2,7 @@
 // Vendors page and one vendor's page (#1586) both draw.
 import type { EmptyState } from "./empty-state";
 import { fmtVendorQty as fmt } from "./vendors-view";
-import { contractWorkflow } from "./supply-workflow";
+import { contractExhausted } from "./supply-workflow";
 
 export type ContractsRowView = {
   key: string;
@@ -29,7 +29,7 @@ export function contractRowView(c: ContractBalance, vendorName?: string): Contra
     title: vendorName ? `${vendorName} · ${name}` : name,
     detail: `${fmt(c.qty_committed)} committed · ${fmt(c.qty_received)} received · ${fmt(c.qty_on_order)} on order · ${fmt(c.qty_available)} available`,
     verb: vendorName ? "Edit" : undefined,
-    warning: contractWorkflow(c.qty_available).state === "commitment_exhausted",
+    warning: contractExhausted(c.qty_available),
   };
 }
 

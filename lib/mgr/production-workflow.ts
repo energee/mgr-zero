@@ -43,14 +43,21 @@ type RecordResult = { records: unknown[] };
 type ReadingResult = Omit<RecentGravity, "gravity_plato"> & { gravity_plato: number | null };
 
 /** The database owns the threshold and volume formula; only its explicit acknowledgement flag gates completion. */
+export function batchCompletionState(preview: CompletionReview | null, acknowledged = false): "completed" | "review_required" | "acknowledgement_required" | "ready" {
+  if (preview?.closedAt) return "completed";
+  if (!preview || preview.inTankRequiresConfirmation === undefined) return "review_required";
+  return preview.inTankRequiresConfirmation && !acknowledged ? "acknowledgement_required" : "ready";
+}
+
 export function batchCompletionWorkflow(preview: CompletionReview | null, acknowledged = false): WorkflowDecision {
-  if (preview?.closedAt) return { state: "completed" };
-  if (!preview || preview.inTankRequiresConfirmation === undefined) return {
+  const state = batchCompletionState(preview, acknowledged);
+  if (state === "completed") return { state };
+  if (state === "review_required") return {
     state: "review_required", attention: ["completion_preview_required"],
     actions: [{ command: "get_batch_completion_preview", label: "Review batch completion" }],
     recovery: "Review the current cellar ledger before completing this batch.",
   };
-  if (preview.inTankRequiresConfirmation && !acknowledged) return {
+  if (state === "acknowledgement_required") return {
     state: "acknowledgement_required", attention: ["in_tank_loss_acknowledgement_required"],
     actions: [{ command: "complete_batch", label: "Complete batch", blockedBy: "in_tank_loss_acknowledgement_required" }],
     recovery: "Acknowledge the exact reviewed beer still in tanks before writing it off as loss. Review again if the tanks change.",
@@ -59,10 +66,17 @@ export function batchCompletionWorkflow(preview: CompletionReview | null, acknow
 }
 
 /** A shortage is advisory while planning; closing still checks the actual material use against stock. */
+export function packagingMaterialsWarning(planned: { short?: number | string }[]): string | undefined {
+  return planned.some(material => Number(material.short) > 0)
+    ? "Shortages do not prevent saving this plan. Closing requires enough stock for confirmed used plus lost quantities."
+    : undefined;
+}
+
 export function packagingMaterialsWorkflow(planned: { short?: number | string }[]): WorkflowDecision {
-  if (planned.some(material => Number(material.short) > 0)) return {
+  const warning = packagingMaterialsWarning(planned);
+  if (warning) return {
     state: "materials_short", attention: ["packaging_material_shortage"],
-    recovery: "Shortages do not prevent saving this plan. Closing requires enough stock for confirmed used plus lost quantities.",
+    recovery: warning,
   };
   return { state: "materials_planned" };
 }
@@ -198,7 +212,7 @@ export function productionWorkflow(name: string, data: unknown): WorkflowDecisio
     case "list_vessels": {
       const vessels = data as { active: boolean }[];
       return {
-        state: vessels.some(vessel => vesselPhase(vessel.active) !== "retired") ? "active_vessels" : "no_active_vessels",
+        state: vessels.some(vessel => vessel.active) ? "active_vessels" : "no_active_vessels",
         recovery: "Choose a vessel and review its current occupancy before managing it. A vessel holding beer cannot be deleted.",
       };
     }

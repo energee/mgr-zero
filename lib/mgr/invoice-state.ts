@@ -12,10 +12,13 @@ export function invoiceCurrentState(invoice: {
   return invoice.paid_at && (invoice.qbo_balance_cents == null || invoice.qbo_balance_cents === 0) ? "paid" : "unpaid";
 }
 
-export const invoiceIsSettledWithoutPayment = (invoice: Parameters<typeof invoiceCurrentState>[0]) =>
-  invoiceCurrentState(invoice) === "unpaid"
-  && invoice.qbo_remote_state === "live"
-  && invoice.qbo_balance_cents === 0;
+/** A zero live balance without a paid timestamp may reflect a credit, not cash. */
+export function invoiceDocumentState(invoice: Parameters<typeof invoiceCurrentState>[0] & { kind: "invoice" | "credit_memo" }, current = invoiceCurrentState(invoice)) {
+  if (current === "written_off" || current === "voided" || current === "deleted") return current;
+  if (invoice.kind === "credit_memo") return "credit_memo";
+  if (current === "unpaid" && invoice.qbo_remote_state === "live" && invoice.qbo_balance_cents === 0) return "settled";
+  return current;
+}
 
 /** An invoice can take a credit memo (Return) only while it is still owed or
  *  paid. Written off, voided, or deleted in QuickBooks means nothing is owed,
@@ -52,20 +55,49 @@ export function invoiceLedgerOwnsBalance(invoice: LedgerInvoice): boolean {
     && (invoice.paid_at == null || invoice.local_paid_cents > 0 || invoice.local_credit_cents > 0);
 }
 
+const ledgerBalance = (invoice: LedgerInvoice, total: number) =>
+  Math.max(0, total) - invoice.local_credit_cents - invoice.local_paid_cents;
+
 /** The ledger's signed balance: gross total minus live linked credits and
  *  unvoided payments. Excess credit stays visible instead of becoming zero.
  *  Otherwise QuickBooks owns the balance, which stays null when unknown. */
 export function invoiceBalanceCents(invoice: LedgerInvoice, totalCents: number): number | null {
-  if (invoiceLedgerOwnsBalance(invoice)) return Math.max(0, totalCents) - invoice.local_credit_cents - invoice.local_paid_cents;
+  if (invoiceLedgerOwnsBalance(invoice)) return ledgerBalance(invoice, totalCents);
   return invoice.qbo_balance_cents ?? null;
 }
 
-/** Only a ledger-owned invoice still owing money can take a local payment. */
-export function invoicePaymentBalanceCents(invoice: LedgerInvoice & { written_off_at?: string | null }, totalCents: number): number | null {
-  const balance = invoiceBalanceCents(invoice, totalCents);
-  const takes = invoiceLedgerOwnsBalance(invoice) && !invoice.written_off_at && invoice.paid_at == null
-    && balance != null && balance > 0;
-  return takes ? balance : null;
+type StaffInvoice = LedgerInvoice & Parameters<typeof invoiceCurrentState>[0] & { qbo_cash_collected_cents?: number };
+
+export type InvoiceSettlement = {
+  current: InvoiceCurrentState;
+  state: InvoiceCurrentState | "credit_memo" | "credit_balance" | "settled" | "no_payment_due" | "partially_paid";
+  ledgerOwned: boolean;
+  balance: number | null;
+  paymentBalanceCents: number | null;
+};
+
+/** Credit closure can set paid_at. The signed ledger balance takes precedence. */
+function settlementState(invoice: StaffInvoice, current: InvoiceCurrentState, total: number, ledgerOwned: boolean, balance: number | null) {
+  const document = invoiceDocumentState(invoice, current);
+  if (document !== "unpaid" && document !== "paid" && document !== "settled") return document;
+  if (balance != null && balance < 0) return "credit_balance";
+  if (ledgerOwned && invoice.local_credit_cents > 0 && balance === 0) return "settled";
+  if (document !== "unpaid") return document;
+  if (ledgerOwned && total <= 0) return "no_payment_due";
+  const partlyPaid = invoice.local_paid_cents > 0
+    || ((invoice.qbo_cash_collected_cents ?? 0) > 0 && (invoice.qbo_balance_cents ?? 0) > 0);
+  return partlyPaid ? "partially_paid" : "unpaid";
+}
+
+/** Same payment eligibility for the register, document and agent. */
+export function invoiceSettlement(invoice: StaffInvoice, total: number): InvoiceSettlement {
+  const current = invoiceCurrentState(invoice);
+  const ledgerOwned = invoiceLedgerOwnsBalance(invoice);
+  const balance = ledgerOwned ? ledgerBalance(invoice, total) : invoice.qbo_balance_cents ?? null;
+  const state = settlementState(invoice, current, total, ledgerOwned, balance);
+  const paymentBalanceCents = ledgerOwned && !invoice.written_off_at && invoice.paid_at == null
+    && balance != null && balance > 0 ? balance : null;
+  return { current, state, ledgerOwned, balance, paymentBalanceCents };
 }
 
 export function invoiceCurrentTotalCents(

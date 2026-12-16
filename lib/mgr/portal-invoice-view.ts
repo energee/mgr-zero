@@ -7,7 +7,7 @@ import { docNo } from "./doc-no";
 import { byBrand, lineLabel, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
 import { invoiceCurrentState, invoiceCurrentTotalCents } from "./invoice-state";
-import { buyerInvoicePayable, buyerInvoiceState, type BuyerInvoiceState } from "./commerce-workflow";
+import { buyerInvoicePayment, buyerInvoiceState, type BuyerInvoiceState } from "./commerce-workflow";
 
 export type PortalInvoiceLineView = {
   key: string;
@@ -97,20 +97,20 @@ export type PortalInvoiceSnapshot = {
 /** Map a portal_invoice payload onto PortalInvoiceView. */
 export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backHref }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
   const credit = invoice.kind === "credit_memo";
-  const status = portalInvoiceStatus(invoice);
+  const { state, payable } = buyerInvoicePayment(invoice);
   return {
     backHref,
     title: docNo(credit ? "CM" : "INV", invoice.invoice_no, credit ? "Credit memo" : "Invoice"),
     total: money(invoiceCurrentTotalCents(invoice, invoice.total_cents)),
-    balanceDue: (status === "Unpaid" || status === "Review") && invoice.qbo_balance_cents != null ? money(invoice.qbo_balance_cents) : undefined,
-    due: (status === "Unpaid" || status === "Review") && invoice.due_on ? formatDate(invoice.due_on) : undefined,
+    balanceDue: (state === "unpaid" || state === "review") && invoice.qbo_balance_cents != null ? money(invoice.qbo_balance_cents) : undefined,
+    due: (state === "unpaid" || state === "review") && invoice.due_on ? formatDate(invoice.due_on) : undefined,
     // Legacy paid_at may be an invoice edit or sync confirmation, not settlement.
     paidOn: undefined,
-    paid: status === "Paid",
-    payable: buyerInvoicePayable(invoice),
+    paid: state === "paid",
+    payable,
     kind: invoice.kind,
     issued: formatDate(invoice.issued_on),
-    status,
+    status: STATUS[state],
     breweryName: brewery.name,
     breweryPhone: brewery.customer_phone,
     // Beer lines by brand, as the order page lists them; deposits, fees and other charges after them.

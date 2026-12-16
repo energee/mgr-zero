@@ -6,7 +6,7 @@ import type { KEG_EVENT_REASONS, KEG_POOL_KINDS, KEG_SIZES } from "./enums";
 import { optionalMoneyError } from "./money";
 import { numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
-import { kegEventSetupWorkflow } from "./supply-workflow";
+import { kegEventSetupIssue } from "./supply-workflow";
 
 export type KegFleetBinRow = { key: string; title: string; detail: string; qty: string };
 export type KegFleetPoolRow = { key: string; title: string; detail: string; bins: KegFleetBinRow[] };
@@ -129,7 +129,7 @@ export function kegPoolFieldErrors(v: KegPoolValue): Partial<Record<keyof KegPoo
 
 /** Why Record keg event is not offered, or null when it is: an event needs a pool in service and a location. */
 export function kegEventUnavailable({ activePools, locations }: { activePools: number; locations: number }): string | null {
-  return kegEventSetupWorkflow({ activePools, locations }).recovery ?? null;
+  return kegEventSetupIssue({ activePools, locations })?.recovery ?? null;
 }
 
 /** A pool/size whose recorded shells at one location net below zero; saved by

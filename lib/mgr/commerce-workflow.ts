@@ -1,5 +1,7 @@
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
-import { invoiceBalanceCents, invoiceCurrentState, invoiceCurrentTotalCents, invoiceIsCreditable, invoiceIsSettledWithoutPayment, invoiceLedgerOwnsBalance, invoicePaymentBalanceCents, type InvoiceCurrentState } from "./invoice-state";
+import { invoiceBalanceCents, invoiceCurrentState, invoiceCurrentTotalCents, invoiceDocumentState, invoiceIsCreditable, invoiceSettlement, type InvoiceCurrentState } from "./invoice-state";
+import type { InvoiceSnapshot } from "./invoice-view";
+import type { InvoiceListRecord } from "./invoices-view";
 import type { ReleaseRow } from "./release-view";
 import type { PortalQuote } from "./review-order-view";
 
@@ -11,19 +13,15 @@ type BuyerInvoice = Parameters<typeof invoiceCurrentState>[0] & {
 export type BuyerInvoiceState = InvoiceCurrentState | "credit_memo" | "review" | "settled" | "credit_balance";
 
 export function buyerInvoiceState(invoice: BuyerInvoice): BuyerInvoiceState {
-  const current = invoiceCurrentState(invoice);
-  if (current === "written_off" || current === "voided" || current === "deleted") return current;
-  if (invoice.kind === "credit_memo") return "credit_memo";
-  if (current === "unpaid" && invoice.qbo_balance_cents != null && invoice.qbo_balance_cents < 0) return "credit_balance";
-  if (invoiceIsSettledWithoutPayment(invoice)) return "settled";
-  if (current === "unpaid" && invoice.qbo_accountant_drift) return "review";
-  return current;
+  const state = invoiceDocumentState(invoice);
+  if (state !== "unpaid") return state;
+  if (invoice.qbo_balance_cents != null && invoice.qbo_balance_cents < 0) return "credit_balance";
+  return invoice.qbo_accountant_drift ? "review" : "unpaid";
 }
 
 /** Financial eligibility only; the payment broker still checks provider availability. */
 function buyerInvoiceWorkflow(invoice: BuyerInvoice): WorkflowDecision {
-  const state = buyerInvoiceState(invoice);
-  const payable = buyerInvoicePayable(invoice);
+  const { state, payable } = buyerInvoicePayment(invoice);
   let recovery: string | undefined;
   if (state === "review") recovery = "Contact the brewery to review the accounting changes before arranging payment.";
   else if (state === "unpaid") recovery = payable
@@ -38,9 +36,9 @@ function buyerInvoiceWorkflow(invoice: BuyerInvoice): WorkflowDecision {
   };
 }
 
-export function buyerInvoicePayable(invoice: BuyerInvoice): boolean {
-  return buyerInvoiceState(invoice) === "unpaid"
-    && typeof invoice.qbo_balance_cents === "number" && invoice.qbo_balance_cents > 0;
+export function buyerInvoicePayment(invoice: BuyerInvoice) {
+  const state = buyerInvoiceState(invoice);
+  return { state, payable: state === "unpaid" && typeof invoice.qbo_balance_cents === "number" && invoice.qbo_balance_cents > 0 };
 }
 
 type BuyerOrder = { status: string };
@@ -75,15 +73,7 @@ function buyerOrderWorkflow(order: BuyerOrder): WorkflowDecision {
   };
 }
 
-export function invoiceQuestionWorkflow(answeredAt: string | null): WorkflowDecision {
-  if (answeredAt) return { state: "answered" };
-  return {
-    state: "unanswered",
-    attention: ["buyer_question_unanswered"],
-    actions: [{ command: "resolve_invoice_question", label: "Mark answered after replying", blockedBy: "reply_required" }],
-    recovery: "Reply to the buyer by phone or email before marking the question answered.",
-  };
-}
+export const INVOICE_REPLY_REQUIRED = "Reply to the buyer by phone or email before marking the question answered.";
 
 type ReleaseFacts = Pick<ReleaseRow, "open" | "cancelled" | "withdrawn_at">;
 export type ReleaseState = "withdrawn" | "batch_cancelled" | "closed" | "open";
@@ -105,53 +95,29 @@ export function buyerQuoteWorkflow(quote: Pick<PortalQuote, "taxStatus" | "taxCe
   };
 }
 
-type StaffInvoiceSnapshot = {
-  invoice: Omit<Parameters<typeof invoiceLedgerOwnsBalance>[0], "has_pending_qbo_push" | "was_pushed_to_qbo" | "local_paid_cents" | "local_credit_cents"> & BuyerInvoice & {
-    shipment_id: string | null;
-    qbo_sync_status: string;
-    qbo_total_cents?: number | null;
-    qbo_cash_collected_cents?: number;
-  };
-  lines: { amount_cents: number }[];
-  payments: { void: { reason: string } | null }[];
-  hasPendingPush: boolean;
-  wasPushedToQbo: boolean;
-  localPaidCents: number;
-  localCreditCents: number;
-};
+type InvoiceMoney = Pick<InvoiceSnapshot, "invoice" | "lines" | "hasPendingPush" | "wasPushedToQbo" | "localPaidCents" | "localCreditCents">;
 
-type StaffInvoiceMoney = Parameters<typeof invoicePaymentBalanceCents>[0] & Parameters<typeof invoiceCurrentState>[0] & { qbo_cash_collected_cents?: number };
-export type StaffInvoiceState = InvoiceCurrentState | "credit_memo" | "credit_balance" | "settled" | "no_payment_due" | "partially_paid";
-
-/** Shared document state, preserving the difference between cash, credits and a write-off. */
-export function staffInvoiceState(invoice: StaffInvoiceMoney, totalCents: number): StaffInvoiceState {
-  const current = invoiceCurrentState(invoice);
-  if (current === "written_off" || current === "voided" || current === "deleted") return current;
-  if (invoice.kind === "credit_memo") return "credit_memo";
-  const ledgerOwned = invoiceLedgerOwnsBalance(invoice);
-  const balance = invoiceBalanceCents(invoice, totalCents);
-  if (balance != null && balance < 0) return "credit_balance";
-  if (ledgerOwned && invoice.local_credit_cents > 0 && balance === 0) return "settled";
-  if (current === "paid") return "paid";
-  if (invoiceIsSettledWithoutPayment(invoice)) return "settled";
-  if (ledgerOwned && totalCents <= 0) return "no_payment_due";
-  const partlyPaid = invoice.local_paid_cents > 0
-    || ((invoice.qbo_cash_collected_cents ?? 0) > 0 && (invoice.qbo_balance_cents ?? 0) > 0);
-  return partlyPaid ? "partially_paid" : "unpaid";
+/** get_invoice nests the invoice and reports ledger facts separately from its lines. */
+export function invoiceDetailSettlement({ invoice, lines, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents }: InvoiceMoney) {
+  const localCents = lines.reduce((sum, line) => sum + line.amount_cents, 0);
+  const totalCents = invoiceCurrentTotalCents(invoice, localCents);
+  const settlement = invoiceSettlement({
+    ...invoice, has_pending_qbo_push: hasPendingPush, was_pushed_to_qbo: wasPushedToQbo,
+    local_paid_cents: localPaidCents, local_credit_cents: localCreditCents,
+  }, totalCents);
+  return { ...settlement, localCents, totalCents };
 }
+
+type StaffInvoiceSnapshot = InvoiceMoney & { invoice: { shipment_id: string | null }; payments: InvoiceSnapshot["payments"] };
 
 function staffInvoiceWorkflow(snapshot: StaffInvoiceSnapshot): WorkflowDecision {
   const { invoice } = snapshot;
-  const facts = { ...invoice, has_pending_qbo_push: snapshot.hasPendingPush, was_pushed_to_qbo: snapshot.wasPushedToQbo, local_paid_cents: snapshot.localPaidCents, local_credit_cents: snapshot.localCreditCents };
-  const total = invoiceCurrentTotalCents(invoice, snapshot.lines.reduce((sum, line) => sum + line.amount_cents, 0));
-  const paymentBalance = invoicePaymentBalanceCents(facts, total);
-  const current = invoiceCurrentState(invoice);
-  const state = staffInvoiceState(facts, total);
+  const { state, current, ledgerOwned, paymentBalanceCents: paymentBalance } = invoiceDetailSettlement(snapshot);
   let paymentBlock: string | undefined;
   if (invoice.kind !== "invoice") paymentBlock = "credit_memo";
   else if (current !== "unpaid") paymentBlock = current;
   else if (snapshot.hasPendingPush) paymentBlock = "accounting_push_pending";
-  else if (!invoiceLedgerOwnsBalance(facts)) paymentBlock = "external_balance_owner";
+  else if (!ledgerOwned) paymentBlock = "external_balance_owner";
   else if (paymentBalance == null) paymentBlock = "no_outstanding_balance";
   const creditable = invoiceIsCreditable(invoice);
   const actions: NonNullable<WorkflowDecision["actions"]> = [
@@ -219,23 +185,10 @@ const HISTORY_SCOPE = "This describes only the returned records; keep the same f
 export function commerceWorkflow(name: string, data: unknown): WorkflowDecision | undefined {
   if (data == null || typeof data !== "object") return undefined;
   switch (name) {
-    case "get_invoice": {
-      // These are the registered queries' successful result shapes, not caller input.
-      const snapshot = data as StaffInvoiceSnapshot;
-      return staffInvoiceWorkflow(snapshot);
-    }
-    case "portal_invoice": {
-      const snapshot = data as { invoice: BuyerInvoice };
-      return buyerInvoiceWorkflow(snapshot.invoice);
-    }
-    case "portal_order": {
-      const snapshot = data as { order: BuyerOrder };
-      return buyerOrderWorkflow(snapshot.order);
-    }
-    case "get_portal_account": {
-      const account = data as PortalAccount;
-      return buyerAccountWorkflow(account);
-    }
+    case "get_invoice": return staffInvoiceWorkflow(data as StaffInvoiceSnapshot);
+    case "portal_invoice": return buyerInvoiceWorkflow((data as { invoice: BuyerInvoice }).invoice);
+    case "portal_order": return buyerOrderWorkflow((data as { order: BuyerOrder }).order);
+    case "get_portal_account": return buyerAccountWorkflow(data as PortalAccount);
     case "portal_orders": {
       const history = data as CommerceHistory<BuyerOrder>;
       if (!history.rows.length) return emptyHistory(history);
@@ -244,20 +197,24 @@ export function commerceWorkflow(name: string, data: unknown): WorkflowDecision 
     case "portal_invoices": {
       const history = data as CommerceHistory<BuyerInvoice>;
       if (!history.rows.length) return emptyHistory(history);
-      const review = history.rows.some(invoice => buyerInvoiceState(invoice) === "review");
-      const unpaid = history.rows.some(invoice => buyerInvoiceState(invoice) === "unpaid");
       let state = "no_unpaid_invoices";
-      if (review) state = "review_required";
-      else if (unpaid) state = "unpaid_invoices";
+      for (const invoice of history.rows) {
+        const status = buyerInvoiceState(invoice);
+        if (status === "review") {
+          state = "review_required";
+          break;
+        }
+        if (status === "unpaid") state = "unpaid_invoices";
+      }
       return {
         state,
-        ...(review ? { attention: ["accounting_review_required"] } : {}),
-        ...(review || unpaid ? { actions: [{ command: "portal_invoice", label: "Review an invoice" }] } : {}),
+        ...(state === "review_required" ? { attention: ["accounting_review_required"] } : {}),
+        ...(state !== "no_unpaid_invoices" ? { actions: [{ command: "portal_invoice", label: "Review an invoice" }] } : {}),
         recovery: HISTORY_SCOPE,
       };
     }
     case "list_invoices": {
-      const history = data as CommerceHistory<StaffInvoiceMoney & { total_cents: number; qbo_accountant_drift?: boolean }>;
+      const history = data as CommerceHistory<InvoiceListRecord>;
       if (!history.rows.length) return emptyHistory(history);
       let owing = false;
       let unknownBalance = false;
@@ -283,8 +240,12 @@ export function commerceWorkflow(name: string, data: unknown): WorkflowDecision 
     }
     case "list_invoice_questions": {
       const questions = data as { answered_at: string | null }[];
-      if (!questions.some(question => invoiceQuestionWorkflow(question.answered_at).state === "unanswered")) return { state: questions.length ? "answered" : "empty" };
-      return invoiceQuestionWorkflow(null);
+      if (!questions.some(question => !question.answered_at)) return { state: questions.length ? "answered" : "empty" };
+      return {
+        state: "unanswered", attention: ["buyer_question_unanswered"],
+        actions: [{ command: "resolve_invoice_question", label: "Mark answered after replying", blockedBy: "reply_required" }],
+        recovery: INVOICE_REPLY_REQUIRED,
+      };
     }
     case "portal_catalog": {
       const catalog = data as unknown[];

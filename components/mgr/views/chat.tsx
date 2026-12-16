@@ -17,7 +17,7 @@ import { NOTIFICATION_REASON_LABEL, type ChatPreviewFixture, type ChatPreviewId 
 import { chatSettingIsSaved, type ChatSettingSave } from "@/lib/mgr/chat-save-feedback";
 import { personalQuietHoursSchema, quietHoursWindowSchema, personalQuietHoursReason, breweryQuietHoursReason } from "@/lib/chat/quiet-hours";
 import { plural } from "@/lib/mgr/plural";
-import { chatChannelsWorkflow, chatConnectionWorkflow, chatInstallationAvailable, chatLinkConsentWorkflow, notificationWorkflow } from "@/lib/mgr/connections-workflow";
+import { chatChannelsWorkflow, chatConnectionDecision, chatInstallationAvailable, chatLinkConsentWorkflow, notificationWorkflow } from "@/lib/mgr/connections-workflow";
 
 const PREVIEW_TABS: [ChatPreviewId, string][] = [["app-home", "App Home"], ["personal-dm", "Personal DM"], ["team-digest", "Team digest"], ["preferences", "Sample preferences"]];
 
@@ -48,7 +48,7 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
 }) {
   const installation = health.installation;
   const connected = chatInstallationAvailable(installation);
-  const workflow = chatConnectionWorkflow(health);
+  const decision = chatConnectionDecision(health);
   return <>
     {E.back("Settings", "Chat", undefined, backHref)}
     {bot}
@@ -58,11 +58,11 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
     {E.row(connected ? `Slack notifications · ${installation.workspace}` : "Slack notifications", connected ? connectionStateLabel(installation.state) : "Not connected", connected ? E.act("Disconnect", "destructive", disconnectHref) : "", connected && installation.state === "active" ? "ok" : "w", SlackMark)}
     <details><summary>Connection permissions</summary>{E.fld("Required scopes", "chat:write · im:write · groups:read · users:read")}{connected && E.fld("Granted scopes", installation.scopes.join(" · ") || "None recorded; reauthorize Slack")}</details>
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
-    {installation?.state === "disconnected" && installation.lastError === "credential_delete_failed" && E.btn("Retry credential cleanup", "g", disconnectHref)}
-    {(!connected || installation.state !== "active") && workflow.actions?.some(action => action.command === "begin_chat_installation" || action.command === "begin_chat_reauthorization") && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize={connected} />)}
+    {decision.cleanupPending && E.btn("Retry credential cleanup", "g", disconnectHref)}
+    {(!connected || installation.state !== "active") && (decision.canConnect || decision.canReauthorize) && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize={connected} />)}
     {connected && <>
       {health.destinations.map(destination => <div key={destination.id}>{E.row(`Operations channel · ${destination.channelId}`, `${destination.privacy.replaceAll("_", " ")} · ${destination.state}${destination.reason ? ` · ${destination.reason.replaceAll("_", " ")}` : ""}`)}</div>)}
-      {workflow.attention?.some(reason => reason === "operations_channel_required" || reason === "operations_channel_blocked") && E.note(workflow.recovery!, "alert")}
+      {decision.channelIssue && E.note(decision.recovery, "alert")}
       {fields !== undefined ? fields : <ChatSettingsFieldsView installation={installation} timezone={timezone} start={installation.quietStart?.slice(0, 5) ?? ""} end={installation.quietEnd?.slice(0, 5) ?? ""} channels={channels} channel={channel} configured={configured} delivery={null} />}
       {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Brewery details`, "", undefined, backHref)}
       {E.nav("Health", `${health.queue.retrying ?? "unavailable"} retrying · ${health.queue.queued ?? "unavailable"} queued`, "", undefined, healthHref)}
@@ -194,23 +194,22 @@ export function ChatDisableView({ busy = false, error, onDisable }: { busy?: boo
 export function ChatHealthView({ health, configured = true, connection, disable, backHref, disconnectHref }: { health: ChatHealth; configured?: boolean; connection?: ReactNode; disable?: ReactNode; backHref?: string; disconnectHref?: string }) {
   const installation = health.installation;
   const connected = chatInstallationAvailable(installation);
-  const workflow = chatConnectionWorkflow(health);
-  const disconnectAction = workflow.actions?.find(action => action.command === "disconnect_chat_installation");
+  const decision = chatConnectionDecision(health);
   let settingsLabel = connected ? "Manage delivery" : "Connect Slack";
-  if (workflow.state === "cleanup_pending") settingsLabel = "Manage connection";
+  if (decision.cleanupPending) settingsLabel = "Manage connection";
   return <>
     {E.back("Chat", "Health", undefined, backHref)}
-    {installation?.state === "active" ? E.info(workflow.recovery!) : E.note(workflow.recovery!)}
+    {installation?.state === "active" ? E.info(decision.recovery) : E.note(decision.recovery)}
     {E.row("Connection", installation ? connectionStateLabel(installation.state) : "Not connected")}
     {E.row("Last successful message from Slack", health.lastCallback ?? "None yet", health.lastCallback ? E.status("Succeeded", "ok") : "")}
     {E.row("Last successful delivery", health.lastDelivery ?? "None yet", health.lastDelivery ? E.status("Succeeded", "ok") : "")}
     {connected && Object.entries(health.queue).map(([state, count]) => <div key={state}>{E.row(state.replaceAll("_", " "), `${count} deliveries`, state === "queued" && installation?.state !== "active" ? E.status("Paused", "w") : "", count ? "w" : "")}</div>)}
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
-    {workflow.actions?.some(action => action.command === "begin_chat_reauthorization") && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize />)}
-    {workflow.actions?.some(action => action.command === "disable_chat_installation") && (disable !== undefined ? disable : <ChatDisableView />)}
+    {decision.canReauthorize && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize />)}
+    {decision.canDisable && (disable !== undefined ? disable : <ChatDisableView />)}
     {/* Chat settings is where Slack is connected, and where delivery is managed once it is. */}
     {E.btn(settingsLabel, "g", backHref)}
-    {disconnectAction && E.btn(disconnectAction.label, "del", disconnectHref)}
+    {decision.canDisconnect && E.btn(decision.cleanupPending ? "Retry credential cleanup" : "Disconnect Slack", "del", disconnectHref)}
   </>;
 }
 

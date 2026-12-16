@@ -9,7 +9,7 @@ import "@/lib/commands/all";
 import { RefusedReturnForm } from "./return-form";
 import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
-import { refusedReturnsWorkflow } from "@/lib/mgr/fulfillment-workflow";
+import { refusedReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 
 const getReturnData = cache(async function getReturnData(id: string) {
   const brewery = await getActiveBrewery();
@@ -29,9 +29,9 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { ctx, stop } = await getReturnData(id);
   const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Outstanding[];
-  const workflow = refusedReturnsWorkflow(lines);
-  if (workflow.state === "no_outstanding_returns") return <RefusedReturnStatusView />;
-  if (workflow.actions?.some(action => action.command === "return_shipment")) return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
+  const policy = refusedReturnPolicy(lines);
+  if (!policy.outstanding) return <RefusedReturnStatusView />;
+  if (policy.credit) return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
   requirePagePermission(ctx, "check_in_refused_return");
   const [sources, locations, bins] = await Promise.all([
     runPageQuery("get_invoice_return_sources", { deliveryId: id }, ctx) as Promise<ReturnSource[]>,

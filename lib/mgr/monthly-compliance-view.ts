@@ -9,7 +9,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
-import { complianceWarning, filingDecision, lossReattributionDecision, reportFilingReason } from "./reporting-workflow";
+import { complianceWarning, filingState, FULLY_ALLOCATED_LOSS, lossFullyAllocated, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -84,7 +84,7 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     periodStart: formatDate(figures.periodStart),
     backHref: snapshot.backHref,
     filing: snapshot.filing ? {
-      state: filingDecision(snapshot.filing).state,
+      state: filingState(snapshot.filing),
       date: snapshot.filing.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
     } : undefined,
     amendments: snapshot.filing?.basis_amendments?.map(row => ({
@@ -99,22 +99,19 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     })),
     warnings: snapshot.report.warnings.map(complianceWarning),
     fileReason: reportFilingReason(snapshot.report, snapshot.filings),
-    losses: snapshot.losses.map((loss) => {
-      const decision = lossReattributionDecision(loss);
-      return {
-        source: loss,
-        key: loss.adjustment_id,
-        title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-        detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
-        reason: decision.state === "loss_fully_allocated" ? decision.recovery : undefined,
-        allocations: loss.allocations.map((allocation) => ({
-          key: allocation.id,
-          title: sentenceCase(allocation.classification),
-          detail: `${allocation.destination_state ? `Destination ${allocation.destination_state}` : allocation.tax_treatment ? `Reported as ${label(allocation.tax_treatment)}` : ""} · reattributed earlier`.replace(/^ · /, ""),
-          bbl: bblExact(Number(allocation.bbl), 8),
-        })),
-      };
-    }),
+    losses: snapshot.losses.map((loss) => ({
+      source: loss,
+      key: loss.adjustment_id,
+      title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
+      detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+      reason: lossFullyAllocated(loss) ? FULLY_ALLOCATED_LOSS : undefined,
+      allocations: loss.allocations.map((allocation) => ({
+        key: allocation.id,
+        title: sentenceCase(allocation.classification),
+        detail: `${allocation.destination_state ? `Destination ${allocation.destination_state}` : allocation.tax_treatment ? `Reported as ${label(allocation.tax_treatment)}` : ""} · reattributed earlier`.replace(/^ · /, ""),
+        bbl: bblExact(Number(allocation.bbl), 8),
+      })),
+    })),
   };
 }
 

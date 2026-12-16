@@ -11,7 +11,6 @@ import "@/lib/commands/all";
 import { TaproomCountCorrection, TaproomCountForm, TaproomPrintWorksheet, type DraftProjection, type PrintLabel } from "./count-form";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
 import { navTitle } from "@/lib/mgr/nav";
-import { taproomCountWorkflow } from "@/lib/mgr/supply-workflow";
 
 export const metadata = { title: navTitle("/taproom") };
 
@@ -44,7 +43,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
     selected.count ? null : loadDraft(),
   ]);
   const shownReceipt = receipt?.location_id === location.id ? receipt : null;
-  const canCorrect = shownReceipt !== null && taproomCountWorkflow(shownReceipt).state === "count_correctable";
+  const canCorrect = shownReceipt !== null && shownReceipt.correction_eligible;
   // A count id from another taproom shows the worksheet instead, so it loads then.
   const draft = shownReceipt ? null : eagerDraft ?? await loadDraft();
   const lotLabels = Object.fromEntries((draft?.[0].printLabels ?? []).filter((row) => row.lot_id && row.lot_code).map((row) => [key(row.bin_id, row.sku_id, row.lot_id), row.lot_code!]));

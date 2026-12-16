@@ -1,7 +1,7 @@
 // lib/mgr/transfer-detail-view.ts — view-model for Transfer detail (get_stock_transfer).
 import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
-import { stockTransferWorkflow } from "./fulfillment-workflow";
+import { stockTransferPolicy } from "./fulfillment-workflow";
 import { hasAnyRole } from "./roles";
 import { isNumber, numberNotationError, toTicks } from "./quantity-input";
 
@@ -67,9 +67,8 @@ export type TransferDetailSnapshot = {
 
 export function toTransferDetailViewProps({ transfer, lines, sources, backHref, roles }: TransferDetailSnapshot): TransferDetailViewModel {
   const received = transfer.status === "received";
-  const workflow = stockTransferWorkflow(transfer.status, transfer.deliveries?.some(stop => !stop.delivered_at));
+  const policy = stockTransferPolicy(transfer.status, transfer.deliveries?.some(stop => !stop.delivered_at));
   const canAct = roles === undefined || hasAnyRole(roles, ["admin", "warehouse"]);
-  const cancelBlocked = workflow.actions?.find(action => action.command === "cancel_stock_transfer")?.blockedBy;
   return {
     backHref: backHref ?? "/transfers",
     title: trfNo(transfer.transfer_no),
@@ -79,8 +78,8 @@ export function toTransferDetailViewProps({ transfer, lines, sources, backHref, 
     note: transfer.note ?? undefined,
     received,
     sources,
-    nextVerb: canAct ? workflow.actions?.find(action => action.command === "receive_stock_transfer")?.label : undefined,
-    cancelBlockedReason: cancelBlocked ? workflow.recovery : undefined,
+    nextVerb: canAct && policy.canReceive ? "Receive" : undefined,
+    cancelBlockedReason: policy.cancelBlockedBy ? policy.recovery : undefined,
     cancelReason: transfer.cancel_reason ?? undefined,
     lines: lines.map((l) => ({
       key: l.id,

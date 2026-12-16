@@ -1,6 +1,5 @@
 import { formatDateTime } from "@/lib/date-format";
-import { disconnectStatus } from "@/lib/mgr/integration-disconnect";
-import { connectionIsReady } from "@/lib/mgr/connections-workflow";
+import { providerConnectionDecision } from "@/lib/mgr/connections-workflow";
 import { connectionStateLabel } from "@/lib/mgr/labels";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 export type QboHealth = { connected: boolean; connectionId?: string; state: "connected" | "disconnected" | "recovery_required"; realmLabel: string | null; realmId?: string; remoteRevocationState?: string; lastError: string | null; accessExpiresAt?: string | null; allowAch?: boolean; allowCard?: boolean; purchaseAccountId?: string | null };
@@ -47,14 +46,14 @@ export function qboCompanyName(health: { realmLabel: string | null; realmId?: st
  *  The access-token expiry is not shown: MGR renews it automatically, so a past date reads as a fault that is not one (#1509). */
 export function toAccountingViewProps(health: QboHealth, missingEmails?: number, environment?: QboEnvironment): AccountingViewModel {
   const name = qboCompanyName(health);
-  const disconnect = disconnectStatus(health);
+  const decision = providerConnectionDecision("qbo", health);
   return {
-    connected: connectionIsReady(health), canDisconnect: disconnect === "available",
+    connected: decision.connected, canDisconnect: decision.canDisconnect,
     company: name ?? "QuickBooks Online", status: `${connectionStateLabel(health.state)}${health.realmId && environment ? ` · ${environment}` : ""}`,
     companyId: health.realmId,
-    reconnect: Boolean(health.connectionId), error: health.lastError,
+    reconnect: decision.reconnect, error: health.lastError,
     defaults: typeof health.allowAch === "boolean" && typeof health.allowCard === "boolean" ? { allowAch: health.allowAch, allowCard: health.allowCard } : undefined,
-    missingEmails, remoteRevocationUnresolved: disconnect === "unresolved",
+    missingEmails, remoteRevocationUnresolved: decision.disconnect === "unresolved",
   };
 }
 

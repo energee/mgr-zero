@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { BatchCompletionView, type BatchCompletionPreview } from "@/components/mgr/views/batch-completion";
 import { classifyCommandFailure, command } from "@/lib/commands/client";
-import { batchCompletionWorkflow } from "@/lib/mgr/production-workflow";
+import { batchCompletionState } from "@/lib/mgr/production-workflow";
 import {
   canCloseBatchCompletion,
   isCurrentBatchCompletionReview,
@@ -56,7 +56,7 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     event.stopPropagation();
-    if (inFlight.current || (phase !== "ready" && phase !== "unknown") || !preview || preview.batchId !== batchId || batchCompletionWorkflow(preview, confirmInTank).state !== "ready") return;
+    if (inFlight.current || (phase !== "ready" && phase !== "unknown") || !preview || preview.batchId !== batchId || batchCompletionState(preview, confirmInTank) !== "ready") return;
     inFlight.current = true;
     const reviewedBatchId = preview.batchId;
     const retrying = phase === "unknown";

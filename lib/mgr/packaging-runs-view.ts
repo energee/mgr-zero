@@ -100,7 +100,7 @@ function againstPlan(run: PackagingRunSnapshot): Pick<PackagingRunRowView, "pack
 
 /** "Sep 4, 2026 · 2 runs · 14.5 bbl packaged" for one planned day's finished runs. */
 function dayHeading(day: PackagingRunSnapshot[]) {
-  const closed = day.filter(run => run.closed_at && !run.cancelled_at);
+  const closed = day.filter(run => packagingPhase(run, Boolean(run.vessel_name)) === "closed");
   const bbl = packagedBbl(closed.flatMap(run => run.outputs ?? []));
   return [
     formatDate(day[0].planned_on),
@@ -142,15 +142,18 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
   const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,
-    overdue: !run.started_at && run.planned_on < today,
+    overdue: phase !== "started" && run.planned_on < today,
     shortfall,
     verb,
-    tone: shortfall || run.started_at ? "attention" : "info",
+    tone: shortfall || phase === "started" ? "attention" : "info",
   };
 }
 
 /** A closed or cancelled run is history; everything else is still upcoming. */
-const finished = (run: PackagingRunSnapshot) => !!(run.closed_at || run.cancelled_at);
+function finished(run: PackagingRunSnapshot): boolean {
+  const phase = packagingPhase(run, Boolean(run.vessel_name));
+  return phase === "closed" || phase === "cancelled";
+}
 
 /** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date.
  *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.

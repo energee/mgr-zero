@@ -19,7 +19,6 @@ import { command } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { finishRecovery } from "@/lib/commands/recovery";
 import { submitReason } from "@/lib/mgr/submit-reason";
-import { materialCountWorkflow } from "@/lib/mgr/supply-workflow";
 import type { PackName } from "@/lib/mgr/enums";
 
 type Material = { id: string; name: string; uom: string; packSize?: number; packName?: PackName | null };
@@ -94,7 +93,7 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     // preview reads these same fields; re-run only when they change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewable, locationId, binId, linesKey]);
-  const reviewed = materialCountWorkflow(plan).state === "count_reviewed";
+  const reviewed = plan !== null;
   const recordReason = action.pending === undefined ? "Checking saved count requests." : action.pending ? null : previewReason
     ?? (phase === "previewing" ? "Wait for the count preview." : !reviewed ? "Preview the current quantities before recording." : null);
 

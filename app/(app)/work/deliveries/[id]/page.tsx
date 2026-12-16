@@ -13,7 +13,7 @@ import "@/lib/commands/all";
 import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-status";
-import { deliveryWorkflow } from "@/lib/mgr/fulfillment-workflow";
+import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
 import { DeliveredForm } from "./delivered-form";
 import { navTitle } from "@/lib/mgr/nav";
@@ -54,7 +54,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   const heading = transfer
     ? `${docNo("TRF", transfer.transfer_no, "Transfer")} · ${transfer.to_location?.name ?? "destination"}`
     : (order?.customers?.name ?? "Customer");
-  const workflow = deliveryWorkflow(delivery, ctx);
+  const blockedBy = deliveryBlock(delivery, ctx);
   let readout: DeliveryReadout | undefined;
   if (delivery.delivered_at) {
     readout = {
@@ -64,11 +64,11 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
       checkInHref: canRun(ctx, delivery.shipments?.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return") ? `/work/deliveries/${delivery.id}/return` : null,
     };
-  } else if (workflow.state === "not_departed") {
+  } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };
-  } else if (workflow.actions?.some(action => action.blockedBy === "warehouse_role_required")) {
+  } else if (blockedBy === "warehouse_role_required") {
     readout = { kind: "no_permission" };
-  } else if (workflow.actions?.some(action => action.blockedBy === "not_assigned_driver")) {
+  } else if (blockedBy === "not_assigned_driver") {
     readout = { kind: "not_assigned" };
   }
   return (

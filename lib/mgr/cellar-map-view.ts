@@ -1,7 +1,6 @@
 import type { VesselReading } from "./vessel-detail-view";
 import { currentFigures, type RecentGravity } from "./batches-view";
 import { breweryDate } from "@/lib/date-format";
-import { cellarWorkflow } from "./production-workflow";
 
 /** The cookie holding the Cellar's saved Tiles / Rows choice: CellarLayout writes it, the Cellar page reads it. */
 export const CELLAR_LAYOUT_COOKIE = "cellar_layout";
@@ -68,8 +67,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
   // (actionsOff), and the one hint says why, so none is a silent dead end
   // (#715, #1115).
   const today = timeZone === undefined ? undefined : breweryDate(timeZone, now);
-  const workflow = cellarWorkflow(occupancies.length > 0);
-  const actionsOff = workflow.state === "empty";
+  const actionsOff = occupancies.length === 0;
   // The map has the full cellar; a filtered occupancy query can only describe its matches.
   const actionHint = actionsOff ? "No tank holds beer, so there is nothing to read, transfer or add to." : undefined;
   const tiles = cellarOrder(vessels).map(vessel => {

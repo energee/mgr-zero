@@ -10,7 +10,7 @@ import type { AccountingViewModel, QboSyncStatus } from "@/lib/mgr/accounting-vi
 import type { QboStaffInvoiceLink } from "@/lib/mgr/qbo-ui";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
-import { qboSyncWorkflow } from "@/lib/mgr/connections-workflow";
+import { qboSyncDecision } from "@/lib/mgr/connections-workflow";
 
 export function QboStaffInvoiceLinkView({ link }: { link: QboStaffInvoiceLink | null | undefined }) {
   if (link === null) return null;
@@ -26,7 +26,7 @@ export function QboStaffInvoiceLinkView({ link }: { link: QboStaffInvoiceLink | 
 export function QboSyncView({ busy = false, disabled = false, error, onSync, status }: { busy?: boolean; disabled?: boolean; error?: string | null; onSync?: () => void; status?: QboSyncStatus }) {
   // Failure history stores only time and operator; the view writes its own copy, and retry guidance follows the saved identity.
   const latest = status?.latest && (!status.latest.completed || status.latest.superseded) ? status.latest : null;
-  const workflow = qboSyncWorkflow(status, !disabled);
+  const decision = qboSyncDecision(status, !disabled);
   return <div className="flex flex-col gap-2">
     <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
@@ -34,13 +34,13 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
         <p className="text-sm text-muted-foreground">Payment status may be stale until you complete a manual sync.</p>
       </div>
       <div className="flex flex-col md:shrink-0">
-        {E.submit(workflow.actions[0].label, { type: "button", submitting: busy, busy: "Syncing…", reason: disabled ? workflow.recovery : null, onClick: onSync })}
+        {E.submit(decision.label, { type: "button", submitting: busy, busy: "Syncing…", reason: disabled ? decision.recovery : null, onClick: onSync })}
       </div>
     </div>
     {latest && E.fld("Latest sync activity", `${latest.at} · ${latest.operator} · ${latest.superseded ? "superseded · no payment changes applied" : "not completed"}`)}
-    {workflow.state === "superseded" && E.info(workflow.recovery, "alert")}
+    {decision.state === "superseded" && E.info(decision.recovery, "alert")}
     {status?.latestFailure && E.note(`Latest failed attempt: ${status.latestFailure.at} · ${status.latestFailure.operator}. Sync not completed for that attempt.`, "alert")}
-    {workflow.state === "retry_pending" && E.info(workflow.recovery)}
+    {decision.state === "retry_pending" && E.info(decision.recovery)}
     <CommandFormMessage error={error} />
   </div>;
 }
