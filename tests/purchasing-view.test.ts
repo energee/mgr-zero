@@ -923,6 +923,8 @@ describe("New PO lines", () => {
   it("totals a price under a cent per unit once, to the cent", () => {
     expect(poLineCents({ qty: "3120", cost: "0.0825" })).toBe(25740);
     expect(poLineCents({ qty: "2880", cost: "0.0825" })).toBe(23760);
+    // 0.0007 × 714.2857 cents is exactly 0.49999999 cents: eight decimals, which rounds down.
+    expect(poLineCents({ qty: "0.0007", cost: "7.142857" })).toBe(0);
     const lines = [{ key: "a", materialId: "label", qty: "3120", cost: "0.0825" }, { key: "b", materialId: "label", qty: "2880", cost: "0.0825" }];
     const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, lines } }));
     expect(html).toContain("Line total $257.40");

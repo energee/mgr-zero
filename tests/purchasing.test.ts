@@ -188,8 +188,8 @@ describe("purchase orders: draft, mark sent, receive", () => {
   });
 
   describe("a price may carry a fraction of a cent (labels at 8.25 cents each)", () => {
-    // Written through the SQL functions: the commands still take whole cents until the screens change.
-    // A new brewery's draft PO for 3,120 labels at lineCents; NaN goes as the text "NaN", as JSON has no NaN.
+    // Refusals where a price is stored go straight to the SQL functions, since the commands refuse those values first.
+    // A new brewery's draft PO for 3,120 labels at lineCents; NaN and Infinity go as text, as JSON has neither.
     const order = async (lineCents: number | string) => {
       const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
       const vendor = await runCommand("upsert_vendor", { name: "Fictional label printer" }, own) as { id: string };
@@ -215,12 +215,13 @@ describe("purchase orders: draft, mark sent, receive", () => {
       });
       return { own, poId, lineId, receive };
     };
-    const typedMaterialPrice = async (cents: number) => {
+    // The generated RPC type says number; "NaN" and "Infinity" travel as text, which Postgres reads as numeric.
+    const typedMaterialPrice = async (cents: number | string) => {
       const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
       return own.db.rpc("upsert_material", {
         p_brewery: own.breweryId, p_material: null, p_name: "Back label", p_category: "packaging", p_base_uom: "each",
         p_purchase_uom: "each", p_purchase_uom_factor: 1, p_lot_tracked: null, p_default_vendor: null, p_reorder_point: null,
-        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: cents,
+        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: cents as number,
         p_request_id: crypto.randomUUID(),
       });
     };
@@ -236,18 +237,21 @@ describe("purchase orders: draft, mark sent, receive", () => {
     });
 
     it("a material's typed price of 8.25 reads back 8.25", async () => {
-      const { data, error } = await typedMaterialPrice(8.25);
-      expect(error).toBeNull();
-      expect(sql(`select purchase_unit_cost_cents from public.materials where id='${(data as { id: string }).id}'`).map(Number)).toEqual([8.25]);
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const { id } = await runCommand("upsert_material", {
+        name: "Back label", category: "packaging", baseUom: "each", purchaseUom: "each", purchaseUomFactor: 1, purchaseUnitCostCents: 8.25,
+      }, own) as { id: string };
+      expect(sql(`select purchase_unit_cost_cents from public.materials where id='${id}'`).map(Number)).toEqual([8.25]);
     });
 
     // The columns hold the rule, so a price inherited by a receipt is always one a typed cost could be.
-    it.each([8.12345, "NaN", -1, 2147483648])("a PO line price of %s is refused where it is stored", async (cents) => {
+    const unstorable = [8.12345, "NaN", "Infinity", -1, 2147483648];
+    it.each(unstorable)("a PO line price of %s is refused where it is stored", async (cents) => {
       expect((await order(cents)).created.error?.message).toMatch(/purchase_order_lines_unit_cost_cents_check/);
     });
 
-    it("a material price with five decimals is refused where it is stored", async () => {
-      expect((await typedMaterialPrice(8.12345)).error?.message).toMatch(/materials_purchase_unit_cost_cents_check/);
+    it.each(unstorable)("a material price of %s is refused where it is stored", async (cents) => {
+      expect((await typedMaterialPrice(cents)).error?.message).toMatch(/materials_purchase_unit_cost_cents_check/);
     });
 
     it("a typed receipt cost of 8.25 is accepted and stored; five decimals or a negative cost is refused", async () => {
@@ -265,14 +269,16 @@ describe("purchase orders: draft, mark sent, receive", () => {
       const { own, lineId, receive } = await setup(8);
       const received = await receive({ unit_cost_cents: 8 });
       expect(received.error).toBeNull();
-      const correct = (cost: number) => own.db.rpc("correct_purchase_receipt", {
-        p_brewery: own.breweryId, p_receipt: (received.data as { receipt_id: string }).receipt_id, p_reason: "Invoice price",
-        p_lines: [{ po_line_id: lineId, qty_counted: 3120, unit_cost_cents: cost }], p_request_id: crypto.randomUUID(),
+      const receiptId = (received.data as { receipt_id: string }).receipt_id;
+      const refused = await own.db.rpc("correct_purchase_receipt", {
+        p_brewery: own.breweryId, p_receipt: receiptId, p_reason: "Invoice price",
+        p_lines: [{ po_line_id: lineId, qty_counted: 3120, unit_cost_cents: 8.12345 }], p_request_id: crypto.randomUUID(),
       });
-      expect((await correct(8.12345)).error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
-      const corrected = await correct(8.25);
-      expect(corrected.error).toBeNull();
-      expect(receiptCosts((corrected.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+      expect(refused.error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
+      const corrected = await runCommand("correct_purchase_receipt", {
+        receiptId, reason: "Invoice price", lines: [{ poLineId: lineId, qtyCounted: 3120, unitCostCents: 8.25 }],
+      }, own) as { receipt_id: string };
+      expect(receiptCosts(corrected.receipt_id)).toEqual([8.25, 8.25]);
     });
   });
 

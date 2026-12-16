@@ -5,9 +5,8 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { FieldDescription, FieldGroup } from "@/components/ui/field";
-import { money } from "@/lib/mgr/money";
+import { money, PRICE_DECIMALS } from "@/lib/mgr/money";
 import { pastExpectedWarning, poLineCents, poLineErrors, poTotalCents, type NewPoViewModel } from "@/lib/mgr/new-po-view";
-import { PRICE_DECIMALS } from "@/lib/mgr/money";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 

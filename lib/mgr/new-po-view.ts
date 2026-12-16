@@ -56,12 +56,14 @@ export function costOnMaterialPick(cost: string, oldContractCost: string, newCon
 export function poLineCents(line: { qty: number | string; cost: string }): number | undefined {
   // Shift the decimal before parsing, as in toCents. The stored quantity
   // rounds to four places and the price to four places of a cent; the line
-  // amount rounds once, to the cent. Six places first, so a binary product
-  // that should land on half a cent is not rounded down.
+  // amount rounds once, to the cent. The exact product has at most eight
+  // decimals, so fixing it to eight places only removes binary noise: a
+  // product that should land on half a cent is not rounded down, and
+  // 0.49999999 is not rounded up.
   const ticks = Number(`${String(line.qty).trim()}e4`);
   const cents = toCents(line.cost, PRICE_DECIMALS);
   if (!Number.isFinite(ticks) || ticks <= 0 || cents === undefined || !Number.isFinite(cents) || cents < 0) return undefined;
-  return Math.round(Number(fromTicks(Math.round(ticks) * cents).toFixed(6)));
+  return Math.round(Number(fromTicks(Math.round(ticks) * cents).toFixed(8)));
 }
 
 /** The PO's total in cents, or undefined while any line has no amount (poLineCents). */
