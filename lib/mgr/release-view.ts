@@ -156,9 +156,10 @@ export function updateReleaseCommand(row: ReleaseRow, qty: string, ordersCloseOn
 
 const RELEASE_STATUS: Partial<Record<ReleaseState, string>> = { withdrawn: "Withdrawn", batch_cancelled: "Batch cancelled", closed: "Ordering closed" };
 
-/** An open release's row: "12 of 40 left · 20 confirmed · 8 pre-ordered ·
+/** A release's row: "12 of 40 left · 20 confirmed · 8 pre-ordered ·
  *  ships Dec 4, 2026 · order by Nov 27, 2026". With a pool it leads with the
- *  batch: "4 of 6 bbl left in the batch · 8 more of this package". */
+ *  batch: "4 of 6 bbl left in the batch · 8 more of this package". A withdrawn,
+ *  cancelled or closed release leads with that status (RELEASE_STATUS). */
 export function releaseDetail(row: ReleaseRow): string {
   const status = RELEASE_STATUS[releaseState(row)];
   return [

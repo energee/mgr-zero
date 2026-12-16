@@ -151,12 +151,16 @@ export function productionWorkflow(name: string, data: unknown): WorkflowDecisio
         recovery: "Earlier copies are read-only. Use this again loads a draft on the current recipe.",
       };
       const unwritten = copy === "unwritten";
+      const save = { command: "create_recipe_version", label: unwritten ? "Save the first copy" : "Save a new copy" };
+      const state = unwritten ? "unwritten_recipe" : "current_recipe";
+      // schedule_batch refuses a recipe that starts from a base, so it is not offered.
+      if ("startsFrom" in data && data.startsFrom) return {
+        state, actions: [save],
+        recovery: "This recipe starts from a base, so it is not scheduled: it is split from a batch of its base.",
+      };
       return {
-        state: unwritten ? "unwritten_recipe" : "current_recipe",
-        actions: [
-          { command: "create_recipe_version", label: unwritten ? "Save the first copy" : "Save a new copy" },
-          { command: "schedule_batch", label: "Schedule with this recipe", ...(unwritten && { blockedBy: "recipe_version_required" }) },
-        ],
+        state,
+        actions: [save, { command: "schedule_batch", label: "Schedule with this recipe", ...(unwritten && { blockedBy: "recipe_version_required" }) }],
         recovery: unwritten ? "Save a copy before scheduling with this recipe. A batch can also be scheduled without a recipe."
           : "Saving a new copy moves scheduled, unbrewed batches to it. Brewed batches keep their copy.",
       };

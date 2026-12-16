@@ -526,6 +526,16 @@ describe("action-specific offline outbox", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("sends on a browser that lacks Promise.withResolvers", async () => {
+    const storage = new MemoryStorage();
+    storeOutboxAttempt(storage, attempt());
+    // Safari before 17.4 and Chrome before 119 are supported and do not have it.
+    const withResolvers = vi.spyOn(Promise, "withResolvers").mockImplementation(() => { throw new TypeError("Promise.withResolvers is not a function"); });
+    try {
+      await expect(sendOutboxAttempt(storage, ids.request, scope, async () => undefined)).resolves.toMatchObject({ status: "sent" });
+    } finally { withResolvers.mockRestore(); }
+  });
+
   it("does not share another account's in-flight outcome with a stale retry", async () => {
     const storage = new MemoryStorage();
     storeOutboxAttempt(storage, attempt());

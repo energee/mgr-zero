@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fulfillmentWorkflow, deliveryWorkflow, orderNextStep, routeSummaryWorkflow, routeWorkflow, stockTransferWorkflow, type DeliveryWorkflowFacts, type OrderWorkflowFacts, type RouteWorkflowFacts } from "@/lib/mgr/fulfillment-workflow";
+import { fulfillmentWorkflow, deliveryWorkflow, orderNextStep, canPlanRoute, routeDeparturePolicy, routePhase, routeReturnPolicy, stockTransferWorkflow, type DeliveryWorkflowFacts, type OrderWorkflowFacts, type RouteWorkflowFacts } from "@/lib/mgr/fulfillment-workflow";
 import { nextAction, shownState } from "@/lib/mgr/order-status";
 import { toTransferDetailViewProps } from "@/lib/mgr/transfer-detail-view";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
@@ -91,9 +91,9 @@ describe("delivery and route decisions", () => {
   it("requires the current Warehouse role even when the assigned driver's identity still matches", () => {
     const formerDriver = { userId: picker.userId, roles: ["sales"] };
     expect(deliveryWorkflow(stop, formerDriver).actions?.[0].blockedBy).toBe("warehouse_role_required");
-    expect(routeWorkflow({ ...route, stops: [{ delivered_at: "closed" }] }, formerDriver).actions?.[0].blockedBy).toBe("warehouse_role_required");
-    const plan = routeWorkflow({ ...route, departed_at: null }, formerDriver);
-    expect(plan.actions?.every(action => action.blockedBy === "warehouse_role_required")).toBe(true);
+    expect(routeReturnPolicy(route, false, formerDriver).blockedBy).toBe("warehouse_role_required");
+    expect(canPlanRoute(formerDriver)).toBe(false);
+    expect(routeDeparturePolicy(route, 1, formerDriver).blockedBy).toBe("warehouse_role_required");
     expect(deliveryWorkflow(stop, { ...formerDriver, roles: ["sales", "warehouse"] }).actions?.[0].blockedBy).toBeUndefined();
   });
 
@@ -112,24 +112,20 @@ describe("delivery and route decisions", () => {
   });
 
   it("returns only after stop outcomes, regardless of outstanding refused beer", () => {
-    expect(routeWorkflow(route, picker).actions?.[0].blockedBy).toBe("open_stops");
+    expect(routeReturnPolicy(route, true, picker).blockedBy).toBe("open_stops");
+    expect(routeReturnPolicy(route, true, admin).blockedBy).toBe("open_stops");
     const completed = { ...route, stops: [{ delivered_at: "closed", outstanding_qty: 3 }] };
-    expect(routeWorkflow(completed, picker)).toMatchObject({ state: "ready_to_return", actions: [{ command: "return_route", blockedBy: undefined }] });
-    expect(routeWorkflow(completed, otherDriver).actions?.[0].blockedBy).toBe("not_assigned_driver");
-    expect(routeWorkflow({ ...completed, returned_at: "returned" }, picker)).toEqual({ state: "returned" });
+    expect(routePhase(completed)).toBe("ready_to_return");
+    expect(routeReturnPolicy(completed, false, picker).blockedBy).toBeUndefined();
+    expect(routeReturnPolicy(completed, false, otherDriver).blockedBy).toBe("not_assigned_driver");
+    expect(routePhase({ ...completed, returned_at: "returned" })).toBe("returned");
   });
 
   it("requires stops and permits an admin to depart without an assigned driver", () => {
-    expect(routeWorkflow({ ...route, departed_at: null, driver_user_id: null }, admin).actions?.[1].blockedBy).toBeUndefined();
-    expect(routeWorkflow({ ...route, departed_at: null, driver_user_id: null }, picker).actions?.[1].blockedBy).toBe("not_assigned_driver");
-    expect(routeWorkflow({ ...route, departed_at: null, stops: [] }, picker).actions?.[1].blockedBy).toBe("stops_required");
-    expect(routeWorkflow({ ...route, departed_at: null }, picker).actions?.[1].blockedBy).toBeUndefined();
-  });
-
-  it("does not offer a count-only route return while stops remain open", () => {
-    expect(routeSummaryWorkflow(route, 2, true, admin).actions?.[0].blockedBy).toBe("open_stops");
-    expect(routeSummaryWorkflow(route, 2, false, picker).actions?.[0].blockedBy).toBeUndefined();
-    expect(routeSummaryWorkflow(route, 2, false, otherDriver).actions?.[0].blockedBy).toBe("not_assigned_driver");
+    expect(routeDeparturePolicy({ driver_user_id: null }, 1, admin).blockedBy).toBeUndefined();
+    expect(routeDeparturePolicy({ driver_user_id: null }, 1, picker).blockedBy).toBe("not_assigned_driver");
+    expect(routeDeparturePolicy(route, 0, picker).blockedBy).toBe("stops_required");
+    expect(routeDeparturePolicy(route, 1, picker).blockedBy).toBeUndefined();
   });
 
   it("treats route lists as aggregates and does not confuse filtered returned rows with no open routes overall", () => {

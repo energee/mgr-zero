@@ -354,7 +354,10 @@ export function sendOutboxAttempt(storage: OutboxStorage, id: string, scope: Off
     return existing.pending;
   }
   const startedAt = Date.now();
-  const { promise, resolve, reject } = Promise.withResolvers<OutboxSendResult>();
+  // Not Promise.withResolvers: supported Safari (before 17.4) and Chrome (before 119) lack it.
+  let resolve!: (result: OutboxSendResult) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<OutboxSendResult>((onResult, onError) => { resolve = onResult; reject = onError; });
   const pending = promise.finally(() => active!.delete(id));
   // Writing the uncertain state notifies subscribers synchronously. Reserve
   // the identity first so a reentrant flusher joins this send.

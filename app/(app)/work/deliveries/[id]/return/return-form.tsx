@@ -3,7 +3,7 @@ import { RefusedReturnFormView, type RefusedReturnModel } from "@/components/mgr
 import { useCommandAction } from "@/lib/commands/use-command-form";
 
 export function RefusedReturnForm({ deliveryId, model }: { deliveryId: string; model: RefusedReturnModel }) {
-  const { busy, blocked, error, run } = useCommandAction(deliveryId);
-  return <RefusedReturnFormView model={model} busy={busy} blocked={blocked} error={error}
+  const { busy, pending, error, run } = useCommandAction(deliveryId);
+  return <RefusedReturnFormView model={model} busy={busy} blocked={Boolean(pending)} error={error}
     onSubmit={(input) => run("check_in_refused_return", { deliveryId, ...input })} />;
 }

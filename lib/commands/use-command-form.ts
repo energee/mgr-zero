@@ -47,14 +47,17 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
     setFieldErrors({});
   }, []);
   // Targeted irreversible actions share one lock across competing commands.
-  // Undefined means storage has not been checked yet: fields stay frozen.
+  // Undefined means storage has not been checked yet: `blocked` holds meanwhile, and only a
+  // found `pending` says an earlier request is saved, so a form's note reads `pending`.
   const [recovery, setRecovery] = useState<{ context: typeof expectedContext; target: string; attempt: RecoveryAttempt | null }>();
+  // This instance's own first send is not an earlier unresolved request; other instances on the target still see it.
+  const ownSend = useRef<string | null>(null);
   useEffect(() => {
     if (actionTarget === undefined) return;
     let hadPending = false;
     const refresh = () => {
       try {
-        const attempt = readRecoveries(sessionStorage, expectedContext).find(row => row.target === actionTarget) ?? null;
+        const attempt = readRecoveries(sessionStorage, expectedContext).find(row => row.target === actionTarget && row.requestId !== ownSend.current) ?? null;
         setRecovery({ context: expectedContext, target: actionTarget, attempt });
         if (hadPending && !attempt) {
           setError(null); setFailure(null);
@@ -95,12 +98,13 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
       if (durable) saved = beginRecovery(sessionStorage, expectedContext, location.pathname, name, input, { requestId, target, owner, provenance, exclusiveTarget: actionTarget !== undefined });
       const sent = saved?.attempt ?? { name, input, requestId: requestId ?? crypto.randomUUID(), expectedContext, provenance };
       inFlightRequests.add(sent.requestId);
+      if (saved && !saved.resumed) ownSend.current = sent.requestId;
       let data: unknown;
       try {
         if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED));
         onSent?.(sent.requestId);
         data = await command(sent.expectedContext.breweryId ?? breweryId, sent.name, sent.input, sent.requestId, sent.expectedContext, sent.provenance);
-      } finally { inFlightRequests.delete(sent.requestId); }
+      } finally { inFlightRequests.delete(sent.requestId); ownSend.current = null; }
       if (saved) finishRecovery(sessionStorage, saved.attempt);
       onSuccess?.(data);
       if (refresh) router.refresh();

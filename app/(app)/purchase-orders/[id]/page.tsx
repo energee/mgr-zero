@@ -94,7 +94,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     title: `${poNo(po.po_no)} · ${po.vendor?.name ?? "—"}`,
     backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
-    closure: po.correction_receipt ? undefined : purchaseOrderClosure(po.status, po.receipts.length),
+    closure: purchaseOrderClosure(po.status, po.receipts.length),
     history: po.receipts.map(receipt => ({
       key: receipt.id, label: `${receipt.corrects_receipt_id ? "Corrected" : "Received"} ${formatDate(receipt.received_on)}${receipt.corrected_by_receipt_id ? " · superseded" : ""}`, href: receiptHref(`/purchase-orders/${po.id}`, receipt.id),
       detail: receipt.receipt_lines.map(count => {

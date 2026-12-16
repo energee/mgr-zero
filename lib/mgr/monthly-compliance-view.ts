@@ -33,7 +33,8 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
   /** The report's warnings in staff words, drawn under step 2's figures. */
   warnings: string[];
   /** Why Save filed snapshot is off, printed beside it: the blocking warnings in the same
-   *  words as step 2 (#1143, #1122); null when the report balances. */
+   *  words as step 2 (#1143, #1122), or the filed snapshot that already covers the period;
+   *  null when the report can be filed. */
   fileReason: string | null;
   losses: { source: LossReview; key: string; title: string; detail: string; reason?: string; allocations: { key: string; title: string; detail: string; bbl: string }[] }[];
 };

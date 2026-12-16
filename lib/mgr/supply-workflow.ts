@@ -81,7 +81,7 @@ export function materialCountWorkflow(plan: MaterialCountPreview | null): Workfl
 export const inventoryAvailability = (qty: number) => qty < 0 ? "stock_shortfall" : qty > 0 ? "stock_available" : "no_stock";
 
 /** Physical stock and promiseable stock deliberately have different next reads. */
-export function inventoryStockWorkflow(rows: readonly { qty: number | string }[], promiseable = false): WorkflowDecision {
+function inventoryStockWorkflow(rows: readonly { qty: number | string }[], promiseable = false): WorkflowDecision {
   const negative = rows.some(row => inventoryAvailability(Number(row.qty)) === "stock_shortfall");
   let state = "no_stock";
   if (negative) state = promiseable ? "stock_shortfall" : "negative_stock";
@@ -94,7 +94,7 @@ export function inventoryStockWorkflow(rows: readonly { qty: number | string }[]
   };
 }
 
-export function inventorySkuWorkflow(active: boolean): WorkflowDecision {
+function inventorySkuWorkflow(active: boolean): WorkflowDecision {
   return {
     state: active ? "active_sku" : "inactive_sku",
     actions: [{ command: "record_movement", label: "Record movement", blockedBy: active ? "movement_details_required" : "inactive_sku" }],
@@ -105,7 +105,7 @@ export function inventorySkuWorkflow(active: boolean): WorkflowDecision {
 /** Missing frozen costs are not a zero valuation for those units. */
 export const hasUncostedStock = (uncostedQty: number): boolean => uncostedQty !== 0;
 
-export function inventoryCostWorkflow(uncostedQty: number): WorkflowDecision {
+function inventoryCostWorkflow(uncostedQty: number): WorkflowDecision {
   return hasUncostedStock(uncostedQty) ? {
     state: "inventory_cost_incomplete",
     attention: ["uncosted_stock"],
@@ -135,7 +135,7 @@ export function kegEventSetupWorkflow(setup: KegEventSetup): WorkflowDecision {
 }
 
 type KegFleet = { pools: { active: boolean }[]; shortages: { short: number }[] };
-export function kegFleetWorkflow(fleet: KegFleet): WorkflowDecision {
+function kegFleetWorkflow(fleet: KegFleet): WorkflowDecision {
   const activePools = fleet.pools.reduce((total, pool) => total + Number(pool.active), 0);
   const setup = kegEventSetupWorkflow({ activePools });
   const active = activePools > 0;
@@ -156,7 +156,7 @@ export const canReturnKegs = (kegsOut: number) => kegsOut > 0;
 export const KEG_RETURN_POOL_RECOVERY = "This keg pool is out of service. Put it back in service on Keg fleet before recording a return.";
 
 /** Deposits and returned shells remain separate ledger facts; never suggest one fixes the other. */
-export function kegBalanceWorkflow(rows: readonly { mismatch: boolean; kegs_out: number; pool_active: boolean }[]): WorkflowDecision {
+function kegBalanceWorkflow(rows: readonly { mismatch: boolean; kegs_out: number; pool_active: boolean }[]): WorkflowDecision {
   const mismatch = rows.some(row => row.mismatch);
   const hasReturns = rows.some(row => canReturnKegs(row.kegs_out));
   const activeReturn = rows.some(row => canReturnKegs(row.kegs_out) && row.pool_active);
@@ -176,7 +176,7 @@ export function kegReportState(report: Pick<KegReport, "activePools" | "bySize">
   return report.activePools ? "no_kegs_recorded" : "keg_pool_required";
 }
 
-export function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "customers" | "mismatches">): WorkflowDecision {
+function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "customers" | "mismatches">): WorkflowDecision {
   return {
     state: kegReportState(report),
     attention: [

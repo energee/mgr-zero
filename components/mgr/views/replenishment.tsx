@@ -105,7 +105,7 @@ export function ReplenishmentView({
             };
           })}
         /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
-        {workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
+        {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
         {feedback}
         {/* With no pars there is nothing to order, so no withheld button or reason either. */}
         {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {

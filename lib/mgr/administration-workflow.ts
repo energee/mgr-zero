@@ -2,9 +2,9 @@ import type { WorkflowDecision } from "@/lib/mgr/workflow";
 import type { ImportResult } from "@/lib/import-csv";
 import { canComposeFormat } from "@/lib/format-edit-rules";
 
-/** Approval records consent, not a successful write. Never turn an unknown outcome into a retry. */
 export type ProposalBlock = "proposal_unavailable" | "proposal_role_required";
 
+/** Approval records consent, not a successful write. Never turn an unknown outcome into a retry. */
 export function proposalWorkflow(status: string, block?: ProposalBlock): WorkflowDecision | undefined {
   switch (status) {
     case "pending":

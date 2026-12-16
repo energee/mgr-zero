@@ -104,17 +104,18 @@ describe("production workflow decisions", () => {
     expect(productionWorkflow("list_fermentation_readings", [{ id: "one", at: "2026-10-01", gravity_plato: 5 }])?.state).toBe("insufficient_gravity_readings");
   });
 
-  it("keeps completed and emptied brew sheets readable without offering forbidden turn corrections", () => {
+  it("keeps ingredient and process corrections on completed and emptied brew sheets, without a new turn", () => {
     const completed = { ...brewDayTurnsHazy, completion: { on: "2026-10-02", writeOffBbl: null, packagedBbl: 10 } };
     const empty = { ...brewDayTurnsHazy, vesselId: "", vesselName: undefined };
     for (const model of [completed, empty]) {
       const html = renderToStaticMarkup(createElement(BrewDayView, { model }));
       expect(html).toContain("Original brew record");
-      expect(html).not.toContain("Correct turn");
+      // correct_brew_record refuses only a knockout volume change on a closed batch or occupancy.
+      expect(html).toContain("Correct turn 1");
       expect(html).not.toContain("Add brew turn");
     }
     expect(canRecordBrewDay({ ...brewTurnModel(completed), confirmEmpty: true, actuals: [] })).toBe(false);
-    expect(canRecordBrewDay({ ...brewCorrectionModel(completed, completed.records![0]), correctionReason: "Fix", confirmEmpty: true, actuals: [] })).toBe(false);
+    expect(canRecordBrewDay({ ...brewCorrectionModel(completed, completed.records![0]), correctionReason: "Fix", confirmEmpty: true, actuals: [] })).toBe(true);
     const active = renderToStaticMarkup(createElement(BrewDayView, { model: brewDayTurnsHazy }));
     expect(active).toContain("Correct turn 1");
     expect(active).toContain("Add brew turn");

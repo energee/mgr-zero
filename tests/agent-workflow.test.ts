@@ -73,6 +73,10 @@ describe("record-specific guidance", () => {
     expect(read(null, [])?.actions).toContainEqual(expect.objectContaining({ command: "schedule_batch", mode: "blocked", blockedBy: "recipe_version_required" }));
     expect(read(2, [2, 1])?.actions).toContainEqual(expect.objectContaining({ command: "schedule_batch", mode: "propose" }));
     expect(read(1, [2, 1])?.actions).toEqual([expect.objectContaining({ command: "get_recipe", mode: "read" })]);
+    // schedule_batch refuses a recipe that starts from a base, so it is not offered.
+    const final = boundToolResult({ recipe: { id: "recipe" }, startsFrom: { id: "base" }, version: { version: 1 }, versions: [1] }, { name: "get_recipe", ctx: ctx(["brewer"]) }).workflow;
+    expect(final?.actions?.map(action => action.command)).toEqual(["create_recipe_version"]);
+    expect(final?.recovery).toContain("split from a batch of its base");
     expect(read(3, [2, 1])).toBeUndefined();
     expect(read(null, [1])).toBeUndefined();
   });

@@ -25,7 +25,7 @@ export type RouteViewModel = {
   savedDriverId?: string | null;
   /** The form differs from the plan last saved (routePlanEdited), so Depart route waits for a save. */
   edited?: boolean;
-  /** Why Depart route waits (routeWorkflow's recovery). Undefined falls back to "needs a saved
+  /** Why Depart route waits (routeDeparturePolicy's recovery). Undefined falls back to "needs a saved
    *  driver"; null means the verified caller may depart. */
   departReason?: string | null;
   /** The caller may not change or depart this route (not Warehouse or Admin). */

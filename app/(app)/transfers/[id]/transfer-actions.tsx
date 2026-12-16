@@ -10,7 +10,7 @@ import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
 type Line = { id: string; skuId: string | null; materialId: string | null; fromBinId: string; qty: number; qtyPicked: number | null };
 
 export function TransferActions({ model, transferId, status, lines, stock }: { model: TransferDetailViewModel; stock: BinMoveStock[]; transferId: string; status: string; lines: Line[] }) {
-  const { busy, blocked, error, run } = useCommandAction(`stock-transfer:${transferId}`);
+  const { busy, pending, error, run } = useCommandAction(`stock-transfer:${transferId}`);
   const sourceLines: TransferSourceLine[] = lines.filter(line => line.skuId || line.materialId).map(line => ({
     id: line.id,
     qty: stockTransferReceiptQty(line.qty, line.qtyPicked),
@@ -35,7 +35,7 @@ export function TransferActions({ model, transferId, status, lines, stock }: { m
 
   return <TransferDetailView model={{ ...model, sources: sourceLines }} actions={{
     busy,
-    blocked,
+    blocked: Boolean(pending),
     error,
     onReceive: receivedSources => void receive(receivedSources),
     onCancel: reason => run("cancel_stock_transfer", { transferId, reason }),

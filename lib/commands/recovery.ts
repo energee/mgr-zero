@@ -59,7 +59,9 @@ export const inFlightRequests = new Set<string>();
  * different `requestId`: only callers that manage exact identity do, and they
  * do it to start a deliberate new attempt, which replaces the saved one.
  * `resumed` says the attempt was already saved, so its first send may have
- * applied and a later rejection must not clear it.
+ * applied and a later rejection must not clear it. `exclusiveTarget` refuses
+ * to start while any other request is saved for the same target, whatever its
+ * command: the caller's actions on that record share one lock.
  */
 export function beginRecovery(storage: RecoveryStorage, context: CommandContextExpectation, path: string, name: string, input: unknown, { requestId, target, owner, provenance, exclusiveTarget = false }: { requestId?: string; target?: string; owner?: RecoveryAttempt["owner"]; provenance?: RecoveryAttempt["provenance"]; exclusiveTarget?: boolean } = {}): { attempt: RecoveryAttempt; resumed: boolean } {
   const attempts = readRecoveries(storage, context);

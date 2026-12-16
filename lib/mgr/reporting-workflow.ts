@@ -28,7 +28,7 @@ export function reportFilingReason(report: Report, filings: readonly Filing[] = 
   return null;
 }
 
-export function reportDecision(report: Report): WorkflowDecision {
+function reportDecision(report: Report): WorkflowDecision {
   const attention: string[] = [];
   if (report.warnings.includes(UNASSIGNED_WARNING)) attention.push("unassigned_destination");
   if (!report.figures.balances) {

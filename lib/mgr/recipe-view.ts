@@ -578,7 +578,8 @@ export function movedBatchesText(moved: number | undefined): string | null {
   return moved ? `Saved. ${plural(moved, "scheduled batch", "scheduled batches")} will brew these changes.` : null;
 }
 
-/** Only the latest saved copy offers Schedule batch. Older copies stay read-only. */
+/** Which copy is shown: none saved yet, the latest, or an earlier one. An earlier copy is read-only,
+ *  and only the latest can be scheduled (never a recipe that starts from a base). */
 export function recipeCopyState(version: number | null, latest: number | undefined) {
   if (version === null) return "unwritten";
   return version === latest ? "current" : "earlier";

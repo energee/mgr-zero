@@ -38,9 +38,9 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
       </div>
     </div>
     {latest && E.fld("Latest sync activity", `${latest.at} · ${latest.operator} · ${latest.superseded ? "superseded · no payment changes applied" : "not completed"}`)}
-    {decision.state === "superseded" && E.info(decision.recovery, "alert")}
+    {decision.state === "superseded" && E.info(decision.note, "alert")}
     {status?.latestFailure && E.note(`Latest failed attempt: ${status.latestFailure.at} · ${status.latestFailure.operator}. Sync not completed for that attempt.`, "alert")}
-    {decision.state === "retry_pending" && E.info(decision.recovery)}
+    {decision.state === "retry_pending" && E.info(decision.note)}
     <CommandFormMessage error={error} />
   </div>;
 }

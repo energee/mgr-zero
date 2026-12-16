@@ -26,7 +26,8 @@ export function TransferActionsView({ lines, busy = false, blocked = false, canc
   const receiveReason = transferReceiveReason(lines, quantities);
 
   function changeCancelOpen(next: boolean) {
-    if (!next && disabled) return;
+    // Only a send in flight holds the dialog open. A saved request (blocked) does not: Retry saved request is on the page behind it.
+    if (!next && busy) return;
     setCancelOpen(next);
     if (!next) setReason("");
   }

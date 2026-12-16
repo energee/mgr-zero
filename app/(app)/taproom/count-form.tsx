@@ -165,7 +165,6 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
     });
   }
 
-  if (action.pending === undefined) return <CommandFormMessage>Checking saved count requests…</CommandFormMessage>;
   if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
     return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before starting another count.</CommandFormMessage>;
   }
@@ -205,7 +204,6 @@ export function TaproomCountCorrection({ locationId, countId, lines }: {
     });
   }
 
-  if (action.pending === undefined) return <CommandFormMessage>Checking saved count requests…</CommandFormMessage>;
   if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
     return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before correcting a count.</CommandFormMessage>;
   }

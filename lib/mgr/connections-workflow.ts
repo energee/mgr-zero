@@ -47,7 +47,8 @@ export function providerConnectionWorkflow(provider: "qbo" | "square", health: C
   return { state: decision.state, attention: [attention], actions, recovery: decision.recovery };
 }
 
-/** The saved retry belongs to this operator; global latest activity can belong to someone else. */
+/** The saved retry belongs to this operator; global latest activity can belong to someone else.
+ *  `note` explains a saved retry or a superseded batch; `recovery` is why the action is refused, or the note. */
 export function qboSyncDecision(status: QboSyncStatus | undefined, connected?: boolean) {
   const retry = Boolean(status?.retryRequestId);
   let state = "never_synced";
@@ -56,13 +57,15 @@ export function qboSyncDecision(status: QboSyncStatus | undefined, connected?: b
   else if (status?.latest && !status.latest.completed) state = "unfinished";
   else if (status?.lastSuccess) state = "synced";
 
-  let recovery = "Payment status may be stale until you complete a manual sync.";
+  let note: string | undefined;
+  if (retry) note = connected === false ? "QuickBooks must be reconnected before you retry the saved batch." : "Retry saved sync keeps your original invoice set and request identity.";
+  else if (state === "superseded") note = "The saved batch was superseded. Start a new manual sync to read current payment status.";
+
+  let recovery = note ?? "Payment status may be stale until you complete a manual sync.";
   if (connected === false) recovery = "Connect or reconnect QuickBooks before syncing payments.";
   else if (connected === undefined) recovery = "Check the QuickBooks connection before syncing. A saved retry must keep its original request identity.";
-  else if (retry) recovery = "Retry saved sync keeps your original invoice set and request identity.";
-  else if (state === "superseded") recovery = "The saved batch was superseded. Start a new manual sync to read current payment status.";
 
-  return { state, recovery, label: retry ? "Retry saved sync" : "Sync QuickBooks" };
+  return { state, note, recovery, label: retry ? "Retry saved sync" : "Sync QuickBooks" };
 }
 
 export function qboSyncWorkflow(status: QboSyncStatus | undefined, connected?: boolean): WorkflowDecision & { actions: NonNullable<WorkflowDecision["actions"]>; recovery: string } {
@@ -108,7 +111,7 @@ export function chatConnectionDecision(health: ChatHealth) {
   };
 }
 
-export function chatConnectionWorkflow(health: ChatHealth): WorkflowDecision {
+function chatConnectionWorkflow(health: ChatHealth): WorkflowDecision {
   const decision = chatConnectionDecision(health);
   const actions: NonNullable<WorkflowDecision["actions"]> = [];
   const attention: string[] = [];

@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandAction } from "@/lib/commands/use-command-form";
-import { PosItemControl, SquareSyncControls, useExactCommand, type ExactCommand } from "@/components/mgr/views/pos-controls";
+import { PosItemControl, PosMenuControl, SquareLocationsControl, SquareSyncControls, useExactCommand, type ExactCommand } from "@/components/mgr/views/pos-controls";
 import { PosItemView, PosMenuView, SquareLocationsView } from "@/components/mgr/views/pos";
 import { E } from "@/components/mgr/e";
 
@@ -60,6 +60,19 @@ describe("Square reconciliation", () => {
     renderToStaticMarkup(createElement(Capture));
     await exact.run("publish_pos_item", { posLocationId: "square-location", brandId: "brand" }, false, "square-location:brand");
     expect(action.run).toHaveBeenCalledWith("publish_pos_item", input, expect.any(Function), expect.objectContaining({ requestId: "saved-corrected-request", target: "square-location:brand" }));
+  });
+
+  it("saves a menu publication under a target no location mapping request uses", async () => {
+    const model = { locations: [], selectedLocationId: "square-location", locationName: "Taproom", items: [], excluded: [], externalItems: [] };
+    const menu = capture(() => PosMenuControl({ model, bins: [], channels: [], targets: [] }));
+    await menu.props.onPublish();
+    const locations = capture(() => SquareLocationsControl({ rows: [], locations: [], posHref: "/more/pos" }));
+    await locations.props.onRetire({ externalLocationId: "square-location", name: "Taproom", mgrLocationId: "location" });
+    const [publish, retire] = action.run.mock.calls.map(call => [call[0], call[3]?.target]);
+    expect(publish[0]).toBe("publish_pos_menu");
+    expect(retire[0]).toBe("retire_pos_location_mapping");
+    expect(publish[1]).toBeTruthy();
+    expect(publish[1]).not.toBe(retire[1]);
   });
 
   it("freezes saved publication inputs while leaving exact retry available after reload", () => {

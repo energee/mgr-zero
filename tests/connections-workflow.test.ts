@@ -58,6 +58,13 @@ describe("manual QuickBooks sync recovery", () => {
     expect(html).not.toContain("Start a new manual sync");
   });
 
+  it("keeps the state's own note when QuickBooks is disconnected", () => {
+    const retry = renderToStaticMarkup(createElement(QboSyncView, { status: syncStatus, disabled: true }));
+    expect(retry).toContain("QuickBooks must be reconnected before you retry the saved batch.");
+    const superseded = renderToStaticMarkup(createElement(QboSyncView, { status: { ...syncStatus, retryRequestId: null }, disabled: true }));
+    expect(superseded).toContain("The saved batch was superseded. Start a new manual sync to read current payment status.");
+  });
+
   it("does not infer a live connection from sync history", () => {
     const decision = connectionsWorkflow("get_qbo_sync_status", syncStatus);
     expect(decision?.actions).toContainEqual({ command: "sync_qbo_payments", label: "Retry saved sync", blockedBy: "connection_status_unknown" });

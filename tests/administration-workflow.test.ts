@@ -6,6 +6,7 @@ import {
   firstRunWorkflow, importOutcomeWorkflow, membershipWorkflow, permissionDeniedWorkflow,
 } from "@/lib/mgr/administration-workflow";
 import { toCustomerViewProps } from "@/lib/mgr/customer-view";
+import { CustomerView } from "@/components/mgr/views/customer";
 import { customerRidgeline } from "./fixtures/customers";
 import { PortalFulfillmentView } from "@/components/mgr/views/portal-fulfillment";
 import { AccountInvitationsView } from "@/components/mgr/views/account-invitations";
@@ -83,6 +84,9 @@ describe("setup facts and missing guards", () => {
     const model = toCustomerViewProps({ ...customerRidgeline, shipTos: [] });
     expect(result.attention).toEqual(["ship_to_required"]);
     expect(model.setupReason).toBe(result.recovery);
+    // A role with no Add ship-to control is not told to add one.
+    expect(renderToStaticMarkup(createElement(CustomerView, { model, detail: { shipTos: [] } }))).not.toContain(result.recovery!);
+    expect(renderToStaticMarkup(createElement(CustomerView, { model, detail: { shipTos: [], addShipTo: "Add ship-to" } }))).toContain(result.recovery!);
     expect(result.actions?.find(action => action.command === "delete_customer")).toBeUndefined();
     expect(customerSetupWorkflow({ shipTos: [], inUse: true }).actions).toContainEqual({ command: "delete_customer", label: "Delete customer", blockedBy: "customer_in_use" });
     expect(customerSetupWorkflow({ shipTos: [{}] }).attention).toEqual([]);

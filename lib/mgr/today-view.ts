@@ -75,7 +75,7 @@ const SUBJECT_ICON: Record<TodayItem["subjectType"], TodayIcon> = {
 };
 
 /** The verb and tone each Today reason offers. Today and Work (lib/commands/landings.ts)
- *  both read this table; it lives here so the inventory import does not register commands. */
+ *  both read it through todayAction; it lives here so the inventory import does not register commands. */
 const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "success"]> = {
   submitted_order: ["Confirm", "success"],
   pick_due: ["Pick", "info"],

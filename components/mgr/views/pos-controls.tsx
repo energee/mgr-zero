@@ -130,11 +130,14 @@ export function PosMenuControl({ model, bins, channels, targets }: {
   model: PosMenuModel; bins: { id: string; name: string }[]; channels: { id: string; name: string }[];
   targets: { value: string; label: string }[];
 }) {
-  const command = useCommandAction(), publication = useExactCommand(model.selectedLocationId);
+  // Not the bare location id: Square locations saves its mapping requests under that, and a saved request
+  // found under this target is re-sent as the publication.
+  const publicationTarget = `menu:${model.selectedLocationId}`;
+  const command = useCommandAction(), publication = useExactCommand(publicationTarget);
   const [savingKey, setSavingKey] = useState<string>();
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
-  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, model.selectedLocationId);
+  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, publicationTarget);
   return <PosMenuView model={model} bins={bins} channels={channels} targets={targets} busy={command.busy || publication.busy} savingKey={savingKey} error={command.error ?? publication.error} backHref="/more"
     onMap={(row, target) => {
       const [kind, id] = target.split(":", 2);
