@@ -4,6 +4,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
@@ -24,6 +25,10 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
   const edit = skuUpdateCommand({ skuId: sku.id, active, upc, batchSharePercent, ...(portalFromStock !== sku.portal_from_stock ? { portalFromStock } : {}), ...(packageType === "keg" && kegPool !== (sku.keg_pool_id ?? "") ? { kegPoolId: kegPool || null } : {}) });
   const form = useCommandForm(edit.name, {
     build: () => edit.input, reset,
+    // Neither screen that opens this sheet shows every field. The brand page's Sells as row shows the format,
+    // price and on/off switch; the SKU list row adds the UPC and a missing keg pool. A change to the batch share
+    // or stock setting leaves both looking the same.
+    onSuccess: () => toast.success("SKU saved"),
   });
   return (
     <CommandForm open={form.open} onOpenChange={(open) => { if (open) reset(); form.setOpen(open); }} title={`Edit SKU · ${sku.name}`} trigger={<Button variant="outline" size="sm">Edit SKU</Button>}>

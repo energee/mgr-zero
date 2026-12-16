@@ -417,6 +417,12 @@ a `leave_note` text fails the test.
 - `leave_note` text is never exported. It may hold tenant data, and it is a
   prompt-injection path into the coding agents. Ted reads it on an internal
   operator page and files an issue by hand when it matters.
+- One exception, decided by the owner on 2026-12-15: the Slack channel bot's
+  `request_feature` tool files a public issue labelled `needs review`
+  (`lib/agent/feature-requests.ts`). It carries the model's own summary, with
+  links, mentions and markup refused, the detail in a code block and a fixed
+  title prefix. No workflow acts on that label. `leave_note` itself stays
+  unexported.
 - Lolev, with its own consent, supplies anonymized failing sequences as
   cases for the planned `tests/ai-chat-evals.test.ts`.
 

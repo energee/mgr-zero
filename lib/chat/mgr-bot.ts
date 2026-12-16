@@ -42,22 +42,55 @@ export function humanSlackMessage(payload: unknown) {
   return event;
 }
 
-export const slackReply = z.strictObject({
-  purpose: z.enum(["clarify", "confirm", "proposal"]),
+/** A cap this low leaves room for a question or a result, not for restating the request. */
+export const SLACK_REPLY_MAX = 200;
+
+/** How every reply reads. The reply schema and the direct worker's prompt share it; the routine prompt in docs/operations/slack-setup.md repeats it. */
+export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line that starts with the question or the result. "
+  + "Do not greet, restate the request, or open with “Got it”, “Understood” or “Happy to help”. "
+  + "Ask one question with at most two options, and ask for details only after the person picks. "
+  + "When you cannot do a request, say only that. Do not add other limits, what did not change, or a workaround nobody asked for. "
+  + "Say only what a tool result confirmed. "
+  + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
+
+/** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
+export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed” and “Logged a feature request”. MGR writes them.";
+
+/** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
+export function plainLine(max: number) {
   // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
-  text: z.string().trim().min(1).max(430).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
-    "Use one line of plain text without mentions or links.")
-    .describe("Keep it short and conversational. Skip labels and sign-offs. Ask one question or confirm what you heard, never that a change was made. For a listening check, “Yes, I’m here.” is enough. For proposals, give only the words after “I proposed”, like “adding West as a warehouse”."),
+  return z.string().trim().min(1).max(max).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
+    "Use one line of plain text without mentions or links.");
+}
+
+export const slackReply = z.strictObject({
+  purpose: z.enum(["clarify", "confirm", "proposal", "feature"]),
+  text: plainLine(SLACK_REPLY_MAX)
+    // Whatever the purpose, the model gives only the words after the claim, so it cannot write the claim itself.
+    .refine(text => !SLACK_CLAIM.test(text), SLACK_CLAIM_REFUSAL)
+    .describe(`${SLACK_REPLY_STYLE} For proposals, give only the words after “I proposed”, like “adding West as a warehouse”. `
+    + "For feature requests, give only the words after “Logged a feature request:”, like “several additions at once on the additions page”."),
+  // The server fills these from the run. A model never supplies them.
   proposalId: z.uuid().optional(),
+  featureIssue: z.number().int().positive().optional(),
 });
 export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_check_mark"]) });
 
 type Reply = z.infer<typeof slackReply>;
+/** MGR writes the claim around the model's words, so a reply can only report a proposal or a feature request that exists. */
 function replyText(reply: Reply) {
-  if (reply.purpose !== "proposal") return reply.text;
-  if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
   const text = reply.text.replace(/[.!?…]+$/, "");
-  return `I proposed ${text}. It needs approval in MGR.`;
+  switch (reply.purpose) {
+    case "proposal":
+      if (!reply.proposalId) throw new CommandError("Propose the change for this thread first.");
+      return `I proposed ${text}. It needs approval in MGR.`;
+    case "feature":
+      if (!reply.featureIssue) throw new CommandError("Log the feature request for this thread first.");
+      return `Logged a feature request: ${text}.`;
+    default:
+      return reply.text;
+  }
 }
 
 export async function handleSlackMessage(ctx: Ctx, messageId: string) {
