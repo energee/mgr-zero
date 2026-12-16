@@ -582,7 +582,7 @@ alter table public.materials alter column purchase_unit_cost_cents type numeric;
   otherwise leave two overloads.
 - `material_contracts.unit_cost_cents` stays `int`.
 
-- [ ] Add tests: a PO line saved at `8.25` reads back `8.25`; receiving 3,048
+- [ ] Add tests: a PO line saved at `8.25` reads back `8.25`; receiving 3,120
   of it writes a receipt line cost of `8.25` and a movement unit cost of
   `8.25`; a material's typed price of `8.25` reads back `8.25`. Run; they fail
   on the integer cast.
@@ -602,9 +602,9 @@ alter table public.materials alter column purchase_unit_cost_cents type numeric;
   and the QuickBooks bill test found with `grep -ln "qbo_receipt_bills\|receipt bill" tests`
 
 - [ ] Add tests: the command accepts `8.25` and rejects `-1` and a value with
-  five decimals; a line of 3,048 at `8.25` cents totals `$251.46`, and 2,952
-  totals `$243.54`; the QuickBooks bill line amount for that receipt is
-  `251.46`. Run; they fail on the integer schema.
+  five decimals; a line of 3,120 at `8.25` cents totals `$257.40`, and 2,880
+  totals `$237.60`; the QuickBooks bill line amount for that receipt is
+  `257.40`. Run; they fail on the integer schema.
 - [ ] Change the schemas to a non-negative number of at most four decimals.
   A price under one cent per unit shows four decimals, "$0.0825". Totals still
   round once, to the cent.
