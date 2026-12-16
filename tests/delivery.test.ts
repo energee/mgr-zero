@@ -258,7 +258,7 @@ describe("depart, confirm, and return a route", () => {
     for (const qty of [-1, 0, 0.5, 3]) {
       await expect(runCommand("confirm_delivery", {
         deliveryId: stop.id, signedBy: "Pat", reason: "customer_refused", refused: [{ orderLineId, qty }],
-      }, adminCtx)).rejects.toThrow();
+      }, adminCtx)).rejects.toThrow(qty === 0.5 ? /whole kegs/i : undefined);
       expect((await admin.from("order_lines").select("qty_refused").eq("id", orderLineId).single()).data?.qty_refused).toBe(0);
       expect((await admin.from("deliveries").select("outcome, delivered_at").eq("id", stop.id).single()).data).toEqual({ outcome: null, delivered_at: null });
       expect((await admin.from("invoices").select("id").eq("shipment_id", sh)).data).toEqual([]);
