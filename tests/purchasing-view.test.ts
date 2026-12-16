@@ -31,7 +31,10 @@ import { poLineDetail, poLineQty, receiptLineBalance } from "../lib/mgr/receive-
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
-import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poTotalCents } from "../lib/mgr/new-po-view";
+import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poLineErrors, poTotalCents } from "../lib/mgr/new-po-view";
+import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "../lib/mgr/money";
+import { getCommandDefinition } from "../lib/commands/registry";
+import "../lib/commands/all";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
 import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
@@ -918,13 +921,30 @@ describe("New PO lines", () => {
     expect(form).toMatch(/costOnMaterialPick\(/);
   });
 
-  it("allows a fractional-cent cost on Save draft and previews the rounded unit cost", () => {
+  it("allows a fractional-cent cost on Save draft and rounds only the line total", () => {
     const html = htmlOf(createElement(NewPoView, {
       controls: draftControls(),
       model: { ...newPoDraft, lines: [{ ...newPoDraft.lines[0], qty: 100, cost: "1.005" }] },
     }));
     expect(html.match(/<input[^>]*aria-label="Line 1 unit cost"[^>]*>/)?.[0]).toContain('step="any"');
-    expect(html).toContain("PO total $101.00");
+    expect(html).toContain("PO total $100.50");
+  });
+
+  it("totals a price under a cent per unit once, to the cent", () => {
+    expect(poLineCents({ qty: "3120", cost: "0.0825" })).toBe(25740);
+    expect(poLineCents({ qty: "2880", cost: "0.0825" })).toBe(23760);
+    // 0.0007 × 714.2857 cents is exactly 0.49999999 cents: eight decimals, which rounds down.
+    expect(poLineCents({ qty: "0.0007", cost: "7.142857" })).toBe(0);
+    // Past $100k a float product misses a true half cent; 5000 × 8192.4533 cents is exactly 40,962,266.5.
+    expect(poLineCents({ qty: "5000", cost: "81.924533" })).toBe(40962267);
+    expect(poLineCents({ qty: "5000", cost: "165.634609" })).toBe(82817305);
+    // A seventh decimal is a field error, not a throw: the price rounds to six places first.
+    expect(poLineCents({ qty: "2", cost: "0.0825004" })).toBe(17);
+    const lines = [{ key: "a", materialId: "label", qty: "3120", cost: "0.0825" }, { key: "b", materialId: "label", qty: "2880", cost: "0.0825" }];
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, lines } }));
+    expect(html).toContain("Line total $257.40");
+    expect(html).toContain("Line total $237.60");
+    expect(html).toContain("PO total $495.00");
   });
 
   it("a line's amount is quantity times unit cost; the PO total needs every line priced", () => {
@@ -1004,6 +1024,84 @@ it("receipt history uses frozen units and names and exposes explicit revision li
   expect(model.tape[0][1]).toContain("MALT-A · best by Jan 1, 2027");
   expect(model.info).toMatch(/^Received Sep 20, 2026\./);
   expect(model.info).toContain("superseded");
+});
+
+// Labels are priced per thousand, so a purchase price may carry four decimals of a cent (8.25 cents).
+describe("a purchase price with a fraction of a cent", () => {
+  const parse = (command: string, input: unknown) => getCommandDefinition(command)!.input.safeParse(input);
+  const issue = (command: string, input: unknown, path: (string | number)[]) => {
+    const parsed = parse(command, input);
+    return parsed.success ? undefined : parsed.error.issues.find(i => JSON.stringify(i.path) === JSON.stringify(path))?.message;
+  };
+  const priceFields: [string, (cents: number) => unknown, (string | number)[]][] = [
+    ["upsert_material", cents => ({ purchaseUnitCostCents: cents }), ["purchaseUnitCostCents"]],
+    ["create_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["update_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["receive_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["correct_purchase_receipt", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+  ];
+
+  it.each(priceFields)("%s takes 8.25 cents and refuses -1 and a fifth decimal", (command, input, path) => {
+    expect(issue(command, input(8.25), path)).toBeUndefined();
+    expect(issue(command, input(1250), path)).toBeUndefined();
+    expect(issue(command, input(-1), path)).toBeDefined();
+    expect(issue(command, input(8.25001), path)).toBe("Enter cents with at most four decimal places.");
+    expect(issue(command, input(0.1 + 0.2), path)).toBeDefined();
+  });
+
+  it("a contract's cost stays whole cents", () => {
+    expect(issue("upsert_material_contract", { unitCostCents: 8.25 }, ["unitCostCents"])).toBeDefined();
+    expect(issue("upsert_material_contract", { unitCostCents: 8 }, ["unitCostCents"])).toBeUndefined();
+  });
+
+  it("the price fields read dollars to six decimal places without float drift", () => {
+    expect(toCents("0.0825", PRICE_DECIMALS)).toBe(8.25);
+    expect(toCents("12.50", PRICE_DECIMALS)).toBe(1250);
+    expect(toCents("1.005", PRICE_DECIMALS)).toBe(100.5);
+    expect(toCents("", PRICE_DECIMALS)).toBeUndefined();
+    // Every other dollars field still rounds to whole cents.
+    expect(toCents("0.0825")).toBe(8);
+    expect(toCents("1.005")).toBe(101);
+  });
+
+  it("a stored price shows back in its field exactly, and a whole-cent price as today", () => {
+    expect(dollarsInput(8.25)).toBe("0.0825");
+    expect(dollarsInput(12.5)).toBe("0.1250");
+    expect(dollarsInput(8.2501)).toBe("0.082501");
+    expect(dollarsInput(1250)).toBe("12.50");
+    expect(dollarsInput(0)).toBe("0.00");
+    expect(dollarsInput(null)).toBe("");
+  });
+
+  it("a price field allows six decimal places and says so beyond them", () => {
+    const tooFine = "Enter a price with at most six decimal places, such as 0.0825.";
+    expect(optionalMoneyError("0.0825", PRICE_DECIMALS)).toBeUndefined();
+    expect(optionalMoneyError("0.082501", PRICE_DECIMALS)).toBeUndefined();
+    expect(optionalMoneyError("0.0825001", PRICE_DECIMALS)).toBe(tooFine);
+    expect(optionalMoneyError("21474836.4701", PRICE_DECIMALS)).toBe("Enter an amount no greater than $21,474,836.47.");
+    expect(optionalMoneyError("0.0825")).toBe("Enter dollars and cents, with at most two decimal places.");
+    expect(poLineErrors({ qty: 1, cost: "0.0825" }, PRICE_DECIMALS)).toEqual({});
+    expect(poLineErrors({ qty: 1, cost: "0.0825001" }, PRICE_DECIMALS)).toEqual({ cost: tooFine });
+    expect(poLineErrors({ qty: 1, cost: "21474836.4701" }, PRICE_DECIMALS)).toEqual({ cost: "Enter a cost no greater than $21,474,836.47." });
+    // A contract cost still rounds to cents, as before.
+    expect(poLineErrors({ qty: 1, cost: "0.0825001" })).toEqual({});
+    expect(newPoReason({ vendor: "v", lines: [{ materialId: "m", qty: "1", cost: "0.0825001" }] })).toContain("at most six decimal places");
+  });
+
+  it("Receive PO takes a price under a cent and refuses a seventh decimal", () => {
+    const model = { title: "PO-0001", state: "sent", locationId: "loc", binId: "bin", receivedOn: "2026-12-14",
+      lines: [{ key: "line", title: "Labels", qty: "3120", detail: "", cost: "0.0825" }] };
+    expect(receiveReason(model)).toBeNull();
+    expect(receiveReason({ ...model, lines: [{ ...model.lines[0], cost: "0.0825001" }] }))
+      .toContain("a unit cost from $0 to $21,474,836.47, with at most six decimal places, for Labels");
+  });
+
+  it("the price fields let the browser take a fraction of a cent", () => {
+    const material = htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825" } }));
+    expect(material.match(/<input[^>]*value="0.0825"[^>]*>/)?.[0]).toContain('step="any"');
+    const receive = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, lines: receivePoSent.lines!.map(line => ({ ...line, qty: "1", cost: "0.0825" })) }, controls: receiptControls() }));
+    expect(receive.match(/<input[^>]*value="0.0825"[^>]*>/)?.[0]).toContain('step="any"');
+  });
 });
 
 describe("past PO Expected date (#1489)", () => {
