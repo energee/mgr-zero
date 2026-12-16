@@ -55,7 +55,7 @@ export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line 
 
 /** What a reply may carry out of MGR. Every Slack prompt and tool description shares it; the routine prompt in docs/operations/slack-setup.md repeats it. Only the prompt enforces it. */
 export const SLACK_SHARE_RULE = "A reply may state production records that a query returned: batches, tanks and packaging runs, with their dates, counts and barrels. "
-  + "Never put customer, order, price, money or staff records in Slack.";
+  + "Nothing else from a query goes in Slack, and never customer, order, price, money or staff records.";
 
 /** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
 export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;

@@ -382,10 +382,13 @@ field in every command's schema has a label, or the test fails.
   See `docs/operations/slack-setup.md` for setup and fallback conditions.
 - Decided by the owner on 2026-12-16: the Slack channel bot may state
   production records in its thread reply (batches, tanks and packaging runs,
-  with dates, counts and barrels). Customer, order, price, money and staff
-  records stay out of Slack. `SLACK_SHARE_RULE` holds the wording and only the
-  prompt enforces it. A per-query allowlist checked by the server waits until
-  an answer breaks the rule (Negative 1).
+  with dates, counts and barrels). Nothing else a query returns goes in Slack,
+  least of all customer, order, price, money and staff records.
+  `SLACK_SHARE_RULE` holds the wording and only the prompt enforces it. The
+  server cannot tell a reply that carries data from one that does not, and the
+  bot needs other reads to prepare proposals, so a per-query allowlist would
+  not bind without a separate answer path. That waits until an answer breaks
+  the rule (Negative 1).
 - Once this ships, move Ask MGR onto the same tools and delete `aiExposed`.
 - Enhancements: wrap a proposal in an MCP Task where the client supports
   Tasks; offer `approveUrl` through URL-mode elicitation where supported.

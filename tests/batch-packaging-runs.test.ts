@@ -6,7 +6,7 @@ import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
-type Listed = { id: string; brand_name: string; vessel_name: string | null; cancelled_at: string | null; closed_at: string | null; planned: { unit: string; qty: number }[] };
+type Listed = { id: string; packaged_on: string | null; brand_name: string; vessel_name: string | null; cancelled_at: string | null; closed_at: string | null; planned: { unit: string; qty: number }[] };
 let owner: Ctx, brewer: Ctx, sales: Ctx;
 let catalog: Awaited<ReturnType<typeof seedCatalog>>;
 const day = "2026-10-01";
@@ -42,10 +42,10 @@ it("lists a batch's planned and cancelled runs, oldest planned first, and no oth
   const runs = await listed(batch.batchId);
   expect(runs.map(run => run.id)).toEqual([cancelled.id, later.id]);
   expect(runs[0].cancelled_at).not.toBeNull();
-  expect(runs[1]).toMatchObject({ brand_name: "Run list IPA", vessel_name: "Run list tank", cancelled_at: null, closed_at: null, planned: [{ unit: "each", qty: 10 }] });
+  expect(runs[1]).toMatchObject({ brand_name: "Run list IPA", vessel_name: "Run list tank", cancelled_at: null, closed_at: null, packaged_on: null, planned: [{ unit: "each", qty: 10 }] });
 });
 
-it("lists a historical run that names the batch and has no tank", async () => {
+it("lists a historical run that names the batch and has no tank, with the day it was packaged", async () => {
   const batch = await runCommand("schedule_batch", { plannedOn: "2025-06-01", plannedBbl: 10, intendedBrandId: catalog.brandId }, owner) as { id: string };
   await runCommand("set_books_opened_on", { booksOpenedOn: day }, owner);
   await runCommand("record_historical_batch", { batchId: batch.id, brewedOn: "2025-06-01", closedOn: "2025-06-20", knockoutBbl: 10 }, owner);
@@ -53,8 +53,8 @@ it("lists a historical run that names the batch and has no tank", async () => {
 
   const runs = await listed(batch.id);
   expect(runs.map(row => row.id)).toEqual([run.id]);
-  expect(runs[0]).toMatchObject({ vessel_name: null });
-  expect(runs[0].closed_at).not.toBeNull();
+  // Recorded today, packaged in 2025: packaged_on is the lot's day, not when the run was closed.
+  expect(runs[0]).toMatchObject({ vessel_name: null, packaged_on: "2025-06-15" });
 });
 
 it("refuses a sales role and shows another brewery nothing", async () => {

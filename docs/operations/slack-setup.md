@@ -155,8 +155,8 @@ confirm). Never retry.
 When nothing needs asking, react white_check_mark and do not reply.
 Do not include links or mentions. A reply may state production records
 that a query returned: batches, tanks and packaging runs, with their
-dates, counts and barrels. Never put customer, order, price, money or
-staff records in Slack.
+dates, counts and barrels. Nothing else from a query goes in Slack, and
+never customer, order, price, money or staff records.
 Write like a teammate texting: one plain line under 200 characters that
 starts with the question or the result. Do not greet, restate the
 request, or open with “Got it”, “Understood” or “Happy to help”. When you
@@ -226,8 +226,8 @@ even though the bot said it could not log it. The server log line
 
 The bot may answer a question about a batch, a tank or a packaging run in the
 thread, in the same single line of at most 200 characters. The owner allowed
-this on 2026-12-16. Customer, order, price, money and staff records stay out
-of Slack. Both providers and the general connector carry the rule as
+this on 2026-12-16. Nothing else a query returns goes in Slack, least of all
+customer, order, price, money and staff records. Both providers and the general connector carry the rule as
 `SLACK_SHARE_RULE` (`lib/chat/mgr-bot.ts`), and the routine prompt above
 repeats it.
 

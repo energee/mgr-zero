@@ -48,7 +48,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Slack Claude tool loop", () => {
   it("lets a reply state production records and keeps customer, money and staff records out of Slack", async () => {
-    expect(SLACK_SHARE_RULE).toMatch(/may state production records.*batches, tanks and packaging runs.*Never put customer, order, price, money or staff records/);
+    expect(SLACK_SHARE_RULE).toMatch(/may state production records.*batches, tanks and packaging runs.*Nothing else from a query goes in Slack.*never customer, order, price, money or staff records/);
     const run = setup([[toolUse("mark_slack_message_handled")]]);
     await runSlackClaude(run.options);
     const { system } = run.requests[0].body as { system: string };
