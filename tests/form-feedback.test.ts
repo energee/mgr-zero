@@ -37,7 +37,7 @@ import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { kegEventReason } from "@/lib/mgr/keg-fleet-view";
 import { additionReason, mashStepReason, stageReason } from "@/lib/mgr/recipe-process-view";
 import { defaultShipAllocations, shipmentSourceNeeds, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
-import { defaultRefusedEntries } from "@/components/mgr/views/refused-return";
+import { defaultRefusedEntries, refusedReturnReason } from "@/components/mgr/views/refused-return";
 import { vendorReason } from "@/lib/mgr/vendor-view";
 
 // The live forms render without a router or a command round trip.
@@ -540,7 +540,7 @@ describe("vendorReason (#1485)", () => {
     expect(vendorReason({ ...blank, name: "  " })).toBe("Still needed: a vendor name.");
     expect(vendorReason({ ...blank, name: "Fictional Hop Supply" })).toBeNull();
     expect(vendorReason({ name: "Fictional Hop Supply", email: "nope", phone: "abc", leadDays: "-1" }))
-      .toBe("Still needed: a valid email, a valid phone number, and a lead time of zero or more whole days.");
+      .toBe("Still needed: a valid email, a valid phone number, and a lead time of zero or more whole business days.");
   });
 });
 
@@ -558,5 +558,14 @@ describe("refused beer check-in defaults (#1504)", () => {
     expect(defaultRefusedEntries(model, "wh")).toEqual({ s1: { qty: 2, binId: "cold", damaged: false } });
     expect(defaultRefusedEntries(model, "tap")).toEqual({ s1: { qty: 2, binId: "", damaged: false } });
     expect(defaultRefusedEntries(model, "")).toEqual({ s1: { qty: 2, binId: "", damaged: false } });
+  });
+
+  it("names what Check in refused beer still needs", () => {
+    const entry = { qty: 2, binId: "a", damaged: false };
+    expect(refusedReturnReason("tap", { s1: entry })).toBeNull();
+    // A location with several bins opens with the quantity filled and no bin.
+    expect(refusedReturnReason("tap", { s1: { ...entry, binId: "" } })).toBe("Still needed: a destination bin for each received quantity.");
+    expect(refusedReturnReason("tap", { s1: { ...entry, qty: 0, binId: "" } })).toBe("Still needed: a received quantity above zero.");
+    expect(refusedReturnReason("", {})).toBe("Still needed: a return location and a received quantity above zero.");
   });
 });

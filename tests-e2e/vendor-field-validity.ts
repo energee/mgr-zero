@@ -24,12 +24,12 @@ try {
   ab("find", "label", "Vendor name", "fill", "Validation submission regression");
   const values = process.argv.includes("--native-only") ? ["-1", "1.5"] : ["-1", "1.5", "1e3", "1E3"];
   for (const value of values) {
-    ab("find", "label", "Lead time (days)", "fill", value);
+    ab("find", "label", "Lead time (business days)", "fill", value);
     if (customValidityFixture) {
-      ab("eval", `document.querySelector('input[aria-label="Lead time (days)"]').setCustomValidity(${JSON.stringify(/[eE]/.test(value) ? "Use decimal notation." : "")})`);
+      ab("eval", `document.querySelector('input[aria-label="Lead time (business days)"]').setCustomValidity(${JSON.stringify(/[eE]/.test(value) ? "Use decimal notation." : "")})`);
     }
     const validity = ab("eval", `(() => {
-      const input = document.querySelector('input[aria-label="Lead time (days)"]');
+      const input = document.querySelector('input[aria-label="Lead time (business days)"]');
       return { invalid: !input.validity.valid, customError: input.validity.customError };
     })()`).result;
     // Missing #1297 is an explicit prerequisite failure, not permission to send
@@ -37,7 +37,7 @@ try {
     if (/[eE]/.test(value)) assert(validity.customError, "Integrate #1297 lexical custom validity before running exponent cases");
     assert(validity.invalid, `${value} must be invalid before submission`);
     const commands = ab("eval", `(async () => {
-      const form = document.querySelector('input[aria-label="Lead time (days)"]').closest('form');
+      const form = document.querySelector('input[aria-label="Lead time (business days)"]').closest('form');
       const original = window.fetch;
       let commands = 0;
       window.fetch = function(resource, options) {
@@ -55,13 +55,13 @@ try {
     })()`).result;
     assert.equal(commands, 0, `Invalid lead time ${value} must not reach command input conversion`);
   }
-  ab("find", "label", "Lead time (days)", "fill", "5");
-  if (customValidityFixture) ab("eval", `document.querySelector('input[aria-label="Lead time (days)"]').setCustomValidity('')`);
-  assert.equal(ab("eval", `document.querySelector('input[aria-label="Lead time (days)"]').validity.valid`).result, true, "Normal correction must clear native/custom invalidity");
+  ab("find", "label", "Lead time (business days)", "fill", "5");
+  if (customValidityFixture) ab("eval", `document.querySelector('input[aria-label="Lead time (business days)"]').setCustomValidity('')`);
+  assert.equal(ab("eval", `document.querySelector('input[aria-label="Lead time (business days)"]').validity.valid`).result, true, "Normal correction must clear native/custom invalidity");
   ab("find", "label", "Phone", "fill", "abc");
   ab("find", "role", "button", "click", "--name", "Save vendor");
   ab("wait", "--fn", `document.querySelector('input[aria-label="Phone"]')?.getAttribute('aria-invalid') === 'true'`);
-  assert.equal(ab("eval", `document.querySelector('input[aria-label="Lead time (days)"]').value`).result, "5", "Structured server phone rejection must preserve corrected lead time");
+  assert.equal(ab("eval", `document.querySelector('input[aria-label="Lead time (business days)"]').value`).result, "5", "Structured server phone rejection must preserve corrected lead time");
   assert.equal(ab("eval", `document.querySelector('input[aria-label="Phone"]').value`).result, "abc", "Rejected vendor must remain open for correction");
   console.log(`Vendor DOM validity and structured server-error regression passed${customValidityFixture ? " (declared native custom-validity fixture)" : ""}.`);
 } finally {

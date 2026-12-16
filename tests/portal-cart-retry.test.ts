@@ -311,6 +311,20 @@ describe("portal cart split draft recovery", () => {
   });
 });
 
+describe("portal cart refused review", () => {
+  it("brings the refusal into view: on a phone the messages follow the catalog, below the screen", async () => {
+    transport.send.mockRejectedValueOnce(new CommandResponseError("Only 0 left in this release", 409, "release_short"));
+    render().shop.props.controls!.review!();
+    const holder = () => find(render().tree, p => typeof p.ref === "function" && isValidElement<{ error?: string }>(p.children) && p.children.props.error === "Only 0 left in this release");
+    await vi.waitFor(() => expect(holder()).toBeTruthy());
+    const node = { scrollIntoView: vi.fn() };
+    (holder()!.props.ref as (node: unknown) => void)(node);
+    expect(node.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    // React calls a ref with null when the message leaves; that must not throw.
+    expect(() => (holder()!.props.ref as (node: unknown) => void)(null)).not.toThrow();
+  });
+});
+
 describe("portal kept cart whose release closed", () => {
   const notice = (tree: ReactNode) => find(tree, p => typeof p.children === "string" && p.children.includes("has closed for"));
 

@@ -1,6 +1,7 @@
 // lib/mgr/new-po-view.ts — view-model for New PO and Edit PO, its per-line
 // field errors, its Expected prefill and the note saying where it came from,
 // line and PO totals, and what its Save draft still needs.
+import { addBusinessDays } from "@/lib/mgr/business-days";
 import { decimalsError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { plural } from "@/lib/mgr/plural";
 import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
@@ -30,19 +31,16 @@ export type NewPoViewModel = {
 };
 
 /** Expected once a vendor is picked: the brewery's `today` plus the vendor's
- *  typed lead time, or blank when it has none (#1584). Still editable. */
+ *  typed lead time in business days, or blank when it has none (#1584). Still editable. */
 export function expectedFromLeadTime(today: string, leadDays: number | null): string {
-  if (leadDays === null) return "";
-  const day = new Date(`${today}T00:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + leadDays);
-  return day.toISOString().slice(0, 10);
+  return leadDays === null ? "" : addBusinessDays(today, leadDays);
 }
 
 /** Where Expected came from, while it still holds the prefill expectedFromLeadTime gave
  *  the picked vendor; undefined once the date is changed or the vendor has no lead time. */
 export function leadTimeNote(today: string, expected: string, vendor: { name: string; lead_time_days: number | null } | undefined): string | undefined {
   if (!vendor || vendor.lead_time_days === null || expected !== expectedFromLeadTime(today, vendor.lead_time_days)) return undefined;
-  return `Today plus ${plural(vendor.lead_time_days, "day")}: the lead time set on ${vendor.name}.`;
+  return `Today plus ${plural(vendor.lead_time_days, "business day")}: the lead time set on ${vendor.name}.`;
 }
 
 /** A line's cost once its material changes. A cost the user typed stays. A blank cost, or one

@@ -206,7 +206,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   materialIds: { meaning: "The materials to draft purchase orders for.", entity: "material" },
   vendorId: { meaning: "A supplier.", entity: "vendor" },
   defaultVendorId: { meaning: "The supplier a material is normally bought from.", entity: "vendor" },
-  leadTimeDays: { meaning: "How long the vendor takes to deliver.", unit: "days" },
+  leadTimeDays: { meaning: "How long the vendor takes to deliver.", unit: "business days" },
   baseUom: { meaning: "The unit a material's stock is counted in." },
   purchaseUom: { meaning: "The unit a material is bought in." },
   purchaseUomFactor: { meaning: "How many base units make one purchase unit.", unit: "base units per purchase unit" },

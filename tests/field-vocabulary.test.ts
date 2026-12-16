@@ -26,6 +26,10 @@ const entries = Object.entries(FIELD_VOCABULARY);
 const inputs = listTools().flatMap(tool => leafFields(tool.inputSchema));
 
 describe("FIELD_VOCABULARY", () => {
+  it("counts a vendor's lead time in business days, as Planning's buy-by does", () => {
+    expect(FIELD_VOCABULARY.leadTimeDays.unit).toBe("business days");
+  });
+
   it("gives every entry a meaning", () => {
     expect(entries.filter(([, entry]) => !entry.meaning.trim()).map(([name]) => name)).toEqual([]);
   });

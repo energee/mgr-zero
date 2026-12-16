@@ -105,6 +105,7 @@ Task 5 confirms it before anything is turned off.
 
 Confirmed on 2026-12-15: each link sent two requests, a route tree of about 1.0 KB and a response of about 1.65 KB with no page content.
 A click then made one navigation request that carried the whole page, with or without the prefetch.
+It was measured on Production the same day: see the [hosted result](#hosted-result-2026-12-15).
 
 ### F6. Some first reads cost about 240 ms and the cause is not known
 
@@ -183,6 +184,7 @@ Link rendering is the exception: the rule is tested, and the rendered page is ch
 - Then, if the owner chooses D1: the three navigation `<Link>` sites pass `prefetch={false}`.
 - Accept: a full page load sends no navigation-page requests (about 60 before), and click-to-content is not slower.
 - Depends on: task 1, for the comparison numbers.
+- Measured on Production on 2026-12-15: see the [hosted result](#hosted-result-2026-12-15). Prefetch stays off.
 - Done in code on 2026-12-15, with the numbers in the [second pass](#second-pass-2026-12-15). The comparison ran on a local production build, not on a preview deployment as this task asked, because a Preview deployment may not hold Production Supabase credentials. A local run has no cold function, so the first click after a quiet spell is not confirmed on hosted; the second pass says what to check. The tab bar's link tabs (`TabBar` in `components/mgr/qty.tsx`) follow the same rule.
 
 ### Phase C: fewer steps per page
@@ -224,6 +226,7 @@ Merging to `main` deploys Production, so each merge is ask-first.
 **D1. Turn off prefetch for navigation links?**
 Decided 2026-11-13: yes, on the condition below.
 Confirmed 2026-12-15: fully off, knowing the hover finding in the [second pass](#second-pass-2026-12-15).
+Measured on Production 2026-12-15 ([hosted result](#hosted-result-2026-12-15)): prefetch stays off.
 Recommended: yes, if task 5 confirms the click is not slower.
 It removes about 60 server requests from every full page load.
 The alternative is to prefetch a navigation link only on hover or touch, which this Next.js version documents; it keeps a head start on desktop and costs one small wrapper component.
@@ -256,6 +259,7 @@ Live saves are not timed.
 
 A second look for large speed gains measured seven candidates.
 Two are fixed in code.
+Both were then measured on Production: see the [hosted result](#hosted-result-2026-12-15).
 Four need an owner decision, listed below as D4–D7.
 One stays under "Not proposed".
 
@@ -309,6 +313,93 @@ It applies to a first click after about five idle minutes, made with a mouse.
 None of this was measured on hosted, because a local build has no cold start.
 D1's alternative, prefetch on hover only, keeps that head start for one small wrapper component.
 The owner kept prefetch fully off on 2026-12-15, knowing this.
+It was then measured on Production; the result is below.
+
+### Hosted result (2026-12-15)
+
+Both changes reached Production on the evening of 2026-12-15.
+The same requests were timed before and after, signed in as a brewery admin.
+Three builds were measured: the last build without the changes, and the first two builds with them, which went live 13 minutes apart.
+All requests only read.
+
+**The rate-limit change is confirmed.**
+
+| `/api/command` read, median of 15 calls | Before | First build after | Second build after |
+| --- | --- | --- | --- |
+| `list_orders` | 238 ms | 177 ms | 173 ms |
+| `list_customers` | 223 ms | 166 ms | 144 ms |
+| `list_skus` | 337 ms | 266 ms | 290 ms |
+
+Each read is 47 to 79 ms faster.
+The two "after" runs differ by at most 25 ms.
+One read on the first build after got no answer in 30 seconds, three minutes after that build went live.
+The saved Vercel log has no entry for it, and Supabase logged no slow request in that half minute.
+The 90 timed reads that followed answered normally, and the cause was not found.
+Most of the "before" reads ran on the build before the one named here, also without the changes.
+
+**The prefetch change removed the requests it was meant to remove.**
+One full load of Orders made 83 requests before, and 32 and 34 after.
+Of those, 53 were prefetches before, and 2 and 4 after.
+Nine clicks on Customers and Orders took 108 to 445 ms before, and 114 to 243 ms across two runs of nine after.
+
+**Packaging loaded slowly three times with prefetch off, and the evidence does not point to prefetch.**
+Each row is a first visit to Packaging after a full page load, timed as the navigation response in the browser.
+The server logged each database read the page made, 44 per load.
+
+| Build | Minutes since it went live | Prefetch for Packaging before the click | Navigation response | Slowest database read |
+| --- | --- | --- | --- | --- |
+| Before | 1 | Yes, at page load | 0.82 s | 0.27 s |
+| Before | 10, after 8 quiet minutes | Yes, on hover | 1.14 s | 0.36 s |
+| First after | 7 | No | 3.31 s | 2.86 s |
+| Second after | 10 | No | 2.85 s | 2.60 s |
+| Second after | 19, after 8 quiet minutes | Yes, sent by hand | 0.81 s | 0.27 s |
+| Second after | 27, after 8 quiet minutes | Yes, sent by hand | 0.74 s | 0.20 s |
+| Second after | 44, after 16 quiet minutes | No | 0.99 s | 0.30 s |
+| Second after | 52, after 8 quiet minutes | No | 1.02 s | 0.31 s |
+| Second after | 60, after 8 quiet minutes | Yes, sent by hand | 0.72 s | 0.21 s |
+
+The third slow load was a second visit, nine seconds after the 3.31 s one: 4.50 s, with a slowest read of 4.15 s.
+Every other repeat visit took 0.44 to 0.70 s on all three builds.
+One more click is left out of the table.
+It came two minutes after the second build went live, from a page the first build had served, and the browser reloaded the page in full (2.5 s).
+
+"First visit" means first in that browser page.
+On the second build the 2.85 s load was the third time that build rendered Packaging, and on the first build the second render was slower than the first.
+So a page's first render on a build is not what was slow.
+
+Supabase's own API log places part of the time.
+In each slow load, one request waited 1.1 to 3.7 s at Supabase's front, its API gateway, while the service behind it answered in 4 to 14 ms.
+A different request waited each time: `get_packaging_material_plan`, `occupancy_volumes` and `bins`.
+Supabase logged 1,814 requests for the project in the two hours around the measurements.
+Six of them waited 0.3 s or more at the front beyond the service's own time, and four of those six were in these three loads.
+Its gateway retried none of them.
+So that time was not spent running queries in the database.
+The gateway wait does not cover all of it.
+It was 1.1, 3.7 and 1.8 s in the three loads, against slowest reads of 2.9, 4.1 and 2.6 s as the function timed them.
+The other 0.5 to 1.7 s passed before Supabase logged the request, and where it went is not known.
+It was not a cold function either: Vercel reported a hot start for the two slow loads on the first build after, and each slow response began within 0.15 s.
+
+Prefetch could not have prevented the gateway wait.
+A prefetch request reads nothing from Supabase.
+The server logged no database read for the three prefetch requests sent by hand, and Supabase logged no request at those moments.
+The log alone does not rule prefetch out for the part that was not placed.
+The control speaks to that: on the same build, two first visits with no prefetch took 1.0 s (the rows at 44 and 52 minutes).
+
+Why Supabase's front made those requests wait is not known.
+All three loads came within 11 minutes of a build going live, and Packaging sends its 44 reads at once.
+Whether either matters was not tested.
+The first build after also applied a migration; the second did not.
+
+A smaller difference was measured.
+With a prefetch-style request for `/packaging` sent by hand 3 s before the click, the response took 0.72 to 0.81 s (three clicks).
+Without one it took 0.99 and 1.02 s (two clicks).
+The response began after 0.07 to 0.08 s with the request and 0.18 to 0.27 s without.
+Five clicks are too few to call this settled.
+Before the change, with a real hover prefetch, the same quiet-spell click took 1.14 s.
+
+Prefetch stays off, as the owner decided (D1).
+The Supabase readings came from `supabase logs --remote` with a stated time range.
+Without `--from` and `--to`, a custom query there covers only the last hour.
 
 ### Fixed: the rate-limit check runs beside the membership read
 
@@ -347,6 +438,7 @@ What a caller can notice:
 
 On 2026-12-15 the owner asked for D5, D6 and D7 to be prepared next.
 D4 was not chosen.
+D5, D6 and D7 were tried the same day, and none is adopted; each entry ends with what was found.
 
 **D4. Keep the functions warm?**
 A cold start adds about 0.85 s to the first request after a quiet spell.
@@ -361,14 +453,34 @@ A revisit inside that time shows at once with no request.
 The cost is freshness: another person's change does not show until the time is up.
 A save that calls `router.refresh()` clears the cache; a form saved with `refresh: false` does not.
 "Caching page data" is under "Not proposed" above, so this needs a new decision and an audit of those forms first.
+Tried on 2026-12-15 on a local production build with `staleTimes.dynamic` set to 30, and not adopted as a one-line setting.
+Twelve clicks made 2 navigation requests instead of 12, and click to content fell from a median of 61 ms to 38 ms.
+Signing out and in as another user fetched the page again, with that user's content.
+A brand saved through a form that does not refresh was missing from Catalog when it was reopened 5.9 s later, with no request made.
+A rename through a form that does refresh was fetched again and showed.
+Reading the code found about nine flows that save without a refresh; only the brand flow was run in a browser.
+Switching brewery and switching portal customer were not run.
+Each of those flows would need a refresh before this setting is safe.
 
 **D6. Replace the per-request CSP nonce so pages can be prerendered?**
 The nonce is why every route renders per request and nothing is served from the CDN.
 This Next.js version documents hash-based integrity (`experimental.sri`) as the experimental alternative.
 It is a security decision first and a speed decision second.
+Tried on 2026-12-15 on a local production build, and not adopted.
+Without the nonce read, only `/invite-expired` and about 20 docs pages became static; every signed-in page still renders per request.
+With `experimental.sri` and `script-src 'self'`, a docs page did not hydrate: Next's inline scripts did not run.
+The same page on the committed build hydrated and ran four inline scripts.
+Allowing them would need `'unsafe-inline'`, which reverses #1721.
 
 **D7. Hold connections to Supabase open between requests?**
 Node's built-in `fetch` closes an idle connection after about 4 seconds.
 Setting a longer time needs `undici` as a direct dependency, which is ask-first.
 The gain was measured from a desk only.
 Whether a Vercel function keeps a socket across requests is not known, so this needs hosted `db` lines from live traffic first.
+Measured on Production on 2026-12-15 without signing in: the public menu route answered in 59 ms with no database read and 146 ms with one, so one trip took about 87 ms.
+After a 10 second pause the first trip took 84 ms.
+So a pause of that length adds nothing to a trip.
+That does not settle the question.
+87 ms is close to the desk's reading for a new connection (84 ms), not its warm one (32 ms), so every hosted trip may already pay for a new connection.
+The measurement cannot tell a connection that stays open from one that is opened every time.
+Not adopted: `undici` was not added.
