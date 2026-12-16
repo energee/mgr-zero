@@ -134,6 +134,6 @@ it("keeps the existing explicit shortage reason guard", () => {
     return element;
   }
   renderToStaticMarkup(createElement(Harness));
-  expect(short.disabled).toBe(true);
+  expect(short.needs).toBe("Still needed: a reason.");
   expect(short.reasonValue).toBe("");
 });

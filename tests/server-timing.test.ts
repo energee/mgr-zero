@@ -29,6 +29,18 @@ describe("server timing", () => {
     expect(stages).toEqual({ command: 5 });
   });
 
+  // /api/command checks the rate limit while it reads the membership, and its
+  // header is documented as auth, admission, command.
+  it("lists overlapping stages in the order they started, not the order they finished", async () => {
+    const stages: Stages = {};
+    let finishAuth = () => {};
+    const auth = timeStage(stages, "auth", () => new Promise<void>((resolve) => { finishAuth = resolve; }));
+    await timeStage(stages, "admission", async () => undefined);
+    finishAuth();
+    await auth;
+    expect(Object.keys(stages)).toEqual(["auth", "admission"]);
+  });
+
   it("logs render stages as one JSON line", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     logServerTiming({ shell: 40.2 });

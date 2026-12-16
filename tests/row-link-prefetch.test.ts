@@ -41,4 +41,15 @@ describe("rowLinkPrefetch", () => {
     const links = readFileSync("components/mgr/e.tsx", "utf8").split("\n").filter(line => line.includes("<Link "));
     expect(links.filter(line => !line.includes("prefetch={rowLinkPrefetch("))).toEqual([]);
   });
+
+  // docs/plans/hosted-latency.md F5, decision D1: no staff route has a loading
+  // boundary, so a prefetch brings back nothing a click can use. The shell's
+  // links are on every page, so each one asked the server twice per page load.
+  // The tab bar's links are navigation too: on a phone the Work strip stands
+  // in for the sidebar's list of the same pages (#1513).
+  it.each(["components/mgr/app-shell.tsx", "components/mgr/qty.tsx"])("no navigation link %s draws is prefetched", (file) => {
+    const links = readFileSync(file, "utf8").split("<Link").slice(1);
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.filter(link => !/^[^>]*\bprefetch=\{false\}/.test(link))).toEqual([]);
+  });
 });

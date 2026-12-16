@@ -30,7 +30,7 @@ export type RpcResults = {
   list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];
   reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
   slack_routine_step: {
-    messageId: string; thread: string; proposalId: string | null;
+    messageId: string; thread: string; proposalId: string | null; featureIssue: number | null;
     indicator?: SlackIndicator;
     proposal?: { id: string; expiresAt: string };
     messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];

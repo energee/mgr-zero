@@ -2,6 +2,7 @@
 # Hosted page latency
 
 Status: approved by the owner on 2026-11-13, with decisions D1–D3 as recommended. Tasks 1, 3 and 4 ship with this plan; the rest follow the baseline in task 2.
+Task 5 shipped on 2026-12-15 with the [second pass](#second-pass-2026-12-15), which also lists four decisions still open.
 Branch: `perf/hosted-latency` (worktree `.agents/worktrees/docs-hosted-latency-plan`), based on `main` @ 43181bf4d.
 
 ## Goal
@@ -102,6 +103,9 @@ So these requests reach the server and bring back nothing that makes the later c
 What each of these requests returns was not inspected.
 Task 5 confirms it before anything is turned off.
 
+Confirmed on 2026-12-15: each link sent two requests, a route tree of about 1.0 KB and a response of about 1.65 KB with no page content.
+A click then made one navigation request that carried the whole page, with or without the prefetch.
+
 ### F6. Some first reads cost about 240 ms and the cause is not known
 
 `get_atp` (243 and 244 ms) and `daily_pick_sheet` (244 and 272 ms) were far above the floor in F2.
@@ -179,6 +183,7 @@ Link rendering is the exception: the rule is tested, and the rendered page is ch
 - Then, if the owner chooses D1: the three navigation `<Link>` sites pass `prefetch={false}`.
 - Accept: a full page load sends no navigation-page requests (about 60 before), and click-to-content is not slower.
 - Depends on: task 1, for the comparison numbers.
+- Done in code on 2026-12-15, with the numbers in the [second pass](#second-pass-2026-12-15). The comparison ran on a local production build, not on a preview deployment as this task asked, because a Preview deployment may not hold Production Supabase credentials. A local run has no cold function, so the first click after a quiet spell is not confirmed on hosted; the second pass says what to check. The tab bar's link tabs (`TabBar` in `components/mgr/qty.tsx`) follow the same rule.
 
 ### Phase C: fewer steps per page
 
@@ -218,6 +223,7 @@ Merging to `main` deploys Production, so each merge is ask-first.
 
 **D1. Turn off prefetch for navigation links?**
 Decided 2026-11-13: yes, on the condition below.
+Confirmed 2026-12-15: fully off, knowing the hover finding in the [second pass](#second-pass-2026-12-15).
 Recommended: yes, if task 5 confirms the click is not slower.
 It removes about 60 server requests from every full page load.
 The alternative is to prefetch a navigation link only on hover or touch, which this Next.js version documents; it keeps a head start on desktop and costs one small wrapper component.
@@ -245,3 +251,124 @@ The same three readings, before and after, on live:
 
 Live timing stays read-only page loads, as the owner decided on 2026-10-27.
 Live saves are not timed.
+
+## Second pass (2026-12-15)
+
+A second look for large speed gains measured seven candidates.
+Two are fixed in code.
+Four need an owner decision, listed below as D4–D7.
+One stays under "Not proposed".
+
+| # | Candidate | What was measured | Outcome |
+| --- | --- | --- | --- |
+| 1 | Cold starts | `/login` took 867 ms cold and 23 ms warm (Vercel function metrics, 30 minutes). A function went cold between 4 and 8 minutes idle | Decision D4 |
+| 2 | Every click waits on the server | One navigation request per click; a revisited page is fetched again | Decision D5 |
+| 3 | Every route renders per request | 135 routes are dynamic and 1 is static, because the root layout reads the request's CSP nonce | Decision D6 |
+| 4 | Reads go through Supabase's HTTP API | A model, not a measurement, put direct SQL at about 3x on a warm page | Stays under "Not proposed" |
+| 5 | Idle connections close | From a desk, a round trip after 6 s idle took 84 ms and a warm one 32 ms | Decision D7 |
+| 6 | `/api/command` waited on three round trips in a row | The membership read, then the rate-limit check, then the command | Fixed |
+| 7 | Navigation links prefetch nothing | Finding F5 above | Fixed (task 5) |
+
+### Fixed: navigation links do not prefetch
+
+Files: `components/mgr/app-shell.tsx` and `components/mgr/qty.tsx`.
+`TabBar` in `qty.tsx` draws link tabs in four places.
+One is navigation in D1's sense: the Work strip, which stands in for the sidebar on a phone and beside a collapsed sidebar.
+The other three switch a view of one page: Prep and Brew day, the compliance cadence, and the taproom variance window.
+They stop prefetching too, for the same reason, which is wider than D1 named.
+
+Measured in a real browser on local production builds of the old and the new code.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Prefetch requests, one full load of Orders at desktop width | 52 | 2 |
+| Prefetch requests, the same load at phone width | 18 | 2 |
+| Prefetch requests, one full load of the portal | 10 | 2 |
+| Navigation requests for 12 clicks | 12 | 12 |
+| Round trips the server logged during those clicks | 124 | 124 |
+| Server response to a click's request, median of 12 | 33 ms | 19 ms |
+| Click to content, median of 12 clicks | 51.5 ms | 61 ms |
+
+The two requests left on each page come from a link the page itself draws, such as New order.
+About 40 such links still use Next's default.
+They are outside D1 and are not changed here.
+A click sends the same one request and costs the server the same round trips, and the server answered it no slower.
+Click to content came to 42.5, 45 and 61 ms on three runs of the new code, so the spread between runs is larger than any difference between the builds.
+Local milliseconds do not predict hosted time.
+The proxy still handles a prefetch request like any other, so nothing in `proxy.ts` changed.
+
+### Not confirmed on hosted: the first click after a quiet spell
+
+With prefetch on, hovering a link can send that link's prefetch request before the click.
+On the old build, hovering two sidebar links right after a page load sent no request.
+After 5½ idle minutes, hovering the same two links sent four requests, two for each link.
+On the new build a hover sends nothing.
+On hosted a function goes cold after 4 to 8 idle minutes, so under the old code that hover request could start the cold function before the click arrived.
+What is lost is at most the time between the hover and the click, out of a cold start of about 0.85 s.
+It applies to a first click after about five idle minutes, made with a mouse.
+None of this was measured on hosted, because a local build has no cold start.
+D1's alternative, prefetch on hover only, keeps that head start for one small wrapper component.
+The owner kept prefetch fully off on 2026-12-15, knowing this.
+
+### Fixed: the rate-limit check runs beside the membership read
+
+Files: `app/api/command/route.ts`, `lib/commands/context.ts`, `lib/server-timing.ts`.
+The check and the read do not need each other's answer, so one wait now covers both.
+The admission row, the limit and the fail-closed 503 are unchanged ([request-overhead decisions](../operations/request-overhead-decisions.md)).
+
+| Read | Round trips | Longest chain before | Longest chain after |
+| --- | --- | --- | --- |
+| `list_orders` | 3 | 3 | 2 |
+| `list_customers` | 3 | 3 | 2 |
+| `list_skus` | 6 | 4 | 3 |
+
+A local round trip takes about 10 ms, so the gain barely shows locally.
+The same two builds were timed with 40 ms added to every round trip, the low end of finding F2.
+
+| Read | Before | After | Saved |
+| --- | --- | --- | --- |
+| `list_orders` | 172 ms | 115 ms | 57 ms |
+| `list_customers` | 167 ms | 114 ms | 53 ms |
+| `list_skus` | 240 ms | 184 ms | 56 ms |
+
+Each figure is the median of 15 requests.
+The added delay is a stand-in for hosted, not a hosted measurement.
+
+What a caller can notice:
+
+- The response codes and their order of precedence are the same. A membership refusal (403, 409) still wins over a rate-limit refusal (429, 503).
+- A signed-in request that is refused for membership now counts against that caller's limit. Before, it was refused before it was counted.
+- The browser does not repeat a refused read. A 403 or 409 is not retried (`lib/commands/query-cache.ts`), and it replaces the page with the error screen, which ends that page's refresh timer. A reading kept in the offline outbox after a 409 is sent once more on each full page load or reconnect.
+- This changes what the rate limit counts, which the owner settled in the [request-overhead decisions](../operations/request-overhead-decisions.md). The owner accepted it on 2026-12-15.
+- A request with no valid session or token (401) still costs no membership read and no slot. An agent token whose session was ended still costs the one read that checks it, as before.
+- The `Server-Timing` header keeps its three names and their order. `auth` and `admission` now overlap, so the three no longer add up.
+
+### Decisions still open
+
+On 2026-12-15 the owner asked for D5, D6 and D7 to be prepared next.
+D4 was not chosen.
+
+**D4. Keep the functions warm?**
+A cold start adds about 0.85 s to the first request after a quiet spell.
+The hourly `hosted jobs` workflow already calls hosted routes, but a function went cold after 4 to 8 idle minutes, so an hourly call does not keep it warm.
+The options are a request every few minutes from a scheduler, a paid plan with warm instances, or accepting it until release.
+GitHub's schedule can run late or skip under load, and what Vercel's own scheduler allows on this plan is not checked yet.
+Either of the first two is an ask-first hosted change.
+
+**D5. Let a revisited page show from the browser's cache?**
+`experimental.staleTimes` can keep a visited page for a set time, for example 30 seconds.
+A revisit inside that time shows at once with no request.
+The cost is freshness: another person's change does not show until the time is up.
+A save that calls `router.refresh()` clears the cache; a form saved with `refresh: false` does not.
+"Caching page data" is under "Not proposed" above, so this needs a new decision and an audit of those forms first.
+
+**D6. Replace the per-request CSP nonce so pages can be prerendered?**
+The nonce is why every route renders per request and nothing is served from the CDN.
+This Next.js version documents hash-based integrity (`experimental.sri`) as the experimental alternative.
+It is a security decision first and a speed decision second.
+
+**D7. Hold connections to Supabase open between requests?**
+Node's built-in `fetch` closes an idle connection after about 4 seconds.
+Setting a longer time needs `undici` as a direct dependency, which is ask-first.
+The gain was measured from a desk only.
+Whether a Vercel function keeps a socket across requests is not known, so this needs hosted `db` lines from live traffic first.
