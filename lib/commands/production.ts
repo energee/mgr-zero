@@ -25,7 +25,7 @@ import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
-import { brandNames } from "./packaging";
+import { batchRunsFilter, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
@@ -949,11 +949,9 @@ async function startedFrom(ctx: Ctx, batchId: string) {
 /** The distinct brands of a batch's packaging runs that are not cancelled: the runs private.batch_packaged counts,
  *  drawn from one of its tanks or (history) naming the batch. Empty while the batch is unpackaged. */
 async function packagingBrandIds(ctx: Ctx, batchId: string) {
-  const tanks = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).eq("batch_id", batchId).order("id").range(start, start + PAGE_SIZE - 1));
-  const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
+  const filter = await batchRunsFilter(ctx, batchId);
   const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("brand_id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(`batch_id.eq.${batchId}${drawnFrom}`).order("id").range(start, start + PAGE_SIZE - 1));
+    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(filter).order("id").range(start, start + PAGE_SIZE - 1));
   return [...new Set(runs.map(run => run.brand_id))];
 }
 
