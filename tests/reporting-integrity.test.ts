@@ -73,7 +73,7 @@ describe("reporting integrity", () => {
     await runCommand("record_pick", { orderId: order.order_id, picks }, ctx);
     const shipment = await runCommand("ship_order", { orderId: order.order_id, ship: picks.map(line => ({ ...line, sources: [{ binId: location.binId, lotId: null, qty }] })) }, ctx) as { invoice_id: string };
     const invoice = await ctx.db.from("invoice_lines").select("amount_cents").eq("invoice_id", shipment.invoice_id).throwOnError();
-    expect(invoice.data!.reduce((sum, line) => sum + line.amount_cents, 0)).toBe(total);
+    expect(invoice.data!.map(line => line.amount_cents)).toEqual([total / 2, total / 2]);
     const cogs = await runCommand("get_order_cogs", { orderId: order.order_id }, ctx) as OrderCogs;
     expect(cogs.revenue_cents).toBe(total);
   });
