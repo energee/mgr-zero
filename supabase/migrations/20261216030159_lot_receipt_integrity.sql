@@ -30,7 +30,7 @@ end $migration$;
 -- arrive between checking the buckets and changing how future stock is posted.
 do $migration$
 declare
-  definition text := pg_get_functiondef('public.upsert_material(uuid,uuid,text,public.material_category,public.uom,public.uom,numeric,boolean,uuid,numeric,boolean,numeric,numeric,uuid,text,integer)'::regprocedure);
+  definition text := pg_get_functiondef('public.upsert_material(uuid,uuid,text,public.material_category,public.uom,public.uom,numeric,boolean,uuid,numeric,boolean,numeric,numeric,uuid,text,numeric)'::regprocedure);
   material_guard text := $old$    if v_row.id is null then raise exception 'material not found'; end if;$old$;
   tracking_guard text := $old$    if not v_row.lot_tracked and p_lot_tracked$old$;
 begin
