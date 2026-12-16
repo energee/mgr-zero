@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({ notFound() { throw new Error("not found"); }
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query }));
 
 const VENDOR = "a0000000-0000-4000-8000-000000000001";
-const vendor = { id: VENDOR, name: "Hop Co", email: null, phone: null, payment_terms: "net30", lead_time_days: 7, active: true, observed: [], contracts: [] };
+const vendor = { id: VENDOR, name: "Hop Co", email: null, phone: null, payment_terms: "net30", lead_time_days: 7, active: true, receipt_date_discrepancy: false, observed: [], contracts: [] };
 async function query(name: string, input: unknown) {
   state.inputs[name] = input;
   switch (name) {

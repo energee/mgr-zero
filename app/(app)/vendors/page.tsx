@@ -24,6 +24,7 @@ export const metadata = { title: navTitle("/vendors") };
 
 type Observed = { sent_via: string; n: number; avg_lead_days: number; avg_late_days: number | null };
 type VendorRow = Vendor & {
+  receipt_date_discrepancy: boolean;
   observed: Observed[];
   contracts: (Contract & { material_name: string | null; qty_received: number; qty_on_order: number; qty_available: number })[];
 };

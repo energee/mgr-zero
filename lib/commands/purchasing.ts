@@ -162,7 +162,7 @@ defineQuery({
 // Vendors with their contracts nested, each contract carrying the four
 // drawdown numbers from contract_balances (committed, received, on order,
 // available) so Contracts and Contract read the same figures. vendorId narrows
-// all four reads to one vendor for its page (#1586).
+// all reads to one vendor for its page (#1586).
 defineQuery({
   name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed lead time in business days, observed lead time, and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
   input: z.object({
@@ -181,8 +181,8 @@ defineQuery({
       balanceQuery = balanceQuery.eq("vendor_id", i.vendorId);
       observedQuery = observedQuery.eq("vendor_id", i.vendorId);
     }
-    // Keep completed-order evidence at vendor_lead_times' exact rolling ten;
-    // partial receipts are separate evidence, never added to that average.
+    // Keep recent source history, including date discrepancies excluded from
+    // the observed average. Partial receipts remain separate evidence too.
     const vendorId = i.vendorId;
     const evidenceQuery = vendorId ? Promise.all((["received", "partially_received"] as const).map(status =>
       unwrap(ctx.db.from("purchase_orders")
@@ -191,18 +191,26 @@ defineQuery({
         .not("ordered_on", "is", null).order("ordered_on", { ascending: false }).order("id")
         .order("received_on", { referencedTable: "receipts" }).limit(10)),
     )).then(rows => rows.flat()) : Promise.resolve([]);
-    const [vendors, contracts, balances, observed, evidence] = await Promise.all([
+    const [vendors, contracts, balances, observed, evidence, discrepancies] = await Promise.all([
       completeRows("Vendors", start => vendorQuery.range(start, start + PAGE_SIZE - 1)),
       completeRows("Vendor contracts", start => contractQuery.range(start, start + PAGE_SIZE - 1)),
       completeRows("Contract balances", start => balanceQuery.range(start, start + PAGE_SIZE - 1)),
       completeRows("Observed vendor lead times", start => observedQuery.range(start, start + PAGE_SIZE - 1)),
       evidenceQuery,
+      completeRows("Vendor receipt date discrepancies", start => {
+        let query = ctx.db.from("vendor_receipt_date_discrepancies").select("vendor_id", { count: "exact" })
+          .eq("brewery_id", ctx.breweryId);
+        if (vendorId) query = query.eq("vendor_id", vendorId);
+        return query.order("vendor_id").range(start, start + PAGE_SIZE - 1);
+      }),
     ]);
     const balance = new Map((balances ?? []).map((b) => [b.contract_id as string, b]));
     const observedBy = Map.groupBy(observed ?? [], (o) => o.vendor_id as string);
+    const discrepancyVendors = new Set(discrepancies.map(row => row.vendor_id));
     const contractsBy = Map.groupBy(contracts ?? [], (c) => c.vendor_id as string);
     return (vendors ?? []).map((v) => ({
       ...v,
+      receipt_date_discrepancy: discrepancyVendors.has(v.id),
       ...(i.vendorId ? { lead_time_evidence: evidence } : {}),
       // Observed, never stored: n says how weak the evidence is ("14 days (n=3)").
       observed: (observedBy.get(v.id as string) ?? []).map((o) => ({
