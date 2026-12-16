@@ -166,7 +166,7 @@ labels are materials, and leaves them out of its own draft.
 - A label's price is shown per 1,000 wherever it appears. Settings types it
   per 1,000. A PO line, a receipt and the material's own price are typed per
   label, like every other price, with the per-1,000 reading under the box
-  (Task 12). Typing per 1,000 there too is an open owner decision.
+  (Task 12). The owner chose this over typing per 1,000 there (2026-12-16).
 - Settings can also hold one quantity break: a number of labels and a lower
   price per 1,000. The vendor counts the break across the whole order, not per
   beer (owner, 2026-12-16). **Create label order** prices every line at the
@@ -875,7 +875,7 @@ with `qty_needed` and `qty_to_order` null. It is never zero.
 - Produces query `list_label_needs`, input `{}`, roles `PO_ROLES` plus
   `brewer`, rows as above with `brandName`, `brandAlias`, `draftPoNumber` and
   `openPoNumber`. A row can hold both a draft and an earlier open order, and
-  the label line names each by its own number.
+  that date's row in the Labels list names each by its own number.
 - The view has no `late` column. The Labels list works it out from `order_by`
   and the brewery's own date (Task 11), so "late" cannot turn on before the
   brewery's day ends. A test derives its dates from `current_date` with
