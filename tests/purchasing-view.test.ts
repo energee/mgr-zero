@@ -162,10 +162,10 @@ describe("Purchase orders", () => {
     ] };
     expect(toVendorsViewProps({ rows: [vendor] }).rows[0]).toEqual({
       key: "v", name: "Hop Co", status: "Active", leadTime: "Not set", contracts: 0, href: "/vendors/v",
-      observed: "0 days over 2 orders sent from a mail client · 3.5 days over 1 order sent outside MGR",
+      observed: "0 calendar days over 2 orders sent from a mail client · 3.5 calendar days over 1 order sent outside MGR",
     });
     const typed = toVendorsViewProps({ rows: [{ ...vendor, active: false, lead_time_days: 1, observed: [], contracts: [{}] }] }).rows[0];
-    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 day", observed: "No received orders yet", contracts: 1 });
+    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 business day", observed: "No received orders yet", contracts: 1 });
   });
 
   it("the live POs list links to a full-page shared New PO form", () => {
@@ -303,9 +303,10 @@ describe("Purchase orders", () => {
     expect(receiving).not.toContain('max="4"');
   });
 
-  it("#1584 picking a vendor prefills Expected with today plus its lead time, or blank without one", () => {
-    expect(expectedFromLeadTime("2026-10-28", 7)).toBe("2026-11-04");
-    expect(expectedFromLeadTime("2026-12-30", 3)).toBe("2027-01-02");
+  it("#1584 picking a vendor prefills Expected with today plus its lead time in business days, or blank without one", () => {
+    expect(expectedFromLeadTime("2026-10-28", 7)).toBe("2026-11-06");
+    expect(expectedFromLeadTime("2026-12-30", 3)).toBe("2027-01-04");
+    expect(expectedFromLeadTime("2026-12-19", 1)).toBe("2026-12-21");
     expect(expectedFromLeadTime("2026-10-28", 0)).toBe("2026-10-28");
     expect(expectedFromLeadTime("2026-10-28", null)).toBe("");
     const form = src("app/(app)/purchase-orders/new-po-form.tsx");
@@ -715,7 +716,7 @@ describe("Vendors", () => {
     expect(html).toContain("<table");
     for (const header of ["Vendor", "Status", "Planning lead time", "Observed lead time", "Contracts"]) expect(html).toContain(`>${header}<`);
     expect(html.match(/>Edit</g)).toHaveLength(vendorsList.rows!.length * 2);
-    expect(html).toContain(">7 days<");
+    expect(html).toContain(">7 business days<");
   });
 
   // #1586: a vendor's name opens its page.
@@ -744,7 +745,7 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
-    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this lead time. Received orders show a separate observed average.");
+    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this many business days (Monday to Friday). Received orders show a separate observed average, in calendar days.");
   });
 
   it("the live vendor form mounts the shared controlled body", () => {
@@ -937,13 +938,15 @@ describe("New PO lines", () => {
 
   it("says Expected came from the vendor's lead time while it still does", () => {
     const vendor = { name: "Fictional Hops", lead_time_days: 7 };
-    expect(leadTimeNote("2026-12-10", "2026-12-17", vendor)).toBe("Today plus 7 days: the lead time set on Fictional Hops.");
-    expect(leadTimeNote("2026-12-10", "2026-12-11", { ...vendor, lead_time_days: 1 })).toBe("Today plus 1 day: the lead time set on Fictional Hops.");
-    expect(leadTimeNote("2026-12-10", "2026-12-20", vendor)).toBeUndefined();
+    expect(leadTimeNote("2026-12-10", "2026-12-21", vendor)).toBe("Today plus 7 business days: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-11", { ...vendor, lead_time_days: 1 })).toBe("Today plus 1 business day: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-16", "2026-12-23", { name: "Fictional Label Works", lead_time_days: 5 }))
+      .toBe("Today plus 5 business days: the lead time set on Fictional Label Works.");
+    expect(leadTimeNote("2026-12-10", "2026-12-17", vendor)).toBeUndefined();
     expect(leadTimeNote("2026-12-10", "", { ...vendor, lead_time_days: null })).toBeUndefined();
-    expect(leadTimeNote("2026-12-10", "2026-12-17", undefined)).toBeUndefined();
-    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expectedNote: "Today plus 7 days: the lead time set on Fictional Hops." } }));
-    expect(html).toContain("Today plus 7 days: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-21", undefined)).toBeUndefined();
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expectedNote: "Today plus 7 business days: the lead time set on Fictional Hops." } }));
+    expect(html).toContain("Today plus 7 business days: the lead time set on Fictional Hops.");
     expect(html).toMatch(/aria-describedby="[^"]*expected-note/);
   });
 
