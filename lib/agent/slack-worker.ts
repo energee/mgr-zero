@@ -7,6 +7,7 @@ import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
 import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
 import { handleSlackMessage, mgrBotConfig, postInSlack, setSlackWorking, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { featureRequest, fileFeatureRequest } from "./feature-requests";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
 import { runSlackClaude } from "./slack-claude";
@@ -105,6 +106,7 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
     const ids = run.messages.flatMap(m => !m.context && m.messageId ? [m.messageId] : []);
     const messageId = ids[ids.length - 1];
     let proposalId: string | undefined;
+    let featureIssue: number | undefined;
     await runSlackClaude({ apiKey, signal, messages: run.messages, operations: operationsFor(ctx), audit,
       async call(name, input) {
         // The model never chooses an identity, brewery, channel or thread.
@@ -120,8 +122,16 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
             const query = operation.parse(input);
             return runCommand(query.name, query.input ?? {}, ctx);
           }
+          case "request_feature":
+            // claim_slack_run returns the indicator only while replies are on, as of the start of this batch.
+            // If replies are turned off later in the run, the issue is still filed and the reply is refused:
+            // the team sees the issue, the thread does not. A second read here would only narrow that window.
+            if (!run.indicator) throw new CommandError("Slack replies are off. No action taken.", 409, "conflict");
+            // runSlackClaude allows this once per run and keeps the number from the model.
+            featureIssue = await fileFeatureRequest(featureRequest.parse(input));
+            return { featureIssue };
           case "reply_in_slack_thread": {
-            const post = await postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId }), async () => {
+            const post = await postInSlack(ctx, messageId, slackReply.parse({ ...input, proposalId, featureIssue }), async () => {
               // Another invocation may have posted while this message was settling.
               await delay(30_000, undefined, { signal });
               await audit();

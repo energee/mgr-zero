@@ -5,6 +5,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { KegPoolFields } from "@/components/mgr/views/keg-fleet";
@@ -34,6 +35,9 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
       ? { poolId: pool.id, name: value.name, vendorId: value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit), active: value.active }
       : { name: value.name, kind: value.kind, vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit) }),
     reset: () => { setValue(initial()); setAttempted(false); },
+    // The pool row shows the name, kind, on hand and deposit, so a changed vendor or per-fill cost leaves
+    // the page looking the same.
+    onSuccess: () => toast.success("Keg pool saved"),
   });
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={pool ? "Edit keg pool" : "Add keg pool"}

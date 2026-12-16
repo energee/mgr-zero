@@ -4,10 +4,11 @@ import { isUuid } from "@/lib/uuid";
 // server-generated correlation ID. Unexpected errors are logged and returned
 // as a generic 500; database errors are sanitized in registry.ts (unwrap).
 // Every response carries Server-Timing for the stages that ran: auth (session
-// or bearer context), admission and command (#1490).
+// or bearer context), admission and command (#1490). The rate-limit check runs
+// while auth reads the membership, so those two overlap.
 import { NextResponse } from "next/server";
 import { AdmissionError, requireAdmission } from "@/lib/commands/admission";
-import { buildContextFromBearer, buildRouteContext } from "@/lib/commands/context";
+import { bearerCaller, routeCaller } from "@/lib/commands/context";
 import {
   type CommandContextExpectation,
   type CommandExecution,
@@ -105,12 +106,24 @@ export async function POST(req: Request) {
       throw new CommandError("omit breweryId for this command", 400, "invalid_request");
     }
     const token = bearerToken(req);
-    const ctx = await timeStage(stages, "auth", () => token === null
-      ? buildRouteContext(body.breweryId, expectedContext)
-      : buildContextFromBearer(body.breweryId, token, expectedContext));
-    // COLA image reads admit only cache misses, inside the authorized handler.
-    // Serving stored thumbnails must not exhaust the user's command budget.
-    if (body.name !== "get_cola_image") await timeStage(stages, "admission", () => requireAdmission(ctx.db));
+    // Verified before any brewery is read, so a request with no valid session
+    // or token costs no membership read and no rate-limit slot.
+    const caller = token === null
+      ? routeCaller(body.breweryId, expectedContext)
+      : bearerCaller(body.breweryId, token, expectedContext);
+    // The membership read and the rate-limit check do not need each other's
+    // answer, so one wait covers both (docs/plans/hosted-latency.md). Both
+    // settle before either refusal is thrown. A membership refusal wins, as it
+    // did when it ran first, and that refused request still spends its slot.
+    const [context, admitted] = await Promise.allSettled([
+      timeStage(stages, "auth", async () => (await caller).context()),
+      // COLA image reads admit only cache misses, inside the authorized handler.
+      // Serving stored thumbnails must not exhaust the user's command budget.
+      body.name === "get_cola_image" ? undefined : caller.then(({ db }) => timeStage(stages, "admission", () => requireAdmission(db))),
+    ]);
+    if (context.status === "rejected") throw context.reason;
+    if (admitted.status === "rejected") throw admitted.reason;
+    const ctx = context.value;
     const response: CommandSuccess<unknown> = {
       ok: true,
       data: await timeStage(stages, "command", () => runCommand(body.name, body.input, ctx, execution)),
