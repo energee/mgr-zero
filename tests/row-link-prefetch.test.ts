@@ -42,14 +42,16 @@ describe("rowLinkPrefetch", () => {
     expect(links.filter(line => !line.includes("prefetch={rowLinkPrefetch("))).toEqual([]);
   });
 
-  // docs/plans/hosted-latency.md F5, decision D1: no staff route has a loading
-  // boundary, so a prefetch brings back nothing a click can use. The shell's
-  // links are on every page, so each one asked the server twice per page load.
-  // The tab bar's links are navigation too: on a phone the Work strip stands
-  // in for the sidebar's list of the same pages (#1513).
-  it.each(["components/mgr/app-shell.tsx", "components/mgr/qty.tsx"])("no navigation link %s draws is prefetched", (file) => {
+  // docs/plans/hosted-latency.md, decision D1, reversed on 2026-12-15 by a
+  // Production measurement. A navigation link's prefetch gets that page's
+  // server function ready before the click. With these links set to
+  // prefetch={false}, the first visit to Packaging took about 3 s on
+  // Production instead of 0.8 s. The tab bar's links are navigation too: on a
+  // phone the Work strip stands in for the sidebar's list of the same pages
+  // (#1513).
+  it.each(["components/mgr/app-shell.tsx", "components/mgr/qty.tsx"])("no navigation link %s draws turns prefetch off", (file) => {
     const links = readFileSync(file, "utf8").split("<Link").slice(1);
     expect(links.length).toBeGreaterThan(0);
-    expect(links.filter(link => !/^[^>]*\bprefetch=\{false\}/.test(link))).toEqual([]);
+    expect(links.filter(link => /^[^>]*\bprefetch=\{false\}/.test(link))).toEqual([]);
   });
 });

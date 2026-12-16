@@ -105,6 +105,8 @@ Task 5 confirms it before anything is turned off.
 
 Confirmed on 2026-12-15: each link sent two requests, a route tree of about 1.0 KB and a response of about 1.65 KB with no page content.
 A click then made one navigation request that carried the whole page, with or without the prefetch.
+Corrected the same day on Production: the prefetch carries no page content, but the first click on a page is faster after it.
+See the [hosted result](#hosted-result-2026-12-15).
 
 ### F6. Some first reads cost about 240 ms and the cause is not known
 
@@ -183,6 +185,7 @@ Link rendering is the exception: the rule is tested, and the rendered page is ch
 - Then, if the owner chooses D1: the three navigation `<Link>` sites pass `prefetch={false}`.
 - Accept: a full page load sends no navigation-page requests (about 60 before), and click-to-content is not slower.
 - Depends on: task 1, for the comparison numbers.
+- Reversed on 2026-12-15 after the [hosted result](#hosted-result-2026-12-15): the links prefetch again.
 - Done in code on 2026-12-15, with the numbers in the [second pass](#second-pass-2026-12-15). The comparison ran on a local production build, not on a preview deployment as this task asked, because a Preview deployment may not hold Production Supabase credentials. A local run has no cold function, so the first click after a quiet spell is not confirmed on hosted; the second pass says what to check. The tab bar's link tabs (`TabBar` in `components/mgr/qty.tsx`) follow the same rule.
 
 ### Phase C: fewer steps per page
@@ -224,6 +227,7 @@ Merging to `main` deploys Production, so each merge is ask-first.
 **D1. Turn off prefetch for navigation links?**
 Decided 2026-11-13: yes, on the condition below.
 Confirmed 2026-12-15: fully off, knowing the hover finding in the [second pass](#second-pass-2026-12-15).
+Reversed 2026-12-15 after the [hosted result](#hosted-result-2026-12-15): navigation links keep Next's default prefetch.
 Recommended: yes, if task 5 confirms the click is not slower.
 It removes about 60 server requests from every full page load.
 The alternative is to prefetch a navigation link only on hover or touch, which this Next.js version documents; it keeps a head start on desktop and costs one small wrapper component.
@@ -255,7 +259,8 @@ Live saves are not timed.
 ## Second pass (2026-12-15)
 
 A second look for large speed gains measured seven candidates.
-Two are fixed in code.
+Two were fixed in code.
+One of them, the prefetch change, was reversed after it was measured on Production.
 Four need an owner decision, listed below as D4–D7.
 One stays under "Not proposed".
 
@@ -267,9 +272,12 @@ One stays under "Not proposed".
 | 4 | Reads go through Supabase's HTTP API | A model, not a measurement, put direct SQL at about 3x on a warm page | Stays under "Not proposed" |
 | 5 | Idle connections close | From a desk, a round trip after 6 s idle took 84 ms and a warm one 32 ms | Decision D7 |
 | 6 | `/api/command` waited on three round trips in a row | The membership read, then the rate-limit check, then the command | Fixed |
-| 7 | Navigation links prefetch nothing | Finding F5 above | Fixed (task 5) |
+| 7 | Navigation links prefetch nothing | Finding F5 above | Turned off (task 5), then restored after the [hosted result](#hosted-result-2026-12-15) |
 
-### Fixed: navigation links do not prefetch
+### Reversed: navigation links do not prefetch
+
+This change reached Production and was reversed the same day.
+The local numbers below are kept as measured; they did not predict the hosted result.
 
 Files: `components/mgr/app-shell.tsx` and `components/mgr/qty.tsx`.
 `TabBar` in `qty.tsx` draws link tabs in four places.
@@ -309,6 +317,48 @@ It applies to a first click after about five idle minutes, made with a mouse.
 None of this was measured on hosted, because a local build has no cold start.
 D1's alternative, prefetch on hover only, keeps that head start for one small wrapper component.
 The owner kept prefetch fully off on 2026-12-15, knowing this.
+Measured on Production the same day, the loss was larger than this and did not come from a cold start.
+
+### Hosted result (2026-12-15)
+
+Both changes reached Production in one build on the evening of 2026-12-15.
+The same requests were timed before and after it, signed in as a brewery admin.
+The "after" column holds two runs, 20 minutes apart.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| `list_orders` through `/api/command`, median of 15 calls | 238 ms | 177 and 173 ms |
+| `list_customers`, the same | 223 ms | 166 and 144 ms |
+| `list_skus`, the same | 337 ms | 266 and 290 ms |
+| Requests in one full load of Orders | 83 | 32 and 34 |
+| Prefetch requests in that load | 53 | 2 and 4 |
+| Navigation response, first visit to Packaging after that load | 0.82 s | 3.3 s and 2.9 s |
+| The next two visits to Packaging | 0.62 and 0.45 s | 4.5 and 0.52 s, then 0.70 and 0.44 s |
+| Navigation response, Customers and Orders, 9 clicks | 108 to 445 ms | 114 to 243 ms |
+
+The rate-limit change is confirmed.
+Each read is 47 to 79 ms faster, and the two "after" runs differ by at most 25 ms.
+
+The prefetch change made the first visit to a heavy page slower.
+Packaging makes 44 database reads.
+With prefetch off, single reads in its first loads took 1.7 to 4.1 s.
+The slowest read in the "before" loads took 0.36 s.
+Vercel reported every function start in these runs as hot, so this is not a cold start.
+
+A check isolated the prefetch.
+On the new build, after 8 quiet minutes, the browser loaded Orders and sent one prefetch-style request for `/packaging` by hand.
+That request took 0.1 s.
+The click on Packaging 3 s later took 0.81 s, and 0.74 s on a second round.
+Production was not redeployed during the check.
+
+So F5 is right that a prefetch carries nothing a click can use, and wrong that it buys nothing.
+On hosted it gets the page's server function ready for the reads that follow.
+Why one small request does that was not established.
+
+The navigation links prefetch again in `components/mgr/app-shell.tsx` and `components/mgr/qty.tsx`.
+`tests/row-link-prefetch.test.ts` fails if one of them turns prefetch off.
+A narrower prefetch, such as on hover only, was not measured.
+Row links to record pages still do not prefetch (#1606); that rule was not part of this.
 
 ### Fixed: the rate-limit check runs beside the membership read
 
@@ -372,3 +422,6 @@ Node's built-in `fetch` closes an idle connection after about 4 seconds.
 Setting a longer time needs `undici` as a direct dependency, which is ask-first.
 The gain was measured from a desk only.
 Whether a Vercel function keeps a socket across requests is not known, so this needs hosted `db` lines from live traffic first.
+Measured on Production on 2026-12-15 without signing in: the public menu route answered in 59 ms with no database read and 146 ms with one, so one trip took about 87 ms.
+After a 10 second pause the first trip took 84 ms.
+A pause of that length costs nothing, so there is nothing here for a longer keep-alive to save.
