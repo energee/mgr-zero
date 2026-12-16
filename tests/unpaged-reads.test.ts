@@ -40,7 +40,7 @@ const ALLOWED: Record<string, number> = {
   "portal.ts": 5,
   "production.ts": 12,
   "purchasing.ts": 12,
-  "transfers.ts": 2,
+  "transfers.ts": 1,
 };
 
 describe("unpagedReads", () => {
