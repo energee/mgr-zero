@@ -19,7 +19,7 @@ export function ShortPickView({ model, footer, reason, reasonValue = "", onReaso
   return <>
     {E.fld("Order · source", model.source)}
     {E.row(model.lineName, model.orderedLabel, <OrderQuantity label="Counted" value={countedValue ?? model.counted} onChange={onCounted} />, "w")}
-    {reason !== undefined ? reason : E.edit("Reason · required", reasonValue, "text", undefined, { onChange: onReason, required: true, "aria-label": "Reason" })}
+    {reason !== undefined ? reason : E.edit("Reason", reasonValue, "text", undefined, { onChange: onReason, required: true, "aria-label": "Reason" })}
     {E.ttl(model.resolveTitle)}
     {E.info(<>Preview: order line {model.ordered} {E.arrow()} {model.counted}. Customer sees “adjusted”. The missing quantity is cancelled, not backordered. For a zero count, ask Sales or Admin to remove the line or cancel the order.</>)}
     {messages}
