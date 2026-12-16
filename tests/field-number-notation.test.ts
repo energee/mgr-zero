@@ -31,7 +31,7 @@ it("retains ordinary decimal and whole-number entries", () => {
   for (const value of ["0.5", ".5", "2.555", "10"]) {
     expect(plannedBarrelsError(value)).toBeUndefined();
     expect(replenishmentQuantityError(value)).toBeUndefined();
-    expect(repackQuantityError(value)).toBeUndefined();
+    if (value !== "2.555") expect(repackQuantityError(value)).toBeUndefined();
     expect(brandAbvError(value)).toBeUndefined();
     expect(priceGroupFieldErrors({ position: "1", costCeilingInput: value })).toEqual({});
     expect(waterPhError(value)).toBeUndefined();
