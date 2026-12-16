@@ -85,7 +85,9 @@ requests per authenticated account per 60 seconds**. The account budget is
 shared by cookie and bearer authentication, every brewery, and the pre-tenant
 provisioning command. A `rate_limited` `429` response includes `Retry-After` in seconds. The
 same budget is spent by Ask MGR chat turns (`/api/chat`); it is not an IP or
-general Data API limit. The 5,000-row CSV limit is separate, so imports with
+general Data API limit. A request counts once your token or session is
+verified, so one refused as `not_member` (`403`) or `context_changed` (`409`)
+still counts. A `401` does not count. The 5,000-row CSV limit is separate, so imports with
 unusually large string cells may need to be split into smaller batches.
 
 `get_cola_image` serves an authorized stored label without spending admission
@@ -117,8 +119,9 @@ around.
 Every response also has a `Server-Timing` header with the time, in
 milliseconds, of each server stage that ran: `auth` (checking your token or
 session), `admission` (the rate limit) and `command` (the operation itself),
-for example `auth;dur=31.2, admission;dur=4.8, command;dur=52.0`. It carries
-durations only. Use it to tell server time from network time; do not parse it
+for example `auth;dur=31.2, admission;dur=4.8, command;dur=52.0`. The rate
+limit is checked while `auth` reads your membership, so those two overlap and
+the three durations do not add up to the total. It carries durations only. Use it to tell server time from network time; do not parse it
 for results.
 
 Status codes and every `error.code` are on the [errors page](#errors).
