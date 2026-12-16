@@ -60,17 +60,6 @@ export function filingState(filing: Pick<Filing, "needs_amendment">): "filed" | 
   return filing.needs_amendment ? "needs_amendment" : "filed";
 }
 
-export function filingDecision(filing: Filing): WorkflowDecision & { state: "filed" | "needs_amendment" } {
-  const state = filingState(filing);
-  if (state === "needs_amendment") {
-    return {
-      state: "needs_amendment", attention: ["reporting_basis_corrected"],
-      recovery: "Review the recorded corrected figures and resolve any amended filing outside MGR. The original snapshot and amendment history remain unchanged.",
-    };
-  }
-  return { state: "filed", recovery: "The filed snapshot stays unchanged. MGR does not transmit filings; amendments are handled outside MGR." };
-}
-
 export function reportingBooksState(booksOpenedOn: string | null, today: string): "books_unset" | "books_scheduled" | "books_open" {
   if (booksOpenedOn === null) return "books_unset";
   return booksOpenedOn > today ? "books_scheduled" : "books_open";
@@ -80,21 +69,6 @@ export const FULLY_ALLOCATED_LOSS = "All of this loss has already been reattribu
 
 export function lossFullyAllocated(loss: Pick<LossReview, "remaining_bbl">): boolean {
   return Number(loss.remaining_bbl) === 0;
-}
-
-export function lossReattributionDecision(loss: Pick<LossReview, "remaining_bbl">): WorkflowDecision {
-  if (lossFullyAllocated(loss)) {
-    return {
-      state: "loss_fully_allocated",
-      actions: [{ command: "reattribute_loss", label: "Reattribute loss", blockedBy: "no_remaining_loss" }],
-      recovery: FULLY_ALLOCATED_LOSS,
-    };
-  }
-  return {
-    state: "loss_remaining",
-    actions: [{ command: "reattribute_loss", label: "Reattribute loss" }],
-    recovery: "Choose an amount and classification; samples also need a destination state. A reattribution posts in the period it is saved and does not change earlier filed snapshots.",
-  };
 }
 
 /** Without the brewery's day, an expiry date is recorded but not evaluated. */
@@ -112,21 +86,6 @@ export function brandLabelState(approvals: readonly Pick<Approval, "kind" | "app
     hasCola = true;
   }
   return hasCola ? "cola_recorded" : "cola_not_on_file";
-}
-
-export function brandLabelDecision(approvals: readonly Pick<Approval, "kind" | "approved_on">[]): WorkflowDecision {
-  const state = brandLabelState(approvals);
-  if (state === "cola_not_on_file") {
-    return { state: "cola_not_on_file", attention: ["cola_not_on_file"], actions: [{ command: "upsert_brand_approval", label: "Add brand approval" }] };
-  }
-  if (state === "cola_date_unknown") {
-    return {
-      state: "cola_date_unknown", attention: ["cola_approval_date_missing"],
-      actions: [{ command: "upsert_brand_approval", label: "Review brand approval" }],
-      recovery: "A saved COLA identifier without an approval date is not a dated approval. Review the official approval before adding the date or label image.",
-    };
-  }
-  return { state: "cola_recorded" };
 }
 
 type FilingsResult = { filings: Filing[]; today: string; booksOpenedOn: string | null };

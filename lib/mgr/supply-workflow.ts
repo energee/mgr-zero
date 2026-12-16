@@ -29,10 +29,6 @@ function receiptCorrectionDecision(issue: ReturnType<typeof receiptCorrectionIss
   };
 }
 
-export function receiptCorrectionWorkflow(status: string, receipt: Pick<ReceiptSnapshot, "corrected_by_receipt_id">): WorkflowDecision {
-  return receiptCorrectionDecision(receiptCorrectionIssue(status, receipt));
-}
-
 /** The correction query selects a revision; later receipts determine whether it is superseded. */
 export function purchaseOrderCorrectionIssue(po: PurchaseOrder) {
   const receiptId = po.correction_receipt?.id;
@@ -64,34 +60,13 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
 
 type Requirement = { short: number; vendor_id: string | null; out_of_reach: boolean };
 
-export function materialRequirementBlocker(row: Requirement): "vendor_required" | "buy_by_passed" | undefined {
-  if (!row.vendor_id) return "vendor_required";
-  if (row.out_of_reach) return "buy_by_passed";
-  return undefined;
-}
-
-export function canDraftMaterialRequirement(row: Requirement): boolean {
-  return row.short > 0 && materialRequirementBlocker(row) === undefined;
-}
-
 /** Planning and automatic drafting use the database's resolved vendor and buy-by verdict. */
-export function materialRequirementWorkflow(row: Requirement): WorkflowDecision {
-  if (row.short <= 0) return { state: "covered" };
-  const attention = [...(!row.vendor_id ? ["vendor_required"] : []), ...(row.out_of_reach ? ["buy_by_passed"] : [])];
-  const blockedBy = materialRequirementBlocker(row);
-  return {
-    state: blockedBy ?? "purchase_required",
-    ...(blockedBy ? { attention, recovery: blockedBy === "vendor_required" ? "Set a default vendor or a usable contract for the material." : "Review the needed-by date and supplier lead time; this gap is left off automatic purchase orders." } : {}),
-    actions: [{ command: "draft_purchase_order_from_requirements", label: "Draft purchase order", ...(blockedBy ? { blockedBy } : {}) }],
-  };
+export function canDraftMaterialRequirement(row: Requirement): boolean {
+  return row.short > 0 && !!row.vendor_id && !row.out_of_reach;
 }
 
 /** Available commitment is already net of received and on-order amounts. */
 export const contractExhausted = (qtyAvailable: number): boolean => qtyAvailable <= 0;
-
-export function contractWorkflow(qtyAvailable: number): WorkflowDecision {
-  return contractExhausted(qtyAvailable) ? { state: "commitment_exhausted", attention: ["no_available_commitment"] } : { state: "commitment_available" };
-}
 
 /** Previewed material counts may post unchanged, including all-zero counts and matching stock. */
 export function materialCountWorkflow(plan: MaterialCountPreview | null): WorkflowDecision {
@@ -136,21 +111,6 @@ export function inventoryCostWorkflow(uncostedQty: number): WorkflowDecision {
     attention: ["uncosted_stock"],
     recovery: "Inventory value includes only stock with a frozen packaging-close cost; some units have no cost.",
   } : { state: "inventory_cost_complete" };
-}
-
-/** The ledger's existing reversal policy stays authoritative for standalone entries. */
-export function inventoryMovementWorkflow(movement: Pick<InventoryMovement, "type" | "ref" | "source_movement_id" | "compensates_id" | "reversed_by">): WorkflowDecision {
-  let blockedBy: string | undefined;
-  if (!canReverseMovement(movement)) {
-    if (movement.compensates_id) blockedBy = "compensating_entry";
-    else if (movement.reversed_by) blockedBy = "already_reversed";
-    else blockedBy = "original_workflow_required";
-  }
-  return {
-    state: blockedBy ?? "movement_reversible",
-    actions: [{ command: "reverse_inventory_movement", label: "Reverse movement", ...(blockedBy ? { blockedBy } : {}) }],
-    ...(blockedBy ? { recovery: movement.compensates_id ? "Open the original entry to see its correction." : movement.reversed_by ? "Open the existing correction; this movement is already reversed." : "Correct this entry through the original workflow, not by reversing an individual movement." } : {}),
-  };
 }
 
 type KegEventSetup = { activePools: number; locations?: number };

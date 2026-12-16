@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Approval, License, RegistryBrand } from "@/lib/commands/compliance";
 import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceUnbalanced } from "./fixtures/monthly-compliance";
-import { brandLabelDecision, filingDecision, lossReattributionDecision, registryExpiry, reportFilingReason, reportingBooksState, reportingWorkflow } from "@/lib/mgr/reporting-workflow";
+import { brandLabelState, filingState, lossFullyAllocated, registryExpiry, reportFilingReason, reportingBooksState, reportingWorkflow } from "@/lib/mgr/reporting-workflow";
 import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -50,11 +50,9 @@ describe("reporting workflow", () => {
   });
 
   it("retains filed and amended states independently of the nullable filing timestamp", () => {
-    expect(filingDecision({ ...filing, filed_at: null, needs_amendment: false }).state).toBe("filed");
-    const amended = filingDecision({ ...filing, filed_at: null });
-    expect(amended.state).toBe("needs_amendment");
-    expect(amended.actions).toBeUndefined();
-    expect(amended.recovery).toContain("outside MGR");
+    const unstamped = { ...filing, filed_at: null };
+    expect(filingState({ ...unstamped, needs_amendment: false })).toBe("filed");
+    expect(filingState(unstamped)).toBe("needs_amendment");
   });
 
   it("finds an amendment anywhere in a list instead of choosing the first filing", () => {
@@ -63,6 +61,7 @@ describe("reporting workflow", () => {
     })!;
     expect(decision.state).toBe("needs_amendment");
     expect(decision.actions?.map(action => action.command)).toEqual(["list_reporting_basis_corrections"]);
+    expect(decision.recovery).toContain("outside MGR");
     expect(decision.recovery).not.toContain(filing.id);
   });
 
@@ -79,8 +78,8 @@ describe("reporting workflow", () => {
 
   it("keeps loss review available when a later row has an exact tiny remainder", () => {
     const allocated = { ...loss, remaining_bbl: "0.00000000" };
-    expect(lossReattributionDecision(allocated).actions?.[0].blockedBy).toBe("no_remaining_loss");
-    expect(lossReattributionDecision({ remaining_bbl: "0.00000001" }).state).toBe("loss_remaining");
+    expect(lossFullyAllocated(allocated)).toBe(true);
+    expect(lossFullyAllocated({ remaining_bbl: "0.00000001" })).toBe(false);
     expect(reportingWorkflow("get_loss_review", [allocated, { ...loss, remaining_bbl: "0.00000001" }])?.state).toBe("loss_review_available");
     expect(reportingWorkflow("get_loss_review", [allocated])?.state).toBe("losses_fully_allocated");
     expect(reportingWorkflow("get_loss_review", [])?.actions).toBeUndefined();
@@ -104,9 +103,9 @@ describe("reporting workflow", () => {
   });
 
   it("separates COLA presence and approval dates from formula and stale expiry fields", () => {
-    expect(brandLabelDecision([{ kind: "formula", approved_on: "2026-01-01" }]).state).toBe("cola_not_on_file");
-    expect(brandLabelDecision([cola(null)]).state).toBe("cola_date_unknown");
-    expect(brandLabelDecision([cola("2026-01-01")]).state).toBe("cola_recorded");
+    expect(brandLabelState([{ kind: "formula", approved_on: "2026-01-01" }])).toBe("cola_not_on_file");
+    expect(brandLabelState([cola(null)])).toBe("cola_date_unknown");
+    expect(brandLabelState([cola("2026-01-01")])).toBe("cola_recorded");
     expect(reportingWorkflow("get_compliance_registry", registry([cola(null)], null))?.attention).toEqual(["cola_approval_date_missing"]);
     expect(reportingWorkflow("get_compliance_registry", registry([], null))?.attention).toEqual(["cola_not_on_file"]);
   });

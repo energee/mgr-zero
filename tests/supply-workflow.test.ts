@@ -12,9 +12,9 @@ import { toPostedReceiptViewProps, type ReceiptSnapshot } from "@/lib/mgr/receip
 import { weeklyCount } from "./fixtures/taproom";
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
 import {
-  canReturnKegs, contractWorkflow, inventoryMovementWorkflow, kegEventSetupWorkflow,
-  materialCountWorkflow, materialRequirementWorkflow, purchaseOrderWorkflow,
-  receiptCorrectionWorkflow, supplyWorkflow, tapIntervalWorkflow, taproomCountWorkflow, taproomExpectationWorkflow,
+  canReturnKegs, kegEventSetupWorkflow,
+  materialCountWorkflow, purchaseOrderWorkflow,
+  receiptCorrectionIssue, supplyWorkflow, tapIntervalWorkflow, taproomCountWorkflow, taproomExpectationWorkflow,
 } from "@/lib/mgr/supply-workflow";
 
 const receipt: ReceiptSnapshot = { id: "original", received_on: "2026-12-10", corrected_by_receipt_id: null, receipt_lines: [] };
@@ -70,7 +70,7 @@ describe("purchase order and receipt decisions", () => {
     const selected = { ...po, correction_receipt: { id: receipt.id }, receipts: [receipt, replacement] };
     expect(supplyWorkflow("get_purchase_order", selected)).toMatchObject({ state: "receipt_superseded", actions: [{ blockedBy: "receipt_superseded" }] });
     expect(purchaseOrderWorkflow({ ...selected, correction_receipt: { id: replacement.id } }).state).toBe("receipt_correctable");
-    expect(receiptCorrectionWorkflow("cancelled", receipt).state).toBe("purchase_order_cancelled");
+    expect(receiptCorrectionIssue("cancelled", receipt)?.blockedBy).toBe("purchase_order_cancelled");
   });
 
   it("keeps the original receipt readable without offering its correction form again", () => {
@@ -86,7 +86,6 @@ describe("material decisions", () => {
   it("uses the same supplier and timing verdict for Planning draft ids and query guidance", () => {
     const requirements = [gap, { ...gap, material_id: "late", out_of_reach: true }, { ...gap, material_id: "unassigned", vendor_id: null, out_of_reach: true }];
     expect(toPlanningViewProps({ requirements }).groups.flatMap(group => group.draftIds)).toEqual([gap.material_id]);
-    expect(materialRequirementWorkflow(requirements[2])).toMatchObject({ attention: ["vendor_required", "buy_by_passed"], actions: [{ blockedBy: "vendor_required" }] });
     const mixed = supplyWorkflow("get_material_requirements", requirements);
     expect(action(mixed, "draft_purchase_order_from_requirements")?.blockedBy).toBeUndefined();
     expect(mixed?.attention).toEqual(["buy_by_passed", "vendor_required"]);
@@ -96,7 +95,6 @@ describe("material decisions", () => {
 
   it("does not subtract open orders from a contract's already-net available commitment again", () => {
     const contract = { id: "contract", contract_no: null, material_name: "Hops", qty_committed: 100, qty_received: 20, qty_on_order: 70, qty_available: 10 };
-    expect(contractWorkflow(contract.qty_available).state).toBe("commitment_available");
     expect(contractRowView(contract).warning).toBe(false);
     expect(contractRowView({ ...contract, qty_available: 0 }).warning).toBe(true);
     expect(supplyWorkflow("list_vendors_and_contracts", [{ contracts: [contract] }, { contracts: [{ ...contract, qty_available: 0 }] }])?.attention).toEqual(["no_available_commitment"]);
@@ -135,11 +133,6 @@ describe("inventory decisions", () => {
 
   it("keeps reversal at the standalone movement owner and never chooses a list's first entry", () => {
     const standalone = { type: "loss", ref: null, source_movement_id: null, compensates_id: null, reversed_by: null };
-    expect(inventoryMovementWorkflow(standalone).state).toBe("movement_reversible");
-    for (const field of ["ref", "source_movement_id", "compensates_id", "reversed_by"]) {
-      expect(inventoryMovementWorkflow({ ...standalone, [field]: "linked" }).actions?.[0].blockedBy).toBeDefined();
-    }
-    expect(inventoryMovementWorkflow({ ...standalone, type: "depletion" }).state).toBe("original_workflow_required");
     const history = supplyWorkflow("list_movements", { rows: [{ ...standalone, type: "sale_removal", ref: "order" }, standalone] });
     expect(action(history, "reverse_inventory_movement")?.blockedBy).toBe("select_movement");
     expect(action(supplyWorkflow("list_movements", { rows: [], nextCursor: "next-page" }), "list_movements")?.blockedBy).toBe("next_cursor_required");
