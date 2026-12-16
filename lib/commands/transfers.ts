@@ -74,7 +74,7 @@ defineQuery({
         .eq("id", i.transferId).single()),
       completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
         .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("id").range(start, start + PAGE_SIZE - 1)),
+        .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("seq").range(start, start + PAGE_SIZE - 1)),
     ]);
     const binIds = [...new Set(lines.flatMap(line => [line.from_bin_id, line.to_bin_id]))];
     const bins = await inChunks(binIds, async chunk => (await unwrap(ctx.db.from("bins").select("id, name")

@@ -62,5 +62,8 @@ describe("document line reads past the row cap", () => {
       const { lines } = await runCommand("get_delivery_stop", { deliveryId: stop.id }, ctx) as { lines: { id: string }[] };
       expect.soft(new Set(lines.map(line => line.id)).size).toBe(LINES);
     }
+    // The transfer's lines were inserted in SKU order, and its stop reads them back that way across the page boundary.
+    const transferLines = await runCommand("get_delivery_stop", { deliveryId: transferStop.id }, ctx) as { lines: { name: string }[] };
+    expect(transferLines.lines.map(line => line.name)).toEqual(skus.map(sku => sku.name));
   }, 30_000);
 });
