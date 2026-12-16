@@ -452,13 +452,18 @@ coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_da
 | 2026-12-19 | -1 | 2026-12-18 | starts on a Saturday, back |
 | 2026-12-23 | 0 | 2026-12-23 | zero |
 | 2026-12-16 | 10 | 2026-12-30 | two whole weeks |
+| 2026-12-20 | 1 | 2026-12-21 | starts on a Sunday |
+| 2026-12-20 | -1 | 2026-12-18 | starts on a Sunday, back |
+| 2026-12-23 | -7 | 2026-12-14 | more than a week back |
 | 2027-03-12 | 1 | 2027-03-15 | across the daylight-saving change |
 
 - [ ] In `tests/purchasing.test.ts`, add a test that runs every case through
-  `sql("select public.add_business_days(...)")`. Add one that a material
-  needed 2026-12-23 from a 5-day vendor has `buy_by` 2026-12-16, and that a
-  null lead time gives a null `buy_by`. Run it; it fails on the missing
-  function.
+  `sql("select public.add_business_days(...)")`. Add one for the view: build
+  the need the way the neighbouring tests do, on a Wednesday at least two
+  weeks after today, from a 5-day vendor. Its `buy_by` is the Wednesday
+  before, and `out_of_reach` is false. Do not hard-code a calendar date here:
+  `out_of_reach` reads `current_date`. A null lead time gives a null `buy_by`.
+  Run it; it fails on the missing function.
 - [ ] Write the migration. Run `bun run migrations:lock`.
 - [ ] Run `MGR_TEST_DB_RESET=1 scripts/test-db.sh`, then
   `bunx vitest run tests/purchasing.test.ts tests/migrations-applied.test.ts`.
@@ -472,7 +477,8 @@ coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_da
 - Create: `lib/mgr/business-days.ts`
 - Modify: `lib/mgr/new-po-view.ts:34-45`, `lib/mgr/planning-view.ts:101`,
   `lib/mgr/vendors-view.ts:75`, `lib/mgr/vendor-view.ts:25-35`,
-  `components/mgr/views/vendor.tsx:57`
+  `components/mgr/views/vendor.tsx:55`, `lib/commands/field-errors.ts:22`,
+  `lib/mgr/field-vocabulary.ts:209`
 - Test: `tests/business-days.test.ts`, `tests/purchasing-view.test.ts`,
   `tests/planning-view.test.ts`, `tests/vendor-detail-view.test.ts`
 - Docs: `content/docs/staff-guide.mdx`, the vendor lead time and Planning
@@ -490,7 +496,13 @@ coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_da
   - `leadTimeNote`: "Today plus 5 business days: the lead time set on Fictional Label Works."
   - Planning row: "5 business day lead · buy by Dec 16"
   - Vendors row and vendor page: "5 business days"
-  - Vendor form hint and error: "business days"
+  - Vendor form label, hint and errors: "business days"
+  - `field-vocabulary.ts` `leadTimeDays` unit: "business days"
+  - Observed averages are measured in calendar days and stay so. Where one
+    prints beside the typed lead time it says "calendar days".
+- [ ] Run `bun run docs:api` and commit what it changes. Correct the sentence
+  in `.agents/superpowers/specs/2026-09-07-mgr-purchasing-send-and-lead-times.md`
+  that defines lead time, if it says calendar days.
 - [ ] Run `bunx vitest run tests/business-days.test.ts tests/purchasing-view.test.ts tests/planning-view.test.ts tests/vendor-detail-view.test.ts tests/mgr-screens.test.ts tests/docs.test.ts`. All pass.
 
 **Depends on:** Task 1.
@@ -527,7 +539,8 @@ export function poEmailHref(po: PoEmail): string | null; // null when vendorEmai
   Run it; it fails on the missing module.
 - [ ] Implement both functions. Quantities use `toLocaleString("en-US")`. The
   unit word is the material's `pack_name`, else its `purchase_uom`, made plural
-  by the existing `plural` helper. Encode with `encodeURIComponent`.
+  by the existing `plural` helper. Encode with `encodeURIComponent`. Run
+  `bun run docs:api` after the `pack_name` change and commit what it changes.
 - [ ] On a draft PO, show **Email** plus the vendor's name as a link to
   `poEmailHref`. With no vendor email, show no link and the text "Add an email
   address on the vendor to email this order." The "How it went out" step is
