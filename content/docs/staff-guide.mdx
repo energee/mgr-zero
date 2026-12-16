@@ -1070,6 +1070,10 @@ An amount that already comes out in whole packs reads as that count and has noth
 
 ## Batches [#batches]
 
+Open an active or completed batch to see **Packaging history**, newest first. Select a run number to open it. A **Closed** run shows the day it was packaged, actual quantities by format, packaged volume when known, and the lot code. Small volumes can appear in gallons or ounces. **Scheduled** and **Started** runs show the planned date and quantities, not finished stock. A plan for the same brand only appears once it has a tank holding this batch. Cancelled runs are left out.
+
+Imported runs count toward the completed batch’s **Packaged** total without adding stock. MGR uses the recorded quantities and each format’s volume. If a volume is missing, the total reads **Unknown**.
+
 A batch's **Brand** can be picked on its page, under the planned line on the **Prep** and **Brew day** tabs, or first on a brewed batch. The pick saves on its own and says *Brand saved*. A batch scheduled or imported without a brand reads **No brand yet** there. Only Admin and Brewer can pick it. A cancelled batch shows no pick. Once a packaging run draws on the batch, or it has a release that is not withdrawn, the brand is in use and MGR refuses the change with that reason. A brand cannot be cleared once picked.
 
 A packaged or completed batch with no brand, such as an imported one, still shows the pick, offering only the brand its packaging runs packaged. Picking it gives the batch the brand its lots already carry. A packaged or completed batch that has a brand shows no pick. So does one packaged as more than one brand, or completed without any packaging run.

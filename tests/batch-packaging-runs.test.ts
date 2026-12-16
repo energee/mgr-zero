@@ -1,7 +1,8 @@
 // tests/batch-packaging-runs.test.ts — list_batch_packaging_runs: every packaging run of one
 // batch, whether it draws from one of the batch's tanks or (history) names the batch with no tank.
-import { beforeAll, expect, it } from "vitest";
-import { makeBrewery, makeStaffCtx, seedCatalog } from "./helpers";
+import { beforeAll, expect, it, vi } from "vitest";
+import { admin, makeBrewery, makeStaffCtx, seedCatalog } from "./helpers";
+import { boundToolResult } from "@/lib/chat/agent";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -43,6 +44,42 @@ it("lists a batch's planned and cancelled runs, oldest planned first, and no oth
   expect(runs.map(run => run.id)).toEqual([cancelled.id, later.id]);
   expect(runs[0].cancelled_at).not.toBeNull();
   expect(runs[1]).toMatchObject({ brand_name: "Run list IPA", vessel_name: "Run list tank", cancelled_at: null, closed_at: null, packaged_on: null, planned: [{ unit: "each", qty: 10 }] });
+});
+
+it("keeps the brew day readable and lets an agent page through an oversized history", async () => {
+  const { batchId, occupancyId } = await brewed("Many runs");
+  const ids = Array.from({ length: 80 }, () => crypto.randomUUID()).sort();
+  await admin.from("packaging_runs").insert(ids.map(id => ({
+    id, brewery_id: brewer.breweryId, occupancy_id: occupancyId, brand_id: catalog.brandId, planned_on: day, created_by: brewer.userId,
+  }))).throwOnError();
+  expect(boundToolResult(await listed(batchId))).toMatchObject({ truncated: true });
+  const dayResult = boundToolResult(await runCommand("get_brew_day", { batchId }, brewer));
+  expect(dayResult.data).toMatchObject({ batch: { id: batchId }, packagingBrandIds: [catalog.brandId] });
+  const second = await runCommand("list_batch_packaging_runs", { batchId, page: 2, limit: 5 }, brewer);
+  expect(boundToolResult(second)).toMatchObject({ truncated: false, data: ids.slice(5, 10).map(id => ({ id })) });
+});
+
+it("refuses to attach a different batch's newly planned quantities during a tank change", async () => {
+  const first = await brewed("Original tank");
+  const next = await brewed("Replacement tank");
+  const run = await plan(first.occupancyId, day);
+  const request = globalThis.fetch;
+  const intercept = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).includes("/rest/v1/packaging_run_outputs?")) {
+      intercept.mockRestore();
+      await runCommand("update_packaging_run", {
+        runId: run.id, occupancyId: next.occupancyId, outputs: [{ skuId: catalog.skuId, qtyPlanned: 25 }],
+      }, brewer);
+    }
+    return request(url, init);
+  });
+  try {
+    await expect(listed(first.batchId)).rejects.toMatchObject({ status: 409, code: "conflict" });
+  } finally {
+    intercept.mockRestore();
+  }
+  expect(await listed(first.batchId)).toEqual([]);
+  expect(await listed(next.batchId)).toMatchObject([{ id: run.id, planned: [{ qty: 25 }] }]);
 });
 
 it("lists a historical run that names the batch and has no tank, with the day it was packaged", async () => {

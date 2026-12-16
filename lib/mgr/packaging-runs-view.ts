@@ -67,7 +67,7 @@ const BELOW_PLAN_PERCENT = 90;
 const tenths = (bbl: number) => bbl.toLocaleString("en-US", { maximumFractionDigits: 1 });
 
 /** Barrels across outputs, or undefined when any format has no volume. */
-function packagedBbl(outputs: PackagedOutput[]) {
+export function packagedBbl(outputs: { bbl: number | null }[]) {
   return outputs.every(output => output.bbl !== null) ? outputs.reduce((sum, output) => sum + output.bbl!, 0) : undefined;
 }
 
