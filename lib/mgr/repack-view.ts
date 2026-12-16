@@ -26,6 +26,19 @@ export function repackQuantityError(qty: string): string | undefined {
   const value = Number(qty);
   if (!qty.trim() || !Number.isFinite(value) || value <= 0) return "Enter a quantity above zero.";
   if (value > 9999999999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
+  if (Math.round(value * 100) / 100 !== value) return "Enter a quantity with at most two decimal places.";
+}
+
+/** Multiply the ledger's two decimals by the composition's six without binary
+ *  float noise (0.1 × 6 must reach SQL as 0.6, not 0.6000000000000001). */
+export function repackChildQuantity(parentQty: number, componentQty: number): number | null {
+  const parentTicks = BigInt(parentQty.toFixed(2).replace(".", ""));
+  const componentTicks = BigInt(componentQty.toFixed(6).replace(".", ""));
+  const product = parentTicks * componentTicks;
+  const componentScale = BigInt(1_000_000);
+  // The result must be whole hundredths before converting back to a number.
+  if (product % componentScale !== BigInt(0)) return null;
+  return Number(product / componentScale) / 100;
 }
 
 /** What Confirm repack waits for. A parent with no single composition row is
@@ -65,12 +78,20 @@ export function toRepackView(input: { parent: string; unit: string; location?: s
   if (!composition) {
     return { ...base, tape: [[out, "no composition"]], preview: "Preview: nothing to derive · the parent format has no single component row", unavailable: REPACK_UNAVAILABLE };
   }
+  if (repackQuantityError(base.qty)) {
+    return { ...base, tape: [], preview: "Enter a valid package quantity to preview this repack." };
+  }
   // The child leg's bbl is the parent's total, never recomputed per child unit
   // (screens.tsx spec: independent rounding leaves −0.00000001 on a 24×16oz case).
   const bbl = String(Number((n * composition.parentBbl).toFixed(6)));
+  const childQty = repackChildQuantity(n, composition.quantity);
+  const childError = childQty === null
+    ? "Choose a quantity whose components fit at most two decimal places."
+    : repackQuantityError(String(childQty));
   return {
     ...base,
-    tape: [[out, `${bbl} bbl`], [`+${n * composition.quantity} ${composition.childLabel} · repack`, `derived from the ${base.unit} total`]],
+    tape: [[out, `${bbl} bbl`], [`+${childQty ?? "—"} ${composition.childLabel} · repack`, `derived from the ${base.unit} total`]],
     preview: `Preview: conserves ${bbl} bbl · same location and bin · not a TTB removal`,
+    ...(childError ? { unavailable: `The component quantity cannot be recorded. ${childError}` } : {}),
   };
 }

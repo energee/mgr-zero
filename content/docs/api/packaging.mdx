@@ -30,6 +30,8 @@ The corrected draw rounds to three decimals before storage. Its stored value can
 
 A source occupancy ended by a cellar transfer cannot have its stored `bblDrawn` reduced. That would restore inaccessible beer into the ended tank stay. Correcting output quantities while retaining the draw remains allowed, subject to the other guards.
 
+`record_repack` requires positive, finite `parentQty` and `childQty`, each at most 9,999,999,999.99 with no more than two decimal places. The child must equal the parent times the saved composition exactly; neither leg is silently rounded. Rejections roll back stock, material movements and the request claim. Completed requests still replay their original result before these checks.
+
 {/* ops:packaging */}
 
 ## cancel_packaging_run [#cancel_packaging_run]
