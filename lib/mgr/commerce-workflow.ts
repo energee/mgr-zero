@@ -84,8 +84,8 @@ export function releaseState(row: ReleaseFacts): ReleaseState {
   return row.open ? "open" : "closed";
 }
 
-/** Pending tax is supported: the final payable total is set on the invoice. */
-/** A calculated status without its tax and total still reads as pending: there is no amount to show. */
+/** Pending tax is supported: the final payable total is set on the invoice.
+ *  A calculated status without its tax and total still reads as pending: there is no amount to show. */
 export function buyerQuoteWorkflow(quote: Pick<PortalQuote, "taxStatus" | "taxCents" | "totalCents">): WorkflowDecision {
   const calculated = quote.taxStatus === "calculated" && quote.taxCents != null && quote.totalCents != null;
   return {
