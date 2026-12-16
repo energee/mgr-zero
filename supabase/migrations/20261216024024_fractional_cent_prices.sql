@@ -1,10 +1,16 @@
 -- A purchase price may carry a fraction of a cent (docs/plans/label-orders.md).
 -- Labels are bought at 8.25 cents each, and purchase_order_lines.unit_cost_cents
 -- and materials.purchase_unit_cost_cents were int, so the price could not be
--- stored. Both widen to unconstrained numeric, still in cents, as
+-- stored. Both widen to numeric, still in cents, as
 -- material_movements.unit_cost_cents did in 20260924180000_receipt_cost_precision.sql.
 -- receipt_lines.purchase_unit_cost_cents is already numeric; contract prices
 -- (material_contracts.unit_cost_cents) stay int.
+--
+-- Bounded: as int, each column refused a fraction, NaN, Infinity and anything
+-- past 2147483647. Each column's existing check (>= 0) is replaced under the
+-- same name by one that keeps that range and allows at most four decimals,
+-- the rule a typed receipt cost follows. So a receipt that inherits a line
+-- price always gets one a typed cost could be. NULL stays allowed.
 --
 -- What else changes, and only that:
 -- - material_unit_costs reads materials.purchase_unit_cost_cents and
@@ -26,6 +32,15 @@ drop view public.material_unit_costs;
 
 alter table public.purchase_order_lines alter column unit_cost_cents type numeric;
 alter table public.materials alter column purchase_unit_cost_cents type numeric;
+
+-- See "Bounded" in the header. The upper bound also refuses NaN and Infinity,
+-- which Postgres sorts above every number.
+alter table public.purchase_order_lines drop constraint purchase_order_lines_unit_cost_cents_check,
+  add constraint purchase_order_lines_unit_cost_cents_check
+    check (unit_cost_cents >= 0 and unit_cost_cents <= 2147483647 and unit_cost_cents = round(unit_cost_cents, 4));
+alter table public.materials drop constraint materials_purchase_unit_cost_cents_check,
+  add constraint materials_purchase_unit_cost_cents_check
+    check (purchase_unit_cost_cents >= 0 and purchase_unit_cost_cents <= 2147483647 and purchase_unit_cost_cents = round(purchase_unit_cost_cents, 4));
 
 create view public.material_unit_costs with (security_invoker = true) as
   select m.brewery_id, m.id as material_id,

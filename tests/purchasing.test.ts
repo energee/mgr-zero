@@ -189,9 +189,9 @@ describe("purchase orders: draft, mark sent, receive", () => {
 
   describe("a price may carry a fraction of a cent (labels at 8.25 cents each)", () => {
     // Written through the SQL functions: the commands still take whole cents until the screens change.
-    const setup = async (lineCents: number) => {
+    // A new brewery's draft PO for 3,120 labels at lineCents; NaN goes as the text "NaN", as JSON has no NaN.
+    const order = async (lineCents: number | string) => {
       const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
-      const wh = await seedLocation(own.breweryId);
       const vendor = await runCommand("upsert_vendor", { name: "Fictional label printer" }, own) as { id: string };
       const label = await runCommand("upsert_material", {
         name: "Front label", category: "packaging", baseUom: "each", purchaseUom: "each",
@@ -200,7 +200,12 @@ describe("purchase orders: draft, mark sent, receive", () => {
         p_brewery: own.breweryId, p_vendor: vendor.id, p_expected_on: null, p_note: null,
         p_lines: [{ material_id: label.id, qty_ordered: 3120, unit_cost_cents: lineCents }], p_request_id: crypto.randomUUID(),
       });
+      return { own, created };
+    };
+    const setup = async (lineCents: number) => {
+      const { own, created } = await order(lineCents);
       expect(created.error).toBeNull();
+      const wh = await seedLocation(own.breweryId);
       const poId = (created.data as { id: string }).id;
       await runCommand("send_purchase_order", { poId, sentVia: "external" }, own);
       const lineId = sql(`select id from public.purchase_order_lines where po_id='${poId}'`)[0];
@@ -209,6 +214,15 @@ describe("purchase orders: draft, mark sent, receive", () => {
         p_lines: [{ po_line_id: lineId, qty_counted: 3120, ...line }], p_request_id: crypto.randomUUID(),
       });
       return { own, poId, lineId, receive };
+    };
+    const typedMaterialPrice = async (cents: number) => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      return own.db.rpc("upsert_material", {
+        p_brewery: own.breweryId, p_material: null, p_name: "Back label", p_category: "packaging", p_base_uom: "each",
+        p_purchase_uom: "each", p_purchase_uom_factor: 1, p_lot_tracked: null, p_default_vendor: null, p_reorder_point: null,
+        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: cents,
+        p_request_id: crypto.randomUUID(),
+      });
     };
     const receiptCosts = (receiptId: string) => sql(`select rl.purchase_unit_cost_cents, m.unit_cost_cents
       from public.receipt_lines rl join public.material_movements m on m.id=rl.movement_id where rl.receipt_id='${receiptId}'`)[0].split("|").map(Number);
@@ -222,15 +236,18 @@ describe("purchase orders: draft, mark sent, receive", () => {
     });
 
     it("a material's typed price of 8.25 reads back 8.25", async () => {
-      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
-      const { data, error } = await own.db.rpc("upsert_material", {
-        p_brewery: own.breweryId, p_material: null, p_name: "Back label", p_category: "packaging", p_base_uom: "each",
-        p_purchase_uom: "each", p_purchase_uom_factor: 1, p_lot_tracked: null, p_default_vendor: null, p_reorder_point: null,
-        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: 8.25,
-        p_request_id: crypto.randomUUID(),
-      });
+      const { data, error } = await typedMaterialPrice(8.25);
       expect(error).toBeNull();
       expect(sql(`select purchase_unit_cost_cents from public.materials where id='${(data as { id: string }).id}'`).map(Number)).toEqual([8.25]);
+    });
+
+    // The columns hold the rule, so a price inherited by a receipt is always one a typed cost could be.
+    it.each([8.12345, "NaN", -1, 2147483648])("a PO line price of %s is refused where it is stored", async (cents) => {
+      expect((await order(cents)).created.error?.message).toMatch(/purchase_order_lines_unit_cost_cents_check/);
+    });
+
+    it("a material price with five decimals is refused where it is stored", async () => {
+      expect((await typedMaterialPrice(8.12345)).error?.message).toMatch(/materials_purchase_unit_cost_cents_check/);
     });
 
     it("a typed receipt cost of 8.25 is accepted and stored; five decimals or a negative cost is refused", async () => {
