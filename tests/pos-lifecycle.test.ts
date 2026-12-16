@@ -63,6 +63,26 @@ describe("Square provider boundary", () => {
     expect(JSON.parse(String(fetch.mock.calls[2][1]?.body))).toMatchObject({ cursor: "next-page" });
   });
 
+  it("does not replace the catalog with a partial snapshot when the last page reports an error", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ cursor: "page-2" }))
+      .mockResolvedValueOnce(Response.json({ errors: [{ category: "API_ERROR" }] }));
+    await expect(new SquareClient(config, fetch).listCatalogVariations("access")).rejects.toThrow("Square is unavailable");
+  });
+
+  it.each([
+    { name: "error response", page: { errors: [{ category: "API_ERROR" }] } },
+    { name: "bare array", page: [] },
+  ])("refuses a sales $name instead of reporting the end of the window", async ({ page }) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({}));
+    const client = new SquareClient(config, fetch);
+    const window = { startsAt: "2026-12-01T00:00:00Z", endsAt: "2026-12-02T00:00:00Z" };
+    await expect(client.searchOrdersPage("access", ["L1"], window, "page-2")).rejects.toThrow("Square is unavailable");
+    await expect(client.searchOrdersPage("access", ["L1"], window, "page-2")).resolves.toEqual({ orders: [], nextCursor: null });
+  });
+
   it("keeps an archived item's variations available, since Square search returns archived items", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(JSON.stringify({
       objects: [{ type: "ITEM", id: "I1", version: 10, item_data: { name: "Hazy", is_archived: true, variations: [
