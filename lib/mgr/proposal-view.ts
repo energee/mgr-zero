@@ -30,7 +30,8 @@ function fieldValue(value: unknown, unit?: string) {
   // "cents" and "cents per bbl": money is stored in cents and read in dollars. Only a purchase price holds a
   // fraction of a cent; it reads as its field does, "$0.0825", so 8.25 and 8.3 cents never look the same.
   if (typeof value === "number" && unit?.startsWith("cents")) {
-    return `${Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`}${unit.slice("cents".length)}`;
+    const dollars = Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`;
+    return `${dollars}${unit.slice("cents".length)}`;
   }
   return unit ? `${String(value)} ${unit}` : String(value);
 }

@@ -12,9 +12,11 @@ type Decimals = 2 | typeof PRICE_DECIMALS;
 
 /** Cents as the text of a dollars input: "12.50", or "" for no value. Only a purchase price can hold a fraction
  *  of a cent; it shows four to six places, so 8.25 cents reads "0.0825". */
-export const dollarsInput = (cents: number | null | undefined) => cents == null ? ""
-  : Number.isInteger(cents) ? (cents / 100).toFixed(2)
-    : (cents / 100).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: 4, maximumFractionDigits: PRICE_DECIMALS });
+export const dollarsInput = (cents: number | null | undefined): string => {
+  if (cents == null) return "";
+  if (Number.isInteger(cents)) return (cents / 100).toFixed(2);
+  return (cents / 100).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: 4, maximumFractionDigits: PRICE_DECIMALS });
+};
 
 /** Shift the decimal point before parsing: multiplying a float can turn $1.005 into 100.499… cents. The result
  *  keeps `decimals - 2` places of a cent: whole cents by default, four for a price typed to PRICE_DECIMALS. */
