@@ -765,7 +765,8 @@ Planning does not draft labels:
   `units_per_case` plans no label. Run; they fail.
 - [ ] Add cost tests. Each closes a labelled can run and asserts every output's
   `unit_cost_cents` is not null:
-  - labels received at `8.25`: the Case cost is the liquid cost plus `198`;
+  - labels received at `9.5`, which differs from the typed `8.25` so the test
+    can tell them apart: the Case cost is the liquid cost plus `228`;
   - label stock from a material count, never received: the same, from the
     typed price;
   - a label line received with no price: the same, from the typed price;
