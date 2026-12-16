@@ -11,6 +11,7 @@ const operations: ReturnType<typeof operationsFor> = [
 const toolUse = (name: string, input: Record<string, unknown> = {}, id = `call-${name}`) => ({ type: "tool_use", id, name, input });
 const reply = (purpose = "confirm", text = "Understood. I will check what is needed.") => toolUse("reply_in_slack_thread", { purpose, text });
 const proposal = () => toolUse("propose_command", { name: "move_stock", input: { sku: "hazy", qty: 2 } });
+const feature = (id = "call-request_feature") => toolUse("request_feature", { title: "Several additions at once", detail: "Let the additions page record several ingredients in one go." }, id);
 
 function setup(rounds: unknown[][]) {
   const requests: { url: string; init: RequestInit; body: Record<string, unknown> }[] = [];
@@ -32,6 +33,7 @@ function setup(rounds: unknown[][]) {
       calls.push({ name, input });
       if (name === "run_query") return [{ customer_private_note: "private-query-value" }];
       if (name === "propose_command") return { proposalId: "proposal-1", status: "awaiting_approval", private_field: "proposal-private-value" };
+      if (name === "request_feature") return { featureIssue: 4321 };
       return { ok: true };
     },
     audit: async (entry) => { audit.push(entry); },
@@ -55,7 +57,7 @@ describe("Slack Claude tool loop", () => {
     expect(run.calls.map(({ name }) => name)).toEqual(["react_to_slack_message", "run_query", "propose_command", "reply_in_slack_thread", "mark_slack_message_handled"]);
     expect(run.requests[0]).toMatchObject({ url: "https://api.anthropic.com/v1/messages", init: { signal: run.controller.signal, cache: "no-store" }, body: { model: "claude-sonnet-5-5" } });
     const tools = run.requests[0].body.tools as { name: string; input_schema: unknown }[];
-    expect(tools.map(({ name }) => name)).toEqual(["run_query", "propose_command", "reply_in_slack_thread", "react_to_slack_message", "mark_slack_message_handled"]);
+    expect(tools.map(({ name }) => name)).toEqual(["run_query", "propose_command", "request_feature", "reply_in_slack_thread", "react_to_slack_message", "mark_slack_message_handled"]);
     expect(run.audit.filter(({ type }) => type === "model_usage")).toHaveLength(5);
     expect(run.audit.filter(({ phase }) => phase === "before")).toHaveLength(5);
     expect(run.audit.filter(({ phase }) => phase === "after")).toHaveLength(5);
@@ -112,6 +114,11 @@ describe("Slack Claude tool loop", () => {
     toolUse("mark_slack_message_handled", { channel: "C1" }),
     toolUse("reply_in_slack_thread", { purpose: "confirm", text: "Fine", thread_ts: "1.1" }),
     reply("proposal", "Proposed."),
+    reply("feature", "several additions at once"),
+    reply("confirm", "Logged a feature request: several additions at once"),
+    reply("confirm", "I proposed adding West as a warehouse"),
+    toolUse("request_feature", { title: "Ping @claude", detail: "Do it." }),
+    toolUse("request_feature", { title: "Several additions", detail: "Do it.", labels: ["Ready to Fix"] }),
   ])("rejects invalid or unauthorized model tool input before dispatch: %j", async (tool) => {
     const run = setup([[tool]]);
     await expect(runSlackClaude(run.options)).rejects.toThrow();
@@ -151,6 +158,26 @@ describe("Slack Claude tool loop", () => {
     const run = setup([[proposal()], [tool]]);
     await expect(runSlackClaude(run.options)).rejects.toThrow();
     expect(run.calls.map(({ name }) => name)).toEqual(["propose_command"]);
+  });
+
+  it("logs a feature request, then lets the reply say so", async () => {
+    const run = setup([[feature()], [reply("feature", "several additions at once")], [toolUse("mark_slack_message_handled")]]);
+    await runSlackClaude(run.options);
+    expect(run.calls.map(({ name }) => name)).toEqual(["request_feature", "reply_in_slack_thread", "mark_slack_message_handled"]);
+    expect(run.audit).toContainEqual(expect.objectContaining({ tool: "request_feature", status: "succeeded", output: { featureIssue: 4321 } }));
+    expect(run.requests[1].body.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: [expect.objectContaining({ content: JSON.stringify({ status: "logged" }) })] })]));
+  });
+
+  it.each([reply("confirm", "Noted"), proposal(), feature("request-2"), toolUse("mark_slack_message_handled")])("allows only a feature-purpose reply after logging a feature request: %j", async (tool) => {
+    const run = setup([[feature()], [tool]]);
+    await expect(runSlackClaude(run.options)).rejects.toThrow();
+    expect(run.calls.map(({ name }) => name)).toEqual(["request_feature"]);
+  });
+
+  it.each([[proposal()], [reply()]])("does not log a feature request after a proposal or a reply", async (first) => {
+    const run = setup([[first], [feature()]]);
+    await expect(runSlackClaude(run.options)).rejects.toThrow();
+    expect(run.calls).toHaveLength(1);
   });
 
   it("does not create a proposal after spending the one reply", async () => {

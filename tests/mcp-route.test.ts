@@ -124,8 +124,90 @@ describe("/api/mcp", () => {
     const { tools } = await resultOf(await call("tools/list", {}, token, routine));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
       "describe_operation", "find_operations", "list_slack_messages", "mark_slack_message_handled",
-      "propose_command", "react_to_slack_message", "reply_in_slack_thread", "run_query",
+      "propose_command", "react_to_slack_message", "reply_in_slack_thread", "request_feature", "run_query",
     ]);
+  });
+
+  it("logs one feature request per routine run, and lets the reply say so only once GitHub confirmed it", async () => {
+    const channel = "C0123456789";
+    const db = await asUser(email);
+    const configure = (enabled: boolean, replies = true) => db.rpc("set_slack_bot_settings", {
+      p_brewery: breweryId, p_channel: channel, p_connected: true, p_replies_enabled: replies,
+      p_agent_enabled: enabled, p_request_id: crypto.randomUUID(),
+    }).throwOnError();
+    const posts: unknown[] = [];
+    const issues: { title: string; labels: string[] }[] = [];
+    let githubStatus = 201;
+    const original = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "https://slack.com/api/assistant.threads.setStatus") return Response.json({ ok: true });
+      if (String(url) === "https://api.github.com/repos/energee/mgr-zero/issues") {
+        if (githubStatus !== 201) return Response.json({ message: "boom" }, { status: githubStatus });
+        issues.push(JSON.parse(String(init?.body)));
+        return Response.json({ number: 4321 }, { status: 201 });
+      }
+      if (String(url) !== "https://slack.com/api/chat.postMessage") return original(url, init);
+      posts.push(JSON.parse(String(init?.body)));
+      return Response.json({ ok: true, channel, ts: `19000002${String(posts.length).padStart(2, "0")}.000001` });
+    });
+    for (const [key, value] of Object.entries({
+      SLACK_MGR_BREWERY_ID: breweryId, SLACK_MGR_CHANNEL_ID: channel, SLACK_BOT_TOKEN: "xoxb-test",
+      SLACK_MGR_SIGNING_SECRET: "fixture", SLACK_MGR_TEAM_ID: "T1", APP_URL: "https://mgr.test", GITHUB_FEATURE_TOKEN: "github-fixture",
+      CLAUDE_ROUTINE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_example/fire", CLAUDE_ROUTINE_TOKEN: "fixture",
+    })) vi.stubEnv(key, value);
+    const start = async (root: string) => {
+      await admin.rpc("enqueue_slack_message", { p_brewery: breweryId, p_channel: channel,
+        p_ts: root, p_thread: root, p_user: "U1", p_text: "The additions page should take several ingredients at once" }).throwOnError();
+      sql(`update private.slack_messages set created_at=now()-interval '10 seconds' where brewery_id='${breweryId}' and ts='${root}'`);
+      const run = (await claimSlackRun(breweryId, root))!;
+      await recordSlackRun(run.id, { provider: "routine" });
+      const invoke = (name: string, args = {}) => call("tools/call", { name, arguments: { slackRunId: run.id, ...args } }, token, routine).then(resultOf);
+      expect((await invoke("list_slack_messages")).isError).toBeFalsy();
+      return invoke;
+    };
+    const request = { title: "Several additions at once", detail: "Let the cellar additions page record several ingredients on one batch in one go." };
+    const logged = { purpose: "feature", text: "several additions at once on the cellar additions page." };
+    try {
+      await configure(true);
+      const root = "1900000200.000001";
+      const invoke = await start(root);
+      const [messageId] = sql(`select id from private.slack_messages where brewery_id='${breweryId}' and ts='${root}'`);
+      // The general connector has no request_feature, so it can neither use the purpose nor write the claim itself.
+      const general = (args: Record<string, unknown>) => call("tools/call", { name: "reply_in_slack_thread", arguments: { messageId, ...args } }, token).then(resultOf);
+      expect((await general(logged)).isError).toBe(true);
+      expect((await general({ ...logged, featureIssue: 7 })).isError).toBe(true);
+      expect((await general({ purpose: "confirm", text: "Logged a feature request: several additions at once" })).isError).toBe(true);
+      expect(posts).toEqual([]);
+      expect((await invoke("reply_in_slack_thread", logged)).isError).toBe(true);
+      expect((await invoke("request_feature", { ...request, title: "Ping @claude" })).isError).toBe(true);
+      await configure(true, false);
+      expect((await invoke("request_feature", request)).isError).toBe(true);
+      await configure(true);
+      expect(issues).toEqual([]);
+      expect((await invoke("request_feature", request)).isError).toBeFalsy();
+      expect(issues).toEqual([expect.objectContaining({ title: "Feature request: Several additions at once", labels: ["enhancement", "needs review"] })]);
+      expect((await invoke("request_feature", request)).isError).toBe(true);
+      expect((await invoke("propose_command", { name: "create_location", input: { name: "West", uses: ["warehouse"] } })).isError).toBe(true);
+      expect((await invoke("reply_in_slack_thread", { ...logged, purpose: "confirm" })).isError).toBe(true);
+      expect((await invoke("mark_slack_message_handled")).isError).toBe(true);
+      expect((await invoke("reply_in_slack_thread", logged)).isError).toBeFalsy();
+      expect(posts).toEqual([expect.objectContaining({ thread_ts: root, text: "Logged a feature request: several additions at once on the cellar additions page." })]);
+      expect((await invoke("mark_slack_message_handled")).isError).toBeFalsy();
+      expect(issues).toHaveLength(1);
+
+      githubStatus = 500;
+      const failed = await start("1900000300.000001");
+      expect((await failed("request_feature", request)).isError).toBe(true);
+      expect((await failed("reply_in_slack_thread", logged)).isError).toBe(true);
+      expect((await failed("reply_in_slack_thread", { purpose: "confirm", text: "Couldn't log that just now." })).isError).toBeFalsy();
+      expect((await failed("mark_slack_message_handled")).isError).toBeFalsy();
+      expect(posts).toHaveLength(2);
+      expect(issues).toHaveLength(1);
+    } finally {
+      await configure(false);
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("binds a routine to one batch and one agent, checks cancellation and never commits its proposal", async () => {

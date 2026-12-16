@@ -528,6 +528,9 @@ describe("MGR bot", () => {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
     expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(200) }).success).toBe(true);
+    for (const text of ["Logged a feature request: bulk additions", "I proposed adding West"]) {
+      expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
+    }
     expect(slackReply.safeParse({ purpose: "confirm", text: "Got it", channel: "D1" }).success).toBe(false);
     expect(slackReaction.safeParse({ emoji: "fire" }).success).toBe(false);
   });
@@ -655,6 +658,40 @@ describe("MGR bot", () => {
     if (mode === "resume") expect(posts[1]).toMatchObject({ text: "West is the corrected name." });
     expect(await pending()).toHaveLength(mode === "resume" ? 0 : 1);
     expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([mode === "resume" ? "completed" : "cancelled"]);
+  });
+
+  it.each([true, false])("files a feature request from the direct worker only while it can reply: replies %s", async replies => {
+    const { breweryId, settings, age, pending } = await setup(true);
+    if (!replies) await settings(true, channel, false);
+    vi.stubEnv("GITHUB_FEATURE_TOKEN", "github-fixture");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const posts = interceptProviders([
+      { name: "request_feature", input: { title: "Several additions at once", detail: "Let the additions page record several ingredients in one go." } },
+      { name: "reply_in_slack_thread", input: { purpose: "feature", text: "several additions at once on the additions page." } },
+      { name: "mark_slack_message_handled", input: {} },
+    ]);
+    const intercepted = fetch;
+    const issues: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== "https://api.github.com/repos/energee/mgr-zero/issues") return intercepted(url, init);
+      issues.push(JSON.parse(String(init?.body)));
+      return Response.json({ number: 4321 }, { status: 201 });
+    });
+    await deliver({ text: "The additions page should take several ingredients at once" }); age();
+    await processSlackThread(root);
+    const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+    if (replies) {
+      expect(run.status, JSON.stringify(run.events)).toBe("completed");
+      expect(issues).toEqual([expect.objectContaining({ title: "Feature request: Several additions at once", labels: ["enhancement", "needs review"] })]);
+      expect(posts).toEqual([expect.objectContaining({ thread_ts: root, text: "Logged a feature request: several additions at once on the additions page." })]);
+      expect(await pending()).toEqual([]);
+    } else {
+      expect(run.status).toBe("failed");
+      expect(issues).toEqual([]);
+      expect(posts).toEqual([]);
+      expect(await pending()).toHaveLength(1);
+    }
   });
 
   it.each([".", "!", "?", "…"])("runs one agent for the burst and posts a pending proposal with clean punctuation: %s", async ending => {
