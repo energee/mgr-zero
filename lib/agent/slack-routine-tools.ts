@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { boundToolResult } from "@/lib/chat/agent";
 import { recordSlackRun } from "@/lib/chat/jobs";
-import { postInSlack, setSlackWorking, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { postInSlack, setSlackWorking, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand, unwrap, type Ctx } from "@/lib/commands/registry";
@@ -65,7 +65,7 @@ export function registerSlackRoutineTools(server: McpServer) {
     description: DESCRIBE_OPERATION, inputSchema: batch.extend({ name: z.string() }),
   }, ({ slackRunId, name }, req) => step(req, slackRunId, { tool: "describe_operation", operation: name }, ctx => describeOperation(operationsFor(ctx), name)));
   server.registerTool("run_query", {
-    description: "Read one authorized MGR query. Never share query results in Slack.", inputSchema: operation,
+    description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation,
   }, ({ slackRunId, name, input }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
     async ctx => boundToolResult(await runCommand(name, input ?? {}, ctx))));
   server.registerTool("propose_command", {
@@ -80,7 +80,7 @@ export function registerSlackRoutineTools(server: McpServer) {
     return { status: "logged" };
   }));
   server.registerTool("reply_in_slack_thread", {
-    description: "One short plain-text question, listening-check or cancellation answer, a few words that you cannot do a request, a proposal or a logged feature request. Skip it when nothing needs asking. Use purpose proposal after proposing and purpose feature after request_feature. MGR writes the claim around your words. No mentions, links or formatting.",
+    description: "One short plain-text question, listening-check or cancellation answer, answer from production records, a few words that you cannot do a request, a proposal or a logged feature request. Skip it when nothing needs asking. Use purpose proposal after proposing and purpose feature after request_feature. MGR writes the claim around your words. No mentions, links or formatting.",
     inputSchema: slackReply.omit({ proposalId: true, featureIssue: true }).extend({ slackRunId }),
   }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread", purpose: reply.purpose }, async (ctx, target) => {
     const confirmed = { proposalId: target.proposalId ?? undefined, featureIssue: target.featureIssue ?? undefined };
