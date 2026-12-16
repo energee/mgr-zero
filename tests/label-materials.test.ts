@@ -264,7 +264,8 @@ describe("a can SKU consumes its brand's label", () => {
 
 describe("a can lot's cost with labels", () => {
   // costedBatch's beer costs 1,000 cents a barrel, and a Case holds 0.096 bbl:
-  // 96 cents of liquid. 24 labels at 8.25 cents add 198.
+  // 96 cents of liquid. 24 labels at the typed 8.25 cents add 198; received
+  // at 9.5 cents, a different price, they add 228.
   const LIQUID = 96;
   const LABELS = 198;
 
@@ -292,10 +293,10 @@ describe("a can lot's cost with labels", () => {
     return { batch, f, labelled, close, stock };
   }
 
-  it("adds the received label price", async () => {
+  it("adds the received label price, not the typed one", async () => {
     const t = await labelledBatch();
-    await t.stock({ qty: 100, type: "receipt", unitCostCents: 8.25 });
-    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+    await t.stock({ qty: 100, type: "receipt", unitCostCents: 9.5 });
+    expect(await t.close(48)).toBeCloseTo(LIQUID + 228, 6);
   });
 
   it("adds the typed label price for labels counted onto the shelf, never received", async () => {
