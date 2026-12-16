@@ -925,6 +925,11 @@ describe("New PO lines", () => {
     expect(poLineCents({ qty: "2880", cost: "0.0825" })).toBe(23760);
     // 0.0007 × 714.2857 cents is exactly 0.49999999 cents: eight decimals, which rounds down.
     expect(poLineCents({ qty: "0.0007", cost: "7.142857" })).toBe(0);
+    // Past $100k a float product misses a true half cent; 5000 × 8192.4533 cents is exactly 40,962,266.5.
+    expect(poLineCents({ qty: "5000", cost: "81.924533" })).toBe(40962267);
+    expect(poLineCents({ qty: "5000", cost: "165.634609" })).toBe(82817305);
+    // A seventh decimal is a field error, not a throw: the price rounds to six places first.
+    expect(poLineCents({ qty: "2", cost: "0.0825004" })).toBe(17);
     const lines = [{ key: "a", materialId: "label", qty: "3120", cost: "0.0825" }, { key: "b", materialId: "label", qty: "2880", cost: "0.0825" }];
     const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, lines } }));
     expect(html).toContain("Line total $257.40");

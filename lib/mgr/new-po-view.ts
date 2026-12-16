@@ -3,7 +3,7 @@
 // line and PO totals, and what its Save draft still needs.
 import { decimalsError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { plural } from "@/lib/mgr/plural";
-import { fromTicks, MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isPastDay } from "@/lib/date-format";
 
@@ -54,16 +54,13 @@ export function costOnMaterialPick(cost: string, oldContractCost: string, newCon
 
 /** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */
 export function poLineCents(line: { qty: number | string; cost: string }): number | undefined {
-  // Shift the decimal before parsing, as in toCents. The stored quantity
-  // rounds to four places and the price to four places of a cent; the line
-  // amount rounds once, to the cent. The exact product has at most eight
-  // decimals, so fixing it to eight places only removes binary noise: a
-  // product that should land on half a cent is not rounded down, and
-  // 0.49999999 is not rounded up.
+  // Quantity in ten-thousandths times price in ten-thousandths of a cent is an
+  // exact BigInt in hundred-millionths of a cent, rounded once (half up) to the cent.
   const ticks = Number(`${String(line.qty).trim()}e4`);
   const cents = toCents(line.cost, PRICE_DECIMALS);
   if (!Number.isFinite(ticks) || ticks <= 0 || cents === undefined || !Number.isFinite(cents) || cents < 0) return undefined;
-  return Math.round(Number(fromTicks(Math.round(ticks) * cents).toFixed(8)));
+  const units = BigInt(Math.round(ticks)) * BigInt(Math.round(cents * 1e4));
+  return Number((units + BigInt(5e7)) / BigInt(1e8));
 }
 
 /** The PO's total in cents, or undefined while any line has no amount (poLineCents). */
