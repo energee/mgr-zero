@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComposerConversationView } from "@/components/mgr/views/composer-conversation";
 import { ComposerStripView, isSendKey } from "@/components/mgr/views/composer-strip";
 import { ComposerUnavailableView } from "@/components/mgr/composer-load-boundary";
-import { OfflineOutboxView } from "@/components/mgr/views/composer";
+import { ComposerProposalView, OfflineOutboxView } from "@/components/mgr/views/composer";
 import { COMPOSER_SETUP_TIMEOUT_MESSAGE, COMPOSER_SETUP_TIMEOUT_MS, loadComposerSetup } from "@/lib/composer/setup";
 import { MAX_HISTORY_MESSAGES } from "@/lib/chat/model-messages";
 import { MAX_CHAT_MESSAGE_CHARS } from "@/lib/chat/messages";
@@ -86,6 +86,15 @@ describe("composer conversation surface", () => {
     expect(html).toContain('data-streamdown="strong">Gravity</span>');
     expect(html).toContain("$x^2$");
     expect(html).not.toContain('class="katex"');
+  });
+
+  it("disables committing as well as dismissal and handoff while a proposal is locked", () => {
+    const html = renderToStaticMarkup(createElement(ComposerProposalView, {
+      effects: [], warnings: [], openHref: "/inventory", onCommit: () => undefined, locked: true,
+    }));
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Commit movement<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Dismiss<\/button>/);
+    expect(html).not.toContain('href="/inventory"');
   });
 
   it("supports stopping a stream and documents the input keyboard behavior", () => {

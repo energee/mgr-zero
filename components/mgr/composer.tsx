@@ -7,7 +7,7 @@ import { OfflineOutboxView } from "@/components/mgr/views/composer";
 import { ComposerLoadBoundary, ComposerUnavailableView } from "@/components/mgr/composer-load-boundary";
 import { Button } from "@/components/ui/button";
 import { command } from "@/lib/commands/client";
-import { discardOutbox, dismissOutboxQuarantine, flushOutbox, outboxDiscardConfirmation, outboxQuarantineNotice, readOutbox, sendOutboxAttempt, visibleOutbox, type OutboxAttempt } from "@/lib/composer/outbox";
+import { discardOutbox, dismissOutboxQuarantine, flushOutbox, outboxDiscardConfirmation, outboxQuarantineNotice, readingOutboxRow, readOutbox, sendOutboxAttempt, visibleOutbox, type OutboxAttempt } from "@/lib/composer/outbox";
 import type { StaffRole } from "@/lib/commands/registry";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -48,6 +48,21 @@ export function Composer({ roles, chatConfigured, askMgr }: { roles: readonly St
     addEventListener("keydown", focus); return () => removeEventListener("keydown", focus);
   }, []);
 
+  function refreshOutbox() {
+    const scope = { actorId: expectedContext.actorId, breweryId, roles };
+    try {
+      setOutboxEntries(visibleOutbox(readOutbox(localStorage), scope));
+      setOutboxNotice(outboxQuarantineNotice(localStorage));
+    } catch (cause) {
+      setOutboxNotice(cause instanceof Error ? cause.message : "Offline outbox could not be read.");
+    }
+  }
+
+  function dismissNotice() {
+    try { dismissOutboxQuarantine(localStorage); refreshOutbox(); }
+    catch (cause) { setOutboxNotice(cause instanceof Error ? cause.message : "The outbox notice could not be dismissed."); }
+  }
+
   // A server refresh passes a new roles array with the same members; key the
   // effect on the members so it does not re-flush the outbox on every refresh.
   const rolesKey = roles.toSorted().join(",");
@@ -55,29 +70,64 @@ export function Composer({ roles, chatConfigured, askMgr }: { roles: readonly St
     const scope = { actorId: expectedContext.actorId, breweryId, roles };
     // Reading the outbox must never throw out of this effect: the Composer sits
     // in the staff layout, so an escape here errors every staff page (#463).
-    const refresh = () => {
-      try { setOutboxEntries(visibleOutbox(readOutbox(localStorage), scope)); setOutboxNotice(outboxQuarantineNotice(localStorage)); }
-      catch (cause) { setOutboxNotice(cause instanceof Error ? cause.message : "Offline outbox could not be read."); }
+    const flush = async () => {
+      if (!navigator.onLine) return;
+      setOutboxBusy(true);
+      try {
+        await flushOutbox(localStorage, scope, command);
+        refreshOutbox();
+      } catch (cause) {
+        refreshOutbox();
+        setOutboxNotice(cause instanceof Error ? cause.message : "Offline outbox could not be sent.");
+      } finally {
+        setOutboxBusy(false);
+      }
     };
-    const flush = async () => { if (!navigator.onLine) return refresh(); setOutboxBusy(true); try { await flushOutbox(localStorage, scope, command); refresh(); } catch (cause) { refresh(); setOutboxNotice(cause instanceof Error ? cause.message : "Offline outbox could not be sent."); } finally { setOutboxBusy(false); } };
-    addEventListener("online", flush); addEventListener("mgr-outbox-change", refresh); refresh(); if (navigator.onLine) void flush();
-    return () => { removeEventListener("online", flush); removeEventListener("mgr-outbox-change", refresh); };
+    const onStorage = (event: StorageEvent) => { if (event.storageArea === localStorage) refreshOutbox(); };
+    addEventListener("online", flush); addEventListener("mgr-outbox-change", refreshOutbox); addEventListener("storage", onStorage);
+    // Do not start a replay for a scope React has already unmounted.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      refreshOutbox();
+      void flush();
+    });
+    return () => {
+      active = false;
+      removeEventListener("online", flush);
+      removeEventListener("mgr-outbox-change", refreshOutbox);
+      removeEventListener("storage", onStorage);
+    };
   }, [breweryId, expectedContext.actorId, rolesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function retryOutbox(id?: string) {
     const scope = { actorId: expectedContext.actorId, breweryId, roles }; setOutboxBusy(true);
-    try { if (id) await sendOutboxAttempt(localStorage, id, scope, command); else await flushOutbox(localStorage, scope, command); setOutboxEntries(visibleOutbox(readOutbox(localStorage), scope)); }
-    finally { setOutboxBusy(false); }
+    try {
+      if (id) await sendOutboxAttempt(localStorage, id, scope, command);
+      else await flushOutbox(localStorage, scope, command);
+      refreshOutbox();
+    } catch (cause) {
+      refreshOutbox();
+      setOutboxNotice(cause instanceof Error ? cause.message : "Offline outbox could not be sent.");
+    } finally { setOutboxBusy(false); }
   }
 
   function discardEntries(ids: string[]) {
     const scope = { actorId: expectedContext.actorId, breweryId, roles };
     const confirmation = outboxDiscardConfirmation(outboxEntries.filter((entry) => ids.includes(entry.id)));
     if (!confirm(confirmation)) return;
-    discardOutbox(localStorage, scope, ids, confirmation); setOutboxEntries(visibleOutbox(readOutbox(localStorage), scope));
+    try { discardOutbox(localStorage, scope, ids, confirmation); refreshOutbox(); }
+    catch (cause) { setOutboxNotice(cause instanceof Error ? cause.message : "The saved reading could not be discarded."); }
   }
 
-  const outbox = outboxOpen && <><OfflineOutboxView notice={outboxNotice ?? undefined} onDismissNotice={() => { try { dismissOutboxQuarantine(localStorage); } finally { setOutboxNotice(null); } }} rows={outboxEntries.map((entry) => ({ id: entry.id, label: entry.label, status: entry.lastError ?? entry.state, retryable: entry.state === "queued" || entry.state === "uncertain" }))} busy={outboxBusy} onRetry={(id) => void retryOutbox(id)} onRetryAll={() => void retryOutbox()} onDiscard={(id) => discardEntries([id])} onDiscardAll={() => discardEntries(outboxEntries.map((entry) => entry.id))} /><Button type="button" variant="ghost" className="self-start" onClick={() => setOutboxOpen(false)}>Close outbox</Button></>;
+  const outbox = outboxOpen && <>
+    <OfflineOutboxView notice={outboxNotice ?? undefined} onDismissNotice={dismissNotice}
+      rows={outboxEntries.map(entry => readingOutboxRow(entry, roles))} busy={outboxBusy}
+      onRetry={id => void retryOutbox(id)} onRetryAll={() => void retryOutbox()}
+      onDiscard={id => discardEntries([id])} onDiscardAll={() => discardEntries(outboxEntries.map(entry => entry.id))}
+      onFix={() => changeOpen(false)} />
+    <Button type="button" variant="ghost" className="self-start" onClick={() => setOutboxOpen(false)}>Close outbox</Button>
+  </>;
 
   // Pending readings shows only with something in it: a saved reading, or a
   // notice about one set aside or an outbox that could not be read (#1512).

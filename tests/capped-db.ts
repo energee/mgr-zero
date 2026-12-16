@@ -18,10 +18,13 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
     from(table: string) {
       let rows = [...(tables[table] ?? [])];
       const order: { column: string; ascending: boolean }[] = [];
-      let start = 0, end = Infinity, counted = false;
+      let start = 0, end = Infinity, counted = false, single = false;
       const query = {
         select(_columns: string, options?: { count?: string }) { counted = options?.count === "exact"; return query; },
         eq(column: string, value: unknown) { rows = rows.filter(row => row[column] === value); return query; },
+        gt(column: string, value: number) { rows = rows.filter(row => Number(row[column]) > value); return query; },
+        regexIMatch(column: string, value: string) { rows = rows.filter(row => new RegExp(value, "i").test(String(row[column]))); return query; },
+        maybeSingle() { single = true; return query; },
         in(column: string, values: unknown[]) { rows = rows.filter(row => values.includes(row[column])); return query; },
         is(column: string, value: null) { rows = rows.filter(row => row[column] === value); return query; },
         not(column: string, _op: "is", value: null) { rows = rows.filter(row => row[column] !== value); return query; },
@@ -31,7 +34,7 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
         },
         limit() { return query; },
         range(from: number, to: number) { start = from; end = to; return query; },
-        then(resolve: (result: { data: Row[] | null; error: { message: string; code: string } | null; count: number | null }) => unknown) {
+        then(resolve: (result: { data: Row[] | Row | null; error: { message: string; code: string } | null; count: number | null }) => unknown) {
           reads?.push({ table, order: order.map(o => o.column) });
           if (start > 0) rows.reverse();
           rows.sort((a, b) => {
@@ -43,7 +46,7 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
           });
           const fails = failure?.table === table && failure.start === start;
           return Promise.resolve(resolve({
-            data: fails && !failure.changed ? null : rows.slice(start, Math.min(end + 1, start + 1000)),
+            data: fails && !failure.changed ? null : single ? rows[0] ?? null : rows.slice(start, Math.min(end + 1, start + 1000)),
             error: fails && !failure.changed ? { message: "Read denied", code: "42501" } : null,
             count: counted ? rows.length + (fails && failure.changed ? 1 : 0) : null,
           }));

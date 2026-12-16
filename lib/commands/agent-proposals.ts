@@ -3,14 +3,22 @@
 // every command. Approving runs it through runCommand on the person's session.
 import { z } from "zod";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { CommandError, completeRows, defineCommand, defineQuery, getCommandDefinition, listTools, PAGE_SIZE, parseInput, runCommand, STAFF_ROLES, unwrap, type Ctx } from "./registry";
+import { readPublicationOutcome } from "@/lib/mgr/pos-view";
+import { canRetireCommandFailure } from "./failure";
+import { canRun, CommandError, completeRows, defineCommand, defineQuery, getCommandDefinition, PAGE_SIZE, parseInput, runCommand, STAFF_ROLES, UncertainCommandError, unwrap, type Ctx } from "./registry";
 
 const proposalId = z.uuid().describe("The proposal, from propose_command");
 
 /** Checked when proposing and again at approval: a token can store any name by calling the RPC directly. */
 export function isProposable(name: string) {
-  const command = listTools().find(tool => tool.name === name);
+  const command = getCommandDefinition(name);
   return command?.kind === "command" && command.scope === "tenant" && !command.agentHidden;
+}
+
+/** The person may still decline after a role change, even if they can no longer approve. */
+export function proposalApprovalBlock(ctx: Ctx, name: string) {
+  if (!isProposable(name)) return "proposal_unavailable";
+  if (!canRun(ctx, name)) return "proposal_role_required";
 }
 
 type ProposalRow = { status: string; expires_at: string };
@@ -78,10 +86,19 @@ defineCommand({
     const proposal = await unwrap(ctx.db.rpc("begin_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id, p_edits: changed })) as { command: string; input: unknown; requestId: string };
     try {
       if (!isProposable(proposal.command)) throw new CommandError("Agents cannot propose this change.", 403, "agent_not_allowed");
-      await runCommand(proposal.command, proposal.input, ctx, { requestId: proposal.requestId, correlationId: execution.correlationId });
+      const result = await runCommand(proposal.command, proposal.input, ctx, { requestId: proposal.requestId, correlationId: execution.correlationId });
+      // Provider commands can return a durable negative result without throwing.
+      const publication = readPublicationOutcome(result);
+      if (publication && publication.status !== "succeeded") {
+        throw new CommandError(`Square publication was ${publication.status}. Review the current menu before publishing again.`);
+      }
+      if (result && typeof result === "object" && "superseded" in result && result.superseded === true) {
+        throw new CommandError("The sync was superseded. Check the current connection before starting a new sync.");
+      }
     } catch (error) {
       // An unexpected error leaves it `approved`: the command may have committed, so `failed` could be false.
-      if (!(error instanceof CommandError)) throw error;
+      if (!(error instanceof CommandError) || error instanceof UncertainCommandError
+        || !canRetireCommandFailure(error.status, false, error.code)) throw error;
       await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "failed", p_failure: error.message }));
       return { status: "failed", failure: error.message };
     }

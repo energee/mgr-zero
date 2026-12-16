@@ -5,6 +5,7 @@ import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
+import { membershipWorkflow } from "@/lib/mgr/administration-workflow";
 
 export interface RequestIdentity {
   userId: string;
@@ -71,10 +72,15 @@ export async function staffRolesAt(db: SupabaseClient<Database>, userId: string,
 /** Where a signed-in account belongs: staff on Today, a buyer in the portal.
  *  Login and Save password land here; the password page uses it to keep a buyer on portal pages. */
 export async function homePath(auth: RequestAuthContext) {
-  if (!(await auth.getIdentity())) return "/login?error=1";
-  if ((await auth.getStaffMemberships()).length) return "/";
-  if ((await auth.getCustomerMemberships()).length) return "/portal";
-  return "/no-membership";
+  const signedIn = Boolean(await auth.getIdentity());
+  const hasStaff = signedIn && (await auth.getStaffMemberships()).length > 0;
+  const hasCustomer = signedIn && !hasStaff && (await auth.getCustomerMemberships()).length > 0;
+  switch (membershipWorkflow({ signedIn, hasStaff, hasCustomer }).state) {
+    case "sign_in_required": return "/login?error=1";
+    case "staff_access": return "/";
+    case "customer_access": return "/portal";
+    case "membership_required": return "/no-membership";
+  }
 }
 
 /**

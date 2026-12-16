@@ -2,6 +2,7 @@
 // Maps get_portal_account onto PortalAccountView. Empty deposits omit rows.
 import { money } from "./money";
 import { shipToPlace } from "./ship-to-view";
+import { buyerAccountWorkflow } from "./commerce-workflow";
 
 export type PortalAccountShipToView = {
   key: string;
@@ -35,6 +36,7 @@ export type PortalAccountSnapshot = {
   customer: { id: string; name: string };
   shipTos: { id: string; label: string; country: string; city: string | null; state: string | null; is_default?: boolean }[];
   membership: { userId: string };
+  fulfillmentSource?: { id: string; name: string } | null;
   deposits: { kegSize: string | null; kegsOnDeposit: number; depositCents: number }[];
 };
 
@@ -43,7 +45,9 @@ export function toPortalAccountViewProps({
   customer,
   shipTos,
   deposits,
+  fulfillmentSource,
 }: PortalAccountSnapshot): PortalAccountViewModel {
+  const workflow = fulfillmentSource === undefined ? undefined : buyerAccountWorkflow({ shipTos, fulfillmentSource });
   return {
     customer: customer.name,
     shipTos: shipTos.map((s) => ({
@@ -58,6 +62,6 @@ export function toPortalAccountViewProps({
       detail: `${d.kegsOnDeposit} × ${d.kegSize ?? "keg"}`,
       amount: money(d.depositCents),
     })),
-    info: "Contact the brewery to change account details.",
+    info: workflow?.recovery ?? "Contact the brewery to change account details.",
   };
 }

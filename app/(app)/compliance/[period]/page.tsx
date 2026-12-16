@@ -16,7 +16,7 @@ import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { FileButton } from "./file-button";
 import { LossReviewForm } from "./loss-review-form";
-import { JURISDICTION, periodLabel, periodOver, periodRange, startsBeforeBooks } from "@/lib/compliance-period";
+import { JURISDICTION, periodLabel, periodRange, startsBeforeBooks } from "@/lib/compliance-period";
 
 export async function generateMetadata({ params }: { params: Promise<{ period: string }> }) {
   const { period } = await params;
@@ -30,16 +30,17 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
   if (!range) notFound();
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [{ filings: [filing], today, booksOpenedOn }, losses] = await Promise.all([
-    runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range }, ctx) as Promise<{ filings: Filing[]; today: string; booksOpenedOn: string | null }>,
+  const [{ filings, today, booksOpenedOn }, losses] = await Promise.all([
+    runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range, overlapping: true }, ctx) as Promise<{ filings: Filing[]; today: string; booksOpenedOn: string | null }>,
     runCommand("get_loss_review", range, ctx) as Promise<LossReview[]>,
   ]);
+  const filing = filings.find(row => row.period_start === range.periodStart && row.period_end === range.periodEnd);
   // generate_compliance_report refuses such a period; a filed one still shows its snapshot.
   if (!filing && booksOpenedOn && startsBeforeBooks(period, booksOpenedOn)) {
     return <PeriodBeforeBooksView title={periodLabel(period)} state={beforeBooksState(booksOpenedOn, hasAnyRole(brewery.roles, ["admin"]), today)} backHref="/compliance" />;
   }
   const report: Report = filing ? { figures: filing.figures, warnings: [] } : (await runCommand("generate_compliance_report", { jurisdiction: JURISDICTION, ...range }, ctx)) as Report;
-  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, losses, backHref: "/compliance" });
+  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, losses, backHref: "/compliance" });
   return <MonthlyComplianceView
     model={model}
     lossAction={(loss) => <LossReviewForm loss={loss} />}

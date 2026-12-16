@@ -97,7 +97,7 @@ describe("Monthly compliance view", () => {
 
   it("dates the filing by the brewery's day, not filed_at's UTC prefix (#991)", () => {
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAmended, timeZone: "America/New_York", filing: { ...monthlyComplianceAmended.filing!, filed_at: "2026-09-03T02:00:00Z" } });
-    expect(model.filingDate).toBe("Sep 2, 2026");
+    expect(model.filing?.date).toBe("Sep 2, 2026");
   });
 
   it("draws the period in progress: reviewable, a when-to-record line replaces Save (#579, #1143)", () => {
@@ -152,10 +152,30 @@ describe("Monthly compliance view", () => {
     expect(model.fileReason).toBe("Save is off: something new");
   });
 
+  it("keeps a filed snapshot read-only even when its filing date is unknown", () => {
+    const snapshot = { ...monthlyComplianceAmended, filing: { ...monthlyComplianceAmended.filing!, filed_at: null } };
+    const model = toMonthlyComplianceViewProps(snapshot);
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
+    expect(html).toContain("Review original filed figures");
+    expect(html).toContain("Snapshot saved");
+    expect(html).not.toContain("Save filed snapshot");
+    expect(html).not.toContain("Live figures are generated");
+  });
+
+  it("explains a fully reattributed loss and disables its inventory action", () => {
+    const loss = { ...monthlyComplianceAugust.losses[0], remaining_bbl: "0.00000000" };
+    const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [loss] });
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
+    expect(html).toContain("All of this loss has already been reattributed.");
+    expect(html.match(/<button[^>]*>Reattribute loss<\/button>/)?.[0]).toContain('disabled=""');
+  });
+
   it("on a filed period says the snapshot is the record, not to record it again (#1143)", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }));
     expect(html).toContain("MGR does not file with TTB or the state. This snapshot records the figures as filed.");
     expect(html).not.toMatch(/then record the filing here/);
+    expect(html).toContain(">Needs amendment</span>");
+    expect(html).not.toContain(">Done</span>");
   });
 
   it("keeps fixture actions inert and supports null live actions", () => {

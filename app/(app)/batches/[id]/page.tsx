@@ -43,6 +43,7 @@ import { BatchRecipe } from "./batch-recipe";
 import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
+import { batchPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -92,10 +93,11 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const brandOptions = brands && batchBrandOptions(batch, packagingBrandIds, brands);
   const brand = brandOptions && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brandOptions} />;
 
-  const recorded = Boolean(batch.brewed_on || occupancy);
+  const phase = batchPhase(batch, Boolean(occupancy));
+  const recorded = phase === "active" || phase === "completed";
   const plannedBbl = Number(batch.planned_bbl), planned = plannedBbl + " bbl · " + formatDate(batch.planned_on);
   const title = batchLabel(batch.batch_no, batch.brand_name);
-  if (!recorded && !batch.cancelled_at) {
+  if (phase === "planned") {
     // A planned tank retired since Prep is not in list_vessels: start with none chosen rather than a hidden id save_batch_pulls refuses.
     const plannedVessel = vessels.find(vessel => vessel.id === plan.batch.planned_vessel_id)?.id ?? "";
     const tabHrefs = { Prep: `/batches/${batch.id}?tab=prep`, "Brew day": `/batches/${batch.id}?tab=brew-day` };
