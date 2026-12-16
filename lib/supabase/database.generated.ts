@@ -4898,7 +4898,7 @@ isOneToOne: false
                   ]
                 },"portal_invoices": {
                   Row: {
-                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"due_on": string | null,"id": string | null,"invoice_lines": Json | null,"invoice_no": number | null,"issued_on": string | null,"kind": Database["public"]['Enums']["invoice_kind"] | null,"paid_at": string | null,"qbo_accountant_drift": boolean | null,"qbo_balance_cents": number | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"] | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"shipment_id": string | null,"written_off_at": string | null
+                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"due_on": string | null,"id": string | null,"invoice_lines": Json | null,"invoice_no": number | null,"issued_on": string | null,"kind": Database["public"]['Enums']["invoice_kind"] | null,"paid_at": string | null,"qbo_accountant_drift": boolean | null,"qbo_balance_cents": number | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"] | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"settled_without_payment": boolean | null,"shipment_id": string | null,"written_off_at": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5917,7 +5917,7 @@ isOneToOne: false
                            },
 "portal_invoice_rows":
 { Args: Record<PropertyKey, never>; Returns: {
-              "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"shipment_id": string,"written_off_at": string
+              "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"settled_without_payment": boolean,"shipment_id": string,"written_off_at": string
             }[]
                            },
 "portal_keg_deposit_rows":

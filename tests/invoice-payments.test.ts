@@ -7,17 +7,20 @@ import { z } from "zod";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { PAYMENT_METHODS } from "@/lib/mgr/enums";
-import { admin, DB, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "@/lib/mgr/portal-invoice-view";
+import { toPortalInvoicesViewProps, type PortalInvoicesSnapshot } from "@/lib/mgr/portal-invoices-view";
+import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/portal-order-view";
+import { admin, asUser, DB, ins, makeBrewery, makeCustomerUser, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 
 /** A $100.00 invoice QuickBooks never received, with a Sales member to act on it. */
 async function localInvoice(invoice: Record<string, unknown> = {}, unitPriceCents = 5000) {
   const breweryId = (await makeBrewery()).id;
   const sales = await makeStaffCtx(breweryId, "sales");
   const { skuId } = await seedCatalog(breweryId);
-  const { customerId } = await seedCustomer(breweryId);
+  const { customerId, saleChannelId, shipToId } = await seedCustomer(breweryId);
   const row = await ins("invoices", { brewery_id: breweryId, customer_id: customerId, kind: "invoice", ...invoice });
   const line = await ins("invoice_lines", { brewery_id: breweryId, invoice_id: row.id, sku_id: skuId, description: "IPA", qty: 2, unit_price_cents: unitPriceCents });
-  return { breweryId, staffId: sales.userId, invoiceId: row.id, invoiceLineId: line.id, sales };
+  return { breweryId, customerId, saleChannelId, shipToId, skuId, staffId: sales.userId, invoiceId: row.id, invoiceLineId: line.id, sales };
 }
 
 /** Inserts one payment with privileged SQL (authenticated has no insert grant) and returns its id. */
@@ -220,6 +223,101 @@ describe("credit memos reduce an MGR invoice balance (#1627)", () => {
       expect(sql(`select local_credit_cents from public.invoice_totals where invoice_id='${f.invoiceId}'`, true)).toEqual([state === "live" ? "10000" : "0"]);
       expect(Boolean(paidAtLocal(f))).toBe(state === "live");
     }
+  });
+});
+
+describe("portal settlement status", () => {
+  async function buyerInvoice(f: Fixture) {
+    const location = await seedLocation(f.breweryId);
+    const order = await ins("orders", {
+      brewery_id: f.breweryId, customer_id: f.customerId, from_location_id: location.id,
+      sale_channel_id: f.saleChannelId, ship_to_id: f.shipToId,
+      kind: "wholesale", status: "shipped", created_by: f.staffId,
+    });
+    const shipment = await ins("shipments", { brewery_id: f.breweryId, order_id: order.id, created_by: f.staffId });
+    await ins("inventory_movements", {
+      brewery_id: f.breweryId, sku_id: f.skuId, location_id: location.id, bin_id: location.binId,
+      qty: -2, type: "sale_removal", ref: order.id, sale_channel_id: f.saleChannelId,
+      tax_treatment: "taxable", dest_state: "PA", created_by: f.staffId,
+    });
+    await admin.from("invoices").update({ shipment_id: shipment.id }).eq("id", f.invoiceId).throwOnError();
+    const buyer = await makeCustomerUser(f.customerId);
+    const ctx = { db: await asUser(buyer.email), userId: buyer.id, breweryId: f.breweryId, roles: ["customer"] as ["customer"], customerId: f.customerId };
+    return async (status: string) => {
+      const list = await runCommand("portal_invoices", {}, ctx) as { rows: PortalInvoicesSnapshot["invoices"] };
+      const detail = await runCommand("portal_invoice", { invoiceId: f.invoiceId }, ctx) as PortalInvoiceSnapshot;
+      const linkedOrder = await runCommand("portal_order", { orderId: order.id }, ctx) as PortalOrderSnapshot;
+      expect(toPortalInvoicesViewProps({ invoices: list.rows }).rows.find(row => row.key === f.invoiceId)?.detail.split(" · ")[0]).toBe(status.toLowerCase());
+      expect(toPortalInvoiceViewProps(detail)).toMatchObject({ status, paid: status === "Paid", payable: false, paidOn: undefined });
+      expect(toPortalOrderViewProps({ ...linkedOrder, timeZone: "America/New_York" }).invoice?.detail).toBe(status.toLowerCase());
+      for (const invoice of [list.rows.find(row => row.id === f.invoiceId)!, detail.invoice, linkedOrder.shipment!.invoices[0]]) {
+        for (const hidden of ["local_paid_cents", "local_credit_cents", "invoice_payments", "invoice_payment_voids", "qbo_invoice_id", "has_pending_qbo_push", "was_pushed_to_qbo"]) {
+          expect(invoice).not.toHaveProperty(hidden);
+        }
+      }
+      const ledger = await ctx.db.from("invoice_payments").select("id").eq("invoice_id", f.invoiceId);
+      expect(ledger.error).toBeNull();
+      expect(ledger.data).toEqual([]);
+    };
+  }
+
+  it.each([
+    { cash: 0, creditQty: 2, status: "Settled" },
+    { cash: 4000, creditQty: 1.2, status: "Paid" },
+    { cash: 10000, creditQty: 0, status: "Paid" },
+  ])("shows $status consistently with $cash cash and $creditQty credited units", async ({ cash, creditQty, status }) => {
+    const f = await localInvoice();
+    const check = await buyerInvoice(f);
+    if (cash) expect((await record(f, { p_amount_cents: cash })).error).toBeNull();
+    if (creditQty) await credit(f, creditQty);
+    await check(status);
+  });
+
+  it("ignores voided cash and reopens when the full credit is reversed", async () => {
+    const f = await localInvoice();
+    const check = await buyerInvoice(f);
+    const payment = await record(f);
+    expect(payment.error).toBeNull();
+    const memo = await credit(f, 2);
+    await check("Paid");
+    expect((await voidRpc(f, payment.data!.paymentId)).error).toBeNull();
+    await check("Settled");
+    await admin.from("invoices").update({ qbo_remote_state: "voided" }).eq("id", memo.invoice_id).throwOnError();
+    await check("Unpaid");
+    await admin.from("invoices").update({ qbo_remote_state: "live" }).eq("id", memo.invoice_id).throwOnError();
+    await check("Settled");
+  });
+
+  it.each([
+    { invoice: { qbo_invoice_id: "remote", qbo_balance_cents: 0 }, status: "Paid" },
+    { invoice: { qbo_invoice_id: "remote", qbo_balance_cents: 100, qbo_accountant_drift: true }, status: "Review" },
+    { invoice: { qbo_remote_state: "voided" }, status: "Voided" },
+    { invoice: { qbo_remote_state: "deleted" }, status: "Deleted" },
+    { invoice: { qbo_sync_status: "not_synced" }, status: "Paid" },
+  ])("preserves $status instead of overriding remote or historical facts", async ({ invoice, status }) => {
+    const f = await localInvoice();
+    const check = await buyerInvoice(f);
+    await credit(f, 2);
+    await admin.from("invoices").update(invoice).eq("id", f.invoiceId).throwOnError();
+    await check(status);
+  });
+
+  it("preserves a write-off instead of showing credit settlement", async () => {
+    const f = await localInvoice();
+    const check = await buyerInvoice(f);
+    await credit(f, 2);
+    await admin.from("invoices").update({
+      written_off_at: "2026-10-22T12:00:00Z", written_off_by: f.staffId, written_off_reason: "Bad debt",
+    }).eq("id", f.invoiceId).throwOnError();
+    await check("Written off");
+  });
+
+  it.each(["pending", "pushed"] as const)("does not infer local settlement after a %s QuickBooks push", async status => {
+    const f = await localInvoice();
+    const check = await buyerInvoice(f);
+    await credit(f, 2);
+    await pushOf(f, status);
+    await check("Paid");
   });
 });
 

@@ -150,7 +150,7 @@ describe("schema rules", () => {
                       'public.shipments'::regclass, 'public.deliveries'::regclass)
       order by 1
     `)).toEqual(["deliveries:staff_read", "invoice_lines:staff_read", "invoices:staff_read", "order_events:staff_read", "shipments:staff_read"]);
-    expect(columns("portal_invoices")).toBe("id,brewery_id,customer_id,shipment_id,invoice_no,kind,issued_on,due_on,paid_at,qbo_remote_state,qbo_total_cents,qbo_tax_cents,qbo_balance_cents,qbo_accountant_drift,written_off_at,created_at,invoice_lines");
+    expect(columns("portal_invoices")).toBe("id,brewery_id,customer_id,shipment_id,invoice_no,kind,issued_on,due_on,paid_at,qbo_remote_state,qbo_total_cents,qbo_tax_cents,qbo_balance_cents,qbo_accountant_drift,written_off_at,created_at,invoice_lines,settled_without_payment");
     expect(columns("portal_order_events")).toBe("id,order_id,event,created_at");
     expect(columns("portal_shipments")).toBe("id,order_id,invoice_timing,shipped_at");
     expect(columns("portal_keg_deposits")).toBe("customer_id,keg_size,kegs_on_deposit,deposit_cents");

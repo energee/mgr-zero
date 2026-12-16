@@ -95,6 +95,7 @@ export type PortalOrderSnapshot = {
       invoice_no: number | null;
       kind: "invoice" | "credit_memo";
       paid_at: string | null;
+      settled_without_payment?: boolean;
       qbo_remote_state?: "live" | "voided" | "deleted";
       qbo_balance_cents?: number | null;
       qbo_total_cents?: number | null;

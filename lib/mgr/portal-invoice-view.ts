@@ -45,10 +45,11 @@ const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Del
 /** The one status word a buyer reads for an invoice: the invoice list, the
  *  invoice page and the order page all ask here, so they cannot disagree.
  *  An unpaid invoice an accountant edited in QuickBooks reads Review. */
-export function portalInvoiceStatus(invoice: Parameters<typeof invoiceCurrentState>[0] & { kind: "invoice" | "credit_memo"; qbo_accountant_drift?: boolean }): PortalInvoiceViewModel["status"] {
+export function portalInvoiceStatus(invoice: Parameters<typeof invoiceCurrentState>[0] & { kind: "invoice" | "credit_memo"; qbo_accountant_drift?: boolean; settled_without_payment?: boolean }): PortalInvoiceViewModel["status"] {
   if (invoice.kind === "credit_memo") return "Credit";
   const state = invoiceCurrentState(invoice);
   if (state === "unpaid" && invoice.qbo_accountant_drift) return "Review";
+  if (state === "paid" && invoice.settled_without_payment) return "Settled";
   return invoiceIsSettledWithoutPayment(invoice) ? "Settled" : STATUS[state];
 }
 
@@ -73,6 +74,7 @@ export type PortalInvoiceSnapshot = {
     issued_on: string;
     due_on: string | null;
     paid_at: string | null;
+    settled_without_payment?: boolean;
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;
