@@ -131,6 +131,9 @@ labels are materials, and leaves them out of its own draft.
 - `vendors.lead_time_days` means business days, for every vendor.
 - `buy_by` is the needed-by date minus that many business days.
 - A new PO's expected date is today plus that many business days.
+- A count that starts on a weekend is cautious both ways. Going forward it
+  starts from the Monday after. Going back it starts from the Friday before.
+  So `buy_by` plus the lead time never lands after the needed-by date.
 - The vendor form and vendor page say "business days".
 - There is one business-day rule, owned by SQL. The TypeScript expected date
   is tested against the same fixture table as the SQL function. v1 kept two
@@ -448,12 +451,14 @@ coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_da
 | 2026-12-16 | 5 | 2026-12-23 | forward |
 | 2026-12-18 | 1 | 2026-12-21 | Friday to Monday |
 | 2026-12-21 | -1 | 2026-12-18 | Monday back to Friday |
-| 2026-12-19 | 1 | 2026-12-21 | starts on a Saturday |
-| 2026-12-19 | -1 | 2026-12-18 | starts on a Saturday, back |
+| 2026-12-19 | 1 | 2026-12-22 | starts on a Saturday: counts from Monday |
+| 2026-12-19 | -1 | 2026-12-17 | starts on a Saturday, back: counts from Friday |
 | 2026-12-23 | 0 | 2026-12-23 | zero |
 | 2026-12-16 | 10 | 2026-12-30 | two whole weeks |
-| 2026-12-20 | 1 | 2026-12-21 | starts on a Sunday |
-| 2026-12-20 | -1 | 2026-12-18 | starts on a Sunday, back |
+| 2026-12-20 | 1 | 2026-12-22 | starts on a Sunday: counts from Monday |
+| 2026-12-20 | -1 | 2026-12-17 | starts on a Sunday, back: counts from Friday |
+| 2026-12-19 | -5 | 2026-12-11 | a week back from a Saturday |
+| 2026-12-19 | 5 | 2026-12-28 | a week on from a Saturday |
 | 2026-12-23 | -7 | 2026-12-14 | more than a week back |
 | 2027-03-12 | 1 | 2027-03-15 | across the daylight-saving change |
 
@@ -599,9 +604,9 @@ alter table public.materials alter column purchase_unit_cost_cents type numeric;
 - [ ] Add tests: the command accepts `8.25` and rejects `-1` and a value with
   five decimals; a line of 3,048 at `8.25` cents totals `$251.46`, and 2,952
   totals `$243.54`; the QuickBooks bill line amount for that receipt is
-  `288.04`. Run; they fail on the integer schema.
+  `251.46`. Run; they fail on the integer schema.
 - [ ] Change the schemas to a non-negative number of at most four decimals.
-  A price under one cent per unit shows four decimals, "$0.0945". Totals still
+  A price under one cent per unit shows four decimals, "$0.0825". Totals still
   round once, to the cent.
 - [ ] Run `bun run docs:api`, then the three test files and
   `tests/api-docs.test.ts`.
