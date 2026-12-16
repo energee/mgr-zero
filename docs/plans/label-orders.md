@@ -1330,8 +1330,9 @@ vendor has `expected_on <= current_date`. Its `safe_label` is "Labels for Dec
 ## At launch, after Phase 4 lands
 
 These are owner steps on Production, not code. They wait for Phase 4: until
-then a label is an ordinary typed row at run close, and a can run with no
-labels in stock cannot be closed.
+then a label is an ordinary typed row at run close. A person picks its bin
+and types the number used, or picks any bin and types zero when no labels are
+in stock (seen on the test stack, 2026-12-16).
 
 1. Settings: pick the label vendor and type the label price per 1,000.
 2. For each core beer, enter the labels already on the shelf with the existing
