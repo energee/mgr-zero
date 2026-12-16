@@ -21,7 +21,7 @@ import { E } from "@/components/mgr/e";
 import { NewPoView } from "@/components/mgr/views/new-po";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, onlyActiveContract, vendorMaterialsFirst, type PoContract } from "@/lib/mgr/new-po-view";
-import { dollarsInput, toCents } from "@/lib/mgr/money";
+import { dollarsInput, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 
 type Vendor = { id: string; name: string; lead_time_days: number | null };
 type Material = { id: string; name: string; purchase_uom: string; lot_tracked: boolean; default_vendor_id: string | null };
@@ -46,7 +46,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft }: { ven
     ...(draft && { poId: draft.id }), vendorId, expectedOn: expectedOn || undefined,
     lines: lines.map(line => ({
       materialId: line.materialId, qtyOrdered: Number(line.qty),
-      unitCostCents: toCents(line.cost),
+      unitCostCents: toCents(line.cost, PRICE_DECIMALS),
       contractId: contractFor(line.materialId)?.id,
       expectedLotCode: line.lot.trim() || undefined,
     })),

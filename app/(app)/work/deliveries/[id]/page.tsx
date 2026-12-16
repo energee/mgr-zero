@@ -7,11 +7,13 @@
 import { ConfirmDeliveryView, type DeliveryReadout } from "@/components/mgr/views/confirm-delivery";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-status";
+import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
 import { DeliveredForm } from "./delivered-form";
 import { navTitle } from "@/lib/mgr/nav";
@@ -28,7 +30,7 @@ type Stop = {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
-    stock_transfers: { transfer_no: number | null; to_location: { name: string } | null } | null;
+    stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
   };
   /** name is "Brand · Format" for an order line, alias its brand's alias (get_delivery_stop). */
   lines: { id: string; name: string; alias?: string; qty: number; refused?: number }[];
@@ -52,16 +54,21 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   const heading = transfer
     ? `${docNo("TRF", transfer.transfer_no, "Transfer")} · ${transfer.to_location?.name ?? "destination"}`
     : (order?.customers?.name ?? "Customer");
+  const blockedBy = deliveryBlock(delivery, ctx);
   let readout: DeliveryReadout | undefined;
   if (delivery.delivered_at) {
     readout = {
       kind: "delivered", receivedBy: delivery.signed_by ?? "", outcome: deliveryOutcomeLabel(delivery.outcome),
-      transfer: Boolean(transfer), invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
-      refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"), checkInHref: `/work/deliveries/${delivery.id}/return`,
+      transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
+      invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
+      refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
+      checkInHref: canRun(ctx, delivery.shipments?.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return") ? `/work/deliveries/${delivery.id}/return` : null,
     };
-  } else if (!delivery.routes?.departed_at) {
+  } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };
-  } else if (!ctx.roles.includes("admin") && delivery.routes.driver_user_id !== ctx.userId) {
+  } else if (blockedBy === "warehouse_role_required") {
+    readout = { kind: "no_permission" };
+  } else if (blockedBy === "not_assigned_driver") {
     readout = { kind: "not_assigned" };
   }
   return (

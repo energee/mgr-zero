@@ -46,21 +46,45 @@ export function refusedReturnReason(locationId: string, entries: Record<string, 
   ]);
 }
 
-export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
-  model: RefusedReturnModel; busy?: boolean; error?: string | null;
-  onSubmit?: (input: { locationId: string; lines: { orderLineId: string; sources: (RefusedReturnEntry & { movementId: string })[] }[] }) => void;
+/** The first received quantity that does not fit, or null: each source takes 0 up to what it
+ *  shipped (whole kegs; other packages to the hundredth), and a line's sources together take
+ *  no more than its outstanding refusal. Ticks keep hundredths from drifting. */
+export function refusedReturnOverage(model: RefusedReturnModel, entries: Record<string, RefusedReturnEntry>): string | null {
+  for (const line of model.lines) {
+    let total = 0;
+    for (const source of line.sources) {
+      const qty = entries[source.id]?.qty ?? 0;
+      const whole = source.packageType === "keg";
+      if (!Number.isFinite(qty) || qty < 0 || toTicks(qty) > toTicks(source.shipped) || (whole && !Number.isInteger(qty))) {
+        return `${line.name}: enter ${whole ? "whole kegs" : "a quantity"} from 0 to ${source.shipped} for this shipped source`;
+      }
+      total += toTicks(qty);
+    }
+    if (total > toTicks(line.outstanding)) return "Received quantity exceeds the outstanding refusal";
+  }
+  return null;
+}
+
+export function RefusedReturnFormView({ model, busy, blocked = false, error, onSubmit }: {
+  model: RefusedReturnModel; busy?: boolean; blocked?: boolean; error?: string | null;
+  onSubmit?: (input: { locationId: string; lines: { orderLineId: string; sources: (RefusedReturnEntry & { movementId: string })[] }[] }) => void | Promise<boolean>;
 }) {
   const [locationId, setLocationId] = useState(model.locationId);
   const [entries, setEntries] = useState<Record<string, RefusedReturnEntry>>(() => defaultRefusedEntries(model, model.locationId));
-  function submit() {
+  const reason = refusedReturnReason(locationId, entries);
+  const invalid = refusedReturnOverage(model, entries);
+  const disabled = busy || blocked;
+  async function submit() {
+    if (disabled || reason || invalid) return;
     const lines = model.lines.map((l) => ({ orderLineId: l.id, sources: l.sources
       .filter((s) => (entries[s.id]?.qty ?? 0) > 0).map((s) => ({ movementId: s.id, ...entries[s.id] })) })).filter((l) => l.sources.length);
-    onSubmit?.({ locationId, lines });
+    if (await onSubmit?.({ locationId, lines }) === true) setEntries({});
   }
-  const invalid = model.lines.some((l) => l.sources.reduce((n, s) => n + toTicks(entries[s.id]?.qty ?? 0), 0) > toTicks(l.outstanding));
   return <>
     {E.back("Confirm delivery", model.title, undefined, model.backHref)}
     {E.note("Record only beer physically received. Choose its shipped source and destination bin. Damaged beer is checked in and posted as loss together.")}
+    {blocked && E.note("An earlier check-in may have completed. Use Retry saved request before changing quantities or checking in again.")}
+    <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-2">
     {E.pick("Return location", locationId, model.locations, { onChange: (id) => { setLocationId(id); setEntries(defaultRefusedEntries(model, id)); }, required: true })}
     {model.lines.map((l) => <Fragment key={l.id}>
       {E.ttl(l.name)}{E.fld("Outstanding refused", String(l.outstanding))}
@@ -75,8 +99,9 @@ export function RefusedReturnFormView({ model, busy, error, onSubmit }: {
       })}
     </Fragment>)}
     {error && E.status(error, "w")}
-    {invalid && E.status("Received quantity exceeds the outstanding refusal", "w")}
+    {invalid && E.status(invalid, "w")}
     {/* Full width on a phone and right-aligned on the desk, as E.btn draws a lone verb. */}
-    <IrreversibleSubmit label="Check in refused beer" type="button" reason={refusedReturnReason(locationId, entries)} submitting={busy} disabled={invalid} onClick={submit} className="w-full md:w-fit md:self-end" />
+    <IrreversibleSubmit label="Check in refused beer" type="button" reason={reason} submitting={busy} disabled={disabled || Boolean(invalid)} onClick={submit} className="w-full md:w-fit md:self-end" />
+    </fieldset>
   </>;
 }

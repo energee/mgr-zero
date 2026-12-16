@@ -1,4 +1,5 @@
 import { sentenceCase } from "./labels";
+import { emailDeliveryWorkflow } from "@/lib/mgr/connections-workflow";
 // lib/mgr/order-view.ts — the Order screen's view-model: one shape for the
 // inventory mock and for get_order. Mapping lives here so the page does not
 // compose a second E.* tree. It also owns the order's price summary: line
@@ -8,6 +9,7 @@ import { docNo } from "./doc-no";
 import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
 import { orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
+import { canReorderRefused, orderNeedsRepick } from "./fulfillment-workflow";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { stagedQty } from "./put-back-view";
 import type { OrderCogs } from "@/lib/commands/orders";
@@ -246,27 +248,6 @@ function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | 
   return cogs.margin_pct === null ? money(cogs.cost_cents) : `${money(cogs.cost_cents)} · margin ${cogs.margin_pct}%`;
 }
 
-/** Summarize every buyer's saved delivery state without claiming inbox delivery. */
-function emailStatusLine(statuses: NonNullable<OrderSnapshot["emailStatuses"]>): string {
-  if (!statuses.length) return "No confirmation email recorded";
-  const labels = { pending: "Queued", sending: "Sending", accepted: "Accepted by provider (not proof of inbox delivery)", blocked: "Blocked", suppressed: "Suppressed" };
-  const reasons: Record<string, string> = {
-    provider_uncertain: "provider outcome uncertain",
-    provider_rejected: "provider rejected the email",
-    retry_window_expired: "retry window expired; investigate before resending",
-    no_recipient: "no linked portal buyer",
-    recipient_changed: "buyer removed or email changed",
-  };
-  const counts = new Map<string, number>();
-  for (const status of statuses) {
-    const label = status.state === "pending" && status.last_error === "provider_uncertain" ? "Retry pending" : labels[status.state];
-    const reason = status.last_error && reasons[status.last_error];
-    const text = reason ? `${label}: ${reason}` : label;
-    counts.set(text, (counts.get(text) ?? 0) + 1);
-  }
-  return [...counts].map(([text, count]) => `${count} × ${text}`).join(" · ");
-}
-
 /** Map a get_order payload onto OrderView's model. Inventory frames pass a
  *  fixture snapshot through this same function. */
 export function toOrderViewProps({ order, lines, events, atp, locations, deliveryOutcome, invoice, backHref, timeZone, cogs, deposits, actorNames, emailStatuses }: OrderSnapshot): OrderViewModel {
@@ -274,7 +255,7 @@ export function toOrderViewProps({ order, lines, events, atp, locations, deliver
   const skuNames = new Map(lines.map((l) => [l.sku_id, lineLabel(l.skus).name]));
   const lineNames = new Map(lines.map((l) => [l.id, lineLabel(l.skus).name]));
   const source = order.from_location_id ? locations?.find((l) => l.id === order.from_location_id)?.name : undefined;
-  const state = shownState(order.status, order.needs_restock, deliveryOutcome ?? null, Boolean(order.pickup));
+  const state = shownState(order.status, order.needs_restock, deliveryOutcome ?? null, Boolean(order.pickup), order.kind);
   const shipTo = order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
   return {
     backHref,
@@ -293,18 +274,17 @@ export function toOrderViewProps({ order, lines, events, atp, locations, deliver
       ...(order.shipped_at ? [{ label: "Shipped", value: formatDate(order.shipped_at, timeZone) }] : []),
       ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: order.po_number?.trim() || "Not specified" }] : []),
       ...(invoice ? [{ label: "Invoice", value: docNo("INV", invoice.invoice_no, "Invoice"), ...(backHref ? { href: `/invoices/${invoice.id}` } : {}) }] : []),
-      ...(order.kind === "wholesale" && emailStatuses !== undefined ? [{ label: "Confirmation email", value: emailStatusLine(emailStatuses), wide: true }] : []),
+      ...(order.kind === "wholesale" && emailStatuses !== undefined ? [{ label: "Confirmation email", value: emailDeliveryWorkflow(emailStatuses).recovery, wide: true }] : []),
       ...(order.note ? [{ label: "Note", value: order.note, wide: true }] : []),
     ],
     summary: orderSummary(order, lines, deposits, events),
     costLine: costLineFor(order, cogs),
     restockNote: restockNoteFor(order, lines),
-    repickNote: order.repick_since && order.status === "confirmed" ? "Changed after pick: count the added or raised lines; the rest is already staged." : undefined,
+    repickNote: orderNeedsRepick(order) ? "Changed after pick: count the added or raised lines; the rest is already staged." : undefined,
     putBackHref: order.needs_restock ? (backHref ? `/orders/${order.id}/restock` : "#") : undefined,
     editHref: orderAllows("update_draft_order", order.status) ? (backHref ? `/orders/${order.id}/edit` : "#") : undefined,
     confirmHref: orderAllows("confirm_order", order.status) ? (backHref ? `/orders/${order.id}/confirm` : "#") : undefined,
-    canReorderRefused: order.kind === "wholesale" && order.status === "shipped" && lines.some(line => Number(line.qty_refused ?? 0) > 0)
-      && !events.some((e) => e.event === "reorder_created"),
+    canReorderRefused: canReorderRefused(order, lines, events),
     columns: lineColumns(order.status, lines),
     lines: lines.map((l) => {
       const ordered = Number(l.qty_ordered);

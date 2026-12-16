@@ -30,7 +30,7 @@ import { MaterialView, ALPHA_KINDS, EXTRACT_KINDS } from "@/components/mgr/views
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { MATERIAL_CATEGORIES, type PackName } from "@/lib/mgr/enums";
 import { fieldsForKind } from "@/lib/mgr/material-view";
-import { dollarsInput, optionalMoneyError, toCents } from "@/lib/mgr/money";
+import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 export type Material = {
   id: string; name: string; category: string; base_uom: string; purchase_uom: string; purchase_uom_factor: number;
   lot_tracked: boolean; default_vendor_id: string | null; reorder_point: number | null; active: boolean;
@@ -72,7 +72,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
       // None picked sends none; on an edit that keeps the saved word.
       packName: packName || undefined,
       // Blank sends none; on an edit that keeps the saved price.
-      purchaseUnitCostCents: toCents(price),
+      purchaseUnitCostCents: toCents(price, PRICE_DECIMALS),
     }),
     reset: () => {
       setName(material?.name ?? ""); setCategory(material?.category ?? ""); setBaseUom(material?.base_uom ?? ADD_FIELDS.unit);
@@ -92,7 +92,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
     const filled = fieldsForKind({ unit: baseUom, purchaseUnit: purchaseUom, lotTracked }, category, kind, ADD_FIELDS);
     setCategory(kind); setBaseUom(filled.unit); setPurchaseUom(filled.purchaseUnit); setLotTracked(filled.lotTracked);
   };
-  const priceError = optionalMoneyError(price);
+  const priceError = optionalMoneyError(price, PRICE_DECIMALS);
   const ready = name.trim() && category && Number(factor) > 0 && !priceError;
   const trigger = material ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm">Add material</Button>;
   return (

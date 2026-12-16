@@ -3,6 +3,7 @@
 // and state registrations are the brand's and paint on Brand (brand-view.ts).
 import type { License } from "@/lib/commands/compliance";
 import { expires, type RegistryRowView } from "@/lib/mgr/registry-rows";
+import { registryExpiry } from "@/lib/mgr/reporting-workflow";
 
 export type LicensesViewModel = {
   backHref?: string;
@@ -19,7 +20,7 @@ export function toLicensesViewProps(s: LicensesSnapshot): LicensesViewModel {
   return {
     backHref: s.backHref,
     licenses: s.licenses.map((license) => {
-      const expired = license.expires_on !== null && license.expires_on < s.today;
+      const expired = registryExpiry(license.expires_on, s.today) === "expired";
       return {
         key: license.id,
         title: `${license.state} ${license.kind}`,

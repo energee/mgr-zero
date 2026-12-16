@@ -85,6 +85,16 @@ describe("deliveries schema", () => {
 });
 
 describe("save_route and list_routes", () => {
+  it("lists every matching route beyond the API row cap", async () => {
+    const pagedBrewery = await makeBrewery();
+    const ctx = await makeStaffCtx(pagedBrewery.id, "warehouse");
+    sql(`insert into public.routes(brewery_id, delivery_date, name)
+      select '${pagedBrewery.id}'::uuid, '2031-04-01'::date, 'Paged route ' || n from generate_series(1,1001) n`);
+    const listed = await runCommand("list_routes", { date: "2031-04-01" }, ctx) as { routes: { id: string }[] };
+    expect(listed.routes).toHaveLength(1001);
+    expect(new Set(listed.routes.map(route => route.id)).size).toBe(1001);
+  });
+
   it("lists eligible multi-role drivers once and excludes members without warehouse or admin", async () => {
     const combined = await makeStaffCtx(b.id, ["sales", "warehouse"]);
     const nonDriver = await makeStaffCtx(b.id, ["sales", "brewer"]);
@@ -296,6 +306,9 @@ describe("depart, confirm, and return a route", () => {
     }, adminCtx) as { routeId: string };
 
     // only the assigned driver or an admin runs the route
+    const workVerb = async (ctx: typeof driver) => (await runCommand("list_work", {}, ctx) as WorkRow[]).find(row => row.id === routeId)?.verb;
+    expect(await workVerb(driver)).toBe("Depart");
+    expect(await workVerb(other)).toBe("View route");
     await expect(runCommand("depart_route", { routeId }, other)).rejects.toThrow(/permission|driver/i);
     await expect(runCommand("return_route", { routeId }, driver)).rejects.toThrow(/depart/i);
     await runCommand("depart_route", { routeId }, driver);
@@ -322,8 +335,12 @@ describe("depart, confirm, and return a route", () => {
     expect((await admin.from("deliveries").select("delivered_at, signed_by").eq("id", stops![0].id).single()).data).toMatchObject({ signed_by: "Sam" });
     expect(await today(driver)).toMatchObject([{ subjectId: stops![1].id }]);
 
+    expect(await workVerb(driver)).toBe("Resume");
+    expect(await workVerb(other)).toBe("View route");
     await expect(runCommand("return_route", { routeId }, driver)).rejects.toThrow(/stop/i);
     const c2 = await runCommand("confirm_delivery", { deliveryId: stops![1].id, signedBy: "Dana" }, adminCtx) as { invoice_id: string | null };
+    expect(await workVerb(driver)).toBe("Return");
+    expect(await workVerb(other)).toBe("View route");
     expect(c2.invoice_id).not.toBeNull();
     const invoiceDates = (await admin.from("invoices").select("issued_on,due_on").eq("id", c2.invoice_id!).single()).data!;
     const expectedDue = new Date(`${invoiceDates.issued_on}T12:00:00Z`);
@@ -602,6 +619,8 @@ describe("route edges", () => {
     const waiting = await transfer();
     const planned = await runCommand("save_route", { deliveryDate: "2026-09-19", stops: [{ stockTransferId: waiting, stopNo: 1 }] }, adminCtx) as { routeId: string };
     await expect(runCommand("cancel_stock_transfer", { transferId: waiting, reason: "not needed" }, adminCtx)).rejects.toThrow(/route stop/);
+    const transferDetail = await runCommand("get_stock_transfer", { transferId: waiting }, adminCtx) as { transfer: { deliveries: { delivered_at: string | null }[] } };
+    expect(transferDetail.transfer.deliveries).toEqual([{ delivered_at: null }]);
     await runCommand("depart_route", { routeId: planned.routeId }, adminCtx);
     // Departed: the stop could otherwise be confirmed delivered for a cancelled transfer.
     await expect(runCommand("cancel_stock_transfer", { transferId: waiting, reason: "not needed" }, adminCtx)).rejects.toThrow(/route stop/);
@@ -610,6 +629,8 @@ describe("route edges", () => {
     // A refused stop is closed: the transfer, still in transit, may now be cancelled.
     expect(await runCommand("cancel_stock_transfer", { transferId: waiting, reason: "refused at the door" }, adminCtx)).toMatchObject({ transfer_id: waiting });
     expect((await admin.from("stock_transfers").select("status").eq("id", waiting).single()).data?.status).toBe("cancelled");
+    const delivered = await runCommand("get_delivery_stop", { deliveryId: stop!.id }, adminCtx) as { delivery: { stock_transfers: { status: string } } };
+    expect(delivered.delivery.stock_transfers.status).toBe("cancelled");
   });
 
   it("names the shortfall when a shipped source or a removal asks for more than the bin holds (#1385)", async () => {

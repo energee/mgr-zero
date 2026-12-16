@@ -1,7 +1,8 @@
 // app/(app)/purchase-orders/[id]/page.tsx — one purchase order
 // (get_purchase_order): header, lines with ordered / received / still due
 // (derived from receipts, never stored), receipts so far, and the one next
-// action for its state (po-actions.tsx): Mark sent (with Edit draft) or Receive,
+// action for its state (po-actions.tsx): Mark sent (with Edit draft and the
+// Email link, draftEmail) or Receive,
 // then reason-bearing cancellation before receipts or short closure after
 // receiving, folded below it.
 import { cache } from "react";
@@ -9,13 +10,15 @@ import { formatVariance, receiptHref, toPostedReceiptViewProps, type ReceiptSnap
 import { notFound } from "next/navigation";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
+import { draftEmail } from "@/lib/mgr/po-email";
 import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { poNo } from "@/lib/mgr/doc-no";
-import { OPEN_PO_STATUSES, receiveMode } from "@/lib/mgr/receive-po-view";
+import { receiveMode } from "@/lib/mgr/receive-po-view";
+import { purchaseOrderClosure, purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
 import { ReceiveForm, ReceiptBillAdapter, type PoLine } from "./po-actions";
 import { navTitle } from "@/lib/mgr/nav";
@@ -66,6 +69,12 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   const { receipt, correctReceipt } = await searchParams;
   const { ctx, po, receiptModel } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
   if (correctReceipt && po.correction_receipt) {
+    const correctionIssue = purchaseOrderCorrectionIssue(po);
+    if (correctionIssue) {
+      const posted = toPostedReceiptViewProps(po, correctReceipt, `/purchase-orders/${po.id}`);
+      if (!posted) notFound();
+      return <ReceiptBillAdapter model={{ ...posted, info: `${posted.info} ${correctionIssue.recovery}` }} />;
+    }
     const [locations, bins] = await Promise.all([
       runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx),
     ]) as [Location[], Bin[]];
@@ -85,8 +94,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     title: `${poNo(po.po_no)} · ${po.vendor?.name ?? "—"}`,
     backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
-    closure: (OPEN_PO_STATUSES as readonly string[]).includes(po.status)
-      ? po.receipts.length ? "short" : "cancel" : undefined,
+    closure: purchaseOrderClosure(po.status, po.receipts.length),
     history: po.receipts.map(receipt => ({
       key: receipt.id, label: `${receipt.corrects_receipt_id ? "Corrected" : "Received"} ${formatDate(receipt.received_on)}${receipt.corrected_by_receipt_id ? " · superseded" : ""}`, href: receiptHref(`/purchase-orders/${po.id}`, receipt.id),
       detail: receipt.receipt_lines.map(count => {
@@ -95,5 +103,6 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
         return `${count.material_name ?? line?.material?.name ?? "line"} ${count.qty_counted}${variance === 0 ? "" : ` (${formatVariance(variance)})`}`;
       }).join(" · "),
     })),
+    email: draftEmail(po),
   }} />;
 }

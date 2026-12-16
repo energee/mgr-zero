@@ -21,7 +21,7 @@ export function VendorDetailView({ model, editAction, linkRows }: {
     <>
       {E.back("Vendors", model.title, editAction ?? E.btn("Edit"), model.backHref)}
       {model.facts.map(([label, value, href]) => <Fragment key={label}>{E.fld(label, linkRows && href ? <a href={href} className="underline">{value}</a> : value)}</Fragment>)}
-      {E.info("Planning uses the configured lead time. Observed lead time compares recorded receipt dates with the date each order was marked sent; it does not replace the planning value.")}
+      {E.info("Planning uses the configured lead time, in business days. Observed lead time compares recorded receipt dates with the date each order was marked sent; it does not replace the planning value.")}
       <details id="lead-time-evidence" open={model.leadEvidence.warning || undefined}>
         <summary className="cursor-pointer text-sm font-medium">{model.leadEvidence.warning ? "Date discrepancy · Check receipt and sent dates" : "Inspect lead-time date evidence"}</summary>
         <div className="mt-3 flex flex-col gap-3">

@@ -145,7 +145,7 @@ export function CustomerView({
                 <div key={s.key}>{E.row(s.title, s.detail, s.remove ? <>{s.action}{s.remove}</> : s.action)}</div>
               ) : <div className="py-6">
                 <p className="text-sm font-medium">No ship-to addresses yet</p>
-                {detail.addShipTo && <p className="mt-1 text-sm text-muted-foreground">Add a delivery address before placing an order.</p>}
+                {detail.addShipTo && model.setupReason && <p className="mt-1 text-sm text-muted-foreground">{model.setupReason}</p>}
               </div>}
             </div> : E.nav("Ship-tos", model.shipTos)}
           </section>

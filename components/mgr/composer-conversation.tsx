@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useCommandContext } from "@/lib/brewery-provider";
@@ -8,6 +8,7 @@ import { ComposerConversationView } from "@/components/mgr/views/composer-conver
 import { ComposerProposalView } from "@/components/mgr/views/composer";
 import { ComposerStripView } from "@/components/mgr/views/composer-strip";
 import { command } from "@/lib/commands/client";
+import { useCommandAction } from "@/lib/commands/use-command-form";
 import { composerMessageText, latestComposerProposal } from "@/lib/chat/messages";
 import { blockedChatKey, CHAT_FAILURES, readBlockedChat, readChatFailure, rememberBlockedChat } from "@/lib/chat/failure";
 import { COMPOSER_SETUP_ACTIVITY, loadComposerSetup } from "@/lib/composer/setup";
@@ -37,13 +38,11 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   const [conversationId, setConversationId] = useState<string>();
   const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  // A failure carries the recovery that fits it, so Try again re-runs what
-  // actually failed — the setup load, the new chat, or the proposal commit —
-  // instead of one handler guessing from a bare message string (#329).
+  // Setup and new-chat failures carry their own retry. Movement recovery uses
+  // the shared durable command lifecycle below.
   const [failure, setFailure] = useState<{ message: string; retry: () => void }>();
   const failed = (cause: unknown, fallback: string, retry: () => void) =>
     setFailure({ message: cause instanceof Error ? cause.message : fallback, retry });
-  const [committing, setCommitting] = useState(false);
   const [receipt, setReceipt] = useState<string>();
   const [dismissedPreviewToken, setDismissedPreviewToken] = useState<string>();
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -55,7 +54,15 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   // One create_chat_conversation identity for every setup attempt, so a retry
   // after a timeout cannot create a second conversation.
   const setupConversationRequest = useRef<string>(undefined);
-  const run = (name: string, input: unknown, requestId?: string, provenance?: Parameters<typeof command>[5], signal?: AbortSignal) => command(breweryId, name, input, requestId, expectedContext, provenance, signal);
+  const newConversationRequest = useRef<string>(undefined);
+  const creatingConversation = useRef(false);
+  const committingRequest = useRef(false);
+  const currentPreview = useRef<string>(undefined);
+  const movement = useCommandAction();
+  const [attemptedPreview, setAttemptedPreview] = useState<string>();
+  const [creating, setCreating] = useState(false);
+  const committing = movement.busy;
+  const busy = committing || creating;
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/chat",
     prepareSendMessagesRequest: ({ id, messages }) => ({ body: {
@@ -66,11 +73,19 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
 
   // New chat: a separate private conversation, opened in the panel.
   async function newChat() {
-    clearError(); setFailure(undefined); setReceipt(undefined);
+    if (creatingConversation.current || committingRequest.current) return;
+    creatingConversation.current = true;
+    setCreating(true);
+    latestSetup.current?.abort();
+    stop();
+    clearError(); setFailure(undefined);
     try {
-      const conversation = await run("create_chat_conversation", { title: "MGR conversation" }) as { id: string };
-      setInitialMessages([]); setConversationId(conversation.id); setMessages([]); onOpenChange(true);
+      const requestId = newConversationRequest.current ??= crypto.randomUUID();
+      const conversation = await command(breweryId, "create_chat_conversation", { title: "MGR conversation" }, requestId, expectedContext) as { id: string };
+      newConversationRequest.current = undefined;
+      setReceipt(undefined); setInitialMessages([]); setConversationId(conversation.id); setMessages([]); onOpenChange(true);
     } catch (cause) { failed(cause, "Composer unavailable", () => void newChat()); }
+    finally { creatingConversation.current = false; setCreating(false); }
   }
 
   // Restores (or creates) the server-owned conversation for this actor/brewery
@@ -80,14 +95,17 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   // `signal` aborts when a newer load replaces this one.
   async function loadSetup(signal: AbortSignal) {
     try {
-      const setup = await loadComposerSetup((name, input, requestId, requestSignal) => run(name, input, requestId, undefined, requestSignal), setupConversationRequest, signal);
+      const setup = await loadComposerSetup((name, input, requestId, requestSignal) => command(breweryId, name, input, requestId, expectedContext, undefined, requestSignal), setupConversationRequest, signal);
       if (signal.aborted) return;
       setInitialMessages(setup.messages); setConversationId(setup.conversationId);
     } catch (cause) { if (!signal.aborted) failed(cause, "Composer unavailable", reloadSetup); }
   }
 
+  useEffect(() => () => latestSetup.current?.abort(), []);
+
   // Starts a setup load and supersedes the one in flight.
   function reloadSetup() {
+    if (creatingConversation.current) return;
     latestSetup.current?.abort();
     const load = latestSetup.current = new AbortController();
     setFailure(undefined);
@@ -95,6 +113,7 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   }
 
   function retry() {
+    if (movementFailure) { void commitProposal(); return; }
     if (failure) { failure.retry(); return; }
     if (error && readChatFailure(error, online).retryable && online) { clearError(); void regenerate(); }
   }
@@ -121,6 +140,9 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   // gets its own alert, not the conversation's Try again, which regenerates
   // the last AI turn rather than retrying the proposal.
   const { proposal, error: proposalError } = latestComposerProposal(messages);
+  const activeProposal = proposal && !receipt && proposal.previewToken !== dismissedPreviewToken ? proposal : undefined;
+  useLayoutEffect(() => { currentPreview.current = activeProposal?.previewToken; }, [activeProposal?.previewToken]);
+  const movementFailure = attemptedPreview === activeProposal?.previewToken ? movement.error : undefined;
   const transcript = messages.map((message) => ({ id: message.id, role: message.role === "user" ? "user" as const : "assistant" as const, content: composerMessageText(message) })).filter((message) => message.content);
   const streaming = status === "submitted" || status === "streaming";
   // conversationId is set only after mount, so sessionStorage is defined here.
@@ -135,24 +157,30 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   if (!online) chatFailure = CHAT_FAILURES.offline;
   if (!chatConfigured) chatFailure = CHAT_FAILURES.not_configured;
   const chatBlocked = !chatConfigured || !online || requestFailure?.code === "not_configured" || requestFailure?.code === "provider_access";
-  const errorMessage = !chatConfigured || !online ? chatFailure?.message : failure?.message ?? chatFailure?.message;
+  const errorMessage = !chatConfigured || !online ? chatFailure?.message : movementFailure ?? failure?.message ?? chatFailure?.message;
 
   async function commitProposal() {
-    if (!proposal || committing || !conversationId) return;
-    setCommitting(true); setFailure(undefined);
+    if (!activeProposal || currentPreview.current !== activeProposal.previewToken || committingRequest.current || creatingConversation.current || !conversationId) return;
+    committingRequest.current = true;
+    setFailure(undefined);
+    const { name, input, previewToken } = activeProposal;
+    setAttemptedPreview(previewToken);
+    // Save the exact preview and chat provenance before transport. The shared
+    // recovery panel can replay it even after a reload drops the proposal.
     try {
-      const result = await run(proposal.name, proposal.input, crypto.randomUUID(), { origin: "chat", conversationId, previewToken: proposal.previewToken }) as { id?: string };
-      setReceipt(result.id ? `Recorded · ${result.id}` : "Recorded");
-    } catch (cause) { failed(cause, "Could not record proposal", () => void commitProposal()); }
-    finally { setCommitting(false); }
+      await movement.run(name, input, data => {
+        const result = data as { id?: string };
+        setReceipt(result.id ? `Recorded · ${result.id}` : "Recorded");
+      }, { requestId: previewToken, provenance: { origin: "chat", conversationId, previewToken }, refresh: false });
+    } finally { committingRequest.current = false; }
   }
 
   return <>
-    <ComposerConversationView messages={transcript} onSetupRetry={chatConfigured && !conversationId ? reloadSetup : undefined} activity={chatConfigured && !conversationId && !failure && online ? COMPOSER_SETUP_ACTIVITY : status === "submitted" ? "Thinking…" : status === "streaming" ? "Responding…" : undefined} error={errorMessage} onRetry={chatConfigured && online && (failure || error && chatFailure?.retryable) ? retry : undefined} onNewChat={chatConfigured ? () => void newChat() : undefined} />
+    <ComposerConversationView messages={transcript} onSetupRetry={chatConfigured && !conversationId ? reloadSetup : undefined} activity={chatConfigured && !conversationId && !failure && online ? COMPOSER_SETUP_ACTIVITY : status === "submitted" ? "Thinking…" : status === "streaming" ? "Responding…" : undefined} error={errorMessage} onRetry={chatConfigured && online && !busy && (movementFailure || failure || error && chatFailure?.retryable) ? retry : undefined} onNewChat={chatConfigured && !busy ? () => void newChat() : undefined} />
     {proposalError && <p role="alert" className="rounded-md border border-destructive/40 bg-card p-3 text-sm">{proposalError}</p>}
-    {proposal && !receipt && proposal.previewToken !== dismissedPreviewToken && <ComposerProposalView effects={proposal.effects} warnings={proposal.warnings} openHref={movementFormHref(proposal.input, proposal.previewToken)} onOpen={() => onOpenChange(false)} onDismiss={() => setDismissedPreviewToken(proposal.previewToken)} onCommit={() => void commitProposal()} committing={committing} />}
+    {activeProposal && <ComposerProposalView effects={activeProposal.effects} warnings={activeProposal.warnings} openHref={movementFormHref(activeProposal.input, activeProposal.previewToken)} onOpen={() => onOpenChange(false)} onDismiss={() => { currentPreview.current = undefined; setDismissedPreviewToken(activeProposal.previewToken); }} onCommit={() => void commitProposal()} committing={committing} locked={busy} />}
     {receipt && <p role="status" className="rounded-md border bg-card p-3 text-sm font-medium">{receipt}</p>}
     {children}
-    <ComposerStripView actions={[{ value: "attention", label: "What needs attention?" }, { value: "inventory", label: "Check inventory" }, { value: "movement", label: "Record a movement" }]} onAction={(value) => setPrompt(value === "attention" ? "What needs my attention today?" : value === "inventory" ? "What inventory is available?" : "Help me record an inventory movement.")} onOutbox={onOutbox} outboxCount={outboxCount} promptRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={(text) => { if (!conversationId || chatBlocked) return; setPrompt(""); setReceipt(undefined); void sendMessage({ text }); }} disabled={!conversationId || chatBlocked || streaming || committing} disabledReason={chatBlocked ? chatFailure?.message : undefined} streaming={streaming} onStop={stop} />
+    <ComposerStripView actions={[{ value: "attention", label: "What needs attention?" }, { value: "inventory", label: "Check inventory" }, { value: "movement", label: "Record a movement" }]} onAction={(value) => setPrompt(value === "attention" ? "What needs my attention today?" : value === "inventory" ? "What inventory is available?" : "Help me record an inventory movement.")} onOutbox={onOutbox} outboxCount={outboxCount} promptRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={(text) => { if (!conversationId || chatBlocked || streaming || committingRequest.current || creatingConversation.current) return; setPrompt(""); setReceipt(undefined); void sendMessage({ text }); }} disabled={!conversationId || chatBlocked || streaming || busy} disabledReason={chatBlocked ? chatFailure?.message : undefined} streaming={streaming} onStop={stop} />
   </>;
 }

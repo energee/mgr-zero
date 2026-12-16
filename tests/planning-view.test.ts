@@ -58,7 +58,7 @@ describe("Planning view", () => {
     ]);
     // The heading names the vendor, so a row does not repeat it.
     expect(model.groups[1].rows[0].detail).not.toContain("Can Co");
-    expect(model.groups[1].rows[0].detail).toContain("7 day lead · buy by Oct 26, 2026");
+    expect(model.groups[1].rows[0].detail).toContain("7 business day lead · buy by Oct 26, 2026");
   });
 
   it("a vendor's purchase order covers its rows still in reach; a vendorless group drafts nothing (#1516)", () => {

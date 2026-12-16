@@ -56,7 +56,7 @@ describe("Oct 23 settings field validation (#1121)", () => {
     for (const leadDays of ["-3", "2.5", "Infinity", "NaN"]) expect(vendorFieldErrors({ email: "", phone: "", leadDays }).leadDays).toBeTruthy();
     const html = renderToStaticMarkup(createElement(VendorView, { model: { name: "Supplier", email: "notanemail", phone: "", terms: "Net 30", termsOptions: ["Net 30"], leadDays: "2.5", active: null } }));
     expectAssociatedError(html, "Email", "Enter a valid email address, such as name@example.com.");
-    expectAssociatedError(html, "Lead time (days)", "Enter a whole number of days, zero or more.");
+    expectAssociatedError(html, "Lead time (business days)", "Enter a whole number of business days, zero or more.");
   });
 
   // Send invite is withheld for an invalid email (#1488); the submit still refuses it.
@@ -96,12 +96,12 @@ describe("Oct 23 settings field validation (#1121)", () => {
     function Harness() { return tree = VendorView({ model, controls }); }
     const untouched = renderToStaticMarkup(createElement(Harness));
     expect(untouched).not.toContain('aria-invalid="true"');
-    const fields = elements(tree!).filter(node => ["Email", "Lead time (days)"].includes(String(node.props["aria-label"] ?? node.props.label)));
+    const fields = elements(tree!).filter(node => ["Email", "Lead time (business days)"].includes(String(node.props["aria-label"] ?? node.props.label)));
     expect(fields).toHaveLength(2);
     for (const field of fields) expect(field.props.onBlur).toBeTypeOf("function");
     const attempted = renderToStaticMarkup(createElement(VendorView, { model, controls, validationAttempted: true }));
     expectAssociatedError(attempted, "Email", "Enter a valid email address, such as name@example.com.");
-    expectAssociatedError(attempted, "Lead time (days)", "Enter a whole number of days, zero or more.");
+    expectAssociatedError(attempted, "Lead time (business days)", "Enter a whole number of business days, zero or more.");
     const invite = renderToStaticMarkup(createElement(InviteView, { buyer: false, email: "not-an-email", validationAttempted: true }));
     expectAssociatedError(invite, "Email", "Enter a valid email address, such as name@example.com.");
   });

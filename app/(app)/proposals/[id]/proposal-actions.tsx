@@ -15,32 +15,34 @@ import { proposalEdits, type ProposalViewModel } from "@/lib/mgr/proposal-view";
 
 export function ProposalDecision({ proposalId, model, title }: { proposalId: string; model: ProposalViewModel; title?: ReactNode }) {
   const router = useRouter();
-  const { busy, error, setError, run } = useCommandAction();
+  const { busy, blocked, pending, error, setError, run } = useCommandAction(proposalId);
   // null while the card reads as proposed; the typed text by field while it is being edited.
   const [values, setValues] = useState<Record<string, string> | null>(null);
-  const kind = (base: "p" | "g") => (busy ? `${base} disabled` as const : base);
+  const kind = (base: "p" | "g") => (busy || blocked ? `${base} disabled` as const : base);
   const approved = (data: unknown) => {
-    if ((data as { status?: string }).status === "failed") router.push(`/proposals/${proposalId}`);
-    else router.refresh();
+    if (title && data && typeof data === "object" && "status" in data && data.status === "failed") {
+      router.push(`/proposals/${proposalId}`);
+    } else router.refresh();
   };
   const approve = () => {
     const typed = values ? proposalEdits(model.rows, values) : { edits: {} };
     if ("error" in typed) return setError(typed.error);
     const { edits } = typed;
-    void run("approve_agent_proposal", { proposalId, edits }, approved, { refresh: false, target: proposalId });
+    void run("approve_agent_proposal", { proposalId, edits }, approved, { refresh: false });
   };
   const cancel = () => { setValues(null); setError(null); };
   const editing = values ? { values, change: (field: string, text: string) => setValues({ ...values, [field]: text }) } : undefined;
   return <ProposalCard model={model} title={title} editing={editing} actions={<>
     <CommandFormFooter>
-      {E.btn(values ? "Approve my version" : "Approve", kind("p"), undefined, approve)}
+      {model.canApprove && E.btn(values ? "Approve my version" : "Approve", kind("p"), undefined, approve)}
       {values
         ? E.btn("Cancel", kind("g"), undefined, cancel)
         : <>
           {model.canEdit && E.btn("Edit", kind("g"), undefined, () => setValues({}))}
-          {E.btn("Decline", kind("g"), undefined, () => void run("decline_agent_proposal", { proposalId }, undefined, { target: proposalId }))}
+          {E.btn("Decline", kind("g"), undefined, () => void run("decline_agent_proposal", { proposalId }))}
         </>}
     </CommandFormFooter>
+    {pending && E.note("A decision is unresolved. Check this proposal’s status before discarding the saved request.", "alert")}
     <CommandFormMessage error={error} />
   </>} />;
 }

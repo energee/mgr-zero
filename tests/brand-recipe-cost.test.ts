@@ -127,6 +127,20 @@ describe("get_brand_recipe_cost", () => {
     expect(await row()).toEqual({ cost_cents_per_bbl: 2000, uncosted_material_ids: [], unreceived_material_ids: [] });
   });
 
+  it("costs a typed price with a fraction of a cent unrounded, and rounds the barrel cost once", async () => {
+    const buyer = await makeStaffCtx(ctx.breweryId, "admin");
+    const { id } = await runCommand("upsert_material", {
+      name: "Fictional finings", category: "other", baseUom: "each", purchaseUom: "each", purchaseUomFactor: 1, purchaseUnitCostCents: 8.25,
+    }, buyer) as { id: string };
+    const [unit] = await unwrap(admin.from("material_unit_costs").select("unit_cost_cents").eq("material_id", id)) as { unit_cost_cents: number }[];
+    expect(Number(unit.unit_cost_cents)).toBe(8.25);
+    const other = (await runCommand("create_recipe", { name: "Finings only", brandId }, brewer)) as { id: string };
+    const v = (await runCommand("create_recipe_version", { recipeId: other.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 150, minutes: 60 }], brewhouseEfficiency: 0.8, yeastAttenuation: 0.8, ingredients: [{ materialId: id, perBblQty: 3, stage: "boil", timingMinutes: 10 }] }, brewer)) as { id: string };
+    // 3 × 8.25 = 24.75 cents a barrel, which rounds to 25; a price rounded to 8 cents first would give 24.
+    const costs = await unwrap(admin.from("recipe_version_costs").select("cost_cents_per_bbl").eq("recipe_version_id", v.id).single()) as { cost_cents_per_bbl: number };
+    expect(costs.cost_cents_per_bbl).toBe(25);
+  });
+
   it("is a Sales and Admin read", async () => {
     const warehouse = await makeStaffCtx(ctx.breweryId, "warehouse");
     await expect(runCommand("get_brand_recipe_cost", { brandId }, warehouse)).rejects.toMatchObject({ status: 403 });

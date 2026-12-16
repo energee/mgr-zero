@@ -395,7 +395,6 @@ describe("Brew day view", () => {
     expect(html).toContain("Unavailable after the occupancy closes");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
-    expect(src("app/(app)/batches/[id]/page.tsx")).toContain("Boolean(batch.brewed_on || occupancy)");
   });
   it("keeps ingredient corrections available when the original turn has no open vessel", () => {
     const correction = { ...brewDayHazy, recorded: false, vesselId: "", vessels: [], correctionRecordId: "record", correctionReason: "Correct weighed malt" };

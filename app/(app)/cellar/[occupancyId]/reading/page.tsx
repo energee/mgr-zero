@@ -37,8 +37,8 @@ const getOccupancyReadingPageData = cache(async function getOccupancyReadingPage
   return { brewery, ctx, occupancy, occupancies };
 });
 
-export default async function OccupancyReadingPage({ params, searchParams }: { params: Promise<{ occupancyId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
-  const [{ occupancyId }, { from }] = await Promise.all([params, searchParams]);
+export default async function OccupancyReadingPage({ params, searchParams }: { params: Promise<{ occupancyId: string }>; searchParams: Promise<{ from?: string | string[]; fixReading?: string | string[] }> }) {
+  const [{ occupancyId }, { from, fixReading }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, occupancy, occupancies } = await getOccupancyReadingPageData(occupancyId);
   const [readings, gravityUnit, vessels, overdueSince] = await Promise.all([
     runCommand("list_fermentation_readings", { occupancyId }, ctx),
@@ -52,7 +52,7 @@ export default async function OccupancyReadingPage({ params, searchParams }: { p
     <>
       <VesselPage params={Promise.resolve({ id: occupancy.vessel_id })} />
       <ReadingForm
-        key={occupancyId}
+        key={typeof fixReading === "string" ? `${occupancyId}:${fixReading}` : occupancyId}
         occupancyId={occupancyId}
         identity={readingIdentity(occupancy)}
         unit={gravityUnit.effective}

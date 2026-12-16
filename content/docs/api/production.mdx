@@ -333,6 +333,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_measurements", "input": {} }'
 ```
 
+## list_batch_packaging_runs [#list_batch_packaging_runs]
+
+`query` · admin, brewer, warehouse
+
+Every packaging run of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), each with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units, bbl_drawn and packaged_on, the day it was packaged (closed_at is only when it was recorded). Cans and kegs filled together are one run. search_entities finds the batch for an Admin or Brewer
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_packaging_runs", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_batches [#list_batches]
 
 `query` · admin, brewer

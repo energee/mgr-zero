@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { command } from "@/lib/commands/client";
-import { type CommandExecution, type Ctx, defineCommand } from "@/lib/commands/registry";
+import { classifyCommandFailure, command } from "@/lib/commands/client";
+import { type CommandExecution, type Ctx, defineCommand, UncertainCommandError } from "@/lib/commands/registry";
 import { POST } from "@/app/api/command/route";
 import { MAX_COMMAND_BODY_BYTES } from "@/lib/commands/request-limits";
 import { makeBrewery, makeStaff, seedCatalog, sql } from "./helpers";
@@ -57,6 +57,20 @@ describe("POST /api/command bearer auth", () => {
       preview: async () => ({ effects: [], warnings: [], version: {} }),
       handler: chatExecutionHandler,
     });
+  });
+
+  it("keeps an uncertain provider conflict distinct from a definitive refusal through HTTP", async () => {
+    executionHandler.mockRejectedValueOnce(new UncertainCommandError("Check the original request.", 409, "conflict"));
+    const response = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() }, adminToken));
+    expect(response.status).toBe(409);
+    expect(await response.clone().json()).toMatchObject({ error: { code: "conflict", outcomeUnknown: true } });
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    try {
+      const failure = await command(breweryId, "execution_metadata_probe", {}).catch(classifyCommandFailure);
+      expect(failure).toMatchObject({ kind: "unknown", status: 409, code: "conflict" });
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("enforces browser Origin and JSON media type before authenticated dispatch", async () => {
@@ -115,9 +129,9 @@ describe("POST /api/command bearer auth", () => {
   });
 
   it("serializes one UUID request id for a browser command action", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      json: async () => ({ ok: true, data: { created: true }, requestId: randomUUID(), correlationId: randomUUID() }),
-    });
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      ok: true, data: { created: true }, requestId: randomUUID(), correlationId: randomUUID(),
+    }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       await expect(command("brewery-id", "upsert_brand", { name: "Pils" }, undefined, {

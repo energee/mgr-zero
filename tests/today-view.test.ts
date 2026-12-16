@@ -34,6 +34,14 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("names the step that opens for a picked transfer without relabeling wholesale shipments", () => {
+    const picked = { ...item("o1", null, "ship_due"), subjectType: "order" as const, detail: "ship due · no ship date" };
+    const { rows } = toTodayViewProps({ items: [
+      { ...picked, href: "/orders/o1/complete" },
+      { ...picked, subjectId: "o2", href: "/orders/o2/ship" },
+    ] });
+    expect(rows.map(row => row.verb)).toEqual(["Complete transfer", "Ship"]);
+  });
   it("names each reason's state for the State column", () => {
     const model = toTodayViewProps({ items: [item("1", null, "pick_due"), item("2", null, "invoice_question")], timeZone, now });
     expect(model.rows.map((r) => r.state)).toEqual(["Pick due", "Question"]);
