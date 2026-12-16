@@ -726,6 +726,10 @@ describe("observed vendor lead time", () => {
     }[];
     expect(row.observed).toEqual([{ sent_via: "external", n: 10, avg_lead_days: 2, avg_first_lead_days: 2, avg_late_days: -1 }]);
     expect(row.lead_time_evidence.filter(po => po.receipts.some(receipt => receipt.received_on < po.ordered_on))).toHaveLength(2);
+    expect(row).toMatchObject({ receipt_date_discrepancy: true });
+    const listed = await runCommand("list_vendors_and_contracts", {}, own) as { id: string; receipt_date_discrepancy: boolean }[];
+    expect(listed.find(v => v.id === vendor.id)?.receipt_date_discrepancy).toBe(true);
+    expect(await runCommand("list_vendors_and_contracts", { vendorId: vendor.id }, ctx)).toEqual([]);
   });
 });
 
@@ -837,6 +841,7 @@ describe("vendor filters for the vendor page (#1586)", () => {
       lead_time_evidence: { id: string; status: string; ordered_on: string; receipts: { id: string; received_on: string }[] }[];
     }[];
     expect(vendor.observed).toMatchObject([{ n: 1, avg_lead_days: 0 }]);
+    expect(vendor).toMatchObject({ receipt_date_discrepancy: true });
     expect(vendor.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
       status: "partially_received", ordered_on: detail.ordered_on,
       receipts: [{ id: receipt.receipt_id, received_on: "2000-01-01" }],
@@ -850,6 +855,29 @@ describe("vendor filters for the vendor page (#1586)", () => {
     expect(completed.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
       status: "received", receipts: expect.arrayContaining([{ id: receipt.receipt_id, received_on: "2000-01-01" }]),
     });
+  });
+
+  it("flags a vendor whose only completed PO has an excluded receipt date on both list and detail", async () => {
+    const vendor = await runCommand("upsert_vendor", { name: "Only excluded receipt" }, own) as { id: string };
+    const material = await runCommand("upsert_material", {
+      name: "Only excluded malt", category: "malt", baseUom: "lb", purchaseUom: "lb",
+    }, own) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 1 }] }, own) as { id: string };
+    await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, own);
+    const wh = await seedLocation(own.breweryId, { name: "Only excluded receiving" });
+    const detail = await runCommand("get_purchase_order", { poId: po.id }, own) as { lines: { id: string }[] };
+    await runCommand("receive_purchase_order", {
+      poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2000-01-01",
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 1 }],
+    }, own);
+    for (const filter of [{}, { vendorId: vendor.id }, { q: "Only excluded" }]) {
+      const rows = await runCommand("list_vendors_and_contracts", filter, own) as { id: string; observed: unknown[]; receipt_date_discrepancy: boolean }[];
+      expect(rows.find(v => v.id === vendor.id)).toMatchObject({ observed: [], receipt_date_discrepancy: true });
+    }
+    const brewer = await makeStaffCtx(own.breweryId, "brewer");
+    expect(await runCommand("list_vendors_and_contracts", { vendorId: vendor.id }, brewer))
+      .toMatchObject([{ observed: [], receipt_date_discrepancy: true }]);
+    expect((await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, own) as { receipt_date_discrepancy: boolean }[])[0].receipt_date_discrepancy).toBe(false);
   });
 
   it("list_purchase_orders vendorId returns only that vendor's orders, open unless includeClosed", async () => {

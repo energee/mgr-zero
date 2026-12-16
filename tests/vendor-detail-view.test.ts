@@ -9,7 +9,7 @@ const contract = { id: "c1", contract_no: "CITRA-2026", material_name: "Citra", 
 const snapshot: VendorDetailSnapshot = {
   backHref: "/vendors",
   vendor: {
-    key: "hop-supply", name: "Fictional Hop Supply", active: true, lead_time_days: 7, email: "orders@hop-supply.example", phone: "509-555-0142", payment_terms: "net30",
+    key: "hop-supply", name: "Fictional Hop Supply", active: true, lead_time_days: 7, receipt_date_discrepancy: false, email: "orders@hop-supply.example", phone: "509-555-0142", payment_terms: "net30",
     observed: [{ sent_via: "mailto", n: 4, avg_lead_days: 6.5 }],
     contracts: [contract],
   },
@@ -38,23 +38,23 @@ describe("toVendorDetailViewProps", () => {
     ]);
   });
 
-  it("leaves out a missing email or phone and says when no order has been received", () => {
+  it("leaves out a missing email or phone and says when no completed order is eligible", () => {
     const model = toVendorDetailViewProps({ ...snapshot, vendor: { ...snapshot.vendor, email: null, phone: null, observed: [], lead_time_days: null, active: false } });
     expect(model.facts).toEqual([
       ["Status", "Inactive"],
       ["Terms", "Net 30"],
       ["Planning lead time", "Not set"],
-      ["Observed lead time", "No received orders yet"],
+      ["Observed lead time", "No valid completed orders yet"],
     ]);
   });
 
-  it("preserves a negative observation, its configured planning days and authorized date evidence", () => {
-    const vendor = { ...snapshot.vendor, observed: [{ sent_via: "external", n: 1, avg_lead_days: -11 }], lead_time_evidence: [
+  it("flags excluded receipt dates without claiming there are no received orders, and keeps authorized evidence", () => {
+    const vendor = { ...snapshot.vendor, receipt_date_discrepancy: true, observed: [], lead_time_evidence: [
       { id: "po4", po_no: 4, status: "partially_received", ordered_on: "2026-12-12", sent_via: "external", receipts: [{ id: "receipt", received_on: "2026-12-02" }] },
     ] };
     const model = toVendorDetailViewProps({ ...snapshot, vendor });
     expect(model.facts).toContainEqual(["Planning lead time", "7 days"]);
-    expect(model.facts).toContainEqual(["Observed lead time", "Date discrepancy: -11 days over 1 order sent outside MGR", "/vendors/hop-supply#lead-time-evidence"]);
+    expect(model.facts).toContainEqual(["Observed lead time", "Date discrepancy: No valid completed orders yet", "/vendors/hop-supply#lead-time-evidence"]);
     expect(model.leadEvidence.warning).toBe(true);
     expect(model.leadEvidence.orders[0]).toMatchObject({
       title: "PO-0004", sent: "Dec 12, 2026", discrepancy: true,
@@ -64,6 +64,14 @@ describe("toVendorDetailViewProps", () => {
     const brewer = toVendorDetailViewProps({ ...snapshot, vendor, purchaseOrders: null });
     expect(brewer.leadEvidence.orders[0].receipts[0].href).toBeUndefined();
     expect(brewer.leadEvidence.orders[0].receipts[0].date).toBe("Dec 2, 2026");
+  });
+
+  it("warns about discrepancies outside the recent evidence while preserving the eligible average", () => {
+    const model = toVendorDetailViewProps({ ...snapshot, vendor: {
+      ...snapshot.vendor, receipt_date_discrepancy: true, lead_time_evidence: [],
+    } });
+    expect(model.facts).toContainEqual(["Observed lead time", "Date discrepancy: 6.5 days over 4 orders sent from a mail client", "/vendors/hop-supply#lead-time-evidence"]);
+    expect(model.leadEvidence.warning).toBe(true);
   });
 
   it("does not flag same-day or later receipt dates as discrepancies", () => {

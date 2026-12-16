@@ -25,8 +25,8 @@ export function VendorDetailView({ model, editAction, linkRows }: {
       <details id="lead-time-evidence" open={model.leadEvidence.warning || undefined}>
         <summary className="cursor-pointer text-sm font-medium">{model.leadEvidence.warning ? "Date discrepancy · Check receipt and sent dates" : "Inspect lead-time date evidence"}</summary>
         <div className="mt-3 flex flex-col gap-3">
-          {model.leadEvidence.warning && E.info("A recorded receipt predates the date its order was marked sent. Review the dates before using this as a transit-time comparison. Raw history and averages are unchanged.")}
-          {E.info("The average uses the last 10 completed orders, grouped by how they were sent, from marked sent to last receipt. The recent partial orders below are separate; they are not included in that average. Receipt corrections remain in history.")}
+          {model.leadEvidence.warning && E.info("A recorded receipt predates the date its order was marked sent. That order is excluded from the average; its raw history is kept. Review the receipt and sent dates.")}
+          {E.info("The average uses the last 10 completed orders with valid receipt dates, grouped by how they were sent, from marked sent to last receipt. The recent partial orders below are separate; they are not included in that average. Receipt corrections remain in history.")}
           {model.leadEvidence.orders.length ? model.leadEvidence.orders.map(order => <section key={order.key} aria-label={`${order.title} date evidence`}>
             {E.row(order.title, order.status, order.discrepancy ? "Receipt before marked sent" : "", order.discrepancy ? "w" : "")}
             {E.fld("Marked sent", order.sent)}
