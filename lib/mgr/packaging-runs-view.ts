@@ -3,6 +3,7 @@ import { bblExact } from "@/lib/volume";
 import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
+import { packagingPhase } from "./production-workflow";
 
 export type PackagingRunSnapshot = {
   id: string;
@@ -99,7 +100,7 @@ function againstPlan(run: PackagingRunSnapshot): Pick<PackagingRunRowView, "pack
 
 /** "Sep 4, 2026 · 2 runs · 14.5 bbl packaged" for one planned day's finished runs. */
 function dayHeading(day: PackagingRunSnapshot[]) {
-  const closed = day.filter(run => run.closed_at && !run.cancelled_at);
+  const closed = day.filter(run => packagingPhase(run, Boolean(run.vessel_name)) === "closed");
   const bbl = packagedBbl(closed.flatMap(run => run.outputs ?? []));
   return [
     formatDate(day[0].planned_on),
@@ -128,27 +129,31 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
     quantity: outputWords(run.planned ?? []) ?? String(run.qty_planned),
     href,
   };
+  const phase = packagingPhase(run, Boolean(run.vessel_name));
   // Finished runs open their record without suggesting they can be reopened.
-  if (run.cancelled_at) return { ...common, status: "Cancelled" };
-  if (run.closed_at) return {
+  if (phase === "cancelled") return { ...common, status: "Cancelled" };
+  if (phase === "closed") return {
     ...common,
     status: "Closed",
     output: outputWords(run.outputs ?? []),
     kegPercent: kegPercent(run.outputs ?? []),
     ...againstPlan(run),
   };
-  const verb = shortfall ? "Resolve" : run.started_at ? "Close" : run.vessel_name ? "Start" : "Pick source";
+  const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,
-    overdue: !run.started_at && run.planned_on < today,
+    overdue: phase !== "started" && run.planned_on < today,
     shortfall,
     verb,
-    tone: shortfall || run.started_at ? "attention" : "info",
+    tone: shortfall || phase === "started" ? "attention" : "info",
   };
 }
 
 /** A closed or cancelled run is history; everything else is still upcoming. */
-const finished = (run: PackagingRunSnapshot) => !!(run.closed_at || run.cancelled_at);
+function finished(run: PackagingRunSnapshot): boolean {
+  const phase = packagingPhase(run, Boolean(run.vessel_name));
+  return phase === "closed" || phase === "cancelled";
+}
 
 /** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date.
  *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.

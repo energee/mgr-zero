@@ -1,9 +1,10 @@
 // lib/mgr/new-po-view.ts — view-model for New PO and Edit PO, its per-line
 // field errors, its Expected prefill and the note saying where it came from,
 // line and PO totals, and what its Save draft still needs.
-import { toCents } from "@/lib/mgr/money";
+import { addBusinessDays } from "@/lib/mgr/business-days";
+import { decimalsError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { plural } from "@/lib/mgr/plural";
-import { fromTicks, MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isPastDay } from "@/lib/date-format";
 
@@ -30,19 +31,16 @@ export type NewPoViewModel = {
 };
 
 /** Expected once a vendor is picked: the brewery's `today` plus the vendor's
- *  typed lead time, or blank when it has none (#1584). Still editable. */
+ *  typed lead time in business days, or blank when it has none (#1584). Still editable. */
 export function expectedFromLeadTime(today: string, leadDays: number | null): string {
-  if (leadDays === null) return "";
-  const day = new Date(`${today}T00:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + leadDays);
-  return day.toISOString().slice(0, 10);
+  return leadDays === null ? "" : addBusinessDays(today, leadDays);
 }
 
 /** Where Expected came from, while it still holds the prefill expectedFromLeadTime gave
  *  the picked vendor; undefined once the date is changed or the vendor has no lead time. */
 export function leadTimeNote(today: string, expected: string, vendor: { name: string; lead_time_days: number | null } | undefined): string | undefined {
   if (!vendor || vendor.lead_time_days === null || expected !== expectedFromLeadTime(today, vendor.lead_time_days)) return undefined;
-  return `Today plus ${plural(vendor.lead_time_days, "day")}: the lead time set on ${vendor.name}.`;
+  return `Today plus ${plural(vendor.lead_time_days, "business day")}: the lead time set on ${vendor.name}.`;
 }
 
 /** A line's cost once its material changes. A cost the user typed stays. A blank cost, or one
@@ -54,12 +52,13 @@ export function costOnMaterialPick(cost: string, oldContractCost: string, newCon
 
 /** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */
 export function poLineCents(line: { qty: number | string; cost: string }): number | undefined {
-  // Shift the decimal before parsing, as in toCents. The stored quantity
-  // rounds to four places first; the line amount rounds to cents second.
+  // Quantity in ten-thousandths times price in ten-thousandths of a cent is an
+  // exact BigInt in hundred-millionths of a cent, rounded once (half up) to the cent.
   const ticks = Number(`${String(line.qty).trim()}e4`);
-  const cents = toCents(line.cost);
+  const cents = toCents(line.cost, PRICE_DECIMALS);
   if (!Number.isFinite(ticks) || ticks <= 0 || cents === undefined || !Number.isFinite(cents) || cents < 0) return undefined;
-  return Math.round(fromTicks(Math.round(ticks) * cents));
+  const units = BigInt(Math.round(ticks)) * BigInt(Math.round(cents * 1e4));
+  return Number((units + BigInt(5e7)) / BigInt(1e8));
 }
 
 /** The PO's total in cents, or undefined while any line has no amount (poLineCents). */
@@ -80,10 +79,13 @@ export function pastExpectedWarning(date: string, today?: string): string | unde
 
 /** A typed value the PO cannot take, shown under its own field. A blank field
  *  is not an error: the quantity is then missing (newPoReason), and the cost
- *  is optional. Decimals stay valid: quantities are fractional purchase units
- *  and a cost rounds to cents. The maximums are the columns' storage bounds:
- *  qty_ordered and qty_committed are numeric(14,4), unit cost is int cents. */
-export function poLineErrors(line: { qty: number | string; cost: string }): { qty?: string; cost?: string } {
+ *  is optional. Decimals stay valid: quantities are fractional purchase units.
+ *  A PO line or receipt passes PRICE_DECIMALS, so its cost may carry four
+ *  places of a cent and no more; a contract's cost, stored as int cents,
+ *  passes nothing and rounds to cents. The maximums are the columns' storage
+ *  bounds: qty_ordered and qty_committed are numeric(14,4), a cost at most
+ *  PG_INT_MAX cents. */
+export function poLineErrors(line: { qty: number | string; cost: string }, costDecimals?: typeof PRICE_DECIMALS): { qty?: string; cost?: string } {
   const qty = Number(line.qty);
   const cost = Number(line.cost);
   let qtyError: string | undefined;
@@ -91,13 +93,14 @@ export function poLineErrors(line: { qty: number | string; cost: string }): { qt
   else if (qty > MATERIAL_QTY_MAX) qtyError = "Enter a quantity no greater than 9,999,999,999.9999.";
   let costError: string | undefined;
   if (line.cost !== "" && !(cost >= 0)) costError = "Enter a cost of zero or more.";
-  else if ((toCents(line.cost) ?? 0) > PG_INT_MAX) costError = "Enter a cost no greater than $21,474,836.47.";
+  else if (costDecimals) costError = decimalsError(line.cost, costDecimals);
+  if (!costError && (toCents(line.cost, costDecimals) ?? 0) > PG_INT_MAX) costError = "Enter a cost no greater than $21,474,836.47.";
   return { ...(qtyError && { qty: qtyError }), ...(costError && { cost: costError }) };
 }
 
 /** What Save draft waits for: a vendor and, on every line, a material, a
- *  quantity above zero, a unit cost of zero or more, both within their
- *  column limits and typed without exponent notation. */
+ *  quantity above zero, a unit cost of zero or more to six decimal places,
+ *  both within their column limits and typed without exponent notation. */
 export function newPoReason({ vendor, lines }: { vendor: string; lines: { materialId?: string; qty: number | string; cost: string }[] }): string | null {
   const missing: string[] = [];
   if (!vendor) missing.push("a vendor");
@@ -105,7 +108,7 @@ export function newPoReason({ vendor, lines }: { vendor: string; lines: { materi
   if (lines.some(line => numberNotationError(String(line.qty)) || numberNotationError(line.cost))) missing.push("decimal numbers, not exponent notation");
   if (lines.some(line => !(Number(line.qty) > 0))) missing.push("a quantity above zero on each line");
   else if (lines.some(line => poLineErrors(line).qty)) missing.push("a quantity no greater than 9,999,999,999.9999 on each line");
-  if (lines.some(line => poLineErrors(line).cost)) missing.push("a unit cost from $0 to $21,474,836.47");
+  if (lines.some(line => poLineErrors(line, PRICE_DECIMALS).cost)) missing.push("a unit cost from $0 to $21,474,836.47, with at most six decimal places");
   return submitReason(missing);
 }
 

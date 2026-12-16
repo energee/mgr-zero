@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { admin, asUser, channelId, ins, insertFixture, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { boundToolResult } from "@/lib/chat/agent";
 import { defaultWorkKinds, type WorkRow } from "@/lib/commands/landings";
 import "@/lib/commands/all";
 
@@ -218,9 +219,24 @@ describe("list_work", () => {
     const open = await ins("routes", { brewery_id: b.id, name: "Tuesday", delivery_date: "2026-09-09" });
     await ins("routes", { brewery_id: b.id, name: "Done", delivery_date: "2026-09-01", departed_at: "2026-09-01T08:00:00Z", returned_at: "2026-09-01T17:00:00Z" });
     const routes = (await runCommand("list_work", {}, adminCtx) as WorkRow[]).filter((r) => r.kind === "routes");
-    expect(routes).toEqual([expect.objectContaining({ id: open.id, label: "Tuesday", detail: "0 stops · Sep 9, 2026", href: `/routes/${open.id}`, verb: "Depart", dueAt: "2026-09-09" })]);
+    expect(routes).toEqual([expect.objectContaining({ id: open.id, label: "Tuesday", detail: "0 stops · Sep 9, 2026", href: `/routes/${open.id}`, verb: "Assign", dueAt: "2026-09-09" })]);
+    expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ id: open.id, verb: "View route" }));
     expect(all.every((r) => typeof r.label === "string" && typeof r.verb === "string")).toBe(true);
   });
+});
+
+it("distinguishes an empty queue from a completed action on a new brewery's actual reads", async () => {
+  const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
+  const reads = {
+    list_orders: "no_orders_on_page", list_routes: "no_matching_routes", list_stock_transfers: "no_matching_transfers",
+    list_batches: "no_matching_batches", list_occupancies: "empty", list_packaging_runs: "no_open_runs",
+    list_invoices: "empty", list_purchase_orders: "no_purchase_orders", get_atp: "no_stock",
+    get_square_connected: "disconnected", get_first_run_state: "setup_required",
+  };
+  for (const [name, state] of Object.entries(reads)) {
+    const result = boundToolResult(await runCommand(name, {}, owner), { name, ctx: owner });
+    expect(result.workflow?.state, name).toBe(state);
+  }
 });
 
 describe("get_first_run_state", () => {

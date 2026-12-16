@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { repackFooter, RepackView } from "@/components/mgr/views/repack";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { repackReason, soleRepackLot, toRepackView } from "@/lib/mgr/repack-view";
+import { repackChildQuantity, repackReason, soleRepackLot, toRepackView } from "@/lib/mgr/repack-view";
 
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
@@ -44,7 +44,7 @@ export function RepackForm({ locations, bins, parents, formatsHref, autoOpen = f
   const chosenLot = lotId || soleRepackLot(stock, parentSkuId, binId);
   const form = useCommandForm("record_repack", {
     defaultOpen: autoOpen,
-    build: () => ({ locationId, binId, parentSkuId, parentQty: Number(qty), childSkuId: child?.skuId ?? "", childQty: Number(qty) * (child?.quantity ?? 0), lotId: chosenLot || undefined }),
+    build: () => ({ locationId, binId, parentSkuId, parentQty: Number(qty), childSkuId: child?.skuId ?? "", childQty: repackChildQuantity(Number(qty), child?.quantity ?? 0) ?? 0, lotId: chosenLot || undefined }),
     reset: () => { setLocationId(""); setBinId(""); setParentSkuId(""); setLotId(""); setQty(""); setStock([]); setStockError(null); setSubmitted(false); },
     // The form closes on success and Packaging lists runs, not stock.
     onSuccess: () => toast.success("Repack recorded"),

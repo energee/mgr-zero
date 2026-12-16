@@ -321,6 +321,8 @@ describe("/api/mcp", () => {
     const { body } = await tool(token, "get_started");
     expect(body.breweries).toEqual([{ id: breweryId, name: "Mcp Brewing", timezone: "America/New_York", roles: ["admin"] }]);
     expect(body.today).toEqual([]);
+    expect(body.todayTruncated).toBe(false);
+    expect(body.workflow).toEqual({ state: "nothing_waiting", actions: [] });
   });
 
   it("finds operations by words in their name or description", async () => {
@@ -361,6 +363,16 @@ describe("/api/mcp", () => {
   it("will not describe what the agent cannot run", async () => {
     expect((await tool(token, "describe_operation", { name: "get_qbo_connection" })).body.code).toBe("agent_not_allowed");
     expect((await tool(token, "describe_operation", { name: "update_staff_role" })).body.code).toBe("agent_not_allowed");
+  });
+
+  it("suggests only proposals that the signed-in person's agent can make", async () => {
+    const { body } = await tool(token, "run_query", { name: "get_first_run_state" });
+    expect(body.data).toMatchObject({ hasLocation: false, hasBrand: false });
+    expect(body.workflow.actions).toContainEqual(expect.objectContaining({ command: "create_location", mode: "propose" }));
+    const sales = await connectAgent((await makeStaff(breweryId, "sales")).email);
+    const { body: limited } = await tool(sales.token, "run_query", { name: "get_first_run_state" });
+    expect(limited.workflow.attention).toContain("location_required");
+    expect(limited.workflow.actions).toMatchObject([{ command: "upsert_brand", mode: "propose" }]);
   });
 
   it("runs a query its person's roles allow, defaulting a single brewery", async () => {

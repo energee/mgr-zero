@@ -323,8 +323,10 @@ export class SquareClient {
     });
     const data: unknown = await response.json().catch(() => null);
     if (!response.ok) throw new SquareProviderError(terminalAuthorization(response.status, data), response.status, "api_response");
-    if (!data || typeof data !== "object") throw unavailable();
-    return data as Record<string, unknown>;
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw unavailable();
+    const row = data as Record<string, unknown>;
+    if (row.errors !== undefined && (!Array.isArray(row.errors) || row.errors.length > 0)) throw unavailable();
+    return row;
   }
 
   async listLocations(accessToken: string, merchantId: string): Promise<SquareLocation[]> {
@@ -836,12 +838,13 @@ function normalizeSquareOrders(
     for (const rawLine of order.line_items as unknown[] ?? []) add(rawLine, "sale", null);
     if (order.returns !== undefined && !Array.isArray(order.returns)) throw invalidSquareOrder(externalOrderId, "returns");
     for (const rawReturn of order.returns as unknown[] ?? []) {
-      const returned = rawReturn && typeof rawReturn === "object" ? rawReturn as Record<string, unknown> : null;
-      const sourceOrderId = text(returned?.source_order_id);
-      if (returned?.return_line_items !== undefined && !Array.isArray(returned.return_line_items)) {
+      if (!rawReturn || typeof rawReturn !== "object" || Array.isArray(rawReturn)) throw invalidSquareOrder(externalOrderId, "returns");
+      const returned = rawReturn as Record<string, unknown>;
+      const sourceOrderId = text(returned.source_order_id);
+      if (returned.return_line_items !== undefined && !Array.isArray(returned.return_line_items)) {
         throw invalidSquareOrder(externalOrderId, "returns.return_line_items");
       }
-      for (const rawLine of returned?.return_line_items as unknown[] ?? []) add(rawLine, "return", sourceOrderId);
+      for (const rawLine of returned.return_line_items as unknown[] ?? []) add(rawLine, "return", sourceOrderId);
     }
   }
   return { orders, facts };

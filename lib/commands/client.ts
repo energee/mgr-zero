@@ -1,7 +1,7 @@
 // lib/commands/client.ts — the one way client components mutate anything.
 // Callers may retain a request ID for an unchanged failed submission; ordinary
 // three-argument calls still generate one UUID per invocation.
-import type { CommandContextExpectation, CommandOrigin } from "./registry";
+import type { CommandContextExpectation, CommandOrigin, PublicError } from "./registry";
 import type { InputIssue } from "./field-errors";
 import { canRetireCommandFailure } from "./failure";
 
@@ -11,7 +11,7 @@ function notifyDataChanged(breweryId: string) {
 }
 
 export class CommandResponseError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string, readonly issues?: InputIssue[]) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string, readonly issues?: InputIssue[], readonly outcomeUnknown?: true) { super(message); }
 }
 
 export type CommandFailureDetail = {
@@ -22,14 +22,14 @@ export type CommandFailureDetail = {
   issues?: InputIssue[];
 };
 
-export function classifyCommandFailure(error: unknown): CommandFailureDetail {
+export function classifyCommandFailure(error: unknown, resumed = false): CommandFailureDetail {
   const value = error as { message?: unknown; status?: unknown; code?: unknown } | null;
   const status = typeof value?.status === "number" ? value.status : undefined;
   const code = typeof value?.code === "string" ? value.code : undefined;
   // A rejection that is not an Error (a thrown string or bare object) has no
   // safe text of its own; show customer copy, never the internal command name (#762).
   const message = error instanceof Error ? error.message : "The request did not finish. Try again.";
-  const definitive = canRetireCommandFailure(status ?? 0, false, code);
+  const definitive = !(error instanceof CommandResponseError && error.outcomeUnknown) && canRetireCommandFailure(status ?? 0, resumed, code);
   return { message, kind: definitive ? "definitive" : "unknown", ...(status === undefined ? {} : { status }), ...(code ? { code } : {}), ...(error instanceof CommandResponseError && error.issues ? { issues: error.issues } : {}) };
 }
 
@@ -46,10 +46,11 @@ export async function command(breweryId: string, name: string, input: unknown, r
     if (!signal) notifyDataChanged(breweryId);
     throw error;
   });
-  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; error?: { message?: string; code?: string; issues?: InputIssue[] } } | null;
+  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; error?: Partial<PublicError> } | null;
   // Successful query envelopes omit requestId. Unknown outcomes may have
   // committed, so invalidate on failures too; never automatically retry writes.
-  if ((!signal && !json?.ok) || (json?.ok && json.requestId)) notifyDataChanged(breweryId);
+  const validStatus = res.status >= 200 && res.status < 300;
+  if ((!signal && (!json?.ok || !validStatus)) || (validStatus && json?.ok && json.requestId)) notifyDataChanged(breweryId);
   // Proxies and gateways can answer with HTML or an empty body; only trust the envelope.
   // A lapsed session answers 401: the Session expired screen (login) takes over; queued writes are Program 15.
   // ponytail: the transport navigates because no shell-level session handler exists yet; a typed
@@ -59,7 +60,7 @@ export async function command(breweryId: string, name: string, input: unknown, r
     location.assign(new URL(back, location.origin).href);
     throw new CommandResponseError("session expired", 401);
   }
-  if (typeof json?.ok !== "boolean") throw new Error(`malformed response (${res.status})`);
-  if (!json.ok) throw new CommandResponseError(json.error?.message ?? `request failed (${res.status})`, res.status, json.error?.code, json.error?.issues);
+  if (typeof json?.ok !== "boolean" || json.ok && !validStatus) throw new Error(`malformed response (${res.status})`);
+  if (!json.ok) throw new CommandResponseError(json.error?.message ?? `request failed (${res.status})`, res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
   return json.data;
 }

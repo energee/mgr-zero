@@ -1,20 +1,28 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "@/lib/agent/operations";
+import { queryWorkflow, WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { requireAdmission } from "@/lib/commands/admission";
 import { CommandError, previewCommand, runCommand, type CommandPreview, type Ctx } from "@/lib/commands/registry";
 
 const MAX_ROWS = 50;
 const MAX_RESULT_CHARS = 20_000;
 
-export function boundToolResult(value: unknown) {
-  const data = Array.isArray(value) ? value.slice(0, MAX_ROWS) : value;
-  const returned = Array.isArray(data) ? data.length : undefined;
+export function boundToolResult(value: unknown, query?: { name: string; ctx: Ctx }) {
   const truncated = Array.isArray(value) && value.length > MAX_ROWS;
-  if (JSON.stringify(data).length > MAX_RESULT_CHARS) {
-    return { data: null, returned: 0, truncated: true, message: "Narrow the request before trying again." };
+  const data = truncated ? value.slice(0, MAX_ROWS) : value;
+  const returned = Array.isArray(data) ? data.length : undefined;
+  const size = JSON.stringify(data).length;
+  if (size > MAX_RESULT_CHARS) {
+    return { data: null, returned: 0, truncated: true, message: "Narrow the request before trying again.", workflow: undefined };
   }
-  return { data, returned, truncated, observedAt: new Date().toISOString() };
+  // Guidance must never displace a previously readable result, or imply
+  // that the first 50 rows describe the entire query.
+  const workflow = query && !truncated ? queryWorkflow(query.ctx, query.name, data) : undefined;
+  return {
+    data, returned, truncated, observedAt: new Date().toISOString(),
+    ...(workflow && size + JSON.stringify(workflow).length <= MAX_RESULT_CHARS && { workflow }),
+  };
 }
 
 /** What the agent proposes for a previewed command. Distinct from lib/composer/state's
@@ -38,7 +46,7 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
       execute: async ({ name }) => describeOperation(operations, name),
     }),
     run_query: tool({
-      description: "Run one MGR read by name, such as get_today.",
+      description: `Run one MGR read by name, such as get_today. ${WORKFLOW_GUIDE}`,
       inputSchema: z.object({
         name: z.string().describe("The query to run"),
         input: z.record(z.string(), z.unknown()).optional().describe("The query's input"),
@@ -49,7 +57,7 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
           throw new CommandError(`Ask MGR cannot run ${name}`, 403, "agent_not_allowed");
         }
         await requireAdmission(ctx.db);
-        return boundToolResult(await runCommand(name, input ?? {}, ctx));
+        return boundToolResult(await runCommand(name, input ?? {}, ctx), { name, ctx });
       },
     }),
     ...Object.fromEntries(writes.map((definition) => [definition.name, tool({

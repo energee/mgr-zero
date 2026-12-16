@@ -10,6 +10,7 @@ import type { AccountingViewModel, QboSyncStatus } from "@/lib/mgr/accounting-vi
 import type { QboStaffInvoiceLink } from "@/lib/mgr/qbo-ui";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
+import { qboSyncDecision } from "@/lib/mgr/connections-workflow";
 
 export function QboStaffInvoiceLinkView({ link }: { link: QboStaffInvoiceLink | null | undefined }) {
   if (link === null) return null;
@@ -25,6 +26,7 @@ export function QboStaffInvoiceLinkView({ link }: { link: QboStaffInvoiceLink | 
 export function QboSyncView({ busy = false, disabled = false, error, onSync, status }: { busy?: boolean; disabled?: boolean; error?: string | null; onSync?: () => void; status?: QboSyncStatus }) {
   // Failure history stores only time and operator; the view writes its own copy, and retry guidance follows the saved identity.
   const latest = status?.latest && (!status.latest.completed || status.latest.superseded) ? status.latest : null;
+  const decision = qboSyncDecision(status, !disabled);
   return <div className="flex flex-col gap-2">
     <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
@@ -32,13 +34,13 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
         <p className="text-sm text-muted-foreground">Payment status may be stale until you complete a manual sync.</p>
       </div>
       <div className="flex flex-col md:shrink-0">
-        {E.submit(status?.retryRequestId ? "Retry saved sync" : "Sync QuickBooks", { type: "button", submitting: busy, busy: "Syncing…", reason: disabled ? "Connect or reconnect QuickBooks before syncing payments." : null, onClick: onSync })}
+        {E.submit(decision.label, { type: "button", submitting: busy, busy: "Syncing…", reason: disabled ? decision.recovery : null, onClick: onSync })}
       </div>
     </div>
     {latest && E.fld("Latest sync activity", `${latest.at} · ${latest.operator} · ${latest.superseded ? "superseded · no payment changes applied" : "not completed"}`)}
-    {latest?.superseded && E.info("The saved batch was superseded. Start a new manual sync to read current payment status.", "alert")}
+    {decision.state === "superseded" && E.info(decision.note, "alert")}
     {status?.latestFailure && E.note(`Latest failed attempt: ${status.latestFailure.at} · ${status.latestFailure.operator}. Sync not completed for that attempt.`, "alert")}
-    {status?.retryRequestId && E.info(disabled ? "QuickBooks must be reconnected before you retry the saved batch." : "Retry saved sync keeps your original invoice set and request identity.")}
+    {decision.state === "retry_pending" && E.info(decision.note)}
     <CommandFormMessage error={error} />
   </div>;
 }

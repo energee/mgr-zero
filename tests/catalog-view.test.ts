@@ -2,6 +2,7 @@ import { nameWithAlias } from "../lib/mgr/labels";
 // tests/catalog-view.test.ts — Catalog family adapters plus HTML.
 // Views own no sample data.
 import { readFileSync } from "node:fs";
+import { cappedDb } from "./capped-db";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -228,6 +229,15 @@ describe("Catalog view", () => {
     expect(category?.value).toBe(UNCATEGORIZED);
     // Category names are trimmed, so none can equal the pick's own value.
     expect(UNCATEGORIZED.trim()).not.toBe(UNCATEGORIZED);
+  });
+
+  it("keeps brands beyond the first response available for editing", async () => {
+    const brands = Array.from({ length: 1001 }, (_, n) => ({
+      id: String(n), name: `Beer ${String(n).padStart(4, "0")}`, brewery_id: "b", price_group_id: null, "colas.kind": "cola",
+    }));
+    const ctx: Ctx = { db: cappedDb({ brands }), userId: "u", breweryId: "b", roles: ["admin"] };
+    const result = await runCommand("list_brands", {}, ctx);
+    expect(result).toContainEqual(expect.objectContaining({ id: "1000", name: "Beer 1000", pours: [] }));
   });
 
   it("list_brands asks for brands with no category, ahead of one category", async () => {

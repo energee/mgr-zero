@@ -29,7 +29,7 @@ export const newPoDraft: NewPoViewModel = {
     { id: "hulls", name: "Rice hulls · 50 lb", purchase_uom: "bag", lot_tracked: false },
   ],
   expected: "2026-09-10",
-  expectedNote: "Today plus 7 days: the lead time set on Fictional Malt Supply.",
+  expectedNote: "Today plus 7 business days: the lead time set on Fictional Malt Supply.",
   lines: [
     { key: "malt", materialId: "malt", qty: 40, cost: "28.50", lot: "CM-26-4410" },
     { key: "citra", materialId: "citra", qty: 4, cost: "9.40", lot: "2026-CIT-77" },

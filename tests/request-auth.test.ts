@@ -30,7 +30,7 @@ import { buildContext } from "@/lib/commands/context";
 import { runCommand } from "@/lib/commands/registry";
 import { POST } from "@/app/api/command/route";
 import { publicEnv } from "@/lib/env/public";
-import { acceptInvite, login } from "@/app/(auth)/actions";
+import { acceptInvite, approveAgent, login } from "@/app/(auth)/actions";
 import { createServerClient } from "@/lib/supabase/server";
 import LoginPage from "@/app/(auth)/login/page";
 import PortalLoginPage from "@/app/(auth)/portal/login/page";
@@ -59,6 +59,20 @@ async function signInAs(email: string, fetch: typeof globalThis.fetch) {
 }
 
 describe("request authentication", () => {
+  it("rechecks outside-agent access when consent is submitted after a brewery disabled it", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaff(brewery.id);
+    request.db = await signInAs(staff.email, globalThis.fetch);
+    sql(`update breweries set agents_enabled = true where id = '${brewery.id}'`);
+    expect(await runCommand("list_my_agent_breweries", {}, await buildContext())).toMatchObject([{ agentsEnabled: true }]);
+    sql(`update breweries set agents_enabled = false where id = '${brewery.id}'`);
+    const approve = vi.spyOn(request.db.auth.oauth, "approveAuthorization");
+    const form = new FormData();
+    form.set("authorizationId", "stale");
+    await expect(approveAgent(form)).rejects.toThrow("redirect:/oauth/consent?authorization_id=stale");
+    expect(approve).not.toHaveBeenCalled();
+  });
+
   it("sends signed-out portal pages to portal sign-in without changing staff entry (#1416)", async () => {
     request.db = requestClient(globalThis.fetch);
     await expect(getActiveCustomer()).rejects.toThrow("redirect:/portal/login");

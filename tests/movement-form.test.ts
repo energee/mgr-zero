@@ -88,7 +88,7 @@ it.each(["adjustment", "return_in"] as const)("keeps an existing depleted lot fo
   expect(html).toContain("DEPLETED-LOT");
   expect(html).toContain("Preview: +1");
   await forms[0].children.props.onSubmit({ preventDefault() {}, stopPropagation() {} });
-  expect(command).toHaveBeenCalledWith("brewery-a", "record_movement", expect.objectContaining({ lotId, qty: 1, type }), expect.any(String), expect.any(Object));
+  expect(command).toHaveBeenCalledWith("brewery-a", "record_movement", expect.objectContaining({ lotId, qty: 1, type }), expect.any(String), { actorId: "actor-a", breweryId: "brewery-a" }, undefined);
 });
 
 it("uses the persisted lot identity when a valid deep-link UUID differs only by case (#1382)", async () => {
@@ -98,7 +98,7 @@ it("uses the persisted lot identity when a valid deep-link UUID differs only by 
   expect(submitDisabled(html)).toBe(false);
   expect(html).toContain("DEPLETED-LOT");
   await forms[0].children.props.onSubmit({ preventDefault() {}, stopPropagation() {} });
-  expect(command).toHaveBeenCalledWith("brewery-a", "record_movement", expect.objectContaining({ lotId }), expect.any(String), expect.any(Object));
+  expect(command).toHaveBeenCalledWith("brewery-a", "record_movement", expect.objectContaining({ lotId }), expect.any(String), { actorId: "actor-a", breweryId: "brewery-a" }, undefined);
 });
 
 it("explains the disabled Bin and names untracked stock without migration jargon (#1252)", () => {

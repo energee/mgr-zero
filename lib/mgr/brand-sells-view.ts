@@ -8,6 +8,7 @@
 import { money } from "./money";
 import { releaseRowView, type ReleaseRow } from "./release-view";
 import { skuCreateCommand } from "./sku-view";
+import { brandHasPriceGroup } from "./administration-workflow";
 
 export type SellsAsRow = {
   formatId: string;
@@ -82,7 +83,7 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
     }))),
     pours: brand.pours.map((p) => ({ key: p.id, name: p.name, size: `${Number(p.ounces)} oz`, prices: pricesOf(p.id) })),
     priceGroupHref: "/pricing",
-    unpriced: !group,
+    unpriced: !brandHasPriceGroup(brand),
   };
 }
 
