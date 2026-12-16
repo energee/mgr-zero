@@ -12,7 +12,7 @@ import { isUuid } from "@/lib/uuid";
 import { orNotFound, orNull } from "@/lib/mgr/not-found";
 import { navTitle } from "@/lib/mgr/nav";
 import { periodLabel, periodRange } from "@/lib/compliance-period";
-import { basePickOptions, recipePageTitle } from "@/lib/mgr/recipe-view";
+import { basePickOptions, recipeCopyState, recipePageTitle } from "@/lib/mgr/recipe-view";
 import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { docNo } from "@/lib/mgr/doc-no";
@@ -322,7 +322,7 @@ describe("the recipe page picks the editor or the read-out", () => {
       },
     });
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", {
-      ...bindings, ...data, RecipeEditor, RecipeView, basePickOptions,
+      ...bindings, ...data, RecipeEditor, RecipeView, basePickOptions, recipeCopyState,
       runCommand: async (name: string) => (name === "get_recipe_outcomes" ? { batches: [] } : name === "get_gravity_unit" ? { effective: "plato" } : []),
       toRecipeMaterial: (m: unknown) => m, toWaterProfileOption: (p: unknown) => p, toMaterialCosts: (rows: unknown) => rows,
       toRecipePageModel: (s: { recipe: { name: string } }) => ({ title: s.recipe.name, description: "Pale test 2", saved: "Nov 3, 2026" }),

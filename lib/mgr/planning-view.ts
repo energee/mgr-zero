@@ -4,6 +4,7 @@ import type { EmptyState } from "./empty-state";
 import { canOpen } from "./nav";
 import { batchReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseForm, type ReleaseRow } from "./release-view";
 import { hasAnyRole } from "./roles";
+import { canDraftMaterialRequirement } from "./supply-workflow";
 
 export type MaterialRequirementSnapshot = {
   material_id: string;
@@ -107,7 +108,7 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
   const groups = [...byVendor].map(([vendorId, rows]) => ({
     key: vendorId ?? "no-vendor",
     vendor: vendorId ? (rows[0].vendor_name ?? vendorId) : null,
-    draftIds: vendorId ? rows.filter((row) => !row.out_of_reach).map((row) => row.material_id) : [],
+    draftIds: rows.filter(canDraftMaterialRequirement).map((row) => row.material_id),
     rows: rows.map((row): PlanningRowView => {
       const overdue = Boolean(snapshot.today && row.needed_by && row.needed_by < snapshot.today);
       const title = row.material_name ?? row.material_id;

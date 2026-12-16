@@ -1,6 +1,7 @@
 // lib/mgr/today-view.ts — view-model for Today and the persona landings.
 import type { EmptyState } from "./empty-state";
 import type { TodayItem } from "@/lib/commands/today";
+import type { WorkflowDecision } from "./workflow";
 import type { TaproomTodayRow } from "@/lib/mgr/taproom-today";
 import { breweryDate, formatDateTime, formatMonthDay, formatTimeOfDay } from "@/lib/date-format";
 import { money } from "@/lib/mgr/money";
@@ -74,8 +75,8 @@ const SUBJECT_ICON: Record<TodayItem["subjectType"], TodayIcon> = {
 };
 
 /** The verb and tone each Today reason offers. Today and Work (lib/commands/landings.ts)
- *  both read this table; it lives here so the inventory import does not register commands. */
-export const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "success"]> = {
+ *  both read it through todayAction; it lives here so the inventory import does not register commands. */
+const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "success"]> = {
   submitted_order: ["Confirm", "success"],
   pick_due: ["Pick", "info"],
   ship_due: ["Ship", "info"],
@@ -86,6 +87,29 @@ export const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attentio
   fermentation_reading_overdue: ["Record", "info"],
   invoice_question: ["Answer", "info"],
 };
+
+/** The Today reader routes a transfer to Complete instead of Ship. */
+export function todayAction(item: Pick<TodayItem, "reason" | "href">) {
+  const [verb, tone] = TODAY_VERB[item.reason];
+  return { verb: item.reason === "ship_due" && item.href.endsWith("/complete") ? "Complete transfer" : verb, tone };
+}
+
+const reviewSubject = {
+  order: { command: "get_order", label: "Review order" },
+  delivery: { command: "get_delivery_stop", label: "Review delivery stop" },
+  occupancy: { command: "list_occupancies", label: "Review occupied tanks" },
+  invoice: { command: "list_invoice_questions", label: "Review buyer questions" },
+} satisfies Record<TodayItem["subjectType"], { command: string; label: string }>;
+
+/** Today is a queue, not a single selected record. Review before proposing changes. */
+export function todayWorkflow(items: TodayItem[]): WorkflowDecision {
+  if (!items.length) return { state: "nothing_waiting" };
+  return {
+    state: "work_due",
+    attention: [...new Set(items.map(item => item.reason))],
+    actions: [...new Set(items.map(item => reviewSubject[item.subjectType]))],
+  };
+}
 
 /** Each reason's State column word. Not the chat labels (lib/chat/contracts.ts):
  *  those title a message and leave out ship due and refused beer. */
@@ -185,7 +209,7 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
   const today = s.timeZone ? breweryDate(s.timeZone, now) : undefined;
   return {
     rows: items.map((it) => {
-      const [verb, tone] = TODAY_VERB[it.reason];
+      const { verb, tone } = todayAction(it);
       if (it.dueAt && !s.timeZone) throw new Error(`toTodayViewProps: ${it.safeLabel} has a dueAt and needs the brewery time zone`);
       const timed = it.dueAt && TIMED_DUE.includes(it.reason) ? new Date(it.dueAt) : null;
       const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));

@@ -40,6 +40,7 @@ export type CommandExecution = {
 export type PublicError = {
   code: string;
   message: string;
+  outcomeUnknown?: true;
   issues?: InputIssue[];
 };
 
@@ -80,6 +81,11 @@ export class CommandError extends Error {
     super(message);
     this.name = "CommandError";
   }
+}
+
+/** The provider may have applied the request even when the HTTP conflict is definitive. */
+export class UncertainCommandError extends CommandError {
+  readonly outcomeUnknown = true;
 }
 
 // Awaits a Supabase query and turns its { data, error } into data-or-throw,
@@ -394,6 +400,7 @@ export function getCommandDefinition(name: string): CommandDefinitionMetadata | 
     input: definition.input,
     roles: definition.roles,
     requiresConfirmation: definition.requiresConfirmation,
+    agentHidden: definition.agentHidden,
     risk: definition.risk,
     compensation: definition.compensation,
     idempotency: definition.idempotency,

@@ -9,7 +9,7 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
-import { isoDate, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, type Ctx } from "./registry";
+import { isoDate, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
 
@@ -144,9 +144,12 @@ defineQuery({
       completeRows("Customer keg losses", start => ctx.db.from("keg_events").select("id, customer_id, pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).eq("reason", "lost").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
-    const rows = kegDepositRows(kegs as KegBalanceRow[], deposits as DepositBalanceRow[], lost as KegBalanceRow[]).map((r) => ({
-      ...r, pool_name: pools?.find((p) => p.id === r.pool_id)?.name ?? "",
-    })).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
+    const poolById = new Map(pools.map(pool => [pool.id, pool]));
+    const rows = kegDepositRows(kegs as KegBalanceRow[], deposits as DepositBalanceRow[], lost as KegBalanceRow[]).map(r => {
+      const pool = poolById.get(r.pool_id);
+      if (!pool) throw new CommandError("Keg pools changed while loading. Reload and try again.", 409, "conflict");
+      return { ...r, pool_name: pool.name, pool_active: pool.active };
+    }).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
     return { rows, kegs_out: rows.reduce((n, r) => n + r.kegs_out, 0), deposit_cents: rows.reduce((n, r) => n + r.deposit_cents, 0) };
   },
 });

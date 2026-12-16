@@ -3,15 +3,16 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { FirstRunChecklist, showFirstRun, type FirstRun } from "../app/(app)/first-run";
+import { FirstRunChecklist, type FirstRun } from "../app/(app)/first-run";
+import { firstRunNeedsSetup } from "@/lib/mgr/administration-workflow";
 
 const none: FirstRun = { hasLocation: false, hasBrand: false, hasMovement: false, hasStaff: false };
 
-it("showFirstRun stays open until a location and a brand both exist, not waiting on staff or opening stock", () => {
-  expect(showFirstRun(none)).toBe(true);
-  expect(showFirstRun({ ...none, hasLocation: true })).toBe(true);
-  expect(showFirstRun({ ...none, hasBrand: true })).toBe(true);
-  expect(showFirstRun({ ...none, hasLocation: true, hasBrand: true })).toBe(false);
+it("keeps setup open until a location and a brand both exist, not waiting on staff or opening stock", () => {
+  expect(firstRunNeedsSetup(none)).toBe(true);
+  expect(firstRunNeedsSetup({ ...none, hasLocation: true })).toBe(true);
+  expect(firstRunNeedsSetup({ ...none, hasBrand: true })).toBe(true);
+  expect(firstRunNeedsSetup({ ...none, hasLocation: true, hasBrand: true })).toBe(false);
 });
 
 it("labels a finished step Done", () => {

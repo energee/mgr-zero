@@ -44,6 +44,14 @@ describe("Routes", () => {
     expect(routeNext({ departed_at: "2026-09-10T14:00:00Z", returned_at: "2026-09-10T18:00:00Z", driver_user_id: "d", stops: open.slice(0, 1) })).toBeUndefined();
   });
 
+  it("keeps another driver's run and Sales read access as plain route links", () => {
+    const route = { departed_at: "departed", returned_at: null, driver_user_id: "driver", stops: [{ delivered_at: "closed" }] };
+    expect(routeNext(route, { userId: "other", roles: ["warehouse"] })).toBeUndefined();
+    expect(routeNext(route, { userId: "driver", roles: ["sales"] })).toBeUndefined();
+    expect(routeNext(route, { userId: "driver", roles: ["sales", "warehouse"] })?.verb).toBe("Return");
+    expect(routeNext(route, { userId: "admin", roles: ["admin"] })?.verb).toBe("Return");
+  });
+
   it("a departed route with no open stop names Return; the driver records the truck back (#1505)", () => {
     expect(routeNext({ departed_at: "2026-09-10T14:00:00Z", returned_at: null, driver_user_id: "d", stops: [{ delivered_at: "2026-09-10T15:00:00Z" }] }))
       .toEqual({ verb: "Return", tone: "attention" });
@@ -167,6 +175,25 @@ describe("Route", () => {
     expect(empty).toMatch(/<button[^>]*disabled[^>]*>Save route plan/);
   });
 
+  it("allows verified admin departure without an assigned driver and keeps read-only plans noninteractive", () => {
+    const admin = htmlOf(createElement(RouteView, { model: { ...routeAPlan, savedDriverId: null, departReason: null } }));
+    expect(admin).toMatch(/<button(?![^>]* disabled="")[^>]*>Depart route/);
+    expect(admin).not.toContain("Assign a driver and save before departing");
+    const readOnly = htmlOf(createElement(RouteView, { model: { ...routeAPlan, readOnly: true } }));
+    expect(readOnly).not.toContain("Save route plan");
+    expect(readOnly).not.toContain(">Depart route<");
+    expect(readOnly).toContain("Only Warehouse or Admin");
+    expect(readOnly).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
+  });
+
+  it("freezes edits and departure while a saved route request is unresolved", () => {
+    const html = htmlOf(createElement(RouteView, { model: routeAPlan, blocked: true }));
+    expect(html).toContain("Retry saved request");
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
+    expect(html).toContain("Resolve the saved request first.");
+  });
+
   it("#1517 a new route with no stop to plan shows only the empty state, not the form", () => {
     const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {}, stops: [], ordersHref: "/orders?status=picked" } }));
     expect(html).toContain("No stops ready for a route");
@@ -272,6 +299,26 @@ describe("Confirm delivery", () => {
     const oneBin = htmlOf(createElement(RefusedReturnFormView, { model: { ...model, bins: model.bins.slice(0, 1) } }));
     expect(oneBin).not.toContain("Still needed");
     expect(oneBin).not.toMatch(/<button[^>]* disabled=""[^>]*>Check in refused beer/);
+  });
+
+  it("names the transfer's current terminal state rather than claiming it remains in transit", () => {
+    for (const transferStatus of ["received", "cancelled"]) {
+      const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
+        kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, transferStatus,
+        transferHref: "/transfers/transfer", invoice: "", refused: true,
+      } }));
+      expect(html).toContain(`Transfer ${transferStatus}`);
+      expect(html).not.toContain("remains in transit");
+      expect(html).toMatch(/href="\/transfers\/transfer"/);
+    }
+  });
+
+  it("suppresses a refused-beer mutation link when the live caller cannot perform it", () => {
+    const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
+      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, invoice: "INV-0001", refused: true, checkInHref: null,
+    } }));
+    expect(html).toContain("Refused");
+    expect(html).not.toContain("Check in refused beer");
   });
 
   it("distinguishes an unrecorded customer ship-to from an internal transfer", () => {
