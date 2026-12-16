@@ -42,9 +42,12 @@ describe("shared order-entry controls", () => {
     invoke(nodes.find(node => node.props.label === "Counted")!, "onChange", "0.5");
     invoke(nodes.find(node => node.props["aria-label"] === "Reason")!, "onChange", { target: { value: "damage" } });
     expect(counted).toHaveBeenCalledWith("0.5"); expect(reason).toHaveBeenCalledWith("damage");
-    expect(nodes.find(node => node.props.type === "submit")!.props.disabled).toBe(true);
-    expect(renderToStaticMarkup(node)).toContain("command failed");
-    expect(elements(ShortPickView({ model, footer: null })).some(node => node.props.type === "submit")).toBe(false);
+    // The shared submit button is one element in the tree, so the busy state and the footer are read from the markup.
+    const busy = renderToStaticMarkup(node);
+    expect(busy).toMatch(/<button[^>]* disabled=""[^>]*>Saving…/);
+    expect(busy).toContain("command failed");
+    expect(renderToStaticMarkup(ShortPickView({ model }))).toContain(model.verb);
+    expect(renderToStaticMarkup(ShortPickView({ model, footer: null }))).not.toContain(model.verb);
   });
   it("preserves nullable availability, option IDs, decimal quantities, and explicit footer suppression", () => {
     const change = vi.fn();
