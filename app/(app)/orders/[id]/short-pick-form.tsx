@@ -12,7 +12,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { ShortPickView } from "@/components/mgr/views/short-pick";
 import { Button } from "@/components/ui/button";
 import { useCommandAction } from "@/lib/commands/use-command-form";
-import { toShortPickViewProps, type ShortPickSnapshot } from "@/lib/mgr/short-pick-view";
+import { shortPickNeeds, toShortPickViewProps, type ShortPickSnapshot } from "@/lib/mgr/short-pick-view";
 
 export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapshot; onClose: () => void }) {
   const committed = useRef(false);
@@ -22,11 +22,11 @@ export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapsh
   const [reason, setReason] = useState("");
   const { busy, error, setError, run } = useCommandAction();
   const model = toShortPickViewProps({ ...snapshot, line: { ...snapshot.line, qty_picked: Number(qty) } });
-  const disabled = !reason.trim() || qty === "" || !Number.isFinite(Number(qty)) || Number(qty) <= 0 || model.missing <= 0;
+  const needs = shortPickNeeds(model.ordered, qty, reason);
   return <CommandForm open onOpenChange={open => { if (!open) onClose(); }} title={model.title}>
     <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
-      if (disabled || busy || committed.current) return;
+      if (needs || busy || committed.current) return;
       void run("resolve_short_pick", { orderId: snapshot.order.id, lineId: snapshot.line.id, qtyPicked: Number(qty), reason, resolution: "adjust_down" },
         () => {
           committed.current = true; setSaved(true);
@@ -39,7 +39,7 @@ export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapsh
         });
     }}>
       <ShortPickView model={model} countedValue={qty} onCounted={setQty} reasonValue={reason} onReason={setReason}
-        submitting={busy} disabled={disabled || saved} messages={<><CommandFormMessage error={error} />{saved && error && <Button type="button" variant="outline" onClick={onClose}>Back to Pick</Button>}</>} />
+        needs={needs} submitting={busy} disabled={saved} messages={<><CommandFormMessage error={error} />{saved && error && <Button type="button" variant="outline" onClick={onClose}>Back to Pick</Button>}</>} />
     </form>
   </CommandForm>;
 }
