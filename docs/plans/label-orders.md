@@ -271,7 +271,9 @@ with the vendor's address, a subject and the body.
 - Receiving a label order is expected before its run closes. Close refuses a
   material whose stock is short (`20260928100000_packaging_actuals.sql:118`).
 - When a sent label order for the beer is not yet received, the label line
-  names that order and links to receiving it.
+  names that order and links to receiving it. The run can still close, with
+  an explicit "Close without recording labels" (owner, 2026-12-16). Receiving
+  the order later records the labels as used on that run (Task 16).
 - When nothing was ordered through MGR, the label line records none used. Close
   wants a location and bin on every material row
   (`lib/mgr/packaging-actuals.ts:16`), so the builder settles how a row with no
@@ -289,6 +291,7 @@ Each row says what this plan does. Approving the plan approves these choices.
 | D | Does MGR order extra labels as spare? | No. The count is exactly the planned cans. The owner raises it by hand for a stock-up. |
 | E | A beer has two open runs. What does the first order hold? | Only the first run's labels. The second run is ordered with its own date. |
 | F | Do labels have to be received in MGR? | Yes, when they were ordered through MGR. Receiving is one screen, prefilled with what was ordered, and run close links to it. |
+| S | Can a run close before its label order is received in MGR? | Yes, with an explicit "Close without recording labels" (owner, 2026-12-16). Receiving the order later records those labels as used on that run. The run's lot cost does not gain the label cost. |
 | R | Is a quantity break counted per beer or per order? | Per order, as the owner said on 2026-12-16. One break, in Settings. A draft edited across the break is not re-priced; the prices are changed by hand. |
 | G | Where does a label's price come from? | One price per 1,000 labels in Settings, copied to each new label item. It can be changed on a PO line. |
 | K | Does label cost count toward the cost of the packaged beer? | Yes, when the run recorded labels used. |
@@ -311,7 +314,7 @@ Each phase is its own pull request, based on `main`.
 | 1 | Business-day lead time, and the Email button on any draft PO | One migration: the business-day function and the view |
 | 2 | Prices in fractions of a cent on PO lines and materials | One migration: the two columns and the functions that cast them |
 | 3 | Label vendor and label price settings, label item per beer, shared needs view, label line and Create label order on the packaging schedule | One migration |
-| 4 | Keep or discard at run close | None expected |
+| 4 | Keep or discard at run close, and labels received after their run closed | One migration |
 | 5 | Today reminder when a label order is due | One migration |
 
 Phase 1 is useful alone: a PO made by hand gets the right dates and the email.
@@ -1138,12 +1141,14 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
   for Bird #3 labels".
 - Label stock in more than one bin is drawn from the fullest bin first. The
   row asks for no location or bin.
-- **Open, an owner decision (usability audit, 2026-12-16).** A run can close
-  while the beer's sent label order is not received in MGR. That order's
-  labels then count as on hand when it is received later, and a core beer's
-  next order comes to zero. This task is not dispatched until the owner picks:
-  close is refused until the order is received, or close asks for an explicit
-  "Close without recording labels".
+- **A run can close before its label order is received in MGR** (owner,
+  2026-12-16). When the beer has a sent label order that is not received and
+  no label stock, the close plan keeps the label row with
+  `openLabelPo` set. The row asks for one explicit choice, "Close without
+  recording labels", off until the person turns it on.
+  `packagingActualsReady` is false until then. The run then closes with no
+  label actual. Receiving the order later records those labels as used on
+  this run (Task 16).
 
 - [ ] Add tests:
   - 3,264 on hand, 3,200 packaged, discard: used 3,200, loss 64, unused 0;
@@ -1151,7 +1156,10 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
   - 4,800 on hand, 480 packaged, keep: used 480, unused 4,320;
   - 3,000 on hand, 3,264 packaged: used 3,000, loss 0, and close succeeds
     (review focus 5);
-  - a labelled beer with no label stock closes, and its record has no label row;
+  - a labelled beer with no label stock and no open label order closes, and
+    its record has no label row;
+  - the same beer with a sent, unreceived label order is not ready until
+    "Close without recording labels" is on, and then closes with no label row;
   - a label row with no choice is not ready.
   Run; they fail.
 - [ ] Implement. Cans packaged is the run's actual output through
@@ -1178,9 +1186,11 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
   - Still needed reads "a Keep or Discard choice for Bird #3 labels" until one
     is picked;
   - a label is not offered by Add material source;
-  - with `openLabelPo` and no stock it reads "PO-0003 is not received". Admin
-    and Warehouse get a link to that PO. A brewer reads "An admin or warehouse
-    member receives PO-0003."
+  - with `openLabelPo` and no stock it reads "PO-0003 is not received", and
+    offers one switch, "Close without recording labels", off. Under it:
+    "Receiving PO-0003 later records these labels as used on this run." Still
+    needed reads "receive PO-0003, or close without recording Bird #3 labels".
+    Admin and Warehouse get a link to that PO. A brewer gets no link.
   Run; they fail.
 - [ ] Implement. The row is one line of working, the choice, and one line of
   help: "Keep if this beer will be canned again with the same label. Discard
@@ -1199,8 +1209,70 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
 | Keep or Discard | `E.chips(["Keep the rest", "Discard the rest"], on, { onChange, label: "Leftover Bird #3 labels" })` with `on = -1` for nothing chosen. `E.chips` cannot start empty today: change its `value: arr[on]` to `value: arr[on] ?? ""` in `components/mgr/e.tsx:317`. Add no radio-group component. | `components/mgr/views/channel.tsx:50` |
 | Why Close is off | one more item in `packagingCloseReason` | `lib/mgr/close-packaging-run-view.ts:43` |
 | The unreceived order | `E.info` holding an `E.link` | `components/mgr/views/receive-po.tsx:94` |
+| Close without recording labels | `E.sw(on, label, onChange)` | `components/mgr/e.tsx:269` |
 
 **Depends on:** Task 13.
+
+### Task 16: receiving labels after their run closed
+
+The owner chose to let a run close before its label order is received
+(2026-12-16). Without this task those labels would count as on hand once
+received, and a core beer's next order would come to zero.
+
+**Files**
+- Create: `supabase/migrations/<stamp>_label_receipt_after_close.sql`,
+  `tests/label-leftovers.test.ts`
+- Modify: `lib/commands/purchasing.ts` (the receive page's read),
+  `lib/mgr/receive-po-view.ts`, `components/mgr/views/receive-po.tsx`
+- Test: `tests/purchasing-view.test.ts`
+- Docs: `content/docs/staff-guide.mdx`, receiving and closing a run
+
+**Interfaces**
+- One SQL function owns the rule,
+  `private.label_use_before_receipt(p_brewery uuid, p_material uuid)`, giving
+  `run_id` and `qty` rows. It covers the can runs of the beer whose label is
+  `p_material` that closed on or after the `ordered_on` of the oldest sent or
+  partly received PO holding that material. A run's `qty` is its cans
+  packaged minus the label consumption already linked to it. Rows with zero
+  are left out.
+- `receive_purchase_order`, after it writes a label line's receipt, takes
+  those runs oldest first. For each it writes a `consumption` movement from
+  the receiving location and bin, linked to the run through
+  `packaging_run_consumptions`, until the received quantity or the runs'
+  quantities run out.
+- The closed run's lot cost does not change. A label recorded this way is
+  stock only.
+- The receive page's read gives each label line
+  `usedBeforeReceipt: { runNumber: string; qty: number }[]`, from the same
+  function.
+
+- [ ] Add tests:
+  - an order of 3,264 is sent, the run closes without recording labels after
+    packaging 3,240 cans, and 3,264 are received: 24 are on hand, a
+    consumption of 3,240 is linked to the run, and the run's output cost is
+    unchanged;
+  - the same with only 3,000 received: none on hand and a consumption of 3,000;
+  - a second receipt of the remaining 264 records 240 more as used and leaves
+    24 on hand;
+  - a run that closed before the order was sent is not touched;
+  - a beer with no closed run receives as it does today;
+  - the receive line reads "R-0042 packaged 3,240 cans before these labels
+    were received. Receiving records 3,240 as used on that run."
+  Run; they fail.
+- [ ] Write the migration and the read. Run `bun run migrations:lock` and
+  `bun run docs:api`.
+- [ ] Run both test files, `tests/purchasing.test.ts` and `bun run test`.
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The line's note | `E.info` under that receipt line | `components/mgr/views/receive-po.tsx:94` |
+
+**Depends on:** Task 13.
+
+Leftovers from an order received after its run closed stay on hand. The
+receive form does not ask Keep or Discard.
 
 ---
 
@@ -1232,6 +1304,13 @@ date:
 | `href` | the draft PO when there is one, else `/packaging` |
 | `recipient_roles` | `admin`, `warehouse` |
 
+A second candidate covers the order that went out and was never received:
+reason `label_order_due`, when a sent or partly received PO for the label
+vendor has `expected_on <= current_date`. Its `safe_label` is "Labels for Dec
+23", its `detail` "PO-0003 sent, not received", and its `href` that PO.
+
+- [ ] Add tests: a sent label order whose expected date is today gives one
+  row naming the PO, and none once it is received.
 - [ ] Add tests: a date due today gives one row; due tomorrow gives none; a
   date with a sent order gives none; a date with an unsent draft still gives
   one, naming the draft; two beers on one date give one row; a brewer does not
