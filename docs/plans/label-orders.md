@@ -862,7 +862,7 @@ Planning does not draft labels:
 | --- | --- |
 | `brewery_id`, `planned_on`, `material_id`, `brand_id` | the row's key |
 | `qty_needed` | labels the date's runs plan, through `packaging_material_plan` |
-| `qty_through` | `qty_needed` summed over this material's open runs on or before `planned_on` |
+| `qty_through` | `qty_needed` summed over this material's open runs on or before `planned_on`; null when any of those dates has a null `qty_needed` |
 | `on_hand`, `on_order` | from `material_on_hand` and `material_on_order` |
 | `qty_to_order` | `greatest(0, least(qty_needed, qty_through - on_hand - on_order))` |
 | `qty_drafted` | this material's quantity on draft POs for the label vendor whose `expected_on` is `planned_on` |
@@ -870,7 +870,10 @@ Planning does not draft labels:
 | `order_by` | `add_business_days(planned_on, -lead_time_days)` of the brewery's label vendor; null when the vendor has no lead time |
 
 A labelled beer on a can format with null `units_per_case` still gets a row,
-with `qty_needed` and `qty_to_order` null. It is never zero.
+with `qty_needed` and `qty_to_order` null. It is never zero. Every later date
+of that beer has a null `qty_through` and `qty_to_order` too: stock covers the
+earliest date first, and how much the unknown date takes is not known. A date
+with a Case run and a loose-can run of one beer has a null `qty_needed`.
 
 - Produces query `list_label_needs`, input `{}`, roles `PO_ROLES` plus
   `brewer`, rows as above with `brandName`, `brandAlias`, `draftPoNumber` and
@@ -891,7 +894,11 @@ with `qty_needed` and `qty_to_order` null. It is never zero.
   - a draft for 3,168 and a need of 3,264: `qty_drafted` 3,168 and
     `qty_to_order` 3,264 (review focus 2);
   - a label vendor with no lead time gives a null `order_by`;
-  - a can format with null `units_per_case` gives a row with null `qty_needed`.
+  - a can format with null `units_per_case` gives a row with null `qty_needed`;
+  - an unknown date, then a date needing 336 with 500 on hand: the later row
+    has `qty_needed` 336 and a null `qty_through` and `qty_to_order`;
+  - one date with a Case run and a loose-can run of one beer: null
+    `qty_needed`.
   Run; it fails on the missing view.
 - [ ] Add the view and the query. Add its `API_AREAS` rule and run
   `bun run docs:api`.
@@ -1012,9 +1019,10 @@ matches wins.
 | A sent PO covers it | "PO-0003 sent, not received" | PO-0003 |
 | Everything is on hand | no row | |
 
-A beer whose `qty_needed` is null is not ordered. Its date's detail gains
+A beer whose `qty_to_order` is null is not ordered. Its date's detail gains
 " · Bird #3: cans per case not set", and the date has a row even when nothing
-else is to order.
+else is to order. This covers a later date of a beer whose earlier date is
+unknown.
 
 - [ ] Write `tests/label-orders-view.test.ts`: one case per row above, the
   null `qty_needed` case, a brewer's row, and a date that is late by the
