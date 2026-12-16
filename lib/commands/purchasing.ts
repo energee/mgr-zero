@@ -159,7 +159,7 @@ defineQuery({
 // Vendors with their contracts nested, each contract carrying the four
 // drawdown numbers from contract_balances (committed, received, on order,
 // available) so Contracts and Contract read the same figures. vendorId narrows
-// all four reads to one vendor for its page (#1586).
+// all reads to one vendor for its page (#1586).
 defineQuery({
   name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed and observed lead time and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
   input: z.object({
@@ -171,14 +171,12 @@ defineQuery({
     let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name)").eq("brewery_id", ctx.breweryId);
     let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available").eq("brewery_id", ctx.breweryId);
     let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days").eq("brewery_id", ctx.breweryId);
-    let discrepancyQuery = ctx.db.from("vendor_receipt_date_discrepancies").select("vendor_id").eq("brewery_id", ctx.breweryId);
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
     if (i.vendorId) {
       vendorQuery = vendorQuery.eq("id", i.vendorId);
       contractQuery = contractQuery.eq("vendor_id", i.vendorId);
       balanceQuery = balanceQuery.eq("vendor_id", i.vendorId);
       observedQuery = observedQuery.eq("vendor_id", i.vendorId);
-      discrepancyQuery = discrepancyQuery.eq("vendor_id", i.vendorId);
     }
     // Keep recent source history, including date discrepancies excluded from
     // the observed average. Partial receipts remain separate evidence too.
@@ -196,11 +194,16 @@ defineQuery({
       unwrap(balanceQuery),
       unwrap(observedQuery),
       evidenceQuery,
-      unwrap(discrepancyQuery),
+      completeRows("Vendor receipt date discrepancies", start => {
+        let query = ctx.db.from("vendor_receipt_date_discrepancies").select("vendor_id", { count: "exact" })
+          .eq("brewery_id", ctx.breweryId);
+        if (vendorId) query = query.eq("vendor_id", vendorId);
+        return query.order("vendor_id").range(start, start + PAGE_SIZE - 1);
+      }),
     ]);
     const balance = new Map((balances ?? []).map((b) => [b.contract_id as string, b]));
     const observedBy = Map.groupBy(observed ?? [], (o) => o.vendor_id as string);
-    const discrepancyVendors = new Set((discrepancies ?? []).map(row => row.vendor_id));
+    const discrepancyVendors = new Set(discrepancies.map(row => row.vendor_id));
     const contractsBy = Map.groupBy(contracts ?? [], (c) => c.vendor_id as string);
     return (vendors ?? []).map((v) => ({
       ...v,
