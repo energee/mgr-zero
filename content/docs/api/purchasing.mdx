@@ -275,6 +275,21 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_purchase_order", "input": { "poId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_label_needs [#list_label_needs]
+
+`query` · admin, warehouse, brewer
+
+Labels each packaging date needs, per beer: labels planned (null when a can format has no cans per case), the running total through the date, on hand, on order, still to order, drafted for the date, the date's draft and the oldest sent order still owing the label (with their numbers), and the order-by date, the label vendor's lead time in business days before the date (null without one)
+
+Takes no input.
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_label_needs", "input": {} }'
+```
+
 ## list_material_costs [#list_material_costs]
 
 `query` · admin, brewer

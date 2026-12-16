@@ -15,6 +15,8 @@
 --   packaging_material_plan, material_requirements (gaining label), close and
 --   output-correction cost read it; lock_packaging_materials also locks brands;
 --   draft_purchase_order_from_requirements skips a label with reason label.
+-- - public.label_needs: per packaging date and labelled beer, the labels
+--   needed and how many are left to order (Task 9).
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -373,3 +375,68 @@ begin
   end loop;
   return private.complete_command_request(p_request_id, jsonb_build_object('purchaseOrderIds', v_pos, 'skipped', v_skipped));
 end $$;
+
+-- Task 9: what each packaging date needs in labels, one row per date and
+-- labelled beer with a can on an open run that day.
+-- - qty_needed is the labels the date's runs plan, from
+--   packaging_run_requirements (packaging_material_plan). It is null, never
+--   zero, when a can format on the date has no units_per_case: the count is
+--   then unknown, and a sum that skipped it would understate.
+-- - qty_through adds the earlier dates, so stock and sent orders cover the
+--   earliest date first. least() and greatest() skip nulls, so qty_to_order
+--   is set to null outright when qty_needed is.
+-- - A draft for the date shows (qty_drafted, draft_po_id) but lowers nothing
+--   until it is sent; open_po_id is the oldest sent order still owing the label.
+-- - order_by counts the label vendor's lead time back in business days. There
+--   is no late column: the Labels list compares order_by with the brewery's
+--   own date.
+create view public.label_needs with (security_invoker = true) as
+  with run_labels as (
+    select r.id as run_id, r.brewery_id, r.planned_on, br.id as brand_id, br.label_material_id as material_id,
+      bool_or(f.units_per_case is null) as unknown_count
+    from public.packaging_runs r
+    join public.brands br on br.id = r.brand_id
+    join public.packaging_run_outputs o on o.run_id = r.id
+    join public.skus s on s.id = o.sku_id
+    join public.formats f on f.id = s.format_id
+    where r.closed_at is null and r.cancelled_at is null
+      and f.package_type = 'can' and br.label_material_id is not null
+    group by r.id, br.id
+  ), dates as (
+    select l.brewery_id, l.planned_on, l.material_id, l.brand_id,
+      case when bool_or(l.unknown_count) then null else sum(req.required) end as qty_needed
+    from run_labels l
+    left join public.packaging_run_requirements req on req.run_id = l.run_id and req.material_id = l.material_id
+    group by 1, 2, 3, 4
+  ), through as (
+    select d.*, sum(d.qty_needed) over (partition by d.material_id order by d.planned_on) as qty_through
+    from dates d
+  )
+  select t.brewery_id, t.planned_on, t.material_id, t.brand_id, t.qty_needed, t.qty_through,
+    coalesce(oh.qty, 0) as on_hand, coalesce(oo.qty, 0) as on_order,
+    case when t.qty_needed is not null
+      then greatest(0, least(t.qty_needed, t.qty_through - coalesce(oh.qty, 0) - coalesce(oo.qty, 0))) end as qty_to_order,
+    coalesce(draft.qty, 0) as qty_drafted, draft.po_id as draft_po_id, open_po.po_id as open_po_id,
+    public.add_business_days(t.planned_on, -v.lead_time_days) as order_by
+  from through t
+  join public.breweries b on b.id = t.brewery_id
+  left join public.vendors v on v.id = b.label_vendor_id
+  left join public.material_on_hand oh on oh.material_id = t.material_id
+  left join public.material_on_order oo on oo.material_id = t.material_id
+  left join lateral (
+    select (array_agg(po.id order by po.po_no))[1] as po_id, sum(l.qty_ordered * m.purchase_uom_factor) as qty
+    from public.purchase_orders po
+    join public.purchase_order_lines l on l.po_id = po.id
+    join public.materials m on m.id = l.material_id
+    where po.vendor_id = b.label_vendor_id and po.status = 'draft'
+      and po.expected_on = t.planned_on and l.material_id = t.material_id
+  ) draft on true
+  left join lateral (
+    select po.id as po_id
+    from public.purchase_orders po join public.po_open_balances ob on ob.po_id = po.id
+    where po.status in ('sent', 'partially_received') and ob.material_id = t.material_id and ob.qty_open > 0
+    order by po.po_no limit 1
+  ) open_po on true;
+revoke all on public.label_needs from public, anon, authenticated;
+grant select on public.label_needs to authenticated;
+grant all on public.label_needs to postgres, service_role;

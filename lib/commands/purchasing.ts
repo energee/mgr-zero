@@ -10,6 +10,7 @@ import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, pri
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
+import { poNo } from "@/lib/mgr/doc-no";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
@@ -514,6 +515,39 @@ defineQuery({
       ...r, required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),
     }));
+  },
+});
+
+// The Labels list: the label_needs view, one row per packaging date and
+// labelled beer, with the brand's name and alias and the number of each order
+// the row names. A brewer reads it; ordering stays with PO_ROLES.
+defineQuery({
+  name: "list_label_needs",
+  description: "Labels each packaging date needs, per beer: labels planned (null when a can format has no cans per case), the running total through the date, on hand, on order, still to order, drafted for the date, the date's draft and the oldest sent order still owing the label (with their numbers), and the order-by date, the label vendor's lead time in business days before the date (null without one)",
+  input: z.object({}), roles: [...PURCHASING],
+  handler: async (ctx) => {
+    const rows = await completeRows("Label needs", start => ctx.db.from("label_needs").select("*", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).order("planned_on").order("material_id").range(start, start + PAGE_SIZE - 1));
+    const poIds = [...new Set(rows.flatMap(r => [r.draft_po_id, r.open_po_id]).filter(id => id !== null))];
+    const [brands, pos] = await Promise.all([
+      inChunks([...new Set(rows.map(r => r.brand_id))],
+        async chunk => (await unwrap(ctx.db.from("brands").select("id, name, alias").eq("brewery_id", ctx.breweryId).in("id", chunk))) ?? []),
+      inChunks(poIds, async chunk => (await unwrap(ctx.db.from("purchase_orders").select("id, po_no").eq("brewery_id", ctx.breweryId).in("id", chunk))) ?? []),
+    ]);
+    const brandOf = new Map(brands.map(b => [b.id, b]));
+    const numberOf = new Map(pos.map(po => [po.id, poNo(po.po_no)]));
+    const changed = () => new CommandError("Label needs changed while loading. Reload and try again.", 409, "conflict");
+    const poNumber = (id: string | null) => {
+      if (id === null) return null;
+      const number = numberOf.get(id);
+      if (number === undefined) throw changed();
+      return number;
+    };
+    return rows.map(r => {
+      const brand = brandOf.get(r.brand_id);
+      if (!brand) throw changed();
+      return { ...r, brandName: brand.name, brandAlias: brand.alias, draftPoNumber: poNumber(r.draft_po_id), openPoNumber: poNumber(r.open_po_id) };
+    });
   },
 });
 

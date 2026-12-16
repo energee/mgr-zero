@@ -4458,6 +4458,20 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"label_needs": {
+                  Row: {
+                    "brand_id": string,"brewery_id": string,"draft_po_id": string | null,"material_id": string | null,"on_hand": number | null,"on_order": number | null,"open_po_id": string | null,"order_by": string | null,"planned_on": string,"qty_drafted": number | null,"qty_needed": number | null,"qty_through": number | null,"qty_to_order": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "packaging_runs_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"lot_on_hand": {
                   Row: {
                     "brewery_id": string,"location_id": string,"lot_id": string | null,"qty": number | null,"sku_id": string

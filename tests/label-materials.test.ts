@@ -4,38 +4,13 @@
 // packaging run. That label is then something each can SKU of the brand
 // consumes (public.sku_packaging_materials): planned, costed at close, and
 // never drafted from Planning. Runs are scheduled through the app's command;
-// the label settings go straight to the RPC because its TypeScript caller
-// gains the label arguments in a later task.
+// the shared fixture (tests/label-fixture.ts) saves the label settings.
 import { describe, expect, it } from "vitest";
-import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { admin, ins, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { costedBatch } from "./costed-batch-fixture";
-import { runCommand, type Ctx } from "@/lib/commands/registry";
+import { fixture, labelledCases, labelOf, saveLabel, setLabel, withLabelVendor, type Fixture } from "./label-fixture";
+import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-
-type Fixture = Awaited<ReturnType<typeof withLabelVendor>>;
-
-async function fixture() {
-  const brewery = await makeBrewery();
-  return withLabelVendor(brewery, await makeStaffCtx(brewery.id, "admin"));
-}
-
-async function withLabelVendor(brewery: { id: string }, owner: Ctx) {
-  const vendor = await admin.from("vendors").insert({ brewery_id: brewery.id, name: "Harbor Print" }).select("id").single();
-  if (vendor.error) throw vendor.error;
-  return { brewery, owner, vendorId: vendor.data.id as string };
-}
-
-function setLabel(f: Fixture, vendor: string | null, price: number | null, setLabel = true) {
-  return f.owner.db.rpc("set_brewery_operating_defaults", {
-    p_brewery: f.brewery.id, p_reading_due_hours: 36, p_request_id: crypto.randomUUID(),
-    p_label_vendor: vendor, p_label_price_per_1000_cents: price, p_set_label: setLabel,
-  });
-}
-
-async function saveLabel(f: Fixture, vendor: string | null, price: number | null) {
-  const saved = await setLabel(f, vendor, price);
-  expect(saved.error).toBeNull();
-}
 
 async function labelSettings(f: Fixture) {
   const row = await admin.from("breweries").select("label_vendor_id, label_price_per_1000_cents").eq("id", f.brewery.id).single();
@@ -48,12 +23,6 @@ async function scheduleRun(f: Fixture, catalog: { brandId: string; skuId: string
   return await runCommand("schedule_packaging_run", {
     brandId: catalog.brandId, plannedOn, outputs: [{ skuId: catalog.skuId, qtyPlanned: 10 }],
   }, f.owner) as { id: string };
-}
-
-async function labelOf(brandId: string) {
-  const brand = await admin.from("brands").select("label_material_id").eq("id", brandId).single();
-  expect(brand.error).toBeNull();
-  return brand.data?.label_material_id ?? null;
 }
 
 async function materials(f: Fixture) {
@@ -177,27 +146,6 @@ describe("label settings", () => {
     expect(await materials(f)).toEqual([]);
   });
 });
-
-/** A Four Pack of 4 cans and a Case of six Four Packs (24 cans) for the brand. */
-async function cans(f: Fixture, brandId: string) {
-  const fourPack = await ins("formats", { brewery_id: f.brewery.id, name: "Four Pack", basis: "packaged", package_type: "can", units_per_case: 4, bbl_per_unit: 0.016 });
-  const casePack = await ins("formats", { brewery_id: f.brewery.id, name: "Case", basis: "packaged", package_type: "can", units_per_case: 24 });
-  const component = await admin.from("format_components").insert({ brewery_id: f.brewery.id, parent_format_id: casePack.id, child_format_id: fourPack.id, qty: 6 });
-  if (component.error) throw component.error;
-  const caseSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: casePack.id, name: "Lantern Case" });
-  const fourPackSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: fourPack.id, name: "Lantern Four Pack" });
-  return { caseSkuId: caseSku.id, fourPackSkuId: fourPackSku.id };
-}
-
-/** Saves the label vendor, then schedules a run of `cases` Cases, which makes the brand's label. */
-async function labelledCases(f: Fixture, brandId: string, cases: number, plannedOn = sql("select current_date", true)[0]) {
-  await saveLabel(f, f.vendorId, 8250);
-  const sku = await cans(f, brandId);
-  const run = await runCommand("schedule_packaging_run", { brandId, plannedOn, outputs: [{ skuId: sku.caseSkuId, qtyPlanned: cases }] }, f.owner) as { id: string };
-  const labelId = await labelOf(brandId);
-  expect(labelId).not.toBeNull();
-  return { ...sku, run, labelId: labelId as string };
-}
 
 async function plannedLabels(f: Fixture, labelId: string, skuId: string, qty: number) {
   const plan = await f.owner.db.rpc("packaging_material_plan", { p_brewery: f.brewery.id, p_outputs: [{ sku_id: skuId, qty_planned: qty }] });
