@@ -132,9 +132,9 @@ export function Qty({
  *  Without `panel` the body below is drawn outside the bar and aria-controls
  *  points at nothing: tolerable for a drawing or a bar of links. A bar of
  *  links still passes `label` alone, so its tablist has a name of its own
- *  rather than its tabs' text run together ("PrepBrew day"). A link tab keeps
- *  Next's default prefetch, for the reason in app-shell.tsx
- *  (docs/plans/hosted-latency.md, D1). VolumeField
+ *  rather than its tabs' text run together ("PrepBrew day"). A link tab is not
+ *  prefetched: no route has a loading boundary, so a prefetch brings back
+ *  nothing a click can use (docs/plans/hosted-latency.md, D1). VolumeField
  *  uses a named radiogroup for its unit choice instead. */
 export function TabBar({
   names,
@@ -162,7 +162,7 @@ export function TabBar({
       <TabsList className={cls} aria-label={label}>
         {names.map((n, i) => {
           const text = labels?.[n] ?? n;
-          return <TabsTrigger key={n} value={String(i)} className="px-3 dark:data-active:border-transparent" asChild={Boolean(hrefs?.[n])}>{hrefs?.[n] ? <Link href={hrefs[n]}>{text}</Link> : text}</TabsTrigger>;
+          return <TabsTrigger key={n} value={String(i)} className="px-3 dark:data-active:border-transparent" asChild={Boolean(hrefs?.[n])}>{hrefs?.[n] ? <Link prefetch={false} href={hrefs[n]}>{text}</Link> : text}</TabsTrigger>;
         })}
       </TabsList>
       {panel === undefined ? null : names.map((n, i) => hrefs?.[n] ? null : <TabsContent key={n} value={String(i)} tabIndex={-1} className="flex flex-col gap-3">{panel}</TabsContent>)}
