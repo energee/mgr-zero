@@ -306,7 +306,7 @@ describe("Purchase orders", () => {
   it("#1584 picking a vendor prefills Expected with today plus its lead time in business days, or blank without one", () => {
     expect(expectedFromLeadTime("2026-10-28", 7)).toBe("2026-11-06");
     expect(expectedFromLeadTime("2026-12-30", 3)).toBe("2027-01-04");
-    expect(expectedFromLeadTime("2026-12-19", 1)).toBe("2026-12-21");
+    expect(expectedFromLeadTime("2026-12-19", 1)).toBe("2026-12-22"); // a Saturday order counts from Monday
     expect(expectedFromLeadTime("2026-10-28", 0)).toBe("2026-10-28");
     expect(expectedFromLeadTime("2026-10-28", null)).toBe("");
     const form = src("app/(app)/purchase-orders/new-po-form.tsx");

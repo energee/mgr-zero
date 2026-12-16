@@ -5,16 +5,16 @@
 -- this function and its TypeScript twin.
 
 -- No loop over p_days: vendors.lead_time_days may be any int. A weekend start
--- first moves to the weekday it leaves from (Friday going forward, Monday going
--- back). Whole weeks are then added by arithmetic, and the remainder (0 to 4)
+-- first moves to the Monday after going forward, or the Friday before going
+-- back, so a buy_by plus the lead time never lands after needed_by. Whole weeks are then added by arithmetic, and the remainder (0 to 4)
 -- steps forward from that week's Monday.
 create function public.add_business_days(p_from date, p_days int) returns date
 language sql immutable strict set search_path = '' as $$
   with start as (
     select case
       when extract(isodow from p_from) <= 5 then p_from
-      when p_days > 0 then p_from - (extract(isodow from p_from)::int - 5)
-      else p_from + (8 - extract(isodow from p_from)::int)
+      when p_days > 0 then p_from + (8 - extract(isodow from p_from)::int)
+      else p_from - (extract(isodow from p_from)::int - 5)
     end as d
   ), offset_from_monday as (
     -- 0 = Monday; n counts business days from that week's Monday.
