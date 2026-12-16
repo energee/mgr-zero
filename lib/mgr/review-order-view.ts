@@ -104,7 +104,7 @@ export function toReviewOrderViewProps({
  *  catalog item (brand, alias, format) when `catalog` holds it; the quote carries only the SKU and brand names. */
 export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNumber?: string; requestedShipDate?: string | null; note?: string }, catalog: ShopCatalogItem[] = []): ReviewOrderViewModel {
   const workflow = buyerQuoteWorkflow(quote);
-  const calculated = workflow.state === "tax_calculated" && quote.taxCents != null && quote.totalCents != null;
+  const calculated = workflow.state === "tax_calculated";
   return {
     lines: quote.lines.map(line => ({
       key: line.skuId, ...lineNames(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,

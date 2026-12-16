@@ -219,7 +219,9 @@ describe("buyer finance and ordering decisions", () => {
 
   it("does not block a valid quote just because tax will be calculated on the invoice", () => {
     expect(buyerQuoteWorkflow({ taxStatus: "pending" })).toMatchObject({ state: "tax_pending", actions: [{ command: "portal_submit_quote", label: "Place order" }] });
-    expect(buyerQuoteWorkflow({ taxStatus: "calculated" })).toMatchObject({ state: "tax_calculated" });
+    expect(buyerQuoteWorkflow({ taxStatus: "calculated", taxCents: 35, totalCents: 614 })).toMatchObject({ state: "tax_calculated" });
+    // A calculated status without amounts shows "Tax pending", so the decision says so too.
+    expect(buyerQuoteWorkflow({ taxStatus: "calculated" })).toMatchObject({ state: "tax_pending", attention: ["tax_pending"] });
   });
 
   it("aggregates finance/history lists without choosing an invoice or draft", () => {

@@ -95,10 +95,12 @@ export function releaseState(row: ReleaseFacts): ReleaseState {
 }
 
 /** Pending tax is supported: the final payable total is set on the invoice. */
-export function buyerQuoteWorkflow(quote: Pick<PortalQuote, "taxStatus">): WorkflowDecision {
+/** A calculated status without its tax and total still reads as pending: there is no amount to show. */
+export function buyerQuoteWorkflow(quote: Pick<PortalQuote, "taxStatus" | "taxCents" | "totalCents">): WorkflowDecision {
+  const calculated = quote.taxStatus === "calculated" && quote.taxCents != null && quote.totalCents != null;
   return {
-    state: quote.taxStatus === "calculated" ? "tax_calculated" : "tax_pending",
-    ...(quote.taxStatus === "pending" ? { attention: ["tax_pending"], recovery: "Tax and the final payable total will be set on the payment invoice." } : {}),
+    state: calculated ? "tax_calculated" : "tax_pending",
+    ...(calculated ? {} : { attention: ["tax_pending"], recovery: "Tax and the final payable total will be set on the payment invoice." }),
     actions: [{ command: "portal_submit_quote", label: "Place order" }],
   };
 }
