@@ -178,8 +178,8 @@ defineQuery({
       balanceQuery = balanceQuery.eq("vendor_id", i.vendorId);
       observedQuery = observedQuery.eq("vendor_id", i.vendorId);
     }
-    // Keep completed-order evidence at vendor_lead_times' exact rolling ten;
-    // partial receipts are separate evidence, never added to that average.
+    // Keep recent source history, including date discrepancies excluded from
+    // the observed average. Partial receipts remain separate evidence too.
     const vendorId = i.vendorId;
     const evidenceQuery = vendorId ? Promise.all((["received", "partially_received"] as const).map(status =>
       unwrap(ctx.db.from("purchase_orders")
