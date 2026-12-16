@@ -181,10 +181,11 @@ defineQuery({
     selling: z.boolean().optional().describe("Keep only variations MGR did not publish (no catalog ownership) that have at least one accepted Square sale"),
   }), roles: ["admin", "warehouse"],
   handler: async (ctx, input) => {
+    const catalog = input.selling ? ctx.db.from("selling_pos_catalog_variations") : ctx.db.from("pos_catalog_variations");
     const [data, mappings] = await Promise.all([
       completeRows<{ external_item_id: string; external_variation_id: string; external_item_name: string | null;
         external_variation_name: string | null; available: boolean }>("Square data", start =>
-        ctx.db.from(input.selling ? "selling_pos_catalog_variations" : "pos_catalog_variations").select("external_item_id,external_variation_id,external_item_name,external_variation_name,available", { count: "exact" })
+        catalog.select("external_item_id,external_variation_id,external_item_name,external_variation_name,available", { count: "exact" })
           .eq("brewery_id", ctx.breweryId).order("external_item_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1),
       ),
       completeRows<{ external_item_id: string; external_variation_id: string; sku_id: string | null; format_id: string | null;

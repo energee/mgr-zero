@@ -178,7 +178,7 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   }
   await Promise.all([...reads].map(async ([key, { kind, ids, input }]) => {
     const found = await namesForCard(ctx, kind, [...ids], input);
-    const merged = names.get(key) ?? new Map();
+    const merged = names.get(key) ?? new Map<string, string>();
     for (const [id, name] of found) merged.set(id, name);
     names.set(key, merged);
   }));
