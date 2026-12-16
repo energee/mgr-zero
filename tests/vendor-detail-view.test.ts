@@ -33,8 +33,8 @@ describe("toVendorDetailViewProps", () => {
       ["Email", "orders@hop-supply.example", "mailto:orders@hop-supply.example"],
       ["Phone", "509-555-0142"],
       ["Terms", "Net 30"],
-      ["Planning lead time", "7 days"],
-      ["Observed lead time", "6.5 days over 4 orders sent from a mail client"],
+      ["Planning lead time", "7 business days"],
+      ["Observed lead time", "6.5 calendar days over 4 orders sent from a mail client"],
     ]);
   });
 
@@ -53,8 +53,8 @@ describe("toVendorDetailViewProps", () => {
       { id: "po4", po_no: 4, status: "partially_received", ordered_on: "2026-12-12", sent_via: "external", receipts: [{ id: "receipt", received_on: "2026-12-02" }] },
     ] };
     const model = toVendorDetailViewProps({ ...snapshot, vendor });
-    expect(model.facts).toContainEqual(["Planning lead time", "7 days"]);
-    expect(model.facts).toContainEqual(["Observed lead time", "Date discrepancy: -11 days over 1 order sent outside MGR", "/vendors/hop-supply#lead-time-evidence"]);
+    expect(model.facts).toContainEqual(["Planning lead time", "7 business days"]);
+    expect(model.facts).toContainEqual(["Observed lead time", "Date discrepancy: -11 calendar days over 1 order sent outside MGR", "/vendors/hop-supply#lead-time-evidence"]);
     expect(model.leadEvidence.warning).toBe(true);
     expect(model.leadEvidence.orders[0]).toMatchObject({
       title: "PO-0004", sent: "Dec 12, 2026", discrepancy: true,
@@ -74,7 +74,7 @@ describe("toVendorDetailViewProps", () => {
       } });
       expect(model.leadEvidence.warning).toBe(false);
       expect(model.leadEvidence.orders[0].discrepancy).toBe(false);
-      expect(model.facts).toContainEqual(["Observed lead time", `${average} days over 1 order sent outside MGR`]);
+      expect(model.facts).toContainEqual(["Observed lead time", `${average} calendar days over 1 order sent outside MGR`]);
     }
   });
 

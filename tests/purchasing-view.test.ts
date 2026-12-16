@@ -31,7 +31,10 @@ import { poLineDetail, poLineQty, receiptLineBalance } from "../lib/mgr/receive-
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
-import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poTotalCents } from "../lib/mgr/new-po-view";
+import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poLineErrors, poTotalCents } from "../lib/mgr/new-po-view";
+import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "../lib/mgr/money";
+import { getCommandDefinition } from "../lib/commands/registry";
+import "../lib/commands/all";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
 import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
@@ -162,10 +165,10 @@ describe("Purchase orders", () => {
     ] };
     expect(toVendorsViewProps({ rows: [vendor] }).rows[0]).toEqual({
       key: "v", name: "Hop Co", status: "Active", leadTime: "Not set", contracts: 0, href: "/vendors/v",
-      observed: "0 days over 2 orders sent from a mail client · 3.5 days over 1 order sent outside MGR",
+      observed: "0 calendar days over 2 orders sent from a mail client · 3.5 calendar days over 1 order sent outside MGR",
     });
     const typed = toVendorsViewProps({ rows: [{ ...vendor, active: false, lead_time_days: 1, observed: [], contracts: [{}] }] }).rows[0];
-    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 day", observed: "No received orders yet", contracts: 1 });
+    expect(typed).toMatchObject({ status: "Inactive", leadTime: "1 business day", observed: "No received orders yet", contracts: 1 });
   });
 
   it("the live POs list links to a full-page shared New PO form", () => {
@@ -303,13 +306,23 @@ describe("Purchase orders", () => {
     expect(receiving).not.toContain('max="4"');
   });
 
-  it("#1584 picking a vendor prefills Expected with today plus its lead time, or blank without one", () => {
-    expect(expectedFromLeadTime("2026-10-28", 7)).toBe("2026-11-04");
-    expect(expectedFromLeadTime("2026-12-30", 3)).toBe("2027-01-02");
+  it("#1584 picking a vendor prefills Expected with today plus its lead time in business days, or blank without one", () => {
+    expect(expectedFromLeadTime("2026-10-28", 7)).toBe("2026-11-06");
+    expect(expectedFromLeadTime("2026-12-30", 3)).toBe("2027-01-04");
+    expect(expectedFromLeadTime("2026-12-19", 1)).toBe("2026-12-22"); // a Saturday order counts from Monday
     expect(expectedFromLeadTime("2026-10-28", 0)).toBe("2026-10-28");
     expect(expectedFromLeadTime("2026-10-28", null)).toBe("");
     const form = src("app/(app)/purchase-orders/new-po-form.tsx");
     expect(form).toMatch(/expectedFromLeadTime\(today, vendors\.find/);
+  });
+
+  it("a draft shows its Email link, or the note to add an address, from the page's draftEmail", () => {
+    const linked = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email: { label: "Email Can Co", href: "mailto:orders@can.example?subject=PO" } } }));
+    expect(linked).toMatch(/<a href="mailto:orders@can\.example\?subject=PO"[^>]*>Email Can Co<\/a>/);
+    const noted = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email: { note: "Add an email address on the vendor to email this order." } } }));
+    expect(noted).toContain("Add an email address on the vendor to email this order.");
+    expect(noted).not.toContain("mailto:");
+    expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toContain("email: draftEmail(po)");
   });
 
   it("#1584 a draft puts Mark sent before Cancel, which folds behind a disclosure", () => {
@@ -715,7 +728,7 @@ describe("Vendors", () => {
     expect(html).toContain("<table");
     for (const header of ["Vendor", "Status", "Planning lead time", "Observed lead time", "Contracts"]) expect(html).toContain(`>${header}<`);
     expect(html.match(/>Edit</g)).toHaveLength(vendorsList.rows!.length * 2);
-    expect(html).toContain(">7 days<");
+    expect(html).toContain(">7 business days<");
   });
 
   // #1586: a vendor's name opens its page.
@@ -744,7 +757,7 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
-    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this lead time. Received orders show a separate observed average.");
+    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this many business days (Monday to Friday). Received orders show a separate observed average, in calendar days.");
   });
 
   it("the live vendor form mounts the shared controlled body", () => {
@@ -908,13 +921,30 @@ describe("New PO lines", () => {
     expect(form).toMatch(/costOnMaterialPick\(/);
   });
 
-  it("allows a fractional-cent cost on Save draft and previews the rounded unit cost", () => {
+  it("allows a fractional-cent cost on Save draft and rounds only the line total", () => {
     const html = htmlOf(createElement(NewPoView, {
       controls: draftControls(),
       model: { ...newPoDraft, lines: [{ ...newPoDraft.lines[0], qty: 100, cost: "1.005" }] },
     }));
     expect(html.match(/<input[^>]*aria-label="Line 1 unit cost"[^>]*>/)?.[0]).toContain('step="any"');
-    expect(html).toContain("PO total $101.00");
+    expect(html).toContain("PO total $100.50");
+  });
+
+  it("totals a price under a cent per unit once, to the cent", () => {
+    expect(poLineCents({ qty: "3120", cost: "0.0825" })).toBe(25740);
+    expect(poLineCents({ qty: "2880", cost: "0.0825" })).toBe(23760);
+    // 0.0007 × 714.2857 cents is exactly 0.49999999 cents: eight decimals, which rounds down.
+    expect(poLineCents({ qty: "0.0007", cost: "7.142857" })).toBe(0);
+    // Past $100k a float product misses a true half cent; 5000 × 8192.4533 cents is exactly 40,962,266.5.
+    expect(poLineCents({ qty: "5000", cost: "81.924533" })).toBe(40962267);
+    expect(poLineCents({ qty: "5000", cost: "165.634609" })).toBe(82817305);
+    // A seventh decimal is a field error, not a throw: the price rounds to six places first.
+    expect(poLineCents({ qty: "2", cost: "0.0825004" })).toBe(17);
+    const lines = [{ key: "a", materialId: "label", qty: "3120", cost: "0.0825" }, { key: "b", materialId: "label", qty: "2880", cost: "0.0825" }];
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, lines } }));
+    expect(html).toContain("Line total $257.40");
+    expect(html).toContain("Line total $237.60");
+    expect(html).toContain("PO total $495.00");
   });
 
   it("a line's amount is quantity times unit cost; the PO total needs every line priced", () => {
@@ -937,13 +967,15 @@ describe("New PO lines", () => {
 
   it("says Expected came from the vendor's lead time while it still does", () => {
     const vendor = { name: "Fictional Hops", lead_time_days: 7 };
-    expect(leadTimeNote("2026-12-10", "2026-12-17", vendor)).toBe("Today plus 7 days: the lead time set on Fictional Hops.");
-    expect(leadTimeNote("2026-12-10", "2026-12-11", { ...vendor, lead_time_days: 1 })).toBe("Today plus 1 day: the lead time set on Fictional Hops.");
-    expect(leadTimeNote("2026-12-10", "2026-12-20", vendor)).toBeUndefined();
+    expect(leadTimeNote("2026-12-10", "2026-12-21", vendor)).toBe("Today plus 7 business days: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-11", { ...vendor, lead_time_days: 1 })).toBe("Today plus 1 business day: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-16", "2026-12-23", { name: "Fictional Label Works", lead_time_days: 5 }))
+      .toBe("Today plus 5 business days: the lead time set on Fictional Label Works.");
+    expect(leadTimeNote("2026-12-10", "2026-12-17", vendor)).toBeUndefined();
     expect(leadTimeNote("2026-12-10", "", { ...vendor, lead_time_days: null })).toBeUndefined();
-    expect(leadTimeNote("2026-12-10", "2026-12-17", undefined)).toBeUndefined();
-    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expectedNote: "Today plus 7 days: the lead time set on Fictional Hops." } }));
-    expect(html).toContain("Today plus 7 days: the lead time set on Fictional Hops.");
+    expect(leadTimeNote("2026-12-10", "2026-12-21", undefined)).toBeUndefined();
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expectedNote: "Today plus 7 business days: the lead time set on Fictional Hops." } }));
+    expect(html).toContain("Today plus 7 business days: the lead time set on Fictional Hops.");
     expect(html).toMatch(/aria-describedby="[^"]*expected-note/);
   });
 
@@ -992,6 +1024,84 @@ it("receipt history uses frozen units and names and exposes explicit revision li
   expect(model.tape[0][1]).toContain("MALT-A · best by Jan 1, 2027");
   expect(model.info).toMatch(/^Received Sep 20, 2026\./);
   expect(model.info).toContain("superseded");
+});
+
+// Labels are priced per thousand, so a purchase price may carry four decimals of a cent (8.25 cents).
+describe("a purchase price with a fraction of a cent", () => {
+  const parse = (command: string, input: unknown) => getCommandDefinition(command)!.input.safeParse(input);
+  const issue = (command: string, input: unknown, path: (string | number)[]) => {
+    const parsed = parse(command, input);
+    return parsed.success ? undefined : parsed.error.issues.find(i => JSON.stringify(i.path) === JSON.stringify(path))?.message;
+  };
+  const priceFields: [string, (cents: number) => unknown, (string | number)[]][] = [
+    ["upsert_material", cents => ({ purchaseUnitCostCents: cents }), ["purchaseUnitCostCents"]],
+    ["create_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["update_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["receive_purchase_order", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+    ["correct_purchase_receipt", cents => ({ lines: [{ unitCostCents: cents }] }), ["lines", 0, "unitCostCents"]],
+  ];
+
+  it.each(priceFields)("%s takes 8.25 cents and refuses -1 and a fifth decimal", (command, input, path) => {
+    expect(issue(command, input(8.25), path)).toBeUndefined();
+    expect(issue(command, input(1250), path)).toBeUndefined();
+    expect(issue(command, input(-1), path)).toBeDefined();
+    expect(issue(command, input(8.25001), path)).toBe("Enter cents with at most four decimal places.");
+    expect(issue(command, input(0.1 + 0.2), path)).toBeDefined();
+  });
+
+  it("a contract's cost stays whole cents", () => {
+    expect(issue("upsert_material_contract", { unitCostCents: 8.25 }, ["unitCostCents"])).toBeDefined();
+    expect(issue("upsert_material_contract", { unitCostCents: 8 }, ["unitCostCents"])).toBeUndefined();
+  });
+
+  it("the price fields read dollars to six decimal places without float drift", () => {
+    expect(toCents("0.0825", PRICE_DECIMALS)).toBe(8.25);
+    expect(toCents("12.50", PRICE_DECIMALS)).toBe(1250);
+    expect(toCents("1.005", PRICE_DECIMALS)).toBe(100.5);
+    expect(toCents("", PRICE_DECIMALS)).toBeUndefined();
+    // Every other dollars field still rounds to whole cents.
+    expect(toCents("0.0825")).toBe(8);
+    expect(toCents("1.005")).toBe(101);
+  });
+
+  it("a stored price shows back in its field exactly, and a whole-cent price as today", () => {
+    expect(dollarsInput(8.25)).toBe("0.0825");
+    expect(dollarsInput(12.5)).toBe("0.1250");
+    expect(dollarsInput(8.2501)).toBe("0.082501");
+    expect(dollarsInput(1250)).toBe("12.50");
+    expect(dollarsInput(0)).toBe("0.00");
+    expect(dollarsInput(null)).toBe("");
+  });
+
+  it("a price field allows six decimal places and says so beyond them", () => {
+    const tooFine = "Enter a price with at most six decimal places, such as 0.0825.";
+    expect(optionalMoneyError("0.0825", PRICE_DECIMALS)).toBeUndefined();
+    expect(optionalMoneyError("0.082501", PRICE_DECIMALS)).toBeUndefined();
+    expect(optionalMoneyError("0.0825001", PRICE_DECIMALS)).toBe(tooFine);
+    expect(optionalMoneyError("21474836.4701", PRICE_DECIMALS)).toBe("Enter an amount no greater than $21,474,836.47.");
+    expect(optionalMoneyError("0.0825")).toBe("Enter dollars and cents, with at most two decimal places.");
+    expect(poLineErrors({ qty: 1, cost: "0.0825" }, PRICE_DECIMALS)).toEqual({});
+    expect(poLineErrors({ qty: 1, cost: "0.0825001" }, PRICE_DECIMALS)).toEqual({ cost: tooFine });
+    expect(poLineErrors({ qty: 1, cost: "21474836.4701" }, PRICE_DECIMALS)).toEqual({ cost: "Enter a cost no greater than $21,474,836.47." });
+    // A contract cost still rounds to cents, as before.
+    expect(poLineErrors({ qty: 1, cost: "0.0825001" })).toEqual({});
+    expect(newPoReason({ vendor: "v", lines: [{ materialId: "m", qty: "1", cost: "0.0825001" }] })).toContain("at most six decimal places");
+  });
+
+  it("Receive PO takes a price under a cent and refuses a seventh decimal", () => {
+    const model = { title: "PO-0001", state: "sent", locationId: "loc", binId: "bin", receivedOn: "2026-12-14",
+      lines: [{ key: "line", title: "Labels", qty: "3120", detail: "", cost: "0.0825" }] };
+    expect(receiveReason(model)).toBeNull();
+    expect(receiveReason({ ...model, lines: [{ ...model.lines[0], cost: "0.0825001" }] }))
+      .toContain("a unit cost from $0 to $21,474,836.47, with at most six decimal places, for Labels");
+  });
+
+  it("the price fields let the browser take a fraction of a cent", () => {
+    const material = htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825" } }));
+    expect(material.match(/<input[^>]*value="0.0825"[^>]*>/)?.[0]).toContain('step="any"');
+    const receive = htmlOf(createElement(ReceivePoView, { model: { ...receivePoSent, lines: receivePoSent.lines!.map(line => ({ ...line, qty: "1", cost: "0.0825" })) }, controls: receiptControls() }));
+    expect(receive.match(/<input[^>]*value="0.0825"[^>]*>/)?.[0]).toContain('step="any"');
+  });
 });
 
 describe("past PO Expected date (#1489)", () => {

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { hasAnyRole } from "@/lib/mgr/roles";
+import type { StaffRole } from "@/lib/commands/registry";
 
 /** Plausible reading ranges, shared by the command schema and the reading form
  *  (#468). Both fit their columns (temp_f numeric(5,1), ph numeric(4,2)), so an
@@ -29,6 +31,16 @@ export const fermentationReadingInput = z.object({
   // none), but a reading must measure something. The cellar form still asks for it.
   .refine((i) => i.tempF !== undefined || i.gravityPlato !== undefined || i.ph !== undefined,
     { message: "a reading needs a temperature, gravity or pH" });
+
+/** A refused reading needs review, not another automatic send. */
+export function readingRecoveryActions(state: "queued" | "uncertain" | "fix" | "permission_changed", roles?: readonly StaffRole[]) {
+  const allowed = roles === undefined || hasAnyRole(roles, fermentationReadingOfflinePolicy.roles);
+  const permissionRestored = state === "permission_changed" && roles !== undefined && allowed;
+  return {
+    retryable: allowed && (state === "queued" || state === "uncertain" || permissionRestored),
+    fixable: allowed && (state !== "permission_changed" || permissionRestored),
+  };
+}
 
 export const fermentationReadingOfflinePolicy = {
   name: "record_fermentation_reading" as const,

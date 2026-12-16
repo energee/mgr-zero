@@ -5,6 +5,7 @@ import { WorkList } from "../app/(app)/work/work-list";
 import { WorkView } from "../components/mgr/views/work";
 import { QueueTable } from "../components/mgr/views/queue-table";
 import { workWarehouse } from "./fixtures/work";
+import { replenishmentDemo } from "./fixtures/replenishment";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
 import { workHrefsFor } from "../components/mgr/work-tabs";
@@ -17,6 +18,13 @@ const replenishment = {
 };
 
 describe("Work task layout (#1259)", () => {
+  it("tells only a role that can enter quantities that it still can when stock meets the pars", () => {
+    const met = { ...replenishmentDemo, suggestions: replenishmentDemo.suggestions.map(suggestion => ({ ...suggestion, suggested: 0 })) };
+    const html = (canEdit: boolean) => renderToStaticMarkup(createElement(ReplenishmentView, { model: { ...met, canEdit }, fromLocationId: "lantern-warehouse", qtys: {} }));
+    expect(html(true)).toContain("You can still enter transfer quantities.");
+    expect(html(false)).not.toContain("You can still enter transfer quantities.");
+  });
+
   it.each(["Pick", "Replenishment"])("uses the sidebar heading, Work back link, and selected navigation on %s", (title) => {
     const workHrefs = workHrefsFor(["warehouse"]);
     const view = title === "Pick"

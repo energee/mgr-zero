@@ -27,7 +27,7 @@ export function TransferDetailView({
           ? (
             <>
               {E.sp()}
-              <TransferActionsView lines={model.sources ?? []} {...actions} />
+              <TransferActionsView lines={model.sources ?? []} cancelBlockedReason={model.cancelBlockedReason} {...actions} />
             </>
           )
           : null}

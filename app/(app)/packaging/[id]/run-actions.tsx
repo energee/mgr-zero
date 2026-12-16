@@ -8,7 +8,7 @@
 "use client";
 
 import { PackagingSourcePicker, type PackagingSourceOccupancy as Occupancy } from "@/components/mgr/views/plan-actions";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PackagingCloseFields } from "@/components/mgr/views/close-packaging-run";
@@ -51,26 +51,37 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
   const [actuals, setActuals] = useState(() => suggestedPackagingActuals(initialPlan));
   const { busy, blocked, pending, error, setError, run } = useCommandAction(runId);
   const [reviewing, setReviewing] = useState(false);
+  const inFlight = useRef(false);
   const retry = pending?.name === "close_packaging_run" && !busy;
   const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id], planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
   /** Re-read the material plan, then close against it. A plan that changed since the page loaded is shown instead of
    *  sent, so the actuals are reviewed against it first; close_packaging_run would refuse the old revision anyway. */
   async function reviewAndClose() {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setReviewing(true); setError(null);
-    let current: PackagingClosePlan;
-    try { current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan; }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not review material plan"); return; }
-    finally { setReviewing(false); }
-    if (current.revision !== plan.revision) {
+    try {
+      const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       setPlan(current);
-      setError("The material plan changed. Check the material actuals against it, then close again.");
-      return;
+      if (current.revision !== plan.revision) {
+        setError("The material plan changed. Check the material actuals against it, then close again.");
+        return;
+      }
+      if (packagingCloseReason({ ...model, plan: current })) {
+        setError("The available material stock changed. Check the current sources and actuals, then close again.");
+        return;
+      }
+      await run("close_packaging_run", {
+        runId, ...fields, bblDrawn: Number(fields.bblDrawn), bestBy: fields.bestBy || undefined,
+        outputs: outputs.map(row => ({ skuId: row.sku_id, qtyActual: Number(quantities[row.sku_id]) })),
+        planRevision: current.revision, actuals: packagingActualPayload(actuals),
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not review material plan");
+    } finally {
+      inFlight.current = false;
+      setReviewing(false);
     }
-    void run("close_packaging_run", {
-      runId, ...fields, bblDrawn: Number(fields.bblDrawn), bestBy: fields.bestBy || undefined,
-      outputs: outputs.map(row => ({ skuId: row.sku_id, qtyActual: Number(quantities[row.sku_id]) })),
-      planRevision: current.revision, actuals: packagingActualPayload(actuals),
-    });
   }
   return <PackagingCloseFields model={model}
     disabled={busy || blocked || reviewing} retry={retry}

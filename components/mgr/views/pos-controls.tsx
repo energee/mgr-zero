@@ -8,10 +8,10 @@ import {
   ConnectSquareView, DisconnectSquareView, PosItemView, PosMenuView, PosSyncActions, SquareLocationsView,
 } from "@/components/mgr/views/pos";
 import { Button } from "@/components/ui/button";
-import { useCommandAction } from "@/lib/commands/use-command-form";
+import { useCommandAction, type CommandAction } from "@/lib/commands/use-command-form";
 import { revocationConfirmed } from "@/lib/mgr/integration-disconnect";
 import { toCents } from "@/lib/mgr/money";
-import { isTerminalPublication, publicationNotice, readPublicationOutcome, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, type ExactCommandAttempt, type PosLocationRow, type PosMenuModel } from "@/lib/mgr/pos-view";
+import { catalogSyncCompleted, isTerminalPublication, publicationNotice, readPublicationOutcome, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, type ExactCommandAttempt, type PosLocationRow, type PosMenuModel } from "@/lib/mgr/pos-view";
 
 /**
  * One exact-identity command: a repeat resumes the attempt this tab holds (or
@@ -19,19 +19,21 @@ import { isTerminalPublication, publicationNotice, readPublicationOutcome, selec
  * replaces the saved one. Reports the id actually sent. `target` scopes the
  * saved request to one item (see recoveryKey).
  */
-export function useExactCommand() {
-  const action = useCommandAction();
+export function useExactCommand(actionTarget?: string): ExactCommand {
+  const action = useCommandAction(actionTarget);
   const [attempt, setAttempt] = useState<ExactCommandAttempt | null>(null);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   async function run(name: string, input: unknown, newAttempt = false, target?: string) {
-    const selected = selectExactCommandAttempt(attempt, { name, input }, newAttempt);
+    const current = action.pending ?? attempt;
+    const selected = selectExactCommandAttempt(current, { name, input }, newAttempt);
     let sentId = selected.requestId;
+    let response: Record<string, unknown> | null = null;
     setResult(null);
-    const ok = await action.run(selected.name, selected.input, data => setResult(data as Record<string, unknown>),
-      { requestId: newAttempt || attempt ? selected.requestId : undefined, target, onSent: id => { sentId = id; setAttempt({ ...selected, requestId: id }); } });
-    return { ok, requestId: sentId };
+    const ok = await action.run(selected.name, selected.input, data => { response = data as Record<string, unknown>; setResult(response); },
+      { requestId: newAttempt || current ? selected.requestId : undefined, target, onSent: id => { sentId = id; setAttempt({ ...selected, requestId: id }); } });
+    return { ok, requestId: sentId, result: response };
   }
-  return { ...action, requestId: attempt?.requestId ?? null, result, run,
+  return { ...action, requestId: action.pending?.requestId ?? attempt?.requestId ?? null, result, run,
     clear: () => { setAttempt(null); setResult(null); action.setError(null); } };
 }
 
@@ -40,9 +42,9 @@ export function PosRouteSheet({ title, backHref, children }: { title: string; ba
   return <CommandForm open onOpenChange={open => { if (!open) router.push(backHref); }} title={title}><div className="flex flex-col gap-2">{children}</div></CommandForm>;
 }
 
-export function SquareConnectControl({ configured, reconnect = false }: { configured: boolean; reconnect?: boolean }) {
+export function SquareConnectControl({ configured, reconnect = false, blockedReason }: { configured: boolean; reconnect?: boolean; blockedReason?: string }) {
   const action = useCommandAction();
-  return <ConnectSquareView configured={configured} reconnect={reconnect} busy={action.busy} error={action.error} onConnect={() => void action.run("connect_square", { reconnect }, data => location.assign((data as { authorizeUrl: string }).authorizeUrl))} />;
+  return <ConnectSquareView configured={configured} reconnect={reconnect} blockedReason={blockedReason} busy={action.busy} error={action.error} onConnect={() => void action.run("connect_square", { reconnect }, data => location.assign((data as { authorizeUrl: string }).authorizeUrl))} />;
 }
 
 /** Point of sale's Disconnect: a confirming dialog over the page (#1509).
@@ -57,7 +59,12 @@ export function SquareDisconnectControl({ connectionId, status }: { connectionId
   </CommandForm>;
 }
 
-type ExactCommand = ReturnType<typeof useExactCommand>;
+export type ExactCommand = Omit<CommandAction, "run"> & {
+  requestId: string | null;
+  result: Record<string, unknown> | null;
+  run: (name: string, input: unknown, newAttempt?: boolean, target?: string) => Promise<{ ok: boolean; requestId: string; result: Record<string, unknown> | null }>;
+  clear: () => void;
+};
 
 /** Each sync's outcome: a completed sync reads out in the status region; a
  *  superseded or failed sync stays an E.note alert, since it asks for action. */
@@ -85,7 +92,10 @@ export function SquareSyncControls() {
   const salesRetry = sales.failure?.kind === "unknown" && Boolean(catalog.result);
   const retry = catalog.failure?.kind === "unknown" || salesRetry;
   async function sync() {
-    if (!salesRetry && !(await catalog.run("sync_square_catalog", {}, shouldStartNewCommandAttempt(catalog.result, catalog.failure))).ok) return;
+    if (!salesRetry) {
+      const refreshed = await catalog.run("sync_square_catalog", {}, shouldStartNewCommandAttempt(catalog.result, catalog.failure));
+      if (!refreshed.ok || !catalogSyncCompleted(refreshed.result)) return;
+    }
     await sales.run("sync_square_sales", {}, shouldStartNewCommandAttempt(sales.result, sales.failure));
   }
   return <PosSyncActions busy={catalog.busy || sales.busy} label={retry ? "Retry exact sync" : "Sync Square"} onSync={sync}
@@ -104,7 +114,7 @@ export function SquareLocationsControl({ rows, locations, posHref }: { rows: Pos
 export function PublicationResult({ action, onRetry, onCorrected }: { action: ExactCommand; onRetry: () => void; onCorrected: () => void }) {
   const outcome = readPublicationOutcome(action.result);
   const status = outcome?.status ?? "prepared";
-  const notice = action.requestId && (outcome || action.failure?.kind === "unknown")
+  const notice = action.requestId && (outcome || action.pending || action.failure?.kind === "unknown")
     ? publicationNotice({ requestId: outcome?.attemptId ?? action.requestId, status, errorCode: outcome?.errorCode })
     : null;
   const text = notice && `${notice.label} · ${notice.detail}`;
@@ -120,11 +130,14 @@ export function PosMenuControl({ model, bins, channels, targets }: {
   model: PosMenuModel; bins: { id: string; name: string }[]; channels: { id: string; name: string }[];
   targets: { value: string; label: string }[];
 }) {
-  const command = useCommandAction(), publication = useExactCommand();
+  // Not the bare location id: Square locations saves its mapping requests under that, and a saved request
+  // found under this target is re-sent as the publication.
+  const publicationTarget = `menu:${model.selectedLocationId}`;
+  const command = useCommandAction(), publication = useExactCommand(publicationTarget);
   const [savingKey, setSavingKey] = useState<string>();
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
-  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, model.selectedLocationId);
+  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, publicationTarget);
   return <PosMenuView model={model} bins={bins} channels={channels} targets={targets} busy={command.busy || publication.busy} savingKey={savingKey} error={command.error ?? publication.error} backHref="/more"
     onMap={(row, target) => {
       const [kind, id] = target.split(":", 2);
@@ -144,12 +157,17 @@ export function PosItemControl({ posLocationId, brandId, formatId, item }: {
   posLocationId: string; brandId: string; formatId: string;
   item: Parameters<typeof PosItemView>[0]["item"];
 }) {
-  const command = useCommandAction(), publication = useExactCommand();
+  const command = useCommandAction(), publication = useExactCommand(`${posLocationId}:${brandId}`);
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
   const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_item", { posLocationId, brandId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, `${posLocationId}:${brandId}`);
   const menuItem = `${posLocationId}:${brandId}:${formatId}`; // Recovery target: one menu item.
+  let blockedReason: string | undefined;
+  if (publication.blocked) blockedReason = publication.pending
+    ? "Resolve the saved Square publication before changing this item. Retry the exact attempt below; its price snapshot is already frozen."
+    : "Checking for a saved Square publication before editing.";
   return <PosItemView item={item} busy={command.busy || publication.busy} error={command.error ?? publication.error}
+    blockedReason={blockedReason}
     notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />}
     onSave={async value => {
       if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }))

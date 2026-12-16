@@ -45,8 +45,8 @@ describe("one-way keg", () => {
     await runCommand("schedule_packaging_run", { brandId, plannedOn: "2099-01-20", outputs: [{ skuId, qtyPlanned: 12 }] }, adminCtx);
     const rows = (await runCommand("get_material_requirements", {}, adminCtx)) as { material_id: string; required: number; vendor_name: string; buy_by: string }[];
     const shell = rows.find((r) => r.material_id === shellId);
-    // Buy by = the run's planned date less the vendor's 14-day lead time.
-    expect(shell).toMatchObject({ vendor_name: "Shell Supply", buy_by: "2099-01-06" });
+    // Buy by = the run's planned date (Tuesday 2099-01-20) less the vendor's 14 business days.
+    expect(shell).toMatchObject({ vendor_name: "Shell Supply", buy_by: "2098-12-31" });
     expect(Number(shell!.required)).toBe(12);
   });
 
