@@ -21,7 +21,7 @@ const PO_ROLES = ["admin", "warehouse"] as const;
 const SENT_VIA = ["mailto", "external"] as const;
 
 defineCommand({
-  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time in business days Planning dates a buy-by from",
+  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from",
   compensation: "Reverse an edit with upsert_vendor and the previous values; a new vendor cannot be deleted, only set inactive.",
   input: z.object({
     id: z.string().uuid().optional().describe("The vendor to edit; omit to create one"),
@@ -147,7 +147,7 @@ defineCommand({
 
 // The picker's list: PO and material forms need a name, not the contract report.
 defineQuery({
-  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time; unmapped keeps only those with no QuickBooks id in the connected company",
+  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company",
   input: z.object({ unmapped: unmappedInput }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id").eq("brewery_id", ctx.breweryId);
@@ -161,7 +161,7 @@ defineQuery({
 // available) so Contracts and Contract read the same figures. vendorId narrows
 // all four reads to one vendor for its page (#1586).
 defineQuery({
-  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed and observed lead time and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
+  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed lead time in business days, observed lead time, and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only vendors whose name contains this text"),
     vendorId: z.string().uuid().optional().describe("Only this vendor"),
@@ -479,7 +479,7 @@ defineQuery({
 // vendor and contract, names, and the vendor's typed lead time).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates, and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     let q = ctx.db.from("material_requirements")

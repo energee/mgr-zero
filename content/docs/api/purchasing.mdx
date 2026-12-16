@@ -243,7 +243,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates, and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft
+Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -348,7 +348,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Vendors, alphabetical, with active flag and typed lead time; unmapped keeps only those with no QuickBooks id in the connected company
+Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Vendors, alphabetical, with typed and observed lead time and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q
+Vendors, alphabetical, with typed lead time in business days, observed lead time, and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -587,7 +587,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, brewer
 
-Create or edit a supplier: contact, payment terms, and the typed lead time in business days Planning dates a buy-by from
+Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from
 
 | Field | Type | Required |
 | --- | --- | --- |
