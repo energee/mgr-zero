@@ -123,7 +123,9 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
             return runCommand(query.name, query.input ?? {}, ctx);
           }
           case "request_feature":
-            // claim_slack_run returns the indicator only while replies are on. Without a reply the request would be filed unseen.
+            // claim_slack_run returns the indicator only while replies are on, as of the start of this batch.
+            // If replies are turned off later in the run, the issue is still filed and the reply is refused:
+            // the team sees the issue, the thread does not. A second read here would only narrow that window.
             if (!run.indicator) throw new CommandError("Slack replies are off. No action taken.", 409, "conflict");
             // runSlackClaude allows this once per run and keeps the number from the model.
             featureIssue = await fileFeatureRequest(featureRequest.parse(input));
