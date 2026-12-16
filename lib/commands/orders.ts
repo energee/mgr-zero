@@ -8,6 +8,7 @@ import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, t
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
+import { orderLineCents } from "@/lib/mgr/order-view";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
@@ -349,11 +350,11 @@ defineQuery({
     const price = new Map(prices.map(p => [p.sku_id, p.unit_price_cents]));
     const rows = costs;
     const cost_cents = rows.reduce((n, r) => n + Number(r.cost_cents), 0);
-    const revenue_cents = rows.reduce((n, r) => n + Number(r.qty) * (price.get(r.sku_id) ?? 0), 0);
+    const revenue_cents = rows.reduce((n, r) => n + orderLineCents(Number(r.qty), price.get(r.sku_id) ?? 0), 0);
     const uncosted_qty = rows.reduce((n, r) => n + Number(r.uncosted_qty), 0);
     // A partial cost must never read as a full one, so any uncosted unit withholds the margin.
     const margin_pct = uncosted_qty > 0 || revenue_cents <= 0 ? null : Math.round((revenue_cents - cost_cents) / revenue_cents * 1000) / 10;
-    return { cost_cents: Math.round(cost_cents), revenue_cents: Math.round(revenue_cents), uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
+    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
   },
 });
 
