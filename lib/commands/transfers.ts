@@ -72,9 +72,16 @@ defineQuery({
       unwrap(ctx.db.from("stock_transfers")
         .select("*, from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)")
         .eq("id", i.transferId).single()),
-      unwrap(ctx.db.from("stock_transfer_lines").select("*, skus(name), materials(name, base_uom), keg_pools(name)").eq("transfer_id", i.transferId)),
+      completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
+        .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
+        .eq("transfer_id", i.transferId).order("id").range(start, start + PAGE_SIZE - 1), line => line.id),
       unwrap(ctx.db.from("bins").select("id, name").eq("brewery_id", ctx.breweryId)),
     ]);
+    // Submitted transfers still offer to pick the request. After picking, an omitted line moves nothing.
+    const { status } = transfer!;
+    if (status === "picked" || status === "in_transit") {
+      for (const line of lines) line.qty_picked ??= 0;
+    }
     return { transfer, lines, bins };
   },
 });
