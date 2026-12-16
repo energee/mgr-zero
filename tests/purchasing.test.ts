@@ -424,6 +424,11 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(plain.pack_name).toBeNull();
     const listed = (await runCommand("list_materials", { q: "Pack word" }, ctx)) as { name: string; pack_name: string | null }[];
     expect(listed.map((row) => [row.name, row.pack_name])).toEqual([["Pack word malt 2", "sack"], ["Pack word none", null]]);
+    // A purchase order's lines carry the word, so the order's email can say "163 sacks".
+    const vendor = await runCommand("upsert_vendor", { name: "Pack word vendor" }, ctx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: m.id, qtyOrdered: 3 }] }, ctx) as { id: string };
+    const detail = await runCommand("get_purchase_order", { poId: po.id }, ctx) as { lines: { material: { pack_name: string | null } }[] };
+    expect(detail.lines.map((line) => line.material.pack_name)).toEqual(["sack"]);
     await expect(runCommand("upsert_material", { name: "Typo pack", ...base, packName: "crate" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
     // Past the command's own check: the column refuses a word off the list from any writer.
     const { error } = await ctx.db.rpc("upsert_material", {
