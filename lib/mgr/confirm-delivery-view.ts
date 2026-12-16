@@ -32,11 +32,11 @@ export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: De
     const value = draft.refused[line.key] ?? "0";
     const qty = Number(value);
     const shipped = Number(line.qty);
-    const valid = /^\d+$/.test(value) && Number.isSafeInteger(qty) && qty <= shipped;
+    const valid = /^\d+(?:\.\d{1,2})?$/.test(value) && Number.isFinite(qty) && qty <= shipped;
     return {
       ...line, value,
-      accepted: valid ? shipped - qty : null,
-      error: valid ? undefined : `Enter a whole refused quantity from 0 to ${line.qty}, without decimals or exponent notation.`,
+      accepted: valid ? Math.round((shipped - qty) * 100) / 100 : null,
+      error: valid ? undefined : `Enter a refused quantity from 0 to ${line.qty}, with at most two decimal places and no exponent notation. Kegs must be whole.`,
     };
   });
   const invalid = rows.some(row => row.error);

@@ -99,6 +99,7 @@ defineCommand({
   // The RPC owns which one the order's status needs; here a caller only learns it sent neither.
   input: z.object({
     orderId: z.string().uuid(),
+    expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
     // A uuid in two letter cases is one SKU, as the RPC compares them.
@@ -106,6 +107,7 @@ defineCommand({
   }).refine(i => i.reasonCode !== undefined || (i.reason ?? "").length > 0, { path: ["reason"], message: "Give a reason or a reason code" }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("adjust_order_lines", {
     p_order: i.orderId, p_lines: toLines(i.lines), p_reason: i.reason ?? null, p_request_id: execution.requestId, p_reason_code: i.reasonCode,
+    p_expected_lines: i.expectedLines,
   })),
 });
 
@@ -153,7 +155,7 @@ defineCommand({
   compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to close"), signedBy: z.string().trim().optional(),
-    refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().int().positive().describe("Whole units of this line the customer refused") })).default([]),
+    refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units refused, to two decimal places; kegs must be whole") })).default([]),
     // Compatibility only: SQL replays completed old closed refusals, then rejects fresh ones.
     reason: z.enum([...REFUSAL_REASONS, "closed"]).optional().describe("Why goods were refused; closed only replays an old request"),
     note: z.string().optional(), transferRefused: z.boolean().default(false),

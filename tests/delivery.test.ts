@@ -690,6 +690,37 @@ describe("route edges", () => {
     await expect(runCommand("check_in_refused_return", input, sales)).rejects.toThrow(/permission|allowed/i);
   });
 
+  it("lets Warehouse fully refuse and check in a fractional case without a receiver or an empty invoice", async () => {
+    const warehouse = await makeStaffCtx(b.id, "warehouse");
+    const cat = await seedCatalog(b.id, { product: "Half case refusal", sku: "Half case refusal", packageType: "can" });
+    await priceSku(b.id, { saleChannelId: await channelId(b.id, "Wholesale"), brandId: cat.brandId, formatId: cat.formatId, cents: 6000 });
+    await ins("inventory_movements", { brewery_id: b.id, sku_id: cat.skuId, location_id: whId, bin_id: whBinId, qty: 0.5, type: "opening_balance", created_by: adminCtx.userId });
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId: cat.skuId, qty: 0.5 }],
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    await runCommand("confirm_order", { orderId }, adminCtx);
+    const lineId = (await admin.from("order_lines").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
+    await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 0.5 }] }, warehouse);
+    await runCommand("ship_order", { orderId, invoiceTiming: "on_delivery", ship: [{ lineId, qty: 0.5 }] }, warehouse);
+    const shipmentId = (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-12-16", driverUserId: warehouse.userId, stops: [{ shipmentId, stopNo: 1 }] }, warehouse) as { routeId: string };
+    await runCommand("depart_route", { routeId }, warehouse);
+    const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single().throwOnError()).data!.id;
+    const input = { deliveryId, reason: "customer_refused", refused: [{ orderLineId: lineId, qty: 0.5 }] };
+    const requestId = crypto.randomUUID();
+    const execution = { requestId, correlationId: requestId };
+    const result = await runCommand("confirm_delivery", input, warehouse, execution);
+    expect(result).toMatchObject({ outcome: "refused", invoice_id: null });
+    expect(await runCommand("confirm_delivery", input, warehouse, execution)).toEqual(result);
+    expect((await admin.from("invoices").select("id").eq("shipment_id", shipmentId).throwOnError()).data).toEqual([]);
+    const movementId = (await admin.from("inventory_movements").select("id").eq("ref", orderId).eq("type", "sale_removal").single().throwOnError()).data!.id;
+    await runCommand("check_in_refused_return", { deliveryId, locationId: whId, lines: [{ orderLineId: lineId, sources: [{ movementId, binId: whBinId, qty: 0.5, damaged: false }] }] }, warehouse);
+    expect(await runCommand("list_refused_returns", { deliveryId }, warehouse)).toEqual([]);
+    expect((await admin.from("inventory_movements").select("qty").eq("ref", deliveryId).eq("type", "return_in").single().throwOnError()).data).toEqual({ qty: 0.5 });
+    await expect(runCommand("confirm_delivery", input, await makeStaffCtx(b.id, "sales"))).rejects.toMatchObject({ code: "permission_denied" });
+  });
+
   it("checks in a whole refused case from fractional sources, preserving provenance, caps and replay", async () => {
     const cat = await seedCatalog(b.id, { product: "Split case", sku: "Split case", packageType: "can" });
     await priceSku(b.id, { saleChannelId: await channelId(b.id, "Wholesale"), brandId: cat.brandId, formatId: cat.formatId, cents: 6000 });

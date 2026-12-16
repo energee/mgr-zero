@@ -5204,7 +5204,7 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_display_label": string,"p_external_enterprise_id": string,"p_external_installation_id": string,"p_granted_capabilities": Json,"p_installation": string,"p_redirect_uri": string,"p_state_hash": string,"p_token_store_key": string }; Returns: Json
                            },
 "adjust_order_lines":
-{ Args: { "p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
                            },
 "advance_square_catalog_sync":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_expected_version": number,"p_next_version": number,"p_request_id": string }; Returns: boolean

@@ -5,7 +5,7 @@ const lines = [{ key: "kegs", title: "Fictional IPA", qty: "2" }];
 const draft = { refused: {}, signedBy: "Pat", reason: "customer_refused", note: "", transferRefused: false };
 
 describe("delivery refusal draft (#1386)", () => {
-  it.each(["-1", "3", "0.5", "1.0", "1e0", "2E0", "", "+1", "NaN", "Infinity", "9007199254740992"])("rejects %s without an impossible Accepted count", (value) => {
+  it.each(["-1", "3", "0.001", "1e0", "2E0", "", "+1", "NaN", "Infinity", "9007199254740992"])("rejects %s without an impossible Accepted count", (value) => {
     const state = deliveryOutcomeState(lines, { ...draft, refused: { kegs: value } });
     expect(state.rows[0]).toMatchObject({ value, accepted: null, error: expect.stringContaining("0 to 2") });
     expect(state.reason).not.toBeNull();
@@ -39,6 +39,23 @@ describe("delivery refusal draft (#1386)", () => {
     const two = [...lines, { key: "cases", title: "Fictional cases", qty: "3" }];
     expect(deliveryOutcomeState(two, { ...draft, signedBy: "", refused: { kegs: "2", cases: "4" } })).toMatchObject({ fullRefusal: false, reason: expect.any(String) });
     expect(deliveryOutcomeState(two, { ...draft, signedBy: "", refused: { kegs: "2", cases: "3" } })).toMatchObject({ fullRefusal: true, reason: null });
+  });
+
+  it("allows a fractional shipped case to be fully refused without a receiver", () => {
+    const state = deliveryOutcomeState([{ key: "cases", title: "Half case", qty: "0.5" }], {
+      ...draft, signedBy: "", refused: { cases: "0.5" },
+    });
+    expect(state).toMatchObject({ fullRefusal: true, reason: null, refused: [{ orderLineId: "cases", qty: 0.5 }] });
+    expect(state.rows[0]).toMatchObject({ accepted: 0, error: undefined });
+  });
+
+  it("shows a partial fractional acceptance without floating-point tails", () => {
+    const state = deliveryOutcomeState([{ key: "cases", title: "Cases", qty: "0.3" }], {
+      ...draft, refused: { cases: "0.2" },
+    });
+    expect(state.rows[0].accepted).toBe(0.1);
+    expect(state.fullRefusal).toBe(false);
+    expect(state.reason).toBeNull();
   });
 
   it("preserves transfer refusal and receipt requirements", () => {

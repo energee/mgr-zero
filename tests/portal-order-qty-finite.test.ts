@@ -3,10 +3,8 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database";
 import type { Ctx } from "@/lib/commands/registry";
-import {
-  admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku,
-  seedCatalog, seedCustomer, seedLocation, sql,
-} from "./helpers";
+import { orderLineBaseline, admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku,
+seedCatalog, seedCustomer, seedLocation, sql, } from "./helpers"
 
 let breweryId: string, customerId: string, shipToId: string, skuId: string;
 let fromLocationId: string, toLocationId: string, draftId: string;
@@ -133,9 +131,7 @@ describe("shared staff and transfer order quantity boundary", () => {
     expect(update.error).toBeNull();
     expect((await staff.db.rpc("submit_order", { p_order: orderId, p_request_id: crypto.randomUUID() })).error).toBeNull();
     expect((await staff.db.rpc("confirm_order", { p_order: orderId, p_request_id: crypto.randomUUID() })).error).toBeNull();
-    const adjust = await staff.db.rpc("adjust_order_lines", {
-      p_order: orderId, p_lines: lines(2.5), p_reason_code: "customer_request", p_reason: "fractional staff order", p_request_id: crypto.randomUUID(),
-    });
+    const adjust = await staff.db.rpc("adjust_order_lines", { p_order: orderId, p_expected_lines: orderLineBaseline(orderId), p_lines: lines(2.5), p_reason_code: "customer_request", p_reason: "fractional staff order", p_request_id: crypto.randomUUID(), });
     expect(adjust.error).toBeNull();
     expect(sql(`select qty_ordered::text from public.order_lines where order_id='${orderId}'`, true)).toEqual(["2.50"]);
     expect(sql(`select a.qty::text from public.allocations a join public.order_lines l on a.ref=l.id
@@ -155,9 +151,7 @@ describe("shared staff and transfer order quantity boundary", () => {
         p_order: draftId, p_ship_to: null, p_requested: null, p_po: null, p_note: null,
         p_lines: lines(qty), p_request_id: crypto.randomUUID(),
       })).error).not.toBeNull();
-      expect((await staff.db.rpc("adjust_order_lines", {
-        p_order: orderId, p_lines: lines(qty), p_reason_code: "customer_request", p_reason: "invalid quantity", p_request_id: crypto.randomUUID(),
-      })).error).not.toBeNull();
+      expect((await staff.db.rpc("adjust_order_lines", { p_order: orderId, p_expected_lines: orderLineBaseline(orderId), p_lines: lines(qty), p_reason_code: "customer_request", p_reason: "invalid quantity", p_request_id: crypto.randomUUID(), })).error).not.toBeNull();
       expect(persistedState()).toEqual(before);
     }
   });
