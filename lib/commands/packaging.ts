@@ -440,7 +440,7 @@ export async function batchRunsFilter(ctx: Ctx, batchId: string) {
 
 defineQuery({
   name: "list_batch_packaging_runs",
-  description: "Every packaging run of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), each with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units, bbl_drawn and packaged_on, the day it was packaged (closed_at is only when it was recorded). Cans and kegs filled together are one run. Find the batch with search_entities",
+  description: "Every packaging run of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), each with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units, bbl_drawn and packaged_on, the day it was packaged (closed_at is only when it was recorded). Cans and kegs filled together are one run. search_entities finds the batch for an Admin or Brewer",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const filter = await batchRunsFilter(ctx, i.batchId);
