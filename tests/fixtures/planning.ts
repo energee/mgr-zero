@@ -28,8 +28,8 @@ export const planningDemo: PlanningSnapshot = {
     { key: "hazy", title: "Hazy ATP negative Sep 9, 2026", detail: "open named shortfall" },
   ],
   drafts: [
-    { key: "fictional-packaging", title: "Fictional Packaging Supply", detail: "cans, ends, trays · 3 day lead", quantity: "3 lines" },
-    { key: "fictional-labels", title: "Fictional Label Works", detail: "labels · 7 day lead · past the buy-by date", quantity: "out of reach", warning: true },
+    { key: "fictional-packaging", title: "Fictional Packaging Supply", detail: "cans, ends, trays · 3 business day lead", quantity: "3 lines" },
+    { key: "fictional-labels", title: "Fictional Label Works", detail: "labels · 7 business day lead · past the buy-by date", quantity: "out of reach", warning: true },
   ],
   info: "Labels can no longer arrive for the week of Sep 7, 2026, so that line is left out. The three packaging-supply lines still draft.",
   // Planned batches: Hazy is already released, Pils offers Release for ordering.
