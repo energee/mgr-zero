@@ -20,26 +20,33 @@ alter table public.brands
   add column label_material_id uuid unique,
   add foreign key (label_material_id, brewery_id) references public.materials (id, brewery_id);
 
--- Returns the brand's label material, making it on first use. Returns null and
--- writes nothing while the brewery has no label vendor. The price per label is
--- the price per 1,000 over 1000.0 (integer division would drop 8.25 to 8); a
--- whole-cent setting gives at most three decimals, inside the four-decimal
--- rule on materials.purchase_unit_cost_cents. The brand row is locked so two
--- callers cannot both make one. A material with the same name already in the
--- brewery makes the insert fail on materials' unique (brewery_id, name).
+-- Returns the brand's label material, even after the label vendor is cleared,
+-- and makes one on first use. Without a label vendor it makes none: it returns
+-- null and writes nothing. The price per label is the price per 1,000 over
+-- 1000.0 (integer division would drop 8.25 to 8); a whole-cent setting gives at
+-- most three decimals, inside the four-decimal rule on
+-- materials.purchase_unit_cost_cents. The brand row is locked so two callers
+-- cannot both make one.
 create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns uuid
 language plpgsql set search_path = '' as $$
-declare v_vendor uuid; v_price integer; v_brand public.brands; v_label uuid;
+declare v_vendor uuid; v_price integer; v_brand public.brands; v_label uuid; v_name text;
 begin
-  select label_vendor_id, label_price_per_1000_cents into v_vendor, v_price
-  from public.breweries where id = p_brewery;
-  if v_vendor is null then return null; end if;
   select * into v_brand from public.brands where id = p_brand and brewery_id = p_brewery for update;
   if v_brand.id is null then raise exception 'brand not found'; end if;
   if v_brand.label_material_id is not null then return v_brand.label_material_id; end if;
+  select label_vendor_id, label_price_per_1000_cents into v_vendor, v_price
+  from public.breweries where id = p_brewery;
+  if v_vendor is null then return null; end if;
+  -- The name is display only (a label order prints the brand's own name), so a
+  -- taken name, such as a renamed brand's old label, must never stop a run
+  -- from being scheduled: add the start of the brand's id instead.
+  v_name := 'Label · ' || v_brand.name;
+  if exists (select 1 from public.materials where brewery_id = p_brewery and name = v_name) then
+    v_name := v_name || ' · ' || left(p_brand::text, 8);
+  end if;
   insert into public.materials (brewery_id, name, category, base_uom, purchase_uom, purchase_uom_factor,
     default_vendor_id, purchase_unit_cost_cents)
-  values (p_brewery, 'Label · ' || v_brand.name, 'packaging', 'each', 'each', 1, v_vendor, v_price / 1000.0)
+  values (p_brewery, v_name, 'packaging', 'each', 'each', 1, v_vendor, v_price / 1000.0)
   returning id into v_label;
   update public.brands set label_material_id = v_label where id = p_brand;
   return v_label;

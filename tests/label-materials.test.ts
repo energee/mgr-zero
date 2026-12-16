@@ -83,6 +83,38 @@ describe("label items on can runs", () => {
     expect(await materials(f)).toHaveLength(1);
   });
 
+  it("still schedules when the label name is taken, giving the brand its own label item", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const first = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    await scheduleRun(f, first);
+    const firstLabel = await labelOf(first.brandId);
+    await runCommand("upsert_brand", { id: first.brandId, name: "Lantern Old" }, f.owner);
+    const second = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case 2" });
+
+    await scheduleRun(f, second);
+    const secondLabel = await labelOf(second.brandId);
+    expect(secondLabel).not.toBeNull();
+    expect(secondLabel).not.toBe(firstLabel);
+    const label = (await materials(f)).find((m) => m.id === secondLabel);
+    expect(label?.name).toBe(`Label · Lantern · ${second.brandId.slice(0, 8)}`);
+  });
+
+  it("keeps a brand's label item after the label vendor is cleared", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    await scheduleRun(f, lantern);
+    const labelId = await labelOf(lantern.brandId);
+    await saveLabel(f, null, null);
+
+    await scheduleRun(f, lantern);
+    expect(await labelOf(lantern.brandId)).toBe(labelId);
+    expect(await materials(f)).toHaveLength(1);
+    // No entry point reads the return value yet; the label order (Task 7) will.
+    expect(sql(`select private.ensure_brand_label('${f.brewery.id}', '${lantern.brandId}')`, true)).toEqual([labelId]);
+  });
+
   it("makes no label item for a keg-only run", async () => {
     const f = await fixture();
     await saveLabel(f, f.vendorId, 8250);
