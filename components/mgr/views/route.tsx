@@ -1,6 +1,7 @@
 // components/mgr/views/route.tsx — shared Route builder (planned route): date,
 // driver, vehicle, name and ordered stops. Save route plan names what it still
-// needs (routeReason); Depart route waits for a saved driver. A new route with
+// needs (routeReason); Depart route waits for a saved driver and for unsaved
+// edits to be saved, since it departs the saved route. A new route with
 // no stop to plan shows only its empty state: the form would have nothing to save.
 "use client";
 import { useId, useState } from "react";
@@ -46,9 +47,10 @@ export function RouteView({ model, controls, busy = false, error, onSave, onDepa
       <CommandFormMessage error={error} />
       {E.pin(<>
         {E.submit("Save route plan", { submitting: busy, reason, variant: model.saved ? "outline" : "default" })}
-        {model.saved && <Button type="button" disabled={busy || !model.savedDriverId} onClick={onDepart}>Depart route</Button>}
+        {model.saved && <Button type="button" disabled={busy || !model.savedDriverId || model.edited} onClick={onDepart}>Depart route</Button>}
       </>)}
       {model.saved && !model.savedDriverId && E.note("Assign a driver and save before departing.")}
+      {model.saved && model.savedDriverId && model.edited && E.note("Save the route plan before departing.")}
     </form>}
   </>;
 }
