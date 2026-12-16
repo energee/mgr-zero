@@ -3,15 +3,15 @@ const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
-vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); } }));
+vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
 import { toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
 const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment" };
-const line = { id: "line", kind: "sku", sku_id: "sku", keg_size: null, qty: 2, unit_price_cents: 101, description: "Actual line", skus: null };
-const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg_size: "half_bbl", unit_price_cents: 3000, description: "Keg deposit" };
+const line = { id: "line", kind: "sku", sku_id: "sku", keg_size: null, qty: 2, qty_returnable: 0.5, qty_creditable: 1.5, unit_price_cents: 101, description: "Actual line", skus: null };
+const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg_size: "half_bbl", qty_returnable: 1, qty_creditable: 1, unit_price_cents: 3000, description: "Keg deposit" };
 beforeEach(() => {
   query.mockReset(); permission.mockReset();
   query.mockImplementation(async name => name === "get_invoice" ? { invoice, lines: [line, deposit, { ...line, id: "adjustment", kind: "adjustment", sku_id: null }] } : []);
@@ -28,11 +28,50 @@ it("binds invoice identities and captured prices without fabricated order data",
   const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
   expect(page.type).toBe(CreditMemoForm);
   expect(page.props.lines).toEqual([
-    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, unitPriceCents: 101 },
-    { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, unitPriceCents: 3000 },
+    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, qtyReturnable: 0.5, unitPriceCents: 101 },
+    { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, qtyReturnable: 1, unitPriceCents: 3000 },
   ]);
   expect(page.props.invoiceNo).toBe(35);
   expect(page.props.shipmentId).toBe("shipment");
+});
+
+it.each([
+  { outstanding: 1, creditable: 1.5, maximum: 1 },
+  { outstanding: 2, creditable: 1.5, maximum: 1.5 },
+  { outstanding: 1, creditable: 0, maximum: 0 },
+  { outstanding: 0, creditable: 1.5, maximum: 0 },
+])("caps an explicit refusal by both outstanding and uncredited beer: $outstanding / $creditable", async ({ outstanding, creditable, maximum }) => {
+  query.mockImplementation(async name => {
+    if (name === "get_invoice") return { invoice, lines: [{ ...line, qty_returnable: 0, qty_creditable: creditable }, deposit] };
+    if (name === "get_delivery_stop") return { invoice: { id: invoice.id } };
+    if (name === "list_refused_returns") return outstanding ? [{ sku_id: "sku", outstanding_qty: outstanding }] : [];
+    return [];
+  });
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({ refusedDeliveryId: "stop" }) });
+  expect(page.props.lines).toMatchObject([
+    { id: "line", qty: 2, qtyReturnable: maximum },
+    { id: "deposit", qty: 2, qtyReturnable: 1 },
+  ]);
+});
+
+it("does not apply another invoice's refusal to this invoice", async () => {
+  query.mockImplementation(async name => {
+    if (name === "get_invoice") return { invoice, lines: [line] };
+    if (name === "get_delivery_stop") return { invoice: { id: "other-invoice" } };
+    return [];
+  });
+  await expect(ReturnPage({ params, searchParams: Promise.resolve({ refusedDeliveryId: "stop" }) })).rejects.toThrow("not found");
+});
+
+it("retains exhausted invoice lines with a zero maximum", async () => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice, lines: [{ ...line, qty_returnable: 0, qty_creditable: 0 }, { ...deposit, qty_returnable: 0, qty_creditable: 0 }] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.lines).toMatchObject([
+    { id: "line", qty: 2, qtyReturnable: 0 },
+    { id: "deposit", qty: 2, qtyReturnable: 0 },
+  ]);
 });
 
 it("refuses returning a credit memo", async () => {
@@ -49,6 +88,7 @@ it("keeps explicit shipped movement IDs, and omits sources only for legacy invoi
   expect(buildReturnLines(rows, { line: "1" }, [], {}, "", null)).toEqual([{ invoiceLineId: "line", qty: 1 }]);
   expect(buildReturnLines(rows, { line: "1" }, [], {}, "", "shipment")[0].sources).toEqual([]);
   expect(buildReturnLines(rows, { line: "0" }, sources, {}, "bin", "shipment")).toEqual([]);
+  expect(buildReturnLines(rows, {}, sources, {}, "bin", "shipment")).toEqual([]);
   const depositRow = { id: "deposit", kind: "keg_deposit" as const, skuId: null, label: "Keg deposit · ½ bbl", qty: 2 };
   expect(buildReturnLines([...rows, depositRow], { line: "0.5", deposit: "1" }, sources, { movement: "0.5" }, "bin", "shipment")).toEqual([
     { invoiceLineId: "line", qty: 0.5, sources: [{ movementId: "movement", binId: "bin", qty: 0.5 }] },

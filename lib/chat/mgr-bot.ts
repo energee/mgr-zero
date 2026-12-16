@@ -42,12 +42,23 @@ export function humanSlackMessage(payload: unknown) {
   return event;
 }
 
+/** A cap this low leaves room for a question or a result, not for restating the request. */
+export const SLACK_REPLY_MAX = 200;
+
+/** How every reply reads. The reply schema and the direct worker's prompt share it; the routine prompt in docs/operations/slack-setup.md repeats it. */
+export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line that starts with the question or the result. "
+  + "Do not greet, restate the request, or open with “Got it”, “Understood” or “Happy to help”. "
+  + "Ask one question with at most two options, and ask for details only after the person picks. "
+  + "When you cannot do a request, say only that. Do not add other limits, what did not change, or a workaround nobody asked for. "
+  + "Say only what a tool result confirmed. "
+  + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
+
 export const slackReply = z.strictObject({
   purpose: z.enum(["clarify", "confirm", "proposal"]),
   // MCP JSON Schema patterns lose the Unicode flag. Validate here, not in a client's flagless regex.
-  text: z.string().trim().min(1).max(430).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
+  text: z.string().trim().min(1).max(SLACK_REPLY_MAX).refine(text => !/https?:\/\/|[@<>`*_~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/iu.test(text),
     "Use one line of plain text without mentions or links.")
-    .describe("Keep it short and conversational. Skip labels and sign-offs. Ask one question or confirm what you heard, never that a change was made. For a listening check, “Yes, I’m here.” is enough. For proposals, give only the words after “I proposed”, like “adding West as a warehouse”."),
+    .describe(`${SLACK_REPLY_STYLE} For proposals, give only the words after “I proposed”, like “adding West as a warehouse”.`),
   proposalId: z.uuid().optional(),
 });
 export const slackReaction = z.strictObject({ emoji: z.enum(["eyes", "white_check_mark"]) });

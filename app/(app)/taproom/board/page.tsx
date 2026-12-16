@@ -23,7 +23,7 @@ export default async function TapBoardPage({ searchParams }: { searchParams: Pro
     runCommand("list_skus", { active: true, packageType: "keg" }, ctx) as Promise<Sku[]>,
   ]);
   const location = locations.find((item) => item.id === selected.location) ?? locations[0];
-  if (!location) return <TapBoardView state={{ snapshot: { open: [], history: [] }, sheet: null }} skus={[]} timeZone={brewery.timeZone} navigation={{ backHref: "/beer", locations: [], location: "" }} />;
+  if (!location) return <TapBoardView state={{ snapshot: { open: [], history: [] }, sheet: null }} skus={[]} timeZone={brewery.timeZone} navigation={{ backHref: "/beer", locations: [], location: "", locationsHref: canRun(ctx, "create_location") ? "/locations" : null }} />;
   const [open, history] = await Promise.all([
     runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
     runCommand("list_tap_history", { locationId: location.id }, ctx) as Promise<TapHistory[]>,

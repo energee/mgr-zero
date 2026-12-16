@@ -40,6 +40,15 @@ quantities and order prices. A credit memo reverses
 part of an invoice as negative lines at the original prices plus return-in
 movements. Invoices are never edited.
 
+An ordinary credit, from `create_credit_memo` or from `return_shipment` without
+`refusedDeliveryId`, cannot exceed a line's `qty_returnable`. `get_invoice`
+reports two quantities per line. `qty_creditable` is what remains creditable
+after earlier credits. `qty_returnable` is what an ordinary credit may take.
+They differ only while beer refused at a stop on an invoice issued at shipment
+is still awaiting its credit. An ordinary credit above `qty_returnable` is
+refused with `bad_request`. Keg deposit lines have no refusal, so both
+quantities match.
+
 `sync_qbo_payments` freezes each pushed document's Invoice or CreditMemo type and current-company identity. It reads the matching QuickBooks endpoint and applies the entire observed batch atomically. A confirmed missing credit memo becomes deleted; current state-report facts and exports then exclude its money without changing original local amounts, physical return movements, or filed snapshots. Deleted deposit refunds also stop reducing current keg-deposit balances without changing physical keg-return events. An explicit successful recreation makes the original credit money count again; filed snapshots remain immutable. Optional provider RemainingCredit is validated but is not stored as an invoice balance. Credit balances never count as invoice cash or prove payment or voiding. Uncertain or malformed provider responses leave the request unresolved for exact retry. Legacy invoice-only batches retain their exact target set on replay.
 
 `get_order_cogs` reads one order's cost and margin. Amounts are in cents.
@@ -144,7 +153,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not. Credit an invoice: negative lines at original prices + return_in movements
+Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -207,7 +216,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills (through its shipment), the payments recorded in MGR, and the method of the customer's last unvoided payment on any invoice
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |

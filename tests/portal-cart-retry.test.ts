@@ -324,3 +324,19 @@ describe("portal cart refused review", () => {
     expect(() => (holder()!.props.ref as (node: unknown) => void)(null)).not.toThrow();
   });
 });
+
+describe("portal kept cart whose release closed", () => {
+  const notice = (tree: ReactNode) => find(tree, p => typeof p.children === "string" && p.children.includes("has closed for"));
+
+  it("tells the buyer which line no longer orders from the release they chose", () => {
+    const closedRelease = "99999999-9999-4999-8999-999999999999";
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [stockId]: closedRelease, [laterId]: releaseId } }, items);
+    const { tree } = render({ ...props, initial: undefined });
+    expect(notice(tree)?.props.children).toBe("The release you chose has closed for Pils. Check where each now orders from and the requested date.");
+  });
+
+  it("says nothing while every chosen release is still offered", () => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    expect(notice(render({ ...props, initial: undefined }).tree)).toBeUndefined();
+  });
+});

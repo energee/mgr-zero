@@ -98,6 +98,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   // The offer each line orders from: a release id, or "" for packaged stock.
   const [offers, setOffers] = useState<Record<string, string>>(opening.offers);
   const removed = initial?.removed ?? working?.removed ?? [];
+  // A draft and a kept cart both drop a release that has closed; the buyer is told which lines changed.
+  const releasesClosed = initial?.releasesClosed ?? working?.releasesClosed ?? [];
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
@@ -315,7 +317,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact the brewery before starting or submitting a new order. An existing uncertain request can still be retried.")}
         {/* A cart that kept nothing has no remaining quantities to review. */}
         {removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${removed.join(", ")}.`, "alert") : null}
-        {initial?.releasesClosed?.length ? E.info(`The release you chose has closed for ${initial.releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
+        {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
         {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
         {/* An empty cart is where every buyer starts, so it is a hint; a cart with lines and no ship-to is an alert. */}

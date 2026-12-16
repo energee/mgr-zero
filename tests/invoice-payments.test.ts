@@ -396,6 +396,33 @@ async function sessionAs(userId: string) {
 const refused = /payments for this invoice are recorded in MGR, so it is not sent to QuickBooks/;
 
 describe("start_qbo_push and local payments", () => {
+  it.each(["deleted", "added"])("rechecks a credit %s during a definitively rejected invoice push", async change => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = change === "deleted" ? await credit(f, 2) : null;
+    const push = (await startPush(f).throwOnError()).data!;
+    const before = paidAtLocal(f);
+    if (memo) {
+      await admin.from("invoices").update({ qbo_remote_state: "deleted" }).eq("id", memo.invoice_id).throwOnError();
+    } else {
+      await credit(f, 2);
+    }
+    // An unknown provider outcome must keep the invoice frozen.
+    expect(paidAtLocal(f)).toBe(before);
+    const reject = () => admin.rpc("finish_qbo_push", {
+      p_brewery: f.breweryId, p_push: push.pushId!, p_actor: f.staffId,
+      p_status: "push_failed", p_qbo_entity_id: null, p_error: "QuickBooks rejected the invoice",
+      p_response: { httpStatus: 400 }, p_request_id: push.finishRequestId!,
+    }).throwOnError();
+    const result = await reject();
+    expect(result.data).toMatchObject({ status: "push_failed" });
+    expect(Boolean(paidAtLocal(f))).toBe(change === "added");
+    const unpaid = await runCommand("list_invoices", { status: "unpaid" }, f.sales) as { rows: { id: string }[] };
+    expect(unpaid.rows.map(row => row.id)).toEqual(memo ? [f.invoiceId] : []);
+    expect((await reject()).data).toEqual(result.data);
+    if (memo) expect((await record(f)).error).toBeNull();
+  });
+
   it("refuses an invoice with an unvoided payment, through the RPC and the push_invoice_to_qbo command", async () => {
     const f = await localInvoice();
     await connectBooks(f);
