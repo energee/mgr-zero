@@ -100,8 +100,8 @@ create or replace view public.material_requirements with (security_invoker = tru
     m.name as material_name, m.base_uom, m.purchase_uom, m.purchase_uom_factor,
     ceil(greatest(gap.short, 0) / m.purchase_uom_factor) as purchase_units_short,
     coalesce(c.vendor_id, m.default_vendor_id) as vendor_id, v.name as vendor_name, v.lead_time_days,
-    gap.needed_by - v.lead_time_days as buy_by,
-    coalesce(gap.needed_by - v.lead_time_days < (now() at time zone br.timezone)::date, false) as out_of_reach,
+    public.add_business_days(gap.needed_by, -v.lead_time_days) as buy_by,
+    coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < (now() at time zone br.timezone)::date, false) as out_of_reach,
     c.contract_id, c.qty_available as contract_qty_available, c.unit_cost_cents as contract_unit_cost_cents,
     gap.projected
   from gap join public.materials m on m.id = gap.material_id
