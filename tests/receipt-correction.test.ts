@@ -167,6 +167,89 @@ it("rejects another tenant, a disallowed role and UUID aliases without writing a
   expect((await admin.from("receipts").select("id").eq("po_id", f.po.id)).data).toHaveLength(1);
 });
 
+it("rejects duplicate receiving line identities atomically and leaves the receipt correctable", async () => {
+  const f = await received(4);
+  const requestId = crypto.randomUUID();
+  const line = { po_line_id: f.lineId, qty_counted: 1, lot_code: "ORIGINAL", best_by: "2027-01-01" };
+  const receive = (lines: typeof line[]) => f.ctx.db.rpc("receive_purchase_order", {
+    p_brewery: f.brewery.id, p_po: f.po.id, p_location: f.location.id, p_bin: f.location.binId,
+    p_received_on: "2026-09-21", p_lines: lines, p_request_id: requestId,
+  });
+  const rejected = await receive([line, { ...line, po_line_id: f.lineId.replaceAll("-", "").toUpperCase() }]);
+  expect(rejected.error?.message).toMatch(/each purchase order line exactly once/i);
+  expect(sql(`select count(*) from public.receipts where po_id='${f.po.id}'`)).toEqual(["1"]);
+  expect(sql(`select sum(qty) from public.material_movements where material_id='${f.material.id}'`)).toEqual(["20.0000"]);
+
+  const posted = await receive([line]);
+  expect(posted.error).toBeNull();
+  const receipt = receiptResult.parse(posted.data);
+  await runCommand("correct_purchase_receipt", {
+    receiptId: receipt.receipt_id, reason: "Recounted the delivery",
+    lines: [{ poLineId: f.lineId, qtyCounted: 2, lotCode: "ORIGINAL", bestBy: "2027-01-01" }],
+  }, f.ctx);
+  expect(sql(`select qty_received from public.po_open_balances where po_line_id='${f.lineId}'`)).toEqual(["6.0000"]);
+});
+
+it("refuses a conflicting later best-by without changing stock, saved lot facts, or crop year", async () => {
+  const f = await received(4);
+  sql(`update public.material_lots set crop_year=2025 where material_id='${f.material.id}'`);
+  const requestId = crypto.randomUUID();
+  const input = {
+    poId: f.po.id, locationId: f.location.id, binId: f.location.binId,
+    lines: [{ poLineId: f.lineId, qtyCounted: 1, lotCode: "ORIGINAL", bestBy: "2028-01-01", cropYear: 2026 }],
+  };
+  await expect(runCommand("receive_purchase_order", input, f.ctx, { requestId, correlationId: requestId }))
+    .rejects.toThrow(/lot.*different best-by/i);
+  expect(sql(`select best_by,crop_year from public.material_lots where material_id='${f.material.id}'`)).toEqual(["2027-01-01|2025"]);
+  expect(sql(`select lot_best_by from public.receipt_lines where receipt_id='${f.receiptId}'`)).toEqual(["2027-01-01"]);
+  expect(sql(`select count(*) from public.receipts where po_id='${f.po.id}'`)).toEqual(["1"]);
+  expect(sql(`select sum(qty) from public.material_movements where material_id='${f.material.id}'`)).toEqual(["20.0000"]);
+
+  const posted = await runCommand("receive_purchase_order", {
+    ...input, lines: [{ ...input.lines[0], bestBy: undefined }],
+  }, f.ctx, { requestId, correlationId: requestId }) as { receipt_id: string };
+  expect(sql(`select lot_best_by from public.receipt_lines where receipt_id='${posted.receipt_id}'`)).toEqual(["2027-01-01"]);
+  expect(sql(`select crop_year from public.material_lots where material_id='${f.material.id}'`)).toEqual(["2025"]);
+});
+
+it("keeps lot tracking on until every lot bucket is empty, then permits untracked counts", async () => {
+  const f = await received(4);
+  const edit = (lotTracked: boolean) => runCommand("upsert_material", {
+    id: f.material.id, name: "Receipt malt", category: "malt", baseUom: "lb", purchaseUom: "each", lotTracked,
+  }, f.ctx);
+  await expect(edit(false)).rejects.toThrow(/lot stock.*turning off lot tracking/i);
+  expect(sql(`select lot_tracked from public.materials where id='${f.material.id}'`)).toEqual(["t"]);
+
+  const count = { locationId: f.location.id, binId: f.location.binId, lines: [{ materialId: f.material.id, qty: 0 }] };
+  const preview = await runCommand("get_material_count_preview", count, f.ctx) as { revision: string };
+  await runCommand("record_material_count", { ...count, revision: preview.revision }, f.ctx);
+  await edit(false);
+  const untracked = { ...count, lines: [{ materialId: f.material.id, qty: 3 }] };
+  const next = await runCommand("get_material_count_preview", untracked, f.ctx) as { revision: string };
+  await runCommand("record_material_count", { ...untracked, revision: next.revision }, f.ctx);
+  expect(sql(`select lot_id is null,sum(qty) from public.material_movements where material_id='${f.material.id}' group by lot_id order by lot_id nulls first`))
+    .toEqual(["t|3.0000", "f|0.0000"]);
+});
+
+it("does not cancel lot stock across bins when deciding whether tracking can turn off", async () => {
+  const f = await received(4);
+  const other = await seedLocation(f.brewery.id, { name: "Other lot room" });
+  sql(`insert into public.material_movements(brewery_id,material_id,location_id,bin_id,lot_id,qty,type,created_by)
+    select brewery_id,material_id,'${other.id}','${other.binId}',id,-20,'adjustment','${f.ctx.userId}'
+    from public.material_lots where material_id='${f.material.id}'`);
+  await expect(runCommand("upsert_material", {
+    id: f.material.id, name: "Receipt malt", category: "malt", baseUom: "lb", purchaseUom: "each", lotTracked: false,
+  }, f.ctx)).rejects.toThrow(/lot stock.*turning off lot tracking/i);
+});
+
+it("refuses a legacy untracked lot count instead of posting negative unlotted stock", async () => {
+  const f = await received(4);
+  sql(`update public.materials set lot_tracked=false where id='${f.material.id}'`);
+  const input = { locationId: f.location.id, binId: f.location.binId, lines: [{ materialId: f.material.id, qty: 0 }] };
+  await expect(runCommand("get_material_count_preview", input, f.ctx)).rejects.toThrow(/lot stock.*turn on lot tracking/i);
+  expect(sql(`select count(*) from public.material_movements where material_id='${f.material.id}' and lot_id is null`)).toEqual(["0"]);
+});
+
 it("preserves original lot facts and rejects best-by edits to a shared lot", async () => {
   const f = await received(4);
   await runCommand("receive_purchase_order", {
