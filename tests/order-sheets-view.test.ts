@@ -83,6 +83,18 @@ describe("Short pick view", () => {
     expect(markup).toContain('data-direction="forward"');
     expect(markup).not.toMatch(/[→›]/);
   });
+
+  it("marks the short reason required once, through the shared field marker", () => {
+    // The shared label prints (required) after a required field's label, so the label does not say it again.
+    const short = html(createElement(ShortPickView, { model: toShortPickViewProps(orderShortPick) }));
+    const base = toShipViewProps(orderShipInvoice);
+    const ship = html(createElement(ShipView, { model: { ...base, lines: base.lines.map(line => ({ ...line, tone: "w" as const })) } }));
+    for (const markup of [short, ship]) {
+      expect(markup).toMatch(/data-slot="field-label"[^>]*>Reason</);
+      expect(markup).toMatch(/<input[^>]* required=""[^>]* aria-label="[^"]*[Rr]eason"|<input[^>]* aria-label="[^"]*[Rr]eason"[^>]* required=""/);
+      expect(markup).not.toContain("Reason · required");
+    }
+  });
 });
 
 describe("Pick view", () => {
