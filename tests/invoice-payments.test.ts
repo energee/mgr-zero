@@ -294,7 +294,7 @@ describe("portal settlement status", () => {
     { invoice: { qbo_remote_state: "voided" }, status: "Voided" },
     { invoice: { qbo_remote_state: "deleted" }, status: "Deleted" },
     { invoice: { qbo_sync_status: "not_synced" }, status: "Paid" },
-  ])("preserves $status instead of overriding remote or historical facts", async ({ invoice, status }) => {
+  ] as const)("preserves $status instead of overriding remote or historical facts", async ({ invoice, status }) => {
     const f = await localInvoice();
     const check = await buyerInvoice(f);
     await credit(f, 2);
