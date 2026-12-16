@@ -430,6 +430,31 @@ defineQuery({
   },
 });
 
+/** PostgREST `or` filter for one batch's packaging runs: drawn from one of its tank stays, or (history) naming the batch. */
+export async function batchRunsFilter(ctx: Ctx, batchId: string) {
+  const tanks = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).eq("batch_id", batchId).order("id").range(start, start + PAGE_SIZE - 1));
+  const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
+  return `batch_id.eq.${batchId}${drawnFrom}`;
+}
+
+defineQuery({
+  name: "list_batch_packaging_runs",
+  description: "Every packaging run of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), each with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units, bbl_drawn and packaged_on, the day it was packaged (closed_at is only when it was recorded). Cans and kegs filled together are one run. search_entities finds the batch for an Admin or Brewer",
+  input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
+  handler: async (ctx, i) => {
+    const filter = await batchRunsFilter(ctx, i.batchId);
+    const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).or(filter).order("planned_on").order("id").range(start, start + PAGE_SIZE - 1)) as RunRow[];
+    const rows = await packagingListRows(ctx, runs);
+    // ponytail: one lot read per run, through the RPC packaging roles may call (null until the run closes). A batch has a handful; join in SQL if that grows.
+    return Promise.all(rows.map(async row => {
+      const lot = await unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: row.id })) as { packaged_on: string } | null;
+      return { ...row, packaged_on: lot?.packaged_on ?? null };
+    }));
+  },
+});
+
 defineQuery({
   name: "list_packaging_history", description: "One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units",
   input: numberedHistorySchema({}), roles: ["admin", "brewer", "warehouse"],

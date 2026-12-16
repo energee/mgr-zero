@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runSlackClaude } from "@/lib/agent/slack-claude";
+import { SLACK_SHARE_RULE } from "@/lib/chat/mgr-bot";
 import type { operationsFor } from "@/lib/agent/operations";
 
 type Options = Parameters<typeof runSlackClaude>[0];
@@ -45,6 +47,20 @@ function setup(rounds: unknown[][]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Slack Claude tool loop", () => {
+  it("lets a reply state production records and keeps customer, money and staff records out of Slack", async () => {
+    expect(SLACK_SHARE_RULE).toMatch(/may state production records.*batches, tanks and packaging runs.*Nothing else from a query goes in Slack.*never customer, order, price, money or staff records/);
+    const run = setup([[toolUse("mark_slack_message_handled")]]);
+    await runSlackClaude(run.options);
+    const { system } = run.requests[0].body as { system: string };
+    expect(system).toContain(SLACK_SHARE_RULE);
+    expect(system).toContain("to answer a question from production records (purpose confirm)");
+    expect(system).not.toContain("or query results");
+    // The live routine's prompt is pasted from this runbook, so it must carry the same rule.
+    const runbook = readFileSync("docs/operations/slack-setup.md", "utf8").replace(/\s+/g, " ");
+    expect(runbook).toContain(SLACK_SHARE_RULE);
+    expect(runbook).not.toContain("private records or query results");
+  });
+
   it("reads, proposes, replies once and handles the batch without committing", async () => {
     const run = setup([
       [toolUse("react_to_slack_message", { emoji: "eyes" })],
