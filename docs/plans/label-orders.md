@@ -156,9 +156,10 @@ labels are materials, and leaves them out of its own draft.
 - A label costs 8.25 cents at an example price of $82.50 per 1,000. `purchase_order_lines.unit_cost_cents`
   and `materials.purchase_unit_cost_cents` are whole cents today, so both
   become `numeric`. Receipts and movements already are (#495).
-- That change is its own phase. It touches the `::int` casts in
-  `create_purchase_order` (`00001_baseline.sql:5796`) and
-  `update_purchase_order` (`20261029104000_update_draft_purchase_order.sql:24`),
+- That change is its own phase. It touches the one `::int` cast of the line
+  price, in `private.insert_purchase_order_lines`
+  (`20261029104000_update_draft_purchase_order.sql:24`), which both
+  `create_purchase_order` and `update_purchase_order` call,
   the `integer` parameter of `upsert_material` (`20261128100000_material_price.sql:63`),
   the command input schemas, every view that reads either column, and the
   QuickBooks bill rounding. Contract prices stay whole cents.
@@ -575,8 +576,13 @@ alter table public.materials alter column purchase_unit_cost_cents type numeric;
 ```
 - Drop and recreate, unchanged, every view that reads either column. Find them
   with `pg_depend`, as `20260924180000_receipt_cost_precision.sql` did.
-- `create or replace` `create_purchase_order` and `update_purchase_order` with
-  `(l->>'unit_cost_cents')::numeric`.
+- `create or replace` `private.insert_purchase_order_lines` with
+  `(l->>'unit_cost_cents')::numeric`. It holds the only cast of the line price;
+  `create_purchase_order` and `update_purchase_order` call it and do not change.
+- `receive_purchase_order` and `correct_purchase_receipt` accept a typed cost
+  of at most four decimals instead of whole cents.
+- Both columns keep a check: zero or more, at most 2147483647, at most four
+  decimals. As `int` they had those limits for free.
 - Drop `upsert_material` and create it again with
   `p_purchase_unit_cost_cents numeric`. A changed parameter type would
   otherwise leave two overloads.
@@ -642,7 +648,7 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   base and purchase unit `each`, factor 1, default vendor the label vendor,
   typed price `label_price_per_1000_cents / 1000`.
 - `private.replace_packaging_run_outputs` (latest in
-  `20261117160000_started_run_keeps_its_tank.sql`) calls it when an output's
+  `20261026130001_packaging_plan_whole_kegs.sql`) calls it when an output's
   format has `package_type = 'can'`.
 - `set_brewery_operating_defaults` (latest in
   `20261017143500_projected_packaging_demand.sql`) gains `p_label_vendor` and
@@ -698,7 +704,7 @@ latest definition:
 | `material_requirements`, the `req` part | Task 1's migration |
 | close cost in `close_packaging_run` | `20261117090000_split_batch_cost.sql:244` |
 | `correct_packaging_run_outputs` | `20261117090000_split_batch_cost.sql:381` |
-| `lock_packaging_materials` | `20261117090000_split_batch_cost.sql` |
+| `lock_packaging_materials` | `20261023150000_lock_retry_not_nowait.sql:35`. It reads nothing: it takes table locks, `format_bom` among them. Add `public.brands` to its lock list so a label pointer cannot change during a close. |
 
 `record_repack_impl` and the format editor keep `format_bom`.
 
