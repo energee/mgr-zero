@@ -42,13 +42,13 @@ describe("rowLinkPrefetch", () => {
     expect(links.filter(line => !line.includes("prefetch={rowLinkPrefetch("))).toEqual([]);
   });
 
-  // docs/plans/hosted-latency.md, decision D1, reversed on 2026-12-15 by a
-  // Production measurement. A navigation link's prefetch gets that page's
-  // server function ready before the click. With these links set to
-  // prefetch={false}, the first visit to Packaging took about 3 s on
-  // Production instead of 0.8 s. The tab bar's links are navigation too: on a
-  // phone the Work strip stands in for the sidebar's list of the same pages
-  // (#1513).
+  // docs/plans/hosted-latency.md, decision D1, undone on 2026-12-15 as a
+  // precaution. With these links set to prefetch={false}, Packaging took 2.9
+  // to 4.5 s to load three times on Production, soon after new builds went
+  // live; the cause is not established. Turning prefetch off again is the
+  // owner's decision, and this test is changed with it. The tab bar's links
+  // are navigation too: on a phone the Work strip stands in for the sidebar's
+  // list of the same pages (#1513).
   it.each(["components/mgr/app-shell.tsx", "components/mgr/qty.tsx"])("no navigation link %s draws turns prefetch off", (file) => {
     const links = readFileSync(file, "utf8").split("<Link").slice(1);
     expect(links.length).toBeGreaterThan(0);

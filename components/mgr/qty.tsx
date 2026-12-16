@@ -133,8 +133,8 @@ export function Qty({
  *  points at nothing: tolerable for a drawing or a bar of links. A bar of
  *  links still passes `label` alone, so its tablist has a name of its own
  *  rather than its tabs' text run together ("PrepBrew day"). A link tab keeps
- *  Next's default prefetch, which gets its page ready on the server before the
- *  click (docs/plans/hosted-latency.md, D1). VolumeField
+ *  Next's default prefetch, for the reason in app-shell.tsx
+ *  (docs/plans/hosted-latency.md, D1). VolumeField
  *  uses a named radiogroup for its unit choice instead. */
 export function TabBar({
   names,

@@ -8,10 +8,10 @@
 // media queries. (pointer: coarse) sizing comes from app/globals.css.
 "use client";
 
-// The links here keep Next's default prefetch. On Production a prefetch gets a
-// page's server function ready before the click: with it off, the first visit
-// to Packaging took about 3 s instead of 0.8 s (docs/plans/hosted-latency.md,
-// decision D1, measured 2026-12-15).
+// The links here keep Next's default prefetch. Turning it off was followed on
+// Production by three Packaging loads of 2.9 to 4.5 s soon after new builds
+// went live. The cause is not established, so the default stays until it is
+// (docs/plans/hosted-latency.md, hosted result, 2026-12-15).
 import { Fragment } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
