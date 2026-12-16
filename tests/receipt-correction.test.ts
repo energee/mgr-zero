@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { admin, closePgSessions, makeBrewery, makeStaffCtx, pgSession, seedLocation, sql } from "./helpers";
+import { admin, closePgSessions, makeBrewery, makeStaffCtx, pgSession, seedLocation, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -242,12 +242,64 @@ it("does not cancel lot stock across bins when deciding whether tracking can tur
   }, f.ctx)).rejects.toThrow(/lot stock.*turning off lot tracking/i);
 });
 
-it("refuses a legacy untracked lot count instead of posting negative unlotted stock", async () => {
+it.each([5, -5])("recovers mixed legacy stock with an unlotted balance of %s without changing lot identity", async unlotted => {
   const f = await received(4);
-  sql(`update public.materials set lot_tracked=false where id='${f.material.id}'`);
-  const input = { locationId: f.location.id, binId: f.location.binId, lines: [{ materialId: f.material.id, qty: 0 }] };
-  await expect(runCommand("get_material_count_preview", input, f.ctx)).rejects.toThrow(/lot stock.*turn on lot tracking/i);
-  expect(sql(`select count(*) from public.material_movements where material_id='${f.material.id}' and lot_id is null`)).toEqual(["0"]);
+  sql(`update public.materials set lot_tracked=false where id='${f.material.id}';
+    insert into public.material_movements(brewery_id,material_id,location_id,bin_id,qty,type,created_by)
+    values('${f.brewery.id}','${f.material.id}','${f.location.id}','${f.location.binId}',${unlotted},'adjustment','${f.ctx.userId}')`);
+  const input = (qty: number) => ({
+    locationId: f.location.id, binId: f.location.binId, lines: [{ materialId: f.material.id, qty }],
+  });
+  await expect(runCommand("get_material_count_preview", input(19), f.ctx))
+    .rejects.toThrow(/below 20.*recorded lot stock/i);
+  let currentUnlotted = unlotted;
+  for (const qty of [20, 25, 20]) {
+    const plan = await runCommand("get_material_count_preview", input(qty), f.ctx) as {
+      revision: string; lines: { adjustments: { lot_id: string | null; qty_expected: number; qty_counted: number; delta: number }[] }[];
+    };
+    expect(plan.lines[0].adjustments).toEqual([expect.objectContaining({
+      lot_id: null, qty_expected: currentUnlotted, qty_counted: qty - 20, delta: qty - 20 - currentUnlotted,
+    })]);
+    await runCommand("record_material_count", { ...input(qty), revision: plan.revision }, f.ctx);
+    currentUnlotted = qty - 20;
+    expect(sql(`select lot_id is null,sum(qty) from public.material_movements where material_id='${f.material.id}' group by lot_id order by lot_id nulls first`))
+      .toEqual([`t|${(qty - 20).toFixed(4)}`, "f|20.0000"]);
+  }
+  await runCommand("upsert_material", {
+    id: f.material.id, name: "Receipt malt", category: "malt", baseUom: "lb", purchaseUom: "each", lotTracked: true,
+  }, f.ctx);
+  const tracked = await runCommand("get_material_count_preview", input(15), f.ctx) as { revision: string };
+  await runCommand("record_material_count", { ...input(15), revision: tracked.revision }, f.ctx);
+  expect(sql(`select lot_id is null,sum(qty) from public.material_movements where material_id='${f.material.id}' group by lot_id order by lot_id nulls first`))
+    .toEqual(["t|0.0000", "f|15.0000"]);
+  expect(sql(`select count(*) from public.material_lots where material_id='${f.material.id}'`)).toEqual(["1"]);
+  expect(sql(`select qty_counted,lot_code from public.receipt_lines where receipt_id='${f.receiptId}'`)).toEqual(["4.0000|ORIGINAL"]);
+});
+
+it("receives using the committed tracking setting when a tracking change is in flight", async () => {
+  const f = await received(0);
+  const changer = await staffSession(f.ctx.userId);
+  await changer.query(`select public.upsert_material($1,$2,'Receipt malt','malt','lb','each',null,false,null,null,null,null,null,$3)`,
+    [f.brewery.id, f.material.id, crypto.randomUUID()]);
+  const receiver = await staffSession(f.ctx.userId, false);
+  const observer = await pgSession();
+  const pid = (await receiver.query("select pg_backend_pid() as pid")).rows[0].pid;
+  const receiving = receiver.query("select public.receive_purchase_order($1,$2,$3,$4,null,$5,$6) as result", [
+    f.brewery.id, f.po.id, f.location.id, f.location.binId,
+    JSON.stringify([{ po_line_id: f.lineId, qty_counted: 1, lot_code: "IN-FLIGHT" }]), crypto.randomUUID(),
+  ]);
+  // Keep rejection observed even if an assertion fails before we release the changer.
+  const outcome = receiving.then(() => null, error => error);
+  try {
+    await expect.poll(async () => (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type)
+      .toBe("Lock");
+  } finally {
+    await changer.query("commit");
+  }
+  expect(await outcome).toBeNull();
+  expect(sql(`select lot_tracked from public.materials where id='${f.material.id}'`)).toEqual(["f"]);
+  expect(sql(`select count(*) from public.material_lots where material_id='${f.material.id}'`)).toEqual(["0"]);
+  expect(sql(`select lot_id is null,qty from public.material_movements where material_id='${f.material.id}'`)).toEqual(["t|5.0000"]);
 });
 
 it("preserves original lot facts and rejects best-by edits to a shared lot", async () => {
