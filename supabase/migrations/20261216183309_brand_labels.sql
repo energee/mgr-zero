@@ -11,6 +11,10 @@
 -- - private.ensure_brand_label makes or returns a brand's label material.
 -- - private.replace_packaging_run_outputs calls it for each can output.
 -- - set_brewery_operating_defaults gains the two label values and p_set_label.
+-- - public.sku_packaging_materials: a SKU's format_bom rows plus its label.
+--   packaging_material_plan, material_requirements (gaining label), close and
+--   output-correction cost read it; lock_packaging_materials also locks brands;
+--   draft_purchase_order_from_requirements skips a label with reason label.
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -132,3 +136,240 @@ begin
 end $$;
 revoke all on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean) from public, anon, authenticated, service_role;
 grant execute on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean) to authenticated;
+
+-- Task 7: one view for what a SKU consumes. A can SKU of a brand with a label
+-- material uses one label per can: the format's units_per_case (24 a Case, 4
+-- a Four Pack). A can format with no units_per_case gets no label row. Every
+-- reader that works out what a run needs reads this view; repack and the
+-- format editor keep format_bom, because a label is not part of a format.
+create view public.sku_packaging_materials with (security_invoker = true) as
+  select s.brewery_id, s.id as sku_id, b.material_id, b.qty_per_unit
+  from public.skus s join public.format_bom b on b.format_id = s.format_id
+  union all
+  select s.brewery_id, s.id, br.label_material_id, f.units_per_case
+  from public.skus s
+  join public.formats f on f.id = s.format_id
+  join public.brands br on br.id = s.brand_id
+  where f.package_type = 'can' and f.units_per_case is not null
+    and br.label_material_id is not null;
+revoke all on public.sku_packaging_materials from public, anon, authenticated;
+grant select on public.sku_packaging_materials to authenticated;
+grant all on public.sku_packaging_materials to postgres, service_role;
+
+-- Copied from: 20260928100000_packaging_actuals.sql; only the join from
+-- format_bom to sku_packaging_materials changed. The signature is the same,
+-- so create or replace keeps its grants.
+create or replace function public.packaging_material_plan(p_brewery uuid,p_outputs jsonb)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare planned jsonb;
+begin
+  if current_user='authenticated' and not public.is_staff_of(p_brewery) then raise exception 'permission denied' using errcode='42501'; end if;
+  if (select count(*)<>count(distinct (e->>'sku_id')::uuid) from jsonb_array_elements(p_outputs) e) then raise exception 'one planned line per SKU'; end if;
+  if exists(select 1 from jsonb_array_elements(p_outputs) e left join public.skus s on s.id=(e->>'sku_id')::uuid and s.brewery_id=p_brewery
+    where s.id is null or (e->>'qty_planned')::numeric is null or (e->>'qty_planned')::numeric<0 or (e->>'qty_planned')::numeric::text in ('NaN','Infinity','-Infinity')) then raise exception 'invalid packaging plan output'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('materialId',material_id,'name',name,'unit',base_uom,'lotTracked',lot_tracked,'qty',qty,'bom',bom) order by material_id),'[]'::jsonb) into planned
+  from (
+    select m.id material_id,m.name,m.base_uom,m.lot_tracked,
+      sum(case when m.base_uom='each' then ceil((e->>'qty_planned')::numeric*b.qty_per_unit) else (e->>'qty_planned')::numeric*b.qty_per_unit end) qty,
+      jsonb_agg(jsonb_build_object('skuId',s.id,'formatId',s.format_id,'qtyPlanned',(e->>'qty_planned')::numeric,'qtyPerUnit',b.qty_per_unit) order by s.id) bom
+    from jsonb_array_elements(p_outputs) e join public.skus s on s.id=(e->>'sku_id')::uuid and s.brewery_id=p_brewery
+    join public.sku_packaging_materials b on b.sku_id=s.id and b.brewery_id=p_brewery
+    join public.materials m on m.id=b.material_id and m.brewery_id=p_brewery group by m.id
+  ) requirements;
+  return planned;
+end $$;
+
+-- Copied from: 20261023150000_lock_retry_not_nowait.sql; brands joins the
+-- share-mode tables, so a label pointer cannot change during a close.
+create or replace function private.lock_packaging_materials() returns void language plpgsql set search_path='' as $$
+begin
+  perform private.lock_tables_or_busy(array[
+    'public.materials,public.skus in exclusive mode',
+    'public.format_bom,public.material_lots,public.brands in share mode',
+    'public.inventory_movements,public.material_movements in share row exclusive mode'
+  ],'Packaging materials are busy. Retry unchanged.');
+end $$;
+
+-- Close and output-correction cost: the package's materials now come from
+-- sku_packaging_materials, with two rules so a label never erases a can lot's
+-- cost. A label is costed only when the run's material record used some
+-- (qty_used > 0); a label used costs its source cost, else its typed price per
+-- base unit (the material_unit_costs rule). Other materials keep today's rule:
+-- one with no source cost leaves the output uncosted. Both functions were last
+-- edited by text replacement (20261215052300_historical_volume.sql,
+-- 20261215052303_volume_precision.sql), so this replaces only the cost
+-- statement's material subquery, the same way, and keeps the rest as live.
+do $migration$
+declare
+  v_definition text := pg_get_functiondef('public.close_packaging_run(uuid,uuid,numeric,jsonb,text,date,date,uuid,uuid,uuid,jsonb,text)'::regprocedure);
+  v_old text := $old$         from public.format_bom bom
+         left join lateral (
+           select actual.lot_id from public.packaging_material_actuals actual
+           where actual.record_id=v_record and actual.material_id=bom.material_id
+           order by actual.qty_used desc,actual.lot_id limit 1
+         ) actual_source on true
+         cross join lateral (
+           select private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id) as unit_cost_cents
+         ) cost
+         where bom.brewery_id=p_brewery and bom.format_id=sku.format_id)$old$;
+  v_new text := $new$         from public.sku_packaging_materials bom
+         left join lateral (
+           select actual.lot_id from public.packaging_material_actuals actual
+           where actual.record_id=v_record and actual.material_id=bom.material_id
+           order by actual.qty_used desc,actual.lot_id limit 1
+         ) actual_source on true
+         cross join lateral (
+           select exists(select 1 from public.brands brand where brand.label_material_id=bom.material_id) as is_label
+         ) kind
+         cross join lateral (
+           select case when kind.is_label
+             then coalesce(private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id),
+               (select m.purchase_unit_cost_cents/m.purchase_uom_factor from public.materials m where m.id=bom.material_id))
+             else private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id) end as unit_cost_cents
+         ) cost
+         where bom.brewery_id=p_brewery and bom.sku_id=sku.id
+           and (not kind.is_label or exists(select 1 from public.packaging_material_actuals used
+             where used.record_id=v_record and used.material_id=bom.material_id and used.qty_used>0)))$new$;
+begin
+  if strpos(v_definition, v_old) = 0 then
+    raise exception 'close_packaging_run cost did not match the expected definition';
+  end if;
+  execute replace(v_definition, v_old, v_new);
+end $migration$;
+
+do $migration$
+declare
+  v_definition text := pg_get_functiondef('public.correct_packaging_run_outputs(uuid,uuid,uuid,text,numeric,jsonb,uuid,uuid,uuid)'::regprocedure);
+  v_old text := $old$         from public.format_bom bom
+         left join lateral (select a.lot_id from public.packaging_material_actuals a
+           where a.record_id=current_material_record and a.material_id=bom.material_id order by a.qty_used desc,a.lot_id limit 1) actual_source on true
+         cross join lateral (select private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id) as unit_cost_cents) cost
+         where bom.brewery_id=p_brewery and bom.format_id=s.format_id)$old$;
+  v_new text := $new$         from public.sku_packaging_materials bom
+         left join lateral (select a.lot_id from public.packaging_material_actuals a
+           where a.record_id=current_material_record and a.material_id=bom.material_id order by a.qty_used desc,a.lot_id limit 1) actual_source on true
+         cross join lateral (select exists(select 1 from public.brands brand where brand.label_material_id=bom.material_id) as is_label) kind
+         cross join lateral (select case when kind.is_label
+             then coalesce(private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id),
+               (select m.purchase_unit_cost_cents/m.purchase_uom_factor from public.materials m where m.id=bom.material_id))
+             else private.material_source_cost(p_brewery,bom.material_id,actual_source.lot_id) end as unit_cost_cents) cost
+         where bom.brewery_id=p_brewery and bom.sku_id=s.id
+           and (not kind.is_label or exists(select 1 from public.packaging_material_actuals used
+             where used.record_id=current_material_record and used.material_id=bom.material_id and used.qty_used>0)))$new$;
+begin
+  if strpos(v_definition, v_old) = 0 then
+    raise exception 'correct_packaging_run_outputs cost did not match the expected definition';
+  end if;
+  execute replace(v_definition, v_old, v_new);
+end $migration$;
+
+-- material_requirements as of 20261216002020_business_day_lead_time.sql; the
+-- req part reads sku_packaging_materials instead of format_bom, so a can run
+-- needs its brand's label, and the last column, label, says the material is
+-- some brand's label, which Planning never drafts.
+create or replace view public.material_requirements with (security_invoker = true) as
+  with sku_units as (
+    select r.brewery_id, o.sku_id, o.qty_planned as units, r.planned_on as needed_by, false as projected
+    from public.packaging_runs r join public.packaging_run_outputs o on o.run_id = r.id
+    where r.closed_at is null and r.cancelled_at is null
+    union all
+    select b.brewery_id, b.sku_id, b.units, b.needed_by, true from public.projected_batch_packaging_units b
+    union all
+    select d.brewery_id, d.sku_id, d.units, d.needed_by, true from public.order_packaging_shortfall_rows() d
+  ), req as (
+    select b.brewery_id, ri.material_id, sum(ri.per_bbl_qty * b.planned_bbl) as required,
+      min(b.planned_on) as needed_by, 0::numeric as projected
+    from public.batches b join public.recipe_ingredients ri on ri.recipe_version_id = b.recipe_version_id
+    where b.brewed_on is null and b.cancelled_at is null group by 1, 2
+    union all
+    select q.brewery_id, q.material_id, sum(q.qty), min(q.needed_by), coalesce(sum(q.qty) filter (where q.projected), 0)
+    from (
+      select u.brewery_id, bom.material_id, u.needed_by, u.projected,
+        case when pm.base_uom = 'each' then ceil(u.units * bom.qty_per_unit) else u.units * bom.qty_per_unit end as qty
+      from sku_units u
+      join public.sku_packaging_materials bom on bom.sku_id = u.sku_id
+      join public.materials pm on pm.id = bom.material_id
+    ) q group by 1, 2
+  ), gap as (
+    select req.brewery_id, req.material_id, sum(req.required) as required, min(req.needed_by) as needed_by,
+      coalesce(oh.qty, 0) as on_hand, coalesce(oo.qty, 0) as on_order,
+      sum(req.required) - coalesce(oh.qty, 0) - coalesce(oo.qty, 0) as short,
+      sum(req.projected) as projected
+    from req
+    left join public.material_on_hand oh on oh.material_id = req.material_id
+    left join public.material_on_order oo on oo.material_id = req.material_id
+    group by 1, 2, oh.qty, oo.qty
+  )
+  select gap.brewery_id, gap.material_id, gap.required, gap.needed_by, gap.on_hand, gap.on_order, gap.short,
+    m.name as material_name, m.base_uom, m.purchase_uom, m.purchase_uom_factor,
+    ceil(greatest(gap.short, 0) / m.purchase_uom_factor) as purchase_units_short,
+    coalesce(c.vendor_id, m.default_vendor_id) as vendor_id, v.name as vendor_name, v.lead_time_days,
+    public.add_business_days(gap.needed_by, -v.lead_time_days) as buy_by,
+    coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_date, false) as out_of_reach,
+    c.contract_id, c.qty_available as contract_qty_available, c.unit_cost_cents as contract_unit_cost_cents,
+    gap.projected,
+    exists (select 1 from public.brands br where br.label_material_id = gap.material_id) as label
+  from gap join public.materials m on m.id = gap.material_id
+  left join lateral (
+    select cb.contract_id, cb.vendor_id, cb.qty_available, mc.unit_cost_cents
+    from public.contract_balances cb join public.material_contracts mc on mc.id = cb.contract_id
+    where cb.material_id = gap.material_id and cb.qty_available > 0
+      and (mc.starts_on is null or mc.starts_on <= current_date) and (mc.ends_on is null or mc.ends_on >= current_date)
+    order by mc.ends_on nulls last limit 1
+  ) c on true
+  left join public.vendors v on v.id = coalesce(c.vendor_id, m.default_vendor_id);
+
+
+-- Copied from: 00001_baseline.sql (its only definition); a label is skipped
+-- with reason label, before the vendor and buy-by checks: labels are ordered
+-- from the packaging schedule. The signature is the same, so create or
+-- replace keeps its grants.
+create or replace function public.draft_purchase_order_from_requirements(p_brewery uuid, p_materials uuid[], p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor uuid; v_replay jsonb; r record; v_po uuid; v_last_vendor uuid; v_pos jsonb := '[]'; v_skipped jsonb := '[]';
+  v_units numeric; v_contracted numeric;
+begin
+  v_actor := private.assert_staff(p_brewery, array['admin','warehouse']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'draft_purchase_order_from_requirements', p_request_id,
+    jsonb_build_object('brewery', p_brewery, 'materials', to_jsonb(p_materials)));
+  if v_replay is not null then return v_replay; end if;
+  for r in
+    select * from public.material_requirements mr
+    where mr.brewery_id = p_brewery and mr.material_id = any(p_materials) and mr.short > 0
+    order by mr.vendor_id, mr.material_id
+  loop
+    if r.label then
+      v_skipped := v_skipped || jsonb_build_object('materialId', r.material_id, 'reason', 'label');
+      continue;
+    end if;
+    if r.vendor_id is null then
+      v_skipped := v_skipped || jsonb_build_object('materialId', r.material_id, 'reason', 'no_vendor');
+      continue;
+    end if;
+    if r.out_of_reach then
+      v_skipped := v_skipped || jsonb_build_object('materialId', r.material_id, 'reason', 'out_of_reach');
+      continue;
+    end if;
+    if r.vendor_id is distinct from v_last_vendor then   -- rows arrive grouped by vendor
+      insert into public.purchase_orders (brewery_id, vendor_id, note, created_by)
+      values (p_brewery, r.vendor_id, 'Drafted from Planning', v_actor) returning id into v_po;
+      v_pos := v_pos || to_jsonb(v_po);
+      v_last_vendor := r.vendor_id;
+    end if;
+    v_units := r.purchase_units_short;
+    v_contracted := 0;
+    if r.contract_id is not null then
+      v_contracted := greatest(least(v_units, floor(r.contract_qty_available)), 0);
+      if v_contracted > 0 then
+        insert into public.purchase_order_lines (brewery_id, po_id, material_id, qty_ordered, unit_cost_cents, contract_id)
+        values (p_brewery, v_po, r.material_id, v_contracted, r.contract_unit_cost_cents, r.contract_id);
+      end if;
+    end if;
+    if v_units - v_contracted > 0 then
+      insert into public.purchase_order_lines (brewery_id, po_id, material_id, qty_ordered)
+      values (p_brewery, v_po, r.material_id, v_units - v_contracted);
+    end if;
+  end loop;
+  return private.complete_command_request(p_request_id, jsonb_build_object('purchaseOrderIds', v_pos, 'skipped', v_skipped));
+end $$;

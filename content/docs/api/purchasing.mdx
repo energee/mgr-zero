@@ -190,7 +190,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; materials with no vendor or past their buy-by are skipped and named with the reason
+Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -244,7 +244,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft
+Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft
 
 | Field | Type | Required |
 | --- | --- | --- |

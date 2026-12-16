@@ -4722,7 +4722,7 @@ isOneToOne: false
                   ]
                 },"material_requirements": {
                   Row: {
-                    "base_uom": Database["public"]['Enums']["uom"],"brewery_id": string | null,"buy_by": string | null,"contract_id": string | null,"contract_qty_available": number | null,"contract_unit_cost_cents": number | null,"lead_time_days": number | null,"material_id": string | null,"material_name": string,"needed_by": string | null,"on_hand": number | null,"on_order": number | null,"out_of_reach": boolean | null,"projected": number | null,"purchase_units_short": number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"required": number | null,"short": number | null,"vendor_id": string | null,"vendor_name": string | null
+                    "base_uom": Database["public"]['Enums']["uom"],"brewery_id": string | null,"buy_by": string | null,"contract_id": string | null,"contract_qty_available": number | null,"contract_unit_cost_cents": number | null,"label": boolean | null,"lead_time_days": number | null,"material_id": string | null,"material_name": string,"needed_by": string | null,"on_hand": number | null,"on_order": number | null,"out_of_reach": boolean | null,"projected": number | null,"purchase_units_short": number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"required": number | null,"short": number | null,"vendor_id": string | null,"vendor_name": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5123,6 +5123,14 @@ isOneToOne: false
       referencedRelation: "skus"
       referencedColumns: ["id","brewery_id"]
     }
+                  ]
+                },"sku_packaging_materials": {
+                  Row: {
+                    "brewery_id": string | null,"material_id": string | null,"qty_per_unit": number | null,"sku_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+
                   ]
                 },"sku_prices": {
                   Row: {

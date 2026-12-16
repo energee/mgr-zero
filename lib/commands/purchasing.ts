@@ -496,15 +496,16 @@ defineQuery({
 
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
-// vendor and contract, names, and the vendor's typed lead time).
+// vendor and contract, names, the vendor's typed lead time, and whether the
+// material is a brand's label).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
       let q = ctx.db.from("material_requirements")
-        .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id", { count: "exact" })
+        .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id, label", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("needed_by").order("material_name").order("material_id");
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
@@ -518,7 +519,7 @@ defineQuery({
 
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; materials with no vendor or past their buy-by are skipped and named with the reason",
+  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],

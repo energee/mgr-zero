@@ -1,19 +1,25 @@
-// Label items (docs/plans/label-orders.md, Task 6): a brewery names one label
-// vendor and one price per 1,000 labels, and each brand gets its own "Label ·
-// <brand>" packaging material the first time it has a can on an open
-// packaging run. Runs are scheduled through the app's command; the label
-// settings go straight to the RPC because its TypeScript caller gains the
-// label arguments in a later task.
+// Label items (docs/plans/label-orders.md, Tasks 6 and 7): a brewery names one
+// label vendor and one price per 1,000 labels, and each brand gets its own
+// "Label · <brand>" packaging material the first time it has a can on an open
+// packaging run. That label is then something each can SKU of the brand
+// consumes (public.sku_packaging_materials): planned, costed at close, and
+// never drafted from Planning. Runs are scheduled through the app's command;
+// the label settings go straight to the RPC because its TypeScript caller
+// gains the label arguments in a later task.
 import { describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, seedCatalog, sql } from "./helpers";
-import { runCommand } from "@/lib/commands/registry";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { costedBatch } from "./costed-batch-fixture";
+import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
-type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Fixture = Awaited<ReturnType<typeof withLabelVendor>>;
 
 async function fixture() {
   const brewery = await makeBrewery();
-  const owner = await makeStaffCtx(brewery.id, "admin");
+  return withLabelVendor(brewery, await makeStaffCtx(brewery.id, "admin"));
+}
+
+async function withLabelVendor(brewery: { id: string }, owner: Ctx) {
   const vendor = await admin.from("vendors").insert({ brewery_id: brewery.id, name: "Harbor Print" }).select("id").single();
   if (vendor.error) throw vendor.error;
   return { brewery, owner, vendorId: vendor.data.id as string };
@@ -169,5 +175,146 @@ describe("label settings", () => {
     await scheduleRun(f, lantern);
     expect(await labelOf(lantern.brandId)).toBeNull();
     expect(await materials(f)).toEqual([]);
+  });
+});
+
+/** A Four Pack of 4 cans and a Case of six Four Packs (24 cans) for the brand. */
+async function cans(f: Fixture, brandId: string) {
+  const fourPack = await ins("formats", { brewery_id: f.brewery.id, name: "Four Pack", basis: "packaged", package_type: "can", units_per_case: 4, bbl_per_unit: 0.016 });
+  const casePack = await ins("formats", { brewery_id: f.brewery.id, name: "Case", basis: "packaged", package_type: "can", units_per_case: 24 });
+  const component = await admin.from("format_components").insert({ brewery_id: f.brewery.id, parent_format_id: casePack.id, child_format_id: fourPack.id, qty: 6 });
+  if (component.error) throw component.error;
+  const caseSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: casePack.id, name: "Lantern Case" });
+  const fourPackSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: fourPack.id, name: "Lantern Four Pack" });
+  return { caseSkuId: caseSku.id, fourPackSkuId: fourPackSku.id };
+}
+
+/** Saves the label vendor, then schedules a run of `cases` Cases, which makes the brand's label. */
+async function labelledCases(f: Fixture, brandId: string, cases: number, plannedOn = sql("select current_date", true)[0]) {
+  await saveLabel(f, f.vendorId, 8250);
+  const sku = await cans(f, brandId);
+  const run = await runCommand("schedule_packaging_run", { brandId, plannedOn, outputs: [{ skuId: sku.caseSkuId, qtyPlanned: cases }] }, f.owner) as { id: string };
+  const labelId = await labelOf(brandId);
+  expect(labelId).not.toBeNull();
+  return { ...sku, run, labelId: labelId as string };
+}
+
+async function plannedLabels(f: Fixture, labelId: string, skuId: string, qty: number) {
+  const plan = await f.owner.db.rpc("packaging_material_plan", { p_brewery: f.brewery.id, p_outputs: [{ sku_id: skuId, qty_planned: qty }] });
+  expect(plan.error).toBeNull();
+  return (plan.data as { materialId: string; qty: number }[]).find((row) => row.materialId === labelId)?.qty ?? null;
+}
+
+describe("a can SKU consumes its brand's label", () => {
+  it("plans 24 labels a Case and 4 a Four Pack, and none for a keg or a can format with no cans per case", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const labelled = await labelledCases(f, lantern.brandId, 136);
+    const loose = await ins("formats", { brewery_id: f.brewery.id, name: "Loose can", basis: "packaged", package_type: "can", bbl_per_unit: 0.004 });
+    const looseSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: lantern.brandId, format_id: loose.id, name: "Lantern loose can" });
+
+    expect(await plannedLabels(f, labelled.labelId, labelled.caseSkuId, 136)).toBe(3264);
+    expect(await plannedLabels(f, labelled.labelId, labelled.fourPackSkuId, 10)).toBe(40);
+    expect(await plannedLabels(f, labelled.labelId, lantern.skuId, 5)).toBeNull();
+    expect(await plannedLabels(f, labelled.labelId, looseSku.id, 10)).toBeNull();
+    const run = await f.owner.db.from("packaging_run_requirements").select("required").eq("run_id", labelled.run.id).eq("material_id", labelled.labelId);
+    expect(run.data).toEqual([{ required: 3264 }]);
+  });
+
+  it("shows the label short in Planning with the label vendor and a business-day buy-by", async () => {
+    const f = await fixture();
+    const update = await admin.from("vendors").update({ lead_time_days: 5 }).eq("id", f.vendorId);
+    if (update.error) throw update.error;
+    const neededBy = sql("select (current_date + 21)::text", true)[0];
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const { labelId } = await labelledCases(f, lantern.brandId, 136, neededBy);
+
+    const rows = await f.owner.db.from("material_requirements").select("*").eq("material_id", labelId);
+    expect(rows.error).toBeNull();
+    expect(rows.data).toEqual([expect.objectContaining({
+      required: 3264, short: 3264, needed_by: neededBy, vendor_id: f.vendorId, lead_time_days: 5,
+      buy_by: sql(`select public.add_business_days('${neededBy}', -5)::text`, true)[0], out_of_reach: false, label: true,
+    })]);
+  });
+
+  it("leaves a label out of a draft purchase order, naming why", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const { labelId } = await labelledCases(f, lantern.brandId, 136, sql("select (current_date + 21)::text", true)[0]);
+
+    const drafted = await runCommand("draft_purchase_order_from_requirements", { materialIds: [labelId] }, f.owner);
+    expect(drafted).toEqual({ purchaseOrderIds: [], skipped: [{ materialId: labelId, reason: "label" }] });
+    expect((await admin.from("purchase_orders").select("id").eq("brewery_id", f.brewery.id)).data).toEqual([]);
+  });
+
+  it("moves no label stock when a Case is repacked into Four Packs", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const labelled = await labelledCases(f, lantern.brandId, 1);
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: labelled.labelId, locationId: shelf.id, binId: shelf.binId, qty: 100, createdBy: f.owner.userId });
+    await runCommand("record_movement", { skuId: labelled.caseSkuId, locationId: shelf.id, binId: shelf.binId, qty: 1, type: "opening_balance" }, f.owner);
+
+    await runCommand("record_repack", {
+      locationId: shelf.id, binId: shelf.binId, parentSkuId: labelled.caseSkuId, parentQty: 1, childSkuId: labelled.fourPackSkuId, childQty: 6,
+    }, f.owner);
+    expect((await admin.from("material_movements").select("qty, type").eq("material_id", labelled.labelId)).data).toEqual([{ qty: 100, type: "opening_balance" }]);
+  });
+});
+
+describe("a can lot's cost with labels", () => {
+  // costedBatch's beer costs 1,000 cents a barrel, and a Case holds 0.096 bbl:
+  // 96 cents of liquid. 24 labels at 8.25 cents add 198.
+  const LIQUID = 96;
+  const LABELS = 198;
+
+  async function labelledBatch() {
+    const batch = await costedBatch();
+    const f = await withLabelVendor(batch.brewery, batch.ctx);
+    const labelled = await labelledCases(f, batch.catalog.brandId, 2, "2026-10-03");
+    await runCommand("update_packaging_run", { runId: labelled.run.id, occupancyId: batch.brewed.occupancy.id }, f.owner);
+    await runCommand("update_packaging_run", { runId: labelled.run.id, startedAt: "2026-10-03T12:00:00Z" }, f.owner);
+    /** Closes the two Cases, confirming `used` labels from the batch's bin. */
+    async function close(used: number) {
+      const plan = await runCommand("get_packaging_close_plan", { runId: labelled.run.id }, f.owner) as { revision: string };
+      await runCommand("close_packaging_run", {
+        runId: labelled.run.id, planRevision: plan.revision, bblDrawn: 0.192, outputs: [{ skuId: labelled.caseSkuId, qtyActual: 2 }],
+        lotCode: "LANTERN-CANS", packagedOn: "2026-10-03", locationId: batch.location.id, binId: batch.location.binId,
+        actuals: [{ materialId: labelled.labelId, locationId: batch.location.id, binId: batch.location.binId, lotId: null, used, loss: 0, unused: 0 }],
+      }, f.owner);
+      const outputs = await admin.from("packaging_run_outputs").select("unit_cost_cents").eq("run_id", labelled.run.id);
+      expect(outputs.error).toBeNull();
+      expect(outputs.data?.every((output) => output.unit_cost_cents !== null)).toBe(true);
+      return Number(outputs.data?.[0].unit_cost_cents);
+    }
+    const stock = (o: { qty: number; type?: "opening_balance" | "receipt"; unitCostCents?: number }) =>
+      seedMovement(f.brewery.id, { materialId: labelled.labelId, locationId: batch.location.id, binId: batch.location.binId, createdBy: f.owner.userId, ...o });
+    return { batch, f, labelled, close, stock };
+  }
+
+  it("adds the received label price", async () => {
+    const t = await labelledBatch();
+    await t.stock({ qty: 100, type: "receipt", unitCostCents: 8.25 });
+    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+  });
+
+  it("adds the typed label price for labels counted onto the shelf, never received", async () => {
+    const t = await labelledBatch();
+    const lines = [{ materialId: t.labelled.labelId, qty: 100 }];
+    const where = { locationId: t.batch.location.id, binId: t.batch.location.binId };
+    const preview = await runCommand("get_material_count_preview", { ...where, lines }, t.f.owner) as { revision: string };
+    await runCommand("record_material_count", { ...where, lines, revision: preview.revision }, t.f.owner);
+    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+  });
+
+  it("adds the typed label price for labels received with no price", async () => {
+    const t = await labelledBatch();
+    await t.stock({ qty: 100, type: "receipt" });
+    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+  });
+
+  it("costs the liquid alone when no labels were on hand to use", async () => {
+    const t = await labelledBatch();
+    expect(await t.close(0)).toBeCloseTo(LIQUID, 6);
   });
 });
