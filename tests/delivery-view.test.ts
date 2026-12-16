@@ -260,6 +260,20 @@ describe("Confirm delivery", () => {
     expect(markup).toMatch(/step="1"[^>]*value="1"/);
   });
 
+  it("says why Check in refused beer waits when the return location has several bins", () => {
+    const model = {
+      title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
+      bins: [{ value: "cold", label: "Cold", locationId: "wh" }, { value: "dry", label: "Dry", locationId: "wh" }],
+      lines: [{ id: "case", name: "Case", outstanding: 2, sources: [{ id: "s1", label: "No lot · Cold", shipped: 6, packageType: "can" as const }] }],
+    };
+    const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
+    expect(markup).toContain("Still needed: a destination bin for each received quantity.");
+    expect(markup).toMatch(/<button[^>]* disabled=""[^>]*>Check in refused beer/);
+    const oneBin = htmlOf(createElement(RefusedReturnFormView, { model: { ...model, bins: model.bins.slice(0, 1) } }));
+    expect(oneBin).not.toContain("Still needed");
+    expect(oneBin).not.toMatch(/<button[^>]* disabled=""[^>]*>Check in refused beer/);
+  });
+
   it("distinguishes an unrecorded customer ship-to from an internal transfer", () => {
     const missing = htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, shipTo: null } }));
     expect(missing).toContain('role="alert"');
