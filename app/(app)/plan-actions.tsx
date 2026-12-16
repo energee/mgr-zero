@@ -1,8 +1,12 @@
 "use client";
 import { PlanActions } from "@/components/mgr/views/plan-actions";
+import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
+import { formatDate } from "@/lib/date-format";
 
 // Binds the shared PlanActions to the reschedule/cancel commands of one plan kind.
+// A saved reschedule toasts its new date: the button goes back to asking for a
+// different date, which alone reads as a refusal.
 
 const COMMANDS = {
   batch: { reschedule: "reschedule_batch", cancel: "cancel_batch", idKey: "batchId" },
@@ -13,6 +17,6 @@ export function ChangePlan({ kind, id, plannedOn }: { kind: keyof typeof COMMAND
   const { busy, error, run } = useCommandAction();
   const { reschedule, cancel, idKey } = COMMANDS[kind];
   return <PlanActions plannedOn={plannedOn} busy={busy} error={error}
-    onReschedule={date => { void run(reschedule, { [idKey]: id, plannedOn: date }); }}
+    onReschedule={date => { void run(reschedule, { [idKey]: id, plannedOn: date }, () => toast.success(`Rescheduled to ${formatDate(date)}`)); }}
     onCancel={() => run(cancel, { [idKey]: id })} />;
 }

@@ -8,9 +8,12 @@
 export type Stages = Record<string, number>;
 
 /** Awaits `work` and stores its wall time, in ms to one decimal, as
- *  `stages[name]`. A failed stage is timed too; its error still reaches the caller. */
+ *  `stages[name]`. The key is claimed before the work starts, so stages are
+ *  listed in the order they started even when two overlap. A failed stage is
+ *  timed too; its error still reaches the caller. */
 export async function timeStage<T>(stages: Stages, name: string, work: () => Promise<T>): Promise<T> {
   const start = performance.now();
+  stages[name] = 0;
   try {
     return await work();
   } finally {

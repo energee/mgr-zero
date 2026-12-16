@@ -323,3 +323,17 @@ it("gives the saved count an anchor, so a history link lands on it and not on th
   const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: weeklyCount, draft: null }));
   expect(html).toMatch(/<section[^>]*id="saved-count"/);
 });
+
+it.each([
+  ["stale", "This count is out of date. Start a fresh recount; entered quantities will be cleared."],
+  ["unknown", "No trustworthy response arrived."],
+  ["error", "Counted quantity is not allowed"],
+] as const)("shows a %s refusal inside the pinned Record count bar, where the tap happened", (kind, text) => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: null, qty_before: 3 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  state = updateCountQuantity(state, state.draft.lines[0].key, "2");
+  state = failCountAttempt(beginCountAttempt(state, "request"), kind, "Counted quantity is not allowed");
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["admin"], lotLabels: {}, timeZone: "America/New_York" }));
+  const bar = html.indexOf("sticky bottom-0");
+  expect(bar).toBeGreaterThan(-1);
+  expect(html.indexOf(text)).toBeGreaterThan(bar);
+});
