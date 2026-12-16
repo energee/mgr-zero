@@ -2,7 +2,7 @@
 // count (#1583): which materials a Count sheet lists in a bin, which lines a
 // count sends, and how each line reads before and after its preview.
 import { describe, expect, it } from "vitest";
-import { countLines, countLineView, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
+import { countLines, countLineView, countRecordedMessage, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
 
 const cans = { id: "cans", name: "Cans · 16 oz", uom: "each" };
 const lids = { id: "lids", name: "Lids · 202", uom: "each" };
@@ -78,5 +78,12 @@ describe("countLineView", () => {
       preview: "system 3,100 · variance -50 · reviewed against current stock",
       adjustments: [{ key: "lot-1", lot: "L-0774", expected: 3100, counted: 3050, delta: -50, unit: "each" }],
     });
+  });
+});
+
+describe("countRecordedMessage", () => {
+  it("confirms a saved count, since the sheet closes and a matching count changes nothing on the page", () => {
+    expect(countRecordedMessage(1)).toBe("Count recorded");
+    expect(countRecordedMessage(3)).toBe("Count recorded for 3 materials");
   });
 });
