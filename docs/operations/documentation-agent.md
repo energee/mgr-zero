@@ -116,8 +116,15 @@ The historical reviewer cannot edit files. It compares each lead against
 current code and documentation, including pending guide corrections.
 Check **Verify historical comparisons** for the sample size, commit IDs
 and finding count. No eligible changes means no historical model call.
-For each unfinished comparison, the summary names the missing evidence
-beside the short commit ID. One fresh pass reviews only those changes.
+When a change touched only one side of the comparison, the reviewer gets
+a suggested current guide or matching API command file when available.
+Suggestions are not evidence. The reviewer must read the relevant source
+and document and cite a surviving changed path when one exists.
+
+For each unfinished comparison, the summary distinguishes an invalid
+citation from a missing successful read beside the short commit ID.
+A line range or section on a citation still has to match a file read in
+this checkout. One fresh pass reviews only unfinished changes.
 It must read both the current source and documentation again. A failed
 review or unfinished retry blocks publication, not the route checks.
 Verified gaps use the existing findings and daily triage process, even if

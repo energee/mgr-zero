@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { areas, categories, severity } from "./documentation-health.config";
 import { excerpt } from "./dreaming/collect.mjs";
@@ -68,6 +68,28 @@ function review(commits: string[]) {
 
 type Assignment = { commit: string; anchors: string[] };
 
+// A one-sided diff lacks the other half of the comparison. Suggest existing
+// counterparts without counting them as changed paths or as successful reads.
+function assignment(change: ReturnType<typeof historySample>[number]) {
+  const anchors = [...change.sources, ...change.documents].filter(path => existsSync(path));
+  const doc = anchors.find(path => document.test(path));
+  const area = doc?.match(/^content\/docs\/api\/([a-z-]+)\.mdx$/)?.[1];
+  const command = area && `lib/commands/${area}.ts`;
+  const implementation = anchors.find(path => source.test(path)) ?? (command && existsSync(command) ? command : null);
+  const portal = implementation?.startsWith("app/(portal)/") || implementation === "lib/commands/portal.ts";
+  const guide = `content/docs/${portal ? "portal" : "staff"}-guide.mdx`;
+  return { ...change, anchors, readFirst: {
+    source: implementation, document: doc ?? (existsSync(guide) ? guide : null),
+  } };
+}
+
+// Match the SDK's workspace-relative paths even when the citation includes
+// a local absolute path, section or line range. An outside path stays ../...
+function citationPath(citation: string) {
+  const file = citation.trim().replace(/(?:#.*|:\d+(?:-\d+)?)$/, "");
+  return relative(process.cwd(), resolve(file));
+}
+
 export function historyFindings(assignments: Assignment[], transcript: ReturnType<typeof auditTranscript>) {
   const { successful, modelSucceeded, result } = transcript;
   if (!modelSucceeded) throw new Error("Historical audit: unsuccessful model result");
@@ -88,9 +110,13 @@ export function historyFindings(assignments: Assignment[], transcript: ReturnTyp
     // Retry hints and public counts come only from these fixed labels.
     const missing = [];
     if (!row.task.trim() || row.verdict === "incomplete") missing.push("incomplete task");
-    if (!source.test(row.source) || !reads.has(row.source)) missing.push("source read");
-    if (!document.test(row.document) || !reads.has(row.document)) missing.push("document read");
-    if (anchors.length && !anchors.includes(row.source) && !anchors.includes(row.document)) missing.push("changed path");
+    const implementation = citationPath(row.source);
+    const doc = citationPath(row.document);
+    if (!source.test(implementation)) missing.push("invalid source citation");
+    else if (!reads.has(implementation)) missing.push("source read");
+    if (!document.test(doc)) missing.push("invalid document citation");
+    else if (!reads.has(doc)) missing.push("document read");
+    if (anchors.length && !anchors.includes(implementation) && !anchors.includes(doc)) missing.push("changed path");
     if ((row.verdict === "reported") !== !!row.finding || (row.finding && !row.finding.detail.trim())) missing.push("finding mismatch");
     if (missing.length) outstanding.set(commit, missing);
     else if (row.finding) findings.push(row.finding);
@@ -104,9 +130,7 @@ if (import.meta.main) {
   if (process.argv[2] === "start") {
     const sample = historySample(Date.now());
     if (sample.length) {
-      const assignments = sample.map(change => ({
-        ...change, anchors: [...change.sources, ...change.documents].filter(path => existsSync(path)),
-      }));
+      const assignments = sample.map(assignment);
       writeFileSync(state, JSON.stringify(assignments));
       writeFileSync(checklist, JSON.stringify(assignments, null, 2));
       const schema = JSON.stringify(z.toJSONSchema(review(sample.map(change => change.commit)), { target: "draft-07" }));
