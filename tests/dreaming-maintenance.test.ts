@@ -6,6 +6,8 @@ import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
+import { evaluate } from "../scripts/dreaming/evaluate.mjs";
+import { summary } from "../scripts/dreaming/calibration.mjs";
 
 const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
@@ -15,6 +17,48 @@ const finding = {
 const approved = ["CON-002"];
 const empty = { records: [], coverage: {} };
 
+it("scores a blind hit once, separates severity errors from misses and excludes unclassified claims from precision", () => {
+  const key = { cases: [
+    { name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" },
+    { name: "Tax", path: "a.ts", lines: [5], rules: ["CON-002"], severity: "P1" },
+  ], controls: ["correct.ts"] };
+  const result = evaluate(key, [
+    { ...finding, concept: "alternative-name", paths: ["a.ts", "correct.ts"], evidence: [...finding.evidence, { path: "a.ts", line: 5 }] },
+    { ...finding, paths: ["correct.ts"] }, { ...finding, paths: ["other.ts"] },
+    { ...finding, paths: ["correct.ts"], confidence: "C2" }, { ...finding, paths: ["correct.ts"], sensitive: true },
+  ]);
+  expect(result).toMatchObject({ detected: 1, total: 2, correctSeverity: 0, falsePositives: 1, unmatched: 1 });
+  const text = summary(result);
+  expect(text).toContain("1/2 (50%)");
+  expect(text).toContain("| Tax | P1 | Missed |");
+  expect(text).not.toContain(finding.title);
+  expect(summary(evaluate(key, []))).toContain("Scored precision **—**");
+});
+
+it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a miss, not a pass", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "portable-calibration-"));
+  const kit = join(process.cwd(), "scripts/dreaming");
+  const sample = join(cwd, "sample");
+  const run = (dir: string, script: string, ...args: string[]) => execFileSync("node", [join(kit, script), ...args], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, AUDIT_SCOPE: "", AUDIT_RULE: "" }, stdio: "pipe",
+  });
+  try {
+    run(cwd, "corpus.mjs", sample);
+    const { head, targets } = JSON.parse(run(sample, "audit.mjs", "plan"));
+    expect(targets.sort()).toEqual(["orders.ts", "warehouse.ts"]);
+    const base = { head, version: 1, inspected: targets };
+    const bundle = { investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] }, restricted: {}, alerts: {} };
+    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
+    expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("| Reservation arithmetic | P1 | Missed |");
+    const withheld = { ...bundle, restricted: { P0: 1, P2: 2 }, alerts: { P0: 1 } };
+    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(withheld));
+    expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("Withheld from scoring: P0: 1 · P2: 2");
+    expect(() => run(sample, "audit.mjs", "report", join(cwd, "bundle.json"))).toThrow(/private triage/);
+    bundle.verification.head = "a".repeat(40);
+    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
+    expect(() => run(cwd, "calibration.mjs", "bundle.json")).toThrow(/head mismatch/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
 it("keeps shadow runs read-only for issues and never treats disagreement as a defect", () => {
   const shadow = advance(plan, [finding], empty, {}, []);
   expect(shadow.eligible).toEqual([]);
