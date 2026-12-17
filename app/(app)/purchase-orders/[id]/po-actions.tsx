@@ -12,13 +12,14 @@ import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
 import { dollarsInput, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import type { PackName } from "@/lib/mgr/enums";
+import type { LabelBrand } from "@/lib/mgr/labels";
 
 export type PoLine = {
   id: string; material_id: string; qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null;
   qty_counted?: number; recorded_best_by?: string | null;
   unit_cost_cents?: number | null;
   /** `label_for`: the brand whose label this material is, as get_purchase_order reads it now; null for any other material. */
-  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean; pack_name?: PackName | null; label_for?: { name: string; alias: string | null } | null } | null;
+  material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean; pack_name?: PackName | null; label_for?: LabelBrand | null } | null;
 };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
+import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -469,7 +470,6 @@ defineQuery({
     const balance = new Map((balances ?? []).map((b) => [b.po_line_id as string, b]));
     const { vendors, ...header } = po;
     type LineMaterial = { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null };
-    type LabelBrand = { name: string; alias: string | null };
     // The embedded label brand, at most one (LABEL_BRAND), becomes label_for: null for any material that is not a label.
     const withLabel = (embedded: unknown) => {
       if (!embedded) return null;

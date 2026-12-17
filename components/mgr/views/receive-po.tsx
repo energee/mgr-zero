@@ -102,8 +102,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
         {mode === "draft" && <>
           {model.breakNote && E.note(model.breakNote)}
           {model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
-            <Button variant="ghost" asChild><a href={model.email.href}>{model.email.label}</a></Button>
-            {model.email.after && <FieldDescription>{model.email.after}</FieldDescription>}
+            <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
+            {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
           </div> : E.info(model.email.note))}
           {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
           {E.info("MGR records that you sent it today; nothing is emailed from here.")}

@@ -55,6 +55,9 @@ export const COLA_NOT_ON_FILE = "None on file";
  *  ("Copper Kite · Field Notes #14", "Cedar Trading · Evergreen Beer"). Brands and customers. */
 export const nameWithAlias = (r: { name: string; alias?: string | null }) => (r.alias ? `${r.name} · ${r.alias}` : r.name);
 
+/** The beer whose label a material is (brands.label_material_id), as a label line names it. */
+export type LabelBrand = { name: string; alias: string | null };
+
 /** A beer as a label order prints it: the alias, then the name in brackets ("Marsh Wren #2 (Bird #2)"), or the
  *  name alone. The vendor's invoice names beers by name and the owner's email by series, so the order carries both. */
 export const labelOrderName = (b: { name: string; alias?: string | null }) => (b.alias ? `${b.alias} (${b.name})` : b.name);

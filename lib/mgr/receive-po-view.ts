@@ -5,7 +5,7 @@ import { submitReason } from "./submit-reason";
 import { poLineErrors } from "./new-po-view";
 import type { DraftEmail } from "./po-email";
 import { per1000, PRICE_DECIMALS } from "./money";
-import { labelLineName } from "./labels";
+import { labelLineName, type LabelBrand } from "./labels";
 
 export type ReceivePoLineView = {
   key: string;
@@ -54,11 +54,9 @@ export type ReceivePoViewModel = {
   history?: { key: string; label: string; detail: string; href?: string }[];
 };
 
-/** The brand whose label a PO line's material is (get_purchase_order's `label_for`), or null for any other material. */
-type LabelFor = { name: string; alias: string | null } | null;
 type PoLineAmounts = {
   qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null; unit_cost_cents?: number | null;
-  material: { purchase_uom: string; label_for?: LabelFor } | null;
+  material: { purchase_uom: string; label_for?: LabelBrand | null } | null;
 };
 
 /** A PO line quantity with its purchase unit, when the material is known. */
@@ -75,7 +73,7 @@ export function poLineDetail(line: PoLineAmounts): string {
 }
 
 /** A PO line's title: a label line names its beer from the brand ("Bird #3 label"), any other its material. */
-export const poLineTitle = (line: { id: string; material: { name: string; label_for?: LabelFor } | null }) =>
+export const poLineTitle = (line: { id: string; material: { name: string; label_for?: LabelBrand | null } | null }) =>
   line.material?.label_for ? labelLineName(line.material.label_for) : line.material?.name ?? `Line ${line.id}`;
 
 /** Remaining purchase units after this count; an excess stays explicit, never a negative balance. */

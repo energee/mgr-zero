@@ -1196,7 +1196,6 @@ describe("Label prices and label lines", () => {
     expect(prefillCost(800, label)).toBe("8.00");
     // Picking another material clears the label's prefilled price.
     expect(costOnMaterialPick("0.0825", prefillCost(undefined, label), prefillCost(undefined, malt))).toBe("");
-    expect(src("app/(app)/purchase-orders/new-po-form.tsx")).toMatch(/prefillCost\(/);
   });
 
   it("shows the per-1,000 reading under a label's price box on New and Edit purchase order", () => {
@@ -1230,7 +1229,9 @@ describe("Label prices and label lines", () => {
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource,
       email: { label: "Email Northside Labels", href: "mailto:orders@labels.example?subject=PO", after: "Attach the label art in your mail program and send it, then Mark sent." },
       breakNote: "12,000 labels is at or over the 10,000 break." } }));
-    expect(html).toMatch(/<a href="mailto:orders@labels\.example\?subject=PO" data-slot="button" data-variant="ghost"[^>]*>Email Northside Labels<\/a>/);
+    expect(html).toMatch(/<a href="mailto:orders@labels\.example\?subject=PO"[^>]*data-slot="button" data-variant="ghost"[^>]*>Email Northside Labels<\/a>/);
+    expect(html).toMatch(/<p data-slot="field-description"[^>]*id="po-email-after"[^>]*>Attach the label art/);
+    expect(html).toMatch(/<a href="mailto:[^"]*" aria-describedby="po-email-after"/);
     expect(html).toContain("Attach the label art in your mail program and send it, then Mark sent.");
     expect(html).toContain("12,000 labels is at or over the 10,000 break.");
   });

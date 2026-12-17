@@ -6,14 +6,14 @@
 // An order whose every line is a beer's label reads as the "Label Order Request"
 // the label vendor is used to; any other order reads as a "Purchase Order".
 import type { PackName } from "./enums";
-import { labelLineName, labelOrderName } from "./labels";
+import { labelLineName, labelOrderName, type LabelBrand } from "./labels";
 import { unitWord } from "./pack-qty";
 import { poNo } from "./doc-no";
 import { receiveMode } from "./receive-po-view";
 
 /** One ordered line: `qty` in the material's purchase unit (`unit`), and the word its pack is sold by, if any.
  *  `labelFor` is the brand whose label the material is; the line is then named from the brand, not `name`. */
-export type PoEmailLine = { name: string; qty: number; unit: string; packName?: PackName | null; labelFor?: { name: string; alias: string | null } | null };
+export type PoEmailLine = { name: string; qty: number; unit: string; packName?: PackName | null; labelFor?: LabelBrand | null };
 /** `poNumber` is already formatted ("PO-0007"); `expectedOn` is a YYYY-MM-DD day. */
 export type PoEmail = { poNumber: string; vendorEmail: string | null; expectedOn: string | null; lines: PoEmailLine[] };
 
@@ -78,7 +78,7 @@ export type DraftEmail = { label: string; href: string; after?: string } | { not
 
 type DraftPo = {
   po_no: number; status: string; expected_on: string | null; vendor: { name: string; email: string | null } | null;
-  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; pack_name?: PackName | null; label_for?: PoEmailLine["labelFor"] } | null }[];
+  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; pack_name?: PackName | null; label_for?: LabelBrand | null } | null }[];
 };
 
 /** A draft's Email link, or the no-email note; nothing once the order has gone out. */
