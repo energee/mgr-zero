@@ -129,8 +129,12 @@ again does not rewind a walkthrough. The seed does not connect external provider
 On a trusted Mac only, pause writes in all worktrees and run `bun run db:sync`.
 This **replaces local business data** for the matching brewery on native dev
 (`127.0.0.1:54342`), not the separate walkthrough brewery or test database.
-It requires `pg_dump`, Supabase CLI login, the main checkout linked to production,
-matching migrations and an existing `dev@mgr.local` admin for that brewery.
+It requires `pg_dump`, Supabase CLI login, the main checkout linked to production
+and an existing `dev@mgr.local` admin for that brewery.
+Migration histories can differ. Sync compares the copied columns on each business
+table, including types, identity columns and references to Auth users. If those
+differ, it names the incompatible table and stops before replacing local data.
+Align that table and retry. Sync never applies migrations.
 A private pre-refresh database backup is saved under `~/.supabase/mgr-local/`.
 Treat both the backup and local customer records as confidential.
 
