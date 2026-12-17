@@ -20,6 +20,8 @@ Order and invoice history queries support cursor or numbered paging; see [Histor
 
 Portal invoice results expose legacy `paid_at` only as a confirmation/state marker. Do not render it as a settlement date: older values may be invoice edit times, and new confirmations use sync time. Use current balance and remote state for payable status. Partial payments remain due, and credit-only closure is settled rather than paid. The portal supplies no actual payment date for one or multiple payments. For an invoice paid in full by payments the brewery recorded in MGR, `paid_at` is the brewery-local start of the day the last payment was received.
 
+`settled_without_payment` is `true` for a credit-only closure: credit memos alone cover the invoice, no cash payment is recorded in MGR, and QuickBooks holds no copy of the invoice. It is `false` otherwise, including for a written-off invoice or one with a pending or pushed QuickBooks push. The field appears on each invoice in `portal_invoices`, on `portal_invoice`, and on the invoice inside `portal_order`'s shipment. Show `Settled` when it is `true`.
+
 {/* ops:portal */}
 
 ## get_portal_account [#get_portal_account]
