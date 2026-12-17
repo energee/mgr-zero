@@ -31,7 +31,7 @@ const quoteInput = z.object({
 type PortalTaxClient = Pick<QboOAuthClient, "calculateSalesTax" | "refresh">;
 
 // Buyer invoice columns every portal invoice read needs (portal_invoices, #754).
-const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at";
+const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at, settled_without_payment";
 // Buyer order columns the portal order list and detail reads share (#788).
 // The list uses only some of them; one constant keeps the two responses alike.
 const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at, shipped_at";

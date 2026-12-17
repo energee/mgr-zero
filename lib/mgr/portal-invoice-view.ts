@@ -6,7 +6,7 @@ import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { byBrand, lineLabel, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
-import { invoiceCurrentState, invoiceCurrentTotalCents } from "./invoice-state";
+import { invoiceCurrentTotalCents } from "./invoice-state";
 import { buyerInvoicePayment, buyerInvoiceState, type BuyerInvoiceState } from "./commerce-workflow";
 
 export type PortalInvoiceLineView = {
@@ -46,7 +46,7 @@ const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Del
 /** The one status word a buyer reads for an invoice: the invoice list, the
  *  invoice page and the order page all ask here, so they cannot disagree.
  *  An unpaid invoice an accountant edited in QuickBooks reads Review. */
-export function portalInvoiceStatus(invoice: Parameters<typeof invoiceCurrentState>[0] & { kind: "invoice" | "credit_memo"; qbo_accountant_drift?: boolean }): PortalInvoiceViewModel["status"] {
+export function portalInvoiceStatus(invoice: Parameters<typeof buyerInvoiceState>[0]): PortalInvoiceViewModel["status"] {
   return STATUS[buyerInvoiceState(invoice)];
 }
 
@@ -72,6 +72,7 @@ export type PortalInvoiceSnapshot = {
     issued_on: string;
     due_on: string | null;
     paid_at: string | null;
+    settled_without_payment?: boolean;
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;
