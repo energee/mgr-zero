@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/land-pr.sh — land one PR: sync it with its base in its worktree,
 # prove it locally, push, wait for CI (rerunning infra-only failures), and with
-# --merge merge it. One PR per call; chain calls to land a queue in order:
+# --merge squash it into dev. One PR per call; chain calls to land a queue in order:
 #   for n in 562 570 560; do scripts/land-pr.sh $n --merge || break; done
 # --sync-only repairs branch conflicts without review, proof, push, or PR merge.
 # Run local proof and push the repaired branch before requesting review again.
@@ -28,13 +28,16 @@
 # (added as a Claude-Session trailer to both regeneration commits when set).
 set -uo pipefail
 n=${1:?usage: scripts/land-pr.sh <pr> [--merge|--sync-only]}; do_merge=${2:-}
+[[ "$n" =~ ^[0-9]+$ ]] || { echo "expected a PR number"; exit 1; }
+# Only work on a local-repository topic branch. In particular, never sync or push main.
+dev_head() {
+  gh pr view "$n" --json state,isCrossRepository,headRefName,baseRefName \
+    --jq 'select(.state == "OPEN" and .isCrossRepository == false and .baseRefName == "dev" and .headRefName != "main") | .headRefName'
+}
+b=$(dev_head) || exit 1
+[ -n "$b" ] || { echo "Only open, same-repository work PRs into dev can land"; exit 1; }
+target=origin/dev
 ROOT=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
-b=$(gh pr view "$n" --json headRefName --jq .headRefName) || exit 1
-base=$(gh pr view "$n" --json baseRefName --jq .baseRefName) || exit 1
-case "$base" in
-  main|dev) target="origin/$base" ;;
-  *) echo "unsupported PR base: $base"; exit 1 ;;
-esac
 wt=$(git -C "$ROOT" worktree list --porcelain | awk -v b="refs/heads/$b" '/^worktree/{w=$2} $0=="branch "b{print w}')
 if [ -z "$wt" ]; then
   "$ROOT/scripts/worktree.sh" "$b" "origin/$b" >/dev/null 2>&1 || exit 1
@@ -49,7 +52,7 @@ echo "== #$n $b -> $target @ $wt"
 # `claude-review` job succeeded. That job fails unless the review posted its
 # `## Code review` summary for the PR's head, so job success is the signal.
 # That workflow skips drafts, so mark the PR ready, or relabel it when no run
-# passed, then wait for the run before syncing. A PR not yet synced with main
+# passed, then wait for the run before syncing. A PR not yet synced with dev
 # still runs its old workflow, which had a second job beside claude-review;
 # that run counts too, or such a PR could never reach the sync below.
 reviewed() {
@@ -61,7 +64,7 @@ reviewed() {
 }
 running() { [ -n "$(gh run list --workflow claude-code-review.yml --branch "$b" --json status --jq '.[]|select(.status!="completed")|.status')" ]; }
 # Exempt, as the workflow skips them: bot PRs, and PRs editing the workflow
-# itself (claude-code-action refuses a workflow file that differs from main's).
+# itself (claude-code-action refuses a workflow file that differs from dev's).
 gated=$(gh pr view "$n" --json author --jq '.author.is_bot|not') || exit 1
 gh pr diff "$n" --name-only | grep -qx .github/workflows/claude-code-review.yml && gated=false
 if [ "$do_merge" != --sync-only ] && [ "$gated" = true ] && ! reviewed; then
@@ -93,7 +96,7 @@ bun run migrations:lock || exit 3
 bun run docs:api || exit 3
 if [ -n "$(git status --porcelain)" ]; then
   git add -A supabase/migrations.lock.json content/docs || exit 3
-  git commit -q -m "chore: regenerate migration lock and API reference after syncing $base${CLAUDE_SESSION_URL:+
+  git commit -q -m "chore: regenerate migration lock and API reference after syncing dev${CLAUDE_SESSION_URL:+
 
 Claude-Session: $CLAUDE_SESSION_URL}" || exit 3
 fi
@@ -158,10 +161,10 @@ done
 echo "CI green"
 
 if [ "$do_merge" = --merge ]; then
-  git fetch -q origin
-  [ "$(gh pr view "$n" --json baseRefName --jq .baseRefName)" = "$base" ] || { echo "PR base changed; rerun"; exit 6; }
+  git fetch -q origin || exit 6
   # db push applies migrations in timestamp order: a migration landing on the base after
   # this sync must be merged in (and this PR's timestamp checked) before merging.
-  git diff --quiet "HEAD...$target" -- supabase || { echo "$base gained supabase changes since sync; rerun"; exit 6; }
-  gh pr merge "$n" --merge --match-head-commit "$head" && gh pr view "$n" --json state --jq .state
+  git diff --quiet "HEAD...$target" -- supabase || { echo "dev gained supabase changes since sync; rerun"; exit 6; }
+  [ "$(dev_head)" = "$b" ] || { echo "PR no longer eligible to land into dev"; exit 6; }
+  gh pr merge "$n" --squash --match-head-commit "$head" && gh pr view "$n" --json state --jq .state
 fi

@@ -201,7 +201,7 @@ seed or sync a database. To disable it, run `git config --local --remove-section
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes
-the PR base (`origin/dev` or `origin/main`) and regenerates the migration lock and API reference. Non-lock
+`origin/dev` and regenerates the migration lock and API reference. Non-lock
 conflicts remain in progress for manual resolution. This mode does not run
 proof, push, or merge the PR; normal landing still requires review and CI.
 
@@ -332,8 +332,10 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
-Batch changes with **any work branch → `dev` → `main`**. Only `main` triggers automatic
-Vercel deployments. PRs still run CI. See [branch setup, manual previews and
+Bots, Actions and `scripts/land-pr.sh <pr> --merge` target `dev` only. Work PRs
+squash into `dev`. A human administrator releases `dev` to `main` by manually
+merging a PR. Only `main` triggers automatic Vercel deployments. PRs still run CI.
+See [branch setup, manual previews and
 releases](docs/operations/hosted-config.md#git-deployments).
 
 Hosted deployments exist; this does not establish release readiness. See the

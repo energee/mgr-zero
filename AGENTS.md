@@ -51,7 +51,7 @@ Each one has cost a revert or a rework here before.
    a script, and parse-check YAML before committing. (A `sed` edit dropped a
    workflow key; a column-0 line made YAML invalid.)
 8. **Don't act on an assumed target.** Orient first (Operating loop step 0),
-   and name the diff range (`origin/main..HEAD`) before a review.
+   and name the diff range (`origin/dev..HEAD` for work PRs) before a review.
 9. **Don't file an issue unsearched.** Run
    `gh issue list --state all --search "<keywords>"` first and report
    duplicates.
@@ -70,9 +70,10 @@ Each one has cost a revert or a rework here before.
 15. **Don't guess between two readings.** If a request reads two ways,
     restate it in one line first. A request to explain gets an explanation,
     not a code change.
-16. **Don't stack PRs unasked.** Once `origin/dev` exists, start work branches
-    from it and target `dev`. Target `main` for releases from `dev`, or before
-    `dev` exists. A merge to `main` deploys production.
+16. **Agents and automation target `dev` only.** Start work branches from
+    `origin/dev`. Never push, merge or enable auto-merge to `main`, even with
+    an administrator's credentials. A human administrator releases `dev` to
+    `main` manually by PR. That merge deploys production.
 17. **Don't chain a check with a commit or push.** Never put a test, lint, or
     grep in one command with `git commit` or `git push`; run checks as
     separate steps and gate on their exit codes. (Failing tests were pushed
@@ -236,7 +237,7 @@ approval before touching anything.
 ## Working files
 
 - `scripts/worktree.sh <branch> [base]` creates `.agents/worktrees/<branch>/`, the only place for worktrees; plain `git worktree add` cannot run `vitest` or `next dev`.
-- `scripts/land-pr.sh <pr> [--merge]` lands one PR: syncs its base (`origin/dev` or `origin/main`), regenerates the migration lock and API docs, proves, pushes, waits for CI, and merges only after a `claude-code-review.yml` run whose `claude-review` job succeeded; that job fails unless the review posted its summary for the PR's head. It marks a draft ready so that runs, and waits for it before syncing. One session merges at a time.
+- `scripts/land-pr.sh <pr> [--merge]` lands work PRs into `dev` only. It syncs `origin/dev`, regenerates the migration lock and API docs, proves, pushes and waits for CI. `--merge` squashes the tested head. It marks a draft ready and waits for `claude-code-review.yml` before syncing; `claude-review` fails unless the review posted its summary for the PR's head. One session merges at a time.
 - `.claude/settings.json` is the shared allowlist: exact proof commands and plain `git fetch` only. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code.
 - `.agents/MEMORY.md`, `.agents/PROGRESS.md`, `.agents/DRIFT.md` are written by the dreaming PR (operating loop step 6). The full list of agent files is in `.agents/ARCHITECTURE.md` "Working files".
 
