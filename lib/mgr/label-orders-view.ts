@@ -32,10 +32,10 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
   const pastDue = orderBy !== null && orderBy < today;
   // A null qty_to_order is an unknown count (a can format with no cans per case): never ordered, always named.
   const unknown = rows.filter(r => r.qty_to_order === null).map(r => `${r.brandName}: cans per case not set`);
-  // `toOrder` marks a row that still has labels to order: a member who may not order is told who does, last.
-  const row = (parts: string[], late: boolean, right: Pick<LabelRowView, "draftDate" | "po">, toOrder = false): LabelRowView => ({
+  // `stillToOrder` marks a row that still has labels to order: a member who may not order is told who does, last.
+  const row = (parts: string[], late: boolean, right: Pick<LabelRowView, "draftDate" | "po">, stillToOrder = false): LabelRowView => ({
     key: date, title: day(date), late, ...(canOrder ? right : {}),
-    detail: [...parts, ...unknown, ...(toOrder && !canOrder ? ["an admin or warehouse member orders labels"] : [])].join(" · "),
+    detail: [...parts, ...unknown, ...(stillToOrder && !canOrder ? ["an admin or warehouse member orders labels"] : [])].join(" · "),
   });
   const due = pastDue ? [`was due ${day(orderBy)}`] : [];
 
@@ -56,10 +56,14 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
     // A beer with an unknown count is not covered, so "N of M beers" counts only the known ones.
     const known = rows.length - unknown.length;
     const more = toOrder.length === 1 && only.openPoNumber !== null && only.qty_to_order! < only.qty_needed!;
+    const beerCount = toOrder.length === known ? beers(known) : `${toOrder.length} of ${beers(known)}`;
     const what = more
       ? `${only.openPoNumber} sent · ${count(labels)} more for ${only.brandName}`
-      : `${toOrder.length === known ? beers(known) : `${toOrder.length} of ${beers(known)}`} · ${count(labels)} labels`;
-    const when = orderBy === null ? "set a lead time on the label vendor" : pastDue ? `order was due ${day(orderBy)}` : `order by ${day(orderBy)}`;
+      : `${beerCount} · ${count(labels)} labels`;
+    let when: string;
+    if (orderBy === null) when = "set a lead time on the label vendor";
+    else if (pastDue) when = `order was due ${day(orderBy)}`;
+    else when = `order by ${day(orderBy)}`;
     return row([what, when], pastDue, { draftDate: date }, true);
   }
 
