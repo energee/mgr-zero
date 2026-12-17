@@ -50,8 +50,30 @@ function fixture(issues: typeof original[], pins: number[], current = issues[0])
     writes.push(args);
     return 'https://github.com/example/demo/issues/8';
   };
-  return { refresh: (markdown = 'new') => reconcilePin({ gh, key, title, repo, markdown }), writes };
+  return { refresh: (markdown = 'new', sectionKey = key) => reconcilePin({ gh, key, title, repo, markdown, sectionKey }), writes };
 }
+
+it('keeps calibration separate from health and never creates an issue for a benchmark', () => {
+  const calibration = 'dreaming:calibration';
+  const absent = fixture([], []);
+  expect(() => absent.refresh('first', calibration)).toThrow(/maintenance audit/);
+  expect(absent.writes).toEqual([]);
+  const first = fixture([original], [7]);
+  first.refresh('first', calibration);
+  const body = first.writes[0][4];
+  expect(body).toContain(section);
+  const daily = fixture([{ ...original, body }], [7]);
+  daily.refresh('healthy');
+  const refreshed = daily.writes[0][4];
+  expect(refreshed).toContain('first');
+  const next = fixture([{ ...original, body: refreshed }], [7]);
+  next.refresh('incomplete', calibration);
+  expect(next.writes[0][4]).toBe(refreshed.replace('first', 'incomplete'));
+  expect(next.writes[0][4]).toContain('healthy');
+  expect(next.writes[0][4]).toContain('notes');
+  const damaged = fixture([{ ...original, body: body.replace('dreaming:calibration:end', 'wrong') }], [7]);
+  expect(() => damaged.refresh('new', calibration)).toThrow(/Damaged/);
+});
 
 it('creates one dashboard, pins it and never evicts other pins', () => {
   const first = fixture([], [1]);

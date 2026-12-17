@@ -19,6 +19,16 @@ Use comments for maintainer notes. The bot owns the issue body. It preserves exi
 
 A verified private alert stays visible across audit rotations. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence. No private details are stored.
 
+## Calibrate detection without filing issues
+
+Run **Dreaming maintenance** with **calibration** checked. The same benchmark runs Mondays at 06:47 UTC. It ignores scope and rule. With the dashboard enabled, run a regular audit first to create the pin. Calibration updates a separate section there, never changes coverage or health, and cannot open defect issues. Compare weekly scores in the Actions summaries named **Dreaming calibration**. An incomplete attempt has no score.
+
+Both model passes see an isolated Git snapshot with synthetic stock arithmetic and correct warehouse controls. MGR adds pre-fix source excerpts for shipped revenue rounding and repack precision. The answer key and later Git history stay outside the model workspace. The reporting job independently rebuilds the snapshot, checks the quotes and runs the ordinary report without publishing it.
+
+A hit requires a confirmed C3 finding in an accepted rule family with evidence on a keyed line in the affected file. Each finding counts at most once. Severity agreement uses detected cases only. A verified claim solely against a correct control counts as a false positive. Other unmatched claims need manual review, not an automatic false-positive label. Precision here is hits divided by hits plus control false positives, not an estimate for the whole repository. Review the sanitized one-day artifact for details.
+
+In another repository, omit `.github/dreaming-calibration.json` for the synthetic benchmark or replace its entries with trusted full pre-fix commits, original source paths and inclusive one-based ranges. Use distinct flat `.ts` filenames for the excerpts. A named entry specifies original evidence lines, allowed rule IDs and expected severity. An unnamed entry supplies context only. Changing the examples changes the benchmark.
+
 ## What to review first
 
 Start with two weeks of shadow results and enough human-adjudicated examples to judge accuracy. In the Actions summary, check impact and follow the commit-pinned evidence. Compare multiple runs on `dreaming/metrics`: `README.md` is the latest dashboard, `run.json` records the audited head, target list, rule version, model alias and results, `state.json` holds coverage and decisions. Each successful snapshot is a separate commit with its run ID and attempt. There is no force push and no change to default-branch history. The workflow does write these metrics in shadow mode. Model prose is not kept on the metrics branch. Treat the run summary and one-day sanitized review artifact as visible to repository readers.

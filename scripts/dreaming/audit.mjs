@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { catalogVersion, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
+import { evaluate } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, dashboard, pendingTriage, redact } from './ledger.mjs';
@@ -41,12 +42,11 @@ if (command === 'plan') {
   console.log(JSON.stringify(redact(findings, investigation, verification)));
 } else if (command === 'evaluate') {
   // The answer key stays outside the model checkout until both reviews are complete.
-  const findings = assess(plan, read('investigation.json'), read('verification.json'));
-  const results = read(input).map(({ rule, path, severity, concept }) => {
-    const hit = findings.find(f => f.rule === rule && f.concept === concept && f.paths.includes(path) && f.confidence === 'C3');
-    return { rule, detected: Boolean(hit), severityMatches: hit?.severity === severity };
-  });
-  console.log(JSON.stringify({ results, detected: results.filter(r => r.detected).length, total: results.length }));
+  const bundle = process.argv[4] ? read(process.argv[4]) : {
+    investigation: read('investigation.json'), verification: read('verification.json'),
+  };
+  const findings = assess(plan, bundle.investigation, bundle.verification);
+  console.log(JSON.stringify(evaluate(read(input), findings)));
 } else if (command === 'report' || command === 'publish') {
   const write = command === 'publish';
   const repo = env.GITHUB_REPOSITORY;
