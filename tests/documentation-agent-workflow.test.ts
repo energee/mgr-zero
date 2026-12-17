@@ -41,7 +41,7 @@ function git(cwd: string, ...args: string[]) {
 }
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
-function reviewGuide(repo: string, attempt: number, correction = "") {
+function reviewGuide(repo: string, attempt: number, correction = "", retry = false, badId?: number) {
   const root = join(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
@@ -49,7 +49,7 @@ function reviewGuide(repo: string, attempt: number, correction = "") {
   const input = readFileSync(join(repo, file), "utf8");
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
     id, verdict: correction ? "incorrect" : "accurate", correction,
-    evidence: [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }],
+    evidence: [{ path: source, quote: id === badId ? "private invented heading" : "<h2>Sales and fulfillment</h2>" }],
   }));
   const messages = [file, source].flatMap(path => [
     { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
@@ -58,7 +58,7 @@ function reviewGuide(repo: string, attempt: number, correction = "") {
   writeFileSync(execution, JSON.stringify([...messages, {
     type: "result", subtype: "success", is_error: false, structured_output: { reviews },
   }]));
-  const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}`)!;
+  const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
     cwd: repo, encoding: "utf8", env: { ...env, EXECUTION_FILE: execution, RUNNER_TEMP: root,
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
@@ -255,6 +255,61 @@ describe("daily documentation triage", () => {
       { ...issue(4, "staff"), pull_request: {} }, { ...issue(5, "portal"), title: "Docs gap: missing / portal [P0] extra" }];
     expect(backlog(repo, "guides", matches, () => { throw new Error("Unexpected evidence request"); })).toEqual([]);
   });
+});
+
+describe("targeted accuracy evidence retry", () => {
+  it.each(["accepted", "unsupported", "previous correction", "new correction"] as const)(
+    "rechecks only the unsupported hunk and gates the full staged patch: %s", outcome => {
+      const root = mkdtempSync(join(tmpdir(), "guide-accuracy-"));
+      try {
+        const repo = join(root, "repo");
+        mkdirSync(join(repo, "content/docs"), { recursive: true });
+        installMdxValidation(repo, "guides");
+        git(repo, "init", "-b", "dev");
+        const page = join(repo, guides[1]);
+        writeFileSync(page, "Old heading\nKept\nOld control\n");
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(page, "Corrected heading\nKept\nCorrected control\n");
+        git(repo, "add", ".");
+        const output = join(root, "output");
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const attempt = outcome === "unsupported" ? 2 : outcome === "new correction" ? 1 : 0;
+        const correction = "private correction";
+        const first = reviewGuide(repo, attempt, outcome === "previous correction" ? correction : "", false, 2);
+        expect(first.status, first.stderr).toBe(0);
+        expect(readFileSync(output, "utf8")).toContain("retry=true");
+        const patch = join(repo, "customer-guide.patch");
+        expect(existsSync(patch)).toBe(false);
+        const checklist = join(repo, ".docs-guide-review.json");
+        expect(JSON.parse(readFileSync(checklist, "utf8"))).toEqual([
+          expect.objectContaining({ id: 2, path: guides[1], missing: ["quote mismatch"] }),
+        ]);
+        writeFileSync(output, "");
+        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true, outcome === "unsupported" ? 2 : undefined);
+        expect(last.status, last.stderr).toBe(outcome === "unsupported" ? 1 : 0);
+        expect(existsSync(checklist)).toBe(false);
+        expect(existsSync(patch)).toBe(outcome === "accepted");
+        if (outcome === "accepted") {
+          const diff = readFileSync(patch, "utf8");
+          expect(diff).toContain("+Corrected heading");
+          expect(diff).toContain("+Corrected control");
+        } else if (outcome === "unsupported") {
+          expect(last.stderr).toContain("incomplete after retry");
+          expect(readFileSync(output, "utf8")).toBe("");
+        } else {
+          expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+          expect(JSON.parse(readFileSync(join(repo, ".docs-validation.txt"), "utf8").split("\n").slice(1).join("\n")))
+            .toEqual([expect.objectContaining({ correction, id: outcome === "previous correction" ? 1 : 2 })]);
+        }
+        expect(first.stdout + last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/private|settings\.tsx/i);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
 });
 
 describe("documentation validation repairs", () => {

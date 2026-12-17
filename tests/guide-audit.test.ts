@@ -44,7 +44,7 @@ describe("guide accuracy review", () => {
   }
 
   it("allows only independently evidenced changes, including deletions", () => {
-    expect(check([other, row])).toEqual([]);
+    expect(check([other, row])).toEqual({ findings: [], outstanding: new Map() });
     expect(() => check([row])).toThrow(/missing/i);
     expect(() => check([row, row])).toThrow(/duplicate/i);
     expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
@@ -54,14 +54,33 @@ describe("guide accuracy review", () => {
   });
 
   it("rejects a stale guide, a route without the cited rendering code and denied or invented evidence", () => {
-    for (const path of [guide, "lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
-      expect(() => check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)])).toThrow(/render/i);
+    for (const path of ["lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
+      expect(check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)]).outstanding)
+        .toEqual(new Map([[1, ["missing rendering component"]]]));
     }
-    for (const messages of [source, read(renderer, quote, true), read(renderer, "<h2>People and places</h2>")]) {
-      expect(() => check([row, other], [...checklist, ...messages])).toThrow(/evidence/i);
+    for (const messages of [source, read(renderer, quote, true)]) {
+      expect(check([row, other], [...checklist, ...messages]).outstanding.get(1)).toEqual(["missing source read"]);
     }
-    expect(() => check([{ ...row, evidence: [] }, other])).toThrow(/evidence/i);
+    expect(check([row, other], [...checklist, ...read(renderer, "<h2>People and places</h2>")]).outstanding.get(1))
+      .toEqual(["quote mismatch"]);
+    expect(check([{ ...row, evidence: [] }, other]).outstanding.get(1)).toContain("missing evidence");
     expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+
+  it("retains supported corrections but never combines partial evidence across changes", () => {
+    const correction = "Change the Settings heading.";
+    const verified = { ...row, verdict: "incorrect", correction, evidence: [{ path: `${resolve(renderer)}:97`, quote }] };
+    const wrong = { ...other, verdict: "incorrect", correction: "Unverified", evidence: [
+      ...other.evidence, { path: "./lib/mgr/nav.ts", quote: "People and places" },
+    ] };
+    const result = check([verified, wrong]);
+    expect(result.findings).toEqual([{ path: guide, id: 1, sources: [renderer], correction }]);
+    expect(result.outstanding).toEqual(new Map([[2, ["missing source read"]]]));
+    for (const path of ["./.docs-guide-review.json", `./${guide}`, "../outside.ts"]) {
+      const evidence = [...row.evidence, { path, quote }];
+      expect(check([{ ...row, evidence }, other], [...reads, ...read(path, quote)]).outstanding.get(1))
+        .toContain("invalid source path");
+    }
   });
 });
 

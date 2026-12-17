@@ -48,6 +48,13 @@ type Message = {
   permission_denials?: unknown[]; structured_output?: unknown;
 };
 
+// Match citations to the same workspace-relative paths as native Read calls.
+// Location suffixes do not change the file; outside paths stay outside.
+export function citationPath(citation: string) {
+  const file = citation.trim().replace(/(?:#.*|:\d+(?:-\d+)?)$/, "");
+  return relative(process.cwd(), resolve(file));
+}
+
 export function takeExecution(): Message[] {
   const execution = process.env.EXECUTION_FILE;
   if (!execution) throw new Error("Guide audit execution file unavailable; coverage unknown");
