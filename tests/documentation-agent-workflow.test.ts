@@ -41,7 +41,7 @@ function git(cwd: string, ...args: string[]) {
 }
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
-function reviewGuide(repo: string, attempt: number, correction = "", retry = false, badId?: number) {
+function reviewGuide(repo: string, attempt: number, correction = "", retry = false, badId?: number, excerptOnly = false) {
   const root = join(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
@@ -54,12 +54,16 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
       { path: source, quote: 'E.nav("Sale channels")' },
       { path: "lib/channels.ts", quote: "channelName" },
       { path: "../private.ts", quote: "private data" },
-    ] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }],
+    ] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" },
+      ...(excerptOnly ? [{ path: "lib/channels.ts", quote: "channelName" }] : [])],
   }));
-  const messages = [file, source].flatMap(path => [
-    { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
-    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content: readFileSync(join(repo, path), "utf8") }] } },
-  ]);
+  const messages = (excerptOnly ? [file] : [file, source]).flatMap(path => {
+    const content = readFileSync(join(repo, path), "utf8").split("\n").map((line, index) => `${index + 1}→${line}`).join("\n");
+    return [
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } },
+    ];
+  });
   writeFileSync(execution, JSON.stringify([...messages, {
     type: "result", subtype: "success", is_error: false, structured_output: { reviews },
   }]));
@@ -272,7 +276,7 @@ describe("targeted accuracy evidence retry", () => {
         installMdxValidation(repo, "guides");
         git(repo, "init", "-b", "dev");
         mkdirSync(join(repo, "lib"));
-        writeFileSync(join(repo, "lib/channels.ts"), "export const channelName = 'Sale channels';\n");
+        writeFileSync(join(repo, "lib/channels.ts"), "export const channelName = 'Sale channels';\nconst password = 'not-for-review';\n");
         const page = join(repo, guides[1]);
         writeFileSync(page, "Old heading\nKept\nOld control\n");
         git(repo, "add", ".");
@@ -296,14 +300,17 @@ describe("targeted accuracy evidence retry", () => {
           expect.objectContaining({
             id: 2, path: guides[1], missing: ["quote mismatch", "missing source read", "invalid source path"],
             readFirst: [
-              { path: "components/mgr/views/settings.tsx", lines: [2] },
-              { path: "lib/channels.ts", lines: [1] },
+              { path: "components/mgr/views/settings.tsx", lines: [
+                { line: 1, text: "<h2>Sales and fulfillment</h2>" }, { line: 2, text: '{E.nav("Sale channels")}' },
+              ] },
+              { path: "lib/channels.ts", lines: [{ line: 1, text: "export const channelName = 'Sale channels';" }] },
             ],
           }),
         ]);
-        expect(readFileSync(checklist, "utf8")).not.toContain("private");
+        expect(readFileSync(checklist, "utf8")).not.toMatch(/private|password|not-for-review/);
         writeFileSync(output, "");
-        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true, outcome === "unsupported" ? 2 : undefined);
+        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true,
+          outcome === "unsupported" ? 2 : undefined, outcome === "accepted" || outcome === "new correction");
         expect(last.status, last.stderr).toBe(outcome === "unsupported" ? 1 : 0);
         expect(existsSync(checklist)).toBe(false);
         expect(existsSync(patch)).toBe(outcome === "accepted");
@@ -311,6 +318,7 @@ describe("targeted accuracy evidence retry", () => {
           const diff = readFileSync(patch, "utf8");
           expect(diff).toContain("+Corrected heading");
           expect(diff).toContain("+Corrected control");
+          expect(diff).not.toContain(".docs-guide-review.json");
         } else if (outcome === "unsupported") {
           expect(last.stderr).toContain("incomplete after retry");
           expect(readFileSync(output, "utf8")).toBe("");
