@@ -37,7 +37,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
-  const outstanding = new Map<number, string[]>();
+  const outstanding = new Map<number, { missing: string[]; evidence: { path: string; quote: string }[] }>();
   for (const { id, path } of changes) {
     const row = rows.get(id);
     if (!row) continue;
@@ -62,7 +62,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       }
     }
     if (missing.size) {
-      outstanding.set(id, [...missing]);
+      outstanding.set(id, { missing: [...missing], evidence: row.evidence });
     } else if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
@@ -73,13 +73,45 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   return { findings, outstanding };
 }
 
+// Treat first-pass citations only as leads. Never forward model text or
+// resolve a model path on disk. Read regular source blobs from the index.
+function retryTargets() {
+  const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib"], { encoding: "utf8" });
+  const blobs = new Map<string, string>();
+  for (const entry of index.split("\0")) {
+    const match = entry.match(/^100644 ([a-f0-9]+) 0\t((?:app|components|lib)\/.+\.tsx?)$/);
+    if (match && !/token|secret|credential/i.test(match[2])) blobs.set(match[2], match[1]);
+  }
+  const files = new Map<string, string[]>();
+  return (evidence: { path: string; quote: string }[]) => {
+    const targets = new Map<string, Set<number>>();
+    for (const { path, quote } of evidence) {
+      const source = citationPath(path);
+      const blob = blobs.get(source);
+      if (!blob) continue;
+      let lines = files.get(source);
+      if (!lines) {
+        lines = execFileSync("git", ["cat-file", "blob", blob], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
+        files.set(source, lines);
+      }
+      const locations = targets.get(source) ?? new Set<number>();
+      targets.set(source, locations);
+      const text = quote.trim();
+      if (text.length < 8) continue;
+      const line = lines.findIndex(value => value.includes(text));
+      if (line >= 0) locations.add(line + 1);
+    }
+    return Array.from(targets, ([path, lines]) => ({ path, lines: [...lines] }));
+  };
+}
+
 function verify(attempt: string, retry: boolean) {
   const state = join(process.env.RUNNER_TEMP!, `accuracy-${attempt}.json`);
   const changes: Change[] = JSON.parse(readFileSync(checklist, "utf8"));
   rmSync(checklist);
   const { findings, outstanding } = accuracyFindings(changes, auditTranscript(takeExecution()));
   const report = `Guide accuracy${retry ? " retry" : ""}: ${changes.length - outstanding.size}/${changes.length} changes verified, ${findings.length} corrections (attempt ${Number(attempt) + 1} of 3)`;
-  const gaps = [...outstanding].map(([id, reasons]) => `Change ${id}: ${reasons.join(", ")}`);
+  const gaps = [...outstanding].map(([id, { missing }]) => `Change ${id}: ${missing.join(", ")}`);
   console.log(report, ...gaps);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [`**${report}**`, ...gaps].join("  \n") + "\n\n");
 
@@ -87,8 +119,11 @@ function verify(attempt: string, retry: boolean) {
   // corrections, never partial evidence or the previous reviewer's verdict.
   if (outstanding.size) {
     if (retry) throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
-    const remaining = changes.filter(change => outstanding.has(change.id))
-      .map(change => ({ ...change, missing: outstanding.get(change.id) }));
+    const locate = retryTargets();
+    const remaining = changes.flatMap(change => {
+      const gap = outstanding.get(change.id);
+      return gap ? [{ ...change, missing: gap.missing, readFirst: locate(gap.evidence) }] : [];
+    });
     writeFileSync(state, JSON.stringify(findings), { flag: "wx" });
     writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");

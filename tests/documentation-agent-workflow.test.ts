@@ -49,7 +49,12 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
   const input = readFileSync(join(repo, file), "utf8");
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
     id, verdict: correction ? "incorrect" : "accurate", correction,
-    evidence: [{ path: source, quote: id === badId ? "private invented heading" : "<h2>Sales and fulfillment</h2>" }],
+    evidence: id === badId ? [
+      { path: source, quote: "private invented heading" },
+      { path: source, quote: 'E.nav("Sale channels")' },
+      { path: "lib/channels.ts", quote: "channelName" },
+      { path: "../private.ts", quote: "private data" },
+    ] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }],
   }));
   const messages = [file, source].flatMap(path => [
     { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
@@ -266,6 +271,8 @@ describe("targeted accuracy evidence retry", () => {
         mkdirSync(join(repo, "content/docs"), { recursive: true });
         installMdxValidation(repo, "guides");
         git(repo, "init", "-b", "dev");
+        mkdirSync(join(repo, "lib"));
+        writeFileSync(join(repo, "lib/channels.ts"), "export const channelName = 'Sale channels';\n");
         const page = join(repo, guides[1]);
         writeFileSync(page, "Old heading\nKept\nOld control\n");
         git(repo, "add", ".");
@@ -286,8 +293,15 @@ describe("targeted accuracy evidence retry", () => {
         expect(existsSync(patch)).toBe(false);
         const checklist = join(repo, ".docs-guide-review.json");
         expect(JSON.parse(readFileSync(checklist, "utf8"))).toEqual([
-          expect.objectContaining({ id: 2, path: guides[1], missing: ["quote mismatch"] }),
+          expect.objectContaining({
+            id: 2, path: guides[1], missing: ["quote mismatch", "missing source read", "invalid source path"],
+            readFirst: [
+              { path: "components/mgr/views/settings.tsx", lines: [2] },
+              { path: "lib/channels.ts", lines: [1] },
+            ],
+          }),
         ]);
+        expect(readFileSync(checklist, "utf8")).not.toContain("private");
         writeFileSync(output, "");
         const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true, outcome === "unsupported" ? 2 : undefined);
         expect(last.status, last.stderr).toBe(outcome === "unsupported" ? 1 : 0);

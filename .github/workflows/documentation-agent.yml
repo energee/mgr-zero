@@ -354,7 +354,10 @@ jobs:
             including deletions, in context. Check only changed claims, not style or unrelated gaps.
             A "missing" list means this is a targeted retry. Recheck ONLY the listed changes from scratch
             using their original numeric ids, not their positions. Resolve every listed evidence gap.
-            Repeat all source reads in this pass. Do not rely on previous reads or reviewer conclusions.
+            On retry, start by calling Read on every distinct readFirst path. The 1-based lines are leads
+            from the current source, not proof. Read surrounding lines. For an empty lines list, locate
+            the control and Read the relevant section. If a lead is unrelated, find and Read the actual
+            implementation instead. Use only evidence you obtained in this pass.
             Trace each task through current code. Follow route imports into the components rendering the
             actual controls, parent headings, dialogs and states. Check navigation from the starting screen,
             not just the destination. Check access, result and recovery against the behavior that enforces them.
