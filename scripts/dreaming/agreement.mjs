@@ -94,8 +94,10 @@ export function compare(pairs, plan, previous) {
     const assessments = new Set();
     const evidence = new Map();
     for (const observation of observations) {
-      judgments.add(JSON.stringify([observation.verdict, observation.severity]));
-      assessments.add(JSON.stringify([observation.verdict, observation.severity, observation.confidence]));
+      judgments.add(JSON.stringify([observation.rule, observation.verdict, observation.severity]));
+      const assessment = [observation.verdict, observation.severity, observation.confidence];
+      if (observation.priorId) assessment.push(observation.rule);
+      assessments.add(JSON.stringify(assessment));
       // Keep the more urgent severity visible, but never automatically act on a disagreement.
       if (observation.severity < severity) severity = observation.severity;
       confidence = Math.min(confidence, Number(observation.confidence[1]));

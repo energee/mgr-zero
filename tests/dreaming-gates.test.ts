@@ -193,6 +193,7 @@ describe("dreaming evidence gates", () => {
     const plan = { ...input.plan, evidence: { duplicates: [group] } };
     const id = () => assess(plan, input.investigation, input.verification, { cwd })[0].id;
     const first = id();
+    candidate.rule = "DUP-004";
     candidate.concept = "alternate-name";
     candidate.evidence.reverse();
     candidate.evidence.push({ path: "caller.js", line: 1, quote: guard });
@@ -204,6 +205,23 @@ describe("dreaming evidence gates", () => {
     candidate.concept = "third-name";
     candidate.evidence.reverse();
     expect(id()).toBe(fallback);
+  });
+
+  it("keeps both in-pass classifications for agreement and withholds a sensitive sibling", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-002";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    input.investigation.findings.push({ ...candidate, rule: "DUP-004", concept: "other-name" });
+    input.verification.verdicts.push({ ...input.verification.verdicts[0], finding: 1 });
+    const group = { hash: "source", functions: [{ path: "source.js", line: 1 }, { path: "source.js", line: 2 }] };
+    const plan = { ...input.plan, evidence: { duplicates: [group] } };
+    const read = () => assess(plan, input.investigation, input.verification, { cwd });
+    const [first, second] = read();
+    expect(first.id).toBe(second.id);
+    expect([first.rule, second.rule]).toEqual(["DUP-002", "DUP-004"]);
+    input.verification.verdicts[1].sensitive = true;
+    expect(read()).toMatchObject([{ sensitive: true }, { sensitive: true }]);
   });
 
   it("allows neutral duplicate-review comparisons without weakening sensitive claims or evidence", () => {
