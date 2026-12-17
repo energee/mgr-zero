@@ -9,7 +9,7 @@ const hash = (text) => createHash('sha256').update(text).digest('hex');
 const day = 86_400_000;
 const testPath = (path) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[^.]+$/.test(path);
 const sensitive = /secret|token|password|credential|private.?key|authorization|bearer|api.?key|-----BEGIN|[A-Za-z0-9+/_=-]{40,}/i;
-const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
+export const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
 
 function safePrefix(value) {
   if (typeof value !== 'string') throw new Error('Paths must be strings');
