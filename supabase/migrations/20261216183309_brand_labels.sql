@@ -265,7 +265,7 @@ begin
   execute replace(v_definition, v_old, v_new);
 end $migration$;
 
--- material_requirements as of 20261216002020_business_day_lead_time.sql; the
+-- material_requirements as of 20261216030259_brewery_local_cutoffs.sql; the
 -- req part reads sku_packaging_materials instead of format_bom, so a can run
 -- needs its brand's label, and the last column, label, says the material is
 -- some brand's label, which Planning never drafts.
@@ -307,16 +307,18 @@ create or replace view public.material_requirements with (security_invoker = tru
     ceil(greatest(gap.short, 0) / m.purchase_uom_factor) as purchase_units_short,
     coalesce(c.vendor_id, m.default_vendor_id) as vendor_id, v.name as vendor_name, v.lead_time_days,
     public.add_business_days(gap.needed_by, -v.lead_time_days) as buy_by,
-    coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < current_date, false) as out_of_reach,
+    coalesce(public.add_business_days(gap.needed_by, -v.lead_time_days) < (now() at time zone br.timezone)::date, false) as out_of_reach,
     c.contract_id, c.qty_available as contract_qty_available, c.unit_cost_cents as contract_unit_cost_cents,
     gap.projected,
-    exists (select 1 from public.brands br where br.label_material_id = gap.material_id) as label
+    exists (select 1 from public.brands brand where brand.label_material_id = gap.material_id) as label
   from gap join public.materials m on m.id = gap.material_id
+  join public.breweries br on br.id = gap.brewery_id
   left join lateral (
     select cb.contract_id, cb.vendor_id, cb.qty_available, mc.unit_cost_cents
     from public.contract_balances cb join public.material_contracts mc on mc.id = cb.contract_id
     where cb.material_id = gap.material_id and cb.qty_available > 0
-      and (mc.starts_on is null or mc.starts_on <= current_date) and (mc.ends_on is null or mc.ends_on >= current_date)
+      and (mc.starts_on is null or mc.starts_on <= (now() at time zone br.timezone)::date)
+      and (mc.ends_on is null or mc.ends_on >= (now() at time zone br.timezone)::date)
     order by mc.ends_on nulls last limit 1
   ) c on true
   left join public.vendors v on v.id = coalesce(c.vendor_id, m.default_vendor_id);
