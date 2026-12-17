@@ -125,8 +125,11 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.
     const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
-    requireValue(!ids.has(id), "duplicate finding identity");
-    ids.add(id);
+    // Keep independent verdicts for different classifications of the same copies.
+    // The agreement pass compares them before allowing publication.
+    const classification = `${finding.rule}:${id}`;
+    requireValue(!ids.has(classification), "duplicate finding identity");
+    ids.add(classification);
     return { ...finding, id, paths: sortedPaths,
       ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
       ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
@@ -155,7 +158,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     }
     verdicts.set(verdict.finding, verdict);
   }
-  return candidates.map((finding, index) => {
+  const assessed = candidates.map((finding, index) => {
     const verdict = verdicts.get(index);
     let confidence = Math.min(Number(verdict.confidence[1]), 3);
     const primaryLocations = new Set(finding.evidence.map(({ path, line }) => `${path}\0${line}`));
@@ -175,4 +178,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     };
   });
+  const withheld = new Set(assessed.filter(f => f.sensitive || f.severity === "P0").map(f => f.id));
+  for (const finding of assessed) if (withheld.has(finding.id)) finding.sensitive = true;
+  return assessed;
 }
