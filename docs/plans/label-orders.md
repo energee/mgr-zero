@@ -149,6 +149,12 @@ labels are materials, and leaves them out of its own draft.
 - A beer gets a label material the first time it has a can package on an open
   packaging run. Nobody creates it by hand. It stays after the run, so a core
   beer's labels can be ordered and held between runs.
+- When the label vendor is first set, every beer with an active can SKU gets
+  its label material, scheduled or not (owner, 2026-12-16). MGR proposes an
+  order only for scheduled runs. A core beer that is not scheduled is added by
+  hand: its label is already in the material pick of a purchase order, listed
+  first for the label vendor (`vendorMaterialsFirst`). Its shelf stock can be
+  entered with the existing material count on the day label orders start.
 - The material is a `packaging` material, base and purchase unit `each`, factor
   1, default vendor the label vendor.
 - Settings also holds one label price, typed per 1,000 labels as the vendor
@@ -680,7 +686,8 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   both keep their stored values, so today's callers are unchanged. The existing
   `coalesce` keep rule cannot do this, because null has to mean "None".
 - When the label vendor goes from null to set, it calls `ensure_brand_label`
-  for every brand on an open can run.
+  for every brand with an active SKU on a can format, which includes every
+  brand on an open can run.
 - It refuses a label vendor with no label price: "type the label price per
   1,000 to set a label vendor". Clearing the vendor is never refused, with or
   without a price. Label items already made stay.
@@ -695,6 +702,8 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   - scheduling the same brand again creates no second material;
   - a keg-only run creates none;
   - setting the label vendor afterwards backfills brands on open can runs;
+  - it also backfills a brand with an active can SKU and no run, and skips a
+    brand whose only can SKU is inactive and a keg-only brand;
   - a label vendor with no label price is refused;
   - a call that leaves `p_set_label` false keeps both stored values;
   - setting the vendor, then clearing it with `p_set_label` true and a null
@@ -1344,7 +1353,8 @@ in stock (seen on the test stack, 2026-12-16).
 
 1. Settings: pick the label vendor and type the label price per 1,000.
 2. For each core beer, enter the labels already on the shelf with the existing
-   material count. A beer's label item appears when the beer is first
-   scheduled in cans. So do this when a core beer is next scheduled, before
-   creating its label order.
+   material count. Every beer with an active can SKU has its label item as
+   soon as the label vendor is set, so this can be done the same day. A beer
+   that will not be canned again keeps an unused label item until its can SKU
+   is made inactive.
 3. Vendors: confirm each vendor's lead time still reads right as business days.
