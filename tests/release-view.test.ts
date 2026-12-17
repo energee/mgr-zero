@@ -76,6 +76,14 @@ describe("release form view-model", () => {
     expect(updateReleaseCommand(release, "0", "").reason).toMatch(/whole quantity/);
   });
 
+  it("withholds a package limit below confirmed orders without preventing removal of a pooled limit", () => {
+    expect(updateReleaseCommand(release, "19", "").reason).toContain("at least 20 already confirmed");
+    expect(updateReleaseCommand(release, "20", "").reason).toBeNull();
+    const pooled = { ...release, pool_bbl: 12.75, planned_bbl: 17 };
+    expect(updateReleaseCommand(pooled, "19", "").reason).toContain("at least 20 already confirmed");
+    expect(updateReleaseCommand(pooled, "", "").reason).toBeNull();
+  });
+
   it("reads and edits a release with a pool: barrels left in the batch, an optional package limit", () => {
     const pooled: ReleaseRow = { ...release, qty: null, confirmed: 4, preordered: 0, remaining: 20, pool_bbl: 12.75, pool_left_bbl: 3.4, planned_bbl: 17 };
     expect(releaseDetail(pooled)).toBe("3.4 of 12.75 bbl left in the batch · 20 more of this package · 4 confirmed · ships Dec 4, 2026 · order by Nov 27, 2026");

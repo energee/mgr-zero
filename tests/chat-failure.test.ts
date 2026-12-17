@@ -1,7 +1,7 @@
 // Provider-free proof of Ask MGR's HTTP/stream failure protocol and recovery UI.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ComposerConversationView } from "@/components/mgr/views/composer-conversation";
 import { APICallError, createUIMessageStreamResponse, DefaultChatTransport, readUIMessageStream, RetryError, toUIMessageStream, type TextStreamPart, type ToolSet } from "ai";
 import { blockedChatKey, CHAT_FAILURES, encodeChatFailure, readBlockedChat, readChatFailure, rememberBlockedChat, type ChatFailureCode } from "@/lib/chat/failure";
@@ -9,6 +9,8 @@ import { providerFailureCode } from "@/lib/chat/provider-failure";
 import { Chat } from "@ai-sdk/react";
 import { BreweryProvider } from "@/lib/brewery-provider";
 import ComposerConversation from "@/components/mgr/composer-conversation";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 describe("Ask MGR failure recovery (#1294)", () => {
   it("does not offer retry when the failure has no recovery action", () => {

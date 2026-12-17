@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST } from "@/app/api/mcp/route";
 import { proposalModel, type StoredProposal } from "@/app/(app)/proposals/proposal-model";
-import { defineCommand, runCommand, type Ctx } from "@/lib/commands/registry";
+import { CommandError, defineCommand, runCommand, UncertainCommandError, type Ctx } from "@/lib/commands/registry";
 import { asUser, makeBrewery, makeStaff, sql } from "./helpers";
 import { client, connectAgent } from "./agent-oauth";
 
@@ -26,7 +26,13 @@ describe("agent proposals", () => {
   let agent: Awaited<ReturnType<typeof connectAgent>>;
   let ctx: Ctx;
   const handler = vi.fn(async (_ctx: Ctx, input: { note: string }) => {
-    if (input.note === "refuse") throw new (await import("@/lib/commands/registry")).CommandError("That is not allowed right now.", 400, "bad_request");
+    if (input.note === "refuse") throw new CommandError("That is not allowed right now.", 400, "bad_request");
+    if (input.note === "lost") throw new CommandError("database error", 500, "db_error");
+    if (input.note === "uncertain") throw new UncertainCommandError("Check the Bill.", 409, "conflict");
+    if (input.note === "stale sync") return { superseded: true };
+    if (input.note === "rejected" || input.note === "superseded" || input.note === "succeeded") {
+      return { publication: { status: input.note, attemptId: randomUUID(), errorCode: null } };
+    }
     return { saved: input.note };
   });
   const propose = async (note = "hello") => (await tool(agent.token, "propose_command", { name: "proposal_probe", input: { note } })).body;
@@ -137,6 +143,37 @@ describe("agent proposals", () => {
     await runCommand("decline_agent_proposal", { proposalId }, ctx, { requestId: randomUUID(), correlationId: randomUUID() });
     expect((await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data.status).toBe("declined");
     await expect(approve(proposalId)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it.each(["lost", "uncertain"])("keeps a %s result approved without executing a second time", async note => {
+    const { proposalId } = await propose(note);
+    handler.mockClear();
+    await expect(approve(proposalId)).rejects.toBeInstanceOf(CommandError);
+    const { body } = await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } });
+    expect(body.data).toMatchObject({ status: "approved", failure: null });
+    expect(body.workflow.attention).toContain("proposal_outcome_unknown");
+    await expect(approve(proposalId)).rejects.toMatchObject({ code: "conflict" });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["rejected", "superseded", "stale sync", "succeeded"])("records provider outcome rather than transport success: %s", async note => {
+    const { proposalId } = await propose(note);
+    const status = note === "succeeded" ? "committed" : "failed";
+    expect(await approve(proposalId)).toMatchObject({ status });
+    const result = await runCommand("get_proposal_status", { proposalId }, ctx);
+    expect(result).toMatchObject({ status, failure: status === "failed" ? expect.stringMatching(/Square|sync/i) : null });
+  });
+
+  it("keeps decline available for hidden, read-only and no-longer-permitted changes", async () => {
+    const card = (command: string, roles: Ctx["roles"]) => proposalModel({ ...ctx, roles }, {
+      command, input: { note: "review" }, clientId: "client", status: "pending", failure: null, createdAt: new Date().toISOString(),
+    }, () => "Agent", "UTC");
+    for (const command of ["proposal_hidden_probe", "get_today", "proposal_probe"]) {
+      expect(await card(command, ["warehouse"])).toMatchObject({
+        canDecide: true, canApprove: false, canEdit: false, note: { role: "alert", text: expect.stringMatching(/decline/i) },
+      });
+    }
+    expect(await card("proposal_probe", ["warehouse", "admin"])).toMatchObject({ canApprove: true, canEdit: true });
   });
 
   it("records why a command was refused at commit", async () => {

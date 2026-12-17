@@ -14,6 +14,7 @@ import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { acceptInviteErrorPath, inviteAudience, inviteLanding, signInDestination } from "@/lib/auth/invite";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
+import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
 import { createServerClient, verifyCurrentPassword } from "@/lib/supabase/server";
 import { readAppUrl } from "@/lib/env/server-parser";
@@ -188,9 +189,14 @@ export async function acceptAccountInvitation(form: FormData) {
  *  reloads the consent page, which shows the request's true state. */
 async function decideAgent(form: FormData, decide: "approveAuthorization" | "denyAuthorization") {
   const authorizationId = String(form.get("authorizationId") ?? "");
+  const consent = `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}`;
+  if (decide === "approveAuthorization") {
+    const breweries = await runCommand("list_my_agent_breweries", {}, await buildContext()) as { agentsEnabled: boolean }[];
+    if (brewerySelectionWorkflow(breweries).state !== "brewery_selection_required") redirect(consent);
+  }
   const db = await createServerClient();
   const { data, error } = await db.auth.oauth[decide](authorizationId, { skipBrowserRedirect: true });
-  redirect(error ? `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}` : data.redirect_url);
+  redirect(error ? consent : data.redirect_url);
 }
 
 export async function approveAgent(form: FormData) {

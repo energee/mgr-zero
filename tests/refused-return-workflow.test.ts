@@ -1,0 +1,44 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { RefusedReturnFormView, refusedReturnOverage, type RefusedReturnModel } from "@/components/mgr/views/refused-return";
+import { TransferActionsView } from "@/components/mgr/views/transfer-actions";
+
+const model: RefusedReturnModel = {
+  title: "Check in", locationId: "warehouse",
+  locations: [{ value: "warehouse", label: "Warehouse" }, { value: "taproom", label: "Taproom" }],
+  bins: [{ value: "cold", label: "Cold", locationId: "warehouse" }, { value: "tap", label: "Tap", locationId: "taproom" }],
+  lines: [{ id: "line", name: "Pils", outstanding: 3, sources: [
+    { id: "first", label: "First lot", shipped: 2 }, { id: "second", label: "Second lot", shipped: 2 },
+  ] }],
+};
+const receipt = (qty: number, binId = "cold") => ({ qty, binId, damaged: false });
+
+describe("physical refused-beer check-in", () => {
+  it("accepts partial check-in but caps the combined receipt at the outstanding refusal", () => {
+    expect(refusedReturnOverage(model, { first: receipt(1) })).toBeNull();
+    expect(refusedReturnOverage(model, { first: receipt(2), second: receipt(1) })).toBeNull();
+    expect(refusedReturnOverage(model, { first: receipt(2), second: receipt(2) })).toContain("outstanding refusal");
+    expect(refusedReturnOverage(model, { first: receipt(3) })).toContain("this shipped source");
+  });
+
+  it.each([-1, NaN, Infinity])("rejects malformed quantity %s instead of silently omitting it", qty => {
+    expect(refusedReturnOverage(model, { first: receipt(qty), second: receipt(1) })).toContain("this shipped source");
+  });
+
+  it("keeps kegs whole and takes other packages to the hundredth", () => {
+    expect(refusedReturnOverage(model, { first: receipt(0.5) })).toBeNull();
+    const kegs: RefusedReturnModel = { ...model, lines: model.lines.map(line => ({ ...line, sources: line.sources.map(source => ({ ...source, packageType: "keg" as const })) })) };
+    expect(refusedReturnOverage(kegs, { first: receipt(0.5) })).toContain("whole kegs");
+  });
+
+  it("freezes a pending check-in and both transfer actions until the exact request is resolved", () => {
+    const refusal = renderToStaticMarkup(createElement(RefusedReturnFormView, { model, blocked: true }));
+    expect(refusal).toContain("Retry saved request");
+    expect(refusal).toMatch(/<fieldset[^>]*disabled/);
+    const transfer = renderToStaticMarkup(createElement(TransferActionsView, { lines: [], blocked: true }));
+    expect(transfer).toContain("Retry saved request");
+    expect(transfer).toMatch(/<button[^>]*disabled[^>]*>Receive/);
+    expect(transfer).toMatch(/<button[^>]*disabled[^>]*>Cancel transfer/);
+  });
+});

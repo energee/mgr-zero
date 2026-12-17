@@ -25,6 +25,8 @@ type InvoicePaymentResult = { paymentId: string; invoiceId: string; balanceCents
 type SlackIndicator = { channel: string; thread: string };
 
 export type RpcResults = {
+  get_packaging_run_lot: Pick<Row<"lots">, "id" | "code" | "packaged_on" | "best_by"> | null;
+  get_batch_volume_balance: { baselineBbl: number; packagedBbl: number; attributedBbl: number; residualBbl: number };
   get_slack_bot_settings: SlackBotSettings;
   set_slack_bot_settings: SlackBotSettings;
   list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];

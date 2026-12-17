@@ -4,6 +4,7 @@ import type { EmptyState } from "./empty-state";
 import { canOpen } from "./nav";
 import { batchReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseForm, type ReleaseRow } from "./release-view";
 import { hasAnyRole } from "./roles";
+import { canDraftMaterialRequirement } from "./supply-workflow";
 
 export type MaterialRequirementSnapshot = {
   material_id: string;
@@ -98,7 +99,7 @@ const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDi
 const shortText = (short: number) => (fmt(short) === "0" ? "<0.1" : fmt(short));
 
 const leadText = (row: MaterialRequirementSnapshot) =>
-  row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
+  row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} business day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
 
 export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewModel {
   const { roles } = snapshot;
@@ -107,7 +108,7 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
   const groups = [...byVendor].map(([vendorId, rows]) => ({
     key: vendorId ?? "no-vendor",
     vendor: vendorId ? (rows[0].vendor_name ?? vendorId) : null,
-    draftIds: vendorId ? rows.filter((row) => !row.out_of_reach).map((row) => row.material_id) : [],
+    draftIds: rows.filter(canDraftMaterialRequirement).map((row) => row.material_id),
     rows: rows.map((row): PlanningRowView => {
       const overdue = Boolean(snapshot.today && row.needed_by && row.needed_by < snapshot.today);
       const title = row.material_name ?? row.material_id;

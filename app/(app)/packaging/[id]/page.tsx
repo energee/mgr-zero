@@ -4,7 +4,7 @@
 // plan (plan-actions.tsx). A closed run (RunClosedView) keeps the planned facts
 // beside its close day; when its tank is left with a small heel, it prompts the
 // admin or brewer to Complete batch (heelPrompt). get_packaging_run is the read.
-import { cache } from "react";
+import { cache, type ReactNode } from "react";
 import { ChangePlan } from "../../plan-actions";
 import { hasPackagingMaterials, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 import { ClosePackagingRunView } from "@/components/mgr/views/close-packaging-run";
@@ -21,6 +21,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
 import { navTitle } from "@/lib/mgr/nav";
+import { packagingPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -48,18 +49,19 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const { brewery, ctx, data } = await getPackagingRunPageData(id);
   const { run, outputs, lot } = data;
-  const picking = !run.cancelled_at && !run.closed_at && !run.occupancy_id;
-  const closing = !run.closed_at && !!run.started_at;
-  const needsMaterials = closing || !!run.closed_at;
+  const phase = packagingPhase(run, Boolean(run.occupancy_id));
+  const picking = phase === "needs_source";
+  const closing = phase === "started";
+  const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
-  const askHeel = !!run.closed_at && !!run.occupancy_id && canRun(ctx, "complete_batch");
+  const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
   const [occupancies, locations, bins, today, closePlan, materialHistory] = (await Promise.all([
     picking || askHeel ? runCommand("list_occupancies", {}, ctx) : [],
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
-    run.closed_at ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
+    phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
   ])) as [HeelOccupancy[], Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }];
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
@@ -82,6 +84,10 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
       />
     );
   }
+  let action: ReactNode = null;
+  if (picking) action = <PickAndStartForm runId={run.id} occupancies={occupancies} />;
+  else if (phase === "planned") action = <StartRunButton runId={run.id} />;
+  else if (closing) action = <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />;
   return (
     <ClosePackagingRunView
       model={{
@@ -89,12 +95,8 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
         plannedOn: run.planned_on, cancelled: !!run.cancelled_at, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
-      planActions={!run.started_at ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : undefined}
-      action={!run.occupancy_id
-        ? <PickAndStartForm runId={run.id} occupancies={occupancies} />
-        : !run.started_at
-          ? <StartRunButton runId={run.id} />
-          : <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />}
+      planActions={phase === "planned" || phase === "needs_source" ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : null}
+      action={action}
     />
   );
 }

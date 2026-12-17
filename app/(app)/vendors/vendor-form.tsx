@@ -1,6 +1,7 @@
 // app/(app)/vendors/vendor-form.tsx — CommandForm for upsert_vendor: name,
-// email, phone, payment terms, and the typed lead time Planning dates a buy-by
-// from. One component creates (no vendor) or edits (a vendor passed in).
+// email, phone, payment terms, and the typed lead time, in business days, that
+// Planning dates a buy-by from. One component creates (no vendor) or edits (a
+// vendor passed in).
 "use client";
 
 import { useSimilarNames } from "@/components/mgr/similar-names";

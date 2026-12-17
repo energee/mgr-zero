@@ -125,6 +125,10 @@ describe("Square: one Sync Square, mappings save on pick (#1509 item 5)", () => 
 
   it("syncs the catalog, then sales, from the one button", async () => {
     action.run.mockClear();
+    action.run.mockImplementationOnce(async (_name, _input, onSuccess) => {
+      (onSuccess as (data: unknown) => void)({ locations: 1, variations: 0 });
+      return true;
+    });
     const view = capture(() => SquareSyncControls() as ReactElement<{ onSync: () => Promise<void> }>);
     await view.props.onSync();
     expect(action.run.mock.calls.map(call => call[0])).toEqual(["sync_square_catalog", "sync_square_sales"]);
@@ -162,7 +166,7 @@ describe("Square: one Sync Square, mappings save on pick (#1509 item 5)", () => 
 });
 
 describe("Menu item: one Save and publish (#1509 item 6)", () => {
-  const item = { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", override: "", websitePublished: false, available: true };
+  const item = { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
 
   it("draws one Save and publish verb in place of Save override and Publish item to Square", () => {
     const html = renderToStaticMarkup(createElement(PosItemView, { item }));

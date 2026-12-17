@@ -5,8 +5,9 @@ import { flushSync } from "react-dom";
 import type { ReactNode } from "react";
 import { WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountCorrectionView } from "@/components/mgr/views/weekly-count";
 import { useRouter } from "next/navigation";
-import { command, CommandResponseError } from "@/lib/commands/client";
-import { useCommandContext } from "@/lib/brewery-provider";
+import { command } from "@/lib/commands/client";
+import { useCommandAction } from "@/lib/commands/use-command-form";
+import { CommandFormMessage } from "@/components/mgr/command-form";
 import type { StaffRole } from "@/lib/commands/registry";
 import {
   beginCorrectionAttempt,
@@ -122,7 +123,7 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   roles: readonly StaffRole[];
   print?: ReactNode;
 }) {
-  const expectedContext = useRef(useCommandContext());
+  const action = useCommandAction(`taproom-count:${snapshot.location_id}`);
   const router = useRouter();
   const [state, setState] = useState(() => countDraftFromSnapshot(snapshot, projection));
   const [projectionBusy, setProjectionBusy] = useState(false);
@@ -147,23 +148,26 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const retrying = state.attempt.kind === "unknown";
+    if (action.busy || action.pending === undefined) return;
     let started;
     try { started = beginCountAttempt(state, crypto.randomUUID()); }
     catch (error) { setState(failCountAttempt(state, "error", countError(error))); return; }
     setState(started);
     if (started.attempt.kind !== "submitting") return;
-    try {
-      const saved = await command(breweryId, "record_taproom_count", started.attempt.payload, started.attempt.requestId, expectedContext.current) as { id: string };
+    await action.run("record_taproom_count", started.attempt.payload, data => {
+      const saved = data as { id: string };
       router.push(`/taproom?location=${state.draft.locationId}&count=${saved.id}`);
       router.refresh();
-    } catch (error) {
-      const message = countError(error);
-      const response = error instanceof CommandResponseError ? error : null;
-      setState((current) => failCountAttempt(current, countFailureKind(response?.status ?? null, message, retrying, response?.code), message));
-    }
+    }, {
+      requestId: started.attempt.requestId, refresh: false,
+      onFailure: detail => setState(current => failCountAttempt(current,
+        detail.kind === "unknown" ? "unknown" : countFailureKind(detail.status ?? null, detail.message, false, detail.code), detail.message)),
+    });
   }
 
+  if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
+    return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before starting another count.</CommandFormMessage>;
+  }
   return <WeeklyCountDraftView state={state} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
     priorHref={state.draft.priorCount ? `/taproom?location=${state.draft.locationId}&count=${state.draft.priorCount.id}` : undefined}
     projectionBusy={projectionBusy} projectionError={projectionError} onRefreshExpected={refreshProjection} onRefreshSnapshot={refreshSnapshot}
@@ -171,40 +175,38 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
     onQuantity={(key, value) => setState(current => updateCountQuantity(current, key, value))} onSubmit={submit} />;
 }
 
-export function TaproomCountCorrection({ breweryId, locationId, countId, lines }: {
-  breweryId: string;
+export function TaproomCountCorrection({ locationId, countId, lines }: {
   locationId: string;
   countId: string;
   lines: TaproomCorrectionLine[];
 }) {
-  const expectedContext = useRef(useCommandContext());
+  const action = useCommandAction(`taproom-count:${locationId}`);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState(() => correctionStateFromReceipt(countId, lines));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const retrying = state.attempt.kind === "unknown";
+    if (action.busy || action.pending === undefined) return;
     let started;
     try { started = beginCorrectionAttempt(state, crypto.randomUUID()); }
     catch (error) { setState((current) => failCorrectionAttempt(current, "error", countError(error))); return; }
     setState(started);
     if (started.attempt.kind !== "submitting") return;
-    try {
-      await command(breweryId, "correct_taproom_count", started.attempt.payload, started.attempt.requestId, expectedContext.current);
-    } catch (error) {
-      const message = countError(error);
-      const response = error instanceof CommandResponseError ? error : null;
-      const failure = countFailureKind(response?.status ?? null, message, retrying, response?.code);
-      setState((current) => failCorrectionAttempt(current, failure === "unknown" ? "unknown" : "error", message));
-      return;
-    }
-    setState((current) => completeCorrectionAttempt(current));
-    setOpen(false);
-    router.push(`/taproom?location=${locationId}&count=${countId}`);
-    router.refresh();
+    await action.run("correct_taproom_count", started.attempt.payload, () => {
+      setState(current => completeCorrectionAttempt(current));
+      setOpen(false);
+      router.push(`/taproom?location=${locationId}&count=${countId}`);
+      router.refresh();
+    }, {
+      requestId: started.attempt.requestId, refresh: false,
+      onFailure: detail => setState(current => failCorrectionAttempt(current, detail.kind === "unknown" ? "unknown" : "error", detail.message)),
+    });
   }
 
+  if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
+    return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before correcting a count.</CommandFormMessage>;
+  }
   return <WeeklyCountCorrectionView state={state} open={open} onOpenChange={setOpen} onSubmit={submit}
     onQuantity={(id, quantity) => setState(current => updateCorrectionQuantity(current, id, quantity))}
     onReason={reason => setState(current => updateCorrectionReason(current, reason))} />;

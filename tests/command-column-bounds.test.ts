@@ -17,7 +17,7 @@ const CASES: Case[] = [
   { command: "upsert_water_profile", path: ["waterPh"], max: 0, over: -0.01, column: "numeric(4,2) between 0 and 14" },
   { command: "record_movement", path: ["qty"], max: 9_999_999_999.99, over: 99_999_999_999, column: "numeric(12,2)" },
   { command: "record_movement", path: ["qty"], max: -9_999_999_999.99, over: -99_999_999_999, column: "numeric(12,2)" },
-  { command: "create_purchase_order", path: ["lines", 0, "unitCostCents"], max: INT_MAX, over: 99_999_999_999, column: "int" },
+  { command: "create_purchase_order", path: ["lines", 0, "unitCostCents"], max: INT_MAX, over: 99_999_999_999, column: "numeric, four decimals" },
   { command: "upsert_material_contract", path: ["unitCostCents"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
   { command: "upsert_vessel", path: ["capacityBbl"], max: 9_999_999.999, over: 99_999_999, column: "numeric(10,3)" },
   { command: "schedule_batch", path: ["plannedBbl"], max: 9_999_999.999, over: 99_999_999, column: "numeric(10,3)" },

@@ -6,6 +6,7 @@ import type { InventoryValue } from "@/lib/commands/inventory";
 import { plural } from "./plural";
 import { bblExact } from "@/lib/volume";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
+import { inventoryAvailability, hasUncostedStock } from "./supply-workflow";
 /** One SKU in the register. Counts are display text in package units; `atp`
  *  (shown as Available) uses a true minus sign when negative, and `short` says so. */
 export type FinishedGoodsRowView = {
@@ -136,12 +137,14 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
   const byBrand = Map.groupBy(sorted, sku => sku.brands?.name);
   return {
     backHref: backHref ?? "/beer",
-    // A zero total means no unit carries a cost (#1518): the line would only
-    // read $0.00, so it shows once some stock is costed.
-    valueLine: value?.cents ? `${money(value.cents)}${value.uncostedUnits ? ` · ${plural(value.uncostedUnits, "unit")} without cost` : ""}` : undefined,
+    // Uncosted stock still needs an explicit count when there is no dollar value to show.
+    valueLine: value ? [
+      value.cents ? money(value.cents) : undefined,
+      hasUncostedStock(value.uncostedUnits) ? `${plural(value.uncostedUnits, "unit")} without cost` : undefined,
+    ].filter(Boolean).join(" · ") || undefined : undefined,
     empty: skus.length === 0 ? { title: "No finished goods yet" } : undefined,
     rows: sorted.map((s, i) => {
-      const short = s.atp < 0;
+      const short = inventoryAvailability(s.atp) === "stock_shortfall";
       // The brand to head this row with: set on the first SKU of each brand.
       const heading = s.brands && s.brands.name !== sorted[i - 1]?.brands?.name ? s.brands : undefined;
       return {

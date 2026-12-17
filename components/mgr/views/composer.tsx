@@ -26,11 +26,12 @@ export type OfflineOutboxRow = {
   fixTo?: string;
 };
 
-export function OfflineOutboxView({ rows, busy = false, notice, onDismissNotice, onRetry, onDiscard, onRetryAll, onDiscardAll }: {
+export function OfflineOutboxView({ rows, busy = false, notice, onDismissNotice, onFix, onRetry, onDiscard, onRetryAll, onDiscardAll }: {
   rows: OfflineOutboxRow[];
   /** Why the list may be incomplete, e.g. unreadable entries set aside (#463). */
   notice?: string;
   onDismissNotice?: () => void;
+  onFix?: () => void;
   busy?: boolean;
   onRetry?: (id: string) => void;
   onDiscard?: (id: string) => void;
@@ -49,7 +50,7 @@ export function OfflineOutboxView({ rows, busy = false, notice, onDismissNotice,
             <div className="min-w-0 flex-1"><p className="text-sm font-medium">{row.label}</p><p className="text-xs text-muted-foreground">{row.status}</p></div>
             <div className="flex flex-wrap gap-2">
               {row.retryable && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onRetry?.(row.id)}>Retry exact reading</Button>}
-              {row.fixHref && <Button asChild size="sm" variant="outline"><Link href={row.fixHref}>Fix</Link></Button>}
+              {row.fixHref && !busy && <Button asChild size="sm" variant="outline"><Link href={row.fixHref} onClick={onFix}>Fix</Link></Button>}
               <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => onDiscard?.(row.id)}>Discard</Button>
             </div>
           </div>
@@ -99,7 +100,7 @@ export function ComposerProposalView({ query, effects, warnings, openHref, onOpe
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
         {openHref && (locked ? <Button type="button" variant="outline" disabled>Open as form <DirectionIcon label="Open" /></Button> : <Button asChild variant="outline"><Link href={openHref} onClick={onOpen}>Open as form <DirectionIcon label="Open" /></Link></Button>)}
         <Button type="button" variant="ghost" onClick={onDismiss} disabled={locked}>Dismiss</Button>
-        <Button type="button" onClick={onCommit} disabled={!onCommit || committing}>{committing ? "Recording…" : "Commit movement"}</Button>
+        <Button type="button" onClick={onCommit} disabled={!onCommit || committing || locked}>{committing ? "Recording…" : "Commit movement"}</Button>
       </div>
     </section>
   );

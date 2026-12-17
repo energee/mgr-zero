@@ -52,9 +52,9 @@ export function VendorView({
         <Fragment key={"terms"}>{E.pick("Terms", model.terms, (model.termsOptions.map(option => (
                 { value: option, label: option }
               ))), { onChange: controlled("terms") ? value => controls.terms?.(value) : undefined })}</Fragment>,
-        <Fragment key={"lead"}>{E.edit("Lead time (days)", model.leadDays, "number", undefined, { id: `${id}-lead`, onChange: controls.leadDays, onBlur: () => touched.touch(1), error: errors.leadDays ?? ((!controls.leadDays || touched.shown(1)) ? localErrors.leadDays : undefined), min: 0, step: 1, inputMode: "numeric" })}</Fragment>,
+        <Fragment key={"lead"}>{E.edit("Lead time (business days)", model.leadDays, "number", undefined, { id: `${id}-lead`, onChange: controls.leadDays, onBlur: () => touched.touch(1), error: errors.leadDays ?? ((!controls.leadDays || touched.shown(1)) ? localErrors.leadDays : undefined), min: 0, step: 1, inputMode: "numeric" })}</Fragment>,
       )}
-      {E.info("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this lead time. Received orders show a separate observed average.")}
+      {E.info("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this many business days (Monday to Friday). Received orders show a separate observed average, in calendar days.")}
       {messages}
       {footer !== undefined ? footer : E.btn("Save vendor", vendorReason(model) ? "p disabled" : "p")}
       {model.active !== null && <>

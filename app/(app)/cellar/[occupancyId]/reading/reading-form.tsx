@@ -17,6 +17,7 @@ import { CommandForm } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { FermentationReadingActionsView, FermentationReadingView, READING_PIN, type FermentationReadingIdentity, type FermentationReadingValues } from "@/components/mgr/views/fermentation-reading";
 import { command } from "@/lib/commands/client";
+import { readingRecoveryActions } from "@/lib/composer/offline-policy";
 import {
   createReadingAttempt,
   discardOutbox,
@@ -59,7 +60,9 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
   const [note, setNote] = useState("");
   const [observedAt, setObservedAt] = useState("");
   const [observationInstant, setObservationInstant] = useState<string>();
-  const [attempt, setAttempt] = useState<OutboxAttempt | null>(null);
+  const [attempt, setAttemptState] = useState<OutboxAttempt | null>(null);
+  const currentAttempt = useRef<OutboxAttempt | null>(null);
+  const inFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,7 +85,10 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     if (!fixId) return;
     try {
       const original = visibleOutbox(readOutbox(localStorage), scope).find((entry) => entry.id === fixId && entry.input.occupancyId === occupancyId);
-      if (!original) return;
+      if (!original || !readingRecoveryActions(original.state, roles).fixable) {
+        queueMicrotask(() => setError("This saved reading is no longer available to fix. Check Pending readings and the tank history."));
+        return;
+      }
       queueMicrotask(() => {
         setTempF(String(original.input.tempF));
         setGravity(original.input.gravityPlato == null ? "" : formatGravity(original.input.gravityPlato, unit));
@@ -90,7 +96,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         setNote(original.input.note ?? "");
         setObservedAt(dateTimeInput(original.input.at, timeZone));
         setObservationInstant(original.input.at);
-        setNotice("Review this fresh draft before saving. The original uncertain reading stays in the outbox until you explicitly discard it.");
+        setNotice("Check tank history before saving a new reading. The original stays in Pending readings until you discard it.");
         setOpenState(true);
       });
     } catch (cause) {
@@ -101,13 +107,19 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [occupancyId, expectedContext.actorId, expectedContext.breweryId, rolesKey, timeZone]);
 
+  const setAttempt = useCallback((next: OutboxAttempt | null) => {
+    currentAttempt.current = next;
+    setAttemptState(next);
+  }, []);
+
   const reset = useCallback(() => {
     setTempF(""); setGravity(""); setPh(""); setNote(""); setObservedAt("");
     setObservationInstant(undefined);
     setAttempt(null); setError(null); setNotice(null);
-  }, []);
+  }, [setAttempt]);
 
   function setOpen(next: boolean) {
+    if (inFlight.current) return;
     setOpenState(next);
     if (next && !observedAt) initializeObservation();
     if (!next) {
@@ -119,6 +131,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
   useEffect(() => {
     if (!attempt) return;
     function reconcileAttempt() {
+      if (inFlight.current) return;
       try {
         const current = readOutboxAttempt(localStorage, attempt!.id);
         if (current) { setAttempt(current); return; }
@@ -136,7 +149,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       removeEventListener("mgr-outbox-change", reconcileAttempt);
       removeEventListener("storage", onStorage);
     };
-  }, [attempt, reset, router]);
+  }, [attempt, reset, router, setAttempt]);
 
   async function deliver(entry: OutboxAttempt) {
     setSubmitting(true); setError(null);
@@ -149,7 +162,9 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
           router.push(nextHref);
           return;
         }
-        setOpen(false);
+        setOpenState(false);
+        reset();
+        if (returnHref) router.push(returnHref);
         router.refresh();
         return;
       }
@@ -163,15 +178,17 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
+    if (inFlight.current || (!currentAttempt.current && !validation.measurements)) return;
+    inFlight.current = true;
     goNext.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "next";
-    if (attempt) { await deliver(attempt); return; }
-    if (!validation.measurements || submitting) return;
     setError(null); setNotice(null);
     try {
+      if (currentAttempt.current) { await deliver(currentAttempt.current); return; }
       const next = createReadingAttempt(scope, {
         occupancyId,
         at: dateTimeInputInstant(observedAt, timeZone, observationInstant),
-        ...validation.measurements,
+        ...validation.measurements!,
         note: note || undefined,
       }, `Record fermentation reading · ${identity.vessel}`);
       // Persistence is the gate: fetch is unreachable if this throws.
@@ -180,16 +197,18 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       if (navigator.onLine) await deliver(next);
       else setNotice("Reading saved to the outbox with this observation time. It will send when this account is back online.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Reading could not be saved to the outbox."); }
+    finally { inFlight.current = false; }
   }
 
   function startFix() {
+    if (inFlight.current) return;
     setAttempt(null);
     setError(null);
     setNotice("Review the fields and save a fresh request. The original attempt remains in the outbox.");
   }
 
   function discardAttempt() {
-    if (!attempt) return;
+    if (inFlight.current || !attempt) return;
     const confirmation = outboxDiscardConfirmation([attempt]);
     if (!confirm(confirmation)) return;
     try { discardOutbox(localStorage, scope, [attempt.id], confirmation); reset(); }
@@ -204,7 +223,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       onOpenChange={setOpen}
       title="Reading"
       trigger={<Button size="sm">Reading</Button>}
-      footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} recovery={recovery} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
+      footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} recovery={recovery} roles={roles} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
     >
       <FermentationReadingView
         formId={formId}

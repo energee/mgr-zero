@@ -79,6 +79,8 @@ These choices are kept with your unsaved cart in this browser. A draft opened fr
 
 If QuickBooks needs to renew its authorization during review, MGR renews it and retries tax once automatically. If tax calculation remains unavailable, you can still place the order with **Tax pending**; the invoice supplies the final tax.
 
+For stock beer without a requested date, the QuickBooks tax estimate uses today in the brewery's time zone. A requested date is used as entered.
+
 Saving a draft keeps the requested date you entered, including **as soon as possible** when you leave it empty. Reopening a mixed draft does not delay stock beer to a pre-order date. Review still gives each pre-order its own earliest shipping date.
 
 Submitting a saved draft uses the delivery source, channel prices and requested date you just reviewed. Clearing the requested date removes the draft's old date. Retrying **Save draft** keeps that draft; it does not place an order.
@@ -119,6 +121,8 @@ A new cart is shared between **Order now** and **Pre-order**, and each page link
 
 Under the open packages, beers the brewery has planned but not opened yet read **Planned for the week of Dec 14 · not open for pre-order yet**, or **not yet listed** when there is no wholesale package for your account, so ask the brewery. Planned weeks are the brewery’s plan and can move. Nothing else about a batch is shown. The page says **Nothing open for pre-order yet** when the brewery has nothing planned.
 
+Planned weeks start on Monday in the brewery's time zone. The current week stays visible through Sunday there, even when it is already Monday in UTC.
+
 ## Order statuses [#statuses]
 
 | Status | Meaning |
@@ -144,9 +148,13 @@ If the brewery changed the order after you placed it, the order shows **The brew
 
 ## Invoices and credits [#invoices]
 
+A credit balance is money in your favor, not an amount to pay. A credit memo removed during reconciliation is no longer available. Ask the brewery about a discrepancy before paying.
+
 Invoice history uses the same **Rows per page**, numbered pages, **Previous**, and **Next** controls to reach invoices and credits. It defaults to 50 records per page; changing the page size returns to page **1**, the newest invoices and credits. Orders and invoices keep their own page sizes.
 
 **Paid** is a payment status, not a settlement date. MGR does not supply an actual payment date for one or multiple payments. A partial cash payment remains due until the balance reaches zero; credit-only closure is **Settled**, not **Paid**. MGR does not display a settlement date.
+
+**Credit balance** means the invoice balance is below zero. There is nothing to pay on that invoice. **Credit** identifies a separate credit memo.
 
 Check the status, due date and amount at the top of the invoice. When the balance is unknown, **Invoice total** shows the document amount, not how much is left to pay. If online payment is available, choose **Pay invoice**. Otherwise, ask the brewery a question from the invoice. You can also open a paid invoice and ask a question.
 MGR does not offer an invoice PDF download.
