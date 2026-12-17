@@ -40,5 +40,55 @@
       { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 266] },
       { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 679] }
     ]
+  },
+  {
+    "name": "Historical shipment invoice status",
+    "commit": "32810f917ff70c83ccf9c92aadf01c6a9084ea27",
+    "path": "ship-page.tsx",
+    "source": "app/(app)/orders/[id]/ship/page.tsx",
+    "range": [15, 55],
+    "lines": [44, 45, 46, 49],
+    "rules": ["CON-004", "CON-008", "ARC-004"],
+    "severity": "P2",
+    "context": [
+      { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494] },
+      { "path": "shipment-done.ts", "source": "lib/mgr/shipment-done-view.ts", "range": [46, 74] }
+    ]
+  },
+  {
+    "name": "Mash duration validation",
+    "commit": "599ca250238ce745728be75bbde2efa40f7a3d36",
+    "path": "schedule.ts",
+    "source": "lib/mgr/recipe-process-view.ts",
+    "range": [179, 200],
+    "lines": [188, 192],
+    "rules": ["CON-005", "DUP-005", "CON-002"],
+    "severity": "P3",
+    "context": [
+      { "path": "quantity.ts", "source": "lib/mgr/quantity-input.ts", "range": [11, 19] },
+      { "path": "schedule-sheet.tsx", "source": "app/(app)/recipes/[id]/schedule-sheets.tsx", "range": [53, 73] },
+      { "path": "step-fields.tsx", "source": "components/mgr/views/mash-schedule.tsx", "range": [43, 53] },
+      { "path": "number-field.tsx", "source": "components/mgr/e.tsx", "range": [377, 388] },
+      { "path": "stepper.tsx", "source": "components/mgr/e.tsx", "range": [562, 562] },
+      { "path": "quantity-input.tsx", "source": "components/mgr/qty.tsx", "range": [34, 60] },
+      { "path": "schedules.ts", "source": "lib/commands/production.ts", "range": [45, 46] },
+      { "path": "recipe-version.ts", "source": "lib/commands/production.ts", "range": [105, 112] }
+    ]
+  },
+  {
+    "name": "Count correction eligibility",
+    "commit": "3f982f94e7142844b0eef9b6b88a1b511986bc5d",
+    "path": "count-receipt.sql",
+    "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql",
+    "range": [244, 279],
+    "lines": [258, 259],
+    "rules": ["CON-005", "CON-004", "DUP-005", "DUP-002"],
+    "severity": "P3",
+    "context": [
+      { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206] },
+      { "path": "taproom-page.tsx", "source": "app/(app)/taproom/page.tsx", "range": [73, 75] },
+      { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 208] },
+      { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
+    ]
   }
 ]

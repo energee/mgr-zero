@@ -35,12 +35,16 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
   const miss = { ...evaluate(key, []), restricted: {} };
+  const low = { ...evaluate(key, [{ ...finding, severity: "P3" }]), restricted: {} };
+  const exact = { ...evaluate(key, [{ ...finding, severity: "P2" }]), restricted: {} };
   const text = summary([
     { name: "Amount", severity: "P2", scores: [hit, miss, null] },
-    { name: "Tax", severity: "P2", scores: [hit, hit, hit] },
+    { name: "Tax", severity: "P2", scores: [low, low, exact] },
   ]);
   expect(text).toContain("5/6 trials");
   expect(text).toContain("4/5 (80%)");
+  expect(text).toContain("Correct severity among hits **1/4 (25%)**");
+  expect(text).toContain("Underrated **2** · Overrated **1**");
   expect(text).toContain("1/2 cases");
   expect(text).toContain("| Amount | P2 | P1 | Missed | Incomplete | 1/2 (50%) |");
   expect(text).not.toContain(finding.title);
