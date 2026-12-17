@@ -12,6 +12,7 @@ import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { poNo } from "@/lib/mgr/doc-no";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
+import type { Database } from "@/lib/supabase/database";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
 const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
@@ -526,6 +527,11 @@ defineQuery({
     }));
   },
 });
+
+/** One list_label_needs row: the label_needs view's columns, the brand's name and alias, and each named order's number ("PO-0003"). */
+export type LabelNeedRow = Database["public"]["Views"]["label_needs"]["Row"] & {
+  brandName: string; brandAlias: string | null; draftPoNumber: string | null; openPoNumber: string | null;
+};
 
 // The Labels list: the label_needs view, one row per packaging date and
 // labelled beer, with the brand's name and alias and the number of each order
