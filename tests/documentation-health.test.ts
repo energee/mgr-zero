@@ -118,8 +118,11 @@ describe("documentation health", () => {
     const model = { name: "Maintain customer documentation", conclusion: "success" };
     const validate = { name: "Validate the generated guide", conclusion: "success" };
     const result = (steps: typeof model[], conclusion = "success") => auditResult("guides", conclusion, [{ name: "maintain", conclusion: "success", steps }]);
-    expect(result([model, validate])).toBe("verified");
-    expect(result([{ ...model, conclusion: "skipped" }, validate])).toBe("skipped");
+    const coverage = { name: "Verify full guide coverage", conclusion: "success" };
+    expect(result([model, validate])).toBe("incomplete");
+    expect(result([model, coverage, validate])).toBe("verified");
+    expect(result([model, { ...coverage, conclusion: "skipped" }, validate])).toBe("skipped");
+    expect(result([{ ...model, conclusion: "skipped" }, coverage, validate])).toBe("skipped");
     expect(result([model])).toBe("incomplete");
     expect(result([model, validate], "failure")).toBe("failed");
     expect(result([model, validate], "cancelled")).toBe("incomplete");

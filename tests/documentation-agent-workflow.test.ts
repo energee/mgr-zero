@@ -451,6 +451,19 @@ describe("documentation agent workflow", () => {
     });
   });
 
+  it("fails an unchanged audit with a broken baseline without asking for an empty repair", () => {
+    checkPublication(repo => {
+      writeFileSync(join(repo, guides[1]), "POST /api/command\n");
+      git(repo, "commit", "-am", "Existing duplicate endpoint");
+    }, ({ repo, validated, published }) => {
+      expect(validated.status).toBe(1);
+      expect(validated.stderr).toContain("Documentation tests");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
+      expect(published).toBeUndefined();
+    });
+  });
+
   it("rejects edits outside the allowed guide suite before artifact transfer", () => {
     checkPublication((repo) => writeFileSync(join(repo, "content/docs/integrations.mdx"), "forbidden\n"), ({ validated, published }) => {
       expect(validated.status).toBe(1);

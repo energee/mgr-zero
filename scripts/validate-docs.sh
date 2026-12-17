@@ -46,6 +46,10 @@ done < "$paths"
 # and the Actions log. Test names and locations point to the trusted rules.
 failed() {
   local stage=$1
+  if [ ! -s "$paths" ]; then
+    echo "::error::Unchanged documentation failed validation: $stage. No proposal to repair." >&2
+    exit 1
+  fi
   echo "Documentation validation failed: $stage (attempt $((attempt + 1)) of 3)." >&2
   {
     echo "Failed check: $stage"
@@ -80,4 +84,7 @@ fi
 bunx vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts > "$log" 2>&1 || failed 'MDX safety'
 git diff --cached --check > "$log" 2>&1 || failed 'Whitespace'
 bunx vitest run --project pure "${tests[@]}" > "$log" 2>&1 || failed 'Documentation tests'
-git diff --cached --binary > "$patch"
+# A clean writer pass must still validate the baseline, not republish a pending PR.
+if [ -s "$paths" ]; then
+  git diff --cached --binary > "$patch"
+fi

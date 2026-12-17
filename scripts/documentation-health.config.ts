@@ -7,7 +7,7 @@ export const workflows = {
   watch: { file: "doc-agent-watch.yml", name: "doc agent watch" },
 };
 export const auditSteps = {
-  guides: ["Maintain customer documentation", "Validate the generated guide"],
+  guides: ["Maintain customer documentation", "Verify full guide coverage", "Validate the generated guide"],
   api: ["Maintain the HTTP API reference", "Validate the maintained reference"],
 };
 export const schedule = { dayUTC: 1, hourUTC: 10, staleDays: 9 };
