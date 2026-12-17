@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rules } from "../scripts/dreaming/catalog.mjs";
 import { assess } from "../scripts/dreaming/gates.mjs";
 import { citations, expand } from "../scripts/dreaming/citations.mjs";
+import { collect } from "../scripts/dreaming/collect.mjs";
 
 let cwd: string;
 let head: string;
@@ -57,6 +58,12 @@ beforeAll(() => {
   git("config", "core.hooksPath", "/dev/null");
   writeFileSync(join(cwd, "source.js"), `${source}\nexport const second = total;\n`);
   writeFileSync(join(cwd, "caller.js"), `${guard}\n`);
+  const lists = ['const sizes = ["s","m","l","xl"];', 'const colors = ["red","blue","pink","green"];'];
+  const lookup = 'const row = await db.from("stores").select("code").eq("id", id).single();\nconst code = row?.code?.trim();';
+  writeFileSync(join(cwd, "options.js"), `${lists.join("\n")}\n`);
+  writeFileSync(join(cwd, "sizes.js"), lists[0]);
+  writeFileSync(join(cwd, "colors.js"), lists[1]);
+  writeFileSync(join(cwd, "lookup.js"), `async function get(id) {\n${lookup}\nreturn code;\n}\nasync function search(id) {\n${lookup}\nreturn find(code);\n}`);
   symlinkSync("source.js", join(cwd, "link.js"));
   git("add", ".");
   git("commit", "-m", "fixture");
@@ -182,6 +189,50 @@ describe("dreaming evidence gates", () => {
     Object.assign(input.verification.verdicts[0], { verdict: "uncertain", evidence: [] });
     Object.assign(input.verification.verdicts[0].refutation, { outcome: "inconclusive", evidence: [] });
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
+  });
+
+  it("rejects a combined verdict but accepts the two independently verified lists with different owners", () => {
+    const input = fixture();
+    const targets = ["options.js"];
+    const plan = { ...collect({ profile: { extensions: [".js"], limit: 5 }, date: input.plan.date, head, cwd }), targets };
+    input.investigation.inspected = input.verification.inspected = targets;
+    const lines = citations({ head, targets: [...targets, "sizes.js", "colors.js"] }, cwd);
+    const sizes = [lines.get("options.js:1"), lines.get("sizes.js:1")];
+    const colors = [lines.get("options.js:2"), lines.get("colors.js:1")];
+    const candidate = input.investigation.findings[0];
+    const verdict = input.verification.verdicts[0];
+    candidate.rule = "DUP-002";
+    candidate.paths = ["options.js", "sizes.js", "colors.js"];
+    candidate.evidence = verdict.evidence = [...sizes, ...colors];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd });
+    expect(check).toThrow("DUP_COMBINED");
+    candidate.paths = ["options.js", "sizes.js"];
+    candidate.evidence = verdict.evidence = sizes;
+    input.investigation.findings.push({ ...candidate, paths: ["options.js", "colors.js"], evidence: colors });
+    input.verification.verdicts.push({ ...verdict, finding: 1, evidence: colors, severity: "P4" });
+    const [first, second] = check();
+    expect(first.id).not.toBe(second.id);
+    expect([first.severity, second.severity]).toEqual(["P3", "P4"]);
+  });
+
+  it("requires the query classification for repeated projections without changing a scoped review", () => {
+    const input = fixture();
+    const targets = ["lookup.js"];
+    const plan = { ...collect({ profile: { extensions: [".js"], limit: 5 }, date: input.plan.date, head, cwd }), targets, rule: "" };
+    const lines = citations({ head, targets }, cwd);
+    input.investigation.inspected = input.verification.inspected = targets;
+    const candidate = input.investigation.findings[0];
+    candidate.paths = targets;
+    candidate.evidence = input.verification.verdicts[0].evidence = [lines.get("lookup.js:2"), lines.get("lookup.js:7")];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd })[0];
+    candidate.rule = "DUP-003";
+    expect(check).toThrow("DUP_QUERY");
+    plan.rule = "DUP-003";
+    const scoped = check();
+    expect(scoped.rule).toBe("DUP-003");
+    plan.rule = "";
+    candidate.rule = "DUP-004";
+    expect(check()).toMatchObject({ id: scoped.id, rule: "DUP-004" });
   });
 
   it("matches renamed copies on pinned structure despite extra context and distinguishes different code", () => {

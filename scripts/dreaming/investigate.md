@@ -12,6 +12,8 @@ If `examples.json` is a target, trace its inputs by hand through the callers, gu
 
 Review `plan.evidence.duplicates` before concluding the group is clean. Each group lists source locations for matching functions, adjacent declarations or literal lists. For each lead, read the actual implementations and identify who owns the behavior. Reject coincidental matches, intentional exceptions and independent requirements. For real duplication, cite the first line of each matching site in evidence. Include both maintained copies in paths. Report unrelated repeated structures separately even when they share a file. Prefer the most specific applicable rule: repeated query (DUP-004), validator (DUP-005), domain list (DUP-002), or helper (DUP-003) before generic DUP-001. Respect plan.rule. Do not turn a token match alone into a finding.
 
+One independently changeable list per finding. If two lists in one module each repeat elsewhere, return two findings with separate paths, citations, fixes and acceptance checks. Do not cite the other list as context. For a repeated projection marked `rule: DUP-004`, compare the source, selected fields and filters. When that read is the duplicated obligation, use DUP-004 even if one copy is inside a helper. Cite the marked first line of both copies, not only the adjacent guard. Never override a scoped rule.
+
 Exact output schema (all listed keys required, no other keys; prose strings are nonempty and at most 8000 characters; concept at most 160):
 
 ```ts

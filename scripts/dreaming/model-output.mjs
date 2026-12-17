@@ -27,7 +27,7 @@ if (live) {
   const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
   head = { ...text, enum: [plan.head] };
   evidence = array({ ...text, description: 'Repository-relative path:line for one nonblank line returned by Read in this pass' });
-  console.log('citation_prompt=Override the Markdown output format: omit inspected and refutation.outcome. Use only path:line strings in all evidence arrays, never quotes or ranges. Use native Read on every plan.targets file in full, even with zero findings. Read long files in consecutive chunks from line 1 through EOF. Read each supporting line you cite in this pass too. Grep and Glob do not count. The runner derives inspected files and exact quotes from successful Read results, then checks against Git.');
+  console.log('citation_prompt=Override the Markdown output format: omit inspected and refutation.outcome. Use only repository-relative path:line strings in every evidence array, never quotes or ranges. Use native Read on every plan.targets file in full, even with zero findings. Read long files in consecutive chunks from line 1 through EOF. Before submitting, check every citation including refutation: the exact nonblank numbered line must appear in a native Read in this pass. For supporting files discovered through Grep, plan.json or investigation.json, call Read on the relevant lines before citing them. Never infer line numbers.');
 }
 const envelope = { version: { type: 'integer', enum: [1] }, head, ...(!live && { inspected: array(path) }) };
 const findings = array(object({

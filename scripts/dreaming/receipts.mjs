@@ -93,20 +93,24 @@ function complete(ranges, count) {
   return end >= count;
 }
 
+// Only fixed diagnostics can cross the private transcript boundary.
+class ReceiptError extends Error {}
+
 // Only paired native Read actions count. Model output and inspected claims are
 // deliberately ignored. Call separately for each pass with its own execution.
 export function receipts(plan, execution, root = process.cwd(), response) {
   const targets = targetsOf(plan, root);
   const messages = Array.isArray(execution) ? execution : execution?.messages;
-  if (!Array.isArray(messages)) throw new Error('Invalid receipt execution');
+  if (!Array.isArray(messages)) throw new ReceiptError('READ_TRANSCRIPT');
   const assigned = new Set(targets);
   const cited = new Map();
   for (const row of response?.findings ?? response?.verdicts ?? []) {
     for (const id of [...row.evidence, ...(row.refutation?.evidence ?? [])]) {
       const match = typeof id === 'string' && id.match(/^(.+):([1-9]\d*)$/);
-      if (!match) throw new Error('Invalid citation');
+      if (!match) throw new ReceiptError('CITE_FORMAT');
       const [, path, line] = match;
-      if (path.split('/').some(part => part === '.git' || part.startsWith('.env') || part.includes('token'))) throw new Error('Excluded citation');
+      if (inside(root, resolve(root, path)) !== path || path.includes('\0')) throw new ReceiptError('CITE_FORMAT');
+      if (path.split('/').some(part => part === '.git' || part.startsWith('.env') || part.includes('token'))) throw new ReceiptError('CITE_EXCLUDED');
       assigned.add(path);
       cited.set(id, { path, line: Number(line) });
     }
@@ -156,9 +160,11 @@ export function receipts(plan, execution, root = process.cwd(), response) {
     // The gate independently compares the resolved lines with Git before export.
     const index = new Map();
     for (const [id, { path, line }] of cited) {
-      if (!ranges.get(path)?.some(([start, end]) => line > start && line <= end)) throw new Error('Unread citation');
+      if (!ranges.has(path)) throw new ReceiptError('CITE_UNREAD');
+      if (line > sources.get(path).count) throw new ReceiptError('CITE_PAST_EOF');
+      if (!ranges.get(path).some(([start, end]) => line > start && line <= end)) throw new ReceiptError('CITE_OUTSIDE_READ');
       const quote = sources.get(path).lines[line - 1];
-      if (!quote?.trim()) throw new Error('Blank citation');
+      if (!quote.trim()) throw new ReceiptError('CITE_BLANK');
       index.set(id, { path, line, quote });
     }
     expand(index, { findings: response.findings ?? [] }, { verdicts: response.verdicts ?? [] });
@@ -184,15 +190,16 @@ if (import.meta.main) {
     const observed = new Set(read);
     const missing = plan.targets.filter(path => !observed.has(path));
     if (missing.length) {
-      process.stderr.write(`Missing Read coverage: ${missing.map(safePath).join(', ')}\n`);
+      process.stderr.write(`READ_INCOMPLETE: Missing Read coverage: ${missing.map(safePath).join(', ')}\n`);
       process.exitCode = 1;
     } else if (result) {
       writeFileSync(result, JSON.stringify(response));
     }
-  } catch {
+  } catch (error) {
     // Parser errors and filesystem exceptions can contain model or secret data.
+    const code = error instanceof ReceiptError ? error.message : 'READ_INPUT';
     process.stdout.write('[]\n');
-    process.stderr.write('Unable to verify Read coverage\n');
+    process.stderr.write(`${code}: Unable to verify Read coverage\n`);
     process.exitCode = 1;
   }
 }

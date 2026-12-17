@@ -62,11 +62,12 @@ it("resolves target and supporting citations only from lines read in this pass",
   expect(response).toMatchObject({ inspected: ["a.ts"], verdicts: [{ evidence: [{ path: "a.ts", line: 1, quote: "first" }],
     refutation: { outcome: "survives", evidence: [{ path: "support.ts", line: 2, quote: "  const second = 2;" }] } }] });
   const resolve = (id: string) => receipts(plan, execution, root, { findings: [{ evidence: [id] }] });
-  for (const id of ["support.ts:1", "a.ts:9", "a.ts:1-3", "a.ts:0", ".env:1", "../outside.ts:1"]) {
-    expect(() => resolve(id)).toThrow();
-  }
+  expect(() => resolve("support.ts:1")).toThrow("CITE_OUTSIDE_READ");
+  expect(() => resolve("a.ts:9")).toThrow("CITE_PAST_EOF");
+  expect(() => resolve(".env:1")).toThrow("CITE_EXCLUDED");
+  for (const id of ["a.ts:1-3", "a.ts:0", "../outside.ts:1"]) expect(() => resolve(id)).toThrow("CITE_FORMAT");
   expect(() => receipts(plan, [...read("target", "a.ts"), ...read("all", "support.ts", "one\n  const second = 2;\n\nlast\n")],
-    root, { findings: [{ evidence: ["support.ts:3"] }] })).toThrow("Blank citation");
+    root, { findings: [{ evidence: ["support.ts:3"] }] })).toThrow("CITE_BLANK");
 });
 
 it("accepts gap-free chunks, overlaps and out-of-order reads, not an inspected claim", () => {
@@ -163,9 +164,22 @@ it("fails incomplete coverage with sanitized missing paths and no model data", (
   const result = cli(root, plan, [...read("read", "a.ts"), { type: "result", result: "SECRET MODEL DATA" }]);
   expect(result.status).toBe(1);
   expect(result.stdout).toBe('["a.ts"]\n');
-  expect(result.stderr).toBe('Missing Read coverage: "missing\\n\\u001b[31m\\u202e.ts"\n');
+  expect(result.stderr).toBe('READ_INCOMPLETE: Missing Read coverage: "missing\\n\\u001b[31m\\u202e.ts"\n');
   expect(result.stderr).not.toContain("SECRET MODEL DATA");
   expect(result.stderr).not.toContain(root);
+});
+
+it("distinguishes unread supporting evidence from an invalid transcript without exposing the citation", () => {
+  const { root, plan } = fixture();
+  expect(cli(root, plan, {}).stderr).toContain("READ_TRANSCRIPT");
+  writeFileSync(join(root, "execution.json"), JSON.stringify(read("r", "a.ts")));
+  writeFileSync(join(root, "verification.json"), JSON.stringify({
+    verdicts: [{ evidence: ["a.ts:1"], refutation: { evidence: ["private-owner.ts:4"] } }],
+  }));
+  const result = spawnSync("node", [script, "execution.json", "verification.json"], { cwd: root, encoding: "utf8" });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe("CITE_UNREAD: Unable to verify Read coverage\n");
+  expect(result.stdout).toBe("[]\n");
 });
 
 it("never leaks execution parse errors or raw exceptions", () => {
@@ -175,7 +189,7 @@ it("never leaks execution parse errors or raw exceptions", () => {
   const result = spawnSync("node", [script, join(root, "execution.json")], { cwd: root, encoding: "utf8" });
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("[]\n");
-  expect(result.stderr).toBe("Unable to verify Read coverage\n");
+  expect(result.stderr).toBe("READ_INPUT: Unable to verify Read coverage\n");
   for (const targets of [["../outside.ts"], [join(root, "a.ts")], ["a.ts", "a.ts"], []]) {
     expect(cli(root, { targets }, read("read", "a.ts")).status).toBe(1);
   }
