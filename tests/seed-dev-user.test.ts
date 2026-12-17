@@ -1,6 +1,8 @@
 // The dev seed finds its user past GoTrue's first page of listUsers (#479).
 import { expect, it, vi } from "vitest";
-import { assertSeedUserOwnership, findUserByEmail, seedRequestId } from "@/scripts/seed-dev-user";
+import {
+  assertSeedUserOwnership, existingSeedBreweries, findUserByEmail, originalBrewery, seedRequestId, workflowBrewery,
+} from "@/scripts/seed-dev-user";
 
 const user = (n: number) => ({ id: `id-${n}`, email: `user${n}@test.local` });
 
@@ -27,6 +29,20 @@ it("returns undefined after the last page when no user matches", async () => {
 it("throws a listUsers error", async () => {
   const admin = { listUsers: vi.fn(async () => ({ data: { users: [], nextPage: null }, error: new Error("boom") })) };
   await expect(findUserByEmail(admin, "dev@mgr.local")).rejects.toThrow("boom");
+});
+
+it("permits a fresh demo seed or resuming only its own breweries", () => {
+  expect(existingSeedBreweries([]).size).toBe(0);
+  expect(existingSeedBreweries([workflowBrewery]).has(originalBrewery.id)).toBe(false);
+  expect(existingSeedBreweries([originalBrewery, workflowBrewery])).toEqual(new Set([originalBrewery.id, workflowBrewery.id]));
+});
+
+it("refuses non-demo data even alongside both seeded breweries or under a reused seed ID", () => {
+  const other = { id: "other", name: "Local copy", settings: {} };
+  expect(() => existingSeedBreweries([other])).toThrow(/non-demo brewery/);
+  expect(() => existingSeedBreweries([originalBrewery, workflowBrewery, other])).toThrow(/non-demo brewery/);
+  expect(() => existingSeedBreweries([{ ...workflowBrewery, settings: {} }])).toThrow(/non-demo brewery/);
+  expect(() => existingSeedBreweries([{ ...originalBrewery, name: "Local copy" }])).toThrow(/non-demo brewery/);
 });
 
 it("refuses an existing developer identity rather than taking over its password or roles", () => {

@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "scripts/dev.sh",
+    "db:sync": "bash scripts/native-db.sh sync",
     "build": "vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts && next build",
     "start": "next start",
     "lint": "eslint",
