@@ -5,18 +5,20 @@ const verified = f => f.verdict === 'confirmed' && ['C3', 'C4'].includes(f.confi
 // No raw restricted evidence, even in the artifact passed to the separate publisher.
 export function redact(findings, investigation, verification) {
   const totals = {};
+  const alerts = {};
   const kept = [];
   const verdicts = [];
   const byIndex = new Map(verification.verdicts.map(v => [v.finding, v]));
   findings.forEach((f, i) => {
     if (restricted(f)) {
       totals[f.severity] = (totals[f.severity] ?? 0) + 1;
+      if (verified(f)) alerts[f.severity] = (alerts[f.severity] ?? 0) + 1;
       return;
     }
     verdicts.push({ ...byIndex.get(i), finding: kept.length });
     kept.push(investigation.findings[i]);
   });
-  return { investigation: { ...investigation, findings: kept }, verification: { ...verification, verdicts }, restricted: totals };
+  return { investigation: { ...investigation, findings: kept }, verification: { ...verification, verdicts }, restricted: totals, alerts };
 }
 
 export function advance(plan, findings, previous, feedback, approved) {
@@ -35,7 +37,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     const { id, rule, concept, severity, confidence, paths } = f;
     const prior = records.get(id);
     if (!prior) added.add(id);
-    const status = verified(f) ? 'verified' : 'observed';
+    const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: prior?.firstSeen ?? plan.date,
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     records.set(id, record);
@@ -43,8 +45,17 @@ export function advance(plan, findings, previous, feedback, approved) {
     if (!record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
   }
   const coverage = { ...previous.coverage };
-  if (!plan.rule) for (const path of plan.targets) coverage[path] = plan.date;
+  if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
   return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage } };
+}
+
+// Never retain the private evidence. Only a human acknowledgement of this exact
+// run clears the warning, and a fresh alert takes precedence over acknowledgement.
+export function pendingTriage(prior, alerts, run, acknowledged) {
+  const pending = prior?.run === acknowledged ? undefined : prior;
+  const severity = levels.find(level => alerts[level] > 0);
+  if (!severity || (pending && pending.severity <= severity)) return pending;
+  return { run, severity };
 }
 
 export function outstanding(state) {
@@ -54,7 +65,7 @@ export function outstanding(state) {
 
 export function dashboard(plan, result, totals) {
   const { records, coverage } = result.state;
-  const covered = paths => `${paths.filter(path => coverage[path] && coverage[path] >= (plan.changed?.[path] ?? '')).length}/${paths.length}`;
+  const covered = paths => `${paths.filter(path => coverage[path]?.blob === plan.blobs[path]).length}/${paths.length}`;
   const accepted = records.filter(r => ['confirmed', 'resolved', 'regressed'].includes(r.status)).length;
   const rejected = records.filter(r => r.status === 'false-positive').length;
   const lines = ['# Dreaming maintenance', '', `${plan.date} · \`${plan.head}\` · ${plan.rule || 'all rules'}`,
@@ -69,7 +80,8 @@ export function dashboard(plan, result, totals) {
     const resolved = result.resolved.filter(r => r.severity === level).length;
     lines.push(`| ${level} | ${current.length + (totals[level] ?? 0)} | ${added} | ${current.filter(r => ['C3', 'C4'].includes(r.confidence)).length} | ${totals[level] ?? 0} | ${resolved} | ${open.length} |`);
   }
-  if (Object.values(totals).some(Boolean)) lines.push('', '**Restricted findings: review privately. No details were published.**');
+  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts include unconfirmed observations. Details are withheld.');
+  if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {
     if (!result.current.includes(r) && !r.issue) continue;

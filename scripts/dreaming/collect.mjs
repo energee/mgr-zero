@@ -126,7 +126,7 @@ function readBlobs(git, entries) {
 
 /**
  * Collect immutable HEAD evidence; no application files or Git state are written.
- * @param {{profile: object, coverage?: Record<string,string>, records?: Array<{paths: string[], rule: string, status: string, severity?: string}>, date: string, head: string, scope?: string, cwd?: string}} options
+ * @param {{profile: object, coverage?: Record<string,{date: string, blob: string}>, records?: Array<{paths: string[], rule: string, status: string, severity?: string}>, date: string, head: string, scope?: string, cwd?: string}} options
  */
 export function collect({ profile, coverage = {}, records = [], date, head, scope = '', cwd = process.cwd() }) {
   const today = timestamp(date);
@@ -151,6 +151,8 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
     if (type !== 'blob' || !['100644', '100755'].includes(mode)) continue;
     const path = row.slice(tab + 1);
     try { safePrefix(path); } catch { continue; } // Unrepresentable paths never enter persisted metadata.
+    // Match the model's deny policy before collecting source or patch excerpts.
+    if (path.split('/').some(part => part.startsWith('.env') || part.includes('token'))) continue;
     if (exclude.some((prefix) => within(path, prefix))) continue;
     allPaths.add(path);
     if (include.length && !include.some((prefix) => within(path, prefix))) continue;
@@ -238,11 +240,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
       rules: unique(['REG-001', ...records.filter(record => record.paths.some(path => fixed.has(path))).map(record => record.rule)]),
       owners: [...concepts].sort(compare) };
   });
-  const latest = new Map();
-  for (const commit of commits) for (const path of commit.paths) {
-    if (!latest.has(path) || compare(commit.date, latest.get(path)) > 0) latest.set(path, commit.date);
-  }
-  const changed = Object.fromEntries(latest);
+  const blobs = Object.fromEntries(entries.map(({ path, object }) => [path, object]));
   const reach = Object.fromEntries(inventory.map((path) => [path, 0]));
   for (const link of links) reach[link.to]++;
   const observations = Object.fromEntries(inventory.map((path) => [path, 0]));
@@ -250,16 +248,17 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
   for (const record of active) for (const path of new Set(record.paths || [])) if (known.has(path)) observations[path]++;
   const maximum = (values) => Object.values(values).reduce((max, value) => Math.max(max, value), 1);
   const maxDefects = maximum(defects), maxChurn = maximum(churn), maxReach = maximum(reach), maxObservations = maximum(observations);
-  const reviewed = (path) => Object.hasOwn(coverage, path) && coverage[path];
-  const ageDays = (path) => reviewed(path) ? Math.max(0, (today - timestamp(coverage[path])) / day) : 90;
+  const reviewed = path => coverage[path]?.blob === blobs[path];
+  const ages = Object.fromEntries(inventory.map(path => [path,
+    reviewed(path) ? Math.max(0, (today - timestamp(coverage[path].date)) / day) : 90]));
   const scores = Object.fromEntries(inventory.map((path) => {
     const parts = { critical: critical.some((prefix) => within(path, prefix)) ? 30 : 0,
       defect: 25 * defects[path] / maxDefects, churn: 15 * churn[path] / maxChurn,
-      age: 15 * Math.min(90, ageDays(path)) / 90, reach: 10 * reach[path] / maxReach,
+      age: 15 * Math.min(90, ages[path]) / 90, reach: 10 * reach[path] / maxReach,
       observations: 5 * observations[path] / maxObservations };
     return [path, { ...parts, total: Object.values(parts).reduce((sum, value) => sum + value, 0) }];
   }));
-  const eligible = (path) => !reviewed(path) || (latest.has(path) && latest.get(path) > coverage[path]) || ageDays(path) >= 7;
+  const eligible = path => ages[path] >= 7;
   const byRisk = (a, b) => Number(eligible(b)) - Number(eligible(a)) || scores[b].total - scores[a].total || compare(a, b);
   const ranked = [...candidates].sort(byRisk);
   const highRisk = ranked.filter((path) => scores[path].critical || defects[path]
@@ -279,7 +278,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
   };
   const risk = take(ranked, allocation[0].count);
   const unreviewed = take(candidates.filter((path) => !reviewed(path)).sort(byRisk), allocation[1].count);
-  const oldest = take([...candidates].sort((a, b) => ageDays(b) - ageDays(a) || byRisk(a, b)), allocation[2].count);
+  const oldest = take([...candidates].sort((a, b) => ages[b] - ages[a] || byRisk(a, b)), allocation[2].count);
   const backfill = take(ranked, limit - selected.size);
   const targets = [...risk, ...unreviewed, ...oldest, ...backfill];
   const selectedEvidence = (group) => group.functions.some((fn) => selected.has(fn.path));
@@ -290,7 +289,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
       const patch = git(['--literal-pathspecs', 'show', '--format=', '--no-ext-diff', '--no-textconv', '--unified=0', fix.commit, '--', ...(relevant.length ? relevant : fix.paths).slice(0, 3)]);
       return { ...fix, changes: patch.split('\n').filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---)/.test(line)).slice(0, 12).map(excerpt) };
     });
-  return { head: revision, date, inventory, targets, highRisk, scores, changed,
+  return { head: revision, date, inventory, targets, highRisk, scores, blobs,
     rotation: { risk, unreviewed, oldest, backfill }, owners,
     evidence: { parser: 'lexical',
       imports: links.filter((link) => selected.has(link.from) || selected.has(link.to)),

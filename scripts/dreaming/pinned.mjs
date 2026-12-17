@@ -8,18 +8,19 @@ export function reconcilePin({ gh, repo, key, title, markdown }) {
     'query=query($owner:String!, $name:String!){repository(owner:$owner,name:$name){pinnedIssues(first:3){nodes{issue{number}}}}}'));
   const pinned = pins.data.repository.pinnedIssues.nodes.map(node => node.issue.number);
   const issue = (...args) => gh('issue', ...args, '--repo', repo);
-  const matches = JSON.parse(issue('list', '--state', 'all', '--search', `"${title}" in:title`, '--limit', '1000', '--json', 'number,title'));
-  if (matches.length >= 1000) throw new Error('Dashboard title search incomplete');
   // Search can lag immediately after creation. Enumerate the bot's issues, including renamed and closed ones.
   const pages = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100`));
-  const owned = pages.flat().filter(i => !i.pull_request && i.user.login === 'github-actions[bot]' && i.body?.includes(start));
-  if (owned.length > 1 || matches.some(i => i.title === title && i.number !== owned[0]?.number)) {
-    throw new Error('Ambiguous dashboard identity; reconcile duplicate titles or markers manually');
-  }
+  const botIssues = pages.flat().filter(i => !i.pull_request && i.user.login === 'github-actions[bot]');
+  const owned = botIssues.filter(i => i.body?.includes(start));
+  if (owned.length > 1) throw new Error('Ambiguous dashboard identity; reconcile duplicate markers manually');
   let number = owned[0]?.number;
   if (!number) {
+    const matches = JSON.parse(issue('list', '--state', 'all', '--search', `"${title}" in:title`, '--json', 'title,author'));
+    if (botIssues.some(i => i.title === title) || matches.some(i => i.title === title && i.author?.login === 'app/github-actions')) {
+      throw new Error('Bot dashboard exists without a recognized marker; restore it before retrying');
+    }
     if (pinned.length >= 3) throw new Error('No available issue pin; no existing pin was removed');
-    const url = issue('create', '--title', title, '--body', `${section}\n\n## Maintainer notes\n`).trim();
+    const url = issue('create', '--title', title, '--body', `${section}\n\nPlease leave maintainer notes in comments, not the automated body.`).trim();
     number = Number(new URL(url).pathname.split('/').at(-1));
     if (!Number.isSafeInteger(number) || number < 1) throw new Error('Unexpected created issue URL');
   } else {

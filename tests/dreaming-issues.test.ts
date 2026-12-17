@@ -13,7 +13,9 @@ function finding(id = "b".repeat(64), severity = "P2") {
     risk: "Review staff access.", acceptance: "A cross-tenant read is denied.",
   };
 }
-type Issue = { number: number; title?: string; body?: string; state?: string; labels?: { name: string }[] };
+type Issue = { number: number; title?: string; body?: string; state?: string; labels?: { name: string }[]; author?: { login: string } };
+const bot = { login: "app/github-actions" };
+const confirmed = [{ name: "dreaming: confirmed" }];
 type Gh = Mock<(...args: string[]) => string>;
 function client(options: { issues?: Issue[]; heads?: string[]; create?: () => string; searchIssues?: Issue[]; labels?: string[] } = {}): Gh {
   const issues = [...(options.issues ?? [])];
@@ -23,7 +25,10 @@ function client(options: { issues?: Issue[]; heads?: string[]; create?: () => st
     if (args[0] === "api") return heads.length > 1 ? heads.shift()! : heads[0];
     if (args[0] === "label" && args[1] === "list") return JSON.stringify((options.labels ?? ["severity: high", "severity: medium", "severity: low"]).map(name => ({ name })));
     if (args[0] === "label" && args[1] === "create") return "";
-    if (args[0] === "issue" && args[1] === "list") return JSON.stringify(args.includes("--search") ? (options.searchIssues ?? issues) : issues);
+    if (args[0] === "issue" && args[1] === "list") {
+      const rows = args.includes("--search") ? (options.searchIssues ?? issues) : issues;
+      return JSON.stringify(rows.map(row => ({ labels: [], ...row })));
+    }
     if (args[0] === "issue" && args[1] === "view") return JSON.stringify(issues.find(issue => String(issue.number) === args[2]));
     if (args[0] === "issue" && args[1] === "create") {
       if (options.create) return options.create();
@@ -58,19 +63,19 @@ describe("dreaming issue publishing", () => {
   });
 
   it.each(["OPEN", "CLOSED"])("matches a %s human issue without changing it", state => {
-    const gh = client({ issues: [{ number: 7, title: finding().title, state }] });
+    const gh = client({ issues: [{ number: 7, title: finding().title, state, labels: confirmed }] });
     expect(run(gh)).toEqual({ [finding().id]: 7 });
     expect(writes(gh)).toEqual([]);
   });
 
   it("prefers a stable marker even after the title changes", () => {
-    const gh = client({ issues: [{ number: 9, title: "Rewritten title", body: marker(finding().id), state: "CLOSED" }] });
+    const gh = client({ issues: [{ number: 9, title: "Rewritten title", body: marker(finding().id), state: "CLOSED", author: bot }] });
     expect(run(gh)).toEqual({ [finding().id]: 9 });
     expect(writes(gh)).toEqual([]);
   });
 
   it("matches a differently titled human issue about the same concept", () => {
-    const gh = client({ issues: [{ number: 15, title: "Order access leaks tenant data", state: "OPEN" }] });
+    const gh = client({ issues: [{ number: 15, title: "Order access leaks tenant data", state: "OPEN", labels: confirmed }] });
     expect(run(gh)).toEqual({ [finding().id]: 15 });
     expect(writes(gh)).toEqual([]);
   });
@@ -82,7 +87,7 @@ describe("dreaming issue publishing", () => {
   });
 
   it("finds a just-created issue even when search indexing lags", () => {
-    const gh = client({ searchIssues: [], issues: [{ number: 18, title: "Changed title", body: marker(finding().id) }] });
+    const gh = client({ searchIssues: [], issues: [{ number: 18, title: "Changed title", body: marker(finding().id), author: bot }] });
     expect(run(gh)).toEqual({ [finding().id]: 18 });
     expect(writes(gh)).toEqual([]);
   });
@@ -100,6 +105,34 @@ describe("dreaming issue publishing", () => {
     const gh = client({ issues: [{ number: 7, title: "Unrelated maintenance", body: "No corresponding finding." }] });
     expect(run(gh)).toEqual({ [finding().id]: 101 });
     expect(writes(gh)).toHaveLength(1);
+  });
+
+  it("ignores unendorsed copies of the finding marker and title even after self-closure", () => {
+    const gh = client({ issues: [
+      { number: 9, title: finding().title, body: marker(finding().id), state: "CLOSED", author: { login: "contributor" } },
+      { number: 10, title: finding().title, state: "OPEN" },
+    ] });
+    expect(run(gh)).toEqual({ [finding().id]: 102 });
+    expect(writes(gh)).toHaveLength(1);
+  });
+
+  it("does not link a new defect to the dashboard, another fingerprint, or a broad topic", () => {
+    const f = { ...finding(), rule: "CON-002", concept: "price", title: "Discounts round the wrong amount" };
+    const gh = client({ issues: [
+      { number: 1, title: "Dreaming — Repository Health", body: "<!-- dreaming:health:begin -->\nP2 CON-002 · price", labels: confirmed, author: bot },
+      { number: 2, title: f.title, body: marker("a".repeat(64)), labels: confirmed, author: bot },
+      { number: 3, title: "Add price groups", labels: confirmed },
+    ] });
+    expect(run(gh, [f])).toEqual({ [f.id]: 103 });
+    expect(writes(gh)).toHaveLength(1);
+  });
+
+  it("keeps keyword searches within GitHub's query length limit", () => {
+    const gh = client();
+    run(gh, [{ ...finding(), title: "rounding ".repeat(100) }]);
+    for (const args of gh.mock.calls.filter(args => args.includes("--search"))) {
+      expect(args[args.indexOf("--search") + 1].length).toBeLessThan(256);
+    }
   });
 
   it("refuses publication when search results reach GitHub's truncation boundary", () => {
@@ -175,6 +208,12 @@ describe("dreaming explicit issue feedback", () => {
     const gh = client({ issues: [{ number: 7, state: "CLOSED", labels: [] }, { number: 8, state: "OPEN", labels: [] }] });
     expect(feedback({ repo, records: [{ id: "a", issue: 7 }, { id: "b", issue: 8 }, { id: "c" }], gh })).toEqual({ a: "closed" });
     expect(writes(gh)).toEqual([]);
+  });
+
+  it("restores a reopened issue to the outstanding list without overwriting explicit decisions", () => {
+    const gh = client({ issues: [{ number: 7, state: "OPEN", labels: [] }, { number: 8, state: "OPEN", labels: [] }] });
+    const records = [{ id: "a", issue: 7, status: "closed" }, { id: "b", issue: 8, status: "intentional" }];
+    expect(feedback({ repo, records, gh })).toEqual({ a: "reported" });
   });
 
   it("fetches feedback in one list call for multiple linked issues", () => {

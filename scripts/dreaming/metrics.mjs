@@ -16,10 +16,14 @@ export function loadMetrics(cwd) {
   return parent ? JSON.parse(git(cwd, ['show', `${parent}:state.json`])) : { records: [], coverage: {} };
 }
 
-// Three ordinary blobs per snapshot. No checkout, working index, merge or force push.
+// No checkout, working index, merge or force push.
 export function saveMetrics(cwd, state, report, run) {
   const parent = snapshot(cwd);
-  const files = { 'README.md': report, 'state.json': JSON.stringify(state), 'run.json': JSON.stringify(run) };
+  const files = {
+    'README.md': report, 'state.json': JSON.stringify(state), 'run.json': JSON.stringify(run),
+    // This orphan branch contains no application to deploy.
+    'vercel.json': JSON.stringify({ git: { deploymentEnabled: false } }),
+  };
   const entries = Object.entries(files).map(([path, body]) => {
     const hash = git(cwd, ['hash-object', '-w', '--stdin'], `${body}\n`);
     return `100644 blob ${hash}\t${path}\n`;

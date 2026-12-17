@@ -61,21 +61,22 @@ describe('dreaming collection', () => {
     repo.put('core/owner.ts', 'export function amount(x) { return x + 11; }');
     const head = repo.commit('fix: correct amounts', '2026-12-15');
     const plan = collect({ profile: { ...profile, critical: ['core'] }, date, head, cwd: repo.cwd,
-      coverage: { 'other/quiet.ts': date }, records: [
+      coverage: { 'other/quiet.ts': { date, blob: repo.git('rev-parse', 'HEAD:other/quiet.ts') } }, records: [
         { paths: ['core/owner.ts', 'core/owner.ts'], status: 'open', severity: 'P2', rule: 'CON-001' },
         { paths: ['other/quiet.ts'], status: 'resolved', severity: 'P0', rule: 'CON-001' },
       ] });
     expect(plan.scores['core/owner.ts']).toEqual({ critical: 30, defect: 25, churn: 15, age: 15, reach: 10, observations: 5, total: 100 });
     expect(plan.scores['other/quiet.ts']).toEqual({ critical: 0, defect: 0, churn: 7.5, age: 0, reach: 0, observations: 0, total: 7.5 });
     expect(plan.highRisk).toEqual(['core/owner.ts', 'consumers/use.ts']);
-    expect(plan.changed).toEqual({ 'core/owner.ts': '2026-12-15', 'consumers/use.ts': '2026-12-01', 'other/quiet.ts': '2026-12-01' });
   });
 
   it('reserves 50/30/20 risk, unreviewed and oldest slots without repeats', () => {
     const repo = repository();
     for (let index = 0; index < 15; index++) repo.put(`file-${String(index).padStart(2, '0')}.ts`, `export const n = ${index};`);
     const head = repo.commit('Initial implementation');
-    const coverage = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`file-${String(index).padStart(2, '0')}.ts`, index < 5 ? '2026-12-01' : '2026-12-10']));
+    const { blobs } = collect({ profile, date, head, cwd: repo.cwd });
+    const coverage = Object.fromEntries(Object.keys(blobs).slice(0, 10).map((path, index) =>
+      [path, { date: index < 5 ? '2026-12-01' : '2026-12-10', blob: blobs[path] }]));
     const plan = collect({ profile: { ...profile, critical: Array.from({ length: 5 }, (_, index) => `file-0${index}.ts`) }, date, head, coverage, cwd: repo.cwd });
     expect(plan.rotation.risk).toEqual(['file-00.ts', 'file-01.ts', 'file-02.ts', 'file-03.ts', 'file-04.ts']);
     expect(plan.rotation.unreviewed).toEqual(['file-10.ts', 'file-11.ts', 'file-12.ts']);
@@ -83,7 +84,7 @@ describe('dreaming collection', () => {
     expect(new Set(plan.targets).size).toBe(10);
     const small = collect({ profile: { ...profile, limit: 1 }, date, head, coverage, cwd: repo.cwd });
     expect(small.rotation.risk).toHaveLength(1);
-    const covered = Object.fromEntries(plan.inventory.map((path: string) => [path, date]));
+    const covered = Object.fromEntries(plan.inventory.map((path: string) => [path, { date, blob: blobs[path] }]));
     expect(collect({ profile, date, head, coverage: covered, cwd: repo.cwd }).targets).toHaveLength(10);
   });
 
@@ -118,6 +119,8 @@ describe('dreaming collection', () => {
     repo.put('src-old/b.ts', 'export const b = 2;');
     repo.put('src/excluded/c.ts', 'export const c = 3;');
     repo.put('src/not-source.txt', 'text');
+    repo.put('src/integration-tokens.ts', 'excluded by read policy');
+    repo.put('src/.env.ts', 'excluded by read policy');
     repo.put('src/bad\nname.ts', 'unsafe');
     symlinkSync('/etc/passwd', join(repo.cwd, 'src/link.ts'));
     const head = repo.commit('Initial implementation');
@@ -150,14 +153,14 @@ describe('dreaming collection', () => {
     repo.put('quiet/c.ts', 'export const quiet = true;');
     const head = repo.commit('Initial implementation');
     const settings = { ...profile, limit: 1, critical: ['core'], alias: '@/' };
-    const plan = collect({ profile: settings, date, head, cwd: repo.cwd, coverage: { 'core/a.ts': '2026-12-15' } });
+    const coverage = { 'core/a.ts': { date, blob: repo.git('rev-parse', 'HEAD:core/a.ts') } };
+    const plan = collect({ profile: settings, date, head, cwd: repo.cwd, coverage });
     expect(plan.targets).not.toContain('core/a.ts');
     const scoped = collect({ profile: settings, date, head, cwd: repo.cwd, scope: 'core' });
     expect(scoped.evidence.imports).toEqual([{ from: 'use/b.ts', to: 'core/a.ts' }]);
     repo.put('core/a.ts', 'export function amount(x) { return x + 2; }');
     const updated = repo.commit('Update calculation', date);
-    expect(collect({ profile: settings, date, head: updated, cwd: repo.cwd,
-      coverage: { 'core/a.ts': '2026-12-15' } }).targets).toEqual(['core/a.ts']);
+    expect(collect({ profile: settings, date, head: updated, cwd: repo.cwd, coverage }).targets).toEqual(['core/a.ts']);
   });
 
   it('retains changed regression test paths outside the profile and redacts sensitive fix excerpts', () => {

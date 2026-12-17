@@ -31,6 +31,7 @@ jobs:
       issues: read
     outputs:
       date: ${{ steps.plan.outputs.date }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +75,7 @@ jobs:
           AUDIT_DATE: ${{ steps.plan.outputs.date }}
         run: node scripts/dreaming/audit.mjs bundle > "$RUNNER_TEMP/bundle.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: bundle
         with:
           name: audit-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bundle.json
@@ -99,13 +101,16 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: audit-${{ github.run_attempt }}
+          # Retrying only a failed report reuses the original successful audit.
+          artifact-ids: ${{ needs.audit.outputs.artifact }}
+          merge-multiple: true
           path: ${{ runner.temp }}/review
       - name: Recompute plan, revalidate evidence and record metrics
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_DATE: ${{ needs.audit.outputs.date }}
           DREAMING_ISSUE_RULES: ${{ vars.DREAMING_ISSUE_RULES }}
+          DREAMING_ACK_RUN: ${{ vars.DREAMING_ACK_RUN }}
         run: node scripts/dreaming/audit.mjs publish "$RUNNER_TEMP/review/bundle.json" >> "$GITHUB_STEP_SUMMARY"
 
   dashboard:

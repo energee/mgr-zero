@@ -7,18 +7,23 @@ const levels = ['P0', 'P1', 'P2', 'P3', 'P4'];
 export function health({ repo, attempt, complete, latest, week, month }) {
   const base = `https://github.com/${repo}`;
   const { state, run } = latest ?? {};
-  const current = complete && run?.run === attempt;
+  const runId = attempt.split('-')[0];
+  const current = complete && run?.run.split('-')[0] === runId;
   const active = state ? outstanding(state) : [];
-  const restricted = run && Object.values(run.restricted).some(n => n > 0);
   let status = 'Healthy';
-  if (restricted || active.some(r => r.severity === 'P0')) status = 'Critical — private triage required';
+  if (state?.triage?.severity === 'P0') status = 'Critical — private triage required';
+  else if (state?.triage) status = 'Needs attention — private triage required';
   else if (!current) status = 'Unknown — audit incomplete';
   else if (active.length) status = 'Needs attention';
   else if (run.rule || run.scoped) status = 'Scoped review only';
-  const href = attempt === '0' ? `${base}/actions` : `${base}/actions/runs/${attempt.split('-')[0]}`;
+  const href = attempt === '0' ? `${base}/actions` : `${base}/actions/runs/${runId}`;
   const lines = [`**${status}** · [${attempt === '0' ? 'Actions' : 'Latest attempt'}](${href})`, ''];
   if (!latest) return [...lines, 'No completed audit snapshot is available.'].join('\n');
   if (!current) lines.push('This attempt did not produce a clean result. Counts below refer to the latest saved snapshot.', '');
+  if (state.triage) {
+    if (!/^\d+-\d+$/.test(state.triage.run)) throw new Error('Invalid triage run');
+    lines.push(`Private review pending for run ${state.triage.run}.`, '');
+  }
   if (!/^[a-f0-9]{40,64}$/.test(run.head) || !/^\d{4}-\d{2}-\d{2}$/.test(run.date)) throw new Error('Invalid snapshot metadata');
   lines.push(`Snapshot: ${run.date} · [${run.head.slice(0, 8)}](${base}/commit/${run.head}) · ${run.targets.length} targets · ${run.approved.length ? 'selected rules can file issues' : 'shadow mode'}`,
     '', '[Audit history](' + base + '/commits/dreaming/metrics) · [Coverage and decisions](' + base + '/tree/dreaming/metrics)', '',

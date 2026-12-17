@@ -29,7 +29,7 @@ function words(value) {
 }
 
 function listIssues(gh, repo, search) {
-  const args = ["issue", "list", "--repo", repo, "--state", "all", "--limit", search ? "1000" : "100", "--json", "number,title,body"];
+  const args = ["issue", "list", "--repo", repo, "--state", "all", "--limit", search ? "1000" : "100", "--json", "number,title,body,author,labels"];
   if (search) args.push("--search", search);
   const issues = JSON.parse(gh(...args));
   // GitHub search cannot return more than 1,000 results. Never create on an incomplete search.
@@ -37,13 +37,34 @@ function listIssues(gh, repo, search) {
   return issues;
 }
 
+function decisions(issue) {
+  const statuses = new Set();
+  for (const label of issue.labels) {
+    const match = label.name.toLowerCase().trim().match(/^dreaming:\s*(.+)$/);
+    if (match && Object.hasOwn(feedbackLabels, match[1])) statuses.add(feedbackLabels[match[1]]);
+  }
+  if (statuses.size > 1) throw new Error(`Conflicting dreaming feedback labels on issue ${issue.number}`);
+  return statuses.values().next().value;
+}
+
 function matchIssue(issues, finding) {
   const marker = `<!-- dreaming:finding:${finding.id} -->`;
-  return issues.find(issue => issue.body?.includes(marker)) ?? issues.find(issue => {
-    const title = ` ${words(issue.title ?? "")} `;
-    if (title.trim() === words(finding.title) || title.includes(` ${words(finding.concept)} `)) return true;
-    const text = ` ${words(`${issue.title ?? ""} ${issue.body ?? ""}`)} `;
-    return text.includes(` ${words(finding.rule)} `) && text.includes(` ${words(finding.concept)} `);
+  const exact = issues.find(issue => issue.author?.login === "app/github-actions" && issue.body?.startsWith(marker));
+  if (exact) return exact;
+  const concept = words(finding.concept);
+  const title = words(finding.title);
+  const specifics = title.split(" ").filter(word => word.length > 3 && !` ${concept} `.includes(` ${word} `));
+  return issues.find(issue => {
+    // The health issue lists every outstanding rule and concept; it's never a defect.
+    // A different fingerprint is a different finding, even with similar wording.
+    // Text alone never grants a contributor's issue authority over the ledger.
+    if (issue.body?.includes("<!-- dreaming:") || !issue.labels.length) return false;
+    const candidate = words(issue.title ?? "");
+    const related = concept.includes(" ") && ` ${candidate} `.includes(` ${concept} `) &&
+      specifics.some(word => ` ${candidate} `.includes(` ${word} `));
+    const text = ` ${candidate} ${words(issue.body ?? "")} `;
+    const referencesRule = text.includes(` ${words(finding.rule)} `) && text.includes(` ${concept} `);
+    return ((title && candidate === title) || related || referencesRule) && decisions(issue);
   });
 }
 
@@ -88,7 +109,8 @@ export function publish({ findings, records, head, repo, limit, gh }) {
       continue;
     }
     const marked = listIssues(gh, repo, finding.id);
-    const keywords = `"${words(safeText(finding.concept))}" OR "${words(safeText(finding.title))}"`;
+    const keywords = [finding.concept, finding.title].map(value => words(safeText(value)).slice(0, 95).trim())
+      .filter(Boolean).map(term => `"${term}"`).join(" OR ");
     const searched = listIssues(gh, repo, keywords);
     const existing = matchIssue(marked, finding) ?? matchIssue(searched, finding);
     // Recent issues are not search-indexed: this catches retries immediately after creation.
@@ -116,7 +138,6 @@ export function publish({ findings, records, head, repo, limit, gh }) {
     if (!matchNumber || matchNumber[1].toLowerCase() !== repo.toLowerCase()) throw new Error("Unexpected created issue URL");
     const number = Number(matchNumber[2]);
     result[finding.id] = number;
-    recent.push({ number, title, body });
     if (finding.severity !== "P1") ordinaryCreated++;
   }
   return result;
@@ -135,14 +156,10 @@ export function feedback({ repo, records, gh }) {
       byNumber.set(record.issue, JSON.parse(gh("issue", "view", String(record.issue), "--repo", repo, "--json", "number,state,labels")));
     }
     const issue = byNumber.get(record.issue);
-    const statuses = new Set();
-    for (const label of issue.labels) {
-      const match = label.name.toLowerCase().trim().match(/^dreaming:\s*(.+)$/);
-      if (match && Object.hasOwn(feedbackLabels, match[1])) statuses.add(feedbackLabels[match[1]]);
-    }
-    if (statuses.size > 1) throw new Error(`Conflicting dreaming feedback labels on issue ${record.issue}`);
-    if (statuses.size) result[record.id] = statuses.values().next().value;
+    const decision = decisions(issue);
+    if (decision) result[record.id] = decision;
     else if (issue.state.toUpperCase() === "CLOSED") result[record.id] = "closed";
+    else if (record.status === "closed") result[record.id] = "reported";
   }
   return result;
 }

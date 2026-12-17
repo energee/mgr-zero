@@ -4,7 +4,7 @@ import { catalogVersion, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
-import { advance, dashboard, redact } from './ledger.mjs';
+import { advance, dashboard, pendingTriage, redact } from './ledger.mjs';
 import { loadMetrics, saveMetrics } from './metrics.mjs';
 
 const { env } = process;
@@ -53,20 +53,26 @@ if (command === 'plan') {
   if (write && (!repo || !env.GITHUB_ACTIONS || env.GITHUB_SHA !== plan.head)) throw new Error('Publication requires a pinned Actions checkout');
   const bundle = read(input);
   const findings = assess(plan, bundle.investigation, bundle.verification);
-  const totals = bundle.restricted;
-  if (Object.entries(totals).some(([k, v]) => !/^P[0-4]$/.test(k) || !Number.isSafeInteger(v) || v < 0)) throw new Error('Invalid restricted counts');
+  const { restricted: totals, alerts } = bundle;
+  for (const counts of [totals, alerts]) {
+    if (Object.entries(counts).some(([k, v]) => !/^P[0-4]$/.test(k) || !Number.isSafeInteger(v) || v < 0 || v > (totals[k] ?? 0))) {
+      throw new Error('Invalid restricted counts');
+    }
+  }
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const labels = write ? feedback({ repo, records: previous.records, gh }) : {};
   const approved = (env.DREAMING_ISSUE_RULES || '').split(',').map(s => s.trim()).filter(Boolean);
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
+  const run = `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
+  result.state.triage = pendingTriage(previous.triage, alerts, run, env.DREAMING_ACK_RUN);
   if (write && result.eligible.length) {
     const ids = publish({ findings: result.eligible.toSorted((a, b) => a.severity.localeCompare(b.severity)),
       records: previous.records, head: plan.head, repo, limit: 3, gh });
-    for (const r of result.current) if (ids[r.id]) {
-      r.issue = ids[r.id];
-      r.status = 'reported';
-    }
+    const linked = result.current.filter(r => ids[r.id]);
+    for (const r of linked) r.issue = ids[r.id];
+    const decisions = feedback({ repo, records: linked, gh });
+    for (const r of linked) r.status = decisions[r.id] ?? 'reported';
   }
   const mode = write && approved.length ? `Issue rules: ${approved.join(', ')}` : 'Shadow mode — no issue creation';
   const report = `${dashboard(plan, result, totals)}\n\n${mode}`;
@@ -83,10 +89,10 @@ if (command === 'plan') {
     }
   }
   if (write) saveMetrics(cwd, result.state, report, {
-    run: `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`, date, head: plan.head, rule, targets: plan.targets,
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, findings: result.current,
+    run, date, head: plan.head, rule, targets: plan.targets,
+    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
   });
-  if (Object.values(totals).some(Boolean)) {
+  if (Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Re-run this scope privately; details were not retained.');
     process.exitCode = 1;
   }

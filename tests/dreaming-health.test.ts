@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
 import { health } from '../scripts/dreaming/health.mjs';
+import { pendingTriage } from '../scripts/dreaming/ledger.mjs';
 import { reconcilePin } from '../scripts/dreaming/pinned.mjs';
 
 const repo = 'example/demo';
 const key = 'dreaming:health';
 const title = 'Dreaming — Repository Health';
 const base = { repo, complete: true, attempt: '23-1' };
-const run = { run: '23-1', head: 'a'.repeat(40), date: '2026-12-10', targets: ['src/order.ts'], findings: [], approved: [], restricted: {} };
+const run = { run: '23-1', head: 'a'.repeat(40), date: '2026-12-10', targets: ['src/order.ts'], findings: [], approved: [], restricted: {}, alerts: {} };
 const finding = { severity: 'P2', status: 'verified', rule: 'CON-002', concept: 'order-price', firstSeen: '2026-12-01' };
 const latest = { run, state: { records: [finding, { ...finding, severity: 'P1', issue: 13, status: 'reported' }] } };
 
@@ -25,8 +26,14 @@ it('does not call a missing, failed, scoped or stale snapshot healthy', () => {
   expect(health({ ...options, latest: undefined })).toContain('Unknown');
   expect(health({ ...options, complete: false })).toContain('Unknown');
   expect(health({ ...options, attempt: '24-1' })).toContain('Unknown');
+  expect(health({ ...options, attempt: '23-2' })).toContain('Healthy');
   expect(health({ ...options, latest: { ...clean, run: { ...run, rule: 'REG-001' } } })).not.toContain('Healthy');
-  const restricted = health({ ...options, complete: false, latest: { ...clean, run: { ...run, restricted: { P0: 1 } } } });
+  expect(health({ ...options, latest: { ...clean, run: { ...run, restricted: { P0: 1 } } } })).not.toContain('Critical');
+  const triage = pendingTriage(undefined, { P0: 1 }, '23-1', undefined);
+  const restricted = health({ ...options, complete: false, latest: { state: { ...clean.state, triage }, run: { ...run, restricted: { P0: 1 } } } });
+  expect(pendingTriage(triage, {}, '24-1', '22-1')).toEqual(triage);
+  expect(pendingTriage(triage, {}, '24-1', '23-1')).toBeUndefined();
+  expect(pendingTriage(triage, { P1: 1 }, '24-1', '23-1')).toEqual({ run: '24-1', severity: 'P1' });
   expect(restricted).toContain('Critical');
   expect(restricted).toContain('| P0 | 0 | — | — | 1 |');
 });
@@ -68,10 +75,19 @@ it('preserves notes on renamed dashboards, does nothing on replay and recovers a
   expect(unpinned.writes.map(args => args[1])).toEqual(['pin']);
 });
 
-it('refuses ambiguous, edited, human-owned, closed or damaged dashboards', () => {
+it('ignores contributor title and marker collisions during both creation and update', () => {
+  const foreign = { ...original, number: 9, user: { login: 'contributor' } };
+  const first = fixture([foreign], []);
+  first.refresh();
+  expect(first.writes.map(args => args[1])).toEqual(['create', 'pin']);
+  const existing = fixture([original, foreign], [7]);
+  existing.refresh();
+  expect(existing.writes[0].slice(0, 3)).toEqual(['issue', 'edit', '7']);
+});
+
+it('refuses ambiguous, edited, closed or damaged dashboards', () => {
   for (const client of [fixture([original, { ...original, number: 9 }], []),
     fixture([original], [], { ...original, body: 'concurrent edit' }),
-    fixture([{ ...original, user: { login: 'maintainer' } }], []),
     fixture([{ ...original, state: 'closed' }], []),
     fixture([{ ...original, body: '<!-- dreaming:health:begin -->\nnotes' }], [])]) {
     expect(() => client.refresh()).toThrow();

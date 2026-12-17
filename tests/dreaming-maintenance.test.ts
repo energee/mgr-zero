@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 
-const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "" };
+const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
   id: "d".repeat(64), rule: "CON-002", concept: "price", paths: ["a.ts"], severity: "P1", confidence: "C3", verdict: "confirmed",
   title: "Do not store model prose", sensitive: false, evidence: [{ path: "a.ts", line: 2 }],
@@ -19,11 +19,15 @@ it("keeps shadow runs read-only for issues and never treats disagreement as a de
   const shadow = advance(plan, [finding], empty, {}, []);
   expect(shadow.eligible).toEqual([]);
   expect(JSON.stringify(shadow.state)).not.toContain(finding.title);
-  expect(shadow.state.coverage).toEqual({ "a.ts": plan.date });
+  expect(shadow.state.coverage).toEqual({ "a.ts": { date: plan.date, blob: "abc" } });
+  expect(dashboard({ ...plan, blobs: { ...plan.blobs, "a.ts": "changed" } }, shadow, {})).toContain("0/2 files");
   for (const change of [{ verdict: "refuted" }, { confidence: "C2" }, { severity: "P4" }, { rule: "DUP-001" }]) {
     expect(advance(plan, [{ ...finding, ...change }], empty, {}, approved).eligible).toEqual([]);
   }
   expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([finding]);
+  const uncertain = advance(plan, [{ ...finding, confidence: "C2", verdict: "uncertain" }], shadow.state, {}, approved);
+  expect(uncertain.state.records[0].status).toBe("verified");
+  expect(uncertain.eligible).toEqual([]);
 });
 
 it("keeps restricted claims out of both artifacts and subsequent issue drafts", () => {
@@ -32,6 +36,11 @@ it("keeps restricted claims out of both artifacts and subsequent issue drafts", 
   expect(bundle.investigation.findings).toEqual([finding]);
   expect(bundle.verification.verdicts).toEqual([{ finding: 0 }]);
   expect(bundle.restricted).toMatchObject({ P0: 1, P1: 1 });
+  expect(bundle.alerts).toMatchObject({ P0: 1, P1: 1 });
+  const uncertain = redact([{ ...finding, severity: "P0", verdict: "refuted" }, { ...finding, sensitive: true, confidence: "C2" }],
+    { findings: [] }, { verdicts: [] });
+  expect(uncertain.restricted).toEqual({ P0: 1, P1: 1 });
+  expect(uncertain.alerts).toEqual({});
   expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
 });
 
@@ -64,6 +73,7 @@ it("round trips metrics in an isolated Git ref without touching working files or
     saveMetrics(cwd, { ...empty, coverage: { "a.ts": plan.date } }, "second", { run: "123-2" });
     expect(loadMetrics(cwd).coverage).toEqual({ "a.ts": plan.date });
     expect(git("show", "dreaming/metrics~1:README.md")).toBe("first");
+    expect(JSON.parse(git("show", "dreaming/metrics:vercel.json")).git.deploymentEnabled).toBe(false);
     expect(git("status", "--porcelain")).toBe("");
     expect(git("branch", "--show-current")).toBe("trunk");
   } finally { rmSync(cwd, { recursive: true, force: true }); }
