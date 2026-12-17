@@ -35,6 +35,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   return (
     <TransfersView
       model={toTransfersViewProps({
+        roles: ctx.roles,
         transfers: transfers.map((t) => ({
           id: t.id,
           transfer_no: t.transfer_no,

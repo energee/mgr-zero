@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommandError, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, type Ctx } from "./registry";
+import { CommandError, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, type Ctx } from "./registry";
 
 defineCommand({
   name: "connect_square", agentHidden: true, description: "Begin administrator consent for a Square seller connection",
@@ -90,22 +90,25 @@ const relatedName = (relation: NamedRelation) => Array.isArray(relation) ? relat
 async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
   if (!rows.length) return [];
   const connectionIds = [...new Set(rows.map((row) => row.connection_id))];
+  const saleIds = rows.map(row => row.id);
+  const orderIds = [...new Set(rows.map(row => row.external_order_id))];
+  const variationIds = [...new Set(rows.flatMap(row => row.external_variation_id === null ? [] : [row.external_variation_id]))];
   const [expectations, locations, catalog, mappings, orderVersions] = await Promise.all([
-    completeRows<PosExpectation>("Square data", start => ctx.db.from("pos_sale_expectations")
+    inChunks(saleIds, chunk => completeRows<PosExpectation>("Square data", start => ctx.db.from("pos_sale_expectations")
       .select("sale_id,expected_bbl,serving_ounces,brand_id,format_id,sku_id,brands(name),formats(name),skus(name),locations(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("sale_id").range(start, start + PAGE_SIZE - 1)),
+      .eq("brewery_id", ctx.breweryId).in("sale_id", chunk).order("sale_id").range(start, start + PAGE_SIZE - 1))),
     completeRows<PosSaleLocation>("Square data", start => ctx.db.from("pos_locations")
       .select("connection_id,external_location_id,external_name", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).order("connection_id").order("external_location_id").range(start, start + PAGE_SIZE - 1)),
-    completeRows<PosCatalogVariation>("Square data", start => ctx.db.from("pos_catalog_variations")
+    inChunks(variationIds, chunk => completeRows<PosCatalogVariation>("Square data", start => ctx.db.from("pos_catalog_variations")
       .select("connection_id,external_item_id,external_variation_id,external_item_name,external_variation_name", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).order("connection_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1)),
-    completeRows<PosMapping>("Square data", start => ctx.db.from("pos_item_mappings")
+      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).in("external_variation_id", chunk).order("connection_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1))),
+    inChunks(variationIds, chunk => completeRows<PosMapping>("Square data", start => ctx.db.from("pos_item_mappings")
       .select("connection_id,external_item_id,external_variation_id,ignored", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).order("connection_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1)),
-    completeRows<PosOrderVersion>("Square data", start => ctx.db.rpc("pos_order_versions", {}, { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds)
-      .order("connection_id").order("external_order_id").range(start, start + PAGE_SIZE - 1)),
+      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).in("external_variation_id", chunk).order("connection_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1))),
+    inChunks(orderIds, chunk => completeRows<PosOrderVersion>("Square data", start => ctx.db.rpc("pos_order_versions", {}, { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in("connection_id", connectionIds).in("external_order_id", chunk)
+      .order("connection_id").order("external_order_id").range(start, start + PAGE_SIZE - 1))),
   ]);
   const expectationBySale = new Map(expectations.map((row) => [row.sale_id, row]));
   const key = (connection: string, variation: string | null) => `${connection}\0${variation ?? ""}`;
@@ -175,35 +178,17 @@ defineQuery({
   },
 });
 
-/**
- * The Square variations Menu asks about: not published by MGR (MGR's own are mapped at publish)
- * and sold at least once. One existence check per candidate variation.
- * ponytail: N small queries, one per hand-made Square item; move into SQL if that list grows large.
- */
-async function sellingNotPublished<T extends { external_variation_id: string }>(ctx: Ctx, rows: T[]) {
-  const owned = await completeRows<{ external_variation_id: string }>("Square data", start =>
-    ctx.db.from("pos_catalog_ownership").select("external_variation_id", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("external_variation_id").range(start, start + PAGE_SIZE - 1));
-  const ownedIds = new Set(owned.map((row) => row.external_variation_id));
-  const candidates = rows.filter((row) => !ownedIds.has(row.external_variation_id));
-  const sold = await Promise.all(candidates.map(async (row) => {
-    const sale = await unwrap(ctx.db.from("pos_sales").select("id")
-      .eq("brewery_id", ctx.breweryId).eq("external_variation_id", row.external_variation_id).eq("fact_status", "accepted").eq("fact_kind", "sale").limit(1));
-    return Boolean(sale?.length);
-  }));
-  return candidates.filter((_, index) => sold[index]);
-}
-
 defineQuery({
   name: "list_pos_variations", description: "List every observed Square variation with queued, ignored, or explicit labeled packaged/poured mapping state; selling keeps only variations MGR did not publish that have an accepted sale",
   input: z.object({
     selling: z.boolean().optional().describe("Keep only variations MGR did not publish (no catalog ownership) that have at least one accepted Square sale"),
   }), roles: ["admin", "warehouse"],
   handler: async (ctx, input) => {
+    const catalog = input.selling ? ctx.db.from("selling_pos_catalog_variations") : ctx.db.from("pos_catalog_variations");
     const [data, mappings] = await Promise.all([
       completeRows<{ external_item_id: string; external_variation_id: string; external_item_name: string | null;
         external_variation_name: string | null; available: boolean }>("Square data", start =>
-        ctx.db.from("pos_catalog_variations").select("external_item_id,external_variation_id,external_item_name,external_variation_name,available", { count: "exact" })
+        catalog.select("external_item_id,external_variation_id,external_item_name,external_variation_name,available", { count: "exact" })
           .eq("brewery_id", ctx.breweryId).order("external_item_id").order("external_variation_id").range(start, start + PAGE_SIZE - 1),
       ),
       completeRows<{ external_item_id: string; external_variation_id: string; sku_id: string | null; format_id: string | null;
@@ -213,8 +198,7 @@ defineQuery({
       ),
     ]);
     const byVariation = new Map(mappings.map((row) => [`${row.external_item_id}\0${row.external_variation_id}`, row]));
-    const rows = input.selling ? await sellingNotPublished(ctx, data) : data;
-    return rows.map((row) => {
+    return data.map((row) => {
       const mapping = byVariation.get(`${row.external_item_id}\0${row.external_variation_id}`);
       return { externalItemId: row.external_item_id, externalVariationId: row.external_variation_id,
         itemName: row.external_item_name, variationName: row.external_variation_name, available: row.available,

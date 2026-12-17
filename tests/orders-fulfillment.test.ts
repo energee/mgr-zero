@@ -2,7 +2,7 @@ import type { Database } from "@/lib/supabase/database";
 import { assert } from "vitest";
 // tests/orders-fulfillment.test.ts — pick → ship → movements + invoice; credit memo; replenishment; needs_restock.
 import { describe, it, expect, beforeAll } from "vitest";
-import { admin, ins, makeBrewery, makeStaff, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers";
+import { orderLineBaseline, admin, ins, makeBrewery, makeStaff, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers"
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -144,12 +144,9 @@ describe("pick and ship", () => {
           p_tracking: null,
           p_request_id: crypto.randomUUID(),
         }),
-        adjusterDb.rpc("adjust_order_lines", {
-          p_order: id,
-          p_lines: [{ sku_id: skuId, qty: 4 }],
-          p_reason_code: "customer_request", p_reason: `concurrent customer change ${attempt}`,
-          p_request_id: crypto.randomUUID(),
-        }),
+        adjusterDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 4 }],
+        p_reason_code: "customer_request", p_reason: `concurrent customer change ${attempt}`,
+        p_request_id: crypto.randomUUID(), }),
       ]);
       expect([ship, adjust].filter((result) => result.error === null)).toHaveLength(1);
       const persisted = await admin.from("orders").select("status,needs_restock").eq("id", id).single();
@@ -198,7 +195,7 @@ describe("pick and ship", () => {
     const id = await confirmedOrder(10);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 10 }], p_request_id: crypto.randomUUID() });
-    await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 6 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 6 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
     let { data: o } = await admin.from("orders").select().eq("id", id).single();
     expect(o!.needs_restock).toBe(true);
     const l2 = await lineOf(id);
@@ -264,7 +261,7 @@ describe("pick and ship", () => {
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 10 }], p_request_id: crypto.randomUUID() });
     const second = await seedCatalog(b.id, { product: "Restock Pils", sku: "Restock Pils 1/2bbl", packageType: "keg", bblPerUnit: 0.5 });
     await priceSku(b.id, { saleChannelId, brandId: second.brandId, formatId: second.formatId, cents: 12000 });
-    const adjusted = await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: second.skuId, qty: 1 }], p_reason_code: "customer_request", p_reason: "added a keg", p_request_id: crypto.randomUUID() });
+    const adjusted = await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: second.skuId, qty: 1 }], p_reason_code: "customer_request", p_reason: "added a keg", p_request_id: crypto.randomUUID() });
     expect(adjusted.error).toBeNull();
     const staged = await admin.from("order_lines").select("qty_picked").eq("order_id", id).eq("sku_id", skuId).single();
     expect((await admin.from("orders").select("status,needs_restock").eq("id", id).single()).data).toEqual({ status: "confirmed", needs_restock: false });
@@ -417,7 +414,7 @@ describe("confirm_restock", () => {
     const id = await confirmedOrder(4);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 4 }], p_request_id: crypto.randomUUID() });
-    await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 2 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 2 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
     const before = await admin.from("inventory_movements").select("id").eq("ref", id);
     const { data, error } = await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() });
     expect(error).toBeNull();
@@ -437,7 +434,7 @@ describe("confirm_restock", () => {
     const id = await confirmedOrder(3);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 3 }], p_request_id: crypto.randomUUID() });
-    await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 1 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 1 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() });
     const adjusted = await lineOf(id);
     expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
     expect(await lineOf(id)).toMatchObject({ qty_ordered: 1, qty_picked: 1 });
@@ -499,9 +496,7 @@ describe("resolve_short_pick", () => {
     expect((await staffDb.rpc("record_pick", {
       p_order: id, p_picks: [{ line_id: line.id, qty_picked: 10 }], p_request_id: crypto.randomUUID(),
     })).error).toBeNull();
-    expect((await staffDb.rpc("adjust_order_lines", {
-      p_order: id, p_lines: [{ sku_id: skuId, qty: 6 }], p_reason_code: "customer_request", p_reason: "customer reduced order", p_request_id: crypto.randomUUID(),
-    })).error).toBeNull();
+    expect((await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 6 }], p_reason_code: "customer_request", p_reason: "customer reduced order", p_request_id: crypto.randomUUID(), })).error).toBeNull();
     const beforeLine = await lineOf(id);
     const beforeOrder = (await admin.from("orders").select().eq("id", id).single()).data;
     const beforeAllocations = (await admin.from("allocations").select().eq("ref", line.id)).data;
@@ -801,8 +796,8 @@ describe("adjust after pick (#811)", () => {
     const r = await staffDb.rpc("record_pick", { p_order: id, p_picks: data!.map((l) => ({ line_id: l.id, qty_picked: Number(l.qty_ordered) })), p_request_id: crypto.randomUUID() });
     expect(r.error).toBeNull();
   };
-  const adjust = (id: string, lines: { sku_id: string; qty: number }[], requestId = crypto.randomUUID()) =>
-    staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: lines, p_reason_code: "customer_request", p_reason: "customer call", p_request_id: requestId });
+  const adjust = (id: string, lines: { sku_id: string; qty: number }[], requestId = crypto.randomUUID(), expectedLines = orderLineBaseline(id)) =>
+    staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: expectedLines, p_lines: lines, p_reason_code: "customer_request", p_reason: "customer call", p_request_id: requestId });
   const orderRow = async (id: string) => (await admin.from("orders").select("status,needs_restock,repick_since").eq("id", id).single()).data!;
 
   it("adding a line sends the order back to confirmed; ship is refused until it is picked", async () => {
@@ -1039,7 +1034,7 @@ describe("adjust after pick (#811)", () => {
   it("dropping a counted line flags restock and stays picked", async () => {
     const id = await confirmedOrder(10);
     const base = await lineOf(id);
-    await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() });
     expect(base.id).toBeTruthy();
     await pickAll(id);
     expect((await adjust(id, [{ sku_id: skuId, qty: 10 }])).error).toBeNull();
@@ -1048,7 +1043,7 @@ describe("adjust after pick (#811)", () => {
 
   it("a short-counted line left unchanged does not reopen the order", async () => {
     const id = await confirmedOrder(10);
-    await staffDb.rpc("adjust_order_lines", { p_order: id, p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() });
     const ipa = await lineFor(id, skuId), pils = await lineFor(id, pilsSkuId);
     expect((await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: ipa.id, qty_picked: 7 }], p_request_id: crypto.randomUUID() })).error).toBeNull();
     expect((await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: pils.id, qty_picked: 5 }], p_request_id: crypto.randomUUID() })).error).toBeNull();
@@ -1102,8 +1097,9 @@ describe("adjust after pick (#811)", () => {
     const id = await confirmedOrder(10);
     await pickAll(id);
     const requestId = crypto.randomUUID();
-    const first = await adjust(id, [{ sku_id: skuId, qty: 20 }], requestId);
-    const second = await adjust(id, [{ sku_id: skuId, qty: 20 }], requestId);
+    const expectedLines = orderLineBaseline(id);
+    const first = await adjust(id, [{ sku_id: skuId, qty: 20 }], requestId, expectedLines);
+    const second = await adjust(id, [{ sku_id: skuId, qty: 20 }], requestId, expectedLines);
     expect(first.error).toBeNull();
     expect(second.error).toBeNull();
     expect(second.data).toEqual(first.data);

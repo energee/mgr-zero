@@ -50,9 +50,16 @@ export function syncResultMessage(kind: string, result: unknown, requestId: stri
     return `${kind} sync superseded · attempt ${requestId}. The ${kind.toLowerCase()} was not refreshed. Start a new sync.`;
   }
   const complete = kind === "Catalog"
-    ? Number.isSafeInteger(row.locations) && Number.isSafeInteger(row.variations)
+    ? catalogSyncCompleted(row)
     : kind === "Sales" && row.complete === true;
   return complete ? `${kind} sync complete · attempt ${requestId}` : null;
+}
+
+/** A superseded catalog read answered successfully but did not refresh the catalog. */
+export function catalogSyncCompleted(result: unknown): boolean {
+  if (!result || typeof result !== "object") return false;
+  const row = result as Record<string, unknown>;
+  return row.superseded !== true && Number.isSafeInteger(row.locations) && Number.isSafeInteger(row.variations);
 }
 
 export function syncFailureMessage(kind: string, failure: CommandFailureDetail | null, requestId: string | null) {

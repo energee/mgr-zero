@@ -99,7 +99,7 @@ describe("customer keg balance", () => {
       rows: { pool_id: string; keg_size: string; kegs_out: number; deposit_cents: number }[];
     };
     // Never invoiced a deposit: nothing to reconcile, so no mismatch (#577).
-    expect(balance.rows).toEqual([{ customer_id: customerId, pool_id: pool.id, pool_name: "House", keg_size: "half_bbl", kegs_out: 3, kegs_on_deposit: 0, deposit_cents: 0, mismatch: false }]);
+    expect(balance.rows).toEqual([{ customer_id: customerId, pool_id: pool.id, pool_name: "House", pool_active: true, keg_size: "half_bbl", kegs_out: 3, kegs_on_deposit: 0, deposit_cents: 0, mismatch: false }]);
 
     // Shipping and returning do not change the fleet; they move kegs to and
     // from the customer. The bin, though, physically holds 7.

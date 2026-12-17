@@ -23,14 +23,27 @@ order that is below zero. Setting a standing allocation returns
 SKU below zero; a release never warns. These are soft warnings. The write still
 succeeds, because the brewery, not the API, decides whether to oversell.
 
+For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line
+IDs to their `qty_ordered` values from the order you reviewed. Take each `id` and
+`qty_ordered` from the `lines` that `get_order` returns, with the IDs exactly as it
+returns them. The command compares
+it under the order lock before replacing any lines. A changed or missing baseline
+returns `conflict` (409); reload and review before sending a new request.
+Exact completed legacy requests without this field still replay unchanged.
+
+`record_pick` refuses a deleted or foreign order-line ID with `conflict` (409).
+None of the counts or the pick event save; reload Pick and review the remaining
+lines before retrying.
+
 `resolve_short_pick` adjusts one line counted below ordered, so send a count above
 zero and below the line's ordered quantity. A zero count is refused with
 `bad_request` and the message `adjust the order lines to drop a line entirely`.
 A count at or above ordered is refused with `bad_request` as `line is not short`.
 A blank reason is rejected with `invalid_input`. An order that is not confirmed or
 picked is refused, and so is a line whose staged beer still waits for put-back.
-On success the line and its allocation shrink to the count, and the missing
-quantity is cancelled, not carried as an owed remainder.
+On success the line, its allocation, and its frozen order-deposit quantity shrink
+to the count, without changing the per-keg deposit price. The missing quantity is
+cancelled, not carried as an owed remainder.
 
 Shipping is one transaction: inventory movements, allocation fulfilment and
 (unless deferred) the invoice, returning `{ order_id, invoice_id }`.
@@ -87,6 +100,7 @@ Replace lines on a submitted/confirmed/picked order; a submitted order holds no 
 | --- | --- | --- |
 | `orderId` | uuid | yes |
 | `lines` | array of object | yes |
+| `expectedLines` | record of number | no |
 | `reasonCode` | short or damaged or customer_request or brewery_error or other | no |
 | `reason` | string | no |
 
@@ -94,7 +108,7 @@ Replace lines on a submitted/confirmed/picked order; a submitted order holds no 
 curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
-  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "adjust_order_lines", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000", "lines": [ { "skuId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ], "reasonCode": "short" } }'
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "adjust_order_lines", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000", "lines": [ { "skuId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ], "expectedLines": { "00000000-0000-0000-0000-000000000000": 1 }, "reasonCode": "short" } }'
 ```
 
 ## cancel_order [#cancel_order]

@@ -39,7 +39,8 @@ export function useLineQuantities(orderId: string, lines: Line[], onSaved?: (dat
   const [added, setAdded] = useState<AddedLine[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
   const [reasonCode, setReasonCode] = useState("");
-  const kept = lines.filter((l) => !removed.includes(l.id));
+  const [reviewedLines] = useState(lines);
+  const kept = reviewedLines.filter((l) => !removed.includes(l.id));
   const changed = added.length > 0 || removed.length > 0 || kept.some((l) => qtys[l.id] !== String(Number(l.qty_ordered)));
   // Each kept or added line's quantity correction by line key; any one holds Save lines.
   const qtyErrors = Object.fromEntries([...kept.map((l) => l.id), ...added.map((l) => l.key)]
@@ -68,7 +69,7 @@ export function useLineQuantities(orderId: string, lines: Line[], onSaved?: (dat
       if (added.some((l) => !l.skuId)) { action.setError("Choose a SKU for each added line, or remove it."); return; }
       // A blank quantity is held above with its line's correction, never dropped:
       // adjust_order_lines replaces every line, so dropping it would remove the SKU (#433).
-      void action.run("adjust_order_lines", { orderId, ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
+      void action.run("adjust_order_lines", { orderId, expectedLines: Object.fromEntries(reviewedLines.map(line => [line.id, Number(line.qty_ordered)])), ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
         ...kept.map((l) => ({ skuId: l.sku_id, qty: Number(qtys[l.id]) })),
         ...added.map((l) => ({ skuId: l.skuId, qty: Number(qtys[l.key]) })),
       ] }, onSaved);

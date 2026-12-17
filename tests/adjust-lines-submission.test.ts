@@ -57,19 +57,19 @@ describe("order line edit submit boundaries", () => {
     submit({ reason: " \tPallet dropped\n ", code: "damaged" });
     expect(harness.run).toHaveBeenCalledOnce();
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["adjust_order_lines", {
-      orderId: "order", reasonCode: "damaged", reason: "Pallet dropped", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }],
+      orderId: "order", expectedLines: { line: 5, gone: 1 }, reasonCode: "damaged", reason: "Pallet dropped", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }],
     }]);
   });
 
   it("leaves a blank note out", () => {
     submit({ reason: "  ", code: "short" });
-    expect(harness.run.mock.calls[0][1]).toEqual({ orderId: "order", reasonCode: "short", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }] });
+    expect(harness.run.mock.calls[0][1]).toEqual({ orderId: "order", expectedLines: { line: 5, gone: 1 }, reasonCode: "short", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }] });
   });
 
   it("leaves a removed line out and sends an added one with its quantity", () => {
     submit({ qtys: { line: "5", gone: "1", n1: "3" }, reason: "Swap", added: [{ key: "n1", skuId: "new" }], removed: ["gone"] });
     expect(harness.run.mock.calls[0][1]).toEqual({
-      orderId: "order", reasonCode: "customer_request", reason: "Swap", lines: [{ skuId: "sku", qty: 5 }, { skuId: "new", qty: 3 }],
+      orderId: "order", expectedLines: { line: 5, gone: 1 }, reasonCode: "customer_request", reason: "Swap", lines: [{ skuId: "sku", qty: 5 }, { skuId: "new", qty: 3 }],
     });
   });
 
@@ -96,10 +96,10 @@ describe("order line edit submit boundaries", () => {
   });
 });
 
-/** The Pickup switch's state, after useLineQuantities' five: seeded from the order, held locally so a click
+/** The Pickup switch's state, after useLineQuantities' six: seeded from the order, held locally so a click
  *  between the save and its refresh sends the new value, not the server's old one. */
 function pickupSwitch(local?: boolean) {
-  harness.values = [{ line: "5", gone: "1" }, "", [], [], "", ...(local === undefined ? [] : [local])];
+  harness.values = [{ line: "5", gone: "1" }, "", [], [], "", lines, ...(local === undefined ? [] : [local])];
   harness.setters = [];
   const form = OrderLinesEditor({
     orderId: "order", lines, editable: true, skus: [], warnings: [], onSaved: vi.fn(),
@@ -116,8 +116,8 @@ describe("order pickup switch", () => {
     expect(pickup.value).toBe(false);
     pickup.onChange(true);
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["set_order_pickup", { orderId: "order", pickup: true }]);
-    expect(harness.setters[5]).not.toHaveBeenCalled();
+    expect(harness.setters[6]).not.toHaveBeenCalled();
     harness.run.mock.calls[0][2]();
-    expect(harness.setters[5]).toHaveBeenCalledWith(true);
+    expect(harness.setters[6]).toHaveBeenCalledWith(true);
   });
 });

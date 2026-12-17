@@ -19,7 +19,7 @@ function correction(issue: InputIssue): string {
   if (field === "email") return "Use a complete email address, such as name@example.com.";
   if (field === "country") return "Choose a country.";
   if (field === "saleChannelId") return "Choose a sale channel.";
-  if (field === "leadTimeDays") return "Use a whole number of days, zero or more.";
+  if (field === "leadTimeDays") return "Use a whole number of business days, zero or more.";
   if (issue.code === "too_small") return "Enter a value for this field.";
   return "Check this value and try again.";
 }

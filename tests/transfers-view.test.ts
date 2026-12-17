@@ -6,14 +6,24 @@ import { countDefaultBin } from "../lib/mgr/cycle-count-view";
 import { newTransferDraft } from "./fixtures/transfers";
 import { toNewTransferViewProps } from "../lib/mgr/new-transfer-view";
 import { transferDetailSubmitted } from "./fixtures/transfers";
-import { toTransferDetailViewProps, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
+import { toTransferDetailViewProps, transferReceiveReason, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { toTransfersViewProps } from "../lib/mgr/transfers-view";
+import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 
 describe("transfer lifecycle", () => {
   it.each(["submitted", "picked", "in_transit"])("keeps %s transfers receivable", status => {
     const model = toTransferDetailViewProps({ ...transferDetailSubmitted, transfer: { ...transferDetailSubmitted.transfer, status } });
     expect(model.nextVerb).toBeDefined();
     expect(model.received).toBe(false);
+  });
+
+  it("keeps Sales read-only and permits combined Warehouse memberships", () => {
+    const snapshot = { ...transferDetailSubmitted, roles: ["sales"] };
+    expect(toTransferDetailViewProps(snapshot).nextVerb).toBeUndefined();
+    expect(toTransfersViewProps({ transfers: [{ ...snapshot.transfer, line_count: 2 }], roles: ["sales"] }).rows[0].verb).toBeUndefined();
+    expect(toTransferDetailViewProps({ ...snapshot, roles: ["sales", "warehouse"] }).nextVerb).toBe("Receive");
+    const routed = toTransferDetailViewProps({ ...snapshot, roles: ["warehouse"], transfer: { ...snapshot.transfer, deliveries: [{ delivered_at: null }] } });
+    expect(routed.cancelBlockedReason).toContain("before cancelling");
   });
 
   it.each(["received", "cancelled"])("removes the next action from %s transfers in both list and detail", status => {
@@ -27,6 +37,27 @@ describe("transfer lifecycle", () => {
 });
 
 describe("transfer source allocation", () => {
+  it("caps a receipt at the requested quantity without turning a zero pick into a full receipt", () => {
+    expect(stockTransferReceiptQty(2, 3)).toBe(2);
+    expect(stockTransferReceiptQty(2, 1)).toBe(1);
+    expect(stockTransferReceiptQty(2, 0)).toBe(0);
+    expect(stockTransferReceiptQty(2, null)).toBe(2);
+  });
+
+  it("requires an exact valid source allocation before receiving, including material precision", () => {
+    const source = { lotId: "lot", name: "Malt", lotCode: "M", qty: 10 };
+    const lines: TransferSourceLine[] = [{ id: "line", qty: 0.3, step: 0.0001, sources: [source, { ...source, lotId: null }] }];
+    expect(transferReceiveReason(lines, { line: { lot: "0.1", "": "0.2" } })).toBeNull();
+    expect(transferReceiveReason(lines, { line: { lot: "0.3", "": "-1" } })).toContain("nonnegative");
+    expect(transferReceiveReason(lines, { line: { lot: "0.30001" } })).toContain("4 decimal places");
+    expect(transferReceiveReason(lines, { line: { lot: "1e2" } })).toContain("exponent");
+    expect(transferReceiveReason(lines, { line: { lot: "NaN" } })).toContain("nonnegative");
+    expect(transferReceiveReason(lines, { line: { lot: "" } })).toContain("totaling 0.3");
+    expect(transferReceiveReason([{ ...lines[0], qty: 11, sources: [source] }], {})).toContain("only 10");
+    expect(transferReceiveReason([{ ...lines[0], qty: 1.2345, sources: [source] }], {})).toBeNull();
+    expect(transferReceiveReason([{ ...lines[0], step: 0.01, qty: 1.2345, sources: [source] }], {})).toContain("2 decimal places");
+  });
+
   it("prefills only a sole source and preserves explicit clearing and zero", () => {
     expect(transferSourceQty(undefined, 1, 2.5)).toBe("2.5");
     expect(transferSourceQty(undefined, 2, 2.5)).toBe("");

@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { CommandForm } from "@/components/mgr/command-form";
 import { ReattributeLossView, type LossReviewPhase } from "@/components/mgr/views/reattribute-loss";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
-import { command, CommandResponseError } from "@/lib/commands/client";
-import { canRetireCommandFailure } from "@/lib/commands/failure";
+import { classifyCommandFailure, command } from "@/lib/commands/client";
 import type { LossReview } from "@/lib/commands/compliance";
 import { lossReviewReason, remainingAmountText, type LossTarget } from "@/lib/mgr/monthly-compliance-view";
+import { lossFullyAllocated } from "@/lib/mgr/reporting-workflow";
 
 type Payload = { adjustmentId: string; bbl: string; classification: LossTarget; destinationState?: string };
 
@@ -25,10 +25,13 @@ export function LossReviewForm({ loss }: { loss: LossReview }) {
   const [phase, setPhase] = useState<LossReviewPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef<string | null>(null);
+  const inFlight = useRef(false);
   const payload = useRef<Payload | null>(null);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
+    if (inFlight.current || (phase !== "idle" && phase !== "unknown")) return;
     const retrying = phase === "unknown";
     if (!retrying) {
       const reason = lossReviewReason(amount, loss.remaining_bbl, target, state);
@@ -37,6 +40,7 @@ export function LossReviewForm({ loss }: { loss: LossReview }) {
       payload.current = { adjustmentId: loss.adjustment_id, bbl: amount, classification: target, ...(target === "sample" ? { destinationState: state } : {}) };
     }
     if (!requestId.current || !payload.current) return;
+    inFlight.current = true;
     setError(null); setPhase("submitting");
     try {
       await command(breweryId, "reattribute_loss", payload.current, requestId.current, expectedContext.current);
@@ -44,14 +48,16 @@ export function LossReviewForm({ loss }: { loss: LossReview }) {
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not save this allocation";
       setError(message);
-      if (cause instanceof CommandResponseError && canRetireCommandFailure(cause.status, retrying, cause.code)) {
+      if (classifyCommandFailure(cause, retrying).kind === "definitive") {
         requestId.current = null; payload.current = null; setPhase("idle");
       } else setPhase("unknown");
+    } finally {
+      inFlight.current = false;
     }
   }
 
   function changeOpen(next: boolean) {
-    if (!next && (phase === "submitting" || phase === "unknown")) return;
+    if (!next && (inFlight.current || phase === "unknown")) return;
     setOpen(next);
     // Open with the whole remainder, read now so a refreshed remainder is never stale.
     if (next) { setAmount(remainingAmountText(loss.remaining_bbl)); return; }
@@ -59,7 +65,7 @@ export function LossReviewForm({ loss }: { loss: LossReview }) {
     requestId.current = null; payload.current = null;
   }
 
-  return <CommandForm title="Reattribute loss" trigger={<Button size="sm" variant="outline" disabled={Number(loss.remaining_bbl) === 0}>Reattribute loss</Button>} open={open} onOpenChange={changeOpen}>
+  return <CommandForm title="Reattribute loss" trigger={<Button size="sm" variant="outline" disabled={lossFullyAllocated(loss)}>Reattribute loss</Button>} open={open} onOpenChange={changeOpen}>
     <ReattributeLossView loss={loss} amount={amount} target={target} state={state} phase={phase} error={error}
       onAmount={setAmount} onTarget={setTarget} onState={setState} onSubmit={submit} />
   </CommandForm>;

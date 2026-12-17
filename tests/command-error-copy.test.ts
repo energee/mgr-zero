@@ -11,6 +11,11 @@ it("gives a non-Error rejection customer copy", () => {
   }
 });
 
+it("does not turn a previously uncertain write into a definitive failure after a retry", () => {
+  const refusal = Object.assign(new Error("Permission changed"), { status: 403 });
+  expect(classifyCommandFailure(refusal).kind).toBe("definitive");
+  expect(classifyCommandFailure(refusal, true).kind).toBe("unknown");
+});
 it("distinguishes known first refusals from genuinely ambiguous server outcomes", () => {
   for (const [status, code] of [[400, "validation_error"], [422, "invite_email_invalid"], [429, "rate_limited"], [429, "invite_rate_limited"], [503, "admission_unavailable"]] as const) {
     expect(classifyCommandFailure(Object.assign(new Error("Refused"), { status, code })).kind).toBe("definitive");

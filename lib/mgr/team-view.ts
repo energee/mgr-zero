@@ -3,6 +3,7 @@
 import type { PendingInvitation, TeamMember } from "@/lib/commands/invites";
 import { formatDate } from "@/lib/date-format";
 import { sentenceCase, staffRolesLabel } from "@/lib/mgr/labels";
+import { staffInvitationState } from "@/lib/mgr/administration-workflow";
 
 export type TeamRowView = {
   key: string;
@@ -34,4 +35,4 @@ export const toPendingInvitationRows = (invitations: PendingInvitation[], timeZo
 /** A new-account invitee is a member who has not signed in yet; Team shows them beside the
  *  existing-account invitations, sent on the day their membership was created. */
 export const toInvitedMemberRows = (members: TeamMember[], timeZone: string): PendingInvitationRowView[] =>
-  members.filter((m) => m.invited).map((m) => ({ key: m.userId, email: m.email, detail: `${staffRolesLabel(m.roles)} · Sent ${formatDate(m.createdAt, timeZone)}` }));
+  members.filter((m) => staffInvitationState(m.invited) === "first_sign_in_pending").map((m) => ({ key: m.userId, email: m.email, detail: `${staffRolesLabel(m.roles)} · Sent ${formatDate(m.createdAt, timeZone)}` }));

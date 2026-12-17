@@ -8,9 +8,10 @@ import { money } from "./money";
 import { orderLineCents } from "./order-view";
 import { shipToLine } from "./ship-to-view";
 import { buyerStatus } from "./order-status";
-import { invoiceCurrentState, invoiceCurrentTotalCents } from "./invoice-state";
+import { invoiceCurrentTotalCents } from "./invoice-state";
 import { portalInvoiceStatus } from "./portal-invoice-view";
 import { changedAfterConfirmText, type OrderLineChange } from "./order-changes-view";
+import { buyerOrderAction } from "./commerce-workflow";
 
 export type PortalOrderLineView = {
   key: string;
@@ -112,7 +113,7 @@ export type PortalOrderChange = { id: string; created_at: string; reason_code: s
 /** Map a portal_order payload onto PortalOrderView. */
 export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
   const invoice = shipment?.invoices.find((v) => v.kind === "invoice");
-  const invoiceState = invoice ? invoiceCurrentState(invoice) : null;
+  const invoiceStatus = invoice ? portalInvoiceStatus(invoice) : null;
   const ship = order.ship_tos;
   const shortLines = lines.filter((line) => line.qty_shipped !== null && Number(line.qty_shipped) < Number(line.qty_ordered));
   const unshipped = shortLines.reduce((sum, line) => sum + Number(line.qty_ordered) - Number(line.qty_shipped), 0);
@@ -146,15 +147,15 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     shortageExplanation: shortLines.length
       ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
       : undefined,
-    invoice: invoice
+    invoice: invoice && invoiceStatus
       ? {
         title: docNo("INV", invoice.invoice_no, "Invoice"),
-        detail: portalInvoiceStatus(invoice).toLowerCase(),
+        detail: invoiceStatus.toLowerCase(),
         amount: money(invoiceCurrentTotalCents(invoice, invoice.invoice_lines.reduce((n, x) => n + x.amount_cents, 0))),
         href: `/portal/invoices/${invoice.id}`,
-        paid: invoiceState === "paid",
+        paid: invoiceStatus === "Paid",
       }
       : undefined,
-    reorder: order.status === "shipped",
+    reorder: buyerOrderAction(order) === "reorder",
   };
 }
