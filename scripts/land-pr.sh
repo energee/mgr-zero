@@ -139,25 +139,40 @@ fi
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$b")" ] || { echo "push did not land"; exit 5; }
 head=$(git rev-parse HEAD); echo "pushed $head"
 
-# Checks that have not registered yet cannot fail, so wait for this commit's run.
-ci_run() { gh run list --workflow ci.yml --branch "$b" --limit 10 --json headSha --jq "[.[]|select(.headSha==\"$head\")]|length"; }
-for _ in $(seq 40); do [ "$(ci_run)" != 0 ] && break; sleep 15; done
-[ "$(ci_run)" != 0 ] || { echo "no CI run for $head"; exit 8; }
+# A run may be registered before any checks appear on the PR.
+for attempt in {1..40}; do
+  run=$(gh run list --workflow ci.yml --event pull_request --branch "$b" --commit "$head" \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty') || exit 1
+  [ -z "$run" ] || break
+  [ "$attempt" = 40 ] || sleep 15
+done
+[ -n "$run" ] || { echo "no CI run for $head"; exit 8; }
 
 for attempt in 1 2 3; do
-  gh pr checks "$n" --watch --interval 30 >/dev/null 2>&1
-  # Vercel previews are manual; CI is the merge gate.
-  bad=$(gh pr checks "$n" 2>/dev/null | awk -F'\t' '$2=="fail" && $1!="Vercel"{print $1" "$4}')
-  [ -z "$bad" ] && break
-  run=$(echo "$bad" | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)
-  failed=$([ -n "$run" ] && gh run view "$run" --log-failed 2>/dev/null)
-  # Rerun only when the failure is infra (Docker Hub rate limit, port clash, container start).
-  if [ "$attempt" -lt 3 ] && echo "$failed" | grep -qE "toomanyrequests|port is already allocated|failed to start container" \
-     && ! echo "$failed" | grep -qE "AssertionError| FAIL "; then
-    echo "infra failure, rerunning $run"; gh run rerun "$run" --failed >/dev/null; sleep 60; continue
+  if gh run watch "$run" --exit-status --interval 30 >/dev/null; then
+    passed=$(gh run view "$run" --json headSha,conclusion,jobs \
+      --jq ".headSha == \"$head\" and .conclusion == \"success\" and any(.jobs[]; .name == \"test\" and .conclusion == \"success\")") || exit 1
+    [ "$passed" = true ] || { echo "CI run $run did not pass test for $head"; exit 4; }
+    break
   fi
-  echo "CI FAIL:"; echo "$bad"; exit 4
+  # Rerun only when the failure is infra (Docker Hub rate limit, port clash, container start).
+  failed=$(gh run view "$run" --log-failed) || exit 4
+  if [ "$attempt" -lt 3 ] && grep -qE "toomanyrequests|port is already allocated|failed to start container" <<< "$failed" \
+     && ! grep -qE "AssertionError| FAIL " <<< "$failed"; then
+    echo "infra failure, rerunning $run"
+    gh run rerun "$run" --failed || exit 4
+    sleep 60
+    continue
+  fi
+  echo "CI failed: gh run view $run"; exit 4
 done
+# Preserve the other PR checks without requiring a manual Vercel preview.
+bad=$(gh pr view "$n" --json statusCheckRollup --jq '
+  .statusCheckRollup[] | select((.name // .context) != "Vercel")
+  | (.conclusion // .state) as $status
+  | select($status != "SUCCESS" and $status != "SKIPPED" and $status != "NEUTRAL")
+  | .name // .context') || exit 1
+[ -z "$bad" ] || { echo "PR checks not green: $bad"; exit 4; }
 echo "CI green"
 
 if [ "$do_merge" = --merge ]; then

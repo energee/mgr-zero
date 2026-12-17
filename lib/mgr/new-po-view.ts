@@ -3,7 +3,8 @@
 // line and PO totals, what its Save draft still needs, and how its label lines
 // start and read against the label quantity break.
 import { addBusinessDays } from "@/lib/mgr/business-days";
-import { decimalsError, dollarsInput, per1000, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { centsPer1000, decimalsError, dollarsInput, per1000, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { fromPacks } from "@/lib/mgr/pack-qty";
 import { plural } from "@/lib/mgr/plural";
 import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -23,7 +24,7 @@ export type NewPoViewModel = {
   vendor: string;
   vendors: { id: string; name: string }[];
   /** `label`: the material is a beer's label (list_materials), so its cost box shows the price per 1,000. */
-  materials: { id: string; name: string; purchase_uom: string; lot_tracked: boolean; label?: boolean }[];
+  materials: { id: string; name: string; purchase_uom: string; purchase_uom_factor?: number; lot_tracked: boolean; label?: boolean }[];
   expected: string;
   /** Under Expected, while it still holds the vendor's lead-time prefill (leadTimeNote). */
   expectedNote?: string;
@@ -66,21 +67,27 @@ export type LabelPrices = { label_price_per_1000_cents: number | null; label_bre
 /** A note when an order's label lines are priced against the quantity break, counted across every label line as
  *  the vendor counts it: under the break, the lines priced at the break price; at or over it, the lines priced
  *  above it. Undefined with no break, or when every label line's price matches its side of the break.
- *  `costCents` is the line's price per label; a line without one is not counted as mispriced. */
-export function labelBreakNote(prices: LabelPrices, lines: { qty: number; costCents: number | null | undefined; label?: boolean }[]): string | undefined {
+ *  Quantities and costs are in purchase units. An unpriced line counts toward the break but not as mispriced. */
+export function labelBreakNote(prices: LabelPrices, lines: { qty: number; costCents: number | null | undefined; label?: boolean; factor?: number }[]): string | undefined {
   const { label_price_per_1000_cents: regular, label_break_qty: breakQty, label_break_price_per_1000_cents: breakPrice } = prices;
   if (regular === null || breakQty === null || breakPrice === null) return undefined;
-  const labels = lines.filter(line => line.label);
-  const total = labels.reduce((sum, line) => sum + (Number.isFinite(line.qty) ? line.qty : 0), 0);
-  const priced = (line: { costCents: number | null | undefined }) => (line.costCents == null || !Number.isFinite(line.costCents) ? undefined : Math.round(line.costCents * 1000));
-  const lead = `${total.toLocaleString("en-US")} labels is`, at = `the ${breakQty.toLocaleString("en-US")} break`;
-  const are = (n: number) => `${plural(n, "line")} ${n === 1 ? "is" : "are"}`;
-  if (total < breakQty) {
-    const n = labels.filter(line => priced(line) === breakPrice).length;
-    return n ? `${lead} under ${at}. ${are(n)} priced at the break price; the regular price is ${per1000(regular / 1000)}.` : undefined;
+  let total = 0, atBreak = 0, aboveBreak = 0;
+  for (const { label, qty, costCents, factor = 1 } of lines) {
+    if (!label) continue;
+    if (Number.isFinite(qty)) total = fromPacks(qty, total, factor);
+    const price = centsPer1000(costCents, factor);
+    if (price === breakPrice) atBreak++;
+    if (price !== undefined && price > breakPrice) aboveBreak++;
   }
-  const n = labels.filter(line => (priced(line) ?? 0) > breakPrice).length;
-  return n ? `${lead} at or over ${at}. ${are(n)} priced above the break price of ${per1000(breakPrice / 1000)}.` : undefined;
+  const under = total < breakQty;
+  const count = under ? atBreak : aboveBreak;
+  if (!count) return undefined;
+  const lead = `${total.toLocaleString("en-US", { maximumFractionDigits: 4 })} labels is`;
+  const at = `the ${breakQty.toLocaleString("en-US")} break`;
+  const linesPriced = `${plural(count, "line")} ${count === 1 ? "is" : "are"} priced`;
+  return under
+    ? `${lead} under ${at}. ${linesPriced} at the break price; the regular price is ${per1000(regular / 1000)}.`
+    : `${lead} at or over ${at}. ${linesPriced} above the break price of ${per1000(breakPrice / 1000)}.`;
 }
 
 /** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */

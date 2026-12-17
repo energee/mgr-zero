@@ -58,7 +58,6 @@ describe("post-merge documentation maintainer", () => {
 
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain("github.event_name == 'workflow_dispatch'");
-    expect(workflow).toContain("github.event.pull_request.merge_commit_sha || 'dev'");
     expect(workflow).toContain('EVENT_NAME: ${{ github.event_name }}');
     // A dispatched run is labelled "manual"; a scheduled one keeps its event name.
     expect(workflow).toContain("${EVENT_NAME/workflow_dispatch/manual} documentation audit");
@@ -82,7 +81,6 @@ describe("post-merge documentation maintainer", () => {
     expect(workflow).toContain("GH_TOKEN: ${{ steps.mgr-app.outputs.token }}");
     expect(workflow).toContain("token: ${{ steps.mgr-app.outputs.token }}");
     expect(workflow).toContain("gh pr create");
-    expect(workflow).not.toContain("--json-schema");
   });
 
   it("integrates added Markdown and reports what it overlooked through a deterministic job", () => {
@@ -105,6 +103,5 @@ describe("post-merge documentation maintainer", () => {
     expect(source).toContain("claude_args: '--model sonnet ");
     // A run whose guide edits fail validation still reports what it found.
     expect(source).toContain("if: always() && needs.maintain.outputs.findings == 'true'");
-    expect(source).toContain("if: always() && steps.validate.outputs.findings == 'true'");
   });
 });

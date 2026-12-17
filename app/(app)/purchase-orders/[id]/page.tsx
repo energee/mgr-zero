@@ -108,6 +108,8 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
       }).join(" · "),
     })),
     email: draftEmail(po),
-    breakNote: labelPrices ? labelBreakNote(labelPrices, po.lines.map(line => ({ qty: line.qty_ordered, costCents: line.unit_cost_cents, label: Boolean(line.material?.label_for) }))) : undefined,
+    breakNote: labelPrices ? labelBreakNote(labelPrices, po.lines.map(line => ({
+      qty: line.qty_ordered, costCents: line.unit_cost_cents, label: Boolean(line.material?.label_for), factor: line.material?.purchase_uom_factor ?? 1,
+    }))) : undefined,
   }} />;
 }

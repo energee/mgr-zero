@@ -31,6 +31,31 @@ it("scores a blind hit once, separates severity errors from misses and excludes 
   expect(result).toMatchObject({ detected: 1, total: 2, correctSeverity: 0, falsePositives: 1, unmatched: 1 });
 });
 
+it("requires one verified finding to cite both implementations, not two unrelated claims", () => {
+  const key = { cases: [{ name: "Conflicting totals", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P1",
+    requires: [{ path: "b.ts", lines: [6, 7] }] }] };
+  const peer = { path: "b.ts", line: 7 };
+  const other = { ...finding, paths: ["b.ts"], evidence: [peer] };
+  expect(evaluate(key, [finding, other]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, { ...peer, line: 5 }] }]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
+});
+
+it("counts a false alarm on intentional differences without treating controls as defects", () => {
+  const control = { cases: [], controls: ["a.ts", "b.ts"] };
+  const clean = { ...evaluate(control, []), restricted: {} };
+  const alarm = { ...evaluate(control, [{ ...finding, paths: ["a.ts", "b.ts"] }]), restricted: {} };
+  const hit = { ...evaluate([{ path: "a.ts", lines: [2], rule: finding.rule, severity: "P1" }], [finding]), restricted: {} };
+  const text = summary([
+    { name: "Difference", control: true, scores: [clean, alarm, { ...clean, restricted: { P2: 1 } }] },
+    { name: "Wrong total", severity: "P1", scores: [hit, null, null] },
+  ]);
+  expect(text).toContain("4/6 trials");
+  expect(text).toContain("Detected **1/1 (100%)** · Missed **0**");
+  expect(text).toContain("False positives on controls **1** · Scored precision **1/2 (50%)**");
+  expect(text).toContain("| Difference | Clean | Clean | False positive | Withheld | — |");
+});
+
 it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
@@ -137,9 +162,9 @@ it("keeps shadow runs read-only for issues and never treats disagreement as a de
   expect(shadow.state.coverage).toEqual({ "a.ts": { date: plan.date, blob: "abc" } });
   expect(dashboard({ ...plan, blobs: { ...plan.blobs, "a.ts": "changed" } }, shadow, {})).toContain("0/2 files");
   for (const change of [{ verdict: "refuted" }, { confidence: "C2" }, { severity: "P4" }, { rule: "DUP-001" }]) {
-    expect(advance(plan, [{ ...finding, ...change }], empty, {}, approved).eligible).toEqual([]);
+    expect(advance(plan, [{ ...finding, streak: 3, ...change }], empty, {}, approved).eligible).toEqual([]);
   }
-  expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([finding]);
+  expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([]);
   const uncertain = advance(plan, [{ ...finding, confidence: "C2", verdict: "uncertain" }], shadow.state, {}, approved);
   expect(uncertain.state.records[0].status).toBe("verified");
   expect(uncertain.eligible).toEqual([]);
@@ -159,6 +184,29 @@ it("keeps restricted claims out of both artifacts and subsequent issue drafts", 
   expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
 });
 
+it("retains the prior decision and issue when a duplicate gets its first source fingerprint", () => {
+  const original = { ...finding, rule: "DUP-003" };
+  const prior = advance(plan, [original], empty, {}, []).state;
+  const previous = { ...prior, records: [{ ...prior.records[0], issue: 17 }] };
+  const next = { ...original, conceptId: original.id, id: "source" };
+  const result = advance(plan, [next], previous, { [original.id]: "intentional" }, [original.rule]);
+  expect(result.eligible).toEqual([]);
+  expect(result.added.size).toBe(0);
+  expect(result.state.records).toMatchObject([{ id: "source", status: "intentional", issue: 17 }]);
+});
+
+it("collapses historical pair copies without losing linked decisions or the first observation", () => {
+  const prior = advance(plan, [finding], empty, {}, []).state.records[0];
+  const records = [prior, { ...prior, id: "ab", issue: 17 }, { ...prior, id: "bc", firstSeen: "2026-01-02" }];
+  const next = { ...finding, pairIds: ["ab", "bc"], streak: 3 };
+  const result = advance(plan, [next], { records, coverage: {} }, { ab: "intentional" }, approved);
+  expect(result.eligible).toEqual([]);
+  expect(result.state.records).toMatchObject([{ id: finding.id, status: "intentional", issue: 17, firstSeen: "2026-01-02" }]);
+  const expanded = advance(plan, [{ ...finding, id: "ab", streak: 3 }], result.state, {}, approved);
+  expect(expanded.eligible).toEqual([]);
+  expect(expanded.state.records).toMatchObject([{ id: "ab", issue: 17, status: "intentional" }]);
+});
+
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
   const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
   const previous = { records: [record], coverage: {} };
@@ -166,7 +214,7 @@ it("preserves decisions and existing issues, suspends noisy rules and never clos
   expect(denied.eligible).toEqual([]);
   expect(advance(plan, [], denied.state, {}, approved).state.records[0]).toMatchObject({ status: "intentional", issue: 7 });
   const history = { records: [record, { ...record, id: "second", issue: 8 }], coverage: {} };
-  const result = advance(plan, [{ ...finding, id: "new" }], history, { [record.id]: "false-positive", second: "false-positive" }, approved);
+  const result = advance(plan, [{ ...finding, id: "new", streak: 3 }], history, { [record.id]: "false-positive", second: "false-positive" }, approved);
   expect(result.eligible).toEqual([]);
   expect(dashboard(plan, result, {})).toContain("0/2");
 });
@@ -211,9 +259,9 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     expect(targets).toEqual(["total.py"]);
     const envelope = { version: 1, head, inspected: targets };
     const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
-    const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+    const action = parse(readFileSync("scripts/dreaming/review/action.yml", "utf8"));
     const extract = (stage: string, result: object) => {
-      const step = workflow.jobs.audit.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
+      const step = action.runs.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
       save("execution.json", [{ type: "assistant", content: "private intermediate content" }, { type: "result", ...result }]);
       run("bash", "-ec", `EXECUTION_FILE=execution.json\n${step.run}`);
     };
@@ -241,6 +289,8 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
   for (const job of Object.values<{ permissions: Record<string, string>; steps: { uses?: string }[] }>(workflow.jobs)) {
-    if (job.steps.some(step => step.uses?.includes("claude-code-action"))) expect(Object.values(job.permissions)).not.toContain("write");
+    if (job.steps.some(step => step.uses?.includes("claude-code-action") || step.uses === "./scripts/dreaming/review")) {
+      expect(Object.values(job.permissions)).not.toContain("write");
+    }
   }
 });

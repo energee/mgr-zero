@@ -23,6 +23,11 @@ export function redact(findings, investigation, verification) {
 
 export function advance(plan, findings, previous, feedback, approved) {
   const records = new Map(previous.records.map(r => [r.id, { ...r, status: feedback[r.id] ?? r.status }]));
+  // A fourth copy makes a former trio ambiguous. Retain links for each original pair.
+  const trios = new Map();
+  for (const record of records.values()) {
+    for (const pair of record.pairIds ?? []) trios.set(pair, record);
+  }
   const rejected = new Map();
   for (const r of records.values()) {
     if (r.status === 'false-positive') rejected.set(r.rule, (rejected.get(r.rule) ?? 0) + 1);
@@ -35,14 +40,27 @@ export function advance(plan, findings, previous, feedback, approved) {
   for (const f of findings) {
     if (restricted(f)) continue;
     const { id, rule, concept, severity, confidence, paths } = f;
-    const prior = records.get(id);
+    // Upgrade earlier concept keys without losing a decision or issue link.
+    let prior = records.get(id) ?? trios.get(id);
+    let firstSeen = prior?.firstSeen;
+    // Keep linked decisions over unfiled copies. Never discard a second linked issue.
+    for (const key of f.pairIds ?? []) {
+      const copy = records.get(key);
+      if (!copy) continue;
+      if (!firstSeen || copy.firstSeen < firstSeen) firstSeen = copy.firstSeen;
+      if (!prior || (!prior.issue && copy.issue)) prior = copy;
+      if (!copy.issue) records.delete(key);
+    }
+    prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
+    if (prior && prior.id !== id) records.delete(prior.id);
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
-    const record = { id, rule, concept, severity, confidence, paths, firstSeen: prior?.firstSeen ?? plan.date,
+    const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
+      ...(f.pairIds && { pairIds: f.pairIds }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     records.set(id, record);
     current.push(record);
-    if (!record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
+    if (f.streak === 3 && !record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
   }
   const coverage = { ...previous.coverage };
   if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
@@ -80,7 +98,11 @@ export function dashboard(plan, result, totals) {
     const resolved = result.resolved.filter(r => r.severity === level).length;
     lines.push(`| ${level} | ${current.length + (totals[level] ?? 0)} | ${added} | ${current.filter(r => ['C3', 'C4'].includes(r.confidence)).length} | ${totals[level] ?? 0} | ${resolved} | ${open.length} |`);
   }
-  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts include unconfirmed observations. Details are withheld.');
+  if (result.state.comparison) {
+    const proven = plan.inventory.filter(path => coverage[path]?.receipts && coverage[path].blob === plan.blobs[path]).length;
+    lines.push('', `Full reviews with read receipts: ${proven}/${plan.inventory.length} current files. Older inspection counts include self-reports.`);
+  }
+  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.');
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {

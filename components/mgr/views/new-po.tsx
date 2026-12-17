@@ -52,8 +52,8 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
           const { cost } = line;
           const amount = poLineCents(line);
           const errors = touched.shown(index) ? poLineErrors({ qty: line.qty, cost }, PRICE_DECIMALS) : {};
-          // A label is typed per label; the line under its box restates the price per 1,000.
-          const hint = model.materials.find(material => material.id === line.materialId)?.label ? per1000Hint(cost) : undefined;
+          const material = model.materials.find(item => item.id === line.materialId);
+          const hint = material?.label ? per1000Hint(cost, material.purchase_uom_factor) : undefined;
           const hintId = `${id}-cost-${index}-per1000`;
           return <section key={line.key} aria-label={`Line ${index + 1}`} className="min-w-0">
             <FieldGroup className="grid min-w-0 grid-cols-1 gap-4 min-[390px]:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">

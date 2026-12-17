@@ -27,10 +27,17 @@ Requires Node.js 24.x and Bun 1.3.x. The repository pins Node in `.node-version`
 and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
-`bunx tsc --noEmit` uses TypeScript 7 through the `@typescript/native` alias.
-ESLint and Next.js tooling still need the TypeScript
-6 compiler API, supplied by Microsoft's `@typescript/typescript6` compatibility
-package under the `typescript` name. It uses the official npm tarball because
+`bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
+`next build` uses `tsconfig.build.json` to check the app and generated route
+types without the test suites or development scripts. Both use native
+TypeScript 7 through the `@typescript/native` alias. Next resolves its CLI
+from the `typescript` package rather than the `tsc` on `PATH`, so Bun patches
+that lookup. When upgrading Next, carry the patch forward until Next resolves
+the native alias itself.
+
+ESLint and tools that parse TypeScript still need the TypeScript 6 compiler
+API, supplied by Microsoft's `@typescript/typescript6` compatibility package
+under the `typescript` name. It uses the official npm tarball because
 Bun 1.3.10 resolves the nested npm alias back to the compatibility package
 when the compatibility package itself is installed through an npm alias.
 See [Microsoft's side-by-side guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
@@ -122,8 +129,12 @@ again does not rewind a walkthrough. The seed does not connect external provider
 On a trusted Mac only, pause writes in all worktrees and run `bun run db:sync`.
 This **replaces local business data** for the matching brewery on native dev
 (`127.0.0.1:54342`), not the separate walkthrough brewery or test database.
-It requires `pg_dump`, Supabase CLI login, the main checkout linked to production,
-matching migrations and an existing `dev@mgr.local` admin for that brewery.
+It requires `pg_dump`, Supabase CLI login, the main checkout linked to production
+and an existing `dev@mgr.local` admin for that brewery.
+Migration histories can differ. Sync compares the copied columns on each business
+table, including types, identity columns and references to Auth users. If those
+differ, it names the incompatible table and stops before replacing local data.
+Align that table and retry. Sync never applies migrations.
 A private pre-refresh database backup is saved under `~/.supabase/mgr-local/`.
 Treat both the backup and local customer records as confidential.
 

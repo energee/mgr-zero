@@ -28,7 +28,9 @@ the extra issue before retrying. Closing it alone does not remove its identity.
 - The full audits are the weekly and manual guide and API runs on the
   default branch in the last 30 days. Daily triage never counts as a full
   audit. A pass requires a successful workflow, maintenance job, model step
-  and validation step. A PR run's head can differ from the merged
+  and validation step. Guide audits also require a successful coverage gate.
+  Earlier runs without that evidence count as incomplete, not clean.
+  A PR run's head can differ from the merged
   revision, so it appears in workflow status but never supplies an audited SHA.
   Both full audits are scheduled Mondays at 10:00 UTC. GitHub can start late.
   After nine days the audit is stale.
@@ -60,7 +62,7 @@ for reporting. The model jobs cannot write issues.
 
 Run `bun scripts/update-documentation-health.ts` from a checkout with `gh`
 authenticated to preview without writes. `GITHUB_REPOSITORY=owner/name`
-selects a repository; `DEFAULT_BRANCH` defaults to `main`. Publish through
+selects a repository; `DEFAULT_BRANCH` defaults to `dev`. Publish through
 the workflow so competing runs share its concurrency group. For a one-time
 bootstrap before installing the workflow, a repository owner can append
 `--publish` while no other writer is active. Discovery accepts Actions and
@@ -83,7 +85,7 @@ stable to retain this bookmark across title changes.
 - **After a feature merge:** the guide writer traces changed behavior and
   writes missing staff and portal tasks, including access, steps, results
   and recovery. The API writer documents caller workflows. Human PRs into
-  `main` trigger both unless the body contains `DOCS: none` or `API: none`
+  `dev` trigger both unless the body contains `DOCS: none` or `API: none`
   respectively. Bot merges do not start another writing cycle.
 - **Daily at 11:17 UTC:** each writer works through open P0–P3 `Docs gap`
   tickets in priority order. The API writer handles API issues. The guide
@@ -96,11 +98,37 @@ stable to retain this bookmark across title changes.
   `doc-findings` or `api-findings` artifact. Daily triage does not refile
   findings or close tickets.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
-  even on unchanged `main`. The guide writer starts with the same inventory
-  of staff and portal pages as the dashboard and follows tasks across pages.
+  even on unchanged `dev`. The guide writer splits the dashboard inventory
+  into sales, stock, production, administration and portal passes. They
+  share one proposal. Only the last pass integrates new documents.
   Run either full pass now with **Actions → documentation agent** or
-  **http api agent → Run workflow**, on `main`. Rebuilding the dashboard
+  **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
+
+Each manual or weekly guide audit also checks older changes. The sample
+rotates on Monday UTC. It skips the most recent eight days as of Monday,
+then inspects file changes in one window of up to 32 first-parent commits.
+It selects at most one change in each group: code without documentation,
+documentation deletions without code, and code with documentation. This is
+a sample, not a claim that all earlier changes were covered.
+
+The historical reviewer cannot edit files. It compares each lead against
+current code and documentation, including pending guide corrections.
+Check **Verify historical comparisons** for the sample size, commit IDs
+and finding count. No eligible changes means no historical model call.
+When a change touched only one side of the comparison, the reviewer gets
+a suggested current guide or matching API command file when available.
+Suggestions are not evidence. The reviewer must read the relevant source
+and document and cite a surviving changed path when one exists.
+
+For each unfinished comparison, the summary distinguishes an invalid
+citation from a missing successful read beside the short commit ID.
+A line range or section on a citation still has to match a file read in
+this checkout. One fresh pass reviews only unfinished changes.
+It must read both the current source and documentation again. A failed
+review or unfinished retry blocks publication, not the route checks.
+Verified gaps use the existing findings and daily triage process, even if
+a later check fails.
 
 The guide writer may edit `content/docs/index.mdx`, `staff-guide.mdx`,
 `portal-guide.mdx`, and the Markdown described below. The API writer may
@@ -109,16 +137,78 @@ edit API reference prose only. A separate publisher maintains one reviewable
 cannot push. Neither writer merges: a person checks the cumulative diff
 and CI before approving and merging.
 
-Each pass carries forward the open PR's pending edits. Only new edits trigger
-publication. After the MDX safety check, the guide writer tests guide content
-and help links. The API writer tests the regenerated reference against the
-command registry and checks links and examples. A failure stops the upload
-and leaves any open PR untouched. Inspect the failed step in Actions and
-rerun the writer after correcting the problem. Findings are saved separately.
-PR CI repeats these checks on the proposed merge.
+A successful model run that leaves routes unfinished gets one more pass
+on those routes only. It must read their pages and matching guide sections
+again and supply usable assessments. The retry counts in the summary refer
+only to that subset. Completed routes and earlier findings carry forward.
+A failed model run, duplicate or unexpected routes, or an incomplete retry
+blocks publication. This is separate from repairing validation failures.
 
-A validated combined patch is applied three-way to fresh `main`.
-If a PR changes during writing or its edits conflict with `main`, review the
+For a full guide audit, open the Actions run summary or search the verification
+step log for **Guide audit evidence**. Each area counts routes missing:
+
+- **Source:** a full read of every assigned page, including parallel slots.
+  Partial and denied reads do not qualify.
+- **Guide:** a read covering the matching section, not just a search or heading.
+- **Assessment:** a usable task review for the route. Incomplete verdicts,
+  blank tasks and unreported unmapped routes do not qualify.
+
+These counts overlap. One route can lack all three. Check **Model** too:
+even full coverage cannot pass without a successful model result. Read counts are tool
+results, not unique routes. Compare them with the checklist reads, permission
+denials and assessment counts. An absent or invalid response supplies no
+usable rows. Duplicate or unexpected rows invalidate the batch. No execution
+file means coverage is unknown. Missing evidence stops publication.
+Diagnostics omit paths, tool inputs, file contents and model prose. Coverage
+shows which sources were inspected, not that the instructions are correct.
+
+Each pass carries forward the open PR's pending edits. Only new edits trigger
+publication. The guide writer checks MDX safety, guide content and help
+links even without edits. A broken baseline fails without spending repair
+calls on an empty proposal. The API writer tests the regenerated reference against the
+command registry and checks links and examples. PR CI repeats these checks
+on the proposed merge.
+
+After those tests pass, a separate read-only Sonnet review at high effort
+checks only new guide changes against current implementation. The writer
+stays at medium effort. No changes means no extra review call. The reviewer
+must cover each changed passage, including deletions. For staff and portal
+instructions it must cite a rendering component. For navigation it checks
+both the parent heading and the control. The verifier matches quoted
+evidence to successful source reads. Missing, incomplete or unsupported
+reviews block publication; a successful review is not a guarantee of accuracy.
+
+Check **Guide accuracy** in the run summary for verified changes and
+corrections per attempt. An unsupported citation gets one read-only retry
+for just the affected changes. The summary identifies each by number and
+lists the missing evidence, not the source or reviewer text. The private
+retry checklist points to tracked implementation files and line numbers
+where the quoted text was found. An unmatched quote gets no line number.
+These hints never count as reads. The retry must read the sources again
+and verify every citation for those changes.
+Verified corrections from the first pass carry forward. A second evidence
+failure blocks publication. This retry does not spend a writer repair.
+
+A factual discrepancy sends the writer private
+feedback with the affected document, source paths and correction. The writer
+checks that advice against the code. After each repair, tests run again and
+a fresh reviewer checks the revised diff before a patch can be created.
+
+Test failures and factual discrepancies share a limit of two repairs to
+the proposed documents. For failed tests the writer sees the failing check, selected test names
+and locations, and the proposed filenames, not the full test log. The writer
+cannot run commands or edit tests or application code. Each repair must pass
+the same checks from the beginning, including regeneration for the API.
+A passing first draft needs no repair run. A file outside the allowed scope
+stops the run immediately.
+
+If neither repair passes, the workflow fails without uploading a patch or
+changing the open PR. Findings are saved separately. Follow the failed run
+link on **Documentation — Health & Status**, inspect the failing check in
+Actions, and rerun the writer once the cause is fixed.
+
+A validated combined patch is applied three-way to fresh `dev`.
+If a PR changes during writing or its edits conflict with `dev`, review the
 pending changes, resolve conflicts, then rerun. A concurrent push cannot
 silently replace someone's work.
 

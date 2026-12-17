@@ -7,7 +7,8 @@ A read-only audit of a Git snapshot. Start with **sibling defects after a fix**,
 1. Copy `scripts/dreaming/`, `.github/workflows/dreaming-maintenance.yml` and `.github/claude-ci-settings.json` (merge the deny rules if a policy already exists). Keep the same paths. No application dependencies, package manager, database, or GitHub App are required. Use Node 24 and Git; the reporting runner also uses `gh`.
 2. Omit `.github/dreaming.json` for generic defaults or copy it and replace the MGR paths. `include`, `exclude` and `critical` are repository-relative file or directory names, not globs. Empty `include` means all. Set `extensions` including dots, `limit` for targets per run, `owners` mapping concepts to related paths and optionally `alias` for a root import prefix. Ownership hints are not proof. Review the rules in `catalog.mjs` against the destination's conventions.
 3. Set the Actions secret `CLAUDE_CODE_OAUTH_TOKEN`. Permit the report job to push **only the metrics branch operationally** by protecting your default branch against Actions writes; GitHub's `contents: write` is repository-wide. Keep `DREAMING_ISSUE_RULES` unset. Reserve the root paths `plan.json`, `investigation.json` and `verification.json` in the disposable runner checkout.
-4. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
+4. Choose a maintainer's OpenPGP encryption key. From their trusted machine run `gpg --armor --export "$FINGERPRINT" | gh variable set DREAMING_TRIAGE_PUBLIC_KEY`. Verify the recipient fingerprint. Only the public key belongs in GitHub. Keep the private key and its backup outside the checkout. Live assignments require the variable; the runner needs GnuPG (included on Ubuntu).
+5. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
 
 ## Follow the pinned dashboard
 
@@ -17,17 +18,37 @@ The dashboard refreshes after each scheduled or manual run, including failures. 
 
 Use comments for maintainer notes. The bot owns the issue body. It preserves existing text outside the markers and checks for concurrent changes, but GitHub issue edits are not atomic. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
 
-A verified private alert stays visible across audit rotations. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence. No private details are stored.
+A verified private alert stays visible across rotations. **Retrieve evidence within seven days**: `gh run download RUN_ID --pattern 'triage-*' --dir PRIVATE_DIRECTORY`, then `gpg --decrypt PRIVATE_DIRECTORY/triage-ATTEMPT-GROUP-PASS/triage.gpg` on the key holder's machine. Review each matching artifact in private, including earlier attempts if a job was retried. Only ciphertext is uploaded; never paste decrypted output in logs or issues. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence.
+
+Live runs split the selected paths into groups of at most five. Each group gets two blind investigations on separate runners, each with a fresh verifier. Twenty targets start with 16 model sessions. An incomplete live review pair gets up to two automatic retries on its own runner. Other groups and the other blind reviewer do not repeat. Calibration trials and private alerts are not retried. Missing reviews still block publication.
+
+Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
+
+`READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
+
+`DUP_COMBINED` rejects a single verdict covering distinct repeated lists. Each needs its own investigation and verification. `DUP_QUERY` rejects generic helper labels for marked repeated projections in unrestricted audits. A proven obligation to update two active copies is P3; style alone is P4. A fingerprint alone proves neither.
+
+A run pins its UTC planning date and the metrics commit used for target selection. Retrying failed jobs reuses those inputs. Full reruns restore them from the 30-day `rotation` artifact. If that artifact is unavailable, dispatch a new audit. If a newer run has already published, the older retry stops before writing issues or metrics. Dispatch a fresh audit instead.
+
+Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct. Only cited lines count as evidence. Without a unique match, the audit uses the rule, affected paths and substantive cited lines, falling back to the concept if evidence is too short. Other rules keep concept-based identity.
+
+Automatic filing requires three consecutive comparable audits with the same finding, rule and severity. Each time, both blind investigators must find it in the same group and both verifiers must confirm it at C3. A miss, disagreement or weaker confirmation breaks the streak. Other scopes do not advance it. Retrying a workflow never adds a confirmation. Historical reports without per-finding agreement start at zero. The dashboard counts findings at 1/3, 2/3 and 3/3 even in shadow mode. Private alerts still surface immediately.
+
+The scanner proposes matching JS/TS functions, adjacent declarations and lists of four or more strings. These are leads, not defects. The verifier may describe equivalent authorization or RLS behavior without automatically making a duplicate private. Sensitive claims, flagged findings and sensitive evidence remain restricted.
+
+Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
 
 ## Calibrate detection without filing issues
 
 Run **Dreaming maintenance** with **calibration** checked. The same benchmark runs Mondays at 06:47 UTC. It ignores scope and rule. With the dashboard enabled, run a regular audit first to create the pin. Calibration updates a separate section there, never changes coverage or health, and cannot open defect issues. Compare weekly scores in the Actions summaries named **Dreaming calibration**.
 
-Each case runs three times in fresh jobs, with a separate investigation and verification per trial. MGR runs seven cases in 21 trials (42 model calls), up to three jobs at once. Each job removes all other cases, answers and later history before review. The reporting job rebuilds each sample and rechecks the quotes through the normal reporting gates without filing issues. Restricted claims are counted by severity without opening a live triage alert.
+Each case runs three times in fresh jobs, with a separate investigation and verification per trial. MGR runs nine defect cases and one clean comparison in 30 trials (60 model calls), up to three jobs at once. Each job removes all other cases, answers and later history before review. The reporting job rebuilds each sample and rechecks the quotes through the normal reporting gates without filing issues. Restricted claims are counted by severity without opening a live triage alert.
 
 The severity key records the consequence proven by each sample. Checkout can commit stock it cannot deliver (P1); warehouse controls are correct. Shipped revenue and historical invoice status can give staff a wrong business result (P2). Mash duration and count correction expose invalid actions, but the command rejects them before a bad write (P3).
 
 Repack has two independent cases. The form can calculate the wrong child quantity for a valid parent quantity, so the exact ratio check blocks a supported operation (P2). Separately, the parent validator accepts tiny quantities that round to zero and fail the ledger constraint (P3). The old combined score isn't directly comparable to the split scores. These are historical or synthetic examples, not current findings.
+
+The comparison cases require one finding to cite both implementations. Taproom variance formatting repeats a four-decimal rule (P3). The portal list and detail disagree about invoices under review (P2). The clean comparison checks that two-decimal report totals stay distinct from higher-precision loss figures. Clean trials count toward completion, not detection or severity. A verified false alarm lowers precision. Withheld findings are not clean passes.
 
 The pin shows the severity in each trial, misses and incomplete jobs. A consistent detection requires three hits. Missing artifacts fail the batch but are not counted as misses. Use **Re-run all jobs** for a new batch; results from earlier attempts are never mixed in. Model passes see sample inputs only. The Actions summary separately checks stock limits, half-cent lines, repack child multiplication, repack parent precision and whether any count correction is possible. These checks neither execute historical code nor award detection credit.
 
@@ -37,18 +58,20 @@ A hit requires a confirmed C3 finding in an accepted rule family with evidence o
 
 In another repository, omit `.github/dreaming-calibration.json` for the synthetic benchmark or supply one entry per historical case. Give each a name, full pre-fix commit, original source path, inclusive one-based range, original evidence lines, allowed rule IDs and expected severity. List supporting excerpts under `context`; they inherit the case commit. Use distinct flat `.ts`, `.tsx` or `.sql` filenames within a case. Both passes must inspect every excerpt. Include the caller, storage contract and relevant tests, not the correction or regression test added later. Omit `boundary` unless a built-in probe fits the case. Changing the evidence changes the benchmark.
 
+For comparisons, add `lines` to each required `context` excerpt. A hit must cite one of those original lines in each keyed excerpt as well as the primary implementation. For an all-clean sample, set `control: true` and omit `lines`, `rules` and `severity`. Only use excerpts where a verified finding would be a false alarm.
+
 ## What to review first
 
 Start with two weeks of shadow results and enough human-adjudicated examples to judge accuracy. In the Actions summary, check impact and follow the commit-pinned evidence. Compare multiple runs on `dreaming/metrics`: `README.md` is the latest dashboard, `run.json` records the audited head, target list, rule version, model alias and results, `state.json` holds coverage and decisions. Each successful snapshot is a separate commit with its run ID and attempt. There is no force push and no change to default-branch history. The workflow does write these metrics in shadow mode. Model prose is not kept on the metrics branch. Treat the run summary and one-day sanitized review artifact as visible to repository readers.
 
 - The planner scores criticality (30), fix history (25), churn (15), time since review (15), import reach (10) and unresolved observations (5). It reserves slots for risk, unreviewed and oldest files in a 50/30/20 split. Scores are relative to the repository. Recent Git history is bounded, and JS/TS lexical matching is a lead, not a compiler or dead-code proof. Other languages still receive history, ownership, rotation and model review.
-- Both passes must list every target. Missing verdicts, unknown paths and mismatched source quotes fail the run; a single-rule review never advances whole-file coverage. Coverage tracks Git blob IDs, so even a same-day edit invalidates it. It measures reviewed content, not freedom from defects. Paths matching the model's `.env*` and `*token*` exclusions are not targets.
+- Both passes must cover every target. Missing verdicts, unknown paths and mismatched source quotes fail the review; a single-rule review never advances whole-file coverage. Coverage tracks Git blob IDs, so even a same-day edit invalidates it. It measures reviewed content, not freedom from defects. Paths matching the model's `.env*` and `*token*` exclusions are not targets.
 - P0 and sensitive material is withheld and counted by severity. Only verified restricted findings fail the report for private triage; only verified P0 triggers Critical. Use the audited commit and target list to investigate privately. Do not paste sensitive details into normal issues. Automatic classification cannot guarantee secret detection; do not audit repositories containing secrets.
 - The verifier tries to disprove the claim without seeing an initial rating. C0 is unsupported/refuted, C1 a lead, C2 incomplete, C3 independently supported with new source evidence. No source-only audit can claim C4 reproduction. Model conclusions remain judgments, even with exact source quotes.
 
 ## Enable only proven rules
 
-Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current, confirmed C3 findings at P1–P3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification. A finding is keyed by rule, stable concept and sorted affected paths, not line numbers or generated titles.
+Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current P1–P3 findings at 3/3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification.
 
 An automatic match requires the GitHub Actions bot's exact finding marker. To link an existing human issue instead, a maintainer must first apply an explicit `dreaming:` feedback label and the issue must match the finding. A copied title or marker alone is never authoritative.
 
@@ -67,6 +90,8 @@ node "$kit/audit.mjs" plan > plan.json
 # Save their structured results as investigation.json and verification.json respectively.
 # The models need no write tools. Generate the CLI schemas with:
 # node "$kit/model-output.mjs"
+# For local encrypted retention, set DREAMING_TRIAGE_PUBLIC_KEY and a fresh private RUNNER_TEMP.
+# Otherwise preserve restricted evidence privately before removing the scratch checkout.
 node "$kit/audit.mjs" bundle > bundle.json
 node "$kit/audit.mjs" report bundle.json
 ```

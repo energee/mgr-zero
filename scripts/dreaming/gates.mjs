@@ -31,6 +31,58 @@ function paths(value, allowed, label) {
 
 const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
 
+// A verifier may explain why two implementations have equivalent access rules.
+// Keep the full screen for claims, paths, source quotes and any indication of harm.
+function restrictedContent(finding, verdict) {
+  if (!finding.rule.startsWith("DUP-")) return sensitivePattern.test(JSON.stringify([finding, verdict]));
+  const { attempt, reason, ...proof } = verdict.refutation;
+  const explanation = `${attempt} ${reason}`;
+  if (/\b(?:authorization|RLS)\b/i.test(explanation) &&
+      /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i.test(explanation)) return true;
+  // Require a complete equivalence clause. A prefix before a qualification
+  // ("RLS in A, but B ...") is not an assertion of equivalence.
+  const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)(?:, and the lookup is identical)?|(?:scoping|isolation) comes from RLS(?: rather than a per-caller filter)?)(?=\.(?:\s|$)|$)/gi;
+  return sensitivePattern.test(JSON.stringify([finding, { ...verdict, refutation: proof },
+    attempt.replace(/\bdifferent authorization(?=,| or )/gi, "").replace(neutral, ""), reason.replace(neutral, "")]));
+}
+
+// Prefer the actual repeated implementation. A reviewer may cite extra guards or
+// call sites, or give the same source a different name on the next run.
+function duplicateAnchor(finding, plan) {
+  const matches = [];
+  const lists = [];
+  for (const group of plan.evidence?.duplicates ?? []) {
+    // The publisher has the whole matrix; use only this review's leads.
+    if (!group.functions.some(site => plan.targets.includes(site.path))) continue;
+    const hits = finding.evidence.filter(e => group.functions.some(site =>
+      e.path === site.path && e.line === site.line));
+    if (hits.length < 2) continue;
+    // Check before requiring a complete path match: combined lists often have
+    // different owners. Lists starting on the same line cannot be distinguished.
+    if (group.functions[0].name === "literal-list") {
+      requireValue(lists.every(other => other.some(site => hits.includes(site))),
+        "DUP_COMBINED: report each repeated list separately");
+      lists.push(hits);
+    }
+    if (!plan.rule && group.functions[0].rule === "DUP-004") {
+      requireValue(!["DUP-001", "DUP-003"].includes(finding.rule),
+        "DUP_QUERY: classify repeated projections as DUP-004");
+    }
+    if (finding.paths.every(path => hits.some(e => e.path === path))) {
+      // Any two pairs from three sites share a copy. Four sites can describe
+      // disjoint obligations, so keep the cited paths in that case.
+      const trio = group.functions.length === 3 && group.functions[0].name === "literal-list";
+      const sites = trio ? group.functions : hits;
+      matches.push({ hash: group.hash, paths: [...new Set(sites.map(site => site.path))].sort(), trio });
+    }
+  }
+  if (matches.length === 1) return matches[0];
+  const quotes = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12)
+    .map(e => JSON.stringify([e.path, e.quote.trim()]));
+  // A single shared caller line is not enough to identify two implementations.
+  return quotes.length >= Math.min(2, rules[finding.rule].minimumEvidence) ? ["source", quotes.sort()] : finding.concept;
+}
+
 export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
 
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
@@ -87,10 +139,22 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(finding.paths.every((path) => evidenced.has(path)), "finding paths lack evidence");
     requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
     const sortedPaths = [...finding.paths].sort();
-    const id = createHash("sha256").update(JSON.stringify([finding.rule, finding.concept, sortedPaths])).digest("hex");
-    requireValue(!ids.has(id), "duplicate finding identity");
-    ids.add(id);
-    return { ...finding, id, paths: sortedPaths };
+    const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan) : finding.concept;
+    const identity = (key, rule = finding.rule, sites = sortedPaths) =>
+      createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
+    // Classifications can disagree even when both investigators cite the same copies.
+    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
+    // Recognize historical two-copy markers without inventing evidence for the third site.
+    const pairIds = anchor.trio && anchor.paths.length === 3
+      ? anchor.paths.map(omit => identity(anchor.hash, "DUP", anchor.paths.filter(path => path !== omit))) : [];
+    // Keep independent verdicts for different classifications of the same copies.
+    // The agreement pass compares them before allowing publication.
+    const classification = `${finding.rule}:${id}`;
+    requireValue(!ids.has(classification), "duplicate finding identity");
+    ids.add(classification);
+    return { ...finding, id, paths: sortedPaths, ...(pairIds.length && { pairIds }),
+      ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
+      ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });
   requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
   const verdicts = new Map();
@@ -116,7 +180,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     }
     verdicts.set(verdict.finding, verdict);
   }
-  return candidates.map((finding, index) => {
+  const assessed = candidates.map((finding, index) => {
     const verdict = verdicts.get(index);
     let confidence = Math.min(Number(verdict.confidence[1]), 3);
     const primaryLocations = new Set(finding.evidence.map(({ path, line }) => `${path}\0${line}`));
@@ -132,8 +196,11 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
       sensitive: finding.sensitive || verdict.sensitive || finding.rule === "CON-006"
-        || sensitivePattern.test(JSON.stringify([finding, verdict])),
+        || restrictedContent(finding, verdict),
       evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     };
   });
+  const withheld = new Set(assessed.filter(f => f.sensitive || f.severity === "P0").map(f => f.id));
+  for (const finding of assessed) if (withheld.has(finding.id)) finding.sensitive = true;
+  return assessed;
 }

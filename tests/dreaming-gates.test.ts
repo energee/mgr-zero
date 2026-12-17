@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rules } from "../scripts/dreaming/catalog.mjs";
 import { assess } from "../scripts/dreaming/gates.mjs";
 import { citations, expand } from "../scripts/dreaming/citations.mjs";
+import { collect } from "../scripts/dreaming/collect.mjs";
 
 let cwd: string;
 let head: string;
@@ -57,6 +58,12 @@ beforeAll(() => {
   git("config", "core.hooksPath", "/dev/null");
   writeFileSync(join(cwd, "source.js"), `${source}\nexport const second = total;\n`);
   writeFileSync(join(cwd, "caller.js"), `${guard}\n`);
+  const lists = ['const sizes = ["s","m","l","xl"];', 'const colors = ["red","blue","pink","green"];'];
+  const lookup = 'const row = await db.from("stores").select("code").eq("id", id).single();\nconst code = row?.code?.trim();';
+  writeFileSync(join(cwd, "options.js"), `${lists.join("\n")}\n`);
+  writeFileSync(join(cwd, "sizes.js"), lists[0]);
+  writeFileSync(join(cwd, "colors.js"), lists[1]);
+  writeFileSync(join(cwd, "lookup.js"), `async function get(id) {\n${lookup}\nreturn code;\n}\nasync function search(id) {\n${lookup}\nreturn find(code);\n}`);
   symlinkSync("source.js", join(cwd, "link.js"));
   git("add", ".");
   git("commit", "-m", "fixture");
@@ -182,6 +189,143 @@ describe("dreaming evidence gates", () => {
     Object.assign(input.verification.verdicts[0], { verdict: "uncertain", evidence: [] });
     Object.assign(input.verification.verdicts[0].refutation, { outcome: "inconclusive", evidence: [] });
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
+  });
+
+  it("rejects a combined verdict but accepts the two independently verified lists with different owners", () => {
+    const input = fixture();
+    const targets = ["options.js"];
+    const plan = { ...collect({ profile: { extensions: [".js"], limit: 5 }, date: input.plan.date, head, cwd }), targets };
+    input.investigation.inspected = input.verification.inspected = targets;
+    const lines = citations({ head, targets: [...targets, "sizes.js", "colors.js"] }, cwd);
+    const sizes = [lines.get("options.js:1"), lines.get("sizes.js:1")];
+    const colors = [lines.get("options.js:2"), lines.get("colors.js:1")];
+    const candidate = input.investigation.findings[0];
+    const verdict = input.verification.verdicts[0];
+    candidate.rule = "DUP-002";
+    candidate.paths = ["options.js", "sizes.js", "colors.js"];
+    candidate.evidence = verdict.evidence = [...sizes, ...colors];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd });
+    expect(check).toThrow("DUP_COMBINED");
+    candidate.paths = ["options.js", "sizes.js"];
+    candidate.evidence = verdict.evidence = sizes;
+    input.investigation.findings.push({ ...candidate, paths: ["options.js", "colors.js"], evidence: colors });
+    input.verification.verdicts.push({ ...verdict, finding: 1, evidence: colors, severity: "P4" });
+    const [first, second] = check();
+    expect(first.id).not.toBe(second.id);
+    expect([first.severity, second.severity]).toEqual(["P3", "P4"]);
+  });
+
+  it("matches overlapping list reports without inventing evidence or collapsing disjoint pairs", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-002";
+    const paths = ["options.js", "sizes.js", "colors.js", "caller.js"];
+    const lines = citations({ head, targets: paths }, cwd);
+    const sites = paths.map(path => ({ path, line: 1, name: "literal-list" }));
+    const group = { hash: "shared-list", functions: sites.slice(0, 2) };
+    const plan = { ...input.plan, inventory: paths, targets: paths, evidence: { duplicates: [group] } };
+    input.investigation.inspected = input.verification.inspected = paths;
+    const check = (copies: string[]) => {
+      candidate.paths = copies;
+      candidate.evidence = input.verification.verdicts[0].evidence = copies.map(path => lines.get(`${path}:1`));
+      return assess(plan, input.investigation, input.verification, { cwd })[0];
+    };
+    const pair = paths.slice(0, 2);
+    const old = check(pair);
+    group.functions = sites.slice(0, 3);
+    const partial = check(pair);
+    expect(partial.id).toBe(check(paths.slice(0, 3)).id);
+    expect(partial.pairIds).toContain(old.id);
+    expect(partial.paths).toEqual(pair);
+    expect(partial.evidence.some((e: {path: string}) => e.path === "colors.js")).toBe(false);
+    group.functions = sites;
+    expect(check(pair).id).not.toBe(check(paths.slice(2)).id);
+  });
+
+  it("requires the query classification for repeated projections without changing a scoped review", () => {
+    const input = fixture();
+    const targets = ["lookup.js"];
+    const plan = { ...collect({ profile: { extensions: [".js"], limit: 5 }, date: input.plan.date, head, cwd }), targets, rule: "" };
+    const lines = citations({ head, targets }, cwd);
+    input.investigation.inspected = input.verification.inspected = targets;
+    const candidate = input.investigation.findings[0];
+    candidate.paths = targets;
+    candidate.evidence = input.verification.verdicts[0].evidence = [lines.get("lookup.js:2"), lines.get("lookup.js:7")];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd })[0];
+    candidate.rule = "DUP-003";
+    expect(check).toThrow("DUP_QUERY");
+    plan.rule = "DUP-003";
+    const scoped = check();
+    expect(scoped.rule).toBe("DUP-003");
+    plan.rule = "";
+    candidate.rule = "DUP-004";
+    expect(check()).toMatchObject({ id: scoped.id, rule: "DUP-004" });
+  });
+
+  it("matches renamed copies on pinned structure despite extra context and distinguishes different code", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-003";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    const group = { hash: "original", functions: [{ path: "source.js", line: 1 }, { path: "source.js", line: 2 }] };
+    const plan = { ...input.plan, evidence: { duplicates: [group] } };
+    const id = () => assess(plan, input.investigation, input.verification, { cwd })[0].id;
+    const first = id();
+    candidate.rule = "DUP-004";
+    candidate.concept = "alternate-name";
+    candidate.evidence.reverse();
+    candidate.evidence.push({ path: "caller.js", line: 1, quote: guard });
+    expect(id()).toBe(first);
+    group.hash = "different";
+    expect(id()).not.toBe(first);
+    plan.evidence.duplicates = [];
+    const fallback = id();
+    candidate.concept = "third-name";
+    candidate.evidence.reverse();
+    expect(id()).toBe(fallback);
+  });
+
+  it("keeps both in-pass classifications for agreement and withholds a sensitive sibling", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-002";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    input.investigation.findings.push({ ...candidate, rule: "DUP-004", concept: "other-name" });
+    input.verification.verdicts.push({ ...input.verification.verdicts[0], finding: 1 });
+    const group = { hash: "source", functions: [{ path: "source.js", line: 1 }, { path: "source.js", line: 2 }] };
+    const plan = { ...input.plan, evidence: { duplicates: [group] } };
+    const read = () => assess(plan, input.investigation, input.verification, { cwd });
+    const [first, second] = read();
+    expect(first.id).toBe(second.id);
+    expect([first.rule, second.rule]).toEqual(["DUP-002", "DUP-004"]);
+    input.verification.verdicts[1].sensitive = true;
+    expect(read()).toMatchObject([{ sensitive: true }, { sensitive: true }]);
+  });
+
+  it("allows neutral duplicate-review comparisons without weakening sensitive claims or evidence", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-003";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    const review = input.verification.verdicts[0];
+    const privateReview = () => assess(input.plan, input.investigation, input.verification, { cwd })[0].sensitive;
+    review.refutation.attempt = "Check different normalization, different authorization, or a different contract.";
+    for (const reason of ["There is no authorization difference.", "RLS applies either way.", "Tenant scoping comes from RLS."]) {
+      review.refutation.reason = reason;
+      expect(privateReview()).toBe(false);
+    }
+    for (const reason of ["RLS is off.", "Same authorization but leaks records.", "RLS applies to both but is bypassed.",
+      "Tenant scoping comes from RLS in a.ts, but b.ts runs as the admin client so other breweries' rows are returned.",
+      "Authorization is incomplete.", "Same authorization; private key exposed."]) {
+      review.refutation.reason = reason;
+      expect(privateReview()).toBe(true);
+    }
+    review.refutation.reason = "RLS applies equally.";
+    review.sensitive = true;
+    expect(privateReview()).toBe(true);
+    review.sensitive = false;
+    candidate.impact = "Missing authorization exposes customer records.";
+    expect(privateReview()).toBe(true);
   });
 
   it("flags security candidates even if both models say nonsensitive", () => {

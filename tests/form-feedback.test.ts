@@ -51,7 +51,7 @@ const html = (node: ReactNode) => renderToStaticMarkup(createElement("div", null
 
 it("changing PO vendors replaces contract prices, clears unmatched ones and keeps overrides", () => {
   const vendors = ["old", "new"].map(id => ({ id, name: id, lead_time_days: null }));
-  const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false }));
+  const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false }));
   const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200 };
   const contracts = [contract, { ...contract, id: "old-hops", material_id: "hops" }, { ...contract, id: "new-malt", vendor_id: "new", unit_cost_cents: 300 }];
   const line = { materialId: "malt", cost: "2.00", qty: "10", lot: "" };
