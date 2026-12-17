@@ -43,17 +43,17 @@ track it. During dependency review, check
 Update that URL and `bun.lock` together; retain the tarball workaround until
 Bun can resolve the compatibility package's nested alias correctly.
 
-Use Docker Desktop for local Supabase on Apple Silicon. Leave the
-[experimental stack](https://supabase.com/docs/guides/local-development/docker-and-native-runtimes)
-disabled. In CLI 3.6.0 the native runtime does not enforce the same Postgres
-administrator authentication as Docker on macOS. Switching runtimes also
-creates a separate database and Storage area; it does not move existing data.
+On Apple Silicon (macOS 14+), use the [native Supabase runtime](https://supabase.com/docs/guides/local-development/docker-and-native-runtimes).
+It needs `tar`, `jq` and network access on first use, not Docker Desktop.
+Use a trusted, single-user Mac: services listen on `127.0.0.1`, but local
+processes can access the native database administrator role without a password.
+This is separate from MGR sign-in. On other platforms use Docker.
 
 Local Supabase runs on non-default ports (54341/54342/54343) configured
 in the committed `supabase/config.toml`. These ports are used by every
 developer and in CI — they were chosen to avoid colliding with a
 default-port Supabase project running alongside locally. Verify the live
-values with `bunx supabase status`:
+values with `bash scripts/native-db.sh status` (Docker: `bunx supabase status`):
 
 ```
 API URL:  http://127.0.0.1:54341
@@ -68,9 +68,10 @@ automatically adapts to the values in `config.toml`.
 ### Setup
 
 ```bash
-bun install
-bunx supabase start        # starts the local Postgres/Auth/Studio stack
-bunx supabase status -o env | node scripts/supabase-env.mjs > .env.local
+bun install --frozen-lockfile
+bash scripts/native-db.sh start
+# First setup only. Never overwrite a worktree's shared environment file.
+bash scripts/native-db.sh env | node scripts/supabase-env.mjs > .env.local
 ```
 
 The mapper converts the Supabase CLI's local key labels into the application's
@@ -89,9 +90,10 @@ host needs no matching `APP_URL`.
 `development` (`lib/env/server-parser.ts`). Vercel sets it on deploys; locally
 it is normally absent.
 
-For local development, confirm the dev stack (API `:54341`, database `:54342`) with
-`docker ps`. On a new installation apply migrations first. To populate or resume
-the fictional brewery without resetting an existing database:
+First start applies migrations. Use `bash scripts/native-db.sh migrate` to
+apply newer migrations to the shared dev stack after coordinating with other
+worktrees. Confirm dev (API `:54341`, database `:54342`) before seeding.
+To populate or resume the fictional brewery without resetting an existing database:
 
 ```bash
 bun --env-file=.env.local scripts/seed-dev.ts
@@ -113,23 +115,50 @@ only. The original `dev@mgr.local` account is separate from these walkthroughs.
 Staff sign in at `/login`. These are real memberships. Changes persist; seeding
 again does not rewind a walkthrough. The seed does not connect external providers.
 
-To free resources without removing containers or volumes, first check that
-no other worktree is using the shared dev stack. In the same shell, save
-the running dev container IDs before stopping them, then resume only those
-containers when needed. This leaves the test stack and other projects alone.
+### Shared local stacks
+
+Every checkout uses the same two native projects under `~/.supabase/mgr-local/`.
+The launcher enables experimental mode only for its own commands, pins service
+versions from `supabase/supabase.lock`, and checks loopback addresses and ports.
+Postgres stays up. Other services start on demand and sleep when idle.
+Coordinate with other worktrees before stopping a stack or changing its config.
+Use the scripts, not bare `supabase start` or `db reset` from a worktree.
 
 ```bash
-mgr_dev=$(docker ps -q --filter label=com.supabase.cli.project=mgr)
-printf '%s\n' "$mgr_dev" | xargs docker stop
-
-# Later, in the same shell:
-printf '%s\n' "$mgr_dev" | xargs docker start
-bunx supabase status
+bash scripts/test-db.sh          # prepare the disposable test database
+bash scripts/native-db.sh stop-test
+bash scripts/native-db.sh stop   # stop dev; both stops keep data
 ```
 
-Do not use `supabase stop --no-backup` to save memory. It deletes local data.
-For test startup and resets, use `bash scripts/test-db.sh` so other agents'
-test runs hold their lock.
+From an older worktree, borrow the updated launcher with
+`bash /path/to/updated-checkout/scripts/test-db.sh --here`. It uses the
+current worktree's migrations, templates, config and test environment.
+Do not run an older Docker-based test or landing script alongside native.
+On macOS Docker can publish a wildcard listener even while native owns
+the same port on loopback. Stop the conflicting containers before testing.
+
+Docker and native have separate data and cannot share the same ports.
+Before switching, back up the databases and Storage. Starting native does
+**not** import Docker data. To keep existing Docker containers for rollback,
+record the running IDs for each project and stop only those containers:
+
+```bash
+docker ps -q --filter label=com.supabase.cli.project=mgr > ~/.mgr-dev-containers
+docker ps -q --filter label=com.supabase.cli.project=mgr_test > ~/.mgr-test-containers
+xargs docker stop < ~/.mgr-dev-containers
+xargs docker stop < ~/.mgr-test-containers
+```
+
+For rollback, back up any newer native changes, stop both native stacks as
+above, then `xargs docker start < ~/.mgr-dev-containers` and
+`xargs docker start < ~/.mgr-test-containers`. This resumes the old data,
+not changes made on native. Docker's published ports may be LAN-accessible.
+Never use `supabase stop --no-backup` to free memory.
+
+For a new Docker installation use `bunx supabase start` and
+`bunx supabase status -o env | node scripts/supabase-env.mjs > .env.local`.
+On Apple Silicon set `export MGR_TEST_RUNTIME=docker` in each shell using
+Docker tests. Unset it to return to native. CI stays on Docker.
 
 Working in a worktree: create it with `scripts/worktree.sh <branch> [base]`.
 It checks out `.agents/worktrees/<branch>`, symlinks the gitignored
@@ -176,8 +205,8 @@ throwaway one**: `bash scripts/test-db.sh` starts a second stack (project
 `mgr_test`, config in `tests/supabase/`, API 54351 / DB 54352, same baseline
 via a migrations symlink), resets its database, and writes `.env.test.local`,
 which vitest pins over inherited Bun/app settings. Local tests fail before setup unless this file names localhost ports 54351/54352 and test credentials. Re-run the script after adding a
-migration; it resets automatically when the migrations change. The app stack (`bunx supabase start`,
-5434x) is never touched by tests, so the brewery you are clicking in `next dev`
+migration; it resets automatically when the migrations change. The app stack
+(5434x) is never touched by tests, so the brewery you are clicking in `next dev`
 survives a test run and stale test rows (see `chat-jobs`) cannot pile up there.
 Without `.env.test.local`, local vitest refuses to run. CI keeps its separately provisioned disposable configuration.
 

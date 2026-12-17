@@ -86,7 +86,7 @@ Each one has cost a revert or a rework here before.
     the lock.)
 20. **Don't touch an unnamed database.** Before a backup, import, or reset,
     name the target (dev `:54342`, test `:54352`, or hosted) and confirm it
-    with `docker ps` or the URL. (A test-stack database was backed up instead
+    with `bash scripts/native-db.sh status`, `docker ps` or the URL. (A test-stack database was backed up instead
     of dev.)
 
 ## Live UI development
@@ -134,8 +134,10 @@ boundary, not by simulating what a user is allowed to see.
 
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
    Code) — report worktree, branch, status, PR base, then wait for confirmation.
-1. `bunx supabase start` must be running for the database-backed suites and
-   the dev server; those suites hit the real local database. A UI-only
+1. On Apple Silicon use `bash scripts/native-db.sh start` for dev and
+   `bash scripts/test-db.sh` for database suites. Native projects are shared
+   across worktrees. Never start Docker on their ports. On other platforms
+   use `bunx supabase start` for dev. Suites hit a real local database. A UI-only
    change needs only the pure files (see above).
 2. Find the owner of the concept in `.agents/ARCHITECTURE.md` and change it there.
    Then design the diff `/simplify` would leave alone. Step 5 is a backstop,
