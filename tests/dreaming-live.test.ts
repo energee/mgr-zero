@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const script = join(process.cwd(), 'scripts/dreaming/audit.mjs');
 
@@ -21,6 +22,68 @@ function fixture(count: number) {
   run('git', '-c', 'user.email=a@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'snapshot');
   return { cwd, env, run, audit, save, clean: () => rmSync(cwd, { recursive: true, force: true }) };
 }
+
+it('keeps the original assignment after metrics rotate, including an initially empty ledger', () => {
+  const { run, audit, env, save, clean } = fixture(12);
+  try {
+    const targets = () => JSON.parse(audit('plan', '0')).targets;
+    const original = targets();
+    const rotate = (path: string) => {
+      save('state.json', { coverage: {}, records: [{ rule: 'DUP-002', paths: [path], severity: 'P2', status: 'verified' }] });
+      run('git', 'add', 'state.json');
+      const tree = run('git', 'write-tree').trim();
+      const sha = run('git', '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit-tree', tree, '-m', path).trim();
+      run('git', 'update-ref', 'refs/remotes/origin/dreaming/metrics', sha);
+      return sha;
+    };
+    const pin = rotate('9.ts');
+    const pinned = targets();
+    expect(pinned).not.toEqual(original);
+    rotate('8.ts');
+    expect(targets()).not.toEqual(pinned);
+    Object.assign(env, { AUDIT_METRICS: pin });
+    expect(targets()).toEqual(pinned);
+    Object.assign(env, { AUDIT_METRICS: '' });
+    expect(targets()).toEqual(original);
+  } finally { clean(); }
+});
+
+it('discards incomplete review data and publishes Git-checked citations from the replacement pair', () => {
+  const { cwd, run, audit, env, save, clean } = fixture(1);
+  try {
+    symlinkSync(join(process.cwd(), 'scripts'), join(cwd, 'scripts'), 'dir');
+    const plan = JSON.parse(audit('plan', '0'));
+    save('plan.json', plan);
+    const runner = mkdtempSync(join(cwd, 'runner-'));
+    const action = parse(readFileSync('scripts/dreaming/review/action.yml', 'utf8'));
+    const step = (name: string) => run('bash', '-eo', 'pipefail', '-c',
+      action.runs.steps.find((s: {name: string}) => s.name === name).run);
+    Object.assign(env, { CALIBRATION: 'false', RUNNER_TEMP: runner, GITHUB_OUTPUT: join(runner, 'outputs'), EXECUTION_FILE: 'transcript.json' });
+    const response = (payload: object, content = readFileSync(join(cwd, '0.ts'), 'utf8')) => save('transcript.json', [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r', name: 'Read', input: { file_path: '0.ts' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r', content }] } },
+      { type: 'result', subtype: 'success', is_error: false, structured_output: { version: 1, head: plan.head, ...payload } },
+    ]);
+    const candidate = { rule: 'CON-002', concept: 'rounding', paths: ['0.ts'], title: 'Rounding before multiplication',
+      impact: 'Incorrect total', expected: 'Round at checkout', evidence: ['0.ts:2'], fix: 'Round later',
+      risk: 'Check credits', acceptance: 'Checkout matches', sensitive: false };
+    step('Start a fresh review');
+    response({ findings: [candidate] }, 'Permission denied');
+    expect(() => step('Save investigation result')).toThrow(/Missing Read coverage/);
+    step('Start a fresh review');
+    expect(() => readFileSync(join(cwd, 'investigation.json'))).toThrow(/ENOENT/);
+    response({ findings: [candidate] });
+    step('Save investigation result');
+    response({ verdicts: [{ finding: 0, verdict: 'confirmed', severity: 'P2', confidence: 'C3', sensitive: false,
+      evidence: ['0.ts:2'], refutation: { attempt: 'Check contract', reason: 'Checkout rounding required', evidence: ['0.ts:1'] } }] });
+    step('Save verification result');
+    step('Validate the review before encryption and publication');
+    const bundle = JSON.parse(audit('bundle', 'sample-0-1.json'));
+    expect(bundle.investigation.findings[0].evidence).toEqual([{ path: '0.ts', line: 2, quote: 'return round(price) * 1;' }]);
+    expect(bundle.verification.verdicts[0].refutation.outcome).toBe('survives');
+    expect(bundle.receipts).toMatchObject({ discovery: ['0.ts'], verification: ['0.ts'] });
+  } finally { clean(); }
+});
 
 it('requires two complete assignments per group, including a short last group', () => {
   const { audit, save, clean } = fixture(6);

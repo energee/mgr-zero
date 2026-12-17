@@ -53,6 +53,22 @@ it("emits only assigned relative paths for paired successful source reads", () =
   expect(result.stderr).toBe("");
 });
 
+it("resolves target and supporting citations only from lines read in this pass", () => {
+  const { root } = fixture({ "a.ts": source, "support.ts": "one\n  const second = 2;\n\nlast\n" });
+  const plan = { targets: ["a.ts"] };
+  const execution = [...read("target", "a.ts"), ...read("support", "support.ts", "2→  const second = 2;", { offset: 2, limit: 1 })];
+  const response = { verdicts: [{ evidence: ["a.ts:1"], verdict: "confirmed", refutation: { evidence: ["support.ts:2"] } }] };
+  receipts(plan, execution, root, response);
+  expect(response).toMatchObject({ inspected: ["a.ts"], verdicts: [{ evidence: [{ path: "a.ts", line: 1, quote: "first" }],
+    refutation: { outcome: "survives", evidence: [{ path: "support.ts", line: 2, quote: "  const second = 2;" }] } }] });
+  const resolve = (id: string) => receipts(plan, execution, root, { findings: [{ evidence: [id] }] });
+  for (const id of ["support.ts:1", "a.ts:9", "a.ts:1-3", "a.ts:0", ".env:1", "../outside.ts:1"]) {
+    expect(() => resolve(id)).toThrow();
+  }
+  expect(() => receipts(plan, [...read("target", "a.ts"), ...read("all", "support.ts", "one\n  const second = 2;\n\nlast\n")],
+    root, { findings: [{ evidence: ["support.ts:3"] }] })).toThrow("Blank citation");
+});
+
 it("accepts gap-free chunks, overlaps and out-of-order reads, not an inspected claim", () => {
   const { root, plan } = fixture();
   const first = read("first", "a.ts", "1→first\n2→second\n3→third", { offset: 1, limit: 3 });

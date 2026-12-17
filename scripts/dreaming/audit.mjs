@@ -24,13 +24,16 @@ const profile = existsSync('.github/dreaming.json') ? read('.github/dreaming.jso
   limit: 5, exclude: ['vendor', 'node_modules', 'dist', 'scripts/dreaming'],
   extensions: ['.ts', '.tsx', '.js', '.mjs', '.jsx', '.py', '.go', '.rs', '.rb', '.java', '.sql', '.md'],
 };
-const previous = ['evaluate', 'bundle'].includes(command) ? { coverage: {}, records: [] } : loadMetrics(cwd);
+// Rotation uses the snapshot selected at dispatch. Publication still merges into
+// the latest ledger, so a retried review cannot undo newer decisions or coverage.
+const review = command === 'bundle' || command === 'validate';
+const rotation = command === 'evaluate' || review ? { coverage: {}, records: [] } : loadMetrics(cwd, env.AUDIT_METRICS);
 const date = env.AUDIT_DATE || new Date().toISOString().slice(0, 10);
 const rule = env.AUDIT_RULE || '';
 if (rule && !Object.hasOwn(rules, rule)) throw new Error('Unknown rule');
 // Only the read-only job reuses its assignment. The writer recomputes it at the pinned SHA.
-const plan = command === 'bundle' ? read('plan.json') : collect({ profile, ...previous, date, head: 'HEAD', scope: env.AUDIT_SCOPE });
-if (command === 'bundle') plan.inventory = plan.targets;
+const plan = review ? read('plan.json') : collect({ profile, ...rotation, date, head: 'HEAD', scope: env.AUDIT_SCOPE });
+if (review) plan.inventory = plan.targets;
 else plan.rule = rule;
 if (!plan.targets.length) throw new Error('No eligible audit targets; check scope and profile');
 
@@ -48,10 +51,11 @@ if (command === 'matrix') {
   }
   const owners = Object.fromEntries(targets.map(path => [path, plan.owners[path]]));
   console.log(JSON.stringify({ head, date, targets, rule, rules: rule ? { [rule]: rules[rule] } : rules, owners, evidence }, null, 2));
-} else if (command === 'bundle') {
+} else if (review) {
   const investigation = read('investigation.json');
   const verification = read('verification.json');
   const findings = assess(plan, investigation, verification);
+  if (command === 'validate') process.exit(0);
   const bundle = redact(findings, investigation, verification);
   if (input || env.DREAMING_TRIAGE_PUBLIC_KEY) {
     const restricted = findings.flatMap((f, index) => f.sensitive || f.severity === 'P0'
@@ -70,6 +74,7 @@ if (command === 'matrix') {
   console.log(JSON.stringify(evaluate(read(input), findings)));
 } else if (['report', 'publish', 'calibrate'].includes(command)) {
   const write = command === 'publish';
+  const previous = env.AUDIT_METRICS === undefined ? rotation : loadMetrics(cwd);
   const repo = env.GITHUB_REPOSITORY;
   if (write && (!repo || !env.GITHUB_ACTIONS || env.GITHUB_SHA !== plan.head)) throw new Error('Publication requires a pinned Actions checkout');
   const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
