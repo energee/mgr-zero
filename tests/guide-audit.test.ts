@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditEvidence, auditPlan, auditTranscript } from "../scripts/guide-audit";
+import { accuracyFindings } from "../scripts/guide-accuracy";
 import { historyFindings } from "../scripts/guide-history";
 import { guideCoverage } from "../scripts/guide-coverage";
 
@@ -29,6 +30,40 @@ function read(file: string, content: string, denied = false, limit?: number) {
 }
 const source = read(page, "1→export default Orders");
 const instructions = read(guide, " 550→## Staff orders [#orders]\n 551→\n 552→Select the order to correct.");
+
+describe("guide accuracy review", () => {
+  const renderer = "components/mgr/views/settings.tsx";
+  const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
+  const checklist = read(".docs-guide-review.json", "private changes");
+  const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
+  const row = { id: 1, verdict: "accurate", evidence: [{ path: renderer, quote }], correction: "" };
+  const other = { ...row, id: 2 };
+  const reads = [...checklist, ...read(renderer, `97→${quote}`)];
+  function check(reviews: unknown[], messages = reads, is_error = false) {
+    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]));
+  }
+
+  it("allows only independently evidenced changes, including deletions", () => {
+    expect(check([other, row])).toEqual([]);
+    expect(() => check([row])).toThrow(/missing/i);
+    expect(() => check([row, row])).toThrow(/duplicate/i);
+    expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
+    expect(() => check([row, { ...other, verdict: "incomplete" }])).toThrow(/incomplete/i);
+    expect(() => check([row, other], reads, true)).toThrow(/unsuccessful/i);
+    expect(() => check([row, other], read(renderer, quote))).toThrow(/checklist/i);
+  });
+
+  it("rejects a stale guide, a route without the cited rendering code and denied or invented evidence", () => {
+    for (const path of [guide, "lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
+      expect(() => check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)])).toThrow(/render/i);
+    }
+    for (const messages of [source, read(renderer, quote, true), read(renderer, "<h2>People and places</h2>")]) {
+      expect(() => check([row, other], [...checklist, ...messages])).toThrow(/evidence/i);
+    }
+    expect(() => check([{ ...row, evidence: [] }, other])).toThrow(/evidence/i);
+    expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+});
 
 describe("historical guide comparisons", () => {
   const finding = { category: "missing", area: "portal", severity: "P2", detail: "Describe refused deliveries" };

@@ -162,8 +162,23 @@ calls on an empty proposal. The API writer tests the regenerated reference again
 command registry and checks links and examples. PR CI repeats these checks
 on the proposed merge.
 
-If validation fails, the writer gets up to two attempts to repair its own
-proposed documents. Each attempt sees the failing check, selected test names
+After those tests pass, a separate read-only Sonnet review at high effort
+checks only new guide changes against current implementation. The writer
+stays at medium effort. No changes means no extra review call. The reviewer
+must cover each changed passage, including deletions. For staff and portal
+instructions it must cite a rendering component. For navigation it checks
+both the parent heading and the control. The verifier matches quoted
+evidence to successful source reads. Missing, incomplete or unsupported
+reviews block publication; a successful review is not a guarantee of accuracy.
+
+Check **Guide accuracy** in the run summary for reviewed changes and
+corrections per attempt. A factual discrepancy sends the writer private
+feedback with the affected document, source paths and correction. The writer
+checks that advice against the code. After each repair, tests run again and
+a fresh reviewer checks the revised diff before a patch can be created.
+
+Test failures and factual discrepancies share a limit of two repairs to
+the proposed documents. For failed tests the writer sees the failing check, selected test names
 and locations, and the proposed filenames, not the full test log. The writer
 cannot run commands or edit tests or application code. Each repair must pass
 the same checks from the beginning, including regeneration for the API.

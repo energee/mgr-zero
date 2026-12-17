@@ -10,8 +10,8 @@ baseline=$BASELINE
 # The API tests create independent Git repositories with their own baselines.
 unset BASELINE
 case "$writer" in
-  api) patch=api-reference.patch; tests=(tests/api-docs.test.ts) ;;
-  guides) patch=customer-guide.patch; tests=(tests/docs.test.ts tests/guide-anchors.test.ts) ;;
+  api) tests=(tests/api-docs.test.ts) ;;
+  guides) tests=(tests/docs.test.ts tests/guide-anchors.test.ts) ;;
   *) exit 1 ;;
 esac
 
@@ -86,5 +86,10 @@ git diff --cached --check > "$log" 2>&1 || failed 'Whitespace'
 bunx vitest run --project pure "${tests[@]}" > "$log" 2>&1 || failed 'Documentation tests'
 # A clean writer pass must still validate the baseline, not republish a pending PR.
 if [ -s "$paths" ]; then
-  git diff --cached --binary > "$patch"
+  if [ "$writer" = guides ]; then
+    # Only a verified accuracy review can generate the guide patch.
+    bun scripts/guide-accuracy.ts prepare "$baseline"
+  else
+    git diff --cached --binary > api-reference.patch
+  fi
 fi
