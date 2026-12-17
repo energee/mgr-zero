@@ -21,8 +21,8 @@ const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", nu
 describe("Finished goods view", () => {
   it("names each SKU link with its brand for a screen reader, though the heading shows it once (inventory-L180)", () => {
     const model = toFinishedGoodsViewProps({ skus: [
-      { id: "a", name: "Lantern Pils · Case", brands: { name: "Lantern Pils" }, on_hand: 2, atp: 2 },
-      { id: "b", name: "Lantern Pils · Half", brands: { name: "Lantern Pils" }, on_hand: 1, atp: 1 },
+      { id: "a", name: "Lantern Pils · Case", brands: { name: "Lantern Pils" }, formats: { name: "Case" }, on_hand: 2, atp: 2 },
+      { id: "b", name: "Lantern Pils · Half", brands: { name: "Lantern Pils" }, formats: { name: "Half" }, on_hand: 1, atp: 1 },
     ] });
     expect(model.rows.map((row) => [row.name, row.brand])).toEqual([["Case", "Lantern Pils"], ["Half", "Lantern Pils"]]);
     const html = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }));
@@ -85,7 +85,7 @@ describe("Finished goods view", () => {
 
   it("groups a brand's SKUs under one heading, in brand then SKU order, and totals their barrels on hand", () => {
     const sku = (id: string, brand: string, format: string, on_hand: number, bbl: number | null) =>
-      ({ id, name: `${brand} · ${format}`, brands: { name: brand }, format_volume: { bbl_per_unit: bbl }, on_hand, atp: on_hand });
+      ({ id, name: `${brand} · ${format}`, brands: { name: brand }, formats: { name: format }, format_volume: { bbl_per_unit: bbl }, on_hand, atp: on_hand });
     const rows = toFinishedGoodsViewProps({ skus: [
       sku("p1", "Pils", "Sixtel", 6, 1 / 6), sku("h2", "Hazy", "Half", 4, 0.5), sku("p2", "Pils", "Case", 10, null), sku("h1", "Hazy", "Case", 10, 0.1),
     ] }).rows;
@@ -99,13 +99,21 @@ describe("Finished goods view", () => {
   });
 
   it("heads a brand with its staff alias, as Catalog names it", () => {
-    const { rows } = toFinishedGoodsViewProps({ skus: [{ id: "s1", name: "Hazy · Keg", brands: { name: "Hazy", alias: "Batch 12" }, on_hand: 1, atp: 1 }] });
+    const { rows } = toFinishedGoodsViewProps({ skus: [{ id: "s1", name: "Hazy · Keg", brands: { name: "Hazy", alias: "Batch 12" }, formats: { name: "Keg" }, on_hand: 1, atp: 1 }] });
     expect(rows[0]).toMatchObject({ name: "Keg", group: { brand: "Hazy · Batch 12" } });
   });
 
-  it("names a row by its format when the SKU is named after the brand's alias", () => {
-    const { rows } = toFinishedGoodsViewProps({ skus: [{ id: "s1", name: "Reptile #6 · Case", brands: { name: "Bearded Dragon", alias: "Reptile #6" }, on_hand: 1, atp: 1 }] });
-    expect(rows[0]).toMatchObject({ name: "Case", group: { brand: "Bearded Dragon · Reptile #6" } });
+  it("names and orders a brand's rows by format, whatever the SKUs are named", () => {
+    // A SKU keeps the name it was created with, so a renamed brand's SKUs carry its old name.
+    const brands = { name: "Australian Spotted Jellyfish", alias: "One Drop Collab" };
+    const { rows } = toFinishedGoodsViewProps({ skus: [
+      { id: "new", name: "Australian Spotted Jellyfish · Sixtel", brands, formats: { name: "Sixtel" }, on_hand: 1, atp: 1 },
+      { id: "old", name: "ONE DROP COLLAB Sour · Case", brands, formats: { name: "Case" }, on_hand: 1, atp: 1 },
+    ] });
+    expect(rows.map((row) => [row.key, row.name, row.group?.brand])).toEqual([
+      ["old", "Case", "Australian Spotted Jellyfish · One Drop Collab"],
+      ["new", "Sixtel", undefined],
+    ]);
   });
 
   it("leaves a SKU without a brand ungrouped under its own name", () => {
@@ -321,9 +329,9 @@ describe("Reverse movement view", () => {
 });
 
 describe("finished goods brand alias", () => {
-  const aliased = { id: "s-lion", name: "Animal #33 · Case", brands: { name: "White Lion", alias: "Animal #33" }, on_hand: 4, atp: 4 };
+  const aliased = { id: "s-lion", name: "Animal #33 · Case", brands: { name: "White Lion", alias: "Animal #33" }, formats: { name: "Case" }, on_hand: 4, atp: 4 };
 
-  it("heads an aliased brand's rows with the brand and its alias, and names the row by what is left", () => {
+  it("heads an aliased brand's rows with the brand and its alias, and names the row by its format", () => {
     const model = toFinishedGoodsViewProps({ skus: [aliased] });
     expect(model.rows[0]).toMatchObject({ name: "Case", group: { brand: "White Lion · Animal #33" } });
     expect(htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }))).toContain("White Lion · Animal #33");
