@@ -24,6 +24,10 @@ Live runs split the selected paths into groups of at most five. Each group gets 
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
 
+`READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
+
+`DUP_COMBINED` rejects a single verdict covering distinct repeated lists. Each needs its own investigation and verification. `DUP_QUERY` rejects generic helper labels for marked repeated projections in unrestricted audits. A proven obligation to update two active copies is P3; style alone is P4. A fingerprint alone proves neither.
+
 A run pins its UTC planning date and the metrics commit used for target selection. Retrying failed jobs reuses those inputs. Full reruns restore them from the 30-day `rotation` artifact. If that artifact is unavailable, dispatch a new audit. If a newer run has already published, the older retry stops before writing issues or metrics. Dispatch a fresh audit instead.
 
 Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. Without a unique match, the audit uses the rule, affected paths and substantive cited lines, falling back to the concept if evidence is too short. Other rules keep concept-based identity. A matching pair requires both investigators to find the same candidate in the same group. Matches across different groups alone are separate. Conflicting rules, verdicts or severities anywhere in the run prevent automatic filing.
