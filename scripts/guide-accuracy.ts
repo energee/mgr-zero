@@ -2,15 +2,18 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { excerpt } from "./dreaming/collect.mjs";
 import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
 
 const checklist = ".docs-guide-review.json";
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
-  evidence: z.array(z.object({ path: z.string(), quote: z.string() })), correction: z.string(),
+  evidence: z.array(z.union([z.strictObject({ ref: z.number().int() }), z.strictObject({ path: z.string(), quote: z.string() })])),
+  correction: z.string(),
 })) });
 
-type Change = { id: number; path: string };
+type SourceExcerpt = { path: string; lines: { ref: number; line: number; text: string }[] };
+type Change = { id: number; path: string; readFirst?: SourceExcerpt[] };
 
 // Compare to the prepared tree, not HEAD: earlier contributions to the rolling PR
 // are not new instructions. A deletion needs review just as much as an addition.
@@ -28,41 +31,65 @@ function prepare(baseline: string) {
   appendFileSync(process.env.GITHUB_OUTPUT!, `review_args=--json-schema '${schema}'\n`);
 }
 
-export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>) {
+export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, retry = false) {
   const { successful, result, modelSucceeded } = transcript;
   if (!modelSucceeded) throw new Error("Guide accuracy: unsuccessful model result");
-  if (!successful.some(read => read.path === checklist && !read.partial)) throw new Error("Guide accuracy: missing full checklist read");
+  const checklists = successful.filter(read => read.path === checklist && !read.partial);
+  if (!checklists.length) throw new Error("Guide accuracy: missing full checklist read");
+  // Match the entire private snapshot, not a path or quote echoed in a guide diff.
+  const supplied = retry ? JSON.stringify(changes, null, 2) : "";
+  const received = retry && checklists.some(read =>
+    read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === supplied);
   const output = review.safeParse(result?.structured_output);
   if (!output.success) throw new Error("Guide accuracy: invalid structured review");
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
+  let selected = 0;
   const outstanding = new Map<number, { missing: string[]; evidence: { path: string; quote: string }[] }>();
-  for (const { id, path } of changes) {
+  for (const { id, path, readFirst } of changes) {
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
     if (row.verdict === "incomplete") throw new Error(`Guide accuracy: incomplete review of change ${id}`);
     const missing = new Set<string>();
-    const sources = row.evidence.map(item => citationPath(item.path));
+    const evidence = row.evidence.flatMap(item => {
+      if ("path" in item) return [item];
+      if (received) {
+        for (const file of readFirst ?? []) {
+          const line = file.lines.find(line => line.ref === item.ref);
+          if (line) {
+            selected++;
+            return [{ path: file.path, quote: line.text }];
+          }
+        }
+      }
+      missing.add("unverified excerpt reference");
+      return [];
+    });
+    const sources = evidence.map(item => citationPath(item.path));
     if (!sources.length) missing.add("missing evidence");
     const guide = /^content\/docs\/(staff|portal)-guide\.mdx$/.test(path);
     if (guide && !sources.some(source => /^(app|components)\/.+\.tsx$/.test(source))) {
       missing.add("missing rendering component");
     }
     for (const [index, source] of sources.entries()) {
-      const quote = row.evidence[index].quote.trim();
+      const quote = evidence[index].quote.trim();
       if (!source || source === path || source === checklist || source === ".." || source.startsWith("../")) {
         missing.add("invalid source path");
-      } else if (!successful.some(read => read.path === source)) {
-        missing.add("missing source read");
+        continue;
+      }
+      const lines = received ? readFirst?.find(item => item.path === source)?.lines : undefined;
+      if (quote.length >= 8 && lines?.some(line => line.text.includes(quote))) continue;
+      if (!successful.some(read => read.path === source)) {
+        missing.add(lines?.length ? "quote mismatch" : "missing source read");
       } else if (quote.length < 8 || !successful.some(read =>
         read.path === source && read.text.split("<system-reminder>", 1)[0].includes(quote))) {
         missing.add("quote mismatch");
       }
     }
     if (missing.size) {
-      outstanding.set(id, { missing: [...missing], evidence: row.evidence });
+      outstanding.set(id, { missing: [...missing], evidence });
     } else if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
@@ -70,7 +97,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   }
   if (rows.size) throw new Error("Guide accuracy: unexpected review");
   if (!changes.length || output.data.reviews.length !== changes.length) throw new Error("Guide accuracy: missing review");
-  return { findings, outstanding };
+  return { findings, outstanding, received, selected };
 }
 
 // Treat first-pass citations only as leads. Never forward model text or
@@ -83,6 +110,8 @@ function retryTargets() {
     if (match && !/token|secret|credential/i.test(match[2])) blobs.set(match[2], match[1]);
   }
   const files = new Map<string, string[]>();
+  // Bound the extra lines across the entire mandatory checklist read.
+  let ref = 0;
   return (evidence: { path: string; quote: string }[]) => {
     const targets = new Map<string, Set<number>>();
     for (const { path, quote } of evidence) {
@@ -101,15 +130,31 @@ function retryTargets() {
       const line = lines.findIndex(value => value.includes(text));
       if (line >= 0) locations.add(line + 1);
     }
-    return Array.from(targets, ([path, lines]) => ({ path, lines: [...lines] }));
+    return Array.from(targets, ([path, locations]) => {
+      const lines = files.get(path)!;
+      const context = new Set<number>();
+      for (const line of locations) {
+        for (let n = Math.max(1, line - 2); n <= Math.min(lines.length, line + 2); n++) context.add(n);
+      }
+      const selected: SourceExcerpt["lines"] = [];
+      for (const line of context) {
+        if (ref >= 120) break;
+        const text = lines[line - 1].trim();
+        if (text.length < 8 || excerpt(text) !== text) continue;
+        selected.push({ ref: ++ref, line, text });
+      }
+      return { path, lines: selected };
+    });
   };
 }
 
 function verify(attempt: string, retry: boolean) {
   const state = join(process.env.RUNNER_TEMP!, `accuracy-${attempt}.json`);
-  const changes: Change[] = JSON.parse(readFileSync(checklist, "utf8"));
+  const prior = retry ? JSON.parse(readFileSync(state, "utf8")) : null;
+  const changes: Change[] = retry ? prior.changes : JSON.parse(readFileSync(checklist, "utf8"));
   rmSync(checklist);
-  const { findings, outstanding } = accuracyFindings(changes, auditTranscript(takeExecution()));
+  const { findings, outstanding, received, selected } = accuracyFindings(changes, auditTranscript(takeExecution()), retry);
+  if (retry) console.log(`Guide evidence: checklist matched=${received}, source references selected=${selected}`);
   const report = `Guide accuracy${retry ? " retry" : ""}: ${changes.length - outstanding.size}/${changes.length} changes verified, ${findings.length} corrections (attempt ${Number(attempt) + 1} of 3)`;
   const gaps = [...outstanding].map(([id, { missing }]) => `Change ${id}: ${missing.join(", ")}`);
   console.log(report, ...gaps);
@@ -124,13 +169,13 @@ function verify(attempt: string, retry: boolean) {
       const gap = outstanding.get(change.id);
       return gap ? [{ ...change, missing: gap.missing, readFirst: locate(gap.evidence) }] : [];
     });
-    writeFileSync(state, JSON.stringify(findings), { flag: "wx" });
+    writeFileSync(state, JSON.stringify({ findings, changes: remaining }), { flag: "wx" });
     writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
     return;
   }
   if (retry) {
-    findings.unshift(...JSON.parse(readFileSync(state, "utf8")));
+    findings.unshift(...prior.findings);
     rmSync(state);
   }
   if (findings.length) {

@@ -20,6 +20,17 @@ Use comments for maintainer notes. The bot owns the issue body. It preserves exi
 
 A verified private alert stays visible across rotations. **Retrieve evidence within seven days**: `gh run download RUN_ID --pattern 'triage-*' --dir PRIVATE_DIRECTORY`, then `gpg --decrypt PRIVATE_DIRECTORY/triage-ATTEMPT-GROUP-PASS/triage.gpg` on the key holder's machine. Review each matching artifact in private, including earlier attempts if a job was retried. Only ciphertext is uploaded; never paste decrypted output in logs or issues. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence.
 
+To remember a privately reviewed maintenance decision, select its zero-based index in the decrypted `restricted` array. Only confirmed C3 P3 duplicates flagged by the privacy screen, not explicitly by either reviewer, qualify. Run locally with a private directory outside the repository:
+
+```bash
+umask 077
+set -o pipefail
+gpg --decrypt "$PRIVATE_DIRECTORY/triage.gpg" | node scripts/dreaming/triage.mjs 0 >> "$PRIVATE_DIRECTORY/decisions"
+gh secret set DREAMING_PRIVATE_DECISIONS < "$PRIVATE_DIRECTORY/decisions"
+```
+
+Keep the complete decision file private. Uploading replaces the set. Remove a line and upload again to revoke it, or delete the secret to reset all decisions. The live sealing step still encrypts and counts every restricted observation. Only repeat alerts are suppressed. Rule, severity, affected paths and exact citations in each evidence set must match, including refutation evidence. Citation order does not matter. Changes to statements containing privacy or harm indicators trigger fresh review, even at identical source locations. Never publish decision fingerprints. This does not clear a pending dashboard warning; use the separate acknowledgement above.
+
 Live runs split the selected paths into groups of at most five. Each group gets two blind investigations on separate runners, each with a fresh verifier. Twenty targets start with 16 model sessions. An incomplete live review pair gets up to two automatic retries on its own runner. Other groups and the other blind reviewer do not repeat. Calibration trials and private alerts are not retried. Missing reviews still block publication.
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.

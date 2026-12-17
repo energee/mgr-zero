@@ -44,7 +44,9 @@ describe("guide accuracy review", () => {
   }
 
   it("allows only independently evidenced changes, including deletions", () => {
-    expect(check([other, row])).toEqual({ findings: [], outstanding: new Map() });
+    const verified = check([other, row]);
+    expect(verified.findings).toEqual([]);
+    expect(verified.outstanding.size).toBe(0);
     expect(() => check([row])).toThrow(/missing/i);
     expect(() => check([row, row])).toThrow(/duplicate/i);
     expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
@@ -65,6 +67,42 @@ describe("guide accuracy review", () => {
       .toEqual(["quote mismatch"]);
     expect(check([{ ...row, evidence: [] }, other]).outstanding.get(1)?.missing).toContain("missing evidence");
     expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+
+  it("confines supplied evidence to the exact retry read, change and source path", () => {
+    const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ ref: 1, line: 97, text: quote }] }] }, changes[1]];
+    const input = JSON.stringify(retry, null, 2);
+    function verify(text: string, path = renderer, citation = quote) {
+      return accuracyFindings(retry, auditTranscript([
+        ...read(".docs-guide-review.json", text),
+        { ...result(), structured_output: { reviews: [{ ...row, evidence: [{ path, quote: citation }] }, other] } },
+      ]), true).outstanding;
+    }
+    expect([...verify(input).keys()]).toEqual([2]);
+    expect([...verify(input.slice(0, -20)).keys()]).toEqual([1, 2]);
+    expect([...verify(`<system-reminder>${input}`).keys()]).toEqual([1, 2]);
+    expect([...verify(input.replace("fulfillment", "places")).keys()]).toEqual([1, 2]);
+    expect(verify(input, "components/mgr/other.tsx").has(1)).toBe(true);
+    expect(verify(input, renderer, "People and places").has(1)).toBe(true);
+  });
+
+  it("resolves only delivered line IDs for this change, requiring substantial rendering evidence", () => {
+    const retry = changes.map((change, i) => ({ ...change, readFirst: [{ path: renderer, lines: [
+      { ref: i + 1, line: 97, text: quote }, { ref: i + 3, line: 98, text: "</div>" },
+    ] }] }));
+    const input = JSON.stringify(retry, null, 2);
+    function reviewRefs(ref: number, content = input) {
+      const reviews = [{ ...row, verdict: "incorrect", correction: "Use Sales and fulfillment", evidence: [{ ref }] },
+        { ...other, evidence: [{ ref: 2 }] }];
+      return accuracyFindings(retry, auditTranscript([
+        ...read(".docs-guide-review.json", content), { ...result(), structured_output: { reviews } },
+      ]), true);
+    }
+    const verified = reviewRefs(1);
+    expect(verified.findings).toEqual([{ id: 1, path: guide, sources: [renderer], correction: "Use Sales and fulfillment" }]);
+    expect(verified.selected).toBe(2);
+    for (const ref of [2, 3, 99]) expect(reviewRefs(ref).outstanding.has(1)).toBe(true);
+    expect(reviewRefs(1, input.slice(0, -10)).outstanding.size).toBe(2);
   });
 
   it("retains supported corrections but never combines partial evidence across changes", () => {

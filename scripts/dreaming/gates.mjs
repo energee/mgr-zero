@@ -31,14 +31,22 @@ function paths(value, allowed, label) {
 
 const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
 
+const harmPattern = /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i;
+
+export function riskClaims(candidate, review) {
+  const { attempt, reason } = review.refutation;
+  return [candidate.concept, candidate.title, candidate.impact, candidate.expected, candidate.fix,
+    candidate.risk, candidate.acceptance, attempt, reason].map(text =>
+    sensitivePattern.test(text) || harmPattern.test(text) ? text : null);
+}
+
 // A verifier may explain why two implementations have equivalent access rules.
 // Keep the full screen for claims, paths, source quotes and any indication of harm.
 function restrictedContent(finding, verdict) {
   if (!finding.rule.startsWith("DUP-")) return sensitivePattern.test(JSON.stringify([finding, verdict]));
   const { attempt, reason, ...proof } = verdict.refutation;
   const explanation = `${attempt} ${reason}`;
-  if (/\b(?:authorization|RLS)\b/i.test(explanation) &&
-      /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i.test(explanation)) return true;
+  if (/\b(?:authorization|RLS)\b/i.test(explanation) && harmPattern.test(explanation)) return true;
   // Require a complete equivalence clause. A prefix before a qualification
   // ("RLS in A, but B ...") is not an assertion of equivalence.
   const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)(?:, and the lookup is identical)?|(?:scoping|isolation) comes from RLS(?: rather than a per-caller filter)?)(?=\.(?:\s|$)|$)/gi;
