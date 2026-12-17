@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rules } from "../scripts/dreaming/catalog.mjs";
 import { assess } from "../scripts/dreaming/gates.mjs";
+import { citations, expand } from "../scripts/dreaming/citations.mjs";
 
 let cwd: string;
 let head: string;
@@ -66,6 +67,25 @@ beforeAll(() => {
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
 describe("dreaming evidence gates", () => {
+  it("resolves selected lines from Git, without granting C3 for repeated evidence", () => {
+    const { plan, investigation, verification } = fixture();
+    const index = citations({ head, targets: ["source.js", "caller.js"] }, cwd);
+    const first = [...index].find(([, entry]) => entry.quote === source)![0];
+    const caller = [...index].find(([, entry]) => entry.quote === guard)![0];
+    const row = verification.verdicts[0];
+    for (const [id, confidence] of [[first, "C2"], [caller, "C3"]]) {
+      const primary = { ...investigation, findings: [{ ...investigation.findings[0], evidence: [first] }] };
+      const review = { ...verification, verdicts: [{ ...row, evidence: [first], refutation: {
+        attempt: row.refutation.attempt, reason: row.refutation.reason, evidence: [id],
+      } }] };
+      expand(index, primary, review);
+      expect(assess(plan, primary, review, { cwd })[0].confidence).toBe(confidence);
+    }
+    expect(() => expand(index, { findings: [{ evidence: ["not-in-index"] }] }, verification)).toThrow(/Unknown calibration citation/);
+    expect(() => expand(index, { findings: [] }, { verdicts: [{ ...row, evidence: [first],
+      refutation: { ...row.refutation, outcome: "refuted", evidence: [caller] } }] })).toThrow(/second verdict/);
+  });
+
   it("uses pinned source and accepts supporting caller evidence outside the inventory", () => {
     const input = fixture();
     const [finding] = assess(input.plan, input.investigation, input.verification, { cwd });
