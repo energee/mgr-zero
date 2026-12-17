@@ -84,10 +84,12 @@
     "lines": [258, 259],
     "rules": ["CON-005", "CON-004", "DUP-005", "DUP-002"],
     "severity": "P3",
+    "boundary": "correction",
     "context": [
       { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206] },
       { "path": "taproom-page.tsx", "source": "app/(app)/taproom/page.tsx", "range": [73, 75] },
-      { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 208] },
+      { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 211] },
+      { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
       { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
     ]
   }

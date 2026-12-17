@@ -70,8 +70,8 @@ describe("dreaming evidence gates", () => {
   it("resolves selected lines from Git, without granting C3 for repeated evidence", () => {
     const { plan, investigation, verification } = fixture();
     const index = citations({ head, targets: ["source.js", "caller.js"] }, cwd);
-    const first = [...index].find(([, entry]) => entry.quote === source)![0];
-    const caller = [...index].find(([, entry]) => entry.quote === guard)![0];
+    const first = "source.js:1";
+    const caller = "caller.js:1";
     const row = verification.verdicts[0];
     for (const [id, confidence] of [[first, "C2"], [caller, "C3"]]) {
       const primary = { ...investigation, findings: [{ ...investigation.findings[0], evidence: [first] }] };

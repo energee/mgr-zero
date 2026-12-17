@@ -1,20 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { outcomes } from './gates.mjs';
 
-// Calibration samples are small and completely enumerated. Give reviewers a
-// short opaque reference for each line instead of asking them to copy source.
+// The response envelope pins the commit. Within it, path:line is unique.
 export function citations({ head, targets }, cwd = process.cwd()) {
   const index = new Map();
   for (const path of targets) {
     const source = execFileSync('git', ['show', `${head}:${path}`], { cwd, encoding: 'utf8' });
     source.split(/\r?\n/).forEach((quote, i) => {
       if (!quote.trim()) return;
-      const entry = { path, line: i + 1, quote };
-      const id = createHash('sha256').update(JSON.stringify([head, entry])).digest('hex').slice(0, 10);
-      if (index.has(id)) throw new Error('Calibration citation collision');
-      index.set(id, entry);
+      const line = i + 1;
+      index.set(`${path}:${line}`, { path, line, quote });
     });
   }
   return index;

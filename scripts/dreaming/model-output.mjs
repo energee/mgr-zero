@@ -19,10 +19,8 @@ if (indexed) {
   path = { ...text, enum: plan.targets };
   const index = citations(plan);
   writeFileSync('citations.jsonl', [...index].map(([id, entry]) => JSON.stringify({ id, ...entry })).join('\n') + '\n');
-  // Keep the line catalog out of the schema; the verifier has two evidence
-  // fields and duplicating hundreds of opaque IDs crowds out the actual task.
-  evidence = array({ ...text, description: 'Exact id from citations.jsonl' });
-  console.log('citation_prompt=For this sample, read citations.jsonl. Override the Markdown response format only: every evidence array must contain the exact id strings for your selected source lines, not objects. Use only tracked sample paths in inspected and paths, never citations.jsonl. In verification, give the verdict once and omit refutation.outcome. Keep the attempted refutation, reasoning and independent line evidence.');
+  evidence = array({ ...text, description: 'Exact path:line ID from citations.jsonl, one nonblank line per ID' });
+  console.log('citation_prompt=Read citations.jsonl. Override the Markdown response format only: evidence arrays contain path:line IDs, not objects or ranges. Use only tracked sample files in inspected and paths. In verification, omit refutation.outcome. For each decisive verdict, check every finding.paths entry against verdict.evidence itself. Refutation citations do not count toward path coverage. Include independent line evidence and explain the attempted refutation.');
 }
 const envelope = { version: { type: 'integer', enum: [1] }, head, inspected: array(path) };
 const findings = array(object({
