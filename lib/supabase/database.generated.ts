@@ -5112,6 +5112,32 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"selling_pos_catalog_variations": {
+                  Row: {
+                    "available": boolean,"brewery_id": string,"connection_id": string,"external_item_id": string,"external_item_name": string | null,"external_variation_id": string,"external_variation_name": string | null,"last_seen_at": string,"source_version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                           "available"?: boolean | null,"brewery_id"?: string | null,"connection_id"?: string | null,"external_item_id"?: string | null,"external_item_name"?: string | null,"external_variation_id"?: string | null,"external_variation_name"?: string | null,"last_seen_at"?: string | null,"source_version"?: number | null
+                         }
+                        Update: {
+                           "available"?: boolean | null,"brewery_id"?: string | null,"connection_id"?: string | null,"external_item_id"?: string | null,"external_item_name"?: string | null,"external_variation_id"?: string | null,"external_variation_name"?: string | null,"last_seen_at"?: string | null,"source_version"?: number | null
+                         }
+                        Relationships: [
+                    {
+      foreignKeyName: "pos_catalog_variations_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_catalog_variations_connection_id_brewery_id_fkey"
+      columns: ["connection_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "pos_connections"
+      referencedColumns: ["id","brewery_id"]
+    }
+                  ]
                 },"sku_inventory_value": {
                   Row: {
                     "brewery_id": string,"sku_id": string,"uncosted_qty": number | null,"value_cents": number | null
@@ -5267,7 +5293,7 @@ isOneToOne: false
 { Args: { "p_days": number,"p_from": string }; Returns: string
                            },
 "adjust_order_lines":
-{ Args: { "p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
                            },
 "advance_square_catalog_sync":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_expected_version": number,"p_next_version": number,"p_request_id": string }; Returns: boolean

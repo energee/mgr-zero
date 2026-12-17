@@ -21,6 +21,7 @@ function query(name: string, input: Record<string, unknown>) {
     case "portal_invoices":
       return { rows: [], nextCursor: null, total: 200 };
     case "get_customer": return { customer: { name: "Buyer" } };
+    case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "get_gravity_unit": return { effective: "sg" };
     case "list_batches":
     case "list_brands":

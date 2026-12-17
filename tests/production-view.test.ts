@@ -356,6 +356,23 @@ describe("Brew day view", () => {
     expect(textOf(htmlOf(createElement(BrewDayView, { model: { ...turn, initialBbl: "" } })))).not.toMatch(/ lb for /);
   });
 
+  it("links batch runs and distinguishes the lot date and actual output from scheduled quantities", () => {
+    const run = { id: "one", run_no: 1032, planned_on: "2026-12-08", started_at: "2026-12-14", closed_at: "2026-12-15",
+      lot_code: "L-228", packaged_on: "2026-12-09", href: "/packaging/one",
+      formats: [{ format: "Case", qty_planned: 90, qty_actual: 86, bbl: 8.32258 }, { format: "Half", qty_planned: 12, qty_actual: 0, bbl: 0 }] };
+    const scheduled = { ...run, id: "two", run_no: 1035, planned_on: "2026-12-16", started_at: null, closed_at: null,
+      lot_code: null, packaged_on: null, href: "/packaging/two", formats: [{ format: "Sixtel", qty_planned: 10, qty_actual: null, bbl: null }] };
+    const can = { ...run, id: "three", run_no: 1036, planned_on: "2027-03-06", packaged_on: "2027-03-07", href: "/packaging/three",
+      formats: [{ format: "Single can", qty_planned: 1, qty_actual: 1, bbl: 0.00403226 }] };
+    const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, packagingRuns: [run, scheduled, can] } }));
+    expect(html).toMatch(/href="\/packaging\/one"[^>]*>RUN-1032/);
+    expect(html).toContain('href="/packaging/two"');
+    const text = textOf(html);
+    for (const label of ["Packaging history", "Dec 9, 2026", "Closed", "L-228", "86 × Case", "0 × Half", "8.32258 bbl", "Dec 16, 2026", "Scheduled", "Planned: 10 × Sixtel", "16 oz"]) expect(text).toContain(label);
+    expect(text.indexOf("RUN-1036")).toBeLessThan(text.indexOf("RUN-1035"));
+    expect(text.indexOf("RUN-1035")).toBeLessThan(text.indexOf("RUN-1032"));
+    expect(text).not.toMatch(/90 × Case|12 × Half|Dec 8, 2026|0\.00 bbl/);
+  });
   it("makes multiple recorded turns reachable", () => {
     const html = htmlOf(createElement(BrewDayView, { model: brewDayTurnsHazy }));
     for (const label of ["Add brew turn", "Correct turn 1", "Correct turn 2", "Turn 1", "Turn 2"]) expect(html).toContain(label);

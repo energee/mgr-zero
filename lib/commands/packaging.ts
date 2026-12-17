@@ -11,7 +11,8 @@
 // `product_volume_requirements` (a view) reads these plans back as demand and
 // answers the brewhouse's question: what still has to be brewed?
 import { z } from "zod";
-import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
+import { HISTORY_PAGE_SIZE, historyInput, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
+import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
 import { completeRows, defineCommand, defineQuery, inChunks, isoDate, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 
@@ -333,7 +334,7 @@ function packageUnit(format: { package_type: string | null; units_per_case: numb
   return format?.units_per_case ? "case" as const : "each" as const;
 }
 
-type SkuPackage = { id: string; formats: Parameters<typeof packageUnit>[0]; format_volume: { bbl_per_unit: number | string | null } | null };
+type SkuPackage = { id: string; formats: { name: string; package_type: string | null; units_per_case: number | null }; format_volume: { bbl_per_unit: number | string | null } | null };
 
 // Barrels in one actual output. A close freezes the volume on its stock
 // movement. A historical run has no movement, so it counts at the format's
@@ -355,57 +356,85 @@ function addToUnit(units: ByUnit[], unit: ByUnit["unit"], qty: number, bbl: numb
   }
 }
 
-type RunOutputs = { lines: { skuId: string; qtyPlanned: number }[]; planned: ByUnit[]; outputs: ByUnit[] };
+type RunOutputs = {
+  occupancyId: string | null;
+  lines: { skuId: string; qtyPlanned: number; format: string; qtyActual: number | null; bbl: number | null }[];
+  planned: ByUnit[];
+  outputs: ByUnit[];
+};
 
 // Per run: its planned lines, and its plan and actual output grouped by
 // package unit. Summed here rather than in a view: the numbers are a
 // convenience for the list, and packaging_run_outputs stays the truth. Runs
 // go 100 ids per read, and each read is paged past the 1000-row cap (#469).
 // The plan counts at each format's volume today, null when one has none.
-async function outputsByRun(ctx: Ctx, runIds: string[]) {
-  const rows = await inChunks(runIds, chunk => completeRows("Planned units", start => ctx.db.from("packaging_run_outputs")
-    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl)", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("run_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
-  const skus = await inChunks([...new Set(rows.map(r => r.sku_id as string))], async chunk => ((await unwrap(ctx.db.from("skus")
-    .select("id, formats(package_type, units_per_case), format_volume:format_volumes(bbl_per_unit)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as SkuPackage[]);
+async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[]) {
+  const byRun = new Map<string, RunOutputs>(runs.map(run => [run.id, { occupancyId: run.occupancy_id, lines: [], planned: [], outputs: [] }]));
+  const rows = await inChunks([...byRun.keys()], chunk => completeRows("Planned units", start => ctx.db.from("packaging_run_outputs")
+    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl), run:packaging_runs(occupancy_id)", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).in("run_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
+  const skus = await inChunks([...new Set(rows.map(r => r.sku_id))], async chunk => ((await unwrap(ctx.db.from("skus")
+    .select("id, formats(name, package_type, units_per_case), format_volume:format_volumes(bbl_per_unit)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as SkuPackage[]);
   const skuById = new Map(skus.map(sku => [sku.id, sku]));
 
-  const byRun = new Map<string, RunOutputs>(runIds.map(id => [id, { lines: [], planned: [], outputs: [] }]));
   for (const r of rows) {
-    const run = byRun.get(r.run_id as string)!;
-    const sku = skuById.get(r.sku_id as string);
-    const unit = packageUnit(sku?.formats ?? null);
-    const perUnit = sku?.format_volume?.bbl_per_unit ?? null;
+    const run = byRun.get(r.run_id)!;
+    // A plan can switch tanks and replace its outputs atomically. Check the source in the output's own snapshot.
+    if (r.run?.occupancy_id !== run.occupancyId) {
+      throw new CommandError("Packaging source changed while loading. Reload and try again.", 409, "conflict");
+    }
+    const sku = skuById.get(r.sku_id)!;
+    const unit = packageUnit(sku.formats);
+    const perUnit = sku.format_volume?.bbl_per_unit ?? null;
     const qtyPlanned = Number(r.qty_planned);
-    run.lines.push({ skuId: r.sku_id as string, qtyPlanned });
+    const qtyActual = r.qty_actual === null ? null : Number(r.qty_actual);
+    const bbl = qtyActual === null ? null : outputBbl(r.movement?.bbl ?? null, qtyActual, perUnit);
+    run.lines.push({ skuId: r.sku_id, qtyPlanned, format: sku.formats.name, qtyActual, bbl });
     addToUnit(run.planned, unit, qtyPlanned, perUnit === null ? null : qtyPlanned * Number(perUnit));
-    if (r.qty_actual === null) continue;
-    const frozen = (r.movement as unknown as { bbl: number | string } | null)?.bbl ?? null;
-    addToUnit(run.outputs, unit, Number(r.qty_actual), outputBbl(frozen, Number(r.qty_actual), perUnit));
+    if (qtyActual !== null) addToUnit(run.outputs, unit, qtyActual, bbl);
   }
   return byRun;
 }
 
-// Materials a run's plan needs beyond what is on hand or on order, from the
-// same projection the Schedule run sheet shows. An empty plan needs nothing.
-async function materialShortages(ctx: Ctx, lines: RunOutputs["lines"]) {
-  if (lines.length === 0) return [];
-  const plan = (await unwrap(ctx.db.rpc("get_packaging_material_plan", { p_brewery: ctx.breweryId, p_outputs: rpcOutputs(lines) }))) as
-    { planned: { name: string; unit: string; short: number | string }[] };
-  return plan.planned.filter(material => Number(material.short) > 0).map(material => ({ name: material.name, short: Number(material.short), unit: material.unit }));
+// The saved-run projection uses the same material plan as the schedule sheet,
+// joining stock once per page instead of requesting a stock plan per run.
+async function materialShortages(ctx: Ctx, runIds: string[]) {
+  const requirements = await inChunks(runIds, chunk => completeRows("Packaging materials", start =>
+    ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0)
+      .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1)));
+  const materials = await inChunks([...new Set(requirements.map(row => row.material_id!))], chunk =>
+    unwrap(ctx.db.from("materials").select("id, name, base_uom").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? []));
+  const materialById = new Map(materials.map(row => [row.id, row]));
+  const byRun = new Map<string, { name: string; short: number; unit: string }[]>();
+  for (const row of requirements) {
+    const material = materialById.get(row.material_id!)!;
+    const shortages = byRun.get(row.run_id!) ?? [];
+    shortages.push({ name: material.name, short: Number(row.short), unit: material.base_uom });
+    byRun.set(row.run_id!, shortages);
+  }
+  return byRun;
 }
 
 const RUN_COLUMNS = "id, run_no, brand_id, occupancy_id, planned_on, started_at, closed_at, cancelled_at, bbl_drawn, note";
 
-/** Resolve display facts only for the runs returned on this page. `withShortages` adds each run's material shortages, for runs still to be packaged. */
-async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], withShortages = false) {
+// Brewers can read a run's lot receipt without access to the lots table.
+function runLot(ctx: Ctx, runId: string) {
+  return unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: runId }));
+}
+
+/** Resolve only the facts needed for this list, for runs on the requested page. */
+async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "upcoming" | "history" | "batch") {
   if (runs.length === 0) return [];
-  const [brands, vessels, outputs] = await Promise.all([
+  const [brands, vessels, outputs, shortages] = await Promise.all([
     brandNames(ctx, runs.map(r => r.brand_id)),
     vesselNames(ctx, runs.map(r => r.occupancy_id)),
-    outputsByRun(ctx, runs.map(r => r.id)),
+    outputsByRun(ctx, runs),
+    list === "upcoming" ? materialShortages(ctx, runs.map(r => r.id)) : null,
   ]);
   return Promise.all(runs.map(async r => {
     const { lines, planned, outputs: actual } = outputs.get(r.id)!;
+    const lot = list === "batch" && r.closed_at ? await runLot(ctx, r.id) : null;
     return {
       ...r,
       brand_name: brands.get(r.brand_id) ?? null,
@@ -413,7 +442,11 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], withShor
       qty_planned: lines.reduce((sum, line) => sum + line.qtyPlanned, 0),
       planned,
       outputs: actual,
-      ...(withShortages ? { shortages: await materialShortages(ctx, lines) } : {}),
+      ...(shortages && { shortages: shortages.get(r.id) ?? [] }),
+      ...(list === "batch" && {
+        packaged_on: lot?.packaged_on ?? null, lot_code: lot?.code ?? null,
+        formats: lines.map(({ format, qtyPlanned, qtyActual, bbl }) => ({ format, qty_planned: qtyPlanned, qty_actual: qtyActual, bbl })),
+      }),
     };
   }));
 }
@@ -426,32 +459,56 @@ defineQuery({
     const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null)
       .order("planned_on").order("id").range(start, start + PAGE_SIZE - 1)) as RunRow[];
-    return packagingListRows(ctx, runs, true);
+    return packagingListRows(ctx, runs, "upcoming");
   },
 });
 
 /** PostgREST `or` filter for one batch's packaging runs: drawn from one of its tank stays, or (history) naming the batch. */
-export async function batchRunsFilter(ctx: Ctx, batchId: string) {
+async function batchRunsFilter(ctx: Ctx, batchId: string) {
   const tanks = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
     .eq("brewery_id", ctx.breweryId).eq("batch_id", batchId).order("id").range(start, start + PAGE_SIZE - 1));
   const drawnFrom = tanks.length ? `,occupancy_id.in.(${tanks.map(tank => tank.id).join(",")})` : "";
   return `batch_id.eq.${batchId}${drawnFrom}`;
 }
 
+/** The brand pick needs all non-cancelled brands. Imported runs have no stock movements,
+ *  so only those runs need their actuals counted separately from the live batch balance. */
+export async function batchPackagingSummary(ctx: Ctx, batchId: string) {
+  const filter = await batchRunsFilter(ctx, batchId);
+  const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs")
+    .select("id, brand_id, occupancy_id, closed_at", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(filter).order("id").range(start, start + PAGE_SIZE - 1));
+  const brandIds = [...new Set(runs.map(run => run.brand_id))];
+  const imported = runs.filter(run => !run.occupancy_id && run.closed_at);
+  if (!imported.length) return { brandIds, importedBbl: 0 };
+  const outputs = await outputsByRun(ctx, imported);
+  return { brandIds, importedBbl: packagedBbl(imported.flatMap(run => outputs.get(run.id)!.outputs)) };
+}
+
 defineQuery({
   name: "list_batch_packaging_runs",
-  description: "Every packaging run of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), each with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units, bbl_drawn and packaged_on, the day it was packaged (closed_at is only when it was recorded). Cans and kegs filled together are one run. search_entities finds the batch for an Admin or Brewer",
-  input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
+  description: "Packaging runs of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), with brand, tank, quantities by format and totals by unit (case, keg or each). A closed run adds actual quantities, packaged barrels, bbl_drawn, lot_code and packaged_on (closed_at is when it was recorded). Cans and kegs filled together are one run. Use search_entities to find the batch as Admin or Brewer. Omit page and limit for all runs; for long histories request successive pages with a small limit",
+  input: z.object({
+    batchId: z.string().uuid(),
+    includeCancelled: z.boolean().optional().describe("Set false to omit cancelled packaging runs."),
+    page: numberedHistorySchema({}).shape.page,
+    limit: historyInput.limit.unwrap().optional(),
+  }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const filter = await batchRunsFilter(ctx, i.batchId);
-    const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).or(filter).order("planned_on").order("id").range(start, start + PAGE_SIZE - 1)) as RunRow[];
-    const rows = await packagingListRows(ctx, runs);
-    // ponytail: one lot read per run, through the RPC packaging roles may call (null until the run closes). A batch has a handful; join in SQL if that grows.
-    return Promise.all(rows.map(async row => {
-      const lot = await unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: row.id })) as { packaged_on: string } | null;
-      return { ...row, packaged_on: lot?.packaged_on ?? null };
-    }));
+    const query = ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).or(filter).order("planned_on").order("id");
+    if (i.includeCancelled === false) query.is("cancelled_at", null);
+    if (i.page !== undefined || i.limit !== undefined) {
+      const limit = i.limit ?? HISTORY_PAGE_SIZE;
+      const start = ((i.page ?? 1) - 1) * limit;
+      const result = await query.range(start, start + limit - 1);
+      if (result.error?.code === "PGRST103") return []; // Past the last page.
+      const runs = await unwrap(Promise.resolve(result));
+      return packagingListRows(ctx, runs as RunRow[], "batch");
+    }
+    const runs = await completeRows("Packaging runs", start => query.range(start, start + PAGE_SIZE - 1));
+    return packagingListRows(ctx, runs as RunRow[], "batch");
   },
 });
 
@@ -462,7 +519,7 @@ defineQuery({
     const q = ctx.db.from("packaging_runs").select(`${RUN_COLUMNS}, created_at`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
       .or("closed_at.not.is.null,cancelled_at.not.is.null").limit(i.limit + 1);
     const page = await readHistory<RunRow & HistoryRow>(q, i);
-    return { ...page, rows: await packagingListRows(ctx, page.rows) };
+    return { ...page, rows: await packagingListRows(ctx, page.rows, "history") };
   },
 });
 
@@ -481,7 +538,7 @@ defineQuery({
       unwrap(ctx.db.from("packaging_run_outputs")
         .select("id, sku_id, qty_planned, qty_actual")
         .eq("brewery_id", ctx.breweryId).eq("run_id", i.runId).order("id")).then((r) => r ?? []),
-      unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: i.runId })),
+      runLot(ctx, i.runId),
     ]);
     const skus = (await unwrap(ctx.db.from("skus").select("id, name, formats(package_type), format_volume:format_volumes(bbl_per_unit)")
       .eq("brewery_id", ctx.breweryId).in("id", [...new Set(rows.map((o) => o.sku_id as string))]))) ?? [];
@@ -512,52 +569,65 @@ defineQuery({
   },
 });
 
+// Both the schedule choices and the readiness/heel decisions start with these
+// same open occupancies. Every related lookup is bounded by ids, not row count.
+async function readOccupancies(ctx: Ctx) {
+  const occupied = await completeRows("Open tanks", start => ctx.db.from("occupancy_volumes")
+    .select("occupancy_id, vessel_id, batch_id, started_at, bbl", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).is("ended_at", null)
+    .order("started_at").order("occupancy_id").range(start, start + PAGE_SIZE - 1));
+  const [vessels, batches] = await Promise.all([
+    inChunks([...new Set(occupied.map(row => row.vessel_id!))], chunk =>
+      unwrap(ctx.db.from("vessels").select("id, name, kind").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? [])),
+    inChunks([...new Set(occupied.map(row => row.batch_id!))], chunk =>
+      unwrap(ctx.db.from("batches").select("id, batch_no, intended_brand_id").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? [])),
+  ]);
+  const vesselById = new Map(vessels.map(row => [row.id, row]));
+  const batchById = new Map(batches.map(row => [row.id, row]));
+  const brands = await brandNames(ctx, batches.map(row => row.intended_brand_id));
+  const occupancies = occupied.map(row => {
+    const batch = batchById.get(row.batch_id!);
+    const intended = batch?.intended_brand_id ?? null;
+    return {
+      occupancy_id: row.occupancy_id!,
+      vessel_id: row.vessel_id!,
+      vessel_name: vesselById.get(row.vessel_id!)?.name ?? null,
+      batch_id: row.batch_id!,
+      batch_no: batch?.batch_no ?? null,
+      brand_id: intended,
+      brand_name: intended ? brands.get(intended) ?? null : null,
+      started_at: row.started_at!,
+      bbl: Number(row.bbl),
+    };
+  });
+  return { occupancies, briteIds: new Set(vessels.filter(vessel => vessel.kind === "brite").map(vessel => vessel.id)) };
+}
+
+async function packagingTanks(ctx: Ctx) {
+  const [{ occupancies, briteIds }, planned] = await Promise.all([
+    readOccupancies(ctx),
+    completeRows("Packaging sources", start => ctx.db.from("packaging_runs").select("occupancy_id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null).not("occupancy_id", "is", null)
+      .order("id").range(start, start + PAGE_SIZE - 1)),
+  ]);
+  const plannedIds = new Set(planned.map(run => run.occupancy_id));
+  return {
+    occupancies, planned,
+    ready: occupancies.filter(row => briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
+  };
+}
+
+defineQuery({
+  name: "get_packaging_tanks",
+  description: "Open tank choices, brite tanks ready to package, and the source occupancy IDs of unfinished packaging runs, read together without pricing material plans",
+  input: z.object({}), roles: ["admin", "brewer", "warehouse"],
+  handler: packagingTanks,
+});
+
 defineQuery({
   name: "list_occupancies",
   description: "Tanks with beer in them right now: the vessel, the batch, the brand it intends and how many barrels are left. readyToPackage keeps only brite tanks that no unfinished packaging run draws from",
   input: z.object({ readyToPackage: z.boolean().optional().describe("Only beer in a brite tank with no unfinished packaging run planned from it") }),
   roles: ["admin", "brewer", "warehouse"],
-  handler: async (ctx, i) => {
-    const occupied = (await unwrap(ctx.db.from("occupancy_volumes")
-      .select("occupancy_id, vessel_id, batch_id, started_at, bbl")
-      .eq("brewery_id", ctx.breweryId).is("ended_at", null).order("started_at"))) ?? [];
-    if (occupied.length === 0) return [];
-
-    const vesselQuery = ctx.db.from("vessels").select("id, name")
-      .in("id", [...new Set(occupied.map((r) => r.vessel_id as string))]);
-    const [vessels, planned] = await Promise.all([
-      unwrap(i.readyToPackage ? vesselQuery.eq("kind", "brite") : vesselQuery).then((v) => v ?? []),
-      i.readyToPackage ? completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("occupancy_id", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null).not("occupancy_id", "is", null)
-        .order("id").range(start, start + PAGE_SIZE - 1)) : [],
-    ]);
-    const briteIds = new Set(vessels.map((v) => v.id as string));
-    const plannedIds = new Set(planned.map((run) => run.occupancy_id as string));
-    const rows = i.readyToPackage
-      ? occupied.filter((r) => briteIds.has(r.vessel_id as string) && !plannedIds.has(r.occupancy_id as string))
-      : occupied;
-    if (rows.length === 0) return [];
-
-    const batches = (await unwrap(ctx.db.from("batches").select("id, batch_no, intended_brand_id")
-      .in("id", [...new Set(rows.map((r) => r.batch_id as string))]))) ?? [];
-    const vesselNameById = new Map(vessels.map((v) => [v.id as string, v.name as string]));
-    const batchById = new Map(batches.map((b) => [b.id as string, b]));
-    const brands = await brandNames(ctx, batches.map((b) => b.intended_brand_id as string | null));
-
-    return rows.map((r) => {
-      const batch = batchById.get(r.batch_id as string);
-      const intended = (batch?.intended_brand_id ?? null) as string | null;
-      return {
-        occupancy_id: r.occupancy_id as string,
-        vessel_id: r.vessel_id as string,
-        vessel_name: vesselNameById.get(r.vessel_id as string) ?? null,
-        batch_id: r.batch_id as string,
-        batch_no: (batch?.batch_no ?? null) as number | null,
-        brand_id: intended,
-        brand_name: intended ? brands.get(intended) ?? null : null,
-        started_at: r.started_at as string,
-        bbl: Number(r.bbl),
-      };
-    });
-  },
+  handler: async (ctx, i) => i.readyToPackage ? (await packagingTanks(ctx)).ready : (await readOccupancies(ctx)).occupancies,
 });
