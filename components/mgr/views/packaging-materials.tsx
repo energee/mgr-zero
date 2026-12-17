@@ -1,52 +1,67 @@
 "use client";
 
-import { hasPackagingMaterials, packagingCorrectionReady } from "@/lib/mgr/packaging-actuals";
+import { binSourceOptions, hasPackagingMaterials, materialQty, materialRowDetail, packagingCorrectionReady, sourceOfBin, unsourcedRequirements } from "@/lib/mgr/packaging-actuals";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { formatDate } from "@/lib/date-format";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord, PackagingRequirement } from "@/lib/mgr/packaging-actuals";
+import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 
-const qty = (value: number | undefined) => value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
-export function PackagingRequirements({ planned }: { planned: PackagingRequirement[] }) {
-  return <>{E.ttl("Planned materials")}{planned.length ? <>
-    <div className="hidden md:block">{E.tbl(["Material", "Planned", "On hand", "On order", "Short"], planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`, qty(row.onHand), qty(row.onOrder), qty(row.short === undefined ? undefined : Math.max(0, row.short))]), ["l", "r", "r", "r", "r"])}</div>
-    <div className="flex flex-col gap-3 md:hidden">{planned.map(row => <section key={row.materialId} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
-      {E.ttl(row.name)}
-      {E.fld("Planned", `${qty(row.qty)} ${row.unit}`)}
-      {E.fld("On hand", `${qty(row.onHand)} ${row.unit}`)}
-      {E.fld("On order", `${qty(row.onOrder)} ${row.unit}`)}
-      {row.short !== undefined && row.short > 0 ? E.note(`Short ${qty(row.short)} ${row.unit}`, "alert") : E.fld("Short", qty(row.short === undefined ? undefined : 0))}
-    </section>)}</div>
-  </> : E.info("No materials on this plan’s BOM.")}</>;
-}
+/** The three numbers on a material row: the visible label is short, the accessible name keeps the material. */
+const ACTUAL_FIELDS = [["used", "Used", "Used"], ["loss", "Lost", "Damaged / lost"], ["unused", "Unused", "Unused returned"]] as const;
 
+/** Materials on Close packaging run and Correct material actuals: one row per source, then one row per planned
+ *  material that has no source yet. A row with no material yet is titled "Extra source" and its Material pick
+ *  comes first under the title. A row's Source pick is "Location · Bin", so one choice sets both ids. Remove sits
+ *  on the row's right; the numbers and picks sit under its title, where they have the row's whole width.
+ *  `restoring` is the correction, whose stock is counted after the earlier record is reversed. */
 export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled, restoring, onChange, onAdd, onRemove }: {
   plan: PackagingClosePlan; rows: PackagingActualDraft[]; locations: { id: string; name: string }[];
   bins: { id: string; location_id: string; name: string }[]; disabled?: boolean; restoring?: boolean;
-  onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: () => void; onRemove?: (key: string) => void;
+  onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void;
 }) {
+  const sourceOptions = binSourceOptions(locations, bins);
+  const unsourced = unsourcedRequirements(plan.planned, rows);
   return <>
-    <PackagingRequirements planned={plan.planned} />
-    {E.ttl("Material actuals to record")}
-    {E.info("Prefilled quantities are suggestions, not recorded use. Used plus damaged/lost comes off the selected stock. Unused returned is an observation; it does not add stock. Confirm zero for any planned material not used.")}
+    {E.ttl("Materials")}
+    {E.info(`Prefilled quantities are suggestions. Nothing is recorded until you ${restoring ? "correct material actuals" : "close the run"}. Used plus lost comes off the source. Unused is an observation and adds no stock. Confirm zero for a planned material that was not used.`)}
+    {!plan.planned.length && !rows.length ? E.info("No materials on this plan’s BOM.") : null}
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
+      const requirement = plan.planned.find(item => item.materialId === row.materialId);
+      // A later row of the same material numbers its controls ("Source 2 · 16oz can") so no two share a name.
+      const ordinal = rows.slice(0, index).filter(item => item.materialId === row.materialId).length + 1;
+      const first = ordinal === 1;
+      const nth = first ? "" : ` ${ordinal}`;
       const source = plan.sources.find(item => materialSourceKey(item) === materialSourceKey(row));
+      const name = material?.name ?? `source ${index + 1}`;
+      const overdrawn = toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(source?.qty ?? 0);
       const patch = (value: Partial<PackagingActualDraft>) => onChange?.(row.key, value);
-      return <div key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
-        {E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { disabled, onChange: value => patch({ materialId: value, lotId: null }) })}
-        {E.pick(`Source location ${index + 1}`, row.locationId, locations.map(item => ({ value: item.id, label: item.name })), { disabled, onChange: value => patch({ locationId: value, binId: "" }) })}
-        {E.pick(`Source bin ${index + 1}`, row.binId, bins.filter(item => item.location_id === row.locationId).map(item => ({ value: item.id, label: item.name })), { disabled, onChange: value => patch({ binId: value }) })}
-        {material?.lotTracked ? E.pick(`Source lot ${index + 1}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { disabled, onChange: value => patch({ lotId: value || null }) }) : E.fld("Source lot", "Untracked stock")}
-        {E.fld(restoring ? "Available after reversal" : "Available at source", `${qty(source?.qty ?? 0)} ${material?.unit ?? ""}`)}
-        {([['used', 'Used'], ['loss', 'Damaged / lost'], ['unused', 'Unused returned']] as const).map(([field, label]) => <div key={field}>{E.edit(`${label} · ${material?.name ?? `source ${index + 1}`} (${material?.unit ?? "base units"})`, row[field], "number", undefined, { min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}</div>)}
-        {toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(source?.qty ?? 0) ? E.note(restoring ? "Replacement use plus loss exceeds stock after reversal. Choose or split the source." : "Used plus loss exceeds this source’s current stock. Choose or split the source before closing.", "alert") : null}
-        <Button type="button" variant="ghost" disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove source {index + 1}</Button>
-      </div>;
+      // A row with no material is titled "Extra source" and its Material pick leads the foot: inside the clamped
+      // title (overflow hidden) the pick's focus ring was cut off.
+      const materialPick = material ? null : E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { hideLabel: true, placeholder: "Choose material", disabled, onChange: value => patch({ materialId: value, lotId: null }) });
+      // One grid: the three numbers share a line on a phone with the picks under them; from md up the numbers and
+      // picks share one line (five cells for a lot-tracked material, four otherwise).
+      const foot = <>
+        {materialPick ? <div className="md:max-w-xs">{materialPick}</div> : null}
+        <div className="grid grid-cols-3 items-end gap-2 md:grid-cols-[repeat(3,minmax(0,7rem))_minmax(0,16rem)_minmax(0,12rem)]">
+          {ACTUAL_FIELDS.map(([field, label, spoken]) => <div key={field}>
+            {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken}${nth} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
+          </div>)}
+          <div className="col-span-3 md:col-span-1">{E.pick(`Source${nth} · ${name}`, row.binId, sourceOptions, { hideLabel: true, placeholder: "Choose source", disabled, onChange: value => patch(sourceOfBin(bins, value)) })}</div>
+          {material?.lotTracked ? <div className="col-span-3 md:col-span-1">{E.pick(`Lot${nth} · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) })}</div> : null}
+        </div>
+        <p className="text-sm text-muted-foreground">{`${materialQty(source?.qty ?? 0)}${material ? ` ${material.unit}` : ""} available ${restoring ? "after reversal" : "at this source"}`}</p>
+        {overdrawn ? E.note(restoring ? "Replacement use plus loss exceeds stock after reversal. Choose or split the source." : "Used plus loss exceeds this source’s current stock. Choose or split the source before closing.", "alert") : null}
+      </>;
+      const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source${nth} · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
+      const short = first && (requirement?.short ?? 0) > 0;
+      return <div key={row.key}>{E.row(material ? material.name : "Extra source", material ? materialRowDetail(requirement, first) : "Choose a material", remove, short || overdrawn ? "w" : "", undefined, foot)}</div>;
     })}
-    <Button type="button" variant="outline" disabled={disabled} onClick={onAdd}>Add material source</Button>
+    {unsourced.map(requirement => <div key={requirement.materialId}>{E.row(requirement.name, `Planned ${materialQty(requirement.qty)} ${requirement.unit} · no source recorded`,
+      <Button type="button" variant="ghost" size="sm" aria-label={`Add source · ${requirement.name}`} disabled={disabled} onClick={() => onAdd?.(requirement.materialId)}>Add source</Button>, "w")}</div>)}
+    <Button type="button" variant="ghost" className="self-start" disabled={disabled} onClick={() => onAdd?.()}>Add material source</Button>
   </>;
 }
 
@@ -56,18 +71,18 @@ export function PackagingMaterialHistory({ records, timeZone }: { records: Packa
     {E.fld(record.corrects_id ? "Correction" : "Original close", record.correction_reason ?? formatDate(record.created_at, timeZone))}
     {hasPackagingMaterials(record) ? <>
       <div className="hidden md:block">
-        {E.tbl(["Planned material", "Quantity"], record.planned.map(row => [row.name, `${qty(row.qty)} ${row.unit}`]), ["l", "r"])}
-        {E.tbl(["Material / source", "Used", "Lost", "Unused"], record.actuals.map(row => [`${row.material_name} · ${row.location_name} / ${row.bin_name} · ${row.lot_code ?? "untracked"} (${row.unit})`, qty(row.qty_used), qty(row.qty_loss), qty(row.qty_unused)]), ["l", "r", "r", "r"])}
+        {E.tbl(["Planned material", "Quantity"], record.planned.map(row => [row.name, `${materialQty(row.qty)} ${row.unit}`]), ["l", "r"])}
+        {E.tbl(["Material / source", "Used", "Lost", "Unused"], record.actuals.map(row => [`${row.material_name} · ${row.location_name} / ${row.bin_name} · ${row.lot_code ?? "untracked"} (${row.unit})`, materialQty(row.qty_used), materialQty(row.qty_loss), materialQty(row.qty_unused)]), ["l", "r", "r", "r"])}
       </div>
       <div className="flex flex-col gap-3 md:hidden">
-        {record.planned.map(row => <div key={row.materialId} className="min-w-0 wrap-anywhere">{E.fld(`${row.name} · planned`, `${qty(row.qty)} ${row.unit}`)}</div>)}
+        {record.planned.map(row => <div key={row.materialId} className="min-w-0 wrap-anywhere">{E.fld(`${row.name} · planned`, `${materialQty(row.qty)} ${row.unit}`)}</div>)}
         {record.actuals.map((row, index) => <section key={index} className="min-w-0 rounded-lg border p-3 wrap-anywhere">
           {E.ttl(row.material_name)}
           {E.fld("Source", `${row.location_name} / ${row.bin_name}`)}
           {E.fld("Lot", row.lot_code ?? "Untracked stock")}
-          {E.fld("Used", `${qty(row.qty_used)} ${row.unit}`)}
-          {E.fld("Damaged / lost", `${qty(row.qty_loss)} ${row.unit}`)}
-          {E.fld("Unused returned", `${qty(row.qty_unused)} ${row.unit}`)}
+          {E.fld("Used", `${materialQty(row.qty_used)} ${row.unit}`)}
+          {E.fld("Damaged / lost", `${materialQty(row.qty_loss)} ${row.unit}`)}
+          {E.fld("Unused returned", `${materialQty(row.qty_unused)} ${row.unit}`)}
         </section>)}
       </div>
     </> : E.info("No packaging materials.")}
@@ -77,7 +92,7 @@ export function PackagingMaterialHistory({ records, timeZone }: { records: Packa
 export function PackagingMaterialCorrection({ plan, rows, locations, bins, reason, disabled, ready, retry, onReason, onChange, onAdd, onRemove, onSubmit, messages }: {
   plan: PackagingClosePlan; rows: PackagingActualDraft[]; locations: { id: string; name: string }[]; bins: { id: string; location_id: string; name: string }[];
   reason: string; disabled?: boolean; ready?: boolean; retry?: boolean; onReason?: (value: string) => void;
-  onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: () => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
+  onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
 }) {
   const maySubmit = ready ?? packagingCorrectionReady(reason, rows, plan);
   return <section className="flex flex-col gap-3">
