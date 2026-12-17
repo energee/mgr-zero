@@ -309,10 +309,18 @@ describe("packaging views", () => {
     const { plan, actuals: rows, locations, bins } = hazyCloseFields;
     const complete = { plan, rows, locations, bins, reason: "Counted damaged cans" };
     expect(htmlOf(createElement(PackagingMaterialCorrection, complete))).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct material actuals<\/button>/);
-    for (const props of [{ ...complete, reason: " " }, { ...complete, rows: [] }]) {
-      expect(htmlOf(createElement(PackagingMaterialCorrection, props))).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct material actuals<\/button>/);
+    const incomplete = "Still needed: complete material actuals within source stock for every planned material.";
+    for (const { props, message } of [
+      { props: { ...complete, reason: " " }, message: "Still needed: a correction reason." },
+      { props: { ...complete, rows: [] }, message: incomplete },
+      { props: { ...complete, plan: { ...plan, sources: [] } }, message: incomplete },
+    ]) {
+      const html = htmlOf(createElement(PackagingMaterialCorrection, props));
+      expect(html).toContain(message);
+      expect(html).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct material actuals<\/button>/);
     }
-    const retry = htmlOf(createElement(PackagingMaterialCorrection, { ...complete, reason: "", rows: [], disabled: true, retry: true, ready: true }));
+    const retry = htmlOf(createElement(PackagingMaterialCorrection, { ...complete, reason: "", rows: [], disabled: true, retry: true }));
+    expect(retry).not.toContain("Still needed");
     expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged correction<\/button>/);
   });
 

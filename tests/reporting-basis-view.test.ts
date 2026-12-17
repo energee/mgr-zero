@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ReportingBasisView } from "@/components/mgr/views/reporting-basis";
+import { ReportingBasisView, reportingBasisReason } from "@/components/mgr/views/reporting-basis";
 import { MonthlyComplianceView } from "@/components/mgr/views/monthly-compliance";
 import { SettingsView } from "@/components/mgr/views/settings";
 import { monthlyComplianceAmended } from "./fixtures/monthly-compliance";
@@ -59,6 +59,19 @@ describe("reporting basis correction presentation", () => {
     expect(editableDate).not.toBeNull();
     expect(editableDate![0]).not.toContain('disabled=""');
     expect(beforeFiling).toContain(`id="${editableDate![1]}"`);
+  });
+
+  it("says what Record correction and flag amendments still needs", () => {
+    expect(reportingBasisReason("2026-01-01", "2026-01-01", "", false)).toBe("Still needed: a changed books opened on date, a correction reason, and the amendment acknowledgement.");
+    expect(reportingBasisReason("2026-01-01", "2025-12-01", "Wrong year", false)).toBe("Still needed: the amendment acknowledgement.");
+    expect(reportingBasisReason("2026-01-01", "2026-01-01", "Wrong year", true)).toBe("Still needed: a changed books opened on date.");
+    expect(reportingBasisReason(null, "", "Wrong year", true)).toBe("Still needed: a changed books opened on date.");
+    expect(reportingBasisReason("2026-01-01", "", " ", true)).toBe("Still needed: a correction reason.");
+    expect(reportingBasisReason("2026-01-01", "", "Count all history", true)).toBeNull();
+    const html = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [], timeZone: "America/New_York" }));
+    expect(html).toContain("Still needed: a changed books opened on date, a correction reason, and the amendment acknowledgement.");
+    const locked = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [], timeZone: "America/New_York", locked: true, onRetry: () => {} }));
+    expect(locked).not.toContain("Still needed");
   });
 
   it("requires a reason and explicit acknowledgement, and freezes uncertain requests for unchanged retry", () => {

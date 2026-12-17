@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { PackagingMaterialCorrection } from "@/components/mgr/views/packaging-materials";
 import { CommandFormMessage } from "@/components/mgr/command-form";
-import { emptyPackagingActual, packagingActualPayload, packagingCorrectionPlan, packagingCorrectionReady, patchActual, removeActual, type PackagingActualDraft, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
+import { emptyPackagingActual, packagingActualPayload, packagingCorrectionPlan, packagingCorrectionReason, patchActual, removeActual, type PackagingActualDraft, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 
 export function MaterialCorrection({ runId, record, plan, locations, bins }: { runId: string; record: PackagingMaterialRecord; plan: PackagingClosePlan; locations: { id: string; name: string }[]; bins: { id: string; location_id: string; name: string }[] }) {
@@ -14,15 +14,15 @@ export function MaterialCorrection({ runId, record, plan, locations, bins }: { r
   const { busy, blocked, pending, error, run } = useCommandAction(runId);
   const retry = pending?.name === "correct_packaging_material_record" && !busy;
   const restored = packagingCorrectionPlan(plan, record);
-  const ready = packagingCorrectionReady(reason, rows, restored);
-  return <PackagingMaterialCorrection plan={restored} rows={rows} locations={locations} bins={bins} reason={reason} disabled={busy || blocked} retry={retry} ready={ready || retry}
+  const needs = retry ? null : packagingCorrectionReason(reason, rows, restored);
+  return <PackagingMaterialCorrection plan={restored} rows={rows} locations={locations} bins={bins} reason={reason} disabled={busy || blocked} retry={retry} needs={needs}
     onReason={setReason} onChange={(key, patch) => setRows(previous => patchActual(previous, key, patch))}
     onAdd={materialId => setRows(previous => [...previous, emptyPackagingActual(materialId)])}
     onRemove={key => setRows(previous => removeActual(previous, key))}
     onSubmit={() => {
       if (busy) return;
       if (retry) { void run(pending.name, pending.input, undefined, { requestId: pending.requestId }); return; }
-      if (!blocked && ready) void run("correct_packaging_material_record", { recordId: record.id, reason, actuals: packagingActualPayload(rows) });
+      if (!blocked && !needs) void run("correct_packaging_material_record", { recordId: record.id, reason, actuals: packagingActualPayload(rows) });
     }}
     messages={<CommandFormMessage error={error} />} />;
 }

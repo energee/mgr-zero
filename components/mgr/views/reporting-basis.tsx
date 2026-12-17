@@ -7,6 +7,17 @@ import { Button } from "@/components/ui/button";
 import type { ReportingBasisCorrection } from "@/lib/commands/compliance";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { FieldGroup } from "@/components/ui/field";
+import { submitReason } from "@/lib/mgr/submit-reason";
+
+/** Why Record correction and flag amendments is withheld, or null. `date` is the field's text; empty means no basis. */
+export function reportingBasisReason(basis: string | null, date: string, reason: string, confirmed: boolean): string | null {
+  const unchanged = (date || null) === basis;
+  return submitReason([
+    ...(unchanged ? ["a changed books opened on date"] : []),
+    ...(reason.trim() ? [] : ["a correction reason"]),
+    ...(confirmed ? [] : ["the amendment acknowledgement"]),
+  ]);
+}
 
 export function ReportingBasisView({ basis, history, timeZone, busy = false, error = null, locked = false, onCorrect, onRetry }: {
   basis: string | null;
@@ -37,7 +48,7 @@ export function ReportingBasisView({ basis, history, timeZone, busy = false, err
         {E.row("I understand affected filed periods need amendment outside MGR", "", E.sw(confirmed, "Confirm amendment responsibility", setConfirmed, busy || locked))}
         {error && <CommandFormMessage error={error} />}
         {locked ? <Button type="button" disabled={busy || !onRetry} onClick={onRetry}>{busy ? "Saving…" : "Retry unchanged correction"}</Button>
-          : <Button type="submit" className="h-auto whitespace-normal py-2" disabled={busy || !confirmed || !reason.trim() || (date || null) === basis}>{busy ? "Saving…" : "Record correction and flag amendments"}</Button>}
+          : E.submit("Record correction and flag amendments", { reason: reportingBasisReason(basis, date, reason, confirmed), submitting: busy, className: "h-auto whitespace-normal py-2" })}
       </FieldGroup>
     </form>
     {E.ttl("Reporting basis history")}

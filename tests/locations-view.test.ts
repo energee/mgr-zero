@@ -13,7 +13,7 @@ import { LOC_TAPROOM, LOC_WAREHOUSE } from "./fixtures/demo";
 import { binCold, locationBinsTaproom, locationTaproom, locationsList } from "./fixtures/locations";
 import { toBinViewProps } from "../lib/mgr/bin-view";
 import { toLocationViewProps } from "../lib/mgr/location-view";
-import { toLocationBinsViewProps } from "../lib/mgr/location-bins-view";
+import { moveStockReason, toLocationBinsViewProps } from "../lib/mgr/location-bins-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
@@ -364,4 +364,21 @@ describe("Bin sheet", () => {
     expect(src).toMatch(/remove=\{bin \? <RemoveBinControl/);
   });
 
+});
+
+describe("Move stock", () => {
+  const malt = { bin_id: "cold", kind: "material", qty: 50, unit: "lb" } as const;
+  const kegs = { bin_id: "cold", kind: "keg", qty: 6, unit: "kegs" } as const;
+  const filled = { source: "malt", toBinId: "dry", qty: "25", note: "" };
+
+  it("says what Move stock still needs", () => {
+    expect(moveStockReason(undefined, { source: "", toBinId: "", qty: "", note: "" })).toBe("Still needed: the stock to move, a destination bin, and a quantity above zero.");
+    expect(moveStockReason(malt, { ...filled, toBinId: "" })).toBe("Still needed: a destination bin.");
+    expect(moveStockReason(malt, { ...filled, toBinId: "cold" })).toBe("Still needed: a destination bin.");
+    expect(moveStockReason(malt, { ...filled, qty: "0" })).toBe("Still needed: a quantity above zero.");
+    expect(moveStockReason(malt, { ...filled, qty: "51" })).toBe("Still needed: a quantity of 50 lb or less.");
+    expect(moveStockReason(kegs, { ...filled, qty: "1.5" })).toBe("Still needed: a whole number of kegs.");
+    expect(moveStockReason(malt, { ...filled, qty: "12.5" })).toBeNull();
+    expect(moveStockReason(malt, { ...filled, qty: "50" })).toBeNull();
+  });
 });
