@@ -13,6 +13,11 @@ export function installMdxValidation(repo: string, writer: "api" | "guides" = "a
   symlinkSync(resolve("node_modules"), join(repo, "node_modules"), "dir");
   put(".gitignore", "node_modules/\ngenerator-ran\n");
   const api = writer === "api";
+  if (!api) {
+    symlinkSync(resolve("scripts/guide-accuracy.ts"), join(repo, "scripts/guide-accuracy.ts"));
+    mkdirSync(join(repo, "components/mgr/views"), { recursive: true });
+    put("components/mgr/views/settings.tsx", '<h2>Sales and fulfillment</h2>\n{E.nav("Sale channels")}\n');
+  }
   const suite = api ? "tests/api-docs.test.ts" : "tests/docs.test.ts";
   const page = api ? "content/docs/api/orders.mdx" : "content/docs/staff-guide.mdx";
   put("vitest.config.mts", `export default { test: { projects: [{ test: { name: 'pure', include: ['${suite}'] } }] } };`);
