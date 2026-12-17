@@ -31,6 +31,31 @@ it("scores a blind hit once, separates severity errors from misses and excludes 
   expect(result).toMatchObject({ detected: 1, total: 2, correctSeverity: 0, falsePositives: 1, unmatched: 1 });
 });
 
+it("requires one verified finding to cite both implementations, not two unrelated claims", () => {
+  const key = { cases: [{ name: "Conflicting totals", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P1",
+    requires: [{ path: "b.ts", lines: [6, 7] }] }] };
+  const peer = { path: "b.ts", line: 7 };
+  const other = { ...finding, paths: ["b.ts"], evidence: [peer] };
+  expect(evaluate(key, [finding, other]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, { ...peer, line: 5 }] }]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
+});
+
+it("counts a false alarm on intentional differences without treating controls as defects", () => {
+  const control = { cases: [], controls: ["a.ts", "b.ts"] };
+  const clean = { ...evaluate(control, []), restricted: {} };
+  const alarm = { ...evaluate(control, [{ ...finding, paths: ["a.ts", "b.ts"] }]), restricted: {} };
+  const hit = { ...evaluate([{ path: "a.ts", lines: [2], rule: finding.rule, severity: "P1" }], [finding]), restricted: {} };
+  const text = summary([
+    { name: "Difference", control: true, scores: [clean, alarm, { ...clean, restricted: { P2: 1 } }] },
+    { name: "Wrong total", severity: "P1", scores: [hit, null, null] },
+  ]);
+  expect(text).toContain("4/6 trials");
+  expect(text).toContain("Detected **1/1 (100%)** · Missed **0**");
+  expect(text).toContain("False positives on controls **1** · Scored precision **1/2 (50%)**");
+  expect(text).toContain("| Difference | Clean | Clean | False positive | Withheld | — |");
+});
+
 it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
