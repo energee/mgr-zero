@@ -17,7 +17,7 @@ export function MaterialCorrection({ runId, record, plan, locations, bins }: { r
   const ready = packagingCorrectionReady(reason, rows, restored);
   return <PackagingMaterialCorrection plan={restored} rows={rows} locations={locations} bins={bins} reason={reason} disabled={busy || blocked} retry={retry} ready={ready || retry}
     onReason={setReason} onChange={(key, patch) => setRows(previous => patchActual(previous, key, patch))}
-    onAdd={() => setRows(previous => [...previous, emptyPackagingActual()])}
+    onAdd={materialId => setRows(previous => [...previous, emptyPackagingActual(materialId)])}
     onRemove={key => setRows(previous => removeActual(previous, key))}
     onSubmit={() => {
       if (busy) return;
