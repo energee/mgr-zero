@@ -246,6 +246,13 @@ describe("packaging views", () => {
       expect(count('aria-label="Remove source · 16oz can"')).toBe(2);
     });
 
+    it("puts Remove on the row's right and the numbers and picks under its title, where they get the row's width", () => {
+      expect(html).toMatch(/data-slot="item-actions"[^>]*><button[^>]*aria-label="Remove source · Label roll"/);
+      const footer = html.match(/<div[^>]*data-slot="item-footer"[^>]*>(?:(?!data-slot="item-footer")[\s\S])*?aria-label="Lot · Label roll"/)![0];
+      expect(footer).toContain('aria-label="Used · Label roll (each)"');
+      expect(footer).toContain('aria-label="Source · Label roll"');
+    });
+
     it("keeps a planned material with no source as a row that offers Add source", () => {
       expect(html).toContain("Planned 136 each · no source recorded");
       expect(html).toMatch(/<button[^>]*aria-label="Add source · Case tray"[^>]*>Add source<\/button>/);

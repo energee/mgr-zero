@@ -12,7 +12,8 @@ import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord 
 const ACTUAL_FIELDS = [["used", "Used", "Used"], ["loss", "Lost", "Damaged / lost"], ["unused", "Unused", "Unused returned"]] as const;
 
 /** Materials on Close packaging run and Correct material actuals: one row per source, then one row per planned
- *  material that has no source yet. A row's Source pick is "Location · Bin", so one choice sets both ids.
+ *  material that has no source yet. A row's Source pick is "Location · Bin", so one choice sets both ids. Remove sits
+ *  on the row's right; the numbers and picks sit under its title, where they have the row's whole width.
  *  `restoring` is the correction, whose stock is counted after the earlier record is reversed. */
 export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled, restoring, onChange, onAdd, onRemove }: {
   plan: PackagingClosePlan; rows: PackagingActualDraft[]; locations: { id: string; name: string }[];
@@ -34,20 +35,21 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
       const overdrawn = toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(source?.qty ?? 0);
       const patch = (value: Partial<PackagingActualDraft>) => onChange?.(row.key, value);
       const title = material ? material.name : E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { hideLabel: true, placeholder: "Choose material", disabled, onChange: value => patch({ materialId: value, lotId: null }) });
-      const numbers = <div className="grid w-52 grid-cols-3 gap-2">{ACTUAL_FIELDS.map(([field, label, spoken]) => <div key={field}>
-        {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
-      </div>)}</div>;
+      // One grid: the three numbers share a line on a phone with the picks under them, and all five share one line from md up.
       const foot = <>
-        <div className="flex flex-wrap items-center gap-2">
-          {E.pick(`Source · ${name}`, row.binId, sourceOptions, { hideLabel: true, placeholder: "Choose source", disabled, onChange: value => patch(sourceOfBin(bins, value)) })}
-          {material?.lotTracked ? E.pick(`Lot · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) }) : null}
-          <span className="text-sm text-muted-foreground">{materialQty(source?.qty ?? 0)} available {restoring ? "after reversal" : "at this source"}</span>
-          <Button type="button" variant="ghost" size="sm" aria-label={`Remove source · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>
+        <div className="grid grid-cols-3 items-end gap-2 md:grid-cols-[repeat(3,minmax(0,7rem))_minmax(0,16rem)_minmax(0,12rem)]">
+          {ACTUAL_FIELDS.map(([field, label, spoken]) => <div key={field}>
+            {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
+          </div>)}
+          <div className="col-span-3 md:col-span-1">{E.pick(`Source · ${name}`, row.binId, sourceOptions, { hideLabel: true, placeholder: "Choose source", disabled, onChange: value => patch(sourceOfBin(bins, value)) })}</div>
+          {material?.lotTracked ? <div className="col-span-3 md:col-span-1">{E.pick(`Lot · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) })}</div> : null}
         </div>
+        <p className="text-sm text-muted-foreground">{materialQty(source?.qty ?? 0)} available {restoring ? "after reversal" : "at this source"}</p>
         {overdrawn ? E.note(restoring ? "Replacement use plus loss exceeds stock after reversal. Choose or split the source." : "Used plus loss exceeds this source’s current stock. Choose or split the source before closing.", "alert") : null}
       </>;
+      const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
       const short = first && (requirement?.short ?? 0) > 0;
-      return <div key={row.key}>{E.row(title, materialRowDetail(requirement, first), numbers, short || overdrawn ? "w" : "", undefined, foot)}</div>;
+      return <div key={row.key}>{E.row(title, materialRowDetail(requirement, first), remove, short || overdrawn ? "w" : "", undefined, foot)}</div>;
     })}
     {unsourced.map(requirement => <div key={requirement.materialId}>{E.row(requirement.name, `Planned ${materialQty(requirement.qty)} ${requirement.unit} · no source recorded`,
       <Button type="button" variant="ghost" size="sm" aria-label={`Add source · ${requirement.name}`} disabled={disabled} onClick={() => onAdd?.(requirement.materialId)}>Add source</Button>, "w")}</div>)}
