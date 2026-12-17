@@ -51,6 +51,13 @@ describe('blind audit agreement', () => {
     expect(merged.severity).toBe(alternative.severity === 'P1' ? 'P1' : 'P2');
   });
 
+  it('does not count opposite reviewers of different assignments as a matching blind pair', () => {
+    const cross = finding('cross', { paths: ['src/total.js', 'src/caller.js'] });
+    const result = compare([[[cross], []], [[], [cross]]], plan);
+    expect(result.stats).toMatchObject({ total: 1, both: 0, crossOnly: 1, aOnly: 0, bOnly: 0 });
+    expect(summarize(result.stats)).toContain('different groups only 1');
+  });
+
   it('caps contradictions within repeated shards even when the other reviewer did not discover the finding', () => {
     const result = compare([
       [[finding()], []],

@@ -22,7 +22,9 @@ A verified private alert stays visible across rotations. **Retrieve evidence wit
 
 Live runs split the selected paths into groups of at most five. Each group gets two blind investigations on separate runners, each with a fresh verifier. Twenty targets cost 16 model sessions. Every session must show successful Read results covering every assigned line. Missing reads, missing jobs or invalid evidence block the entire snapshot. Receipts show that source was returned, not understood. Coverage with receipts is counted separately from older self-reports.
 
-The dashboard compares public candidates by rule, concept and affected paths. A-only or B-only means the other investigator didn't propose that identity. Conflicting verdicts or severities cannot file an issue. Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
+The dashboard compares public candidates by rule, concept and affected paths. A matching pair requires both investigators to find the same candidate in the same group. Matches across different groups alone are separate. Conflicting verdicts or severities anywhere in the run prevent automatic filing.
+
+Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
 
 ## Calibrate detection without filing issues
 

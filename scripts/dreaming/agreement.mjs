@@ -65,27 +65,28 @@ export function compare(pairs, plan, previous) {
   const key = cohort(plan);
   const priorHistory = history(previous);
   const grouped = new Map();
-  for (const pair of pairs) {
+  for (const [batch, pair] of pairs.entries()) {
     pair.forEach((findings, side) => {
       for (const finding of findings) {
         requireValue(!finding.sensitive && finding.severity !== 'P0', 'expected assessed nonrestricted findings');
         let group = grouped.get(finding.id);
         if (!group) {
-          group = { observations: [], sides: new Set() };
+          group = { observations: [], sides: [new Set(), new Set()] };
           grouped.set(finding.id, group);
         }
         group.observations.push(finding);
-        group.sides.add(side);
+        group.sides[side].add(batch);
       }
     });
   }
-  const stats = { total: grouped.size, both: 0, aOnly: 0, bOnly: 0, contradictory: 0 };
+  const stats = { total: grouped.size, both: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
   const findings = [];
   const rows = [];
-  for (const [id, { observations, sides }] of grouped) {
-    if (sides.size === 2) stats.both++;
-    else if (sides.has(0)) stats.aOnly++;
-    else stats.bOnly++;
+  for (const [id, { observations, sides: [a, b] }] of grouped) {
+    if (!b.size) stats.aOnly++;
+    else if (!a.size) stats.bOnly++;
+    else if (a.isDisjointFrom(b)) stats.crossOnly++;
+    else stats.both++;
     const first = observations[0];
     let severity = first.severity;
     let confidence = Number(first.confidence[1]);
@@ -132,7 +133,7 @@ export function describe(stats) {
     requireValue(Number.isSafeInteger(value) && value >= 0, 'invalid summary count');
     return value;
   }
-  const agreement = `Blind agreement (public): ${count(stats.total)} unique; both ${count(stats.both)}, A only ${count(stats.aOnly)}, B only ${count(stats.bOnly)}; contradictory ${count(stats.contradictory)}.`;
+  const agreement = `Blind agreement (public): ${count(stats.total)} unique; both in the same group ${count(stats.both)}, A only ${count(stats.aOnly)}, B only ${count(stats.bOnly)}, different groups only ${count(stats.crossOnly)}. Conflicting assessments across all reviews: ${count(stats.contradictory)}.`;
   const repeat = stats.repeatability;
   let detail = 'Repeatability: no comparable history.';
   if (repeat?.comparable === true) {
