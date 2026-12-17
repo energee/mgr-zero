@@ -59,35 +59,43 @@ const finding = z.object({
   category: z.enum([...categories.keys()].filter(key => key !== "workflow")), area: z.enum([...areas.keys()]),
   severity: z.enum(severity.map((_, index) => `P${index}`)), detail: z.string(),
 });
-const review = z.object({ reviews: z.array(z.object({
-  commit: z.string(), source: z.string(), document: z.string(), task: z.string(),
-  verdict: z.enum(["checked", "reported", "incomplete"]), finding: finding.nullable(),
-})) });
+function review(commits: string[]) {
+  return z.object({ reviews: z.array(z.object({
+    commit: z.enum(commits), source: z.string(), document: z.string(), task: z.string(),
+    verdict: z.enum(["checked", "reported", "incomplete"]), finding: finding.nullable(),
+  })) });
+}
 
 type Assignment = { commit: string; anchors: string[] };
 
 export function historyFindings(assignments: Assignment[], transcript: ReturnType<typeof auditTranscript>) {
   const { successful, modelSucceeded, result } = transcript;
-  const output = review.safeParse(result?.structured_output);
-  if (!modelSucceeded || !output.success || !successful.some(read => read.path === checklist && !read.partial)) {
-    throw new Error("Historical audit missing successful checklist read or structured result");
-  }
+  if (!modelSucceeded) throw new Error("Historical audit: unsuccessful model result");
+  if (!successful.some(read => read.path === checklist && !read.partial)) throw new Error("Historical audit: missing full checklist read");
+  const output = review(assignments.map(change => change.commit)).safeParse(result?.structured_output);
+  if (!output.success) throw new Error("Historical audit: invalid structured result or unexpected commit");
+  const rows = new Map(output.data.reviews.map(row => [row.commit, row]));
+  if (rows.size !== output.data.reviews.length) throw new Error("Historical audit: duplicate commit");
   const reads = new Set(successful.map(read => read.path));
-  const pending = new Map(assignments.map(change => [change.commit, change.anchors]));
   const findings = [];
-  for (const row of output.data.reviews) {
-    const anchors = pending.get(row.commit);
-    if (!anchors || (anchors.length && !anchors.includes(row.source) && !anchors.includes(row.document)) ||
-        !row.task.trim() || row.verdict === "incomplete" ||
-        !source.test(row.source) || !reads.has(row.source) || !document.test(row.document) || !reads.has(row.document) ||
-        (row.verdict === "reported") !== !!row.finding || (row.finding && !row.finding.detail.trim())) {
-      throw new Error("Historical audit requires one evidenced comparison per sampled change");
+  const outstanding = new Map<string, string[]>();
+  for (const { commit, anchors } of assignments) {
+    const row = rows.get(commit);
+    if (!row) {
+      outstanding.set(commit, ["missing review"]);
+      continue;
     }
-    pending.delete(row.commit);
-    if (row.finding) findings.push(row.finding);
+    // Retry hints and public counts come only from these fixed labels.
+    const missing = [];
+    if (!row.task.trim() || row.verdict === "incomplete") missing.push("incomplete task");
+    if (!source.test(row.source) || !reads.has(row.source)) missing.push("source read");
+    if (!document.test(row.document) || !reads.has(row.document)) missing.push("document read");
+    if (anchors.length && !anchors.includes(row.source) && !anchors.includes(row.document)) missing.push("changed path");
+    if ((row.verdict === "reported") !== !!row.finding || (row.finding && !row.finding.detail.trim())) missing.push("finding mismatch");
+    if (missing.length) outstanding.set(commit, missing);
+    else if (row.finding) findings.push(row.finding);
   }
-  if (pending.size) throw new Error("Incomplete historical audit");
-  return findings;
+  return { findings, outstanding };
 }
 
 if (import.meta.main) {
@@ -96,12 +104,12 @@ if (import.meta.main) {
   if (process.argv[2] === "start") {
     const sample = historySample(Date.now());
     if (sample.length) {
-      const assignments = sample.map(({ commit, sources, documents }) => ({
-        commit, anchors: [...sources, ...documents].filter(path => existsSync(path)),
+      const assignments = sample.map(change => ({
+        ...change, anchors: [...change.sources, ...change.documents].filter(path => existsSync(path)),
       }));
       writeFileSync(state, JSON.stringify(assignments));
-      writeFileSync(checklist, JSON.stringify(sample, null, 2));
-      const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
+      writeFileSync(checklist, JSON.stringify(assignments, null, 2));
+      const schema = JSON.stringify(z.toJSONSchema(review(sample.map(change => change.commit)), { target: "draft-07" }));
       appendFileSync(process.env.GITHUB_OUTPUT!, `history=true\nhistory_args=--json-schema '${schema}'\n`);
     } else {
       appendFileSync(summary, "**Historical audit**: no eligible changes in this window. No comparisons made.\n\n");
@@ -109,11 +117,19 @@ if (import.meta.main) {
   } else {
     const assignments: Assignment[] = JSON.parse(readFileSync(state, "utf8"));
     rmSync(checklist);
-    const findings = historyFindings(assignments, auditTranscript(takeExecution()));
+    const { findings, outstanding } = historyFindings(assignments, auditTranscript(takeExecution()));
     for (const item of findings) appendFileSync(join(process.env.RUNNER_TEMP!, "doc-findings.jsonl"), JSON.stringify(item) + "\n");
-    const commits = assignments.map(change => change.commit);
-    const report = `Historical audit: reviewed ${commits.length} · findings ${findings.length}`;
-    console.log(report);
-    appendFileSync(summary, `**${report}** · ${commits.map(sha => `\`${sha.slice(0, 8)}\``).join(", ")}\n\n`);
+    const report = `Historical audit: reviewed ${assignments.length - outstanding.size}/${assignments.length} · findings ${findings.length}`;
+    const details = assignments.map(({ commit }) => `${commit.slice(0, 8)}: ${outstanding.get(commit)?.join(", ") ?? "verified"}`);
+    console.log(report, ...details);
+    appendFileSync(summary, `**${report}** · ${details.join(" · ")}\n\n`);
+    if (outstanding.size) {
+      if (process.argv[2] !== "verify") throw new Error("Historical audit incomplete after retry");
+      const retry = assignments.filter(change => outstanding.has(change.commit))
+        .map(change => ({ ...change, missing: outstanding.get(change.commit) }));
+      writeFileSync(state, JSON.stringify(retry));
+      writeFileSync(checklist, JSON.stringify(retry, null, 2));
+      appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
+    }
   }
 }
