@@ -9,9 +9,11 @@ Do not require a Vercel preview check to merge.
 
 1. **Integrate.** Once `main` contains the [branch rules](../../vercel.json),
    create `dev` from it. Update older branches to pick up the rules too.
-   Start features from `origin/dev` and target `dev` explicitly with
+   Start work branches from `origin/dev`. No branch prefix is required.
+   Target `dev` explicitly with
    `gh pr create --base dev`. GitHub defaults to `main`. Merges into `dev`
-   leave the last preview in place.
+   leave the last preview in place. `scripts/land-pr.sh` syncs and checks
+   migration order against the PR base.
 2. **Preview on demand.** The former Preview Supabase project was removed
    (#1616). First confirm separate Preview credentials and a non-production
    database at the intended schema. Preview builds skip migrations. With

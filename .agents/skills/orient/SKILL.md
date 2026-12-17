@@ -28,5 +28,5 @@ Then continue, unless a red flag is present. On one, stop, name it, and ask:
 - The task edits files and `pwd` is the repository root, not a worktree under
   `.agents/worktrees/<branch>`.
 - The PR is merged or closed: a push reaches no one.
-- The PR base is not `main` (no stacked PRs).
+- The PR base is neither `dev` nor `main` (no stacked PRs).
 - The branch or worktree name plainly does not match the task.

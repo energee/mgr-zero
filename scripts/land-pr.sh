@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/land-pr.sh — land one PR: sync it with origin/main in its worktree,
+# scripts/land-pr.sh — land one PR: sync it with its base in its worktree,
 # prove it locally, push, wait for CI (rerunning infra-only failures), and with
 # --merge merge it. One PR per call; chain calls to land a queue in order:
 #   for n in 562 570 560; do scripts/land-pr.sh $n --merge || break; done
@@ -18,9 +18,9 @@
 # any change, so a Supabase CLI bump lands without a hand fix.
 #
 # Exit codes: 2 merge conflict (resolve by hand, commit, rerun), 3 local proof
-# failed (including an added migration that sorts before main's newest, which
+# failed (including an added migration that sorts before the base's newest, which
 # `supabase db push` refuses: rename it later, rerun), 4 CI failed for a real
-# reason, 5 push did not land, 6 main gained a migration since the sync (rerun
+# reason, 5 push did not land, 6 base changed or gained a migration since sync (rerun
 # to resync), 7 no claude-code-review.yml run passed its claude-review job
 # (read that run; the `review` label reruns it), 8 no CI run
 # appeared for the pushed commit (GitHub missed the push; push again).
@@ -30,13 +30,18 @@ set -uo pipefail
 n=${1:?usage: scripts/land-pr.sh <pr> [--merge|--sync-only]}; do_merge=${2:-}
 ROOT=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
 b=$(gh pr view "$n" --json headRefName --jq .headRefName) || exit 1
+base=$(gh pr view "$n" --json baseRefName --jq .baseRefName) || exit 1
+case "$base" in
+  main|dev) target="origin/$base" ;;
+  *) echo "unsupported PR base: $base"; exit 1 ;;
+esac
 wt=$(git -C "$ROOT" worktree list --porcelain | awk -v b="refs/heads/$b" '/^worktree/{w=$2} $0=="branch "b{print w}')
 if [ -z "$wt" ]; then
   "$ROOT/scripts/worktree.sh" "$b" "origin/$b" >/dev/null 2>&1 || exit 1
   wt=$ROOT/.agents/worktrees/${b//\//-}
 fi
 cd "$wt" || exit 1
-echo "== #$n $b @ $wt"
+echo "== #$n $b -> $target @ $wt"
 [ "$(git branch --show-current)" = "$b" ] || { echo "wrong branch"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "dirty tree"; exit 1; }
 
@@ -76,7 +81,7 @@ fi
 git fetch -q origin
 # The remote may have moved (another session, GitHub's Update branch): merge it, never reset.
 git merge --no-edit -q "origin/$b" >/dev/null 2>&1 || { echo "CONFLICT with origin/$b"; exit 2; }
-if ! git merge --no-edit -q origin/main >/dev/null 2>&1; then
+if ! git merge --no-edit -q "$target" >/dev/null 2>&1; then
   if [ "$(git diff --name-only --diff-filter=U)" = "supabase/migrations.lock.json" ]; then
     git checkout --theirs supabase/migrations.lock.json && bun run migrations:lock >/dev/null \
       && git add supabase/migrations.lock.json && git commit -q --no-edit || exit 3
@@ -88,18 +93,18 @@ bun run migrations:lock || exit 3
 bun run docs:api || exit 3
 if [ -n "$(git status --porcelain)" ]; then
   git add -A supabase/migrations.lock.json content/docs || exit 3
-  git commit -q -m "chore: regenerate migration lock and API reference after syncing main${CLAUDE_SESSION_URL:+
+  git commit -q -m "chore: regenerate migration lock and API reference after syncing $base${CLAUDE_SESSION_URL:+
 
 Claude-Session: $CLAUDE_SESSION_URL}" || exit 3
 fi
 
-bun scripts/check-migration-order.ts origin/main || exit 3
+bun scripts/check-migration-order.ts "$target" || exit 3
 if [ "$do_merge" = --sync-only ]; then
   echo "synced #$n; local proof, push, and review still required"
   exit 0
 fi
-migs=$(git diff --name-only origin/main...HEAD -- 'supabase/migrations/*.sql')
-tests=$(git diff --name-only --diff-filter=d origin/main...HEAD -- 'tests/*.test.ts')
+migs=$(git diff --name-only "$target...HEAD" -- 'supabase/migrations/*.sql')
+tests=$(git diff --name-only --diff-filter=d "$target...HEAD" -- 'tests/*.test.ts')
 for fn in $(cat $migs /dev/null | grep -oiE "create (or replace )?function [a-z_.]+" | awk '{print $NF}' | sed 's/.*\.//' | sort -u); do
   tests="$tests $(git grep -l -w "$fn" -- 'tests/*.test.ts')"
 done
@@ -138,7 +143,7 @@ for _ in $(seq 40); do [ "$(ci_run)" != 0 ] && break; sleep 15; done
 
 for attempt in 1 2 3; do
   gh pr checks "$n" --watch --interval 30 >/dev/null 2>&1
-  # Vercel preview builds are rate limited on this plan; they are not the gate.
+  # Vercel previews are manual; CI is the merge gate.
   bad=$(gh pr checks "$n" 2>/dev/null | awk -F'\t' '$2=="fail" && $1!="Vercel"{print $1" "$4}')
   [ -z "$bad" ] && break
   run=$(echo "$bad" | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)
@@ -154,8 +159,9 @@ echo "CI green"
 
 if [ "$do_merge" = --merge ]; then
   git fetch -q origin
-  # db push applies migrations in timestamp order: a migration landing on main after
+  [ "$(gh pr view "$n" --json baseRefName --jq .baseRefName)" = "$base" ] || { echo "PR base changed; rerun"; exit 6; }
+  # db push applies migrations in timestamp order: a migration landing on the base after
   # this sync must be merged in (and this PR's timestamp checked) before merging.
-  [ -z "$(git diff --name-only HEAD...origin/main -- supabase)" ] || { echo "main gained supabase changes since sync; rerun"; exit 6; }
+  git diff --quiet "HEAD...$target" -- supabase || { echo "$base gained supabase changes since sync; rerun"; exit 6; }
   gh pr merge "$n" --merge --match-head-commit "$head" && gh pr view "$n" --json state --jq .state
 fi

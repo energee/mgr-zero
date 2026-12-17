@@ -115,7 +115,7 @@ with `supabaseKey is required`.
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes
-`origin/main` and regenerates the migration lock and API reference. Non-lock
+the PR base (`origin/dev` or `origin/main`) and regenerates the migration lock and API reference. Non-lock
 conflicts remain in progress for manual resolution. This mode does not run
 proof, push, or merge the PR; normal landing still requires review and CI.
 
@@ -246,7 +246,7 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
-Batch changes with **feature → `dev` → `main`**. Only `main` triggers automatic
+Batch changes with **any work branch → `dev` → `main`**. Only `main` triggers automatic
 Vercel deployments. PRs still run CI. See [branch setup, manual previews and
 releases](docs/operations/hosted-config.md#git-deployments).
 

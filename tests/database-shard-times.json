@@ -409,7 +409,6 @@
     "tests/unstarted-plans.test.ts": 2294,
     "tests/uom.test.ts": 96,
     "tests/vendor-detail-page.test.ts": 2290,
-    "tests/vercel-deploy.test.ts": 220,
     "tests/vessel-capacity.test.ts": 1665,
     "tests/vessels.test.ts": 1579,
     "tests/volume.test.ts": 112,
