@@ -86,5 +86,8 @@
   "trustedDependencies": [
     "esbuild",
     "unrs-resolver"
-  ]
+  ],
+  "patchedDependencies": {
+    "next@16.5.1": "patches/next@16.5.1.patch"
+  }
 }
