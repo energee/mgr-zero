@@ -305,7 +305,10 @@ describe("documentation agent workflow", () => {
       }
     }
     const checkout = (steps: Step[]) => steps.find(step => step.uses?.startsWith("actions/checkout"))!.with!;
-    expect(checkout(agent.jobs.maintain.steps).ref).toBe("${{ github.event.pull_request.merge_commit_sha || 'dev' }}");
+    const ref = checkout(agent.jobs.maintain.steps).ref!;
+    const revision = new Function("github", `return (${ref.slice(3, -2)});`);
+    expect(revision({ sha: "audit-start", event: { pull_request: {} } })).toBe("audit-start");
+    expect(revision({ sha: "event", event: { pull_request: { merge_commit_sha: "merged" } } })).toBe("merged");
     expect(checkout(agent.jobs.report.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps)["fetch-depth"]).toBe(0);
