@@ -1365,6 +1365,8 @@ If a count has an unknown result, reopen it with the same account and brewery. R
 
 The create dialog is titled **Add material**; an existing material opens **Edit material**. **Save material** shows **Material saved**; a change to the price or default vendor leaves the row looking the same. **Kind** starts with **Select kind**. When an Admin has saved your brewery's TypeSafe key and turned on **Suggest kinds for new materials** in [Settings](#settings), leaving **Material name** may show a suggested **Kind** in grey. Press Tab to accept it, or choose another kind. In the open **Kind** list, the suggested kind reads, for example, **Hop · suggested**, so a phone or tablet, which has no Tab key and shows no Tab hint, can choose it there. A suggestion is never saved unless you accept it. On **Add material**, setting **Kind**, by accepting a suggestion or by choosing one, fills in **Base unit**, **Purchase unit** and **Lot-tracked** for that kind. Malt and hop fill pounds, pounds and lot-tracked on. Yeast fills each, each and lot-tracked on. Packaging fills each, each and lot-tracked off. Adjunct, chemical and other change nothing. A field you already changed keeps your value. **Edit material** never fills these fields. Kind choices use readable names such as **Malt** and **Hop**. Unit choices spell out the measure and keep its abbreviation, such as **Pounds (lb)** and **Gallons (gal)**, or **Each** for an individual purchase unit. The empty materials list links Admin and Warehouse to **Purchase orders** to order and receive stock; a Brewer without either role gets no link.
 
+A beer's label always has **Base unit** *Each*, even before the first order. You can still set the purchase pack before ordering or signing a contract.
+
 **Lot-tracked** cannot be turned off while any lot still has stock in any bin. Count each lot's stock to zero first. Turning it on likewise requires stock without a lot to be zero in every bin.
 
 If a material was previously switched off while it held lot stock, an untracked count changes only the stock without a lot. Recorded lots keep their identity and quantity. For example, with 20 lb recorded in lots, a total physical count of 25 lb leaves 5 lb without a lot. A count below that 20 lb lot subtotal is refused rather than making the unlotted balance negative. A count equal to the recorded lot subtotal clears the unlotted balance, including an old negative balance. Once that balance is zero in every bin, turn tracking on; subsequent counts can correct the recorded lot quantities.
@@ -1414,6 +1416,8 @@ Marsh Wren #2 (Bird #2) x 3,168 labels
 
 Bird #3 x 3,264 labels
 ```
+
+A label-only email gives the number of individual labels. Four boxes of 1,000 read as *4,000 labels*. A mixed order keeps the purchase units, such as *4 boxes*.
 
 The packaging date is the order's expected date. Under a label order's **Email**, the page says *Attach the label art in your mail program and send it, then Mark sent.* On an order with labels and other items, each label line reads as its beer and *label*, such as *Bird #3 label x 3,264 each*. When the vendor has no email address, the page says *Add an email address on the vendor to email this order.* instead. A sent order cannot be edited. For **Mark sent**, choose how it went out, **From my mail client** or **Phoned, faxed, or vendor portal**, and confirm. MGR does not send email: it records that you sent the order today. The status then reads **Marked sent** with the date, never *Delivered*, because nothing here can know that. Marking is one-way; a sent order cannot go back to draft.
 
@@ -1496,6 +1500,8 @@ After filing, **Correct reporting basis** is another independently saved form. *
 **Label price per 1,000 ($)** is required with a vendor. Changing it from $82.50 to $75.00 updates items still priced at $0.0825 per label to $0.0750. Items with a different price keep it. Existing orders keep their prices.
 
 Before changing or clearing the label vendor, send or cancel any draft containing labels, or remove its label lines. If a draft blocks the change, Settings names the order. Sent orders from the previous vendor still count by delivery date and can be received as usual.
+
+If someone changes the label vendor while you save a draft with labels, check the vendor on the order and save again.
 
 Changing vendors updates items still assigned to the old vendor. **None** clears that assignment and hides the Labels list on Packaging. It keeps existing label items, prices and stock. Choosing a vendor again assigns items without a vendor to it. Items assigned to another vendor by hand keep that vendor.
 
