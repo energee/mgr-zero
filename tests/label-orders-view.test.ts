@@ -1,10 +1,23 @@
 // tests/label-orders-view.test.ts — the Labels section of the Packaging page
 // (lib/mgr/label-orders-view.ts): one row per canning date with labels to order
-// or a label order not yet received, worded as the label orders plan's Task 11
-// table says. No database: rows are list_label_needs results built by hand.
+// or a label order not yet received, worded as docs/plans/label-orders.md says.
+// No database: rows are list_label_needs results built by hand. The button
+// (app/(app)/packaging/label-order-button.tsx) renders with its command hook
+// and E.act observed, so its recovery target and click are checked.
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+const { action, acts } = vi.hoisted(() => ({
+  action: { busy: false, error: null, run: vi.fn() },
+  acts: [] as unknown[][],
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
+vi.mock("@/components/mgr/e", async (original) => {
+  const { E } = await original<typeof import("@/components/mgr/e")>();
+  return { E: { ...E, act: (...args: Parameters<typeof E.act>) => { acts.push(args); return E.act(...args); } } };
+});
+import { LabelOrderButton } from "../app/(app)/packaging/label-order-button";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
 import { toLabelRows } from "../lib/mgr/label-orders-view";
 import { toPackagingRunsViewProps } from "../lib/mgr/packaging-runs-view";
@@ -60,6 +73,33 @@ describe("toLabelRows", () => {
     expect(one(rows)).toMatchObject({ detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264", po: { text: "PO-0003" } });
   });
 
+  it("says when a short draft was due once the order-by date has passed", () => {
+    const rows = [need("Bird #3", { ...drafted, qty_drafted: 3168 })];
+    expect(one(rows, AFTER)).toMatchObject({ detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · was due Wed, Dec 16", late: true });
+  });
+
+  it("tells a brewer who orders labels on a short draft, since labels are still to order", () => {
+    const rows = [need("Bird #3", { ...drafted, qty_drafted: 3168 })];
+    expect(one(rows, BEFORE, false)).toEqual({
+      key: DATE, title: "Wed, Dec 23", late: false,
+      detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · an admin or warehouse member orders labels",
+    });
+  });
+
+  it("names a beer a draft has no line for, and a beer whose count is unknown, on a mixed date", () => {
+    const rows = [need("Bird #3", drafted), need("Lantern", { draft_po_id: "po-3", draftPoNumber: "PO-0003" }),
+      need("Harbor IV", { qty_needed: null, qty_through: null, qty_to_order: null })];
+    expect(one(rows)).toEqual({
+      key: DATE, title: "Wed, Dec 23", late: false,
+      detail: "PO-0003 draft has 0 for Lantern · needs 3,264 · Harbor IV: cans per case not set",
+      po: { text: "PO-0003", href: "/purchase-orders/po-3" },
+    });
+  });
+
+  it("is on time on the order-by date itself", () => {
+    expect(one(four(), ORDER_BY)).toMatchObject({ detail: "4 beers · 13,272 labels · order by Wed, Dec 16", late: false });
+  });
+
   it("offers a label order for the date's beers, labels and order-by date", () => {
     expect(one(four())).toEqual({
       key: DATE, title: "Wed, Dec 23", detail: "4 beers · 13,272 labels · order by Wed, Dec 16", late: false, draftDate: DATE,
@@ -110,8 +150,16 @@ describe("toLabelRows", () => {
     expect(one([need("Bird #3", unknown)])).toEqual({
       key: DATE, title: "Wed, Dec 23", detail: "Bird #3: cans per case not set", late: false,
     });
+    // An unknown count is not covered: it is left out of "N of M beers".
     expect(one([need("Lantern"), need("Bird #3", unknown)]).detail)
+      .toBe("1 beer · 3,264 labels · order by Wed, Dec 16 · Bird #3: cans per case not set");
+    const covered = need("Harbor IV", { on_hand: 4000, qty_to_order: 0 });
+    expect(one([need("Lantern"), covered, need("Bird #3", unknown)]).detail)
       .toBe("1 of 2 beers · 3,264 labels · order by Wed, Dec 16 · Bird #3: cans per case not set");
+  });
+
+  it("names a later date whose count is unknown because an earlier date's is", () => {
+    expect(one([need("Lantern", { qty_needed: 336, qty_through: null, qty_to_order: null })]).detail).toBe("Lantern: cans per case not set");
   });
 
   it("tells a brewer who orders labels, with no button and no order link", () => {
@@ -153,7 +201,19 @@ describe("the Labels section", () => {
   });
 
   it("is not drawn with no rows", () => {
-    const html = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps([], "UTC"), actions: null }));
+    const run = { id: "run", run_no: 1, planned_on: DATE, started_at: null, closed_at: null, cancelled_at: null, brand_name: "Bird #3", vessel_name: null, qty_planned: 136 };
+    const html = htmlOf(createElement(PackagingRunsView, { model: toPackagingRunsViewProps([run], "UTC"), actions: null }));
+    expect(html).toContain(">Upcoming<");
     expect(html).not.toContain(">Labels<");
+  });
+});
+
+describe("Create label order", () => {
+  it("names its date, and drafts that date under its own recovery target", () => {
+    const html = htmlOf(createElement(LabelOrderButton, { plannedOn: DATE, title: "Wed, Dec 23", late: false }));
+    expect(html.replace(/<[^>]+>/g, "")).toContain("Create label order for Wed, Dec 23");
+    const onClick = acts.at(-1)![3] as () => void;
+    onClick();
+    expect(action.run).toHaveBeenCalledWith("draft_label_order", { plannedOn: DATE }, expect.any(Function), { target: `label-order:${DATE}` });
   });
 });

@@ -61,7 +61,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`, undefined, { needs: labelNeeds, canOrder: canRun(ctx, "draft_label_order") })} pagination={page.pagination}
-    labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} late={row.late} />}
+    labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} title={row.title} late={row.late} />}
     ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}
     workHrefs={workHrefsFor(brewery.roles)}
     actions={<div className="flex gap-2"><ScheduleRunForm key={schedule} sourceOccupancyId={schedule} brands={brands} occupancies={occupancies} skus={skus} today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null} />{canRepack ? <RepackForm autoOpen={repack === "1"} locations={locations} bins={bins} parents={parents} formatsHref={canRun(ctx, "create_composed_format") ? "/catalog" : null} /> : null}</div>}

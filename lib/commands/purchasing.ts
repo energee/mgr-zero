@@ -545,9 +545,12 @@ defineQuery({
       .eq("brewery_id", ctx.breweryId).order("planned_on").order("material_id").range(start, start + PAGE_SIZE - 1));
     const poIds = [...new Set(rows.flatMap(r => [r.draft_po_id, r.open_po_id]).filter(id => id !== null))];
     const [brands, pos] = await Promise.all([
-      inChunks([...new Set(rows.map(r => r.brand_id))],
-        async chunk => (await unwrap(ctx.db.from("brands").select("id, name, alias").eq("brewery_id", ctx.breweryId).in("id", chunk))) ?? []),
-      inChunks(poIds, async chunk => (await unwrap(ctx.db.from("purchase_orders").select("id, po_no").eq("brewery_id", ctx.breweryId).in("id", chunk))) ?? []),
+      inChunks([...new Set(rows.map(r => r.brand_id))], chunk => completeRows("Label brands", start =>
+        ctx.db.from("brands").select("id, name, alias", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+          .order("id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(poIds, chunk => completeRows("Label orders", start =>
+        ctx.db.from("purchase_orders").select("id, po_no", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+          .order("id").range(start, start + PAGE_SIZE - 1))),
     ]);
     const brandOf = new Map(brands.map(b => [b.id, b]));
     const numberOf = new Map(pos.map(po => [po.id, poNo(po.po_no)]));

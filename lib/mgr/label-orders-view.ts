@@ -1,7 +1,7 @@
 // lib/mgr/label-orders-view.ts — the Labels section of the Packaging page:
 // list_label_needs rows (one per canning date and beer) folded into one row per
 // date that has labels to order or a label order not yet received. The detail
-// wording is the label orders plan's Task 11 table (docs/plans/label-orders.md).
+// wording comes from docs/plans/label-orders.md.
 import { formatDayHeader } from "@/lib/date-format";
 import type { LabelNeedRow } from "@/lib/commands/purchasing";
 
@@ -32,15 +32,19 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
   const pastDue = orderBy !== null && orderBy < today;
   // A null qty_to_order is an unknown count (a can format with no cans per case): never ordered, always named.
   const unknown = rows.filter(r => r.qty_to_order === null).map(r => `${r.brandName}: cans per case not set`);
-  const row = (parts: string[], late: boolean, right: Pick<LabelRowView, "draftDate" | "po">): LabelRowView =>
-    ({ key: date, title: day(date), detail: [...parts, ...unknown].join(" · "), late, ...(canOrder ? right : {}) });
+  // `toOrder` marks a row that still has labels to order: a member who may not order is told who does, last.
+  const row = (parts: string[], late: boolean, right: Pick<LabelRowView, "draftDate" | "po">, toOrder = false): LabelRowView => ({
+    key: date, title: day(date), late, ...(canOrder ? right : {}),
+    detail: [...parts, ...unknown, ...(toOrder && !canOrder ? ["an admin or warehouse member orders labels"] : [])].join(" · "),
+  });
+  const due = pastDue ? [`was due ${day(orderBy)}`] : [];
 
   const draft = rows.find(r => r.draft_po_id !== null);
   if (draft) {
     const po = poLink(draft.draftPoNumber!, draft.draft_po_id!);
     const short = rows.find(r => (r.qty_drafted ?? 0) < (r.qty_to_order ?? 0));
-    if (short) return row([`${po.text} draft has ${count(short.qty_drafted ?? 0)} for ${short.brandName}`, `needs ${count(short.qty_to_order!)}`], pastDue, { po });
-    return row([`${po.text} draft, not sent`, ...(pastDue ? [`was due ${day(orderBy)}`] : [])], pastDue, { po });
+    if (short) return row([`${po.text} draft has ${count(short.qty_drafted ?? 0)} for ${short.brandName}`, `needs ${count(short.qty_to_order!)}`, ...due], pastDue, { po }, true);
+    return row([`${po.text} draft, not sent`, ...due], pastDue, { po });
   }
 
   const toOrder = rows.filter(r => (r.qty_to_order ?? 0) > 0);
@@ -49,13 +53,14 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
     // open_po_id is the label's oldest sent order, not the date's: only a beer that order already
     // covers in part (still to order is below its need) reads as "more since".
     const [only] = toOrder;
+    // A beer with an unknown count is not covered, so "N of M beers" counts only the known ones.
+    const known = rows.length - unknown.length;
     const more = toOrder.length === 1 && only.openPoNumber !== null && only.qty_to_order! < only.qty_needed!;
     const what = more
       ? `${only.openPoNumber} sent · ${count(labels)} more for ${only.brandName}`
-      : `${toOrder.length === rows.length ? beers(rows.length) : `${toOrder.length} of ${beers(rows.length)}`} · ${count(labels)} labels`;
+      : `${toOrder.length === known ? beers(known) : `${toOrder.length} of ${beers(known)}`} · ${count(labels)} labels`;
     const when = orderBy === null ? "set a lead time on the label vendor" : pastDue ? `order was due ${day(orderBy)}` : `order by ${day(orderBy)}`;
-    const view = row([what, when], pastDue, { draftDate: date });
-    return canOrder ? view : { ...view, detail: `${view.detail} · an admin or warehouse member orders labels` };
+    return row([what, when], pastDue, { draftDate: date }, true);
   }
 
   // Stock covers earlier dates first, so a beer is on hand when stock alone covers its running total;
@@ -67,7 +72,7 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
 
 /** `rows` come from list_label_needs, in date order. `today` is the brewery's own date (breweryDate).
  *  `canOrder` is canRun(ctx, "draft_label_order"): without it a row has no button and no order link,
- *  and a row with labels to order says who orders them. */
+ *  and a row with labels still to order (a short draft included) says who orders them. */
 export function toLabelRows(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelRowView[] {
   return [...Map.groupBy(rows, r => r.planned_on).values()].flatMap(date => dateRow(date, today, canOrder) ?? []);
 }

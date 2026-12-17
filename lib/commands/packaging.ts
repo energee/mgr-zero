@@ -402,16 +402,20 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
 // page owns that need (list_label_needs), so a can run does not read "Label
 // short" until its label order is sent. A run plans only its own brand's label.
 async function materialShortages(ctx: Ctx, runs: Pick<RunRow, "id" | "brand_id">[]) {
-  const labels = await inChunks([...new Set(runs.map(r => r.brand_id))], chunk => completeRows("Brand labels", start =>
-    ctx.db.from("brands").select("label_material_id", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
-      .not("label_material_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1)));
-  const labelIds = labels.map(row => row.label_material_id!);
-  const requirements = await inChunks(runs.map(r => r.id), chunk => completeRows("Packaging materials", start => {
-    const query = ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0);
-    return (labelIds.length > 0 ? query.not("material_id", "in", `(${labelIds.join(",")})`) : query)
-      .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1);
-  }));
+  const brandOf = new Map(runs.map(r => [r.id, r.brand_id]));
+  // Per chunk of at most 100 runs, so the excluded labels are at most 100 too.
+  const requirements = await inChunks(runs.map(r => r.id), async chunk => {
+    const labels = await completeRows("Brand labels", start => ctx.db.from("brands").select("label_material_id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in("id", [...new Set(chunk.map(id => brandOf.get(id)!))])
+      .not("label_material_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1));
+    const labelIds = labels.map(row => row.label_material_id!);
+    return completeRows("Packaging materials", start => {
+      const query = ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0);
+      return (labelIds.length > 0 ? query.not("material_id", "in", `(${labelIds.join(",")})`) : query)
+        .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1);
+    });
+  });
   const materials = await inChunks([...new Set(requirements.map(row => row.material_id!))], chunk =>
     unwrap(ctx.db.from("materials").select("id, name, base_uom").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? []));
   const materialById = new Map(materials.map(row => [row.id, row]));
