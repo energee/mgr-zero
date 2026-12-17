@@ -120,10 +120,10 @@ jobs:
             Read and cite one of the exact paths in anchors for each change unless its anchors list is empty.
             Cite one current .ts or .tsx under app/(app)/, app/(portal)/, app/api/, components/mgr/ or lib/ and
             one current content/docs/*.mdx (including subfolders). No line numbers, fragments or absolute paths.
-            Use Read with small line ranges for large files. Verify both reads succeeded before reporting.
+            A row with a "missing" list is a retry. Address each listed gap and repeat BOTH reads from scratch.
+            For "invalid ... citation" use the allowed path format above. For "source read" or "document read"
+            call Read on the cited file, using a smaller range if the prior read failed.
             Before submitting, check each source and document field against successful Read calls in THIS pass.
-            On retry repeat BOTH reads from scratch. For an invalid citation use the allowed path format above;
-            for a missing read call Read on the path, using a smaller range if the prior read failed.
             Return rows ONLY for the commits in the current checklist, not every possible schema value.
             Use checked with finding null if covered or obsolete, incomplete with null if you cannot verify.
             Use reported only for a verified current gap. Include a finding with the affected documentation area,
