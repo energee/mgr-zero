@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { BUSINESS_DAY_CASES } from "./business-day-cases";
 import "@/lib/commands/all";
 
 let b: { id: string };
@@ -187,6 +188,101 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(sql(`select count(*) from public.receipts where po_id='${po.id}'`)).toEqual(["1"]);
   });
 
+  describe("a price may carry a fraction of a cent (labels at 8.25 cents each)", () => {
+    // Refusals where a price is stored go straight to the SQL functions, since the commands refuse those values first.
+    // A new brewery's draft PO for 3,120 labels at lineCents; NaN and Infinity go as text, as JSON has neither.
+    const order = async (lineCents: number | string) => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const vendor = await runCommand("upsert_vendor", { name: "Fictional label printer" }, own) as { id: string };
+      const label = await runCommand("upsert_material", {
+        name: "Front label", category: "packaging", baseUom: "each", purchaseUom: "each",
+      }, own) as { id: string };
+      const created = await own.db.rpc("create_purchase_order", {
+        p_brewery: own.breweryId, p_vendor: vendor.id, p_expected_on: null, p_note: null,
+        p_lines: [{ material_id: label.id, qty_ordered: 3120, unit_cost_cents: lineCents }], p_request_id: crypto.randomUUID(),
+      });
+      return { own, created };
+    };
+    const setup = async (lineCents: number) => {
+      const { own, created } = await order(lineCents);
+      expect(created.error).toBeNull();
+      const wh = await seedLocation(own.breweryId);
+      const poId = (created.data as { id: string }).id;
+      await runCommand("send_purchase_order", { poId, sentVia: "external" }, own);
+      const lineId = sql(`select id from public.purchase_order_lines where po_id='${poId}'`)[0];
+      const receive = (line: Record<string, unknown>) => own.db.rpc("receive_purchase_order", {
+        p_brewery: own.breweryId, p_po: poId, p_location: wh.id, p_bin: wh.binId, p_received_on: "2026-12-15",
+        p_lines: [{ po_line_id: lineId, qty_counted: 3120, ...line }], p_request_id: crypto.randomUUID(),
+      });
+      return { own, poId, lineId, receive };
+    };
+    // The generated RPC type says number; "NaN" and "Infinity" travel as text, which Postgres reads as numeric.
+    const typedMaterialPrice = async (cents: number | string) => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      return own.db.rpc("upsert_material", {
+        p_brewery: own.breweryId, p_material: null, p_name: "Back label", p_category: "packaging", p_base_uom: "each",
+        p_purchase_uom: "each", p_purchase_uom_factor: 1, p_lot_tracked: null, p_default_vendor: null, p_reorder_point: null,
+        p_active: null, p_extract_potential: null, p_alpha_acid: null, p_pack_name: null, p_purchase_unit_cost_cents: cents as number,
+        p_request_id: crypto.randomUUID(),
+      });
+    };
+    const receiptCosts = (receiptId: string) => sql(`select rl.purchase_unit_cost_cents, m.unit_cost_cents
+      from public.receipt_lines rl join public.material_movements m on m.id=rl.movement_id where rl.receipt_id='${receiptId}'`)[0].split("|").map(Number);
+
+    it("a PO line saved at 8.25 reads back 8.25, and receiving 3,120 of it costs the receipt line and the movement 8.25", async () => {
+      const { lineId, receive } = await setup(8.25);
+      expect(sql(`select unit_cost_cents from public.purchase_order_lines where id='${lineId}'`).map(Number)).toEqual([8.25]);
+      const received = await receive({});
+      expect(received.error).toBeNull();
+      expect(receiptCosts((received.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+    });
+
+    it("a material's typed price of 8.25 reads back 8.25", async () => {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const { id } = await runCommand("upsert_material", {
+        name: "Back label", category: "packaging", baseUom: "each", purchaseUom: "each", purchaseUomFactor: 1, purchaseUnitCostCents: 8.25,
+      }, own) as { id: string };
+      expect(sql(`select purchase_unit_cost_cents from public.materials where id='${id}'`).map(Number)).toEqual([8.25]);
+    });
+
+    // The columns hold the rule, so a price inherited by a receipt is always one a typed cost could be.
+    const unstorable = [8.12345, "NaN", "Infinity", -1, 2147483648];
+    it.each(unstorable)("a PO line price of %s is refused where it is stored", async (cents) => {
+      expect((await order(cents)).created.error?.message).toMatch(/purchase_order_lines_unit_cost_cents_check/);
+    });
+
+    it.each(unstorable)("a material price of %s is refused where it is stored", async (cents) => {
+      expect((await typedMaterialPrice(cents)).error?.message).toMatch(/materials_purchase_unit_cost_cents_check/);
+    });
+
+    it("a typed receipt cost of 8.25 is accepted and stored; five decimals or a negative cost is refused", async () => {
+      const { poId, receive } = await setup(8);
+      for (const cost of [8.12345, -1]) {
+        expect((await receive({ unit_cost_cents: cost })).error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
+      }
+      expect(sql(`select count(*) from public.receipts where po_id='${poId}'`)).toEqual(["0"]);
+      const received = await receive({ unit_cost_cents: 8.25 });
+      expect(received.error).toBeNull();
+      expect(receiptCosts((received.data as { receipt_id: string }).receipt_id)).toEqual([8.25, 8.25]);
+    });
+
+    it("a receipt correction takes a typed cost of 8.25 and refuses five decimals", async () => {
+      const { own, lineId, receive } = await setup(8);
+      const received = await receive({ unit_cost_cents: 8 });
+      expect(received.error).toBeNull();
+      const receiptId = (received.data as { receipt_id: string }).receipt_id;
+      const refused = await own.db.rpc("correct_purchase_receipt", {
+        p_brewery: own.breweryId, p_receipt: receiptId, p_reason: "Invoice price",
+        p_lines: [{ po_line_id: lineId, qty_counted: 3120, unit_cost_cents: 8.12345 }], p_request_id: crypto.randomUUID(),
+      });
+      expect(refused.error?.message).toBe("unit cost must be cents from 0 to 2147483647 with at most four decimals");
+      const corrected = await runCommand("correct_purchase_receipt", {
+        receiptId, reason: "Invoice price", lines: [{ poLineId: lineId, qtyCounted: 3120, unitCostCents: 8.25 }],
+      }, own) as { receipt_id: string };
+      expect(receiptCosts(corrected.receipt_id)).toEqual([8.25, 8.25]);
+    });
+  });
+
   it("records an overreceipt once and makes the missing damage/disposition contract explicit", async () => {
     const wh = await seedLocation(b.id, { name: "Overreceipt dock" });
     const vendor = await runCommand("upsert_vendor", { name: "Variance supplier" }, ctx) as { id: string };
@@ -275,13 +371,16 @@ describe("purchase orders: draft, mark sent, receive", () => {
   });
 
   it("draft → sent (mailto) → partial receipt → received; open balance and status derive from counts", async () => {
+    const [expectedOn, firstReceivedOn, lastReceivedOn] = sql(`select concat_ws('|',
+      private.brewery_today('${b.id}')+2, private.brewery_today('${b.id}')+3,
+      private.brewery_today('${b.id}')+10)`, true)[0].split("|");
     const wh = await seedLocation(b.id);
     const vendor = (await runCommand("upsert_vendor", { name: "Fieldstone Malt", leadTimeDays: 7 }, ctx)) as { id: string };
     const malt = (await runCommand("upsert_material", { name: "2-row", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, lotTracked: true }, ctx)) as { id: string };
     const hulls = (await runCommand("upsert_material", { name: "Rice hulls", category: "adjunct", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 50 }, ctx)) as { id: string };
 
     const po = (await runCommand("create_purchase_order", {
-      vendorId: vendor.id, expectedOn: "2026-09-10",
+      vendorId: vendor.id, expectedOn,
       lines: [
         { materialId: malt.id, qtyOrdered: 4, unitCostCents: 2850, expectedLotCode: "CM-26-4410" },
         { materialId: hulls.id, qtyOrdered: 6, unitCostCents: 62 },
@@ -305,7 +404,7 @@ describe("purchase orders: draft, mark sent, receive", () => {
 
     // 3 of 4 malt bags on a substituted lot, all 6 hulls: partially received, one bag open.
     const receipt = (await runCommand("receive_purchase_order", {
-      poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2026-09-11",
+      poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: firstReceivedOn,
       lines: [
         { poLineId: maltLine.id, qtyCounted: 3, lotCode: "CM-26-4288", bestBy: "2027-03-31", cropYear: 2026 },
         { poLineId: hullsLine.id, qtyCounted: 6 },
@@ -330,8 +429,8 @@ describe("purchase orders: draft, mark sent, receive", () => {
 
     // Replaying the same request does not double-receive.
     const requestId = crypto.randomUUID();
-    const first = await runCommand("receive_purchase_order", { poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2026-09-18", lines: [{ poLineId: maltLine.id, qtyCounted: 1, lotCode: "CM-26-4288" }] }, ctx, { requestId, correlationId: requestId });
-    const replay = await runCommand("receive_purchase_order", { poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2026-09-18", lines: [{ poLineId: maltLine.id, qtyCounted: 1, lotCode: "CM-26-4288" }] }, ctx, { requestId, correlationId: requestId });
+    const first = await runCommand("receive_purchase_order", { poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: lastReceivedOn, lines: [{ poLineId: maltLine.id, qtyCounted: 1, lotCode: "CM-26-4288" }] }, ctx, { requestId, correlationId: requestId });
+    const replay = await runCommand("receive_purchase_order", { poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: lastReceivedOn, lines: [{ poLineId: maltLine.id, qtyCounted: 1, lotCode: "CM-26-4288" }] }, ctx, { requestId, correlationId: requestId });
     expect(replay).toEqual(first);
     expect((await admin.from("receipts").select("id").eq("po_id", po.id)).data).toHaveLength(2);
     // A later receipt of the same lot without a year keeps the year already recorded.
@@ -340,11 +439,11 @@ describe("purchase orders: draft, mark sent, receive", () => {
     const done = (await runCommand("get_purchase_order", { poId: po.id }, ctx)) as { status: string };
     expect(done.status).toBe("received");
 
-    // Observed lead time: sent 2026-09-?? (today) → last receipt 09-18; promised 09-10. One PO, tagged mailto.
+    // Last receipt ten days after sending and eight days after the promise.
     const lead = (await runCommand("list_vendors_and_contracts", {}, ctx)) as { id: string; observed: { sent_via: string; n: number; avg_lead_days: number; avg_late_days: number }[] }[];
     const cm = lead.find((v) => v.id === vendor.id)!;
     expect(cm.observed).toHaveLength(1);
-    expect(cm.observed[0]).toMatchObject({ sent_via: "mailto", n: 1, avg_late_days: 8 });
+    expect(cm.observed[0]).toMatchObject({ sent_via: "mailto", n: 1, avg_lead_days: 10, avg_late_days: 8 });
 
     const list = (await runCommand("list_purchase_orders", {}, ctx)) as { id: string }[];
     expect(list.map((p) => p.id)).not.toContain(po.id);            // received POs leave the open list
@@ -423,6 +522,11 @@ describe("purchase orders: draft, mark sent, receive", () => {
     expect(plain.pack_name).toBeNull();
     const listed = (await runCommand("list_materials", { q: "Pack word" }, ctx)) as { name: string; pack_name: string | null }[];
     expect(listed.map((row) => [row.name, row.pack_name])).toEqual([["Pack word malt 2", "sack"], ["Pack word none", null]]);
+    // A purchase order's lines carry the word, so the order's email can say "163 sacks".
+    const vendor = await runCommand("upsert_vendor", { name: "Pack word vendor" }, ctx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: m.id, qtyOrdered: 3 }] }, ctx) as { id: string };
+    const detail = await runCommand("get_purchase_order", { poId: po.id }, ctx) as { lines: { material: { pack_name: string | null } }[] };
+    expect(detail.lines.map((line) => line.material.pack_name)).toEqual(["sack"]);
     await expect(runCommand("upsert_material", { name: "Typo pack", ...base, packName: "crate" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
     // Past the command's own check: the column refuses a word off the list from any writer.
     const { error } = await ctx.db.rpc("upsert_material", {
@@ -633,14 +737,14 @@ describe("material units lock once a stored quantity depends on them", () => {
 
 describe("planning: draft purchase orders from material gaps", () => {
   it("one draft per resolved vendor, gap rounded up to the purchase unit; a material with no vendor is skipped", async () => {
-    // Dates relative to today (UTC, like the database's current_date), so buy-by never drifts into the past.
+    // Dates well ahead of either UTC or the brewery day, so buy-by stays in reach.
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
     const brewer = await makeStaffCtx(b.id, "admin");
     const cm = (await runCommand("upsert_vendor", { name: "Fieldstone Malt Group", leadTimeDays: 5 }, ctx)) as { id: string };
     const pale = (await runCommand("upsert_material", { name: "Pale malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const wheat = (await runCommand("upsert_material", { name: "Wheat malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const orphan = (await runCommand("upsert_material", { name: "Mystery yeast", category: "yeast", baseUom: "each", purchaseUom: "each" }, ctx)) as { id: string };
-    // 90 days out on a need 30 days away: buy-by is already past, so it is out of reach.
+    // 90 business days out on a need 30 days away: buy-by is already past, so it is out of reach.
     const slow = (await runCommand("upsert_vendor", { name: "Slow Boat Rice", leadTimeDays: 90 }, ctx)) as { id: string };
     const hulls = (await runCommand("upsert_material", { name: "Slow-boat rice hulls", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: slow.id }, ctx)) as { id: string };
 
@@ -664,9 +768,10 @@ describe("planning: draft purchase orders from material gaps", () => {
       vendor_id: string | null; vendor_name: string | null; lead_time_days: number | null; contract_id: string | null; purchase_units_short: number;
       buy_by: string | null; out_of_reach: boolean;
     }[];
-    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, buy_by: day(25), out_of_reach: false });
+    // buy_by's date is pinned by the add_business_days fixture test and the Wednesday test below, not derived here.
+    expect(reqs.find((r) => r.material_id === pale.id)).toMatchObject({ required: 600, on_hand: 130, on_order: 0, short: 470, needed_by: day(30), vendor_id: cm.id, vendor_name: "Fieldstone Malt Group", lead_time_days: 5, purchase_units_short: 9, out_of_reach: false });
     expect(reqs.find((r) => r.material_id === orphan.id)).toMatchObject({ short: 2, vendor_id: null, buy_by: null, out_of_reach: false });
-    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, buy_by: day(-60), out_of_reach: true });
+    expect(reqs.find((r) => r.material_id === hulls.id)).toMatchObject({ vendor_id: slow.id, out_of_reach: true });
 
     // Out of reach and no vendor are both reported, never drafted (the RPC owns the rule, not the page).
     const drafted = (await runCommand("draft_purchase_order_from_requirements", { materialIds: [pale.id, wheat.id, orphan.id, hulls.id] }, ctx)) as {
@@ -690,6 +795,73 @@ describe("planning: draft purchase orders from material gaps", () => {
     const gaps = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as { material_id: string; short: number }[];
     expect(gaps.map((g) => g.material_id).sort()).toEqual(all.filter((r) => r.short > 0).map((r) => r.material_id).sort());
     expect(gaps.map((g) => g.material_id)).not.toContain(wheat.id);
+  });
+});
+
+describe("observed vendor lead time", () => {
+  it("excludes a PO with any receipt before sending before selecting the latest ten, but keeps early arrivals and source history", async () => {
+    const brewery = await makeBrewery();
+    const own = await makeStaffCtx(brewery.id, "warehouse");
+    const vendor = await runCommand("upsert_vendor", { name: "Lead time evidence" }, own) as { id: string };
+    // Eleven eligible orders plus two newer discrepancies. One discrepancy
+    // finishes after sending but its first receipt still predates the order.
+    sql(`with orders as (
+      insert into purchase_orders(brewery_id,vendor_id,status,ordered_on,expected_on,sent_via,created_by)
+      select '${brewery.id}','${vendor.id}','received',current_date-n,current_date-n+3,'external','${own.userId}'
+        from generate_series(10,20) n
+      returning id,ordered_on
+    ) insert into receipts(brewery_id,po_id,received_on,received_by)
+      select '${brewery.id}',id,ordered_on+2,'${own.userId}' from orders;
+    with orders as (
+      insert into purchase_orders(brewery_id,vendor_id,status,ordered_on,sent_via,created_by)
+      select '${brewery.id}','${vendor.id}','received',current_date-n,'external','${own.userId}'
+        from generate_series(0,1) n
+      returning id,ordered_on
+    ) insert into receipts(brewery_id,po_id,received_on,received_by)
+      select '${brewery.id}',id,ordered_on-1,'${own.userId}' from orders;
+    insert into receipts(brewery_id,po_id,received_on,received_by)
+      select brewery_id,id,ordered_on+10,'${own.userId}' from purchase_orders
+      where brewery_id='${brewery.id}' and vendor_id='${vendor.id}' and ordered_on=current_date;`);
+    const [row] = await runCommand("list_vendors_and_contracts", { vendorId: vendor.id }, own) as {
+      observed: { n: number; avg_lead_days: number; avg_first_lead_days: number; avg_late_days: number }[];
+      lead_time_evidence: { ordered_on: string; receipts: { received_on: string }[] }[];
+    }[];
+    expect(row.observed).toEqual([{ sent_via: "external", n: 10, avg_lead_days: 2, avg_first_lead_days: 2, avg_late_days: -1 }]);
+    expect(row.lead_time_evidence.filter(po => po.receipts.some(receipt => receipt.received_on < po.ordered_on))).toHaveLength(2);
+    expect(row).toMatchObject({ receipt_date_discrepancy: true });
+    const listed = await runCommand("list_vendors_and_contracts", {}, own) as { id: string; receipt_date_discrepancy: boolean }[];
+    expect(listed.find(v => v.id === vendor.id)?.receipt_date_discrepancy).toBe(true);
+    expect(await runCommand("list_vendors_and_contracts", { vendorId: vendor.id }, ctx)).toEqual([]);
+  });
+});
+
+describe("lead time counts business days", () => {
+  it("add_business_days matches every shared case", () => {
+    for (const c of BUSINESS_DAY_CASES) {
+      expect(sql(`select public.add_business_days('${c.from}', ${c.days})`)[0], `${c.from} ${c.days}`).toBe(c.expected);
+    }
+  });
+
+  it("buy_by is lead time business days before the need; a null lead time has no buy_by", async () => {
+    // A Wednesday at least two weeks out (UTC, like current_date): five business days back is the Wednesday before.
+    const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const soon = new Date(Date.now() + 14 * 86_400_000);
+    const wednesday = soon.getTime() + ((3 - soon.getUTCDay() + 7) % 7) * 86_400_000;
+    const brewer = await makeStaffCtx(b.id, "admin");
+    const fiveDay = (await runCommand("upsert_vendor", { name: "Weekday Labels", leadTimeDays: 5 }, ctx)) as { id: string };
+    const unset = (await runCommand("upsert_vendor", { name: "Undated Supply" }, ctx)) as { id: string };
+    const labels = (await runCommand("upsert_material", { name: "Business-day adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: fiveDay.id }, ctx)) as { id: string };
+    const undated = (await runCommand("upsert_material", { name: "Undated adjunct", category: "adjunct", baseUom: "lb", purchaseUom: "lb", defaultVendorId: unset.id }, ctx)) as { id: string };
+    const recipe = (await runCommand("create_recipe", { name: "Business Day Ale" }, brewer)) as { id: string };
+    const version = (await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: labels.id, perBblQty: 1, stage: "mash" }, { materialId: undated.id, perBblQty: 1, stage: "mash" }],
+    }, brewer)) as { id: string };
+    await runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: date(wednesday), plannedBbl: 10 }, brewer);
+
+    const reqs = (await runCommand("get_material_requirements", {}, ctx)) as { material_id: string; needed_by: string; buy_by: string | null; out_of_reach: boolean }[];
+    expect(reqs.find((r) => r.material_id === labels.id)).toMatchObject({ needed_by: date(wednesday), buy_by: date(wednesday - 7 * 86_400_000), out_of_reach: false });
+    expect(reqs.find((r) => r.material_id === undated.id)).toMatchObject({ needed_by: date(wednesday), buy_by: null, out_of_reach: false });
   });
 });
 
@@ -801,6 +973,7 @@ describe("vendor filters for the vendor page (#1586)", () => {
       lead_time_evidence: { id: string; status: string; ordered_on: string; receipts: { id: string; received_on: string }[] }[];
     }[];
     expect(vendor.observed).toMatchObject([{ n: 1, avg_lead_days: 0 }]);
+    expect(vendor).toMatchObject({ receipt_date_discrepancy: true });
     expect(vendor.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
       status: "partially_received", ordered_on: detail.ordered_on,
       receipts: [{ id: receipt.receipt_id, received_on: "2000-01-01" }],
@@ -810,11 +983,33 @@ describe("vendor filters for the vendor page (#1586)", () => {
       lines: [{ poLineId: detail.lines[0].id, qtyCounted: 4 }],
     }, own);
     const [completed] = await runCommand("list_vendors_and_contracts", { vendorId: history.vendor.id }, own) as typeof vendor[];
-    expect(completed.observed[0].n).toBe(2);
-    expect(completed.observed[0].avg_lead_days).toBeLessThan(0);
+    expect(completed.observed).toMatchObject([{ n: 1, avg_lead_days: 0 }]);
     expect(completed.lead_time_evidence.find(order => order.id === partial.id)).toMatchObject({
       status: "received", receipts: expect.arrayContaining([{ id: receipt.receipt_id, received_on: "2000-01-01" }]),
     });
+  });
+
+  it("flags a vendor whose only completed PO has an excluded receipt date on both list and detail", async () => {
+    const vendor = await runCommand("upsert_vendor", { name: "Only excluded receipt" }, own) as { id: string };
+    const material = await runCommand("upsert_material", {
+      name: "Only excluded malt", category: "malt", baseUom: "lb", purchaseUom: "lb",
+    }, own) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: 1 }] }, own) as { id: string };
+    await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, own);
+    const wh = await seedLocation(own.breweryId, { name: "Only excluded receiving" });
+    const detail = await runCommand("get_purchase_order", { poId: po.id }, own) as { lines: { id: string }[] };
+    await runCommand("receive_purchase_order", {
+      poId: po.id, locationId: wh.id, binId: wh.binId, receivedOn: "2000-01-01",
+      lines: [{ poLineId: detail.lines[0].id, qtyCounted: 1 }],
+    }, own);
+    for (const filter of [{}, { vendorId: vendor.id }, { q: "Only excluded" }]) {
+      const rows = await runCommand("list_vendors_and_contracts", filter, own) as { id: string; observed: unknown[]; receipt_date_discrepancy: boolean }[];
+      expect(rows.find(v => v.id === vendor.id)).toMatchObject({ observed: [], receipt_date_discrepancy: true });
+    }
+    const brewer = await makeStaffCtx(own.breweryId, "brewer");
+    expect(await runCommand("list_vendors_and_contracts", { vendorId: vendor.id }, brewer))
+      .toMatchObject([{ observed: [], receipt_date_discrepancy: true }]);
+    expect((await runCommand("list_vendors_and_contracts", { vendorId: a.vendor.id }, own) as { receipt_date_discrepancy: boolean }[])[0].receipt_date_discrepancy).toBe(false);
   });
 
   it("list_purchase_orders vendorId returns only that vendor's orders, open unless includeClosed", async () => {

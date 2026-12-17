@@ -49,6 +49,6 @@ export function packagingCloseReason(model: PackagingCloseFieldsModel): string |
     ...(model.packagedOn ? [] : ["a packaged-on date"]),
     ...(model.locationId ? [] : ["a finished goods location"]),
     ...(model.binId ? [] : ["a finished goods bin"]),
-    ...(packagingActualsReady(model.actuals, model.plan.materials, model.plan.planned.map(row => row.materialId)) ? [] : ["complete material actuals for every planned material"]),
+    ...(packagingActualsReady(model.actuals, model.plan.materials, model.plan.planned.map(row => row.materialId), model.plan.sources) ? [] : ["complete material actuals within source stock for every planned material"]),
   ]);
 }

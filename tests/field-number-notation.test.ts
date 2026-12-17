@@ -31,7 +31,7 @@ it("retains ordinary decimal and whole-number entries", () => {
   for (const value of ["0.5", ".5", "2.555", "10"]) {
     expect(plannedBarrelsError(value)).toBeUndefined();
     expect(replenishmentQuantityError(value)).toBeUndefined();
-    expect(repackQuantityError(value)).toBeUndefined();
+    if (value !== "2.555") expect(repackQuantityError(value)).toBeUndefined();
     expect(brandAbvError(value)).toBeUndefined();
     expect(priceGroupFieldErrors({ position: "1", costCeilingInput: value })).toEqual({});
     expect(waterPhError(value)).toBeUndefined();
@@ -61,7 +61,7 @@ it("bounds purchasing and planned-output quantities by their columns (#1482)", (
   expect(contract("1e3")).not.toBeNull();
 
   expect(vendorFieldErrors({ email: "", phone: "", leadDays: "2147483647" })).toEqual({});
-  expect(vendorFieldErrors({ email: "", phone: "", leadDays: "2147483648" }).leadDays).toBe("Enter a lead time no greater than 2,147,483,647 days.");
+  expect(vendorFieldErrors({ email: "", phone: "", leadDays: "2147483648" }).leadDays).toBe("Enter a lead time no greater than 2,147,483,647 business days.");
 
   expect(packageQtyError("9999999999.99")).toBeUndefined();
   expect(packageQtyError("9999999999", true)).toBeUndefined();

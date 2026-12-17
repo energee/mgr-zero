@@ -1,9 +1,10 @@
 import type { FormEventHandler } from "react";
+import type { StaffRole } from "@/lib/commands/registry";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
 import { gravityPlaceholder, gravityUnitShort, type GravityUnit } from "@/lib/mgr/gravity-unit";
 import { E } from "@/components/mgr/e";
-import { READING_BOUNDS } from "@/lib/composer/offline-policy";
+import { READING_BOUNDS, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { batNo } from "@/lib/mgr/doc-no";
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import { SubmitButton } from "@/components/mgr/submit-button";
@@ -107,10 +108,11 @@ export const READING_PIN = "md:flex-wrap md:[&>p]:order-first md:[&>p]:basis-ful
 
 /** `next` adds Save and next tank, a second submit named "next" that saves and opens the next occupied tank's reading
  *  in the Cellar map's tile order (#1508); the caller passes it only when such a tank exists. */
-export function FermentationReadingActionsView({ formId, values, unit, recovery, busy = false, next = false, onFix, onDiscard }: {
+export function FermentationReadingActionsView({ formId, values, unit, recovery, roles, busy = false, next = false, onFix, onDiscard }: {
   formId: string;
   values: FermentationReadingValues;
   recovery?: FermentationReadingRecovery;
+  roles?: readonly StaffRole[];
   busy?: boolean;
   unit: GravityUnit;
   next?: boolean;
@@ -118,9 +120,10 @@ export function FermentationReadingActionsView({ formId, values, unit, recovery,
   onDiscard?: () => void;
 }) {
   const reason = readingValidation(values, unit).reason;
+  const actions = recovery && readingRecoveryActions(recovery.state, roles);
   return recovery ? <>
-    {(recovery.state === "queued" || recovery.state === "uncertain") && <Button form={formId} type="submit" variant="outline" disabled={busy}>{busy ? "Retrying…" : "Retry exact reading"}</Button>}
-    {recovery.state !== "permission_changed" && <Button type="button" variant="outline" disabled={busy} onClick={onFix}>Fix as new reading</Button>}
+    {actions?.retryable && <Button form={formId} type="submit" variant="outline" disabled={busy}>{busy ? "Retrying…" : "Retry exact reading"}</Button>}
+    {actions?.fixable && <Button type="button" variant="outline" disabled={busy} onClick={onFix}>Fix as new reading</Button>}
     <Button type="button" variant="destructive" disabled={busy} onClick={onDiscard}>Discard {recovery.discardLabel}</Button>
   </> : <>
     {next && <Button form={formId} type="submit" name="next" variant="outline" disabled={busy || Boolean(reason)}>Save and next tank</Button>}

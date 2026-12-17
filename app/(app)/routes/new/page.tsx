@@ -3,7 +3,7 @@
 // ?add={id} (Add to route on Shipment done or a Deliveries row) ticks that document.
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { runPageQuery as runCommand, requirePagePermission } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import type { RouteList } from "../labels";
 import { RouteForm } from "../route-form";
@@ -15,6 +15,7 @@ export default async function NewRoutePage({ searchParams }: { searchParams: Pro
   const { add } = await searchParams;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
+  requirePagePermission(ctx, "save_route");
   const { unassigned, drivers, today } = (await runCommand("list_routes", {}, ctx)) as RouteList;
-  return <RouteForm route={null} candidates={unassigned} drivers={drivers} today={today} add={add} />;
+  return <RouteForm route={null} candidates={unassigned} drivers={drivers} today={today} add={add} actor={{ userId: ctx.userId, roles: ctx.roles }} />;
 }

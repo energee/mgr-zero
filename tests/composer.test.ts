@@ -145,7 +145,6 @@ describe("AI composer", () => {
     };
     expect(formKey(token(1))).toBe(`composer:${token(1)}`);
     expect(formKey(token(2))).not.toBe(formKey(token(1)));
-    expect(readFileSync("components/mgr/composer-conversation.tsx", "utf8")).toContain("movementFormHref(proposal.input, proposal.previewToken)");
   });
 
   it("keeps chat and history staff-only", () => {

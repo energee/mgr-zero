@@ -1,7 +1,8 @@
 // components/mgr/views/route.tsx — shared Route builder (planned route): date,
 // driver, vehicle, name and ordered stops. Save route plan names what it still
-// needs (routeReason); Depart route waits for a saved driver and for unsaved
-// edits to be saved, since it departs the saved route. A new route with
+// needs (routeReason); Depart route uses the saved plan and verified runner
+// (departReason), and waits for unsaved edits to be saved, since it departs the
+// saved route. A caller who may not change the route sees it read-only. A new route with
 // no stop to plan shows only its empty state: the form would have nothing to save.
 "use client";
 import { useId, useState } from "react";
@@ -13,8 +14,8 @@ import { routeReason, toggleRouteStop, type RouteViewModel } from "@/lib/mgr/rou
 
 type Controls = Partial<Record<"date" | "driverId" | "vehicle" | "name", (value: string) => void>> & { selection?: (value: Record<string, number>) => void };
 
-export function RouteView({ model, controls, busy = false, error, onSave, onDepart }: {
-  model: RouteViewModel; controls?: Controls; busy?: boolean; error?: string | null; onSave?: () => void; onDepart?: () => void;
+export function RouteView({ model, controls, busy = false, blocked = false, error, onSave, onDepart }: {
+  model: RouteViewModel; controls?: Controls; busy?: boolean; blocked?: boolean; error?: string | null; onSave?: () => void; onDepart?: () => void;
 }) {
   const id = useId(), [draft, setDraft] = useState(model);
   const value = controls ? model : draft;
@@ -24,33 +25,37 @@ export function RouteView({ model, controls, busy = false, error, onSave, onDepa
     if (patch.selection) controls?.selection?.(patch.selection);
   };
   const reason = routeReason(value);
+  const disabled = busy || blocked || model.readOnly;
+  let departReason = model.departReason;
+  if (departReason === undefined) departReason = model.savedDriverId ? null : "Assign a driver and save before departing.";
   const noStops = !model.stops?.length && E.blank({ title: "No stops ready for a route" }, undefined, E.act("Open orders", "primary", model.ordersHref));
   return <>
     {E.back("Deliveries", model.title, undefined, model.backHref)}
-    {noStops && !model.saved ? noStops : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onSave?.(); }}>
-      <fieldset disabled={busy}><DatePicker label="Delivery date" value={value.date ?? ""} onChange={date => change({ date })} /></fieldset>
+    {noStops && !model.saved ? noStops : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!disabled && !reason) onSave?.(); }}>
+      <fieldset disabled={disabled}><DatePicker label="Delivery date" value={value.date ?? ""} onChange={date => change({ date })} /></fieldset>
 
-      {E.pick("Driver", value.driverId ?? "", (model.driverOptions ?? []).map(driver => ({ value: driver.id, label: driver.label })), { onChange: driverId => change({ driverId }), disabled: busy, placeholder: "Not assigned", id: id + "-driver" })}
-      {E.edit("Vehicle", value.vehicle ?? "", "text", undefined, { onChange: (nextValue: string) => change({ vehicle: nextValue }), id: id + "-vehicle", disabled: busy })}
-      {E.edit("Route name", value.name ?? "", "text", undefined, { onChange: (nextValue: string) => change({ name: nextValue }), id: id + "-name", disabled: busy, placeholder: "Route A" })}
+      {E.pick("Driver", value.driverId ?? "", (model.driverOptions ?? []).map(driver => ({ value: driver.id, label: driver.label })), { onChange: driverId => change({ driverId }), disabled, placeholder: "Not assigned", id: id + "-driver" })}
+      {E.edit("Vehicle", value.vehicle ?? "", "text", undefined, { onChange: (nextValue: string) => change({ vehicle: nextValue }), id: id + "-vehicle", disabled })}
+      {E.edit("Route name", value.name ?? "", "text", undefined, { onChange: (nextValue: string) => change({ name: nextValue }), id: id + "-name", disabled, placeholder: "Route A" })}
       {E.ttl("Stops")}
       {noStops}
       {(model.stops ?? []).map(row => {
         const selected = row.key in value.selection;
         return <div key={row.key}>{E.row(
-          <label className="flex items-center gap-3 pointer-coarse:min-h-12"><input type="checkbox" className="size-4 shrink-0 accent-primary" aria-label={row.title} checked={selected} disabled={busy || row.locked} onChange={event => change({ selection: toggleRouteStop(value.selection, row.key, event.target.checked) })} />{row.title}</label>,
+          <label className="flex items-center gap-3 pointer-coarse:min-h-12"><input type="checkbox" className="size-4 shrink-0 accent-primary" aria-label={row.title} checked={selected} disabled={disabled || row.locked} onChange={event => change({ selection: toggleRouteStop(value.selection, row.key, event.target.checked) })} />{row.title}</label>,
           selected ? "stop " + value.selection[row.key] + (row.locked ? " · delivered" : "") : row.detail,
-          selected ? E.edit("Stop number for " + row.title, String(value.selection[row.key]), "number", undefined, { onChange: (nextValue: string) => change({ selection: { ...value.selection, [row.key]: Number(nextValue) } }), disabled: busy || row.locked, required: true, min: "1", step: "1", hideLabel: true }) : "",
+          selected ? E.edit("Stop number for " + row.title, String(value.selection[row.key]), "number", undefined, { onChange: (nextValue: string) => change({ selection: { ...value.selection, [row.key]: Number(nextValue) } }), disabled: disabled || row.locked, required: true, min: "1", step: "1", hideLabel: true }) : "",
           row.warning && !selected ? "w" : "",
         )}</div>;
       })}
       <CommandFormMessage error={error} />
-      {E.pin(<>
-        {E.submit("Save route plan", { submitting: busy, reason, variant: model.saved ? "outline" : "default" })}
-        {model.saved && <Button type="button" disabled={busy || !model.savedDriverId || model.edited} onClick={onDepart}>Depart route</Button>}
+      {blocked && E.note("An earlier route change may have completed. Use Retry saved request before changing or departing this route.")}
+      {!model.readOnly && E.pin(<>
+        {E.submit("Save route plan", { submitting: busy, reason: blocked ? "Resolve the saved request first." : reason, variant: model.saved ? "outline" : "default" })}
+        {model.saved && <Button type="button" disabled={disabled || Boolean(departReason) || model.edited} onClick={onDepart}>Depart route</Button>}
       </>)}
-      {model.saved && !model.savedDriverId && E.note("Assign a driver and save before departing.")}
-      {model.saved && model.savedDriverId && model.edited && E.note("Save the route plan before departing.")}
+      {model.readOnly ? E.note("Only Warehouse or Admin may change or depart this route.")
+        : model.saved && (departReason ? E.note(departReason) : model.edited && E.note("Save the route plan before departing."))}
     </form>}
   </>;
 }

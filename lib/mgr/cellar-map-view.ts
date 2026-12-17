@@ -68,6 +68,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
   // (#715, #1115).
   const today = timeZone === undefined ? undefined : breweryDate(timeZone, now);
   const actionsOff = occupancies.length === 0;
+  // The map has the full cellar; a filtered occupancy query can only describe its matches.
   const actionHint = actionsOff ? "No tank holds beer, so there is nothing to read, transfer or add to." : undefined;
   const tiles = cellarOrder(vessels).map(vessel => {
     const occupancy = tileOccupancy(vessel, occupancies);

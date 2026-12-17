@@ -3,16 +3,10 @@
 import { formatDateTime } from "@/lib/date-format";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { dollarsInput, money, optionalMoneyError, toCents } from "@/lib/mgr/money";
+import { dollarsInput, money, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
-
-const CLOSED_NOTES: Record<string, string> = {
-  expired: "This request has expired. Ask your agent to propose it again.",
-  declined: "You declined this change.",
-  committed: "Approved and saved.",
-  approved: "This change was approved, but its result is unknown. Check the record before trying again.",
-};
+import { proposalWorkflow, type ProposalBlock } from "@/lib/mgr/administration-workflow";
 
 /** `unit` is the field's vocabulary unit: only a cents unit shows as dollars, so only it drops "cents". */
 function fieldLabel(field: string, unit?: string) {
@@ -27,8 +21,12 @@ function fieldLabel(field: string, unit?: string) {
 function fieldValue(value: unknown, unit?: string) {
   if (value === null || value === undefined) return "None";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  // "cents" and "cents per bbl": money is stored in cents and read in dollars.
-  if (typeof value === "number" && unit?.startsWith("cents")) return `${money(value)}${unit.slice("cents".length)}`;
+  // "cents" and "cents per bbl": money is stored in cents and read in dollars. Only a purchase price holds a
+  // fraction of a cent; it reads as its field does, "$0.0825", so 8.25 and 8.3 cents never look the same.
+  if (typeof value === "number" && unit?.startsWith("cents")) {
+    const dollars = Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`;
+    return `${dollars}${unit.slice("cents".length)}`;
+  }
   return unit ? `${String(value)} ${unit}` : String(value);
 }
 
@@ -41,7 +39,10 @@ function fieldEdit({ field, value, unit }: ProposalRow): FieldEdit | undefined {
   if (!isTopLevel(field) || isIdField(field)) return undefined;
   if (typeof value === "string") return value === "" ? undefined : { kind: "text", text: value };
   if (typeof value !== "number") return undefined;
-  return unit?.startsWith("cents") ? { kind: "money", text: dollarsInput(value) } : { kind: "number", text: String(value) };
+  if (!unit?.startsWith("cents")) return { kind: "number", text: String(value) };
+  // Only top-level fields are editable, and the only top-level purchase price is a material's: a PO or receipt
+  // line's unitCostCents is nested, and a top-level unitCostCents is a contract's, which stays whole cents.
+  return { kind: "money", text: dollarsInput(value), ...(field === "purchaseUnitCostCents" && { decimals: PRICE_DECIMALS }) };
 }
 
 /** On an edit (`editing`), a field the change sets to something else says what it was, and one it leaves as it is is
@@ -63,8 +64,9 @@ function uncompared(rows: ProposalRow[]) {
   return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field, row.unit));
 }
 
-/** `text` is what the field's input starts with; a money field is typed in dollars. */
-export type FieldEdit = { kind: "text" | "number" | "money"; text: string };
+/** `text` is what the field's input starts with; a money field is typed in dollars, to two decimal places
+ *  unless `decimals` says a purchase price takes PRICE_DECIMALS. */
+export type FieldEdit = { kind: "text" | "number" | "money"; text: string; decimals?: typeof PRICE_DECIMALS };
 
 export type ProposalViewModel = {
   agentName: string;
@@ -77,6 +79,8 @@ export type ProposalViewModel = {
   /** `field` is the row's place in the input, which also keys it: two fields can share a label. */
   rows: { field: string; label: string; value: string; was?: string; unchanged?: true; edit?: FieldEdit }[];
   canDecide: boolean;
+  /** An unknown command can still be declined, but never approved or edited. */
+  canApprove: boolean;
   /** Some field can be changed before approving. */
   canEdit: boolean;
   note: { text: string; role: "note" | "alert" } | null;
@@ -85,9 +89,12 @@ export type ProposalViewModel = {
 function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: {
   status: string; failure: string | null; hasWarning: boolean; unread: string[]; edited: boolean; unrecognised: boolean;
 }): ProposalViewModel["note"] {
-  if (status === "failed") return { text: `This change was not saved. ${failure}${edited ? " It ran with your changes." : ""}`, role: "alert" };
+  if (status === "failed") return { text: `This change did not complete.${failure ? ` ${failure}` : ""}${edited ? " It ran with your changes." : ""}`, role: "alert" };
   if (status === "committed" && edited) return { text: "Approved with your changes and saved.", role: "note" };
-  if (status !== "pending") return { text: CLOSED_NOTES[status], role: "note" };
+  if (status !== "pending") {
+    const text = proposalWorkflow(status)?.recovery;
+    return text ? { text, role: "note" } : null;
+  }
   if (unrecognised) return { text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" };
   if (hasWarning) return { text: "Some records could not be named. Check them before you approve.", role: "alert" };
   return unread.length ? { text: `MGR could not read what ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} now. Check ${unread.length === 1 ? "it" : "them"} before you approve.`, role: "note" } : null;
@@ -96,12 +103,16 @@ function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: 
 /** `edited` says the person changed values before approving, so `rows` hold their version.
  *  `unrecognised` says the change names a command MGR no longer has, so it has no rows and cannot run.
  *  `proposed` is the proposal's creation instant and the brewery's time zone. */
-export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed, slackChannel, slackThreadTs, slackRequesterName }: {
+export function toProposalViewProps({ agentName, description, undo, status, failure, rows, edited = false, unrecognised = false, proposed, slackChannel, slackThreadTs, slackRequesterName, block }: {
+  block?: ProposalBlock;
   agentName: string; description: string; undo: string; status: string; failure: string | null; rows: ProposalRow[]; edited?: boolean; unrecognised?: boolean;
   proposed?: { at: string; timeZone: string };
   slackChannel?: string | null; slackThreadTs?: string | null; slackRequesterName?: string | null;
 }): ProposalViewModel {
   const viewRows = rows.map(fieldRow);
+  const decision = proposalWorkflow(status, block);
+  const pending = decision?.state === "pending";
+  const canApprove = pending && !unrecognised && !block;
   return {
     agentName, description,
     ...(slackRequesterName && { requesterName: slackRequesterName }),
@@ -110,25 +121,28 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     // compensation text is written for agents, so it names commands like delete_bin.
     undo: undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => name.replaceAll("_", " ")),
     rows: viewRows,
-    canDecide: status === "pending",
-    canEdit: viewRows.some(row => row.edit),
-    note: noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
+    canDecide: pending,
+    canApprove,
+    canEdit: canApprove && viewRows.some(row => row.edit),
+    note: pending && block && !unrecognised && decision.recovery
+      ? { text: decision.recovery, role: "alert" }
+      : noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
   };
 }
 
 /** One typed field as the value its command takes (dollars back in cents), or the message refusing it. */
-function typedValue(kind: FieldEdit["kind"], text: string, label: string): string | number | { error: string } {
+function typedValue({ kind, decimals }: FieldEdit, text: string, label: string): string | number | { error: string } {
   if (kind === "text") return text;
   if (kind === "number") return isNumber(text) ? Number(text) : { error: `Enter a number for ${label}.` };
-  const error = optionalMoneyError(text);
-  return error ? { error } : toCents(text)!;
+  const error = optionalMoneyError(text, decimals);
+  return error ? { error } : toCents(text, decimals)!;
 }
 
 /** The value an input's starting text stands for. It is MGR's own text, so it needs no checking, and a very
  *  small or large number reads here though typedValue would refuse its exponent form ("1e-7"). */
-function proposedValue(kind: FieldEdit["kind"], text: string): string | number | undefined {
+function proposedValue({ kind, decimals }: FieldEdit, text: string): string | number | undefined {
   if (kind === "text") return text;
-  return kind === "number" ? Number(text) : toCents(text);
+  return kind === "number" ? Number(text) : toCents(text, decimals);
 }
 
 /** What a person typed into an edited card, as approve_agent_proposal's `edits`: only the fields whose value
@@ -142,10 +156,10 @@ export function proposalEdits(rows: ProposalViewModel["rows"], typed: Record<str
     // Left as the agent wrote it, whatever stray spaces or part cents that value holds.
     if (!edit || text === undefined || text === proposed) continue;
     if (text === "") return { error: `Enter ${label}, or decline the change.` };
-    const value = typedValue(edit.kind, text, label);
+    const value = typedValue(edit, text, label);
     if (typeof value === "object") return value;
     // "45" over "45.00" is the same value, so it is not an edit.
-    if (value !== proposedValue(edit.kind, proposed!)) edits[field] = value;
+    if (value !== proposedValue(edit, proposed!)) edits[field] = value;
   }
   return { edits };
 }

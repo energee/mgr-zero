@@ -1,5 +1,8 @@
 // tests/agent-connect-view.test.ts — what a person is told before and after
 // connecting an outside agent, derived from the OAuth details and their breweries.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentConsentView } from "@/components/mgr/views/agent-consent";
 import { describe, expect, it } from "vitest";
 import { toAgentConsentModel, toConnectedAgents } from "@/lib/mgr/agent-connect-view";
 
@@ -16,6 +19,13 @@ describe("toAgentConsentModel", () => {
     ]);
     expect(model.reachable).toEqual(["North"]);
     expect(model.unreachable).toEqual(["South"]);
+  });
+
+  it("distinguishes missing staff membership from a disabled brewery switch", () => {
+    const draw = (breweries: { name: string; agentsEnabled: boolean }[]) =>
+      renderToStaticMarkup(createElement(AgentConsentView, { model: toAgentConsentModel(details, breweries) }));
+    expect(draw([])).toContain("You need staff access");
+    expect(draw([{ name: "South", agentsEnabled: false }])).toContain("Ask an Admin to turn them on");
   });
 
   it("cannot be approved when no brewery allows agents", () => {

@@ -18,7 +18,9 @@ export function AgentConsentView({ model, authorizationId, approve, deny }: {
       {E.info("The company behind this agent receives what it reads, under its own terms.")}
       {model.canApprove
         ? E.row("Breweries it can reach", model.reachable.join(", "))
-        : E.note("None of your breweries allow agents. Ask an Admin to turn them on in Settings.", "alert")}
+        : E.note(model.unreachable.length
+          ? "None of your breweries allow agents. Ask an Admin to turn them on in Settings."
+          : "You need staff access at a brewery to connect an agent. A customer login alone does not grant staff access.", "alert")}
       {model.unreachable.length > 0 && E.row("Agents are off at", model.unreachable.join(", "))}
       {model.canApprove && <form action={approve}>{request}{E.btn("Connect")}</form>}
       <form action={deny}>{request}{E.btn("Deny", "g")}</form>

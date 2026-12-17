@@ -215,7 +215,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (split_batch, or record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion); packagingBrandIds lists the distinct brands of its packaging runs that are not cancelled (empty while unpackaged)
+One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. On completion, closed_at is set, writeOffBbl is the loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -331,6 +331,26 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_measurements", "input": {} }'
+```
+
+## list_batch_packaging_runs [#list_batch_packaging_runs]
+
+`query` · admin, brewer, warehouse
+
+Packaging runs of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), with brand, tank, quantities by format and totals by unit (case, keg or each). A closed run adds actual quantities, packaged barrels, bbl_drawn, lot_code and packaged_on (closed_at is when it was recorded). Cans and kegs filled together are one run. Use search_entities to find the batch as Admin or Brewer. Omit page and limit for all runs; for long histories request successive pages with a small limit
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+| `includeCancelled` | boolean | no |
+| `page` | integer | no |
+| `limit` | integer | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_packaging_runs", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## list_batches [#list_batches]

@@ -3,6 +3,7 @@
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 import type { EmptyState } from "./empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
+import { canPlanRoute, driverBlock, routePhase, type WorkflowActor } from "./fulfillment-workflow";
 
 export type RoutesRowView = {
   key: string;
@@ -44,9 +45,12 @@ export type RoutesSnapshot = {
  *  has an outcome (the driver records the truck back, #1505), Assign while it
  *  has no driver. An assigned route that has not departed, or one already
  *  returned, has none, so its row is a plain link rather than an "Open" verb (#1026). */
-export function routeNext(route: { departed_at: string | null; returned_at: string | null; driver_user_id: string | null; stops: { delivered_at: string | null }[] }): { verb: string; tone: "info" | "attention" } | undefined {
-  if (route.returned_at) return undefined;
-  if (route.departed_at) return route.stops.every(stop => stop.delivered_at) ? { verb: "Return", tone: "attention" } : { verb: "Resume", tone: "info" };
+export function routeNext(route: { departed_at: string | null; returned_at: string | null; driver_user_id: string | null; stops: { delivered_at: string | null }[] }, actor?: WorkflowActor): { verb: string; tone: "info" | "attention" } | undefined {
+  const state = routePhase(route);
+  if (state === "returned") return undefined;
+  if (!canPlanRoute(actor) || (actor && route.departed_at && driverBlock(route.driver_user_id, actor))) return undefined;
+  if (state === "ready_to_return") return { verb: "Return", tone: "attention" };
+  if (state === "in_progress") return { verb: "Resume", tone: "info" };
   if (!route.driver_user_id) return { verb: "Assign", tone: "attention" };
   return undefined;
 }

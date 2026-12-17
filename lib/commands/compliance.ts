@@ -292,14 +292,22 @@ async function todayAndBooksOpened(ctx: Ctx) {
 }
 
 defineQuery({
-  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and period, plus the brewery's today and books-opened date for the month list; which recent periods hold activity is list_compliance_active_periods",
-  roles: [...ROLES], input: period.partial(),
+  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods",
+  roles: [...ROLES], input: period.partial().extend({
+    overlapping: z.boolean().optional().describe("Return snapshots sharing any day with periodStart through periodEnd; requires both dates"),
+  }).refine(i => !i.overlapping || Boolean(i.periodStart && i.periodEnd), {
+    message: "overlapping snapshots require both period dates", path: ["overlapping"],
+  }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("report_filings").select("*, basis_amendments:report_basis_amendments(*, correction:reporting_basis_corrections(*))")
       .eq("brewery_id", ctx.breweryId).order("period_start", { ascending: false }).order("jurisdiction");
     if (i.jurisdiction) q = q.eq("jurisdiction", i.jurisdiction);
-    if (i.periodStart) q = q.eq("period_start", i.periodStart);
-    if (i.periodEnd) q = q.eq("period_end", i.periodEnd);
+    if (i.overlapping) {
+      q = q.lte("period_start", i.periodEnd!).gte("period_end", i.periodStart!);
+    } else {
+      if (i.periodStart) q = q.eq("period_start", i.periodStart);
+      if (i.periodEnd) q = q.eq("period_end", i.periodEnd);
+    }
     const [filings, dates] = await Promise.all([rows<Filing>(q), todayAndBooksOpened(ctx)]);
     return {
       filings: filings.map(filing => {

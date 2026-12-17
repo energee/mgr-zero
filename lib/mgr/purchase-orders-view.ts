@@ -5,6 +5,7 @@ import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
+import { receiveMode } from "./receive-po-view";
 
 export type PurchaseOrdersRowView = {
   key: string;
@@ -64,9 +65,10 @@ export function poDetailStatus(po: PoStatusFacts & { sent_via: string | null; cl
  *  closed order reads as reopen (#996). A draft's verb matches the PO page's
  *  Mark sent button (#1501). */
 export function purchaseOrderNext(status: string): { verb: string; tone: "info" | "attention" } | undefined {
-  if (status === "draft") return { verb: "Mark sent", tone: "info" };
-  if (status === "received" || status === "cancelled") return undefined;
-  return { verb: "Receive", tone: status === "partially_received" ? "attention" : "info" };
+  const mode = receiveMode(status);
+  if (mode === "draft") return { verb: "Mark sent", tone: "info" };
+  if (mode === "receive") return { verb: "Receive", tone: status === "partially_received" ? "attention" : "info" };
+  return undefined;
 }
 
 export function toPurchaseOrdersViewProps(s: PurchaseOrdersSnapshot): PurchaseOrdersViewModel {

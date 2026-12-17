@@ -2,8 +2,8 @@ import { breweryDate, formatDate } from "@/lib/date-format";
 import type { StaffRole } from "@/lib/commands/registry";
 import { docNo } from "./doc-no";
 import { money } from "./money";
-import { invoicePaymentBalanceCents } from "./invoice-view";
-import { invoiceBalanceCents, invoiceCurrentState, invoiceLedgerOwnsBalance, type InvoiceCurrentState } from "./invoice-state";
+import { invoiceBalanceCents, invoiceSettlement, type InvoiceCurrentState, type InvoiceSettlement } from "./invoice-state";
+import { sentenceCase } from "./labels";
 import { qboInvoicePresentation, type QboStaffInvoiceLink } from "./qbo-ui";
 import { hasAnyRole } from "./roles";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -67,23 +67,15 @@ export type InvoiceListRow = {
   paymentBalanceCents: number | null;
 };
 
-/** A ledger-owned invoice reads its paid state from MGR's payments (#1045). */
-function ledgerPaymentFact(inv: InvoiceListRecord, state: InvoiceCurrentState): string {
-  const balance = invoiceBalanceCents(inv, inv.total_cents)!;
-  if (balance < 0) return "Credit balance";
-  if (balance === 0 && inv.local_credit_cents > 0) return "Settled";
-  if (inv.total_cents <= 0) return "No payment due";
-  if (state === "paid") return "Paid";
-  return inv.local_paid_cents > 0 ? "Partially paid" : "Unpaid";
-}
-
-function paymentFact(inv: InvoiceListRecord, state: InvoiceCurrentState): string {
-  if (inv.kind === "credit_memo") return "Credit memo";
-  if (state === "written_off") return "Written off";
-  if (state === "voided") return "Voided";
+/** The register distinguishes known cash from a QuickBooks balance closed by credits. */
+function paymentFact(inv: InvoiceListRecord, { current, state, ledgerOwned }: InvoiceSettlement): string {
   if (state === "deleted") return "Payment status unavailable";
-  if (state === "paid" && inv.qbo_sync_status === "not_synced") return "Paid";
-  if (invoiceLedgerOwnsBalance(inv)) return ledgerPaymentFact(inv, state);
+  if (state === "written_off" || state === "voided" || state === "credit_memo") return sentenceCase(state);
+  if (current === "paid" && inv.qbo_sync_status === "not_synced") return "Paid";
+  if (ledgerOwned) {
+    if (inv.total_cents <= 0 && state === "paid") return "No payment due";
+    return sentenceCase(state);
+  }
   if (inv.qbo_balance_cents == null) return "Payment status unavailable";
   if (inv.qbo_balance_cents === 0) {
     if (inv.qbo_cash_collected_cents > 0 && inv.qbo_cash_collected_cents >= inv.total_cents) return "Paid";
@@ -117,10 +109,10 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
 /** Due dates are date-only; compare them with the brewery-local day. Tests and
  * inventory fixtures pin now so overdue presentation does not drift over time. */
 export function toInvoiceListRow(inv: InvoiceListRecord, roles: readonly StaffRole[], connected: boolean, timeZone: string, now: Date = new Date()): InvoiceListRow {
-  const state = invoiceCurrentState(inv);
+  const settlement = invoiceSettlement(inv, inv.total_cents);
+  const { current: state, balance: balanceCents, paymentBalanceCents } = settlement;
   const qbo = qboInvoicePresentation({ kind: inv.kind, roles, connected, syncStatus: inv.qbo_sync_status, localPaidCents: inv.local_paid_cents, hasPendingPush: inv.has_pending_qbo_push, syncError: inv.qbo_sync_error, remoteState: inv.qbo_remote_state, balanceCents: inv.qbo_balance_cents, cashCollectedCents: inv.qbo_cash_collected_cents, totalCents: inv.total_cents, accountantDrift: inv.qbo_accountant_drift, writtenOff: Boolean(inv.written_off_at) });
   const dueDay = inv.kind === "invoice" ? inv.due_on : null;
-  const balanceCents = invoiceBalanceCents(inv, inv.total_cents);
   return {
     id: inv.id,
     document: { number: docNo(inv.kind === "credit_memo" ? "CM" : "INV", inv.invoice_no, inv.kind === "credit_memo" ? "Credit memo" : "Invoice"), kind: inv.kind },
@@ -132,10 +124,10 @@ export function toInvoiceListRow(inv: InvoiceListRecord, roles: readonly StaffRo
     // An unknown balance is not overdue (#1025): only a known positive balance,
     // from QuickBooks or from MGR's payment ledger (#1045), is owed.
     overdue: dueDay !== null && state === "unpaid" && balanceCents != null && balanceCents > 0 && inv.total_cents > 0 && dueDay < breweryDate(timeZone, now),
-    payment: paymentFact(inv, state),
+    payment: paymentFact(inv, settlement),
     accounting: accountingFact(inv, state, roles, connected, inv.has_pending_qbo_push, qbo.detail),
     needsMapping: qbo.actions.includes("fix_mapping"),
     quickbooksHref: hasAnyRole(roles, ["admin", "sales"]) ? inv.quickbooks_link?.href ?? null : null,
-    paymentBalanceCents: invoicePaymentBalanceCents(inv, inv.total_cents),
+    paymentBalanceCents,
   };
 }

@@ -21,8 +21,8 @@ export function vendorFieldErrors(fields: Pick<VendorViewModel, "email" | "leadD
   const days = Number(fields.leadDays);
   let leadDays: string | undefined;
   if (/[eE]/.test(fields.leadDays)) leadDays = "Enter a decimal number without exponent notation.";
-  else if (fields.leadDays !== "" && (!Number.isInteger(days) || days < 0)) leadDays = "Enter a whole number of days, zero or more.";
-  else if (days > PG_INT_MAX) leadDays = "Enter a lead time no greater than 2,147,483,647 days."; // vendors.lead_time_days is int
+  else if (fields.leadDays !== "" && (!Number.isInteger(days) || days < 0)) leadDays = "Enter a whole number of business days, zero or more.";
+  else if (days > PG_INT_MAX) leadDays = "Enter a lead time no greater than 2,147,483,647 business days."; // vendors.lead_time_days is int
   return { ...(email && { email }), ...(phone && { phone }), ...(leadDays && { leadDays }) };
 }
 
@@ -32,6 +32,6 @@ export function vendorReason(fields: Pick<VendorViewModel, "name" | "email" | "l
   const errors = vendorFieldErrors(fields);
   return submitReason([
     !fields.name.trim() && "a vendor name", errors.email && "a valid email", errors.phone && "a valid phone number",
-    errors.leadDays && "a lead time of zero or more whole days",
+    errors.leadDays && "a lead time of zero or more whole business days",
   ].filter((need): need is string => Boolean(need)));
 }

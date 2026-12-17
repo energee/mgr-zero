@@ -6,10 +6,12 @@ const boundary = vi.hoisted(() => ({ tokens: vi.fn(), recordBill: vi.fn(), begin
 vi.mock("@/lib/supabase/integration-tokens", async (original) => ({
   ...await original<typeof IntegrationTokens>(),
   readVersionedIntegrationTokens: boundary.tokens, finishQboReceiptBill: boundary.recordBill,
+  recordSquareSalesPage: vi.fn(),
   beginSquarePublication: boundary.beginPublication, leaseSquarePublication: boundary.leasePublication, finishSquarePublication: boundary.finishPublication,
   readPortalQuoteTax: boundary.readTax, finishPortalQuoteTax: boundary.finishTax,
 }));
-import { completeSquareOAuth, publishSquareCatalogItem, SquareClient, type SquarePublicationSource } from "@/lib/pos";
+import { recordSquareSalesPage } from "@/lib/supabase/integration-tokens";
+import { completeSquareOAuth, publishSquareCatalogItem, SquareClient, syncSquareSales, type SquarePublicationSource } from "@/lib/pos";
 import { postReceiptBill, QboOAuthClient } from "@/lib/qbo";
 import { quotePortalOrder } from "@/lib/commands/portal";
 
@@ -30,6 +32,21 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("integration transport failure boundaries", () => {
+  it.each([{ entry: null }, { entry: "bad" }, { entry: [] }])("rejects a malformed Square return ($entry) before freezing the order version", async ({ entry }) => {
+    const date = "2026-12-01T00:00:00Z";
+    dbRpc.mockResolvedValueOnce({ error: null, data: {
+      actorId: ctx.userId, requestId, connectionId, merchantId: "seller", credentialVersion: 1,
+      startsAt: date, endsAt: "2026-12-02T00:00:00Z", locationsCaptured: true,
+      locationIds: ["L1"], locationOffset: 0, cursor: "page-2", pages: 1,
+    } });
+    boundary.tokens.mockResolvedValueOnce({ accessToken: "access", connectionId, credentialVersion: 1 });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ orders: [{
+      id: "order", location_id: "L1", version: 2, state: "COMPLETED", created_at: date, updated_at: date, returns: [entry],
+    }] }));
+    await expect(syncSquareSales(ctx, requestId, new SquareClient(squareConfig, fetch)))
+      .rejects.toMatchObject({ code: "square_order_invalid" });
+    expect(recordSquareSalesPage).not.toHaveBeenCalled();
+  });
   it("keeps unexpected preparation exceptions retryable instead of terminal provider rejection", async () => {
     const failure = new TypeError("unexpected local error");
     boundary.beginPublication.mockResolvedValue({ attemptId: "attempt", status: "needs_snapshot", source: { ...source, get variations() { throw failure; } } });
@@ -75,7 +92,7 @@ describe("integration transport failure boundaries", () => {
     vi.spyOn(client, "findReceiptBill").mockRejectedValue(failure);
     const create = vi.spyOn(client, "createTransaction");
     await expect(postReceiptBill(ctx, receiptId, requestId, client)).rejects.toMatchObject({
-      status: 409, code: "conflict",
+      status: 409, code: "conflict", outcomeUnknown: true,
     });
     expect(create).not.toHaveBeenCalled();
     expect(boundary.recordBill).not.toHaveBeenCalled();
