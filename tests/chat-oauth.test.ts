@@ -6,6 +6,9 @@ import { rawDatabase } from "./raw-database";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, DB, sql } from "./helpers";
+import { slackAdapter, slackClientFor, chatReady } from "@/lib/chat/slack-adapter";
+import { SlackTransport } from "@/lib/chat/slack-transport";
+import { CHAT_PREVIEW_FIXTURES } from "@/lib/chat/preview-fixtures";
 import {
   REQUIRED_SLACK_SCOPES,
   beginSlackInstall,
@@ -573,6 +576,48 @@ it.each([false, true])("holds real adapter token consumers until staged persiste
     expect(persist).toHaveBeenCalledTimes(1);
   }
   exchange.mockRestore(); persist.mockRestore();
+});
+
+it.each(["send", "update"] as const)("checks the delivery lease after real credential lookup before Slack %s", async (operation) => {
+  process.env.SLACK_CLIENT_SECRET = "test-secret";
+  process.env.SLACK_SIGNING_SECRET = "test-signing";
+  process.env.CHAT_SDK_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString("base64");
+  await chatReady();
+  const slack = slackAdapter();
+  const { port, teamId } = fakePort();
+  const exchange = port.handleOAuthCallback;
+  port.handleOAuthCallback = async (request, options) => ({
+    ...await exchange(request, options),
+    persist: () => slack.setInstallation(teamId, { botToken: "xoxb-lease" }),
+  });
+  const ctx = await makeStaffCtx((await makeBrewery()).id);
+  const initial = await beginSlackInstall(ctx, REDIRECT);
+  await completeSlackInstall(ctx.db, callback(initial.authorizeUrl), port, REDIRECT);
+  const client = slack.withBotToken("xoxb-test-prototype", () => slack.webClient);
+  const request = vi.spyOn(Object.getPrototypeOf(client) as typeof client, "apiCall").mockRejectedValue(new Error("Unexpected Slack request"));
+  const getInstallation = slack.getInstallation.bind(slack);
+  const started = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(started);
+  const read = vi.spyOn(slack, "getInstallation").mockImplementation(async (id) => {
+    const installation = await getInstallation(id);
+    clock.mockReturnValue(started + 60_000);
+    return installation;
+  });
+  const expired = new Error("delivery lease expired");
+  const beforeRequest = () => { if (Date.now() - started >= 55_000) throw expired; };
+  const transport = new SlackTransport(slackClientFor, { mgrBaseUrl: "https://mgr.test" });
+  const notification = CHAT_PREVIEW_FIXTURES.find((f) => f.id === "personal-dm")!.items[0];
+  try {
+    const input = { installationId: teamId, notification, intentId: "lease", beforeRequest };
+    const sending = operation === "send"
+      ? transport.send({ ...input, destinationId: "D-lease" })
+      : transport.update({ ...input, ref: { conversationId: "D-lease", messageId: "1" } });
+    await expect(sending).rejects.toBe(expired);
+    expect(read).toHaveBeenCalledWith(teamId);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore(); clock.mockRestore(); request.mockRestore();
+  }
 });
 
 it("does not replay success after activation lost its credential before persistence", async () => {

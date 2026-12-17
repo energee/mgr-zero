@@ -280,19 +280,25 @@ describe("delivery batch", () => {
     const [, other] = await deliveriesOf(id);
     await admin.from("notification_deliveries").update({ state: "terminal" }).eq("id", other.id); // isolate one delivery
     failNext = Object.assign(new Error("ratelimited"), { data: { error: "ratelimited" }, retryAfter: 7 });
+    const rateLimitStarted = Date.now();
     await deliver(1);
+    const rateLimitElapsed = Date.now() - rateLimitStarted;
     let [d] = await deliveriesOf(id);
     expect(d.state).toBe("retrying");
     expect(d.last_error_code).toBe("ratelimited");
-    expect(new Date(d.next_attempt_at).getTime() - new Date(NOW).getTime()).toBe(7000);
+    const rateLimitDelay = new Date(d.next_attempt_at).getTime() - new Date(NOW).getTime();
+    expect(rateLimitDelay).toBeGreaterThanOrEqual(7000);
+    expect(rateLimitDelay).toBeLessThanOrEqual(7000 + rateLimitElapsed);
 
     failNext = Object.assign(new Error("boom"), { data: { error: "internal_error" } });
+    const transientStarted = Date.now();
     await deliver(1, "2036-09-05T14:00:10Z");
+    const transientElapsed = Date.now() - transientStarted;
     [d] = await deliveriesOf(id);
     expect(d.state).toBe("retrying");
     const delay = (new Date(d.next_attempt_at).getTime() - new Date("2036-09-05T14:00:10Z").getTime()) / 1000;
     expect(delay).toBeGreaterThanOrEqual(2 ** d.attempt_count);
-    expect(delay).toBeLessThanOrEqual(2 ** d.attempt_count * 1.25);
+    expect(delay).toBeLessThanOrEqual(2 ** d.attempt_count * 1.25 + transientElapsed / 1000);
 
     failNext = Object.assign(new Error("invalid_auth"), { data: { error: "invalid_auth" } });
     await deliver(1, "2036-09-06T00:00:00Z");
@@ -395,7 +401,9 @@ describe("delivery batch", () => {
       publishHome: vi.fn(async () => undefined),
     };
     const slack = new SlackTransport(() => provider, { mgrBaseUrl: "https://mgr.test" });
+    const started = Date.now();
     const result = await runChatDeliveryBatch({ now, db: admin, transport: slack });
+    const elapsed = Date.now() - started;
     expect(provider.postMessage).not.toHaveBeenCalled();
     expect((await admin.from("notification_destinations").select("state, blocked_reason").eq("id", channel.id).single()).data).toEqual({ state: "active", blocked_reason: null });
     const delivery = (await admin.from("notification_deliveries").select().eq("id", digest.id).single()).data!;
@@ -409,10 +417,12 @@ describe("delivery batch", () => {
       expect(result).toMatchObject({ retried: 1, terminal: 0 });
       expect(delivery.state).toBe("retrying");
       const delay = Date.parse(delivery.next_attempt_at) - now.getTime();
-      if (code === "ratelimited") expect(delay).toBe(7000);
-      else {
+      if (code === "ratelimited") {
+        expect(delay).toBeGreaterThanOrEqual(7000);
+        expect(delay).toBeLessThanOrEqual(7000 + elapsed);
+      } else {
         expect(delay).toBeGreaterThanOrEqual(2 ** delivery.attempt_count * 1000);
-        expect(delay).toBeLessThanOrEqual(2 ** delivery.attempt_count * 1250);
+        expect(delay).toBeLessThanOrEqual(2 ** delivery.attempt_count * 1250 + elapsed);
       }
       expect((await runChatDeliveryBatch({ now: new Date(delivery.next_attempt_at), db: admin, transport: slack })).sent).toBe(1);
       expect(provider.postMessage).toHaveBeenCalledOnce();

@@ -90,7 +90,8 @@ function receiptRows(): Record<string, Row[]> {
   const poId = id(9000), latest = id(11000);
   return {
     purchase_orders: tenant([{ id: poId, status: "received", vendors: null }]),
-    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false, brands: n === 0 ? [{ name: "Bird #3", alias: null }] : [] } }))),
+    // seq is the line tables' entry order. It repeats the padded id here because the stub compares strings.
+    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), seq: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false, brands: n === 0 ? [{ name: "Bird #3", alias: null }] : [] } }))),
     po_open_balances: tenant(indexes.map(n => ({ po_line_id: id(n), po_id: poId, qty_received: 2, qty_open: 0 }))),
     receipts: tenant(indexes.map(n => ({ id: id(10000 + n), po_id: poId, received_on: "2026-12-01", corrects_receipt_id: n === 1000 ? id(10000) : null, qbo_bill_request_id: n === 0 ? "frozen-bill" : null, qbo_bill_id: n === 0 ? "bill" : null, qbo_bill_status: n === 0 ? "pushed" : null, qbo_bill_error: null,
       // The old embedded read gets a separately capped child array from PostgREST.
@@ -98,8 +99,8 @@ function receiptRows(): Record<string, Row[]> {
         : [{ po_line_id: id(n), qty_counted: 1 }],
     }))),
     receipt_lines: tenant([
-      ...indexes.slice(0, -1).map(n => ({ id: id(20000 + n), receipt_id: id(10000 + n), po_line_id: id(n), qty_counted: 1, variance: 0 })),
-      ...indexes.map(n => ({ id: id(30000 + n), receipt_id: latest, po_line_id: id(n), qty_counted: 2, variance: 0, purchase_uom_factor: 1, material_name: `Frozen material ${n}`, purchase_uom: "each", base_uom: "each", lot_best_by: null })),
+      ...indexes.slice(0, -1).map(n => ({ id: id(20000 + n), seq: id(20000 + n), receipt_id: id(10000 + n), po_line_id: id(n), qty_counted: 1, variance: 0 })),
+      ...indexes.map(n => ({ id: id(30000 + n), seq: id(30000 + n), receipt_id: latest, po_line_id: id(n), qty_counted: 2, variance: 0, purchase_uom_factor: 1, material_name: `Frozen material ${n}`, purchase_uom: "each", base_uom: "each", lot_best_by: null })),
     ]),
   };
 }

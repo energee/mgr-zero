@@ -137,7 +137,7 @@ defineQuery({
     }
     const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
       .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
-      .eq("transfer_id", stock_transfers!.id).order("id").range(start, start + PAGE_SIZE - 1)
+      .eq("transfer_id", stock_transfers!.id).order("seq").range(start, start + PAGE_SIZE - 1)
     ) as unknown as { id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
     return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [] };
   },

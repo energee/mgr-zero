@@ -23,6 +23,30 @@ describe("stock_transfers schema", () => {
 });
 
 describe("stock transfer lifecycle", () => {
+  it("receives only picked stock when another requested line was never picked", async () => {
+    const b = await makeBrewery();
+    const ctx = await makeStaffCtx(b.id, "warehouse");
+    const from = await seedLocation(b.id, { name: "WH", uses: ["warehouse"] });
+    const to = await seedLocation(b.id, { name: "Storage", uses: ["storage"] });
+    const { skuId } = await seedCatalog(b.id);
+    await runCommand("record_movement", { skuId, locationId: from.id, binId: from.binId, qty: 5, type: "opening_balance" }, ctx);
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: from.id, toLocationId: to.id,
+      lines: [2, 3].map(qty => ({ skuId, qty, fromBinId: from.binId, toBinId: to.binId })),
+    }, ctx) as { transferId: string };
+    const { data: lines } = await admin.from("stock_transfer_lines").select("id").eq("transfer_id", transferId).order("qty");
+    const [picked, skipped] = lines!;
+    await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: picked.id, qty: 2 }] }, ctx);
+    const detail = await runCommand("get_stock_transfer", { transferId }, ctx) as { lines: { id: string; qty_picked: number }[] };
+    expect(detail.lines.find(line => line.id === skipped.id)?.qty_picked).toBe(0);
+    await expect(runCommand("receive_stock_transfer", {
+      transferId, lines: [{ lineId: skipped.id, qty: 1 }],
+    }, ctx)).rejects.toThrow(/received quantity/);
+    await runCommand("receive_stock_transfer", { transferId, lines: [] }, ctx);
+    const { data: moved } = await admin.from("inventory_movements").select("qty").eq("ref", transferId).order("qty");
+    expect(moved).toEqual([{ qty: -2 }, { qty: 2 }]);
+  });
+
   it("create_stock_transfer refuses same-location and accepts a sku line across two locations; pick advances it", async () => {
     const b = await makeBrewery();
     const ctx = await makeStaffCtx(b.id, "admin");
