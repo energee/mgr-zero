@@ -30,7 +30,9 @@ Each live pass must read every assigned file in full. It cites individual `path:
 
 A run pins its UTC planning date and the metrics commit used for target selection. Retrying failed jobs reuses those inputs. Full reruns restore them from the 30-day `rotation` artifact. If that artifact is unavailable, dispatch a new audit. If a newer run has already published, the older retry stops before writing issues or metrics. Dispatch a fresh audit instead.
 
-Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. Without a unique match, the audit uses the rule, affected paths and substantive cited lines, falling back to the concept if evidence is too short. Other rules keep concept-based identity. A matching pair requires both investigators to find the same candidate in the same group. Matches across different groups alone are separate. Conflicting rules, verdicts or severities anywhere in the run prevent automatic filing.
+Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct. Only cited lines count as evidence. Without a unique match, the audit uses the rule, affected paths and substantive cited lines, falling back to the concept if evidence is too short. Other rules keep concept-based identity.
+
+Automatic filing requires three consecutive comparable audits with the same finding, rule and severity. Each time, both blind investigators must find it in the same group and both verifiers must confirm it at C3. A miss, disagreement or weaker confirmation breaks the streak. Other scopes do not advance it. Retrying a workflow never adds a confirmation. Historical reports without per-finding agreement start at zero. The dashboard counts findings at 1/3, 2/3 and 3/3 even in shadow mode. Private alerts still surface immediately.
 
 The scanner proposes matching JS/TS functions, adjacent declarations and lists of four or more strings. These are leads, not defects. The verifier may describe equivalent authorization or RLS behavior without automatically making a duplicate private. Sensitive claims, flagged findings and sensitive evidence remain restricted.
 
@@ -69,7 +71,7 @@ Start with two weeks of shadow results and enough human-adjudicated examples to 
 
 ## Enable only proven rules
 
-Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current, confirmed C3 findings at P1–P3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification.
+Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current P1–P3 findings at 3/3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification.
 
 An automatic match requires the GitHub Actions bot's exact finding marker. To link an existing human issue instead, a maintainer must first apply an explicit `dreaming:` feedback label and the issue must match the finding. A copied title or marker alone is never authoritative.
 

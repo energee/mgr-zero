@@ -82,6 +82,7 @@ if (command === 'matrix') {
   if (write && !(runNumber >= (previous.runNumber ?? 1))) {
     throw new Error('A newer audit already published. Start a new run instead of retrying this one.');
   }
+  if (write) plan.runNumber = runNumber;
   const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });

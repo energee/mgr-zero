@@ -162,9 +162,9 @@ it("keeps shadow runs read-only for issues and never treats disagreement as a de
   expect(shadow.state.coverage).toEqual({ "a.ts": { date: plan.date, blob: "abc" } });
   expect(dashboard({ ...plan, blobs: { ...plan.blobs, "a.ts": "changed" } }, shadow, {})).toContain("0/2 files");
   for (const change of [{ verdict: "refuted" }, { confidence: "C2" }, { severity: "P4" }, { rule: "DUP-001" }]) {
-    expect(advance(plan, [{ ...finding, ...change }], empty, {}, approved).eligible).toEqual([]);
+    expect(advance(plan, [{ ...finding, streak: 3, ...change }], empty, {}, approved).eligible).toEqual([]);
   }
-  expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([finding]);
+  expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([]);
   const uncertain = advance(plan, [{ ...finding, confidence: "C2", verdict: "uncertain" }], shadow.state, {}, approved);
   expect(uncertain.state.records[0].status).toBe("verified");
   expect(uncertain.eligible).toEqual([]);
@@ -195,6 +195,15 @@ it("retains the prior decision and issue when a duplicate gets its first source 
   expect(result.state.records).toMatchObject([{ id: "source", status: "intentional", issue: 17 }]);
 });
 
+it("collapses historical pair copies without losing linked decisions or the first observation", () => {
+  const prior = advance(plan, [finding], empty, {}, []).state.records[0];
+  const records = [prior, { ...prior, id: "ab", issue: 17 }, { ...prior, id: "bc", firstSeen: "2026-01-02" }];
+  const next = { ...finding, pairIds: ["ab", "bc"], streak: 3 };
+  const result = advance(plan, [next], { records, coverage: {} }, { ab: "intentional" }, approved);
+  expect(result.eligible).toEqual([]);
+  expect(result.state.records).toMatchObject([{ id: finding.id, status: "intentional", issue: 17, firstSeen: "2026-01-02" }]);
+});
+
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
   const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
   const previous = { records: [record], coverage: {} };
@@ -202,7 +211,7 @@ it("preserves decisions and existing issues, suspends noisy rules and never clos
   expect(denied.eligible).toEqual([]);
   expect(advance(plan, [], denied.state, {}, approved).state.records[0]).toMatchObject({ status: "intentional", issue: 7 });
   const history = { records: [record, { ...record, id: "second", issue: 8 }], coverage: {} };
-  const result = advance(plan, [{ ...finding, id: "new" }], history, { [record.id]: "false-positive", second: "false-positive" }, approved);
+  const result = advance(plan, [{ ...finding, id: "new", streak: 3 }], history, { [record.id]: "false-positive", second: "false-positive" }, approved);
   expect(result.eligible).toEqual([]);
   expect(dashboard(plan, result, {})).toContain("0/2");
 });

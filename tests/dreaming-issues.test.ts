@@ -82,6 +82,14 @@ describe("dreaming issue publishing", () => {
     expect(writes(gh)).toEqual([]);
   });
 
+  it("reuses a historical two-site marker after a third copy is found", () => {
+    const pair = "7".repeat(64);
+    const gh = client({ issues: [{ number: 27, title: "Old report", body: marker(pair), author: bot }] });
+    const candidate = { ...finding(), pairIds: [pair] };
+    expect(run(gh, [candidate])).toEqual({ [candidate.id]: 27 });
+    expect(writes(gh)).toEqual([]);
+  });
+
   it("matches a differently titled human issue about the same concept", () => {
     const gh = client({ issues: [{ number: 15, title: "Order access leaks tenant data", state: "OPEN", labels: confirmed }] });
     expect(run(gh)).toEqual({ [finding().id]: 15 });
