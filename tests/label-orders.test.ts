@@ -114,15 +114,39 @@ describe("label needs per packaging date", () => {
     const f = await fixture();
     await saveLabel(f, f.vendorId, 8250);
     const brand = await lantern(f);
-    const loose = await ins("formats", { brewery_id: f.brewery.id, name: "Loose can", basis: "packaged", package_type: "can", bbl_per_unit: 0.004 });
-    const looseSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brand.brandId, format_id: loose.id, name: "Lantern loose can" });
-    await scheduleCases(f, brand.brandId, looseSku.id, 100, businessDay(10));
+    await scheduleCases(f, brand.brandId, await looseCan(f, brand.brandId), 100, businessDay(10));
 
     expect(await needs(f)).toEqual([expect.objectContaining({
       material_id: await labelOf(brand.brandId), qty_needed: null, qty_to_order: null,
     })]);
   });
+
+  it("leaves a date's need unknown when a Case run and a loose-can run of the beer share it", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    await scheduleCases(f, t.brandId, await looseCan(f, t.brandId), 100, t.first);
+    expect((await needs(f)).map((r) => [r.planned_on, r.qty_needed])).toEqual([[t.first, null], [t.second, 336]]);
+  });
+
+  it("leaves a later date's running total and order unknown after an unknown date, since that run may use the stock first", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const { labelId } = await labelledCases(f, brand.brandId, 14, businessDay(15));
+    await scheduleCases(f, brand.brandId, await looseCan(f, brand.brandId), 100, businessDay(10));
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: labelId, locationId: shelf.id, binId: shelf.binId, qty: 500, createdBy: f.owner.userId });
+
+    expect((await needs(f)).map((r) => [r.planned_on, r.qty_needed, r.qty_through, r.qty_to_order]))
+      .toEqual([[businessDay(10), null, null, null], [businessDay(15), 336, null, null]]);
+  });
 });
+
+/** A can format with no cans per case, and the beer's SKU of it. */
+async function looseCan(f: Fixture, brandId: string) {
+  const loose = await ins("formats", { brewery_id: f.brewery.id, name: "Loose can", basis: "packaged", package_type: "can", bbl_per_unit: 0.004 });
+  const sku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: loose.id, name: "Lantern loose can" });
+  return sku.id;
+}
 
 describe("list_label_needs", () => {
   it("lets a brewer read a date holding both a draft and an earlier sent order, each by its own number", async () => {

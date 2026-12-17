@@ -531,7 +531,7 @@ defineQuery({
 // the row names. A brewer reads it; ordering stays with PO_ROLES.
 defineQuery({
   name: "list_label_needs",
-  description: "Labels each packaging date needs, per beer: labels planned (null when a can format has no cans per case), the running total through the date, on hand, on order, still to order, drafted for the date, the date's draft and the oldest sent order still owing the label (with their numbers), and the order-by date, the label vendor's lead time in business days before the date (null without one)",
+  description: "Labels each packaging date needs per beer: planned, running total, on hand, on order, still to order, and drafted for the date. Planned is null when a can format has no cans per case, and the running total and still to order are then null for that date and every later one. Each row names the date's draft and the oldest sent order still owing the label, with their numbers, and an order-by date from the label vendor's business-day lead time (null without one).",
   input: z.object({}), roles: [...PURCHASING],
   handler: async (ctx) => {
     const rows = await completeRows("Label needs", start => ctx.db.from("label_needs").select("*", { count: "exact" })

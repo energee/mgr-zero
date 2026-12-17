@@ -16,7 +16,7 @@
 --   output-correction cost read it; lock_packaging_materials also locks brands;
 --   draft_purchase_order_from_requirements skips a label with reason label.
 -- - public.label_needs: per packaging date and labelled beer, the labels
---   needed and how many are left to order (Task 9).
+--   needed and how many are left to order.
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -376,15 +376,17 @@ begin
   return private.complete_command_request(p_request_id, jsonb_build_object('purchaseOrderIds', v_pos, 'skipped', v_skipped));
 end $$;
 
--- Task 9: what each packaging date needs in labels, one row per date and
--- labelled beer with a can on an open run that day.
+-- What each packaging date needs in labels, one row per date and labelled
+-- beer with a can on an open run that day.
 -- - qty_needed is the labels the date's runs plan, from
 --   packaging_run_requirements (packaging_material_plan). It is null, never
 --   zero, when a can format on the date has no units_per_case: the count is
 --   then unknown, and a sum that skipped it would understate.
 -- - qty_through adds the earlier dates, so stock and sent orders cover the
---   earliest date first. least() and greatest() skip nulls, so qty_to_order
---   is set to null outright when qty_needed is.
+--   earliest date first. It is null on an unknown date and every later date
+--   of the beer, since the unknown run may use the stock first.
+-- - least() and greatest() skip nulls, so qty_to_order is set to null
+--   outright when qty_through is, which covers every unknown qty_needed.
 -- - A draft for the date shows (qty_drafted, draft_po_id) but lowers nothing
 --   until it is sent; open_po_id is the oldest sent order still owing the label.
 -- - order_by counts the label vendor's lead time back in business days. There
@@ -409,12 +411,13 @@ create view public.label_needs with (security_invoker = true) as
     left join public.packaging_run_requirements req on req.run_id = l.run_id and req.material_id = l.material_id
     group by 1, 2, 3, 4
   ), through as (
-    select d.*, sum(d.qty_needed) over (partition by d.material_id order by d.planned_on) as qty_through
+    select d.*, case when bool_and(d.qty_needed is not null) over w then sum(d.qty_needed) over w end as qty_through
     from dates d
+    window w as (partition by d.material_id order by d.planned_on)
   )
   select t.brewery_id, t.planned_on, t.material_id, t.brand_id, t.qty_needed, t.qty_through,
     coalesce(oh.qty, 0) as on_hand, coalesce(oo.qty, 0) as on_order,
-    case when t.qty_needed is not null
+    case when t.qty_through is not null
       then greatest(0, least(t.qty_needed, t.qty_through - coalesce(oh.qty, 0) - coalesce(oo.qty, 0))) end as qty_to_order,
     coalesce(draft.qty, 0) as qty_drafted, draft.po_id as draft_po_id, open_po.po_id as open_po_id,
     public.add_business_days(t.planned_on, -v.lead_time_days) as order_by
