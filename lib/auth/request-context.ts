@@ -1,6 +1,6 @@
 import type { Database } from "@/lib/supabase/database";
 // lib/auth/request-context.ts — request-scoped Supabase identity and membership lookups shared by layouts and commands.
-import { unwrap, type StaffRole } from "@/lib/commands/registry";
+import { masqueradeEnded, unwrap, type StaffRole } from "@/lib/commands/registry";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -92,7 +92,10 @@ export async function homePath(auth: RequestAuthContext) {
  * Composes auth work for one non-RSC request, including route handlers.
  * Each resolver shares one client and one promise per lookup within this context.
  */
-export function createRequestAuthContext(createClient: RequestClientFactory = createServerClient): RequestAuthContext {
+export function createRequestAuthContext(
+  createClient: RequestClientFactory = createServerClient,
+  surface: "page" | "api" = "page",
+): RequestAuthContext {
   let client: Promise<SupabaseClient<Database>> | undefined;
   let identity: Promise<RequestIdentity | null> | undefined;
   let staffMemberships: Promise<StaffMembership[]> | undefined;
@@ -121,7 +124,10 @@ export function createRequestAuthContext(createClient: RequestClientFactory = cr
     const switched = await client;
     const current = await switched.rpc("current_masquerade").maybeSingle();
     if (current.error && current.error.code !== "42501") throw current.error;
-    if (!current.data || current.data.operator_id !== userId) redirect("/masquerade");
+    if (!current.data || current.data.operator_id !== userId) {
+      if (surface === "api") throw masqueradeEnded();
+      redirect("/masquerade");
+    }
     return {
       userId: current.data.user_id, email: current.data.email, superadmin: false,
       masquerade: { operatorId: userId, expiresAt: current.data.expires_at },

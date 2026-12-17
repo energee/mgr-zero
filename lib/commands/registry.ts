@@ -452,7 +452,7 @@ function masqueradeIsLive(ctx: OperationCtx): boolean {
     && Date.parse(ctx.masquerade.expiresAt) > Date.now());
 }
 
-const masqueradeEnded = () => new CommandError("Switch user session ended or changed. Reload before trying again.", 409, "context_changed");
+export const masqueradeEnded = () => new CommandError("Switch user session ended or changed. Reload before trying again.", 409, "context_changed");
 
 /**
  * Whether `ctx`'s roles may run `name` at all — the same check runCommand makes,

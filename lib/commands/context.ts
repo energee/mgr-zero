@@ -116,7 +116,7 @@ export async function routeCaller(breweryId?: string, expected?: CommandContextE
   // A buyer's request resolves the customer they currently have selected, so a
   // stale tab expecting another account fails assertExpectedContext.
   const customerId = expected?.customerId ? await pickedCustomerId() ?? expected.customerId : undefined;
-  const request = createRequestAuthContext();
+  const request = createRequestAuthContext(undefined, "api");
   // buildCookieContext checks this again for pages. It is checked here so a
   // request with no session never reaches the rate limit.
   if (!(await request.getIdentity())) throw unauthenticated();

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/command/route";
 import { beginMasquerade, searchMasqueradeUsers, stopMasquerade } from "@/lib/auth/masquerade";
 import { createRequestAuthContext } from "@/lib/auth/request-context";
 import { buildRouteContext } from "@/lib/commands/context";
@@ -82,6 +83,28 @@ describe("Switch user", () => {
     expect(jar.get("brewery")).toBe(other);
     expect(await createRequestAuthContext().getIdentity()).toMatchObject({ userId: operatorId });
     expect((await ctx.db.from("staff_brewery").select("id")).error?.code).toBe("42501");
+  });
+
+  it.each(["expired", "revoked"])("returns a context conflict for a command from an %s switch session", async reason => {
+    expect(await beginMasquerade(target)).toBe(true);
+    const column = reason === "expired" ? "expires_at" : "ended_at";
+    sql(`update private.masquerade_sessions set ${column}=now() where target_id='${target.userId}' and ended_at is null`);
+
+    const requestId = crypto.randomUUID();
+    const response = await POST(new Request("http://localhost/api/command", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        breweryId, requestId, name: "set_my_gravity_unit", input: { unit: "plato" },
+        expectedContext: { actorId: target.userId, breweryId },
+      }),
+    }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      ok: false, requestId,
+      error: { code: "context_changed", message: expect.stringContaining("Switch user session ended") },
+    });
+    await expect(createRequestAuthContext().getIdentity()).rejects.toThrow("NEXT_REDIRECT");
   });
 
   it("limits a buyer to the actual portal account and expires even a previously resolved DB client", async () => {
