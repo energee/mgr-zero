@@ -26,11 +26,19 @@ export function summary(rows) {
   const total = rows.length * trials.length;
   const sum = key => completed.reduce((n, score) => n + score[key], 0);
   const hits = sum('detected');
+  let underrated = 0, overrated = 0;
+  for (const { results } of completed) {
+    const { actual, severity } = results[0];
+    if (!actual) continue;
+    if (actual > severity) underrated++;
+    if (actual < severity) overrated++;
+  }
   const alarms = sum('falsePositives');
   const consistent = rows.filter(row => row.scores.every(score => score?.detected)).length;
   const lines = [
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${rows.length} cases**`,
     '', `Detected **${rate(hits, completed.length)}** · Missed **${completed.length - hits}** · Correct severity among hits **${rate(sum('correctSeverity'), hits)}**`,
+    `Underrated **${underrated}** · Overrated **${overrated}**`,
     '', `False positives on controls **${alarms}** · Scored precision **${rate(hits, hits + alarms)}** · Unmatched **${sum('unmatched')}**`,
     '', '| Case | Expected | Trial 1 | Trial 2 | Trial 3 | Hits |', '|---|---|---|---|---|---|',
   ];

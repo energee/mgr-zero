@@ -460,11 +460,74 @@ preview hook.
 
 ### Phase 6 — Guides and release check
 
-- Staff guide: a "Connect your agent" page with consent, scopes, approvals
-  and revoking.
-- `content/docs/api/`: the MCP endpoint and its auth.
-- Before hosted release, run the matrix by hand: MCP Inspector, Claude,
-  ChatGPT, Cursor, VS Code, an AI SDK client, the OpenAI Agents SDK.
+#### Client compatibility (R3)
+
+Test the staff endpoint `/api/mcp`, not the Slack routine endpoint. After
+[hosted setup](../operations/agent-hosted-setup.md) (R4), use an owner-approved
+test brewery with a disposable location and no real customer data. Use an
+Admin account for the round trip and a staff account without Admin for the
+permission check. Never run the write against a working brewery.
+
+Run the same checks in **MCP Inspector**, **Claude**, **ChatGPT**, **Cursor**,
+**VS Code**, **an AI SDK client** and **the OpenAI Agents SDK**. Record one
+row per client on #1766: date, MGR revision, client version and plan, negotiated
+protocol, redirect type, result of each step and first failure. Record blocked
+or untested clients too. Omit tokens, approval links and brewery data.
+
+1. **Connect.** Follow discovery, registration, sign-in and consent. Confirm
+   the redirect returns to the client. Exercise a custom-scheme redirect in
+   Cursor or VS Code. Check `get_started` against the expected breweries and
+   roles. If it lists several breweries, pass the test `breweryId` explicitly.
+2. **Read.** Use `find_operations` and `describe_operation` to discover
+   `list_locations` and `update_location`. Call `list_locations` through
+   `run_query`. Note the test location's ID, name and uses for restoration.
+3. **Propose.** Use `propose_command` to rename that location, preserving its
+   uses. Expect `awaiting_approval` and a `proposalId`. Read the location
+   again: its name must not have changed. The assigned reviewer checks the
+   brewery, location and proposed values in MGR before approving.
+4. **Verify.** Call `run_query` with `name: "get_proposal_status"` and
+   `input: { proposalId }`. Require `committed` and confirm the new name by
+   reading it back. `approved` alone is not proof: check the record rather
+   than resubmitting. Restore the original name and uses in MGR before the
+   next run.
+5. **Check refusals.** As non-Admin staff, confirm `update_location` is absent
+   from discovery and a direct proposal is refused. Switch back to Admin
+   to test the hidden `import_csv` command and the buyer-only `portal_catalog`
+   query by name, so a missing staff permission cannot mask a hidden command.
+   Expect no proposal and no buyer data. A client declining to try a call
+   is not evidence that the server refused it.
+
+Count a client toward R3 only after the round trip and refusal checks pass.
+An unapproved business change or access beyond the person's roles blocks
+release (O4), regardless of the total. Repeat before hosted releases and
+after changes to OAuth, MCP negotiation or the client connector.
+
+#### Voice is a separate result
+
+In Claude and ChatGPT voice mode, ask the Phase 2 acceptance question, then
+repeat the proposal and verification steps on the test location. Check the
+tool calls, not just the spoken answer. Can the client reach the custom
+connector, read quantities and units clearly in a noisy room, and distinguish
+a pending proposal from a completed change? Approval still happens in MGR.
+Record unsupported voice access separately from text compatibility. Publish
+only verified client and plan limitations in the staff guide under
+[Connect an AI agent](../../content/docs/staff-guide.mdx#agents).
+
+#### Where the staff endpoint stops
+
+- Sign-in, consent, account recovery, integration setup and proposal decisions
+  need a person. A staff connection does not grant a buyer's portal session.
+- Discovery follows roles and `agentHidden`. Use the
+  [API limits](../../content/docs/api/index.mdx#mcp-limits) and
+  [hidden-operation tests](../../tests/agent-hidden.test.ts) rather than a
+  second list. CSV uploads, private chat history and provider credentials
+  are not available through these operations.
+- A query returns data, not a rendered invoice, label image or live board.
+  Check `truncated` and `todayTruncated` before reporting totals or saying
+  nothing is due. Narrow the request or page it where supported.
+- Approval applies to proposed business commands. Tools such as `leave_note`
+  and authorized Slack replies have their own effects without approving a
+  proposal.
 
 ## Closing the gap
 
