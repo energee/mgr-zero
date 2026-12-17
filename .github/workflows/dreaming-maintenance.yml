@@ -59,7 +59,10 @@ jobs:
           mkdir -p scripts/dreaming
           cp "$RUNNER_TEMP/source/scripts/dreaming/"{investigate,verify}.md scripts/dreaming/
           cp "$RUNNER_TEMP/source/.github/claude-ci-settings.json" .github/
-          echo "KIT=$RUNNER_TEMP/source/scripts/dreaming" >> "$GITHUB_ENV"
+          # Leave no answer key, post-fix tree or history on the model runner.
+          cp "$RUNNER_TEMP/source/scripts/dreaming/"*.mjs scripts/dreaming/
+          rm scripts/dreaming/{corpus,calibration}.mjs
+          rm -rf -- "${RUNNER_TEMP:?}/source"
       - name: Select evidence at the event commit
         id: plan
         env:
@@ -71,8 +74,8 @@ jobs:
           done
           export AUDIT_DATE=$(date -u +%F)
           echo "date=$AUDIT_DATE" >> "$GITHUB_OUTPUT"
-          node "${KIT:-scripts/dreaming}/audit.mjs" plan > plan.json
-          node "${KIT:-scripts/dreaming}/model-output.mjs" >> "$GITHUB_OUTPUT"
+          node scripts/dreaming/audit.mjs plan > plan.json
+          node scripts/dreaming/model-output.mjs >> "$GITHUB_OUTPUT"
       - name: Investigate sibling defects and conflicting implementations
         id: investigate
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
@@ -117,7 +120,7 @@ jobs:
       - name: Validate evidence and remove restricted material
         env:
           AUDIT_DATE: ${{ steps.plan.outputs.date }}
-        run: node "${KIT:-scripts/dreaming}/audit.mjs" bundle > "$RUNNER_TEMP/bundle.json"
+        run: node scripts/dreaming/audit.mjs bundle > "$RUNNER_TEMP/bundle.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: bundle
         with:

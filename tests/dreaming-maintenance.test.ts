@@ -50,6 +50,10 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     const bundle = { investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] }, restricted: {}, alerts: {} };
     writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
     expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("| Reservation arithmetic | P1 | Missed |");
+    const withheld = { ...bundle, restricted: { P0: 1, P2: 2 }, alerts: { P0: 1 } };
+    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(withheld));
+    expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("Withheld from scoring: P0: 1 · P2: 2");
+    expect(() => run(sample, "audit.mjs", "report", join(cwd, "bundle.json"))).toThrow(/private triage/);
     bundle.verification.head = "a".repeat(40);
     writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
     expect(() => run(cwd, "calibration.mjs", "bundle.json")).toThrow(/head mismatch/);

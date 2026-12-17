@@ -8,7 +8,7 @@ function rate(count, total) {
   return total ? `${count}/${total} (${Math.round(100 * count / total)}%)` : '—';
 }
 
-export function summary({ results, detected, total, correctSeverity, falsePositives, unmatched }) {
+export function summary({ results, detected, total, correctSeverity, falsePositives, unmatched, restricted = {} }) {
   const lines = [
     `Detected **${rate(detected, total)}** · Missed **${total - detected}** · Correct severity among hits **${rate(correctSeverity, detected)}**`,
     '', `False positives on controls **${falsePositives}** · Scored precision **${rate(detected, detected + falsePositives)}** · Unmatched **${unmatched}**`,
@@ -17,6 +17,8 @@ export function summary({ results, detected, total, correctSeverity, falsePositi
   for (const row of results.toSorted((a, b) => a.severity.localeCompare(b.severity))) {
     lines.push(`| ${row.name} | ${row.severity} | ${row.actual ?? 'Missed'} |`);
   }
+  const withheld = Object.keys(restricted).sort().map(level => `${level}: ${restricted[level]}`);
+  if (withheld.length) lines.push('', `Withheld from scoring: ${withheld.join(' · ')}`);
   return [...lines, '', 'Only verified C3 findings count. Precision excludes unmatched claims requiring review. — means no sample.'].join('\n');
 }
 
@@ -33,10 +35,8 @@ if (import.meta.main) {
     const cwd = join(temp, 'sample');
     const key = join(temp, 'answers.json');
     writeFileSync(key, JSON.stringify(prepare(cwd)));
-    const audit = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, 'audit.mjs'), ...args], { cwd, encoding: 'utf8' });
-    const bundle = resolve(process.argv[2]);
-    // Dry-run the normal ledger and report gates. Never publish sample prose or links.
-    audit('report', bundle);
-    console.log(summary(JSON.parse(audit('evaluate', key, bundle))));
+    const args = [join(import.meta.dirname, 'audit.mjs'), 'calibrate', resolve(process.argv[2]), key];
+    const score = execFileSync(process.execPath, args, { cwd, encoding: 'utf8' });
+    console.log(summary(JSON.parse(score)));
   }
 }

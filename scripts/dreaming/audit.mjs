@@ -42,12 +42,9 @@ if (command === 'plan') {
   console.log(JSON.stringify(redact(findings, investigation, verification)));
 } else if (command === 'evaluate') {
   // The answer key stays outside the model checkout until both reviews are complete.
-  const bundle = process.argv[4] ? read(process.argv[4]) : {
-    investigation: read('investigation.json'), verification: read('verification.json'),
-  };
-  const findings = assess(plan, bundle.investigation, bundle.verification);
+  const findings = assess(plan, read('investigation.json'), read('verification.json'));
   console.log(JSON.stringify(evaluate(read(input), findings)));
-} else if (command === 'report' || command === 'publish') {
+} else if (['report', 'publish', 'calibrate'].includes(command)) {
   const write = command === 'publish';
   const repo = env.GITHUB_REPOSITORY;
   if (write && (!repo || !env.GITHUB_ACTIONS || env.GITHUB_SHA !== plan.head)) throw new Error('Publication requires a pinned Actions checkout');
@@ -76,8 +73,28 @@ if (command === 'plan') {
   }
   const mode = write && approved.length ? `Issue rules: ${approved.join(', ')}` : 'Shadow mode — no issue creation';
   const report = `${dashboard(plan, result, totals)}\n\n${mode}`;
-  console.log(report);
-  // Keep prose transient. Only the run summary, not the metrics branch, gets the review details.
+  if (command === 'calibrate') {
+    // The sample has no operational triage queue. Score only the redacted
+    // evidence; an over-rated sample must not erase all other results.
+    console.log(JSON.stringify({ ...evaluate(read(process.argv[4]), findings), restricted: totals }));
+  } else {
+    console.log(report);
+    printDetails(findings, repo);
+  }
+  if (write) saveMetrics(cwd, result.state, report, {
+    run, date, head: plan.head, rule, targets: plan.targets,
+    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
+  });
+  if (command !== 'calibrate' && Object.values(alerts).some(Boolean)) {
+    console.error('Restricted findings require private triage. Re-run this scope privately; details were not retained.');
+    process.exitCode = 1;
+  }
+} else {
+  throw new Error('Expected plan, bundle, report <bundle>, publish <bundle>, calibrate <bundle> <answer-key> or evaluate <answer-key>');
+}
+
+// Keep prose transient. Only the run summary, not the metrics branch, gets the review details.
+function printDetails(findings, repo) {
   for (const finding of findings.toSorted((a, b) => a.severity.localeCompare(b.severity))) {
     if (finding.sensitive || finding.severity === 'P0') continue;
     console.log(`\n### ${finding.severity} ${finding.confidence} · ${safeText(finding.title)} (${finding.verdict})\n`);
@@ -88,14 +105,4 @@ if (command === 'plan') {
       console.log(href ? `- [${label}](${href})` : `- ${label}`);
     }
   }
-  if (write) saveMetrics(cwd, result.state, report, {
-    run, date, head: plan.head, rule, targets: plan.targets,
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
-  });
-  if (Object.values(alerts).some(Boolean)) {
-    console.error('Restricted findings require private triage. Re-run this scope privately; details were not retained.');
-    process.exitCode = 1;
-  }
-} else {
-  throw new Error('Expected plan, bundle, report <bundle>, publish <bundle> or evaluate <answer-key>');
 }
