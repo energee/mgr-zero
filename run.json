@@ -1,0 +1,1 @@
+{"run":"49992674022-1","date":"2026-12-17","head":"dfc2d44be1507027b29333d5ea9fb7e2aaf7b7e3","rule":"","targets":["lib/commands/use-command-form.ts","lib/commands/purchasing.ts","lib/commands/orders.ts","lib/commands/portal.ts","lib/commands/registry.ts"],"scoped":false,"model":"sonnet","catalogVersion":1,"parser":"lexical","approved":[],"restricted":{},"alerts":{},"findings":[]}
