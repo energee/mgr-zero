@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
 import { auditEvidence, auditPlan } from "../scripts/guide-audit";
 import { guideCoverage } from "../scripts/guide-coverage";
@@ -27,6 +30,23 @@ const source = read(page, "1→export default Orders");
 const instructions = read(guide, " 550→## Staff orders [#orders]\n 551→\n 552→Select the order to correct.");
 
 describe("full guide audit", () => {
+  it("emits a schema that a Draft 7 validator can use before starting the writer", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "guide-schema-"));
+    try {
+      for (const shell of ["(app)", "(portal)"]) mkdirSync(join(cwd, "app", shell), { recursive: true });
+      const output = join(cwd, "output");
+      execFileSync("bun", [resolve("scripts/guide-audit.ts"), "start"], {
+        cwd, env: { ...process.env, RUNNER_TEMP: cwd, GITHUB_OUTPUT: output },
+      });
+      const schema = readFileSync(output, "utf8").match(/^args=--json-schema '([^']+)'$/m)![1];
+      const validate = new Ajv().compile(JSON.parse(schema));
+      expect(validate({ routes: [claim] })).toBe(true);
+      expect(validate({ routes: [{ route: claim.route }] })).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it("assigns every dashboard route once, with a readable page and the matching guide section", () => {
     const plan = auditPlan();
     expect(plan.flatMap(batch => batch.routes.map(row => row.route)).sort()).toEqual(guideCoverage().map(row => row.route));

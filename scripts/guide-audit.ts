@@ -107,7 +107,8 @@ if (import.meta.main) {
   const state = join(process.env.RUNNER_TEMP!, "guide-batches.json");
   const plan: Batch[] = action === "start" ? auditPlan() : JSON.parse(readFileSync(state, "utf8"));
   if (action === "start") {
-    const schema = JSON.stringify(z.toJSONSchema(review));
+    // Claude Code's --json-schema validator rejects Zod's default 2020-12 dialect.
+    const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
     appendFileSync(process.env.GITHUB_OUTPUT!, `full=true\nargs=--json-schema '${schema}'\n`);
   } else {
     const batch = plan.shift();
