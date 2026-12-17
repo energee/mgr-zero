@@ -1,0 +1,196 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { collect } from '../scripts/dreaming/collect.mjs';
+
+const roots: string[] = [];
+const date = '2026-12-16';
+const profile = { include: [] as string[], exclude: [] as string[], critical: [] as string[],
+  owners: {} as Record<string, string[]>, extensions: ['.ts', '.js'], limit: 10 };
+
+function repository() {
+  const cwd = mkdtempSync(join(tmpdir(), 'dreaming-collect-'));
+  roots.push(cwd);
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[key];
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), text);
+  };
+  const commit = (message: string, committed = '2026-12-01') => {
+    git('add', '--all');
+    execFileSync('git', ['-c', 'user.name=Collector test', '-c', 'user.email=collector@example.invalid',
+      '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', 'commit', '-qm', message],
+    { cwd, env: { ...env, GIT_AUTHOR_DATE: `${committed}T12:00:00Z`, GIT_COMMITTER_DATE: `${committed}T12:00:00Z` }, encoding: 'utf8' });
+    return git('rev-parse', 'HEAD');
+  };
+  return { cwd, git, put, commit };
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('dreaming collection', () => {
+  it('uses the requested Git snapshot, not dirty or untracked application data', () => {
+    const repo = repository();
+    repo.put('src/a.ts', 'export function amount(x) { return x + 10; }');
+    repo.put('src/b.ts', 'export function amount(x) { return x + 10; }');
+    const head = repo.commit('Initial implementation');
+    const options = { profile, coverage: {}, records: [], date, head, cwd: repo.cwd };
+    const before = collect(options);
+    repo.put('src/a.ts', 'uncommitted secret application data');
+    repo.put('src/private.ts', 'untracked secret application data');
+    repo.commit('A later unrelated commit', '2026-12-02');
+    expect(collect(options)).toEqual(before);
+    expect(before.evidence.duplicates[0].functions.map((fn: { path: string }) => fn.path)).toEqual(['src/a.ts', 'src/b.ts']);
+    expect(JSON.stringify(before)).not.toContain('return x');
+  });
+
+  it('scores the six dimensions with exactly 30/25/15/15/10/5 weights', () => {
+    const repo = repository();
+    repo.put('core/owner.ts', 'export function amount(x) { return x + 10; }');
+    repo.put('consumers/use.ts', "import { amount } from '../core/owner'; export const value = amount(1);");
+    repo.put('other/quiet.ts', 'export const quiet = true;');
+    repo.commit('Initial implementation');
+    repo.put('core/owner.ts', 'export function amount(x) { return x + 11; }');
+    const head = repo.commit('fix: correct amounts', '2026-12-15');
+    const plan = collect({ profile: { ...profile, critical: ['core'] }, date, head, cwd: repo.cwd,
+      coverage: { 'other/quiet.ts': date }, records: [
+        { paths: ['core/owner.ts', 'core/owner.ts'], status: 'open', severity: 'P2', rule: 'CON-001' },
+        { paths: ['other/quiet.ts'], status: 'resolved', severity: 'P0', rule: 'CON-001' },
+      ] });
+    expect(plan.scores['core/owner.ts']).toEqual({ critical: 30, defect: 25, churn: 15, age: 15, reach: 10, observations: 5, total: 100 });
+    expect(plan.scores['other/quiet.ts']).toEqual({ critical: 0, defect: 0, churn: 7.5, age: 0, reach: 0, observations: 0, total: 7.5 });
+    expect(plan.highRisk).toEqual(['core/owner.ts', 'consumers/use.ts']);
+    expect(plan.changed).toEqual({ 'core/owner.ts': '2026-12-15', 'consumers/use.ts': '2026-12-01', 'other/quiet.ts': '2026-12-01' });
+  });
+
+  it('reserves 50/30/20 risk, unreviewed and oldest slots without repeats', () => {
+    const repo = repository();
+    for (let index = 0; index < 15; index++) repo.put(`file-${String(index).padStart(2, '0')}.ts`, `export const n = ${index};`);
+    const head = repo.commit('Initial implementation');
+    const coverage = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`file-${String(index).padStart(2, '0')}.ts`, index < 5 ? '2026-12-01' : '2026-12-10']));
+    const plan = collect({ profile: { ...profile, critical: Array.from({ length: 5 }, (_, index) => `file-0${index}.ts`) }, date, head, coverage, cwd: repo.cwd });
+    expect(plan.rotation.risk).toEqual(['file-00.ts', 'file-01.ts', 'file-02.ts', 'file-03.ts', 'file-04.ts']);
+    expect(plan.rotation.unreviewed).toEqual(['file-10.ts', 'file-11.ts', 'file-12.ts']);
+    expect(plan.rotation.oldest).toEqual(['file-13.ts', 'file-14.ts']);
+    expect(new Set(plan.targets).size).toBe(10);
+    const small = collect({ profile: { ...profile, limit: 1 }, date, head, coverage, cwd: repo.cwd });
+    expect(small.rotation.risk).toHaveLength(1);
+    const covered = Object.fromEntries(plan.inventory.map((path: string) => [path, date]));
+    expect(collect({ profile, date, head, coverage: covered, cwd: repo.cwd }).targets).toHaveLength(10);
+  });
+
+  it('links recent fixes to sibling implementations, tests, conflicting names, rules and owners', () => {
+    const repo = repository();
+    repo.put('core/amount.ts', 'export function amount(x) { return x + 10; }');
+    repo.put('legacy/amount.ts', 'export function amount(x) { return x + 11; }');
+    repo.put('copies/amount.ts', 'export function copied(x) { return x + 11; }');
+    repo.put('tests/amount.test.ts', "import { amount } from '../core/amount.js'; export const result = amount(1);");
+    repo.put('unrelated/noise.ts', 'export function isolated(x) { return x * 3; }');
+    repo.commit('Initial implementation');
+    repo.put('core/amount.ts', 'export function amount(x) { return x + 11; }');
+    repo.put('legacy/amount.ts', 'export function amount(x) { return x + 12; }');
+    const head = repo.commit('fix: correct amounts', '2026-12-15');
+    const plan = collect({ profile: { ...profile, owners: { 'amount-calculation': ['core', 'legacy', 'copies'] } },
+      date, head, cwd: repo.cwd, scope: 'core', records: [{ paths: ['core/amount.ts'], rule: 'CON-001', status: 'open' }] });
+    expect(plan.targets).toEqual(['core/amount.ts']);
+    const fix = plan.evidence.recentFixes[0];
+    expect(fix.siblings).toEqual(['copies/amount.ts', 'tests/amount.test.ts']);
+    expect(fix.tests).toEqual(['tests/amount.test.ts']);
+    expect(fix.rules).toEqual(['CON-001', 'REG-001']);
+    expect(fix.owners).toEqual(['amount-calculation']);
+    expect(plan.evidence.imports).toEqual([{ from: 'tests/amount.test.ts', to: 'core/amount.ts' }]);
+    expect(plan.evidence.duplicates[0].functions.map((fn: { path: string }) => fn.path)).toEqual(['copies/amount.ts', 'core/amount.ts']);
+    expect(plan.evidence.conflicts[0].name).toBe('amount');
+    expect(JSON.stringify(plan.evidence)).not.toContain('unrelated/noise.ts');
+  });
+
+  it('keeps path scope on segment boundaries and excludes symlinks and unsafe filenames', () => {
+    const repo = repository();
+    repo.put('src/a.ts', 'export const a = 1;');
+    repo.put('src-old/b.ts', 'export const b = 2;');
+    repo.put('src/excluded/c.ts', 'export const c = 3;');
+    repo.put('src/not-source.txt', 'text');
+    repo.put('src/bad\nname.ts', 'unsafe');
+    symlinkSync('/etc/passwd', join(repo.cwd, 'src/link.ts'));
+    const head = repo.commit('Initial implementation');
+    const plan = collect({ profile: { ...profile, exclude: ['src/excluded'] }, date, head, cwd: repo.cwd, scope: 'src/' });
+    expect(plan.inventory).toEqual(['src-old/b.ts', 'src/a.ts']);
+    expect(plan.targets).toEqual(['src/a.ts']);
+    for (const scope of ['../src', '/src', 'src/../other', 'C:/src', 'src\\a.ts', 'src\n../other']) {
+      expect(() => collect({ profile, date, head, cwd: repo.cwd, scope })).toThrow('Unsafe repository path');
+    }
+    expect(() => collect({ profile, date: '2026-02-30', head, cwd: repo.cwd })).toThrow('Invalid date');
+    expect(collect({ profile, date, head, cwd: repo.cwd, scope: 'missing' }).targets).toEqual([]);
+  });
+
+  it('finds annotated TypeScript function and block-arrow candidates without confusing return types for bodies', () => {
+    const repo = repository();
+    repo.put('a.ts', 'export function amount(x: number): number { return x + 10; }');
+    repo.put('b.ts', 'export const amount = (x: number): number => { return x + 10; };');
+    repo.put('c.ts', 'declare function absent(x: number): { value: number };');
+    const head = repo.commit('Initial implementation');
+    const plan = collect({ profile, date, head, cwd: repo.cwd });
+    expect(plan.evidence.duplicates).toHaveLength(1);
+    expect(plan.evidence.duplicates[0].functions.map((fn: { path: string }) => fn.path)).toEqual(['a.ts', 'b.ts']);
+    expect(plan.evidence.conflicts).toEqual([]);
+  });
+
+  it('supports configured root aliases and deprioritizes unchanged coverage for seven days', () => {
+    const repo = repository();
+    repo.put('core/a.ts', 'export function amount(x) { return x + 1; }');
+    repo.put('use/b.ts', "import { amount } from '@/core/a'; export const value = amount(1);");
+    repo.put('quiet/c.ts', 'export const quiet = true;');
+    const head = repo.commit('Initial implementation');
+    const settings = { ...profile, limit: 1, critical: ['core'], alias: '@/' };
+    const plan = collect({ profile: settings, date, head, cwd: repo.cwd, coverage: { 'core/a.ts': '2026-12-15' } });
+    expect(plan.targets).not.toContain('core/a.ts');
+    const scoped = collect({ profile: settings, date, head, cwd: repo.cwd, scope: 'core' });
+    expect(scoped.evidence.imports).toEqual([{ from: 'use/b.ts', to: 'core/a.ts' }]);
+    repo.put('core/a.ts', 'export function amount(x) { return x + 2; }');
+    const updated = repo.commit('Update calculation', date);
+    expect(collect({ profile: settings, date, head: updated, cwd: repo.cwd,
+      coverage: { 'core/a.ts': '2026-12-15' } }).targets).toEqual(['core/a.ts']);
+  });
+
+  it('retains changed regression test paths outside the profile and redacts sensitive fix excerpts', () => {
+    const repo = repository();
+    repo.put('src/a.ts', 'export const value = 1;');
+    repo.put('tests/a.test.ts', 'export const expected = 1;');
+    repo.commit('Initial implementation');
+    repo.put('src/a.ts', 'export const value = 2;\nexport const apiKey = "private-value";');
+    repo.put('tests/a.test.ts', 'export const expected = 2;');
+    const head = repo.commit('fix: calculate the right result', date);
+    const plan = collect({ profile: { ...profile, include: ['src'] }, date, head, cwd: repo.cwd });
+    expect(plan.inventory).toEqual(['src/a.ts']);
+    expect(plan.evidence.recentFixes[0].tests).toEqual(['tests/a.test.ts']);
+    expect(plan.evidence.recentFixes[0].subject).toBe('fix: calculate the right result');
+    expect(plan.evidence.recentFixes[0].changes).toContain('+export const value = 2;');
+    expect(plan.evidence.recentFixes[0].changes).toContain('[redacted]');
+    expect(JSON.stringify(plan)).not.toContain('private-value');
+  });
+
+  it('runs without installed packages and still finds duplicate functions and import links', () => {
+    const repo = repository();
+    repo.put('a.js', 'export function amount(x) { return x + 10; }');
+    repo.put('b.js', "import { amount } from './a.js'; export function copied(x) { return x + 10; }");
+    const head = repo.commit('Initial implementation');
+    const portable = mkdtempSync(join(tmpdir(), 'dreaming-portable-'));
+    roots.push(portable);
+    for (const name of ['collect.mjs', 'catalog.mjs']) copyFileSync(resolve('scripts/dreaming', name), join(portable, name));
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import { collect } from ${JSON.stringify(pathToFileURL(join(portable, 'collect.mjs')).href)}; console.log(JSON.stringify(collect(${JSON.stringify({ profile, date, head, cwd: repo.cwd })})));`],
+    { encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
+    const plan = JSON.parse(output);
+    expect(plan.evidence.parser).toBe('lexical');
+    expect(plan.evidence.imports).toEqual([{ from: 'b.js', to: 'a.js' }]);
+    expect(plan.evidence.duplicates).toHaveLength(1);
+  });
+});

@@ -1,0 +1,50 @@
+# Dreaming maintenance
+
+A read-only audit of a Git snapshot. Start with **sibling defects after a fix**, then inconsistent rules and duplicated implementations. Similar code alone is not a defect. This is independent of the documentation curator and never opens a code PR, merges, edits application files, or closes an issue.
+
+## Install in another repository
+
+1. Copy `scripts/dreaming/`, `.github/workflows/dreaming-maintenance.yml` and `.github/claude-ci-settings.json` (merge the deny rules if a policy already exists). Keep the same paths. No application dependencies, package manager, database, or GitHub App are required. Use Node 24 and Git; the reporting runner also uses `gh`.
+2. Omit `.github/dreaming.json` for generic defaults or copy it and replace the MGR paths. `include`, `exclude` and `critical` are repository-relative file or directory names, not globs. Empty `include` means all. Set `extensions` including dots, `limit` for targets per run, `owners` mapping concepts to related paths and optionally `alias` for a root import prefix. Ownership hints are not proof. Review the rules in `catalog.mjs` against the destination's conventions.
+3. Set the Actions secret `CLAUDE_CODE_OAUTH_TOKEN`. Permit the report job to push **only the metrics branch operationally** by protecting your default branch against Actions writes; GitHub's `contents: write` is repository-wide. Keep `DREAMING_ISSUE_RULES` unset. Reserve the root paths `plan.json`, `investigation.json` and `verification.json` in the disposable runner checkout.
+4. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
+
+## Follow the pinned dashboard
+
+Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/metrics`. Set the Actions variable `DREAMING_DASHBOARD=true` to create and pin **Dreaming — Repository Health** on the next default-branch run. This is independent of `DREAMING_ISSUE_RULES`: the single dashboard can run in shadow mode without opening defect issues. No pins are removed automatically. If pinning is denied, a maintainer can pin the created issue manually.
+
+The dashboard refreshes after each scheduled or manual run, including failures. A failed attempt is not a clean audit. Trends use the most recent snapshot at or before each cutoff, not an assumed zero. Verified but unfiled findings stay outstanding until adjudicated. The dashboard shows at most 40 rows and links to the full metrics branch.
+
+Keep notes outside the `dreaming:health` markers. Updates do not touch comments or text outside the markers. Retry if a concurrent edit interrupted an update. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
+
+## What to review first
+
+Start with two weeks of shadow results and enough human-adjudicated examples to judge accuracy. In the Actions summary, check impact and follow the commit-pinned evidence. Compare multiple runs on `dreaming/metrics`: `README.md` is the latest dashboard, `run.json` records the audited head, target list, rule version, model alias and results, `state.json` holds coverage and decisions. Each successful snapshot is a separate commit with its run ID and attempt. There is no force push and no change to default-branch history. The workflow does write these metrics in shadow mode. Model prose is not kept on the metrics branch. Treat the run summary and one-day sanitized review artifact as visible to repository readers.
+
+- The planner scores criticality (30), fix history (25), churn (15), time since review (15), import reach (10) and unresolved observations (5). It reserves slots for risk, unreviewed and oldest files in a 50/30/20 split. Scores are relative to the repository. Recent Git history is bounded, and JS/TS lexical matching is a lead, not a compiler or dead-code proof. Other languages still receive history, ownership, rotation and model review.
+- Both passes must list every target. Missing verdicts, unknown paths and mismatched source quotes fail the run; a single-rule review never advances whole-file coverage. Coverage measures completed review assignments, not bug-free code. A clean review is a valid outcome. Look at failed runs too, not just the last successful snapshot.
+- Severity is impact, not confidence. P0 or sensitive material is withheld, counted by severity and signals a failed run for private triage. Use the audited commit and target list to investigate privately. Do not paste sensitive details into normal issues. Automatic classification cannot guarantee secret detection; do not audit repositories containing secrets.
+- The verifier tries to disprove the claim without seeing an initial rating. C0 is unsupported/refuted, C1 a lead, C2 incomplete, C3 independently supported with new source evidence. No source-only audit can claim C4 reproduction. Model conclusions remain judgments, even with exact source quotes.
+
+## Enable only proven rules
+
+Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current, confirmed C3 findings at P1–P3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification. A finding is keyed by rule, stable concept and sorted affected paths, not line numbers or generated titles.
+
+Apply one `dreaming:` feedback label per linked issue: `dreaming: confirmed`, `dreaming: false positive`, `dreaming: intentional`, `dreaming: duplicate`, `dreaming: deferred`, `dreaming: resolved`, or `dreaming: regressed`. Replace it to change the decision. Closure alone is not proof of resolution. Two explicit false positives suspend that rule; review the rule and decisions before re-enabling. The confirmation ratio counts confirmed, resolved and regressed findings against those plus explicit false positives. No sample means no accuracy estimate.
+
+For remediation, use an accepted issue as the handoff to a separate human-reviewed fix. Reproduce the failure first, change the established owner, verify all callers and protect the behavior with a regression test. Prefer a reviewed deterministic check when a defect class repeats. The auditor has no remediation credentials.
+
+## Local run and historical replay
+
+Run in a clean disposable checkout. Use an absolute path to the toolkit when auditing a different repository. These commands never publish:
+
+```sh
+kit="$PWD/scripts/dreaming"
+node "$kit/audit.mjs" plan > plan.json
+# In separate read-only model contexts follow investigate.md, then verify.md.
+# Each context may write only its designated JSON result.
+node "$kit/audit.mjs" bundle > bundle.json
+node "$kit/audit.mjs" report bundle.json
+```
+
+Keep `AUDIT_DATE` (UTC `YYYY-MM-DD`), `AUDIT_SCOPE` and `AUDIT_RULE` consistent across commands. For a blinded historical evaluation, use a separate clean clone at the pre-fix commit without a metrics ref or later changes available to the models. Focus `AUDIT_SCOPE` on the historical owner. Keep the expected case file outside the checkout until both reviews finish. Example key: `[{"rule":"CON-002","path":"src/total.ts","concept":"checkout-rounding","severity":"P2"}]`. Run `node "$kit/audit.mjs" evaluate /path/to/key.json`. It reports exact C3 matches and severity agreement. Review misses manually: different concept names or classifications can miss an exact key. Never dispatch a historical build with publication credentials.

@@ -1,0 +1,148 @@
+const severityLabels = { P1: "severity: high", P2: "severity: medium", P3: "severity: low" };
+const feedbackLabels = {
+  confirmed: "confirmed",
+  "false positive": "false-positive",
+  duplicate: "duplicate",
+  intentional: "intentional",
+  deferred: "deferred",
+  resolved: "resolved",
+  regressed: "regressed",
+};
+
+function validateRepo(repo) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error("Expected owner/repository");
+}
+
+export function safeText(value) {
+  return String(value)
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, "[REDACTED]")
+    .replace(/\b(password|secret|token|api[_-]?key)\s*[:=]\s*["']?[^\s"']+/gi, "$1=[REDACTED]")
+    .replace(/:\/\/[^\s/:@]+:[^\s/@]+@/g, "://[REDACTED]@")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/@/g, "@\u200b")
+    .replace(/[\\`*_\[\]()!#|]/g, "\\$&");
+}
+
+function words(value) {
+  return value.toLowerCase().replace(/^\[p[0-4]\]\s*/, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function listIssues(gh, repo, search) {
+  const args = ["issue", "list", "--repo", repo, "--state", "all", "--limit", search ? "1000" : "100", "--json", "number,title,body"];
+  if (search) args.push("--search", search);
+  const issues = JSON.parse(gh(...args));
+  // GitHub search cannot return more than 1,000 results. Never create on an incomplete search.
+  if (search && issues.length >= 1000) throw new Error("Issue search is incomplete; narrow the finding keywords");
+  return issues;
+}
+
+function matchIssue(issues, finding) {
+  const marker = `<!-- dreaming:finding:${finding.id} -->`;
+  return issues.find(issue => issue.body?.includes(marker)) ?? issues.find(issue => {
+    const title = ` ${words(issue.title ?? "")} `;
+    if (title.trim() === words(finding.title) || title.includes(` ${words(finding.concept)} `)) return true;
+    const text = ` ${words(`${issue.title ?? ""} ${issue.body ?? ""}`)} `;
+    return text.includes(` ${words(finding.rule)} `) && text.includes(` ${words(finding.concept)} `);
+  });
+}
+
+function issueBody(finding, head, repo) {
+  const evidence = finding.evidence.map(({ path, line }) => {
+    const url = `https://github.com/${repo}/blob/${head}/${path.split("/").map(encodeURIComponent).join("/")}#L${line}`;
+    return `- [${safeText(path)}:${line}](${url})`;
+  }).join("\n");
+  return [
+    `<!-- dreaming:finding:${finding.id} -->`,
+    `Rule: ${safeText(finding.rule)} · Concept: ${safeText(finding.concept)} · Confidence: ${safeText(finding.confidence)}`,
+    `## Impact\n${safeText(finding.impact)}`,
+    `## Expected behavior\n${safeText(finding.expected)}`,
+    `## Evidence at audited commit\n${evidence}`,
+    `## Suggested correction\n${safeText(finding.fix)}`,
+    `## Risk\n${safeText(finding.risk)}`,
+    `## Acceptance\n${safeText(finding.acceptance)}`,
+  ].join("\n\n");
+}
+
+export function publish({ findings, records, head, repo, limit, gh }) {
+  validateRepo(repo);
+  if (!/^[a-f0-9]{40,64}$/.test(head)) throw new Error("Expected an audited commit hash");
+  if (!Number.isInteger(limit) || limit < 0) throw new Error("Expected a nonnegative issue limit");
+  const eligible = findings.filter(finding => !finding.sensitive && Object.hasOwn(severityLabels, finding.severity));
+  if (!eligible.length) return {};
+  const branch = process.env.GITHUB_REF_NAME || gh("repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name").trim();
+  function assertHead() {
+    const current = gh("api", `repos/${repo}/commits/${encodeURIComponent(branch)}`, "--jq", ".sha").trim();
+    if (current !== head) throw new Error("Audited branch moved; rerun the audit before publishing");
+  }
+  assertHead();
+  const result = {};
+  const linked = new Map(records.filter(record => record.issue).map(record => [record.id, record.issue]));
+  let recent;
+  let labels;
+  let ordinaryCreated = 0;
+  for (const finding of eligible) {
+    if (Object.hasOwn(result, finding.id)) continue;
+    if (linked.has(finding.id)) {
+      result[finding.id] = linked.get(finding.id);
+      continue;
+    }
+    const marked = listIssues(gh, repo, finding.id);
+    const keywords = `"${words(safeText(finding.concept))}" OR "${words(safeText(finding.title))}"`;
+    const searched = listIssues(gh, repo, keywords);
+    const existing = matchIssue(marked, finding) ?? matchIssue(searched, finding);
+    // Recent issues are not search-indexed: this catches retries immediately after creation.
+    recent ??= listIssues(gh, repo);
+    const match = existing ?? matchIssue(recent, finding);
+    if (match) {
+      result[finding.id] = match.number;
+      continue;
+    }
+    if (finding.severity !== "P1" && ordinaryCreated >= limit) continue;
+    if (!labels) labels = new Set(JSON.parse(gh("label", "list", "--repo", repo, "--limit", "1000", "--json", "name")).map(label => label.name));
+    const label = severityLabels[finding.severity];
+    if (!labels.has(label)) {
+      assertHead();
+      gh("label", "create", label, "--repo", repo, "--color", "D4C5F9", "--description", "Dreaming maintenance severity");
+      labels.add(label);
+    }
+    assertHead();
+    const title = `[${finding.severity}] ${safeText(finding.title).replace(/\s+/g, " ")}`.slice(0, 256);
+    const body = issueBody(finding, head, repo);
+    // Never blindly retry a write: a failed response can still mean GitHub created the issue.
+    const output = gh("issue", "create", "--repo", repo, "--title", title, "--body", body, "--label", label).trim();
+    const url = new URL(output);
+    const matchNumber = url.pathname.match(/^\/([^/]+\/[^/]+)\/issues\/([1-9][0-9]*)\/?$/);
+    if (!matchNumber || matchNumber[1].toLowerCase() !== repo.toLowerCase()) throw new Error("Unexpected created issue URL");
+    const number = Number(matchNumber[2]);
+    result[finding.id] = number;
+    recent.push({ number, title, body });
+    if (finding.severity !== "P1") ordinaryCreated++;
+  }
+  return result;
+}
+
+export function feedback({ repo, records, gh }) {
+  validateRepo(repo);
+  const linked = records.filter(record => record.issue);
+  if (!linked.length) return {};
+  const issues = JSON.parse(gh("issue", "list", "--repo", repo, "--state", "all", "--limit", "1000", "--json", "number,state,labels"));
+  const byNumber = new Map(issues.map(issue => [issue.number, issue]));
+  const result = {};
+  for (const record of linked) {
+    if (!Number.isSafeInteger(record.issue) || record.issue < 1) throw new Error("Invalid linked issue number");
+    if (!byNumber.has(record.issue)) {
+      byNumber.set(record.issue, JSON.parse(gh("issue", "view", String(record.issue), "--repo", repo, "--json", "number,state,labels")));
+    }
+    const issue = byNumber.get(record.issue);
+    const statuses = new Set();
+    for (const label of issue.labels) {
+      const match = label.name.toLowerCase().trim().match(/^dreaming:\s*(.+)$/);
+      if (match && Object.hasOwn(feedbackLabels, match[1])) statuses.add(feedbackLabels[match[1]]);
+    }
+    if (statuses.size > 1) throw new Error(`Conflicting dreaming feedback labels on issue ${record.issue}`);
+    if (statuses.size) result[record.id] = statuses.values().next().value;
+    else if (issue.state.toUpperCase() === "CLOSED") result[record.id] = "closed";
+  }
+  return result;
+}
