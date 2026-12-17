@@ -1,8 +1,8 @@
 // app/(app)/purchase-orders/[id]/page.tsx — one purchase order
 // (get_purchase_order): header, lines with ordered / received / still due
 // (derived from receipts, never stored), receipts so far, and the one next
-// action for its state (po-actions.tsx): Mark sent (with Edit draft and the
-// Email link, draftEmail) or Receive,
+// action for its state (po-actions.tsx): Mark sent (with Edit draft, the
+// Email button, draftEmail, and the label break note, labelBreakNote) or Receive,
 // then reason-bearing cancellation before receipts or short closure after
 // receiving, folded below it.
 import { cache } from "react";
@@ -18,6 +18,7 @@ import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { poNo } from "@/lib/mgr/doc-no";
 import { receiveMode } from "@/lib/mgr/receive-po-view";
+import { labelBreakNote, type LabelPrices } from "@/lib/mgr/new-po-view";
 import { purchaseOrderClosure, purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
 import { ReceiveForm, ReceiptBillAdapter, type PoLine } from "./po-actions";
@@ -85,10 +86,13 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   if (receiptModel) return <ReceiptBillAdapter model={receiptModel} />;
   // Receive starts on the bin holding the most of the PO's first open material.
   const firstMaterial = receiveMode(po.status) === "receive" ? po.lines.find(line => line.qty_open > 0)?.material_id : undefined;
-  const [locations, bins, today, onHand] = await Promise.all([
+  // A draft with a label line reads the brewery's label prices for its break note.
+  const labelDraft = po.status === "draft" && po.lines.some(line => line.material?.label_for);
+  const [locations, bins, today, onHand, labelPrices] = await Promise.all([
     runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx), breweryToday(ctx),
     firstMaterial ? runCommand("get_material_on_hand", { materialId: firstMaterial }, ctx) : [],
-  ]) as [Location[], Bin[], string, OnHand[]];
+    labelDraft ? runCommand("get_brewery", {}, ctx) : null,
+  ]) as [Location[], Bin[], string, OnHand[], LabelPrices | null];
   const lineById = new Map(po.lines.map(line => [line.id, line]));
   return <ReceiveForm key={`${po.status}:${po.receipts.length}`} poId={po.id} lines={po.lines} locations={locations} bins={bins} onHand={onHand} today={today} model={{
     title: `${poNo(po.po_no)} · ${po.vendor?.name ?? "—"}`,
@@ -104,5 +108,8 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
       }).join(" · "),
     })),
     email: draftEmail(po),
+    breakNote: labelPrices ? labelBreakNote(labelPrices, po.lines.map(line => ({
+      qty: line.qty_ordered, costCents: line.unit_cost_cents, label: Boolean(line.material?.label_for), factor: line.material?.purchase_uom_factor ?? 1,
+    }))) : undefined,
   }} />;
 }

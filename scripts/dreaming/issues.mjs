@@ -47,9 +47,13 @@ function decisions(issue) {
   return statuses.values().next().value;
 }
 
+function markerIds(finding) {
+  return [finding.id, finding.priorId, finding.conceptId].filter(Boolean);
+}
+
 function matchIssue(issues, finding) {
-  const marker = `<!-- dreaming:finding:${finding.id} -->`;
-  const exact = issues.find(issue => issue.author?.login === "app/github-actions" && issue.body?.startsWith(marker));
+  const markers = markerIds(finding).map(id => `<!-- dreaming:finding:${id} -->`);
+  const exact = issues.find(issue => issue.author?.login === "app/github-actions" && markers.some(marker => issue.body?.startsWith(marker)));
   if (exact) return exact;
   const concept = words(finding.concept);
   const title = words(finding.title);
@@ -108,7 +112,7 @@ export function publish({ findings, records, head, repo, limit, gh }) {
       result[finding.id] = linked.get(finding.id);
       continue;
     }
-    const marked = listIssues(gh, repo, finding.id);
+    const marked = markerIds(finding).flatMap(id => listIssues(gh, repo, id));
     const keywords = [finding.concept, finding.title].map(value => words(safeText(value)).slice(0, 95).trim())
       .filter(Boolean).map(term => `"${term}"`).join(" OR ");
     const searched = listIssues(gh, repo, keywords);

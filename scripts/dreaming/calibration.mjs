@@ -28,23 +28,35 @@ export function summary(rows) {
   const hits = sum('detected');
   let underrated = 0, overrated = 0;
   for (const { results } of completed) {
+    if (!results[0]?.actual) continue;
     const { actual, severity } = results[0];
-    if (!actual) continue;
     if (actual > severity) underrated++;
     if (actual < severity) overrated++;
   }
   const alarms = sum('falsePositives');
-  const consistent = rows.filter(row => row.scores.every(score => score?.detected)).length;
+  const defects = rows.filter(row => !row.control);
+  const consistent = defects.filter(row => row.scores.every(score => score?.detected)).length;
+  const attempts = sum('total');
   const lines = [
-    `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${rows.length} cases**`,
-    '', `Detected **${rate(hits, completed.length)}** · Missed **${completed.length - hits}** · Correct severity among hits **${rate(sum('correctSeverity'), hits)}**`,
+    `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
+    '', `Detected **${rate(hits, attempts)}** · Missed **${attempts - hits}** · Correct severity among hits **${rate(sum('correctSeverity'), hits)}**`,
     `Underrated **${underrated}** · Overrated **${overrated}**`,
     '', `False positives on controls **${alarms}** · Scored precision **${rate(hits, hits + alarms)}** · Unmatched **${sum('unmatched')}**`,
     '', '| Case | Expected | Trial 1 | Trial 2 | Trial 3 | Hits |', '|---|---|---|---|---|---|',
   ];
-  for (const { name, severity, scores } of rows.toSorted((a, b) => a.severity.localeCompare(b.severity))) {
+  for (const { name, severity, scores } of defects.sort((a, b) => a.severity.localeCompare(b.severity))) {
     const cells = scores.map(score => score ? score.results[0].actual ?? 'Missed' : 'Incomplete');
     lines.push(`| ${name} | ${severity} | ${cells.join(' | ')} | ${rate(scores.filter(s => s?.detected).length, scores.filter(Boolean).length)} |`);
+  }
+  for (const { name, control, scores } of rows) {
+    if (!control) continue;
+    const cells = scores.map(score => {
+      if (!score) return 'Incomplete';
+      if (score.falsePositives) return 'False positive';
+      if (Object.keys(score.restricted).length) return 'Withheld';
+      return 'Clean';
+    });
+    lines.push(`| ${name} | Clean | ${cells.join(' | ')} | — |`);
   }
   const withheld = {};
   for (const score of completed) {
@@ -77,7 +89,7 @@ if (import.meta.main) {
     console.log(`[View calibration](${url})`);
   } else {
     const temp = mkdtempSync(join(RUNNER_TEMP, 'calibration-'));
-    const rows = scenarios.map(({ name, severity }, i) => ({ name, severity, scores: score(process.argv[2], temp, i) }));
+    const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i) }));
     if (rows.some(row => row.scores.includes(null))) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');
     console.log(summary(rows));
     writeFileSync(join(RUNNER_TEMP, 'checks.md'), '\n' + numericalReport() + '\n');

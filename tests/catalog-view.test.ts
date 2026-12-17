@@ -1,4 +1,4 @@
-import { nameWithAlias } from "../lib/mgr/labels";
+import { labelOrderName, nameWithAlias } from "../lib/mgr/labels";
 // tests/catalog-view.test.ts — Catalog family adapters plus HTML.
 // Views own no sample data.
 import { readFileSync } from "node:fs";
@@ -152,6 +152,10 @@ describe("Catalog view", () => {
     expect(nameWithAlias({ name: "Copper Kite", alias: "Field Notes #14" })).toBe("Copper Kite · Field Notes #14");
     expect(nameWithAlias({ name: "Kestrel", alias: null })).toBe("Kestrel");
     expect(nameWithAlias({ name: "Kestrel" })).toBe("Kestrel");
+    // A label order prints the alias first, the name in brackets.
+    expect(labelOrderName({ name: "Bird #2", alias: "Marsh Wren #2" })).toBe("Marsh Wren #2 (Bird #2)");
+    expect(labelOrderName({ name: "Harbor IV", alias: null })).toBe("Harbor IV");
+    expect(labelOrderName({ name: "Harbor IV" })).toBe("Harbor IV");
     const [first, second, third] = catalogBrands.brands;
     const model = toCatalogViewProps({ ...catalogBrands, brands: [{ ...first!, alias: "Field Notes #14" }, { ...second!, alias: null }, { ...third!, alias: "" }] });
     expect(model.brands.map(({ name, alias }) => [name, alias])).toEqual([

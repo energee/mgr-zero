@@ -1,6 +1,9 @@
 "use client";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
+import { per1000Hint } from "@/lib/mgr/money";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { CLOSURE_FORM_ID, countRequirement, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
@@ -17,7 +20,9 @@ export type ReceivePoControls = {
 
 /** Receive purchase order and Correct receipt print why they are withheld
  *  (receiveReason), beside their own button rather than the closure block's.
- *  A draft offers its Email link (`model.email`), Mark sent and Edit draft (`model.editHref`, Edit PO). */
+ *  A draft offers its Email button (`model.email`, with the label art line on a label order),
+ *  its label break note (`model.breakNote`), Mark sent and Edit draft (`model.editHref`, Edit PO).
+ *  A label line's unit cost shows the price per 1,000 under it. */
 export function ReceivePoView({ model, controls, messages, submitting = false }: {
   model: ReceivePoViewModel; controls: ReceivePoControls; messages?: ReactNode;
   submitting?: boolean;
@@ -51,6 +56,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           const balance = correcting || line.due === undefined ? null : receiptLineBalance(line.due, count);
           // A blank count leaves the line out of a new receipt, so its cost and lot details are inactive.
           const skipped = !correcting && count.trim() === "";
+          const costId = `receipt-${line.key}-cost`;
+          const hint = line.label ? per1000Hint(line.cost ?? "", line.factor) : undefined;
           let remaining = "";
           if (count.trim() === "") remaining = `Not receiving this line · ${line.due} ${line.unit} still due.`;
           else if (balance) remaining = `${balance.remaining} ${line.unit} remaining after this receipt${balance.excess ? ` · ${balance.excess} ${line.unit} over the amount due` : ""}.`;
@@ -67,11 +74,13 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
                 id: `receipt-${line.key}-count`, onChange: value => controls.quantity(line.key, value), min: 0, step: "any",
                 "aria-label": `${line.title} counted`, error: requirement ? `Enter ${requirement}.` : undefined,
               })}
-              <fieldset className="contents" disabled={skipped}>
+              <fieldset className="flex min-w-0 flex-col gap-2" disabled={skipped}>
                 {E.edit("Unit cost ($)", line.cost ?? "", "number", undefined, {
-                  onChange: value => controls.cost(line.key, value),
+                  id: costId, onChange: value => controls.cost(line.key, value),
                   min: 0, step: "any", placeholder: "Optional", "aria-label": `${line.title} unit cost`,
+                  "aria-describedby": hint ? `${costId}-per1000` : undefined,
                 })}
+                {hint && <FieldDescription id={`${costId}-per1000`}>{hint}</FieldDescription>}
               </fieldset>
             </div>
             {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
@@ -91,7 +100,11 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           </section>;
         })}
         {mode === "draft" && <>
-          {model.email && ("href" in model.email ? E.link(model.email.label, model.email.href) : E.info(model.email.note))}
+          {model.breakNote && E.note(model.breakNote)}
+          {model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
+            <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
+            {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
+          </div> : E.info(model.email.note))}
           {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
           {E.info("MGR records that you sent it today; nothing is emailed from here.")}
         </>}

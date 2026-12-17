@@ -10,15 +10,15 @@ baseline=$BASELINE
 # The API tests create independent Git repositories with their own baselines.
 unset BASELINE
 case "$writer" in
-  api) patch=api-reference.patch; tests=(tests/api-docs.test.ts) ;;
-  guides) patch=customer-guide.patch; tests=(tests/docs.test.ts tests/guide-anchors.test.ts) ;;
+  api) tests=(tests/api-docs.test.ts) ;;
+  guides) tests=(tests/docs.test.ts tests/guide-anchors.test.ts) ;;
   *) exit 1 ;;
 esac
 
 if [ "$attempt" = 0 ]; then
   git diff --cached --no-renames --name-only "$baseline" > "$paths"
 else
-  # Compare the repair to the staged candidate, not just to main: pending
+  # Compare the repair to the staged candidate, not just to dev: pending
   # edits from another author are not an invitation to edit their files.
   rm -f "$feedback"
   before=$(git write-tree)
@@ -46,6 +46,10 @@ done < "$paths"
 # and the Actions log. Test names and locations point to the trusted rules.
 failed() {
   local stage=$1
+  if [ ! -s "$paths" ]; then
+    echo "::error::Unchanged documentation failed validation: $stage. No proposal to repair." >&2
+    exit 1
+  fi
   echo "Documentation validation failed: $stage (attempt $((attempt + 1)) of 3)." >&2
   {
     echo "Failed check: $stage"
@@ -80,4 +84,12 @@ fi
 bunx vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts > "$log" 2>&1 || failed 'MDX safety'
 git diff --cached --check > "$log" 2>&1 || failed 'Whitespace'
 bunx vitest run --project pure "${tests[@]}" > "$log" 2>&1 || failed 'Documentation tests'
-git diff --cached --binary > "$patch"
+# A clean writer pass must still validate the baseline, not republish a pending PR.
+if [ -s "$paths" ]; then
+  if [ "$writer" = guides ]; then
+    # Only a verified accuracy review can generate the guide patch.
+    bun scripts/guide-accuracy.ts prepare "$baseline"
+  else
+    git diff --cached --binary > api-reference.patch
+  fi
+fi

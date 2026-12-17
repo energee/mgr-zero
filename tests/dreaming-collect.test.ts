@@ -146,6 +146,30 @@ describe('dreaming collection', () => {
     expect(plan.evidence.conflicts).toEqual([]);
   });
 
+  it('finds repeated declaration pairs and literal lists without treating unrelated callers as copies', () => {
+    const repo = repository();
+    const pair = `const record = await store.lookup(ctx.id).single();
+const number = record?.number?.trim();`;
+    repo.put('a.ts', `function search() {
+${pair}
+return searchFor(number);
+}
+function details() {
+${pair.replace("await", "/* saved */ await")}
+return number;
+}`);
+    repo.put('b.ts', 'const types = ["one", "two", "three", "four"];');
+    repo.put('c.ts', 'check(["one","two", /*same*/ "three","four"]);');
+    repo.put('d.ts', 'check(["one","two","changed","four"]);');
+    const head = repo.commit('Unrelated callers');
+    const plan = collect({ profile, date, head, cwd: repo.cwd });
+    type Site = { name: string; path: string; line: number };
+    const groups = plan.evidence.duplicates.map(group => group.functions.map((site: Site) => [site.name, site.path, site.line]));
+    expect(groups).toContainEqual([['declaration-pair', 'a.ts', 2], ['declaration-pair', 'a.ts', 7]]);
+    expect(groups).toContainEqual([['literal-list', 'b.ts', 1], ['literal-list', 'c.ts', 1]]);
+    expect(collect({ profile, date, head, cwd: repo.cwd, scope: 'd.ts' }).evidence.duplicates).toEqual([]);
+  });
+
   it('supports configured root aliases and deprioritizes unchanged coverage for seven days', () => {
     const repo = repository();
     repo.put('core/a.ts', 'export function amount(x) { return x + 1; }');

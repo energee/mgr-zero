@@ -29,7 +29,24 @@ IDs to their `qty_ordered` values from the order you reviewed. Take each `id` an
 returns them. The command compares
 it under the order lock before replacing any lines. A changed or missing baseline
 returns `conflict` (409); reload and review before sending a new request.
+Retry an uncertain adjustment with the identical input and `requestId`, including
+the original `expectedLines`; do not replace its baseline with a fresh read.
 Exact completed legacy requests without this field still replay unchanged.
+Adding `expectedLines` to such a replay changes the input and conflicts.
+
+The reason fields for a new `adjust_order_lines` depend on the order's current
+status:
+
+| Order status | What to send |
+| --- | --- |
+| `submitted` | A `reason` containing non-whitespace text; omit `reasonCode`, which is refused before confirmation. |
+| `confirmed` or `picked` | A `reasonCode`: `short`, `damaged`, `customer_request`, `brewery_error` or `other`. `reason` is an optional note, except that `other` requires a non-whitespace note. |
+
+New adjustments trim surrounding whitespace from `reason`; an optional blank
+note is stored as null. A submitted adjustment with a blank reason returns
+`invalid_input` without changing lines or reservations. Keep the original reason
+spacing and field omissions when retrying a saved request. Completed historical
+requests replay before these new-write baseline and reason checks.
 
 `record_pick` refuses a deleted or foreign order-line ID with `conflict` (409).
 None of the counts or the pick event save; reload Pick and review the remaining
@@ -81,12 +98,6 @@ An invoice QuickBooks never received takes payments recorded in MGR (`record_inv
 An Admin can write off such an invoice with `write_off_invoice` before it is fully paid, for its remaining balance. Its payments stay, and it takes no new payment.
 
 `list_invoices` with `status: "unpaid"` keeps invoices with a positive QuickBooks balance, plus invoices not marked paid that have a positive local balance or an unknown QuickBooks-owned balance. It excludes written-off, voided and deleted invoices. A zero balance or credit is left out even when the invoice was never marked paid.
-
-`adjust_order_lines` requires a reason containing more than whitespace. New
-adjustments store the reason with surrounding whitespace removed; blank reasons
-return `invalid_input` without changing lines or reservations. Retry a saved
-request with its original input and request ID, including the original reason
-spacing. Completed historical requests replay before this new-write validation.
 
 ### Place and ship a wholesale order [#wholesale-walkthrough]
 

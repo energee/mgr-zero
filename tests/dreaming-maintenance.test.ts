@@ -31,6 +31,31 @@ it("scores a blind hit once, separates severity errors from misses and excludes 
   expect(result).toMatchObject({ detected: 1, total: 2, correctSeverity: 0, falsePositives: 1, unmatched: 1 });
 });
 
+it("requires one verified finding to cite both implementations, not two unrelated claims", () => {
+  const key = { cases: [{ name: "Conflicting totals", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P1",
+    requires: [{ path: "b.ts", lines: [6, 7] }] }] };
+  const peer = { path: "b.ts", line: 7 };
+  const other = { ...finding, paths: ["b.ts"], evidence: [peer] };
+  expect(evaluate(key, [finding, other]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, { ...peer, line: 5 }] }]).detected).toBe(0);
+  expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
+});
+
+it("counts a false alarm on intentional differences without treating controls as defects", () => {
+  const control = { cases: [], controls: ["a.ts", "b.ts"] };
+  const clean = { ...evaluate(control, []), restricted: {} };
+  const alarm = { ...evaluate(control, [{ ...finding, paths: ["a.ts", "b.ts"] }]), restricted: {} };
+  const hit = { ...evaluate([{ path: "a.ts", lines: [2], rule: finding.rule, severity: "P1" }], [finding]), restricted: {} };
+  const text = summary([
+    { name: "Difference", control: true, scores: [clean, alarm, { ...clean, restricted: { P2: 1 } }] },
+    { name: "Wrong total", severity: "P1", scores: [hit, null, null] },
+  ]);
+  expect(text).toContain("4/6 trials");
+  expect(text).toContain("Detected **1/1 (100%)** · Missed **0**");
+  expect(text).toContain("False positives on controls **1** · Scored precision **1/2 (50%)**");
+  expect(text).toContain("| Difference | Clean | Clean | False positive | Withheld | — |");
+});
+
 it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
@@ -51,11 +76,23 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("Scored precision **—**");
 });
 
-it("checks exact reservation, half-cent and ledger boundaries independently of model conclusions", () => {
+it("distinguishes a depleted matching count from a shortage that can still be raised", () => {
+  expect(boundaries("correction").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [false, true], [true, true], [false, false],
+  ]);
+});
+
+it("checks exact reservation and half-cent boundaries independently of model conclusions", () => {
   expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
-  expect(boundaries("ledger-scale").map(row => [row.reference, row.probe])).toEqual([
-    [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], ["reject", 0.6060000000000001], ["reject", 0.006],
+});
+
+it("separates rejected valid products from invalid parent inputs that pass the form", () => {
+  expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
+    [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],
+  ]);
+  expect(boundaries("parent-scale").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [true, true], [false, true], [false, true],
   ]);
 });
 
@@ -147,6 +184,17 @@ it("keeps restricted claims out of both artifacts and subsequent issue drafts", 
   expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
 });
 
+it("retains the prior decision and issue when a duplicate gets its first source fingerprint", () => {
+  const original = { ...finding, rule: "DUP-003" };
+  const prior = advance(plan, [original], empty, {}, []).state;
+  const previous = { ...prior, records: [{ ...prior.records[0], issue: 17 }] };
+  const next = { ...original, conceptId: original.id, id: "source" };
+  const result = advance(plan, [next], previous, { [original.id]: "intentional" }, [original.rule]);
+  expect(result.eligible).toEqual([]);
+  expect(result.added.size).toBe(0);
+  expect(result.state.records).toMatchObject([{ id: "source", status: "intentional", issue: 17 }]);
+});
+
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
   const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
   const previous = { records: [record], coverage: {} };
@@ -199,9 +247,9 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     expect(targets).toEqual(["total.py"]);
     const envelope = { version: 1, head, inspected: targets };
     const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
-    const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+    const action = parse(readFileSync("scripts/dreaming/review/action.yml", "utf8"));
     const extract = (stage: string, result: object) => {
-      const step = workflow.jobs.audit.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
+      const step = action.runs.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
       save("execution.json", [{ type: "assistant", content: "private intermediate content" }, { type: "result", ...result }]);
       run("bash", "-ec", `EXECUTION_FILE=execution.json\n${step.run}`);
     };
@@ -229,6 +277,8 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
   for (const job of Object.values<{ permissions: Record<string, string>; steps: { uses?: string }[] }>(workflow.jobs)) {
-    if (job.steps.some(step => step.uses?.includes("claude-code-action"))) expect(Object.values(job.permissions)).not.toContain("write");
+    if (job.steps.some(step => step.uses?.includes("claude-code-action") || step.uses === "./scripts/dreaming/review")) {
+      expect(Object.values(job.permissions)).not.toContain("write");
+    }
   }
 });

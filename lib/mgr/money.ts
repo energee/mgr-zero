@@ -36,6 +36,23 @@ export function decimalsError(value: string, decimals: Decimals): string | undef
     : "Enter dollars and cents, with at most two decimal places.";
 }
 
+/** Convert cents per purchase unit to the vendor's whole cents per 1,000 labels. */
+export function centsPer1000(cents: number | null | undefined, factor = 1): number | undefined {
+  if (cents == null || !Number.isFinite(cents) || cents < 0 || !(factor > 0)) return undefined;
+  return Math.round(cents * 1000 / factor);
+}
+
+export function per1000(cents: number | null | undefined, factor = 1): string | undefined {
+  const price = centsPer1000(cents, factor);
+  return price === undefined ? undefined : `${money(price)} per 1,000`;
+}
+
+/** Restate a valid purchase price in dollars per 1,000 labels below the input. */
+export function per1000Hint(dollars: string, factor = 1): string | undefined {
+  const reading = optionalMoneyError(dollars, PRICE_DECIMALS) ? undefined : per1000(toCents(dollars, PRICE_DECIMALS), factor);
+  return reading && `= ${reading}`;
+}
+
 /** An optional dollars field's message: blank is fine, but a filled value must be an amount its column holds.
  *  A keg pool's fee and deposit use two decimal places; a material's price passes PRICE_DECIMALS. */
 export function optionalMoneyError(value: string, decimals: Decimals = 2): string | undefined {

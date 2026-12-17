@@ -5,6 +5,7 @@ import type { ReceiptSnapshot } from "./receipt-view";
 import type { MaterialCountPreview } from "./cycle-count-view";
 import { varianceReason } from "./taproom-variance-view";
 import type { KegReport } from "./keg-report-view";
+import type { MaterialRequirementSnapshot } from "./planning-view";
 import type { TapInterval } from "./tap-board-state";
 
 type PurchaseOrder = {
@@ -58,11 +59,12 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
   return { state: po.status, actions, ...(po.status === "partially_received" ? { attention: ["outstanding_materials"] } : {}) };
 }
 
-type Requirement = { short: number; vendor_id: string | null; out_of_reach: boolean };
+type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label">;
 
-/** Planning and automatic drafting use the database's resolved vendor and buy-by verdict. */
+/** Planning and automatic drafting use the database's resolved vendor and buy-by verdict.
+ *  A label is never drafted here: labels are ordered from the packaging schedule. */
 export function canDraftMaterialRequirement(row: Requirement): boolean {
-  return row.short > 0 && !!row.vendor_id && !row.out_of_reach;
+  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label;
 }
 
 /** Available commitment is already net of received and on-order amounts. */

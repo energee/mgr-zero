@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import { createMDX } from "fumadocs-mdx/next";
 
 const nextConfig: NextConfig = {
+  typescript: {
+    tsconfigPath: process.env.NODE_ENV === "production" ? "tsconfig.build.json" : "tsconfig.json",
+  },
   // The icon set is one 6,000-line barrel; this keeps dev compiles from parsing it whole.
   experimental: { optimizePackageImports: ["@hugeicons/core-free-icons"] },
   // The customer guides in content/docs are rendered at /docs/<name>. The

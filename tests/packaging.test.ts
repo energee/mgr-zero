@@ -19,6 +19,7 @@ import { closeWithConfirmedMaterials } from "./packaging-fixture";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { admin, DB, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
+import { fixture as labelFixture, labelledCases } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import { shiftDays } from "@/lib/mgr/release-view";
 import type { BinMoveStock } from "@/lib/commands/inventory";
@@ -1485,5 +1486,22 @@ describe("Packaged on dates the stock (#821)", () => {
     expect(await runCommand("close_packaging_run", f.input, f.owner, execution)).toEqual(closed);
     expect(sql(`select count(*) from lots where packaging_run_id='${f.run.id}'`, true)).toEqual(["1"]);
     expect(sql(`select count(*) from inventory_movements where ref='${f.run.id}'`, true)).toEqual(["1"]);
+  });
+});
+
+// The Labels list on the Packaging page owns a brand's label need, so a run's
+// shortages leave the label out; otherwise every can run would read "Label
+// short" and "Resolve" until its label order is sent.
+describe("list_packaging_runs shortages and labels", () => {
+  it("leaves the brand's label out of a run's shortages and keeps every other material", async () => {
+    const f = await labelFixture();
+    const brand = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const labelled = await labelledCases(f, brand.brandId, 10, shiftDays(sql("select current_date", true)[0], 10));
+    const lid = await seedMaterial(f.brewery.id, { name: "Lantern lid", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: labelled.caseFormatId, lines: [{ materialId: lid, qtyPerUnit: 1 }] }, f.owner);
+    for (const reader of [f.owner, await makeStaffCtx(f.brewery.id, "brewer")]) {
+      const runs = await runCommand("list_packaging_runs", {}, reader) as { id: string; shortages: { name: string; short: number; unit: string }[] }[];
+      expect(runs.find(run => run.id === labelled.run.id)?.shortages).toEqual([{ name: "Lantern lid", short: 10, unit: "each" }]);
+    }
   });
 });

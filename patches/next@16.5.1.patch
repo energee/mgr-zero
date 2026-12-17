@@ -1,0 +1,26 @@
+diff --git a/dist/esm/lib/typescript/runTypeScriptCli.js b/dist/esm/lib/typescript/runTypeScriptCli.js
+index 5f5ed65da2acd7b6b2f29e872e835e583db69d46..3224e5189cbb156dadccde1c565e8ea1e4f7e690 100644
+--- a/dist/esm/lib/typescript/runTypeScriptCli.js
++++ b/dist/esm/lib/typescript/runTypeScriptCli.js
+@@ -8,7 +8,7 @@ export function getTypeScriptPackageInfo(baseDir) {
+     var _packageJson_bin, _Object_entries_find;
+     let packageJsonPath;
+     try {
+-        packageJsonPath = resolveFrom(baseDir, 'typescript/package.json');
++        packageJsonPath = resolveFrom(baseDir, '@typescript/native/package.json');
+     } catch  {
+         return null;
+     }
+diff --git a/dist/lib/typescript/runTypeScriptCli.js b/dist/lib/typescript/runTypeScriptCli.js
+index 4e0dd714310e588648bef4669d8604bfc8bc639e..7062b38a093e2c54d8e5eac5bfd4d76e6b109ea7 100644
+--- a/dist/lib/typescript/runTypeScriptCli.js
++++ b/dist/lib/typescript/runTypeScriptCli.js
+@@ -47,7 +47,7 @@ function getTypeScriptPackageInfo(baseDir) {
+     var _packageJson_bin, _Object_entries_find;
+     let packageJsonPath;
+     try {
+-        packageJsonPath = (0, _resolvefrom.resolveFrom)(baseDir, 'typescript/package.json');
++        packageJsonPath = (0, _resolvefrom.resolveFrom)(baseDir, '@typescript/native/package.json');
+     } catch  {
+         return null;
+     }

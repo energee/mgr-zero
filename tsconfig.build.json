@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", ".next/dev", "tests", "tests-e2e", "scripts", "vitest*.mts"]
+}

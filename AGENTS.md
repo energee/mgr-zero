@@ -51,7 +51,7 @@ Each one has cost a revert or a rework here before.
    a script, and parse-check YAML before committing. (A `sed` edit dropped a
    workflow key; a column-0 line made YAML invalid.)
 8. **Don't act on an assumed target.** Orient first (Operating loop step 0),
-   and name the diff range (`origin/main..HEAD`) before a review.
+   and name the diff range (`origin/dev..HEAD` for work PRs) before a review.
 9. **Don't file an issue unsearched.** Run
    `gh issue list --state all --search "<keywords>"` first and report
    duplicates.
@@ -70,9 +70,10 @@ Each one has cost a revert or a rework here before.
 15. **Don't guess between two readings.** If a request reads two ways,
     restate it in one line first. A request to explain gets an explanation,
     not a code change.
-16. **Don't stack PRs unasked.** Once `origin/dev` exists, start work branches
-    from it and target `dev`. Target `main` for releases from `dev`, or before
-    `dev` exists. A merge to `main` deploys production.
+16. **Agents and automation target `dev` only.** Start work branches from
+    `origin/dev`. Never push, merge or enable auto-merge to `main`, even with
+    an administrator's credentials. A human administrator releases `dev` to
+    `main` manually by PR. That merge deploys production.
 17. **Don't chain a check with a commit or push.** Never put a test, lint, or
     grep in one command with `git commit` or `git push`; run checks as
     separate steps and gate on their exit codes. (Failing tests were pushed
@@ -87,7 +88,7 @@ Each one has cost a revert or a rework here before.
     the lock.)
 20. **Don't touch an unnamed database.** Before a backup, import, or reset,
     name the target (dev `:54342`, test `:54352`, or hosted) and confirm it
-    with `docker ps` or the URL. (A test-stack database was backed up instead
+    with `bash scripts/native-db.sh status`, `docker ps` or the URL. (A test-stack database was backed up instead
     of dev.)
 
 ## Live UI development
@@ -104,8 +105,10 @@ request IDs, busy states and error recovery.
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
 (step 4), and run `bunx vitest run tests/mgr-screens.test.ts tests/theme-contrast.test.ts tests/docs.test.ts tests/api-docs.test.ts tests/guide-anchors.test.ts tests/purchasing-view.test.ts`.
-Use the local seeded accounts in README. Test roles at the actual authorization
-boundary, not by simulating what a user is allowed to see.
+Use the local seeded accounts in README only on a demo database. Never run
+`scripts/seed-dev.ts` on shared dev containing a production copy, even from an
+older branch. Test roles at the actual authorization boundary, not by simulating
+what a user is allowed to see.
 
 ## Where to look
 
@@ -120,9 +123,10 @@ boundary, not by simulating what a user is allowed to see.
 | Why v1 (`~/Repos/mgr`) was left behind | `.agents/superpowers/specs/2026-08-31-mgr-v1-review.md` |
 | Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md` |
 | Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; the public explainer is `content/docs/how-mgr-works.mdx` |
-| Plan for a shipped or in-flight feature (Sells as, Square 4-packs, table sort, QuickBooks Bills, multi-role staff, Lolev orders and history, brew-day revamp, invoice payments without QuickBooks, production needs attention, UX density and reach, data rows like Today, recipe manager, recipe brewsheet, recipe run sheet, recipe SRM, hosted latency, portal releases, Jev suggestions and use cases, near-duplicate names, material price, mash temperature and attenuation, cellar split and backdated transfers, recipe base, label orders) | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
+| Plan for a shipped or in-flight feature (Sells as, Square 4-packs, table sort, QuickBooks Bills, multi-role staff, Lolev orders and history, brew-day revamp, invoice payments without QuickBooks, production needs attention, UX density and reach, data rows like Today, recipe manager, recipe brewsheet, recipe run sheet, recipe SRM, hosted latency, portal releases, Jev suggestions and use cases, near-duplicate names, close packaging run layout, material price, mash temperature and attenuation, cellar split and backdated transfers, recipe base, label orders) | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
 | UI layout, navigation, input model (chat + forms) | Start with the live route in `app/`, its form and `components/mgr/views/`. `lib/mgr/nav.ts` owns navigation. See `docs/plans/screen-inventory-retirement.md` for cutover decisions and `README.md` for local walkthroughs. |
 | Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md`; plan: `.agents/superpowers/plans/2026-09-01-chat-notifications.md` |
+| Dreaming audit kit, calibration, dashboard | `scripts/dreaming/README.md` (prompts `investigate.md`, `verify.md`) |
 | What's done | `.agents/PROGRESS.md` (dated log) |
 | What's next | `TODO.md`; in flight is the open PR list |
 | Past decisions and lessons | `.agents/MEMORY.md` |
@@ -135,8 +139,10 @@ boundary, not by simulating what a user is allowed to see.
 
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
    Code) — report worktree, branch, status, PR base, then wait for confirmation.
-1. `bunx supabase start` must be running for the database-backed suites and
-   the dev server; those suites hit the real local database. A UI-only
+1. On Apple Silicon use `bash scripts/native-db.sh start` for dev and
+   `bash scripts/test-db.sh` for database suites. Native projects are shared
+   across worktrees. Never start Docker on their ports. On other platforms
+   use `bunx supabase start` for dev. Suites hit a real local database. A UI-only
    change needs only the pure files (see above).
 2. Find the owner of the concept in `.agents/ARCHITECTURE.md` and change it there.
    Then design the diff `/simplify` would leave alone. Step 5 is a backstop,
@@ -232,7 +238,7 @@ approval before touching anything.
 ## Working files
 
 - `scripts/worktree.sh <branch> [base]` creates `.agents/worktrees/<branch>/`, the only place for worktrees; plain `git worktree add` cannot run `vitest` or `next dev`.
-- `scripts/land-pr.sh <pr> [--merge]` lands one PR: syncs its base (`origin/dev` or `origin/main`), regenerates the migration lock and API docs, proves, pushes, waits for CI, and merges only after a `claude-code-review.yml` run whose `claude-review` job succeeded; that job fails unless the review posted its summary for the PR's head. It marks a draft ready so that runs, and waits for it before syncing. One session merges at a time.
+- `scripts/land-pr.sh <pr> [--merge]` lands work PRs into `dev` only. It syncs `origin/dev`, regenerates the migration lock and API docs, proves, pushes and waits for CI. `--merge` squashes the tested head. It marks a draft ready and waits for `claude-code-review.yml` before syncing; `claude-review` fails unless the review posted its summary for the PR's head. One session merges at a time.
 - `.claude/settings.json` is the shared allowlist: exact proof commands and plain `git fetch` only. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code.
 - `.agents/MEMORY.md`, `.agents/PROGRESS.md`, `.agents/DRIFT.md` are written by the dreaming PR (operating loop step 6). The full list of agent files is in `.agents/ARCHITECTURE.md` "Working files".
 

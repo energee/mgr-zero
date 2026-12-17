@@ -13,7 +13,7 @@ import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/
 import { getCommandDefinition, listTools } from "@/lib/commands/registry";
 import { fieldsOf, isNullable, isOptional, sampleInput } from "@/lib/mgr/api-schema";
 import "@/lib/commands/all";
-import { installDocValidation } from "./doc-validation-fixture";
+import { installMdxValidation } from "./doc-validation-fixture";
 
 const root = resolve(__dirname, "..");
 // The pages that explain the endpoint itself, in the order a caller meets them.
@@ -424,7 +424,7 @@ describe("post-merge HTTP API maintainer", () => {
       return result.stdout;
     };
     try {
-      installDocValidation(repo, "api");
+      installMdxValidation(repo);
       put("content/docs/api/orders.mdx", "# Orders\n");
       git("init", "--quiet");
       git("add", "-A");

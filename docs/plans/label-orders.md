@@ -1,7 +1,8 @@
 # Label orders from the packaging schedule
 
-Status: design approved by the owner 2026-12-15. The task list at the end
-awaits approval. No implementation code yet.
+Status: design approved by the owner 2026-12-15. Phases 1 and 2 landed
+in #2094 and #2095. Phase 3 is in progress in #2116. Tasks 1–5 below
+describe the original implementation, not work to repeat.
 
 Source: owner conversation 2026-12-15. Line numbers are from `origin/main`
 fc164f37f and may move a little.
@@ -149,6 +150,16 @@ labels are materials, and leaves them out of its own draft.
 - A beer gets a label material the first time it has a can package on an open
   packaging run. Nobody creates it by hand. It stays after the run, so a core
   beer's labels can be ordered and held between runs.
+- MGR proposes a label order only for scheduled runs. A beer that is not
+  scheduled can still have its labels ordered or counted (owner, 2026-12-16):
+  **Track labels** on the beer's page creates its label material on request
+  (Task 17). From then on it is in the material pick of a purchase order,
+  listed first for the label vendor (`vendorMaterialsFirst`), and it can be
+  counted on Materials.
+- Label materials are not created for every beer up front. Production has at
+  least 128 beers with an active can SKU and none inactive (read 2026-12-16),
+  so that would fill Materials and the purchase order pick with labels nobody
+  orders.
 - The material is a `packaging` material, base and purchase unit `each`, factor
   1, default vendor the label vendor.
 - Settings also holds one label price, typed per 1,000 labels as the vendor
@@ -156,13 +167,22 @@ labels are materials, and leaves them out of its own draft.
 - A label costs 8.25 cents at an example price of $82.50 per 1,000. `purchase_order_lines.unit_cost_cents`
   and `materials.purchase_unit_cost_cents` are whole cents today, so both
   become `numeric`. Receipts and movements already are (#495).
-- That change is its own phase. It touches the `::int` casts in
-  `create_purchase_order` (`00001_baseline.sql:5796`) and
-  `update_purchase_order` (`20261029104000_update_draft_purchase_order.sql:24`),
+- That change is its own phase. It touches the one `::int` cast of the line
+  price, in `private.insert_purchase_order_lines`
+  (`20261029104000_update_draft_purchase_order.sql:24`), which both
+  `create_purchase_order` and `update_purchase_order` call,
   the `integer` parameter of `upsert_material` (`20261128100000_material_price.sql:63`),
   the command input schemas, every view that reads either column, and the
   QuickBooks bill rounding. Contract prices stay whole cents.
-- A label's price is shown and typed per 1,000 wherever it appears.
+- A label's price is shown per 1,000 wherever it appears. Settings types it
+  per 1,000. A PO line, a receipt and the material's own price are typed per
+  label, like every other price, with the per-1,000 reading under the box
+  (Task 12). The owner chose this over typing per 1,000 there (2026-12-16).
+- Settings can also hold one quantity break: a number of labels and a lower
+  price per 1,000. The vendor counts the break across the whole order, not per
+  beer (owner, 2026-12-16). **Create label order** prices every line at the
+  break price when the order's labels add up to the break quantity or more.
+  A draft whose quantities are changed afterwards is not re-priced.
 - `brands.label_material_id` records which material is the beer's label.
 
 ### 3. Label needs use the shared math
@@ -197,20 +217,21 @@ Readers that stay on `format_bom`, because a label is not part of a format:
 
 Each packaging date with can runs shows one label line. Nothing is stored.
 
-- Upcoming runs are a flat list today (`lib/mgr/packaging-runs-view.ts:161`).
-  Only finished runs have a per-day heading. The label line needs upcoming runs
-  grouped by date, or its own short list of dates above them.
+- Upcoming runs are a flat, sortable list today
+  (`lib/mgr/packaging-runs-view.ts:161`). The dates get their own short
+  **Labels** list above it, and Upcoming keeps its columns and its sort
+  (settled 2026-12-16, Task 11).
 - What a date needs comes from its runs, through `packaging_material_plan`.
   `material_requirements` cannot give it: that view has one row per material,
   summed across every date.
-- What covers it comes from the label material's stock on hand, its sent
-  purchase orders, and any draft purchase order that holds it.
+- Use stock first, then outstanding deliveries expected by the packaging
+  date. Drafts are visible but never supply. With no vendor, hide the list.
 - Only scheduled runs count. Projected demand from unscheduled batches and
   orders still shows in Planning, and is not part of a label order.
 
 | State | The line reads |
 | --- | --- |
-| Labels are short and no PO covers them | Labels: order by Wed Dec 16, with **Create label order** |
+| Labels are short and no PO covers them | Labels: order by Wed, Dec 16, with **Create label order** |
 | The order-by date has passed | The same, marked late |
 | A draft PO holds them | Labels: PO-0003 draft, linking to it |
 | A draft PO holds them, past the order-by date | The same, marked late and not sent |
@@ -220,9 +241,9 @@ Each packaging date with can runs shows one label line. Nothing is stored.
 **Create label order** drafts one PO for the label vendor. Its expected date is
 the packaging date. A late line is still drafted.
 
-Each line is one beer. Its quantity is the labels that beer's runs need up to
-and including this date, minus labels on hand and on order, and never below
-zero. A beer packaged again on a later date is ordered with that later date.
+Each line is one beer's uncovered quantity on that date. Carry unused supply
+forward, not shortages. If Dec 23 needs 480 and Dec 30 needs 336, a delivery
+of 400 expected Dec 30 leaves 480 to order for Dec 23 and none for Dec 30.
 
 A beer whose quantity comes to zero is not left off silently. The label line
 names what covers it: labels on hand, or the earlier order still open.
@@ -261,7 +282,9 @@ with the vendor's address, a subject and the body.
 - Receiving a label order is expected before its run closes. Close refuses a
   material whose stock is short (`20260928100000_packaging_actuals.sql:118`).
 - When a sent label order for the beer is not yet received, the label line
-  names that order and links to receiving it.
+  names that order and links to receiving it. The run can still close, with
+  an explicit "Close without recording labels" (owner, 2026-12-16). Receiving
+  the order later records the labels as used on that run (Task 16).
 - When nothing was ordered through MGR, the label line records none used. Close
   wants a location and bin on every material row
   (`lib/mgr/packaging-actuals.ts:16`), so the builder settles how a row with no
@@ -279,6 +302,8 @@ Each row says what this plan does. Approving the plan approves these choices.
 | D | Does MGR order extra labels as spare? | No. The count is exactly the planned cans. The owner raises it by hand for a stock-up. |
 | E | A beer has two open runs. What does the first order hold? | Only the first run's labels. The second run is ordered with its own date. |
 | F | Do labels have to be received in MGR? | Yes, when they were ordered through MGR. Receiving is one screen, prefilled with what was ordered, and run close links to it. |
+| S | Can a run close before its label order is received in MGR? | Yes, with an explicit "Close without recording labels" (owner, 2026-12-16). Receiving the order later records those labels as used on that run. The run's lot cost does not gain the label cost. |
+| R | Is a quantity break counted per beer or per order? | Per order, as the owner said on 2026-12-16. One break, in Settings. A draft edited across the break is not re-priced; the prices are changed by hand. |
 | G | Where does a label's price come from? | One price per 1,000 labels in Settings, copied to each new label item. It can be changed on a PO line. |
 | K | Does label cost count toward the cost of the packaged beer? | Yes, when the run recorded labels used. |
 | O | What does a label cost when it was never received with a price? | Its typed price. A lot's cost uses what was paid on the last receipt (`private.material_source_cost`), and stock from an opening estimate has no receipt. Without this, every can lot of a core beer would lose its cost. |
@@ -300,7 +325,7 @@ Each phase is its own pull request, based on `main`.
 | 1 | Business-day lead time, and the Email button on any draft PO | One migration: the business-day function and the view |
 | 2 | Prices in fractions of a cent on PO lines and materials | One migration: the two columns and the functions that cast them |
 | 3 | Label vendor and label price settings, label item per beer, shared needs view, label line and Create label order on the packaging schedule | One migration |
-| 4 | Keep or discard at run close | None expected |
+| 4 | Keep or discard at run close, and labels received after their run closed | One migration |
 | 5 | Today reminder when a label order is due | One migration |
 
 Phase 1 is useful alone: a PO made by hand gets the right dates and the email.
@@ -309,8 +334,7 @@ Phase 2 is also needed by the shipping plan below.
 ## Left to the builder
 
 - The subject line of the email.
-- How the label line is laid out on phone and desktop, and whether upcoming
-  runs are regrouped by date or the dates get their own list.
+- Nothing about the Labels list's layout: Task 11 settles it.
 - The formatter for the printed beer name. `nameWithAlias` prints
   "Name · Alias" (`lib/mgr/labels.ts:56`). The order prints "Alias (Name)".
 - Planning's "N day lead" text (`lib/mgr/planning-view.ts:101`) says business
@@ -403,7 +427,7 @@ Each line has a test in the task that owns the code.
 | --- | --- | --- |
 | 1 | 1, 2, 3 | 1 then 2. Task 3 runs beside them. |
 | 2 | 4, 5 | 4 then 5. Phase 2 can be built beside Phase 1. Land them one at a time. |
-| 3 | 6 to 12 | 6, then 7 and 8 together, then 9, 10, 11. Task 12 runs beside 9 to 11. Needs Phases 1 and 2 on `main`. |
+| 3 | 6 to 12, 17, 18 | 6, then 7 and 8 together, then 9, 10, 11. Tasks 12, 17 and 18 run beside 9 to 11. Needs Phases 1 and 2 on `main`. |
 | 4 | 13, 14 | 13 then 14. Needs Phase 3. Can be built beside Phase 5. |
 | 5 | 15 | Needs Phase 3. |
 
@@ -575,8 +599,13 @@ alter table public.materials alter column purchase_unit_cost_cents type numeric;
 ```
 - Drop and recreate, unchanged, every view that reads either column. Find them
   with `pg_depend`, as `20260924180000_receipt_cost_precision.sql` did.
-- `create or replace` `create_purchase_order` and `update_purchase_order` with
-  `(l->>'unit_cost_cents')::numeric`.
+- `create or replace` `private.insert_purchase_order_lines` with
+  `(l->>'unit_cost_cents')::numeric`. It holds the only cast of the line price;
+  `create_purchase_order` and `update_purchase_order` call it and do not change.
+- `receive_purchase_order` and `correct_purchase_receipt` accept a typed cost
+  of at most four decimals instead of whole cents.
+- Both columns keep a check: zero or more, at most 2147483647, at most four
+  decimals. As `int` they had those limits for free.
 - Drop `upsert_material` and create it again with
   `p_purchase_unit_cost_cents numeric`. A changed parameter type would
   otherwise leave two overloads.
@@ -629,27 +658,43 @@ Branch `feat/label-orders`.
 ```sql
 alter table public.breweries
   add column label_vendor_id uuid,
-  add column label_price_per_1000_cents numeric check (label_price_per_1000_cents >= 0),
+  add column label_price_per_1000_cents integer check (label_price_per_1000_cents >= 0),
   add foreign key (label_vendor_id, id) references public.vendors (id, brewery_id);
 alter table public.brands
   add column label_material_id uuid unique,
   add foreign key (label_material_id, brewery_id) references public.materials (id, brewery_id);
 create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns uuid ...;
 ```
-- `ensure_brand_label` returns the brand's label material. It returns null and
-  writes nothing when the brewery has no label vendor.
-- A new label material is named `Label · <brand name>`, category `packaging`,
+- `ensure_brand_label` returns the brand's label material. A brand that already
+  has one gets it back even after the label vendor is cleared. Otherwise it
+  returns null and writes nothing when the brewery has no label vendor.
+- A new label material is named `Label · <brand name>`. When that name is
+  taken in the brewery it is `Label · <brand name> · <first 8 characters of
+  the brand's id>`, so a name never stops a packaging run. The name is display
+  only: the order prints the brand's own name. It is category `packaging`,
   base and purchase unit `each`, factor 1, default vendor the label vendor,
-  typed price `label_price_per_1000_cents / 1000`.
+  typed price `label_price_per_1000_cents / 1000.0`. The setting is whole cents
+  per 1,000, so the price per label never has more than three decimals and
+  fits Phase 2's four-decimal rule. Divide by `1000.0`: integer division would
+  price a label at 8 cents, not 8.25.
 - `private.replace_packaging_run_outputs` (latest in
-  `20261117160000_started_run_keeps_its_tank.sql`) calls it when an output's
+  `20261026130001_packaging_plan_whole_kegs.sql`) calls it when an output's
   format has `package_type = 'can'`.
 - `set_brewery_operating_defaults` (latest in
-  `20261017143500_projected_packaging_demand.sql`) gains `p_label_vendor` and
-  `p_label_price_per_1000_cents`. When the label vendor goes from null to set,
-  it calls `ensure_brand_label` for every brand on an open can run.
+  `20261017143500_projected_packaging_demand.sql`) gains three parameters,
+  each with a default: `p_label_vendor uuid default null`,
+  `p_label_price_per_1000_cents integer default null` and
+  `p_set_label boolean default false`. Drop the old signature so no overload
+  remains.
+- The two label values are written together, and only when `p_set_label` is
+  true. Then a null vendor clears the label vendor ("None"). When it is false
+  both keep their stored values, so today's callers are unchanged. The existing
+  `coalesce` keep rule cannot do this, because null has to mean "None".
+- When the label vendor goes from null to set, it calls `ensure_brand_label`
+  for every brand on an open can run.
 - It refuses a label vendor with no label price: "type the label price per
-  1,000 to set a label vendor".
+  1,000 to set a label vendor". Clearing the vendor is never refused, with or
+  without a price. Label items already made stay.
 - Both composite keys exist: every tenant table has `unique (id, brewery_id)`,
   and `breweries.portal_fulfillment_location_id` uses the same `(column, id)`
   foreign key (`00001_baseline.sql:540`).
@@ -661,7 +706,11 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   - scheduling the same brand again creates no second material;
   - a keg-only run creates none;
   - setting the label vendor afterwards backfills brands on open can runs;
-  - a label vendor with no label price is refused.
+  - a label vendor with no label price is refused;
+  - a call that leaves `p_set_label` false keeps both stored values;
+  - setting the vendor, then clearing it with `p_set_label` true and a null
+    vendor, reads back null, and a can run scheduled after that creates no
+    label material.
   Run; it fails on the missing columns.
 - [ ] Write the migration. Run `bun run migrations:lock` and the test.
 
@@ -698,7 +747,7 @@ latest definition:
 | `material_requirements`, the `req` part | Task 1's migration |
 | close cost in `close_packaging_run` | `20261117090000_split_batch_cost.sql:244` |
 | `correct_packaging_run_outputs` | `20261117090000_split_batch_cost.sql:381` |
-| `lock_packaging_materials` | `20261117090000_split_batch_cost.sql` |
+| `lock_packaging_materials` | `20261023150000_lock_retry_not_nowait.sql:35`. It reads nothing: it takes table locks, `format_bom` among them. Add `public.brands` to its lock list so a label pointer cannot change during a close. |
 
 `record_repack_impl` and the format editor keep `format_bom`.
 
@@ -717,10 +766,13 @@ Planning does not draft labels:
   some brand's `label_material_id`.
 - `draft_purchase_order_from_requirements` skips a label row with reason
   `label`, beside `no_vendor` and `out_of_reach`.
-- `toPlanningViewProps` (`lib/mgr/planning-view.ts:103`) leaves label rows out
+- `canDraftMaterialRequirement` (`lib/mgr/supply-workflow.ts:64`, from #2015)
+  is the one rule for what Planning may draft. It refuses a label row, so
+  `toPlanningViewProps` (`lib/mgr/planning-view.ts:111`) leaves label rows out
   of `draftIds`. Their detail ends "order from the packaging schedule".
 
-**More files:** `lib/mgr/planning-view.ts`, `tests/planning-view.test.ts`,
+**More files:** `lib/mgr/supply-workflow.ts` and its test,
+`lib/mgr/planning-view.ts`, `tests/planning-view.test.ts`,
 `lib/commands/purchasing.ts` (the requirements row type).
 
 - [ ] Add tests: a run of 136 Cases for a labelled brand plans 3,264 of its
@@ -730,7 +782,8 @@ Planning does not draft labels:
   `units_per_case` plans no label. Run; they fail.
 - [ ] Add cost tests. Each closes a labelled can run and asserts every output's
   `unit_cost_cents` is not null:
-  - labels received at `8.25`: the Case cost is the liquid cost plus `198`;
+  - labels received at `9.5`, which differs from the typed `8.25` so the test
+    can tell them apart: the Case cost is the liquid cost plus `228`;
   - label stock from a material count, never received: the same, from the
     typed price;
   - a label line received with no price: the same, from the typed price;
@@ -743,28 +796,148 @@ Planning does not draft labels:
 
 **Depends on:** Task 6.
 
-### Task 8: the two settings
+### Task 8: the label settings
 
 **Files**
+- Modify: the Task 6 migration
 - Modify: `lib/commands/settings.ts:122` (`BREWERY_COLUMNS`) and `:222`,
-  `app/(app)/settings/settings-form.tsx`, the settings view model
+  `lib/commands/purchasing.ts` (`list_vendors`), `app/(app)/settings/settings-form.tsx`,
+  `components/mgr/views/brewery-settings-form.tsx`, `lib/mgr/settings-view.ts`
 - Test: `tests/settings.test.ts`, `tests/settings-view.test.ts`,
   `tests/settings-field-validation.test.ts`
 - Docs: `content/docs/staff-guide.mdx`, Settings
 
 **Interfaces**
 - `set_brewery_operating_defaults` input gains `labelVendorId: string | null`
-  and `labelPricePer1000Cents: number | null`. Omitted keeps the value.
+  and `labelPricePer1000Cents: number | null`, whole cents. The two travel
+  together: send both or neither. Both omitted keeps the stored values
+  (`p_set_label` false). Both sent writes both, and a null vendor is "None".
+- The quantity break. `breweries` gains `label_break_qty integer` (`> 0`) and
+  `label_break_price_per_1000_cents integer` (`>= 0`), with a CHECK that both
+  are null or both are set. `set_brewery_operating_defaults` gains
+  `p_label_break_qty integer default null` and
+  `p_label_break_price_per_1000_cents integer default null`, written with the
+  other two label values when `p_set_label` is true. Drop the Task 6
+  signature so no overload remains.
+- The command input gains `labelBreakQty: number | null` and
+  `labelBreakPricePer1000Cents: number | null`. They are sent with the other
+  two label fields. Both null means no break. One without the other is
+  refused: "type both the break quantity and its price, or neither".
 
 - [ ] Add tests: both values save and read back; a vendor of another brewery
-  is refused; the form shows the price as dollars per 1,000, "$82.50", and
-  sends `8250`. Run; they fail.
-- [ ] Add a **Label vendor** pick of active vendors with a "None" choice, and
-  a **Label price per 1,000** money field, to the operating defaults form.
+  is refused; one of the two sent without the other is refused; a call with
+  neither keeps both; "None" clears the vendor; the form shows the price as
+  dollars per 1,000, "82.50", and sends `8250`; a break of 10,000 labels at
+  "75.00" saves and reads back as `10000` and `7500`; a break quantity with
+  no break price is refused; clearing both removes the break;
+  `list_vendors({ active: true })` leaves out an inactive vendor. Add view
+  tests for what Save still needs: "a label price per 1,000" when a vendor is
+  picked with no price; "both the break quantity and its price, or neither";
+  "a break price below the label price". Run; they fail.
+- [ ] Add the four fields to the Brewery details form, as one group of two
+  rows. **Label vendor** sits beside **Label price per 1,000 ($)**. **Break
+  quantity (labels)** sits beside **Break price per 1,000 ($)**. One line of
+  help follows: "An order of this many labels or more uses the break price."
+  The break fields are optional.
+- [ ] Say what Save still needs in `brewerySettingsReason`, so the form
+  refuses before the server does. The server refusals stay as the backstop.
 - [ ] Run `bun run docs:api`, then the three test files, `tests/api-docs.test.ts`
   and `tests/mgr-screens.test.ts`.
 
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The form | the Brewery details form and its two-column grid. There is no separate operating defaults form. | `components/mgr/views/brewery-settings-form.tsx:35` |
+| Label vendor | `E.pick` with a `{ value: "", label: "None" }` option | `components/mgr/views/sku.tsx:69` |
+| Its options | `list_vendors` with a new input `active`. A stored vendor that is no longer active is added as its own option, from the brewery's row. No filter in the page. | `lib/commands/purchasing.ts:150` |
+| Money fields | `E.edit(…, "number")` with `optionalMoneyError`, `toCents` and `dollarsInput`, at two decimals | `components/mgr/views/keg-fleet.tsx:41` |
+| Break quantity | `E.edit(…, "number", …, { min: 1, step: 1 })` | `components/mgr/views/vendor.tsx:55` |
+| Help line | `FieldDescription` with an id, passed as `aria-describedby` | `components/mgr/views/brewery-settings-form.tsx:47` |
+| Save and feedback | the form's own `E.submit` and `CommandFormMessage` | `components/mgr/views/brewery-settings-form.tsx:60` |
+
 **Depends on:** Task 6.
+
+### Task 17: labels for a beer that is not scheduled
+
+**Files**
+- Modify: the Task 6 migration
+- Modify: `lib/commands/catalog.ts` or the file that owns `get_brand` (the
+  read and the new command), `lib/mgr/brand-view.ts`,
+  `components/mgr/views/brand.tsx`, the brand page under
+  `app/(app)/catalog/brands/[id]/`, `lib/mgr/api-operations.ts`
+- Test: `tests/label-materials.test.ts`, `tests/brand-view.test.ts` or the
+  file that tests `brand-view.ts`
+- Docs: `content/docs/staff-guide.mdx`, the beer's page; `bun run docs:api`
+
+**Interfaces**
+- `public.track_brand_labels(p_brewery uuid, p_brand uuid, p_request_id uuid)
+  returns uuid`: calls `private.ensure_brand_label` and returns the label
+  material's id. It refuses with "pick a label vendor in Settings first" when
+  the brewery has none. A second call returns the same id and writes nothing.
+- Command `track_brand_labels`, input `{ brandId }`, roles `PO_ROLES`.
+- The brand read gains `label: { materialId: string; onHand: number;
+  onOrder: number } | null` and `canTrackLabels: boolean`. `canTrackLabels` is
+  true when the brewery has a label vendor, the brand has an active SKU on a
+  can format, and it has no label material. The query works this out, not the
+  page.
+
+- [ ] Add database tests: tracking creates the material with the label
+  vendor and price, linked to the brand; a second call returns the same id; no
+  label vendor is refused; another brewery's brand is refused; a sales member
+  is refused; after tracking, scheduling the beer in cans creates no second
+  material. Run; they fail.
+- [ ] Add view tests for the row's three states below. Run; they fail.
+- [ ] Add the function, the command with its `API_AREAS` rule, the two read
+  fields and the row.
+
+**The row** on the beer's page, one `E.row` titled "Labels":
+
+| State | Detail | Right side |
+| --- | --- | --- |
+| No label vendor, or no active can SKU and no label material | no row | |
+| Can track | "Not tracked. A scheduled can run starts it." | `E.act("Track labels")` for a member who can order; nothing for others |
+| Tracked | "4,000 on hand · 3,264 on order" | a link to the material's page |
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The row | `E.row(title, detail, action)` | `components/mgr/views/brand.tsx:202` |
+| Track labels | `E.act` with `onClick`, off while the command runs, and `CommandFormMessage` for a refusal | `app/(app)/planning/draft-button.tsx` |
+| Link to the material | the row's `href`, as other rows that open a record | `components/mgr/e.tsx:222` |
+
+**Depends on:** Task 6. Runs beside Tasks 9 to 12.
+
+### Task 18: a label price change reaches existing label items
+
+**Files**
+- Modify: the Task 6 migration (`set_brewery_operating_defaults`)
+- Test: `tests/settings.test.ts`
+- Docs: `content/docs/staff-guide.mdx`, Brewery details
+
+**Rule**
+- A label item takes the label price when it is made. When Settings saves a
+  different label price, every label item of the brewery whose price still
+  equals the old label price takes the new one.
+- A label item whose price was typed by hand, so it differs from the old label
+  price, keeps its price.
+- A label item is a material some brand's `label_material_id` names. The
+  price compared and written is `purchase_unit_cost_cents`, the label price
+  per 1,000 divided by `1000.0`.
+- Clearing the vendor removes inherited vendor assignments, not prices or
+  stock. Re-enabling assigns items with no vendor. Preserve explicit overrides.
+  Refuse switching or clearing while any draft contains labels. Name the PO.
+
+- [ ] Add tests: two label items at the old price and one typed by hand;
+  after saving a new label price the two hold the new price and the third is
+  unchanged; saving the same price changes nothing; another brewery's label
+  items are untouched. Run; they fail.
+- [ ] Add one `update` to `set_brewery_operating_defaults`, after it reads the
+  old price under its lock.
+- [ ] Say it in the staff guide beside the label price field.
+
+**Depends on:** Task 8. Runs beside Tasks 12 and 17.
 
 ### Task 9: what each packaging date needs
 
@@ -781,19 +954,29 @@ Planning does not draft labels:
 | --- | --- |
 | `brewery_id`, `planned_on`, `material_id`, `brand_id` | the row's key |
 | `qty_needed` | labels the date's runs plan, through `packaging_material_plan` |
-| `qty_through` | `qty_needed` summed over this material's open runs on or before `planned_on` |
-| `on_hand`, `on_order` | from `material_on_hand` and `material_on_order` |
-| `qty_to_order` | `greatest(0, least(qty_needed, qty_through - on_hand - on_order))` |
+| `qty_through` | `qty_needed` summed over this material's open runs on or before `planned_on`; null when any of those dates has a null `qty_needed` |
+| `on_hand`, `on_order` | Stock and outstanding `po_open_balances` due by this date, across vendors. Received quantities count only in stock. |
+| `available` | Stock and eligible deliveries less supply consumed by earlier dates. An unmet need stays on its own date. |
+| `qty_to_order` | `greatest(0, qty_needed - available)` when known |
 | `qty_drafted` | this material's quantity on draft POs for the label vendor whose `expected_on` is `planned_on` |
-| `draft_po_id`, `open_po_id` | the draft, and the oldest sent or partly received PO holding the material |
-| `order_by` | `add_business_days(planned_on, -lead_time_days)` of the brewery's label vendor |
-| `late` | `order_by < current_date` |
+| `draft_po_id`, `open_po_id` | The date's label draft even if the scheduled beers change, and the first delivery contributing to this beer on this date |
+| `warning_po_id`, `warning_expected_on` | When short, the first later or undated delivery. It does not suppress ordering. |
+| `due`, `late` | Order by today or earlier, and strictly before today, in the brewery's timezone. Both false without a deadline. |
+| `order_by` | `add_business_days(planned_on, -lead_time_days)` of the brewery's label vendor; null when the vendor has no lead time |
 
 A labelled beer on a can format with null `units_per_case` still gets a row,
-with `qty_needed` and `qty_to_order` null. It is never zero.
+with `qty_needed` and `qty_to_order` null. It is never zero. Every later date
+of that beer has a null `qty_through` and `qty_to_order` too: stock covers the
+earliest date first, and how much the unknown date takes is not known. A date
+with a Case run and a loose-can run of one beer has a null `qty_needed`.
 
 - Produces query `list_label_needs`, input `{}`, roles `PO_ROLES` plus
-  `brewer`, rows as above with `brandName`, `brandAlias`, `poNumber`.
+  `brewer`, rows as above with `brandName`, `brandAlias`, `draftPoNumber` and
+  `openPoNumber`. A row can hold both a draft and an earlier open order, and
+  that date's row in the Labels list names each by its own number.
+- Return `warningPoNumber` for late or undated deliveries. Use the view's
+  deadlines for the schedule and Today. Test early, on-time, late, undated
+  and partially received deliveries, reschedules and local midnight.
 
 - [ ] Write `tests/label-orders.test.ts` with these cases:
   - one beer, one run of 136 Cases: `qty_to_order` 3,264;
@@ -804,8 +987,12 @@ with `qty_needed` and `qty_to_order` null. It is never zero.
     and `open_po_id` set (review focus 4);
   - a draft for 3,168 and a need of 3,264: `qty_drafted` 3,168 and
     `qty_to_order` 3,264 (review focus 2);
-  - a date five business days out is not `late`; four is;
-  - a can format with null `units_per_case` gives a row with null `qty_needed`.
+  - a label vendor with no lead time gives a null `order_by`;
+  - a can format with null `units_per_case` gives a row with null `qty_needed`;
+  - an unknown date, then a date needing 336 with 500 on hand: the later row
+    has `qty_needed` 336 and a null `qty_through` and `qty_to_order`;
+  - one date with a Case run and a loose-can run of one beer: null
+    `qty_needed`.
   Run; it fails on the missing view.
 - [ ] Add the view and the query. Add its `API_AREAS` rule and run
   `bun run docs:api`.
@@ -835,16 +1022,29 @@ Rules:
 - One line per `label_needs` row for the date with `qty_to_order > 0`, late or
   not.
 - Each line's `unit_cost_cents` is the material's `purchase_unit_cost_cents`,
-  which may be null. Nothing else fills a PO line's price from the material
+  which may be null. The exception is the quantity break: when the brewery
+  has one and the draft's labels, summed over its lines, are at or above
+  `label_break_qty`, every line's price is
+  `label_break_price_per_1000_cents / 1000.0`. Nothing else fills a PO line's
+  price from the material
   today, and a receipt line with no cost blocks its QuickBooks bill.
 - Refuse with "no label vendor set" when there is none.
 - Refuse with "nothing to order for that date" when every row is zero.
 - Refuse with "a label order is already drafted for that date" when
   `draft_po_id` is set on any row.
+- Keep the brewery row lock through the draft check and insert. Settings
+  takes the same lock before checking for drafts. Test simultaneous requests
+  with different IDs and a vendor switch racing a draft.
 
 - [ ] Add tests for each rule, plus: the draft for 2026-12-23 holds four lines
   of 3,168, 3,168, 3,672 and 3,264; a late date still drafts; a second call
-  with the same request id returns the same PO. Run; they fail.
+  with the same request id returns the same PO. Add break tests, with a break
+  of 10,000 at `7500`: that four-line draft totals 13,272 and every line is
+  priced `7.5`; a draft of one line of 3,264 is priced `8.25`; a draft that
+  totals exactly 10,000 gets the break; with no break set the 13,272 draft is
+  priced `8.25`. Run; they fail. A database
+  test takes its packaging date from `current_date`, not a literal, so it
+  does not start failing when the literal date passes.
 - [ ] Write the function and register the command. Add its `API_AREAS` rule
   and run `bun run docs:api`.
 - [ ] Run `tests/label-orders.test.ts`, `tests/api-docs.test.ts` and
@@ -852,58 +1052,110 @@ Rules:
 
 **Depends on:** Task 9.
 
-### Task 11: the label line on the packaging schedule
+### Task 11: the Labels list on the packaging schedule
 
 **Files**
 - Create: `lib/mgr/label-orders-view.ts`, `tests/label-orders-view.test.ts`,
   `app/(app)/packaging/label-order-button.tsx`
 - Modify: `app/(app)/packaging/page.tsx`, `lib/mgr/packaging-runs-view.ts:157`,
-  `components/mgr/views/packaging-runs.tsx:100`
+  `components/mgr/views/packaging-runs.tsx:100`, `lib/commands/packaging.ts`
+  (`materialShortages`)
+- Test: the file that already tests `list_packaging_runs` shortages
 - Docs: `content/docs/staff-guide.mdx`, Packaging
+
+**Layout** (settled 2026-12-16, after the usability audit)
+
+A **Labels** section sits above Upcoming. It has one row per canning date that
+has labels to order, or a label order not yet received. A date whose labels
+are all on hand has no row. With no rows the section is not drawn. Upcoming
+keeps its columns and its sort.
+
+Each row is dense, like a row in a GitHub list:
+
+| Part | Holds |
+| --- | --- |
+| Title | the date, "Wed, Dec 23" |
+| Detail | one sentence, from the table below |
+| Right | **Create label order**, or the PO's number as a link |
+| Tone | the warning dot when late |
 
 **Interfaces**
 ```ts
-export type LabelLineView = {
-  date: string;            // ISO packaging date
-  text: string;            // the line as read
+export type LabelRowView = {
+  key: string;             // ISO packaging date
+  title: string;           // "Wed, Dec 23"
+  detail: string;
   late: boolean;
-  canDraft: boolean;       // show Create label order
-  poHref?: string;         // the draft or open PO
+  draftDate?: string;      // set when Create label order is offered
+  po?: { text: string; href: string };
 };
-export function toLabelLines(rows: LabelNeedRow[], today: string): LabelLineView[];
+export function toLabelRows(rows: LabelNeedRow[], canOrder: boolean): LabelRowView[];
 ```
+- Use the query's `late` flag rather than the browser's date.
+- `canOrder` is `canRun(ctx, "draft_label_order")`. A brewer reads the list
+  and cannot order. Without `canOrder` a row has no `draftDate` and no `po`,
+  and a row with something to order ends " · an admin or warehouse member
+  orders labels".
+- A beer whose stock on hand alone covers its need counts as on hand,
+  whatever is on order.
 
-The text for one date, by state:
+The detail for one date, by state. This table is the wording that ships. Where
+the Design section's table differs, this one wins. The first state that
+matches wins.
 
-| State | Text |
-| --- | --- |
-| Something to order, no draft | "Labels: order by Wed Dec 16" |
-| The same, late | "Labels: order was due Wed Dec 16" |
-| A draft covers it | "Labels: PO-0003 draft" |
-| A draft is short | "Labels: PO-0003 draft is short 96 for Bird #3" |
-| A sent PO covers it | "Labels: PO-0003 sent" |
-| On hand covers it | "Labels on hand" |
-| `qty_needed` is null | "Bird #3 count unknown", and no Create label order for that beer |
-| A draft covers it, past the order-by date | "Labels: PO-0003 draft, not sent · was due Wed Dec 16" |
-| Mixed | each beer's state, joined by " · ", as in "Lantern on hand · Bird #4 order by Wed Dec 23" |
+| State | Detail | Right |
+| --- | --- | --- |
+| A draft holds the date's labels | "PO-0003 draft, not sent" | PO-0003 |
+| The same, past the order-by date | "PO-0003 draft, not sent · was due Wed, Dec 16" | PO-0003 |
+| The draft is short for a beer | "PO-0003 draft has 3,168 for Bird #3 · needs 3,264" | PO-0003 |
+| Something to order | "4 beers · 13,272 labels · order by Wed, Dec 16" | Create label order |
+| The same, late | "4 beers · 13,272 labels · order was due Wed, Dec 16" | Create label order |
+| Some of the date's beers are covered | "2 of 4 beers · 6,528 labels · order by Wed, Dec 16" | Create label order |
+| A sent PO, and more to order since | "PO-0003 sent · 96 more for Bird #3 · order by Wed, Dec 16" | Create label order |
+| The label vendor has no lead time | "4 beers · 13,272 labels · set a lead time on the label vendor" | Create label order |
+| A sent PO covers it | "PO-0003 sent, not received" | PO-0003 |
+| Everything is on hand | no row | |
 
-- [ ] Write `tests/label-orders-view.test.ts`, one case per row above. Run; it
-  fails on the missing module.
-- [ ] Implement `toLabelLines`. Group upcoming runs by `planned_on` in
-  `toPackagingRunsViewProps`, each group carrying its `LabelLineView`.
-- [ ] Add the button, modelled on `app/(app)/planning/draft-button.tsx`. It
-  runs `draft_label_order` and opens the new PO.
-- [ ] Run `tests/label-orders-view.test.ts` and `tests/mgr-screens.test.ts`.
-  Check the page in the browser, phone and desktop, with a seeded label vendor
-  and two dates.
+A beer whose `qty_to_order` is null is not ordered. Its date's detail gains
+" · Bird #3: cans per case not set", and the date has a row even when nothing
+else is to order. This covers a later date of a beer whose earlier date is
+unknown.
+
+- [ ] Write `tests/label-orders-view.test.ts`: one case per row above, the
+  null `qty_needed` case, a brewer's row, and a date that is late by the
+  brewery's date but not by UTC. Run; it fails on the missing module.
+- [ ] Add a test: `list_packaging_runs` leaves a brand's label material out of
+  each run's shortages. The Labels list owns that need. Without this every
+  can run reads "Label short" and "Resolve" until its order is sent. Run; it
+  fails.
+- [ ] Implement `toLabelRows`. `toPackagingRunsViewProps` carries
+  `labels: LabelRowView[]`. Put the shortage predicate in `materialShortages`,
+  in the query.
+- [ ] Add the button. It runs `draft_label_order` and opens the new PO.
+- [ ] Run both test files and `tests/mgr-screens.test.ts`. Check the page in
+  the browser, phone and desktop, with a seeded label vendor and two dates.
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The section | `E.ttl("Labels")`, then one `E.row(title, detail, right, late ? "w" : "")` per date | `components/mgr/views/planning.tsx:39` |
+| Create label order | `E.act("Create label order", late ? "attention" : "primary", undefined, onClick, busy \|\| done)`. Not a filled `Button`: several dates would put several filled buttons on one page. While busy it reads "Creating…". | `components/mgr/e.tsx:249` |
+| The command | `useCommandAction().run("draft_label_order", { plannedOn }, …)`. It makes the request id. | `app/(app)/planning/draft-button.tsx` |
+| After success | open the new PO from the result, and latch the button off with `done` | `app/(app)/transfers/new-transfer-form.tsx:42`, `app/(app)/orders/[id]/restock/put-back-button.tsx:14` |
+| A refusal | `CommandFormMessage`, in that date's row | `components/mgr/command-form.tsx:199` |
+| PO link | `E.act("PO-0003", "primary", href)` | `components/mgr/views/packaging-runs.tsx:36` |
+| Handing the button to the view | as the Planning page hands `DraftButton` to `PlanningView` | `app/(app)/planning/page.tsx` |
 
 **Depends on:** Tasks 9 and 10.
 
 ### Task 12: label wording, names and price
 
 **Files**
-- Modify: `lib/mgr/labels.ts`, `lib/mgr/po-email.ts`,
-  `lib/commands/purchasing.ts:427`, the PO line price display
+- Modify: `lib/mgr/labels.ts`, `lib/mgr/po-email.ts`, `lib/mgr/money.ts`,
+  `lib/commands/purchasing.ts:427`, `lib/mgr/receive-po-view.ts`
+  (`poLineDetail`), `lib/mgr/new-po-view.ts`, `components/mgr/views/receive-po.tsx`,
+  `components/mgr/views/new-po.tsx`, `components/mgr/views/material.tsx`
 - Test: `tests/po-email.test.ts`, `tests/enum-labels.test.ts` or the file that
   already tests `nameWithAlias`
 - Docs: `.agents/superpowers/specs/brewing-domain.md:18`, the per-beer label row
@@ -924,13 +1176,57 @@ The text for one date, by state:
     and names the label line by `labelOrderName` plus " label";
   - the `mailto:` body round-trips for "Bird #3" (review focus 1).
   Run; they fail.
-- [ ] Implement. On a PO, a label line's price reads "$82.50 per 1,000".
+- [ ] Add tests for the price reading and the two checks:
+  - `per1000(8.25)` gives "$82.50 per 1,000", and a blank or invalid price
+    gives nothing;
+  - a PO line for a label is titled "Bird #3 label", from `labelOrderName`,
+    and its detail ends "· $75.00 per 1,000";
+  - `labelBreakNote` for a break of 10,000 at $75.00 and a label price of
+    $82.50: 9,800 labels priced 7.5 gives "9,800 labels is under the 10,000
+    break. 4 lines are priced at the break price; the regular price is $82.50
+    per 1,000."; 12,000 labels priced 8.25 gives "12,000 labels is at or over
+    the 10,000 break. 3 lines are priced above the break price of $75.00 per
+    1,000."; matching prices, or no break, give nothing;
+  - picking a label material on Edit purchase order fills Unit cost from the
+    material's typed price.
+  Run; they fail.
+- [ ] Implement:
+  - the label line's title and per-1,000 detail on the PO page;
+  - "= $82.50 per 1,000" under every box where a label's price is typed: a PO
+    line on New and Edit purchase order, Receive, Correct receipt, and the
+    label material's own price. It follows the typed value and shows nothing
+    for a blank or invalid one;
+  - the `labelBreakNote` text, as a note on a draft label order's page and on
+    Edit purchase order;
+  - Email as a button on any draft PO, so it can be tapped on a phone. On a
+    label order one line follows it: "Attach the label art in your mail
+    program and send it, then Mark sent."
 - [ ] Run the test files and `tests/purchasing-view.test.ts`. Open a drafted
   label order in the browser and follow the Email link.
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| Per-1,000 text | one formatter, `per1000`, in `lib/mgr/money.ts`. Lint lets no other module draw money. | `money` in the same file |
+| PO line title and detail | `E.row`, with the title from `labelOrderName` and the detail from `poLineDetail` | `app/(app)/purchase-orders/[id]/po-actions.tsx:54` |
+| Hint under a price box | `FieldDescription` with an id, passed to the field as `aria-describedby`. Not `E.edit`'s `note`: a number field drops it. The Receive cost field needs an `id` first. | `components/mgr/views/brewery-settings-form.tsx:47` |
+| Break note | `E.note` | `components/mgr/views/packaging-materials.tsx:45` |
+| Email button | a ghost `Button` wrapping the `mailto:` anchor with `asChild`. `E.btn` wraps a route `Link`. | `components/ui/button.tsx` |
+| The line after Email | `FieldDescription` | as above |
 
 **Depends on:** Task 6. Runs beside Tasks 9 to 11.
 
 ---
+
+### Added during Phase 3's review
+
+The review of the whole branch added four behaviors that no task above names.
+
+- **Track labels waits for a Settings save.** `track_brand_labels` takes the brewery's workflow lock before it makes the item. A label price saved at the same moment cannot leave the new item at the old price.
+- **A vendor change moves label items.** Changing the label vendor moves each label item whose default vendor is still the old vendor. An item pointed at another vendor by hand stays.
+- **A label is never short on the material plan.** `get_packaging_material_plan` keeps a label row's on-hand and on-order figures and leaves its shortage empty. The schedule sheet, the close form and chat no longer call a label short, because labels are ordered per run.
+- **A draft is matched, not linked.** Moving a run leaves its draft on the original expected date. Resolve label drafts before changing vendors.
 
 ## Phase 4: keep or discard at run close
 
@@ -955,6 +1251,18 @@ export type LabelLeftover = "keep" | "discard";
 export function labelActual(source: { qty: number }, cansPackaged: number, choice: LabelLeftover): { used: number; loss: number; unused: number };
 ```
 - `packagingActualsReady` is false while a label row has no choice.
+- `packagingCloseReason` names the missing choice: "a Keep or Discard choice
+  for Bird #3 labels".
+- Label stock in more than one bin is drawn from the fullest bin first. The
+  row asks for no location or bin.
+- **A run can close before its label order is received in MGR** (owner,
+  2026-12-16). When the beer has a sent label order that is not received and
+  no label stock, the close plan keeps the label row with
+  `openLabelPo` set. The row asks for one explicit choice, "Close without
+  recording labels", off until the person turns it on.
+  `packagingActualsReady` is false until then. The run then closes with no
+  label actual. Receiving the order later records those labels as used on
+  this run (Task 16).
 
 - [ ] Add tests:
   - 3,264 on hand, 3,200 packaged, discard: used 3,200, loss 64, unused 0;
@@ -962,7 +1270,10 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
   - 4,800 on hand, 480 packaged, keep: used 480, unused 4,320;
   - 3,000 on hand, 3,264 packaged: used 3,000, loss 0, and close succeeds
     (review focus 5);
-  - a labelled beer with no label stock closes, and its record has no label row;
+  - a labelled beer with no label stock and no open label order closes, and
+    its record has no label row;
+  - the same beer with a sent, unreceived label order is not ready until
+    "Close without recording labels" is on, and then closes with no label row;
   - a label row with no choice is not ready.
   Run; they fail.
 - [ ] Implement. Cans packaged is the run's actual output through
@@ -980,16 +1291,102 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
 - Docs: `content/docs/staff-guide.mdx`, closing a run;
   `.agents/superpowers/specs/brewing-domain.md:18`
 
-- [ ] Add view tests: a label row has no quantity inputs; it reads "About 64
-  left" before a choice; it offers Keep the rest and Discard the rest with
-  neither chosen; with `openLabelPo` and no stock it reads "PO-0003 is not
-  received" and links to that PO. Run; they fail.
-- [ ] Implement with a borderless two-way toggle, no default.
+- [ ] Add view tests:
+  - a label row has no quantity inputs and no location or bin pick;
+  - it shows its working: "4,800 on hand · 480 used · about 4,320 left";
+  - when cans outnumber labels it reads "Used 3,000, every label on hand. 264
+    cans have no label recorded.";
+  - it offers Keep the rest and Discard the rest with neither chosen;
+  - Still needed reads "a Keep or Discard choice for Bird #3 labels" until one
+    is picked;
+  - a label is not offered by Add material source;
+  - with `openLabelPo` and no stock it reads "PO-0003 is not received", and
+    offers one switch, "Close without recording labels", off. Under it:
+    "Receiving PO-0003 later records these labels as used on this run." Still
+    needed reads "receive PO-0003, or close without recording Bird #3 labels".
+    Admin and Warehouse get a link to that PO. A brewer gets no link.
+  Run; they fail.
+- [ ] Implement. The row is one line of working, the choice, and one line of
+  help: "Keep if this beer will be canned again with the same label. Discard
+  if it will not." Add one sentence to the close page's instructions: "Labels
+  have no quantity to type: pick Keep or Discard."
 - [ ] Run the test file and `tests/mgr-screens.test.ts`. Close a seeded run in
   the browser, phone and desktop, once with Keep and once with Discard, and
   read the label's stock afterwards.
 
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The row | the existing material row, without its three number fields and its picks | `components/mgr/views/packaging-materials.tsx:38` |
+| Working and help lines | `FieldDescription`, with ids the choice points at | `components/mgr/views/brewery-settings-form.tsx:47` |
+| Keep or Discard | `E.chips(["Keep the rest", "Discard the rest"], on, { onChange, label: "Leftover Bird #3 labels" })` with `on = -1` for nothing chosen. `E.chips` cannot start empty today: change its `value: arr[on]` to `value: arr[on] ?? ""` in `components/mgr/e.tsx:317`. Add no radio-group component. | `components/mgr/views/channel.tsx:50` |
+| Why Close is off | one more item in `packagingCloseReason` | `lib/mgr/close-packaging-run-view.ts:43` |
+| The unreceived order | `E.info` holding an `E.link` | `components/mgr/views/receive-po.tsx:94` |
+| Close without recording labels | `E.sw(on, label, onChange)` | `components/mgr/e.tsx:269` |
+
 **Depends on:** Task 13.
+
+### Task 16: receiving labels after their run closed
+
+The owner chose to let a run close before its label order is received
+(2026-12-16). Without this task those labels would count as on hand once
+received, and a core beer's next order would come to zero.
+
+**Files**
+- Create: `supabase/migrations/<stamp>_label_receipt_after_close.sql`,
+  `tests/label-leftovers.test.ts`
+- Modify: `lib/commands/purchasing.ts` (the receive page's read),
+  `lib/mgr/receive-po-view.ts`, `components/mgr/views/receive-po.tsx`
+- Test: `tests/purchasing-view.test.ts`
+- Docs: `content/docs/staff-guide.mdx`, receiving and closing a run
+
+**Interfaces**
+- One SQL function owns the rule,
+  `private.label_use_before_receipt(p_brewery uuid, p_material uuid)`, giving
+  `run_id` and `qty` rows. It covers the can runs of the beer whose label is
+  `p_material` that closed on or after the `ordered_on` of the oldest sent or
+  partly received PO holding that material. A run's `qty` is its cans
+  packaged minus the label consumption already linked to it. Rows with zero
+  are left out.
+- `receive_purchase_order`, after it writes a label line's receipt, takes
+  those runs oldest first. For each it writes a `consumption` movement from
+  the receiving location and bin, linked to the run through
+  `packaging_run_consumptions`, until the received quantity or the runs'
+  quantities run out.
+- The closed run's lot cost does not change. A label recorded this way is
+  stock only.
+- The receive page's read gives each label line
+  `usedBeforeReceipt: { runNumber: string; qty: number }[]`, from the same
+  function.
+
+- [ ] Add tests:
+  - an order of 3,264 is sent, the run closes without recording labels after
+    packaging 3,240 cans, and 3,264 are received: 24 are on hand, a
+    consumption of 3,240 is linked to the run, and the run's output cost is
+    unchanged;
+  - the same with only 3,000 received: none on hand and a consumption of 3,000;
+  - a second receipt of the remaining 264 records 240 more as used and leaves
+    24 on hand;
+  - a run that closed before the order was sent is not touched;
+  - a beer with no closed run receives as it does today;
+  - the receive line reads "R-0042 packaged 3,240 cans before these labels
+    were received. Receiving records 3,240 as used on that run."
+  Run; they fail.
+- [ ] Write the migration and the read. Run `bun run migrations:lock` and
+  `bun run docs:api`.
+- [ ] Run both test files, `tests/purchasing.test.ts` and `bun run test`.
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The line's note | `E.info` under that receipt line | `components/mgr/views/receive-po.tsx:94` |
+
+**Depends on:** Task 13.
+
+Leftovers from an order received after its run closed stay on hand. The
+receive form does not ask Keep or Discard.
 
 ---
 
@@ -1013,14 +1410,21 @@ date:
 | Field | Value |
 | --- | --- |
 | `reason` | `label_order_due` |
-| When | a `label_needs` row for the date has `qty_to_order > 0`, and `order_by <= current_date`. A draft does not lower `qty_to_order`, so the row stays until the order is sent. |
+| When | A `label_needs` row has `qty_to_order > 0` and `due`. A draft, late delivery or short order does not clear a remaining gap. |
 | `subject_type`, `subject_id` | `packaging_run`, the date's lowest-numbered run |
 | `safe_label` | "Labels for Dec 23" |
 | `detail` | "order by Dec 16", or "order was due Dec 16"; with a draft, "PO-0003 is drafted, not sent" |
 | `due_at` | the end of `order_by` in the brewery's time zone |
-| `href` | `/packaging` |
+| `href` | the draft PO when there is one, else `/packaging` |
 | `recipient_roles` | `admin`, `warehouse` |
 
+A second candidate covers the order that went out and was never received:
+reason `label_order_due`, when a sent or partly received PO for the label
+vendor has `expected_on <= current_date`. Its `safe_label` is "Labels for Dec
+23", its `detail` "PO-0003 sent, not received", and its `href` that PO.
+
+- [ ] Add tests: a sent label order whose expected date is today gives one
+  row naming the PO, and none once it is received.
 - [ ] Add tests: a date due today gives one row; due tomorrow gives none; a
   date with a sent order gives none; a date with an unsent draft still gives
   one, naming the draft; two beers on one date give one row; a brewer does not
@@ -1037,11 +1441,16 @@ date:
 
 ---
 
-## At launch, after Phase 3 lands
+## At launch, after Phase 4 lands
 
-These are owner steps on Production, not code:
+These are owner steps on Production, not code. They wait for Phase 4: until
+then a label is an ordinary typed row at run close. A person picks its bin
+and types the number used, or picks any bin and types zero when no labels are
+in stock (seen on the test stack, 2026-12-16).
 
 1. Settings: pick the label vendor and type the label price per 1,000.
-2. Enter one opening estimate for each core beer's labels already on the shelf,
-   with the existing material count.
+2. For each core beer with labels on the shelf: open the beer in Catalog,
+   press **Track labels**, then enter the count with the existing material
+   count. A beer already on the packaging schedule has its label item and
+   needs no press.
 3. Vendors: confirm each vendor's lead time still reads right as business days.

@@ -12,7 +12,7 @@ import { toPostedReceiptViewProps, type ReceiptSnapshot } from "@/lib/mgr/receip
 import { weeklyCount } from "./fixtures/taproom";
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
 import {
-  canReturnKegs, kegEventSetupWorkflow,
+  canDraftMaterialRequirement, canReturnKegs, kegEventSetupWorkflow,
   materialCountWorkflow, purchaseOrderWorkflow,
   receiptCorrectionIssue, supplyWorkflow, tapIntervalWorkflow, taproomCountWorkflow, taproomExpectationWorkflow,
 } from "@/lib/mgr/supply-workflow";
@@ -24,7 +24,7 @@ const gap: MaterialRequirementSnapshot = {
   material_id: "material", material_name: "Material", base_uom: "lb", purchase_uom: "bag",
   required: 20, projected: 0, on_hand: 0, on_order: 0, short: 20, purchase_units_short: 1,
   needed_by: "2026-12-20", vendor_id: "vendor", vendor_name: "Supplier", lead_time_days: 2,
-  buy_by: "2026-12-18", out_of_reach: false,
+  buy_by: "2026-12-18", out_of_reach: false, label: false,
 };
 
 describe("purchase order and receipt decisions", () => {
@@ -91,6 +91,12 @@ describe("material decisions", () => {
     expect(mixed?.attention).toEqual(["buy_by_passed", "vendor_required"]);
     expect(action(supplyWorkflow("get_material_requirements", requirements.slice(1)), "draft_purchase_order_from_requirements")?.blockedBy).toBe("no_draftable_requirements");
     expect(supplyWorkflow("get_material_requirements", [{ ...gap, short: 0 }])?.state).toBe("materials_covered");
+  });
+
+  it("never drafts a label, which is ordered from the packaging schedule", () => {
+    const label = { ...gap, material_id: "label", label: true };
+    expect(canDraftMaterialRequirement(label)).toBe(false);
+    expect(action(supplyWorkflow("get_material_requirements", [label]), "draft_purchase_order_from_requirements")?.blockedBy).toBe("no_draftable_requirements");
   });
 
   it("does not subtract open orders from a contract's already-net available commitment again", () => {

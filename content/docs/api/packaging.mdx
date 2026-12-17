@@ -330,7 +330,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of. Use list_packaging_history for closed or cancelled runs.
+Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.
 
 Takes no input.
 

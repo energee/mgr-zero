@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/land-pr.sh — land one PR: sync it with its base in its worktree,
 # prove it locally, push, wait for CI (rerunning infra-only failures), and with
-# --merge merge it. One PR per call; chain calls to land a queue in order:
+# --merge squash it into dev. One PR per call; chain calls to land a queue in order:
 #   for n in 562 570 560; do scripts/land-pr.sh $n --merge || break; done
 # --sync-only repairs branch conflicts without review, proof, push, or PR merge.
 # Run local proof and push the repaired branch before requesting review again.
@@ -28,13 +28,16 @@
 # (added as a Claude-Session trailer to both regeneration commits when set).
 set -uo pipefail
 n=${1:?usage: scripts/land-pr.sh <pr> [--merge|--sync-only]}; do_merge=${2:-}
+[[ "$n" =~ ^[0-9]+$ ]] || { echo "expected a PR number"; exit 1; }
+# Only work on a local-repository topic branch. In particular, never sync or push main.
+dev_head() {
+  gh pr view "$n" --json state,isCrossRepository,headRefName,baseRefName \
+    --jq 'select(.state == "OPEN" and .isCrossRepository == false and .baseRefName == "dev" and .headRefName != "main") | .headRefName'
+}
+b=$(dev_head) || exit 1
+[ -n "$b" ] || { echo "Only open, same-repository work PRs into dev can land"; exit 1; }
+target=origin/dev
 ROOT=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
-b=$(gh pr view "$n" --json headRefName --jq .headRefName) || exit 1
-base=$(gh pr view "$n" --json baseRefName --jq .baseRefName) || exit 1
-case "$base" in
-  main|dev) target="origin/$base" ;;
-  *) echo "unsupported PR base: $base"; exit 1 ;;
-esac
 wt=$(git -C "$ROOT" worktree list --porcelain | awk -v b="refs/heads/$b" '/^worktree/{w=$2} $0=="branch "b{print w}')
 if [ -z "$wt" ]; then
   "$ROOT/scripts/worktree.sh" "$b" "origin/$b" >/dev/null 2>&1 || exit 1
@@ -49,7 +52,7 @@ echo "== #$n $b -> $target @ $wt"
 # `claude-review` job succeeded. That job fails unless the review posted its
 # `## Code review` summary for the PR's head, so job success is the signal.
 # That workflow skips drafts, so mark the PR ready, or relabel it when no run
-# passed, then wait for the run before syncing. A PR not yet synced with main
+# passed, then wait for the run before syncing. A PR not yet synced with dev
 # still runs its old workflow, which had a second job beside claude-review;
 # that run counts too, or such a PR could never reach the sync below.
 reviewed() {
@@ -61,7 +64,7 @@ reviewed() {
 }
 running() { [ -n "$(gh run list --workflow claude-code-review.yml --branch "$b" --json status --jq '.[]|select(.status!="completed")|.status')" ]; }
 # Exempt, as the workflow skips them: bot PRs, and PRs editing the workflow
-# itself (claude-code-action refuses a workflow file that differs from main's).
+# itself (claude-code-action refuses a workflow file that differs from dev's).
 gated=$(gh pr view "$n" --json author --jq '.author.is_bot|not') || exit 1
 gh pr diff "$n" --name-only | grep -qx .github/workflows/claude-code-review.yml && gated=false
 if [ "$do_merge" != --sync-only ] && [ "$gated" = true ] && ! reviewed; then
@@ -93,7 +96,7 @@ bun run migrations:lock || exit 3
 bun run docs:api || exit 3
 if [ -n "$(git status --porcelain)" ]; then
   git add -A supabase/migrations.lock.json content/docs || exit 3
-  git commit -q -m "chore: regenerate migration lock and API reference after syncing $base${CLAUDE_SESSION_URL:+
+  git commit -q -m "chore: regenerate migration lock and API reference after syncing dev${CLAUDE_SESSION_URL:+
 
 Claude-Session: $CLAUDE_SESSION_URL}" || exit 3
 fi
@@ -136,32 +139,47 @@ fi
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$b")" ] || { echo "push did not land"; exit 5; }
 head=$(git rev-parse HEAD); echo "pushed $head"
 
-# Checks that have not registered yet cannot fail, so wait for this commit's run.
-ci_run() { gh run list --workflow ci.yml --branch "$b" --limit 10 --json headSha --jq "[.[]|select(.headSha==\"$head\")]|length"; }
-for _ in $(seq 40); do [ "$(ci_run)" != 0 ] && break; sleep 15; done
-[ "$(ci_run)" != 0 ] || { echo "no CI run for $head"; exit 8; }
+# A run may be registered before any checks appear on the PR.
+for attempt in {1..40}; do
+  run=$(gh run list --workflow ci.yml --event pull_request --branch "$b" --commit "$head" \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty') || exit 1
+  [ -z "$run" ] || break
+  [ "$attempt" = 40 ] || sleep 15
+done
+[ -n "$run" ] || { echo "no CI run for $head"; exit 8; }
 
 for attempt in 1 2 3; do
-  gh pr checks "$n" --watch --interval 30 >/dev/null 2>&1
-  # Vercel previews are manual; CI is the merge gate.
-  bad=$(gh pr checks "$n" 2>/dev/null | awk -F'\t' '$2=="fail" && $1!="Vercel"{print $1" "$4}')
-  [ -z "$bad" ] && break
-  run=$(echo "$bad" | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)
-  failed=$([ -n "$run" ] && gh run view "$run" --log-failed 2>/dev/null)
-  # Rerun only when the failure is infra (Docker Hub rate limit, port clash, container start).
-  if [ "$attempt" -lt 3 ] && echo "$failed" | grep -qE "toomanyrequests|port is already allocated|failed to start container" \
-     && ! echo "$failed" | grep -qE "AssertionError| FAIL "; then
-    echo "infra failure, rerunning $run"; gh run rerun "$run" --failed >/dev/null; sleep 60; continue
+  if gh run watch "$run" --exit-status --interval 30 >/dev/null; then
+    passed=$(gh run view "$run" --json headSha,conclusion,jobs \
+      --jq ".headSha == \"$head\" and .conclusion == \"success\" and any(.jobs[]; .name == \"test\" and .conclusion == \"success\")") || exit 1
+    [ "$passed" = true ] || { echo "CI run $run did not pass test for $head"; exit 4; }
+    break
   fi
-  echo "CI FAIL:"; echo "$bad"; exit 4
+  # Rerun only when the failure is infra (Docker Hub rate limit, port clash, container start).
+  failed=$(gh run view "$run" --log-failed) || exit 4
+  if [ "$attempt" -lt 3 ] && grep -qE "toomanyrequests|port is already allocated|failed to start container" <<< "$failed" \
+     && ! grep -qE "AssertionError| FAIL " <<< "$failed"; then
+    echo "infra failure, rerunning $run"
+    gh run rerun "$run" --failed || exit 4
+    sleep 60
+    continue
+  fi
+  echo "CI failed: gh run view $run"; exit 4
 done
+# Preserve the other PR checks without requiring a manual Vercel preview.
+bad=$(gh pr view "$n" --json statusCheckRollup --jq '
+  .statusCheckRollup[] | select((.name // .context) != "Vercel")
+  | (.conclusion // .state) as $status
+  | select($status != "SUCCESS" and $status != "SKIPPED" and $status != "NEUTRAL")
+  | .name // .context') || exit 1
+[ -z "$bad" ] || { echo "PR checks not green: $bad"; exit 4; }
 echo "CI green"
 
 if [ "$do_merge" = --merge ]; then
-  git fetch -q origin
-  [ "$(gh pr view "$n" --json baseRefName --jq .baseRefName)" = "$base" ] || { echo "PR base changed; rerun"; exit 6; }
+  git fetch -q origin || exit 6
   # db push applies migrations in timestamp order: a migration landing on the base after
   # this sync must be merged in (and this PR's timestamp checked) before merging.
-  git diff --quiet "HEAD...$target" -- supabase || { echo "$base gained supabase changes since sync; rerun"; exit 6; }
-  gh pr merge "$n" --merge --match-head-commit "$head" && gh pr view "$n" --json state --jq .state
+  git diff --quiet "HEAD...$target" -- supabase || { echo "dev gained supabase changes since sync; rerun"; exit 6; }
+  [ "$(dev_head)" = "$b" ] || { echo "PR no longer eligible to land into dev"; exit 6; }
+  gh pr merge "$n" --squash --match-head-commit "$head" && gh pr view "$n" --json state --jq .state
 fi

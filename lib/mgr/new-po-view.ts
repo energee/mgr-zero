@@ -1,8 +1,10 @@
 // lib/mgr/new-po-view.ts — view-model for New PO and Edit PO, its per-line
 // field errors, its Expected prefill and the note saying where it came from,
-// line and PO totals, and what its Save draft still needs.
+// line and PO totals, what its Save draft still needs, and how its label lines
+// start and read against the label quantity break.
 import { addBusinessDays } from "@/lib/mgr/business-days";
-import { decimalsError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { centsPer1000, decimalsError, dollarsInput, per1000, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { fromPacks } from "@/lib/mgr/pack-qty";
 import { plural } from "@/lib/mgr/plural";
 import { MATERIAL_QTY_MAX, numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -21,13 +23,16 @@ export type NewPoViewModel = {
   title?: string;
   vendor: string;
   vendors: { id: string; name: string }[];
-  materials: { id: string; name: string; purchase_uom: string; lot_tracked: boolean }[];
+  /** `label`: the material is a beer's label (list_materials), so its cost box shows the price per 1,000. */
+  materials: { id: string; name: string; purchase_uom: string; purchase_uom_factor?: number; lot_tracked: boolean; label?: boolean }[];
   expected: string;
   /** Under Expected, while it still holds the vendor's lead-time prefill (leadTimeNote). */
   expectedNote?: string;
   /** The brewery's day (breweryDate), so a past Expected date warns. */
   today?: string;
   lines: NewPoLineView[];
+  /** Edit PO's note that its label lines are priced against the quantity break (labelBreakNote). */
+  breakNote?: string;
 };
 
 /** Expected once a vendor is picked: the brewery's `today` plus the vendor's
@@ -48,6 +53,41 @@ export function leadTimeNote(today: string, expected: string, vendor: { name: st
  *  contract cost, which is "" without one. */
 export function costOnMaterialPick(cost: string, oldContractCost: string, newContractCost: string): string {
   return cost === "" || cost === oldContractCost ? newContractCost : cost;
+}
+
+/** The cost a line starts at for a material: the price of the one contract in force (onlyActiveContract), else,
+ *  for a beer's label, the label's own typed price, else blank. Other materials start blank without a contract. */
+export function prefillCost(contractCents: number | null | undefined, material: { label?: boolean; purchase_unit_cost_cents: number | null } | undefined): string {
+  return dollarsInput(contractCents ?? (material?.label ? material.purchase_unit_cost_cents : null));
+}
+
+/** The brewery's label prices (get_brewery), all in whole cents per 1,000 labels; the break is both or neither. */
+export type LabelPrices = { label_price_per_1000_cents: number | null; label_break_qty: number | null; label_break_price_per_1000_cents: number | null };
+
+/** A note when an order's label lines are priced against the quantity break, counted across every label line as
+ *  the vendor counts it: under the break, the lines priced at the break price; at or over it, the lines priced
+ *  above it. Undefined with no break, or when every label line's price matches its side of the break.
+ *  Quantities and costs are in purchase units. An unpriced line counts toward the break but not as mispriced. */
+export function labelBreakNote(prices: LabelPrices, lines: { qty: number; costCents: number | null | undefined; label?: boolean; factor?: number }[]): string | undefined {
+  const { label_price_per_1000_cents: regular, label_break_qty: breakQty, label_break_price_per_1000_cents: breakPrice } = prices;
+  if (regular === null || breakQty === null || breakPrice === null) return undefined;
+  let total = 0, atBreak = 0, aboveBreak = 0;
+  for (const { label, qty, costCents, factor = 1 } of lines) {
+    if (!label) continue;
+    if (Number.isFinite(qty)) total = fromPacks(qty, total, factor);
+    const price = centsPer1000(costCents, factor);
+    if (price === breakPrice) atBreak++;
+    if (price !== undefined && price > breakPrice) aboveBreak++;
+  }
+  const under = total < breakQty;
+  const count = under ? atBreak : aboveBreak;
+  if (!count) return undefined;
+  const lead = `${total.toLocaleString("en-US", { maximumFractionDigits: 4 })} labels is`;
+  const at = `the ${breakQty.toLocaleString("en-US")} break`;
+  const linesPriced = `${plural(count, "line")} ${count === 1 ? "is" : "are"} priced`;
+  return under
+    ? `${lead} under ${at}. ${linesPriced} at the break price; the regular price is ${per1000(regular / 1000)}.`
+    : `${lead} at or over ${at}. ${linesPriced} above the break price of ${per1000(breakPrice / 1000)}.`;
 }
 
 /** A line's amount in cents (quantity × unit cost), or undefined until both are typed and valid. */

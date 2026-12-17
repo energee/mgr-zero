@@ -8,6 +8,27 @@ export function seedRequestId(step: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
+export const workflowBrewery = {
+  id: seedRequestId("brewery"), name: "Demo Brewing — Local Workflows", settings: { local_demo_seed: DEMO_SEED },
+};
+export const originalBrewery = {
+  id: seedRequestId("original-brewery"), name: "Demo Brewing", settings: { local_demo_seed: `${DEMO_SEED}:original-login` },
+};
+
+/** Only an empty database or a partial run of this seed is safe to populate. */
+export function existingSeedBreweries(rows: { id: string; name: string; settings: unknown }[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const expected = [workflowBrewery, originalBrewery].find(b => b.id === row.id);
+    const settings = row.settings as Record<string, unknown> | null;
+    if (!expected || row.name !== expected.name || settings?.local_demo_seed !== expected.settings.local_demo_seed) {
+      throw new Error("Refusing to seed demo data: local dev contains a non-demo brewery. Use a separate, empty dev database.");
+    }
+    ids.add(row.id);
+  }
+  return ids;
+}
+
 /** Never adopt an unrelated account or silently change its demo role. */
 export function assertSeedUserOwnership(user: { app_metadata: Record<string, unknown> }, seed: string, role: string): void {
   if (user.app_metadata.local_demo_seed !== seed) throw new Error("Existing account is not owned by this local demo seed");

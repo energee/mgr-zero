@@ -27,10 +27,17 @@ Requires Node.js 24.x and Bun 1.3.x. The repository pins Node in `.node-version`
 and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
-`bunx tsc --noEmit` uses TypeScript 7 through the `@typescript/native` alias.
-ESLint and Next.js tooling still need the TypeScript
-6 compiler API, supplied by Microsoft's `@typescript/typescript6` compatibility
-package under the `typescript` name. It uses the official npm tarball because
+`bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
+`next build` uses `tsconfig.build.json` to check the app and generated route
+types without the test suites or development scripts. Both use native
+TypeScript 7 through the `@typescript/native` alias. Next resolves its CLI
+from the `typescript` package rather than the `tsc` on `PATH`, so Bun patches
+that lookup. When upgrading Next, carry the patch forward until Next resolves
+the native alias itself.
+
+ESLint and tools that parse TypeScript still need the TypeScript 6 compiler
+API, supplied by Microsoft's `@typescript/typescript6` compatibility package
+under the `typescript` name. It uses the official npm tarball because
 Bun 1.3.10 resolves the nested npm alias back to the compatibility package
 when the compatibility package itself is installed through an npm alias.
 See [Microsoft's side-by-side guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
@@ -43,11 +50,17 @@ track it. During dependency review, check
 Update that URL and `bun.lock` together; retain the tarball workaround until
 Bun can resolve the compatibility package's nested alias correctly.
 
+On Apple Silicon (macOS 14+), use the [native Supabase runtime](https://supabase.com/docs/guides/local-development/docker-and-native-runtimes).
+It needs `tar`, `jq` and network access on first use, not Docker Desktop.
+Use a trusted, single-user Mac: services listen on `127.0.0.1`, but local
+processes can access the native database administrator role without a password.
+This is separate from MGR sign-in. On other platforms use Docker.
+
 Local Supabase runs on non-default ports (54341/54342/54343) configured
 in the committed `supabase/config.toml`. These ports are used by every
 developer and in CI — they were chosen to avoid colliding with a
 default-port Supabase project running alongside locally. Verify the live
-values with `bunx supabase status`:
+values with `bash scripts/native-db.sh status` (Docker: `bunx supabase status`):
 
 ```
 API URL:  http://127.0.0.1:54341
@@ -62,9 +75,10 @@ automatically adapts to the values in `config.toml`.
 ### Setup
 
 ```bash
-bun install
-bunx supabase start        # starts the local Postgres/Auth/Studio stack
-bunx supabase status -o env | node scripts/supabase-env.mjs > .env.local
+bun install --frozen-lockfile
+bash scripts/native-db.sh start
+# First setup only. Never overwrite a worktree's shared environment file.
+bash scripts/native-db.sh env | node scripts/supabase-env.mjs > .env.local
 ```
 
 The mapper converts the Supabase CLI's local key labels into the application's
@@ -83,9 +97,12 @@ host needs no matching `APP_URL`.
 `development` (`lib/env/server-parser.ts`). Vercel sets it on deploys; locally
 it is normally absent.
 
-For local development, confirm the dev stack (API `:54341`, database `:54342`) with
-`docker ps`. On a new installation apply migrations first. To populate or resume
-the fictional brewery without resetting an existing database:
+First start applies migrations. Use `bash scripts/native-db.sh migrate` to
+apply newer migrations to the shared dev stack after coordinating with other
+worktrees. Confirm dev (API `:54341`, database `:54342`) before seeding.
+Skip the seed on a shared database with real brewery data. The walkthrough seed
+only runs on an empty dev database or one containing its own demo breweries.
+To populate or resume the fictional walkthrough:
 
 ```bash
 bun --env-file=.env.local scripts/seed-dev.ts
@@ -107,15 +124,95 @@ only. The original `dev@mgr.local` account is separate from these walkthroughs.
 Staff sign in at `/login`. These are real memberships. Changes persist; seeding
 again does not rewind a walkthrough. The seed does not connect external providers.
 
+### Refresh an existing local copy from production
+
+On a trusted Mac only, pause writes in all worktrees and run `bun run db:sync`.
+This **replaces local business data** for the matching brewery on native dev
+(`127.0.0.1:54342`), not the separate walkthrough brewery or test database.
+It requires `pg_dump`, Supabase CLI login, the main checkout linked to production
+and an existing `dev@mgr.local` admin for that brewery.
+Migration histories can differ. Sync compares the copied columns on each business
+table, including types, identity columns and references to Auth users. If those
+differ, it names the incompatible table and stops before replacing local data.
+Align that table and retry. Sync never applies migrations.
+A private pre-refresh database backup is saved under `~/.supabase/mgr-local/`.
+Treat both the backup and local customer records as confidential.
+
+The CLI reads a single-brewery snapshot in a read-only query. Local accounts,
+memberships, brewery settings, integrations and delivery queues stay local.
+Staff references in copied records point to the local developer, not production
+accounts. Storage files and cached label images are not refreshed. A missing
+reference or failed import rolls back the replacement. Sign in as `dev@mgr.local`
+to see the refreshed data.
+
+### Shared local stacks
+
+Every checkout uses the same two native projects under `~/.supabase/mgr-local/`.
+The launcher enables experimental mode only for its own commands, pins service
+versions from `supabase/supabase.lock`, and checks loopback addresses and ports.
+Postgres stays up. Other services start on demand and sleep when idle.
+Coordinate with other worktrees before stopping a stack or changing its config.
+Use the scripts, not bare `supabase start` or `db reset` from a worktree.
+
+```bash
+bash scripts/test-db.sh          # prepare the disposable test database
+bash scripts/native-db.sh stop-test
+bash scripts/native-db.sh stop   # stop dev; both stops keep data
+```
+
+From an older worktree, borrow the updated launcher with
+`bash /path/to/updated-checkout/scripts/test-db.sh --here`. It uses the
+current worktree's migrations, templates, config and test environment.
+Do not run an older Docker-based test or landing script alongside native.
+On macOS Docker can publish a wildcard listener even while native owns
+the same port on loopback. Stop the conflicting containers before testing.
+
+Docker and native have separate data and cannot share the same ports.
+Before switching, back up the databases and Storage. Starting native does
+**not** import Docker data. To keep existing Docker containers for rollback,
+record the running IDs for each project and stop only those containers:
+
+```bash
+docker ps -q --filter label=com.supabase.cli.project=mgr > ~/.mgr-dev-containers
+docker ps -q --filter label=com.supabase.cli.project=mgr_test > ~/.mgr-test-containers
+xargs docker stop < ~/.mgr-dev-containers
+xargs docker stop < ~/.mgr-test-containers
+```
+
+For rollback, back up any newer native changes, stop both native stacks as
+above, then `xargs docker start < ~/.mgr-dev-containers` and
+`xargs docker start < ~/.mgr-test-containers`. This resumes the old data,
+not changes made on native. Docker's published ports may be LAN-accessible.
+Never use `supabase stop --no-backup` to free memory.
+
+For a new Docker installation use `bunx supabase start` and
+`bunx supabase status -o env | node scripts/supabase-env.mjs > .env.local`.
+On Apple Silicon set `export MGR_TEST_RUNTIME=docker` in each shell using
+Docker tests. Unset it to return to native. CI stays on Docker.
+
 Working in a worktree: create it with `scripts/worktree.sh <branch> [base]`.
 It checks out `.agents/worktrees/<branch>`, symlinks the gitignored
 `.env.local` and `.env.test.local` from the main checkout, and runs
-`bun install`. A plain `git worktree add` has neither, so Supabase calls fail
-with `supabaseKey is required`.
+`bun install`. For Orca or direct Git creation, enable the same environment
+links once per trusted clone (Git 2.54+). Run this from the updated checkout:
+
+```bash
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+install -m 700 scripts/worktree-env.sh "$common/mgr-worktree-env.sh"
+git config --local hook.mgr-env.command 'bash "$(git rev-parse --path-format=absolute --git-common-dir)/mgr-worktree-env.sh"'
+git config --local hook.mgr-env.event post-checkout
+```
+
+New checkouts under `.agents/worktrees/` then inherit the main checkout's
+environment files when it points at `http://127.0.0.1:54341`, even on older
+branches. Existing files and ordinary branch switches are left alone. Only
+use this for trusted branches: the links share **all** variables in those files.
+Run `bun install --frozen-lockfile` if needed. The hook does not start, reset,
+seed or sync a database. To disable it, run `git config --local --remove-section hook.mgr-env`.
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes
-the PR base (`origin/dev` or `origin/main`) and regenerates the migration lock and API reference. Non-lock
+`origin/dev` and regenerates the migration lock and API reference. Non-lock
 conflicts remain in progress for manual resolution. This mode does not run
 proof, push, or merge the PR; normal landing still requires review and CI.
 
@@ -152,8 +249,8 @@ throwaway one**: `bash scripts/test-db.sh` starts a second stack (project
 `mgr_test`, config in `tests/supabase/`, API 54351 / DB 54352, same baseline
 via a migrations symlink), resets its database, and writes `.env.test.local`,
 which vitest pins over inherited Bun/app settings. Local tests fail before setup unless this file names localhost ports 54351/54352 and test credentials. Re-run the script after adding a
-migration; it resets automatically when the migrations change. The app stack (`bunx supabase start`,
-5434x) is never touched by tests, so the brewery you are clicking in `next dev`
+migration; it resets automatically when the migrations change. The app stack
+(5434x) is never touched by tests, so the brewery you are clicking in `next dev`
 survives a test run and stale test rows (see `chat-jobs`) cannot pile up there.
 Without `.env.test.local`, local vitest refuses to run. CI keeps its separately provisioned disposable configuration.
 
@@ -246,8 +343,10 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
-Batch changes with **any work branch → `dev` → `main`**. Only `main` triggers automatic
-Vercel deployments. PRs still run CI. See [branch setup, manual previews and
+Bots, Actions and `scripts/land-pr.sh <pr> --merge` target `dev` only. Work PRs
+squash into `dev`. A human administrator releases `dev` to `main` by manually
+merging a PR. Only `main` triggers automatic Vercel deployments. PRs still run CI.
+See [branch setup, manual previews and
 releases](docs/operations/hosted-config.md#git-deployments).
 
 Hosted deployments exist; this does not establish release readiness. See the

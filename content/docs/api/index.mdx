@@ -167,11 +167,22 @@ await command(breweryId, "record_movement", input, requestId, expectedContext, {
 });
 ```
 
-The customer portal's invoice-payment handoff is a session-authenticated `GET`
-instead of a registered operation. It authorizes one current live invoice only
+The customer portal's invoice-payment handoff is a session-authenticated
+`POST /portal/invoices/{id}/pay`, not a `GET` or a registered operation.
+Use the portal cookie session, not the command API's bearer-token envelope.
+A supplied `Origin` must match the request's origin or the configured `APP_URL`
+origin; a mismatch returns `403` before authentication or provider work.
+An omitted `Origin` is permitted. A signed-out request redirects with `303` to
+portal sign-in; a signed-in account without customer membership redirects with
+`303` to `/no-membership`. An inaccessible invoice returns `404`.
+The handoff authorizes one current live invoice only
 when QuickBooks has reported a positive balance, reads its payment link on the
-server, rechecks the balance and access, and redirects without returning or
-storing that bearer link in the command API. A zero or unknown current balance
+server, rechecks the balance and access, and redirects with `302` to the
+allowlisted provider payment page without returning or storing that bearer link
+in the command API. Unavailable payment redirects with `303` to
+`/portal/invoices/{id}?payment=unavailable`. App redirects use the configured
+`APP_URL`, not the request Host. Responses prevent caching and set
+`Referrer-Policy: no-referrer`. A zero or unknown current balance
 leaves payment unavailable; a reopened invoice with a positive balance remains
 eligible, unless a sync stopped reading it 90 days after first seeing it paid,
 voided, or deleted; a live sync without cash-paid status clears its payment-confirmation
@@ -187,7 +198,7 @@ are rejected before admission. Wait a minute before reopening the invoice and
 trying again; no payment is submitted by a denied handoff. Provider errors are
 logged only as a safe classification, never raw credentials or bearer links.
 
-The public website-menu feed is the other narrow `GET` exception:
+The public website-menu feed is a narrow read-only `GET` endpoint:
 `/api/public/menus/{publicId}`. Its opaque id selects one configured POS
 location, and the response contains only its location name, a deterministic
 `version`,
@@ -358,6 +369,7 @@ The matrix shows which roles may call each operation.
 | `disconnect_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |
 | `disconnect_qbo` | Team & brewery settings | ✓ |  |  |  |  |  |
 | `disconnect_square` | Team & brewery settings | ✓ |  |  |  |  |  |
+| `draft_label_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
 | `draft_purchase_order_from_requirements` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
 | `file_compliance_report` | Compliance | ✓ | ✓ |  |  |  |  |
 | `find_similar_names` | Customers | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -368,6 +380,7 @@ The matrix shows which roles may call each operation.
 | `get_beer_overview` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `get_bin_move_stock` | Inventory & locations | ✓ |  | ✓ |  |  |  |
 | `get_bin_on_hand` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
+| `get_brand_label` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
 | `get_brand_recipe_cost` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
 | `get_brew_day` | Production | ✓ |  |  | ✓ |  |  |
 | `get_brew_day_plan` | Production | ✓ |  |  | ✓ |  |  |
@@ -461,6 +474,7 @@ The matrix shows which roles may call each operation.
 | `list_invoices` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
 | `list_keg_events` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
 | `list_keg_pools` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |
+| `list_label_needs` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
 | `list_locations` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `list_lots` | Compliance | ✓ | ✓ |  |  |  |  |
 | `list_material_costs` | Purchasing & materials | ✓ |  |  | ✓ |  |  |
@@ -620,6 +634,7 @@ The matrix shows which roles may call each operation.
 | `tap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
 | `trace_lot` | Compliance | ✓ | ✓ |  |  |  |  |
 | `trace_material_lot` | Compliance | ✓ | ✓ |  |  |  |  |
+| `track_brand_labels` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
 | `unlink_chat_user` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `update_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |
 | `update_brewery` | Team & brewery settings | ✓ |  |  |  |  |  |

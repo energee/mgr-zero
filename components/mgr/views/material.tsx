@@ -2,12 +2,13 @@
 // the pack size, is the word one purchase unit is sold by (bag, box…); it offers
 // None only until a word is saved, because a saved word cannot be cleared.
 // Price per purchase unit is the typed price a recipe costs the material at
-// until a purchase order receipt gives a cost.
+// until a purchase order receipt gives a cost. A label's price per 1,000 shows under the box.
 import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";
 import { NONE } from "@/components/ui/select";
 import { PACK_NAMES } from "@/lib/mgr/enums";
 import type { MaterialViewModel } from "@/lib/mgr/material-view";
+import { per1000Hint } from "@/lib/mgr/money";
 import { sentenceCase } from "@/lib/mgr/labels";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
@@ -70,6 +71,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
     ...(model.soldBySaved ? [] : [{ value: NONE, label: "None" }]),
     ...PACK_NAMES.map(value => ({ value, label: sentenceCase(value) })),
   ];
+  const priceHint = model.label ? per1000Hint(model.price ?? "", Number(model.baseUnits)) : undefined;
   const changeSoldBy = controls.soldBy
     ? (value: string) => controls.soldBy?.(value === NONE ? "" : value)
     : undefined;
@@ -100,9 +102,13 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
       {ALPHA_KINDS.has(model.kind.toLowerCase())
         ? E.edit("Alpha acid % · optional", model.alphaAcid ?? "", "number", undefined, { onChange: controls.alphaAcid, min: 0.01, max: 30, step: 0.01, inputMode: "decimal" })
         : null}
-      {E.edit("Price per purchase unit ($) · optional", model.price ?? "", "number", undefined, {
-        onChange: controls.price, min: 0, step: "any", inputMode: "decimal", error: model.priceError,
-      })}
+      <div className="flex min-w-0 flex-col gap-2">
+        {E.edit("Price per purchase unit ($) · optional", model.price ?? "", "number", undefined, {
+          id: "material-price", onChange: controls.price, min: 0, step: "any", inputMode: "decimal", error: model.priceError,
+          "aria-describedby": priceHint ? "material-price-per1000" : undefined,
+        })}
+        {priceHint && <FieldDescription id="material-price-per1000">{priceHint}</FieldDescription>}
+      </div>
       {E.info("Recipes cost this material at its last purchase order receipt. Until it has one, they use this price.")}
       {pick(
         "Default vendor · optional",
