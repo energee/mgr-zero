@@ -27,7 +27,7 @@ export function afterReceipt(onHand: number, delivered: number) {
   const config = '.github/dreaming-calibration.json';
   const history = existsSync(config) ? JSON.parse(readFileSync(config, 'utf8')) : [];
   for (const { commit, source, range: [start, end], path, name, lines, rules, severity } of history) {
-    if (!/^[a-f0-9]{40}$/.test(commit) || !/^[\w-]+\.ts$/.test(path) || Object.hasOwn(files, path)) throw new Error('Invalid replay source');
+    if (!/^[a-f0-9]{40}$/.test(commit) || !/^[\w-]+\.(?:tsx?|sql)$/.test(path) || Object.hasOwn(files, path)) throw new Error('Invalid replay source');
     const blob = execFileSync('git', ['show', `${commit}:${source}`], { encoding: 'utf8' }).split('\n');
     if (!(start >= 1 && end >= start && end <= blob.length)) throw new Error('Invalid replay range');
     files[path] = blob.slice(start - 1, end).join('\n') + '\n';
@@ -46,7 +46,8 @@ export function afterReceipt(onHand: number, delivered: number) {
   git('update-index', '--add', '--', ...Object.keys(files));
   git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-m', 'Source snapshot'));
   mkdirSync(join(dir, '.github'));
-  writeFileSync(join(dir, '.github/dreaming.json'), JSON.stringify({ limit: Object.keys(files).length, extensions: ['.ts'] }));
+  // Every file in this isolated commit is required evidence, including supporting excerpts.
+  writeFileSync(join(dir, '.github/dreaming.json'), JSON.stringify({ limit: Object.keys(files).length }));
   return { cases, controls: ['warehouse.ts'] };
 }
 
