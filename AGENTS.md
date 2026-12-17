@@ -103,8 +103,10 @@ request IDs, busy states and error recovery.
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
 (step 4), and run `bunx vitest run tests/mgr-screens.test.ts tests/theme-contrast.test.ts tests/docs.test.ts tests/api-docs.test.ts tests/guide-anchors.test.ts tests/purchasing-view.test.ts`.
-Use the local seeded accounts in README. Test roles at the actual authorization
-boundary, not by simulating what a user is allowed to see.
+Use the local seeded accounts in README only on a demo database. Never run
+`scripts/seed-dev.ts` on shared dev containing a production copy, even from an
+older branch. Test roles at the actual authorization boundary, not by simulating
+what a user is allowed to see.
 
 ## Where to look
 

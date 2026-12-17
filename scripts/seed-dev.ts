@@ -5,7 +5,9 @@ import type { Database } from "@/lib/supabase/database";
 import { unwrap, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { readServerEnv } from "@/lib/env/server-parser";
 import { assertLocalSeedUrl } from "@/scripts/seed-dev-url";
-import { assertSeedUserOwnership, DEMO_SEED, findUserByEmail, seedRequestId } from "@/scripts/seed-dev-user";
+import {
+  assertSeedUserOwnership, DEMO_SEED, existingSeedBreweries, findUserByEmail, originalBrewery, workflowBrewery,
+} from "@/scripts/seed-dev-user";
 
 const configuredSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 if (configuredSupabaseUrl !== undefined) assertLocalSeedUrl(configuredSupabaseUrl.trim());
@@ -13,18 +15,13 @@ const env = readServerEnv();
 assertLocalSeedUrl(env.supabaseUrl);
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient<Database>(env.supabaseUrl, env.supabaseSecretKey, options);
-const breweryId = seedRequestId("brewery");
-const name = "Demo Brewing — Local Workflows";
+const breweryId = workflowBrewery.id;
 const password = "dev-password-1"; // Intentionally public, local-only credentials.
 const roles = ["admin", "sales", "warehouse", "brewer", "taproom", "customer"] as const;
 
 async function seed() {
-  const brewery = await unwrap(admin.from("breweries").select("id,name,settings").eq("id", breweryId).maybeSingle());
-  if (brewery && (brewery.name !== name || (brewery.settings as Record<string, unknown>).local_demo_seed !== DEMO_SEED)) {
-    throw new Error("Demo brewery identity is already owned by another dataset");
-  }
-  const namesakes = (await unwrap(admin.from("breweries").select("id").eq("name", name)))!;
-  if (namesakes.some(row => row.id !== breweryId)) throw new Error("Ambiguous demo brewery ownership");
+  // Only two IDs belong to this seed. A third always means another dataset.
+  const existing = existingSeedBreweries((await unwrap(admin.from("breweries").select("id,name,settings").limit(3)))!);
 
   // Validate every existing identity before creating anything. Never reset passwords or replace roles.
   const users = new Map<string, { id: string }>();
@@ -44,7 +41,7 @@ async function seed() {
     users.set(role, user);
   }
 
-  if (!brewery) await unwrap(admin.from("breweries").insert({ id: breweryId, name, timezone: "America/New_York", settings: { local_demo_seed: DEMO_SEED } }));
+  if (!existing.has(breweryId)) await unwrap(admin.from("breweries").insert({ ...workflowBrewery, timezone: "America/New_York" }));
   for (const role of roles) {
     if (!users.has(role)) {
       const { data, error } = await admin.auth.admin.createUser({
@@ -76,7 +73,7 @@ async function seed() {
   if (buyer && buyer.customer_id !== result.customerId) throw new Error("Demo customer membership does not match its workflow account");
   if (!buyer) await unwrap(admin.from("customer_users").insert({ customer_id: result.customerId, user_id: customerUserId }));
 
-  await seedOriginalLogin();
+  await seedOriginalLogin(existing.has(originalBrewery.id));
 
   console.log(JSON.stringify({ breweryId, ...result }, null, 2));
   for (const role of roles) console.log(`demo-${role}@mgr.local / ${password} — ${role === "customer" ? "/portal/login → /portal" : "/login → /"}`);
@@ -84,23 +81,15 @@ async function seed() {
 }
 
 /** Keep the original fresh-install login, without adopting any pre-existing developer data. */
-async function seedOriginalLogin() {
-  const legacySeed = `${DEMO_SEED}:original-login`;
+async function seedOriginalLogin(hasBrewery: boolean) {
+  const legacySeed = originalBrewery.settings.local_demo_seed;
   const existingUser = await findUserByEmail(admin.auth.admin, "dev@mgr.local");
-  const breweries = (await unwrap(admin.from("breweries").select("id,settings").eq("name", "Demo Brewing")))!;
-  if ((existingUser && existingUser.app_metadata.local_demo_seed !== legacySeed)
-    || breweries.some(row => (row.settings as Record<string, unknown>).local_demo_seed !== legacySeed)) {
+  if (existingUser && existingUser.app_metadata.local_demo_seed !== legacySeed) {
     console.log("Original dev login/brewery already exists; leaving developer data unchanged.");
     return;
   }
-  if (breweries.length > 1) throw new Error("Ambiguous original demo brewery ownership");
-  const legacyBreweryId = seedRequestId("original-brewery");
-  if (breweries.length && breweries[0].id !== legacyBreweryId) throw new Error("Original demo brewery identity mismatch");
-  if (!breweries.length) {
-    await unwrap(admin.from("breweries").insert({
-      id: legacyBreweryId, name: "Demo Brewing", settings: { local_demo_seed: legacySeed },
-    }));
-  }
+  const legacyBreweryId = originalBrewery.id;
+  if (!hasBrewery) await unwrap(admin.from("breweries").insert(originalBrewery));
   let user = existingUser;
   if (!user) {
     const { data, error } = await admin.auth.admin.createUser({

@@ -93,7 +93,9 @@ it is normally absent.
 First start applies migrations. Use `bash scripts/native-db.sh migrate` to
 apply newer migrations to the shared dev stack after coordinating with other
 worktrees. Confirm dev (API `:54341`, database `:54342`) before seeding.
-To populate or resume the fictional brewery without resetting an existing database:
+Skip the seed on a shared database with real brewery data. The walkthrough seed
+only runs on an empty dev database or one containing its own demo breweries.
+To populate or resume the fictional walkthrough:
 
 ```bash
 bun --env-file=.env.local scripts/seed-dev.ts
