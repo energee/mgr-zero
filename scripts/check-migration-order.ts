@@ -6,7 +6,7 @@
 // is not newer than every migration on <main-ref>; `supabase db push` would
 // refuse it on hosted. Run by ci.yml (pull requests against origin/<base>,
 // pushes to main against the pre-push commit) and by land-pr.sh after it
-// merges origin/main. The caller makes sure <main-ref> is present locally.
+// merges the PR base. The caller supplies origin/main or origin/dev for PRs.
 // Existing SQL files and lock entries are checked against trusted Git history,
 // independently of any hashes regenerated in this branch.
 import { execFileSync } from "node:child_process";

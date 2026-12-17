@@ -2,13 +2,26 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 describe("Vercel deployment", () => {
+  const config = JSON.parse(readFileSync("vercel.json", "utf8"));
+
+  it.each([
+    ["main", true],
+    ["dev", false],
+    ["feat/orders", false],
+    ["dreaming/main", false],
+  ] as const)("automatic Git deployment for %s: %s", (branch, expected) => {
+    const rules = Object.entries(config.git?.deploymentEnabled ?? {});
+    const matches = rules.filter(([pattern]) => matchesGlob(branch, pattern));
+    // Vercel enables unmatched branches and gives any matching true rule priority.
+    expect(matches.length === 0 || matches.some(([, enabled]) => enabled === true)).toBe(expected);
+  });
+
   it("pushes migrations before the production build only", () => {
-    const config = JSON.parse(readFileSync("vercel.json", "utf8"));
     const script = readFileSync("scripts/vercel-build.sh", "utf8");
     expect(config.buildCommand).toBe("bash scripts/vercel-build.sh");
     expect(script).toMatch(/VERCEL_ENV.*production/);

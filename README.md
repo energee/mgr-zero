@@ -115,7 +115,7 @@ with `supabaseKey is required`.
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes
-`origin/main` and regenerates the migration lock and API reference. Non-lock
+the PR base (`origin/dev` or `origin/main`) and regenerates the migration lock and API reference. Non-lock
 conflicts remain in progress for manual resolution. This mode does not run
 proof, push, or merge the PR; normal landing still requires review and CI.
 
@@ -246,6 +246,10 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
+Batch changes with **any work branch → `dev` → `main`**. Only `main` triggers automatic
+Vercel deployments. PRs still run CI. See [branch setup, manual previews and
+releases](docs/operations/hosted-config.md#git-deployments).
+
 Hosted deployments exist; this does not establish release readiness. See the
 [2026-09-18 release evidence](docs/operations/release-readiness-2026-09-18.md)
 for the observed revision and outstanding gates. Before creating or changing
@@ -274,7 +278,7 @@ and is the merge gate; locally they took ten minutes and reset a database
 other worktrees share. Run them by hand with `bash scripts/test-db.sh && bunx
 vitest run`. Documentation-only pushes skip the gate.
 
-`.github/workflows/ci.yml` runs on every push and pull request: installs
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`: installs
 deps, starts a local Supabase stack with only the services the tests use
 (Postgres, Auth, PostgREST, Kong, and the mailpit SMTP sink Auth sends
 invites to — `supabase start -x …` excludes the rest),

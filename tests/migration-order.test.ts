@@ -87,6 +87,38 @@ afterEach(() => {
 });
 
 describe("migration CLI against trusted history", () => {
+  it("syncs with the PR base and rejects a migration older than one already on dev", () => {
+    const root = fixture();
+    git(root, "remote", "add", "origin", ".");
+    git(root, "checkout", "-b", "dev");
+    const newer = "20261016101002_dev.sql";
+    writeFileSync(join(root, "supabase/migrations", newer), "select 3;\n");
+    expect(run(root, "lock-migrations.ts", []).status).toBe(0);
+    commit(root);
+    git(root, "checkout", "feature");
+    writeFileSync(join(root, "supabase/migrations", nextMigration), "select 2;\n");
+    expect(run(root, "lock-migrations.ts", []).status).toBe(0);
+    cpSync("scripts/land-pr.sh", join(root, "scripts/land-pr.sh"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({
+      scripts: { "migrations:lock": "bun scripts/lock-migrations.ts", "docs:api": "true" },
+    }));
+    writeFileSync(join(root, "gh"), `#!/bin/sh
+case "$*" in
+  *baseRefName*) echo dev ;;
+  *headRefName*) echo feature ;;
+  *author*) echo false ;;
+esac
+`, { mode: 0o755 });
+    commit(root);
+
+    const result = spawnSync("bash", ["scripts/land-pr.sh", "1", "--sync-only"], {
+      cwd: root, env: { ...env, PATH: `${root}:${env.PATH}` }, encoding: "utf8",
+    });
+    expect(result.stderr).toContain(`${nextMigration} sorts before the newest migration on origin/dev`);
+    expect(result.status).toBe(3);
+    expect(readLock(root)[newer]).toBe(hash("select 3;\n"));
+  });
+
   it("rejects an edited committed migration even with a matching regenerated lock", () => {
     const root = fixture();
     writeFileSync(join(root, "supabase/migrations", migration), "select 2;\n");
