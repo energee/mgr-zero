@@ -98,7 +98,7 @@ describe("recorded reporting-basis correction", () => {
     expect(brewery.books_opened_on).toBeNull();
   });
 
-  it("flags a changed destination-state report even when package balances stay identical", async () => {
+  it("keeps the return destination and needs no amendment when the basis excludes only its original sale and offsetting opening stock", async () => {
     const breweryId = (await makeBrewery()).id;
     const ctx = await makeStaffCtx(breweryId);
     const { skuId } = await seedCatalog(breweryId, { packageType: "can", bblPerUnit: 0.5 });
@@ -116,12 +116,9 @@ describe("recorded reporting-basis correction", () => {
     expect(filed.figures.stateTransactions).toEqual([expect.objectContaining({ state: "NY", kind: "return_in" })]);
     await runCommand("correct_reporting_basis", { expectedBooksOpenedOn: "2025-01-01", booksOpenedOn: "2025-02-01", reason: "Exclude prior-system activity" }, ctx);
     const regenerated = await runCommand("generate_compliance_report", period("02"), ctx) as Report;
-    expect(regenerated.figures.lines).toEqual(filed.figures.lines);
-    expect(regenerated.figures.stateTransactions).toEqual([expect.objectContaining({ state: "Unassigned", kind: "return_in" })]);
+    expect(regenerated.figures).toEqual(filed.figures);
     const { filings } = await runCommand("list_compliance_reports", {}, ctx) as { filings: Filing[] };
-    expect(filings[0].needs_amendment).toBe(true);
-    expect(filings[0].figures).toEqual(filed.figures);
-    expect(filings[0].basis_amendments?.[0].new_figures).toEqual(regenerated.figures);
+    expect(filings[0]).toMatchObject({ id: filed.id, needs_amendment: false, figures: filed.figures });
   });
 
   it("reads the complete immutable history beyond the database's 1000-row response cap", async () => {
