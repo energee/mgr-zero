@@ -121,7 +121,8 @@ step log for **Guide audit evidence**. Each area counts routes missing:
 - **Assessment:** a usable task review for the route. Incomplete verdicts,
   blank tasks and unreported unmapped routes do not qualify.
 
-These counts overlap. One route can lack all three. Read counts are tool
+These counts overlap. One route can lack all three. Check **Model** too:
+even full coverage cannot pass without a successful model result. Read counts are tool
 results, not unique routes. Compare them with the checklist reads, permission
 denials and assessment counts. An absent or invalid response supplies no
 usable rows. Duplicate or unexpected rows invalidate the batch. No execution

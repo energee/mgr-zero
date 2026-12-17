@@ -148,16 +148,17 @@ if (import.meta.main) {
     if (!execution) throw new Error("Guide audit execution file unavailable; coverage unknown");
     const evidence = auditEvidence(batch, JSON.parse(readFileSync(execution, "utf8")));
     rmSync(execution);
-    const { tools, denials, covered, expected, missing, reads, assessments } = evidence;
+    const { tools, denials, covered, expected, missing, reads, assessments, modelSucceeded } = evidence;
     console.log("Guide audit evidence:", JSON.stringify(evidence));
     const summary = [
-      `**${batch.area}**: ${covered}/${expected} routes · Permission denials: ${denials ?? "unknown"}`,
+      `**${batch.area}**: ${covered}/${expected} routes · Model: ${modelSucceeded ? "succeeded" : "failed or incomplete"} · Permission denials: ${denials ?? "unknown"}`,
       `Missing evidence (routes, overlapping): source ${missing.source}, guide ${missing.guide}, assessment ${missing.assessment}`,
       `Read results: ${reads.checklist} checklist, ${reads.fullPage} full page, ${reads.partialPage} partial page, ${reads.guide} guide, ${reads.failed} failed`,
       `Assessments: ${assessments.status} · ${assessments.rows} rows, ${assessments.incomplete} incomplete, ${assessments.duplicates} duplicate, ${assessments.unexpected} unexpected`,
       Object.entries(tools).map(([name, count]) => `${name}: ${count}`).join(", "),
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, summary.join("  \n") + "\n\n");
+    if (!modelSucceeded) throw new Error(`Incomplete ${batch.area} audit: no successful model result`);
     if (!evidence.complete) throw new Error(`Incomplete ${batch.area} audit: ${covered}/${expected} routes evidenced`);
     // A later writer cannot overwrite findings from an earlier area.
     const findings = ".docs-agent-findings.jsonl";

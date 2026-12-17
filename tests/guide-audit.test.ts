@@ -125,15 +125,22 @@ describe("full guide audit", () => {
       const summary = join(cwd, "summary");
       writeFileSync(join(cwd, "guide-batches.json"), JSON.stringify([batch]));
       writeFileSync(execution, JSON.stringify([...read(page, "private source"), result()]));
-      const run = spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales"], {
+      const verify = () => spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales"], {
         env: { ...process.env, RUNNER_TEMP: cwd, GITHUB_STEP_SUMMARY: summary, EXECUTION_FILE: execution },
         encoding: "utf8",
       });
+      const run = verify();
       expect(run.status).toBe(1);
       expect(run.stdout).toContain('"missing":{"source":0,"guide":1,"assessment":0}');
       const report = readFileSync(summary, "utf8");
       expect(report).toContain("source 0, guide 1, assessment 0");
       expect(run.stdout + run.stderr + report).not.toMatch(/private|orders|page\.tsx|staff-guide\.mdx/i);
+
+      writeFileSync(execution, JSON.stringify([...source, ...instructions, { ...result(), is_error: true }]));
+      const failed = verify();
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toContain("no successful model result");
+      expect(readFileSync(summary, "utf8")).toContain("1/1 routes · Model: failed or incomplete");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
