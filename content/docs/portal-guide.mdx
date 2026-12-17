@@ -154,7 +154,7 @@ A credit balance is money in your favor, not an amount to pay. A credit memo rem
 
 Invoice history uses the same **Rows per page**, numbered pages, **Previous**, and **Next** controls to reach invoices and credits. It defaults to 50 records per page; changing the page size returns to page **1**, the newest invoices and credits. Orders and invoices keep their own page sizes.
 
-**Paid** is a payment status, not a settlement date. MGR does not supply an actual payment date for one or multiple payments. A partial cash payment remains due until the balance reaches zero; credit-only closure is **Settled**, not **Paid**, including when the brewery records a full credit without QuickBooks. The invoice list, invoice detail, and linked order all show **Settled** for that closure. MGR does not display a settlement date.
+**Paid** is a payment status, not a settlement date. MGR does not supply an actual payment date for one or multiple payments. After a partial payment, the remaining balance is still due. When payments and credits recorded in MGR together cover the invoice, you see **Paid**. A credit-only closure is **Settled**, not **Paid**, including when the brewery records a full credit without QuickBooks. The invoice list, invoice detail, and linked order all show **Settled** for that closure. MGR does not display a settlement date.
 
 **Credit balance** means the invoice balance is below zero. There is nothing to pay on that invoice. **Credit** identifies a separate credit memo.
 
