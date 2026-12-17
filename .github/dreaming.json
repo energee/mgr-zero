@@ -1,0 +1,18 @@
+{
+  "include": ["lib/", "app/", "components/mgr/", "docs/plans/", ".agents/DRIFT.md", ".agents/ARCHITECTURE.md"],
+  "exclude": ["lib/supabase/database.generated.ts"],
+  "extensions": [".ts", ".tsx", ".md"],
+  "alias": "@/",
+  "critical": ["lib/commands/", "lib/auth/", "lib/compliance-period.ts", "lib/portal.ts", "lib/order-form-rules.ts"],
+  "owners": {
+    "inventory": ["lib/commands/inventory.ts", "lib/commands/transfers.ts"],
+    "release-availability": ["lib/commands/releases.ts", "lib/commands/portal.ts", "lib/commands/orders.ts"],
+    "business-day": ["lib/mgr/business-days.ts", "lib/commands/purchasing.ts"],
+    "production-volume": ["lib/commands/production.ts", "lib/commands/packaging.ts"],
+    "reporting-period": ["lib/compliance-period.ts", "lib/commands/compliance.ts"],
+    "order-validation": ["lib/order-form-rules.ts", "lib/commands/orders.ts"],
+    "shared-controls": ["components/mgr/e.tsx", ".agents/ARCHITECTURE.md"],
+    "open-drift": [".agents/DRIFT.md", ".agents/ARCHITECTURE.md"]
+  },
+  "limit": 5
+}
