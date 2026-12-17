@@ -46,7 +46,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "get_bin_move_stock": return [{ bin_id: "bin", skuId: "sku", qty: 4 }];
     // #994: the searched lists record their input and find nothing, so the no-match copy shows.
     case "list_recipes": case "list_vendors_and_contracts": case "list_materials": state.inputs[name] = input; return [];
-    case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": return [];
+    case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
     case "list_vendors": case "get_material_on_hand": return [];

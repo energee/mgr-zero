@@ -8,10 +8,11 @@
 // override on their own brewery_users row, and null there means "follow the
 // brewery".
 import { z } from "zod";
-import { CommandError, completeRows, isoDate, defineCommand, definePreTenantQuery, defineQuery, PAGE_SIZE, phone, unwrap, STAFF_ROLES } from "./registry";
+import { CommandError, cents, completeRows, isoDate, defineCommand, definePreTenantQuery, defineQuery, PAGE_SIZE, phone, unwrap, STAFF_ROLES } from "./registry";
 import { GRAVITY_UNITS, type GravityUnit } from "@/lib/mgr/gravity-unit";
 import { KEG_SIZES } from "@/lib/mgr/enums";
 import { chatModelFromSettings, DEFAULT_CHAT_MODEL, MODEL_ID } from "@/lib/chat/models";
+import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 
 defineQuery({
   name: "get_gravity_unit",
@@ -119,11 +120,11 @@ defineCommand({
 
 const readingDueHours = z.number().int().min(1).max(168);
 const gatewayModel = z.string().trim().min(3).max(200).regex(MODEL_ID);
-const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules";
+const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents, label_vendor:vendors!breweries_label_vendor_id_id_fkey(id, name)";
 
 defineQuery({
   name: "get_brewery",
-  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults and the pallet rules",
+  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: (ctx) => unwrap(ctx.db.from("breweries").select(BREWERY_COLUMNS).eq("id", ctx.breweryId).single()),
 });
@@ -214,11 +215,25 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_brewery_operating_defaults", description: "Change the brewery fermentation reading cadence in hours and optionally its days-to-package estimate for projected batch packaging demand",
+  name: "set_brewery_operating_defaults", description: "Change the brewery fermentation reading cadence in hours, optionally its days-to-package estimate for projected batch packaging demand, and optionally the label settings: the label vendor, its price per 1,000 labels and a quantity break. The four label fields are sent together or not at all; omitted, the stored ones are kept",
   compensation: "Reverse with set_brewery_operating_defaults and the previous values.",
-  input: z.object({ readingDueHours, daysToPackage: z.number().int().min(1).max(120).optional().describe("Days from brewing (or the planned brew date) to projected packaging; omit to keep the current value") }), roles: ["admin"],
+  input: z.object({
+    readingDueHours, daysToPackage: z.number().int().min(1).max(120).optional().describe("Days from brewing (or the planned brew date) to projected packaging; omit to keep the current value"),
+    labelVendorId: z.string().uuid().nullable().optional().describe("The vendor that prints the labels; null is None. Changing it is refused while any draft PO contains a label item, naming the draft to resolve first. A different vendor moves label items still at the old vendor; None clears those defaults but keeps their typed costs. Setting a vendor again restores empty defaults; an item at another vendor keeps it"),
+    labelPricePer1000Cents: cents.nullable().optional().describe("What 1,000 labels cost, in whole cents; required with a vendor. A new price moves every label item still at the old one; an item at any other price, such as one typed by hand, keeps it"),
+    labelBreakQty: z.number().int().min(1).max(PG_INT_MAX).nullable().optional().describe("An order of this many labels or more uses the break price; null with a null break price means no break"),
+    labelBreakPricePer1000Cents: cents.nullable().optional().describe("The break price per 1,000 labels, in whole cents, below the label price"),
+  }).refine((i) => {
+    const sent = [i.labelVendorId, i.labelPricePer1000Cents, i.labelBreakQty, i.labelBreakPricePer1000Cents].filter((value) => value !== undefined).length;
+    return sent === 0 || sent === 4;
+  }, { message: "Send the label vendor, label price and both break fields together, or none of them" }), roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brewery_operating_defaults", {
     p_brewery: ctx.breweryId, p_reading_due_hours: i.readingDueHours, p_request_id: execution.requestId,
     p_days_to_package: i.daysToPackage,
+    // null is None; the generated Args omit null, hence the casts.
+    ...(i.labelVendorId !== undefined && {
+      p_set_label: true, p_label_vendor: i.labelVendorId as string, p_label_price_per_1000_cents: i.labelPricePer1000Cents as number,
+      p_label_break_qty: i.labelBreakQty as number, p_label_break_price_per_1000_cents: i.labelBreakPricePer1000Cents as number,
+    }),
   })),
 });

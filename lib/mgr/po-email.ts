@@ -3,13 +3,17 @@
 // mailto: URL so the owner's own mail program opens with the order filled in,
 // and they attach any files there. poEmailBody is the text; poEmailHref the link;
 // draftEmail is what a PO's page shows for it (the link, a note, or nothing).
+// An order whose every line is a beer's label reads as the "Label Order Request"
+// the label vendor is used to; any other order reads as a "Purchase Order".
 import type { PackName } from "./enums";
+import { labelLineName, labelOrderName, type LabelBrand } from "./labels";
 import { unitWord } from "./pack-qty";
 import { poNo } from "./doc-no";
 import { receiveMode } from "./receive-po-view";
 
-/** One ordered line: `qty` in the material's purchase unit (`unit`), and the word its pack is sold by, if any. */
-export type PoEmailLine = { name: string; qty: number; unit: string; packName?: PackName | null };
+/** One ordered line: `qty` in the material's purchase unit (`unit`), and the word its pack is sold by, if any.
+ *  `labelFor` is the brand whose label the material is; the line is then named from the brand, not `name`. */
+export type PoEmailLine = { name: string; qty: number; unit: string; packName?: PackName | null; labelFor?: LabelBrand | null };
 /** `poNumber` is already formatted ("PO-0007"); `expectedOn` is a YYYY-MM-DD day. */
 export type PoEmail = { poNumber: string; vendorEmail: string | null; expectedOn: string | null; lines: PoEmailLine[] };
 
@@ -25,16 +29,29 @@ function lineQty({ qty, unit, packName }: PoEmailLine) {
   return `${qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${qty === 1 ? one : many}`;
 }
 
-/** The order's title: the body's first line and the email's subject. */
-const heading = (po: PoEmail) => `Purchase Order ${po.poNumber}`;
+/** A label order: it has lines, and every one is a beer's label. */
+const isLabelOrder = (po: PoEmail) => po.lines.length > 0 && po.lines.every(line => line.labelFor);
 
-/** The order as plain text: number, the day it is needed (when set), then one line per item. */
+/** The email's subject; the body's first line is the same without the number on a label order. */
+const subject = (po: PoEmail) => `${isLabelOrder(po) ? "Label Order Request" : "Purchase Order"} ${po.poNumber}`;
+
+/** The order as plain text. A label order: "Label Order Request", the packaging date (its expected day), then one
+ *  paragraph per beer, "Marsh Wren #2 (Bird #2) x 3,168 labels". Any other order: its number, the day it is needed,
+ *  then one line per item. Either leaves the date out when the order has none. */
 export function poEmailBody(po: PoEmail): string {
+  if (isLabelOrder(po)) {
+    return [
+      "Label Order Request",
+      po.expectedOn && `Packaging Date: ${longDay(po.expectedOn)}`,
+      "Labels Needed:",
+      ...po.lines.map(line => `${labelOrderName(line.labelFor!)} x ${line.qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${line.qty === 1 ? "label" : "labels"}`),
+    ].filter(Boolean).join("\n\n");
+  }
   return [
-    heading(po),
+    subject(po),
     po.expectedOn && `Needed by: ${longDay(po.expectedOn)}`,
     "Items:",
-    po.lines.map(line => `${line.name} x ${lineQty(line)}`).join("\n"),
+    po.lines.map(line => `${line.labelFor ? labelLineName(line.labelFor) : line.name} x ${lineQty(line)}`).join("\n"),
   ].filter(Boolean).join("\n\n");
 }
 
@@ -43,7 +60,7 @@ export function poEmailBody(po: PoEmail): string {
 function mailto(po: PoEmail, email: string): string {
   const address = encodeURIComponent(email).replace(/%40/g, "@");
   const body = poEmailBody(po).replace(/\r?\n/g, "\r\n");
-  return `mailto:${address}?subject=${encodeURIComponent(heading(po))}&body=${encodeURIComponent(body)}`;
+  return `mailto:${address}?subject=${encodeURIComponent(subject(po))}&body=${encodeURIComponent(body)}`;
 }
 
 /** The order's mailto: link to its vendor; null when the vendor has no email. */
@@ -52,12 +69,16 @@ export const poEmailHref = (po: PoEmail): string | null => (po.vendorEmail ? mai
 /** The text a draft shows in place of the link when its vendor has no email. */
 export const NO_VENDOR_EMAIL = "Add an email address on the vendor to email this order.";
 
-/** What a PO's page offers for emailing it: a link for a draft whose vendor has an email. */
-export type DraftEmail = { label: string; href: string } | { note: string };
+/** The line under a label order's Email button: the art goes in by hand, then the order is marked sent. */
+export const LABEL_ART_NOTE = "Attach the label art in your mail program and send it, then Mark sent.";
+
+/** What a PO's page offers for emailing it: a link for a draft whose vendor has an email, and on a label order
+ *  the line that follows it (`after`, LABEL_ART_NOTE). */
+export type DraftEmail = { label: string; href: string; after?: string } | { note: string };
 
 type DraftPo = {
   po_no: number; status: string; expected_on: string | null; vendor: { name: string; email: string | null } | null;
-  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; pack_name?: PackName | null } | null }[];
+  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; pack_name?: PackName | null; label_for?: LabelBrand | null } | null }[];
 };
 
 /** A draft's Email link, or the no-email note; nothing once the order has gone out. */
@@ -65,10 +86,10 @@ export function draftEmail(po: DraftPo): DraftEmail | undefined {
   if (receiveMode(po.status) !== "draft") return undefined;
   const vendor = po.vendor;
   if (!vendor?.email) return { note: NO_VENDOR_EMAIL };
-  const href = mailto({
+  const email: PoEmail = {
     poNumber: poNo(po.po_no), vendorEmail: vendor.email, expectedOn: po.expected_on,
     // A PO line's material is a not-null foreign key in the same brewery; these fallbacks only satisfy the nullable query type.
-    lines: po.lines.map(line => ({ name: line.material?.name ?? "line", qty: line.qty_ordered, unit: line.material?.purchase_uom ?? "each", packName: line.material?.pack_name })),
-  }, vendor.email);
-  return { label: `Email ${vendor.name}`, href };
+    lines: po.lines.map(line => ({ name: line.material?.name ?? "line", qty: line.qty_ordered, unit: line.material?.purchase_uom ?? "each", packName: line.material?.pack_name, labelFor: line.material?.label_for })),
+  };
+  return { label: `Email ${vendor.name}`, href: mailto(email, vendor.email), ...(isLabelOrder(email) && { after: LABEL_ART_NOTE }) };
 }

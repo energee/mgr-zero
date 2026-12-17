@@ -36,6 +36,18 @@ export function decimalsError(value: string, decimals: Decimals): string | undef
     : "Enter dollars and cents, with at most two decimal places.";
 }
 
+/** A price per label, in cents, read the way the label vendor quotes it: 8.25 → "$82.50 per 1,000". Rounded to
+ *  the cent; undefined for a missing, negative or non-number price. */
+export const per1000 = (cents: number | null | undefined) =>
+  cents == null || !(cents >= 0) ? undefined : `${money(Math.round(cents * 1000))} per 1,000`;
+
+/** The line under a box where a label's price is typed per label: "= $82.50 per 1,000" for "0.0825". Nothing for a
+ *  blank value or one the box refuses (optionalMoneyError), so it only ever restates a price that saves. */
+export function per1000Hint(dollars: string): string | undefined {
+  const reading = optionalMoneyError(dollars, PRICE_DECIMALS) ? undefined : per1000(toCents(dollars, PRICE_DECIMALS));
+  return reading && `= ${reading}`;
+}
+
 /** An optional dollars field's message: blank is fine, but a filled value must be an amount its column holds.
  *  A keg pool's fee and deposit use two decimal places; a material's price passes PRICE_DECIMALS. */
 export function optionalMoneyError(value: string, decimals: Decimals = 2): string | undefined {

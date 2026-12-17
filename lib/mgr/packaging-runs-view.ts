@@ -4,6 +4,8 @@ import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { packagingPhase } from "./production-workflow";
+import { toLabelRows, type LabelRowView } from "./label-orders-view";
+import type { LabelNeedRow } from "@/lib/commands/purchasing";
 
 export type PackagingRunSnapshot = {
   id: string;
@@ -55,6 +57,8 @@ export type PackagingRunRowView = {
 export type PackagingRunsViewModel = {
   upcoming: PackagingRunRowView[];
   recent: PackagingRunRowView[];
+  /** The Labels section: one row per canning date with labels to order or a label order not yet received. */
+  labels: LabelRowView[];
   /** Set only when there are no runs at all. */
   empty?: EmptyState;
   workChips: string[];
@@ -156,10 +160,12 @@ function finished(run: PackagingRunSnapshot): boolean {
 }
 
 /** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date.
+ *  Label orders use the query's brewery-local `late` flag.
  *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.
+ *  `labels` are list_label_needs rows and whether this member may run draft_label_order.
  *  ponytail: the planned day stands in for the lot's packaged-on date, which matches it on every run so far;
  *  read the lot date in the list queries if runs start closing on a later day than planned. */
-export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone: string, hrefFor?: (id: string) => string, at: Date = new Date()): PackagingRunsViewModel {
+export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone: string, hrefFor?: (id: string) => string, at: Date = new Date(), labels: { needs: LabelNeedRow[]; canOrder: boolean } = { needs: [], canOrder: false }): PackagingRunsViewModel {
   const today = breweryDate(timeZone, at);
   const done = runs.filter(finished).sort((a, b) => b.planned_on.localeCompare(a.planned_on));
   return {
@@ -168,6 +174,7 @@ export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone:
       ...row(run, today, hrefFor?.(run.id)),
       heading: run.planned_on === done[index - 1]?.planned_on ? undefined : dayHeading(done.filter(other => other.planned_on === run.planned_on)),
     })),
+    labels: toLabelRows(labels.needs, labels.canOrder),
     empty: runs.length === 0 ? { title: "No runs planned" } : undefined,
     workChips: WORK_CHIPS,
   };

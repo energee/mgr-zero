@@ -4,7 +4,8 @@
 // what a person sees and types. The brewery setter is admin-only, the personal
 // one is any staff role, and neither reaches another brewery.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { fixture, saveLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -149,5 +150,275 @@ describe("projected packaging operating defaults", () => {
     expect(await runCommand("set_brewery_operating_defaults", { readingDueHours: 36 }, owner, execution)).toEqual({ ok: true });
     await expect(runCommand("set_brewery_operating_defaults", { readingDueHours: 36, daysToPackage: 14 }, owner, execution)).rejects.toThrow(/different payload/);
     expect(await runCommand("get_brewery", {}, owner)).toMatchObject({ fermentation_reading_due_hours: 48, days_to_package: 21 });
+  });
+});
+
+// The label vendor, its price per 1,000 and
+// an optional quantity break travel together through the operating defaults.
+describe("label settings", () => {
+  const labelRow = async (breweryId: string) => {
+    const row = await admin.from("breweries")
+      .select("label_vendor_id, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents").eq("id", breweryId).single();
+    expect(row.error).toBeNull();
+    return row.data;
+  };
+  const vendor = async (breweryId: string, name: string, active = true) => {
+    const row = await admin.from("vendors").insert({ brewery_id: breweryId, name, active }).select("id").single();
+    expect(row.error).toBeNull();
+    return row.data!.id as string;
+  };
+  const label = (labelVendorId: string | null, labelPricePer1000Cents: number | null, labelBreakQty: number | null = null, labelBreakPricePer1000Cents: number | null = null) =>
+    ({ readingDueHours: 24, labelVendorId, labelPricePer1000Cents, labelBreakQty, labelBreakPricePer1000Cents });
+
+  it("saves the vendor, price and break, reads them back, and keeps them on a call without them", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 7500), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 });
+    expect(await runCommand("get_brewery", {}, owner)).toMatchObject({
+      label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500,
+      label_vendor: { id: northside, name: "Northside Labels" },
+    });
+    await runCommand("set_brewery_operating_defaults", { readingDueHours: 48 }, owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 });
+  });
+
+  it("clears the break with both values null, and None clears the vendor", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 7500), owner);
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: null, label_break_price_per_1000_cents: null });
+    await runCommand("set_brewery_operating_defaults", label(null, null), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+    expect(await runCommand("get_brewery", {}, owner)).toMatchObject({ label_vendor: null });
+  });
+
+  it("refuses another brewery's vendor, half a break, a break price not below the label price, and label fields sent apart", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    const foreign = await vendor((await makeBrewery()).id, "Harbor Print");
+    // The command masks raw database text (rpcError); the direct call shows it is the composite foreign key.
+    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner)).rejects.toThrow("database error");
+    const direct = await owner.db.rpc("set_brewery_operating_defaults", {
+      p_brewery: brewery.id, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(),
+      p_label_vendor: foreign, p_label_price_per_1000_cents: 8250, p_set_label: true,
+    });
+    expect(direct.error?.code).toBe("23503");
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, null), owner))
+      .rejects.toThrow("type both the break quantity and its price, or neither");
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, null, 7500), owner))
+      .rejects.toThrow("type both the break quantity and its price, or neither");
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 8250), owner))
+      .rejects.toThrow("type a break price below the label price");
+    await expect(runCommand("set_brewery_operating_defaults", label(null, null, 10000, 7500), owner))
+      .rejects.toThrow("type a break price below the label price");
+    await expect(runCommand("set_brewery_operating_defaults", { readingDueHours: 24, labelVendorId: northside }, owner)).rejects.toThrow();
+    await expect(runCommand("set_brewery_operating_defaults", { readingDueHours: 24, labelVendorId: northside, labelPricePer1000Cents: 8250 }, owner)).rejects.toThrow();
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+  });
+
+  it("list_vendors({ active: true }) leaves out an inactive vendor; without it every vendor is listed", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    await vendor(brewery.id, "Northside Labels");
+    await vendor(brewery.id, "Old Labels", false);
+    const names = async (input: object) => ((await runCommand("list_vendors", input, owner)) as { name: string }[]).map((v) => v.name);
+    expect(await names({ active: true })).toEqual(["Northside Labels"]);
+    expect(await names({})).toEqual(["Northside Labels", "Old Labels"]);
+  });
+});
+
+// A label item takes the label price and vendor when it is made. Saving a
+// different label price moves every label item still at the old one, and a
+// different label vendor moves every label item still at the old vendor; an
+// item at any other price or vendor keeps it.
+describe("a label price or vendor change reaches existing label items", () => {
+  const priceOf = async (materialId: string) => {
+    const row = await admin.from("materials").select("purchase_unit_cost_cents").eq("id", materialId).single();
+    expect(row.error).toBeNull();
+    return Number(row.data!.purchase_unit_cost_cents);
+  };
+  const prices = (ids: string[]) => Promise.all(ids.map(priceOf));
+  const track = async (f: Fixture, beer: string) => {
+    const { brandId } = await seedCatalog(f.brewery.id, { product: beer, sku: `${beer} case` });
+    return (await runCommand("track_brand_labels", { brandId }, f.owner) as { materialId: string }).materialId;
+  };
+  // Lantern and Harbor IV at $82.50 per 1,000 (8.25 a label); Bird #3 typed by hand at 7.9.
+  const threeLabels = async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const ids = [await track(f, "Lantern"), await track(f, "Harbor IV"), await track(f, "Bird #3")];
+    const typed = await admin.from("materials").update({ purchase_unit_cost_cents: 7.9 }).eq("id", ids[2]);
+    expect(typed.error).toBeNull();
+    return { f, ids };
+  };
+
+  it("moves the items still at the old price and keeps the hand-typed one and a material that is not a label", async () => {
+    const { f, ids } = await threeLabels();
+    const canEnds = await ins("materials", { brewery_id: f.brewery.id, name: "Can ends", category: "packaging", base_uom: "each", purchase_uom: "each", purchase_unit_cost_cents: 8.25 });
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+    expect(await priceOf(canEnds.id)).toBe(8.25);
+  });
+
+  it("changes nothing when the price is saved unchanged, even with a new break", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, f.vendorId, 8250, { qty: 10000, pricePer1000Cents: 7500 });
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  it("leaves another brewery's label items at their price", async () => {
+    const { f } = await threeLabels();
+    const other = await fixture();
+    await saveLabel(other, other.vendorId, 8250);
+    const otherLabel = await track(other, "Lantern");
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await priceOf(otherLabel)).toBe(8.25);
+  });
+
+  it("retains the last typed material price when the label vendor is cleared", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, null, null);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  it("preserves existing material prices when enabling after the saved price was cleared", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, null, null);
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  const vendorsOf = (ids: string[]) => Promise.all(ids.map(async (id) => {
+    const row = await admin.from("materials").select("default_vendor_id").eq("id", id).single();
+    expect(row.error).toBeNull();
+    return row.data!.default_vendor_id;
+  }));
+  const newVendor = async (f: Fixture, name: string) => (await ins("vendors", { brewery_id: f.brewery.id, name })).id;
+
+  it("moves the items at the old label vendor to the new one and keeps an item set to another vendor", async () => {
+    const { f, ids } = await threeLabels();
+    const [northside, lanternPrint] = [await newVendor(f, "Northside Labels"), await newVendor(f, "Lantern Print")];
+    const own = await admin.from("materials").update({ default_vendor_id: lanternPrint }).eq("id", ids[2]);
+    expect(own.error).toBeNull();
+    await saveLabel(f, northside, 8250);
+    expect(await vendorsOf(ids)).toEqual([northside, northside, lanternPrint]);
+  });
+
+  it("leaves another brewery's label items at their vendor", async () => {
+    const { f } = await threeLabels();
+    const other = await fixture();
+    await saveLabel(other, other.vendorId, 8250);
+    const otherLabel = await track(other, "Lantern");
+    await saveLabel(f, await newVendor(f, "Northside Labels"), 8250);
+    expect(await vendorsOf([otherLabel])).toEqual([other.vendorId]);
+  });
+
+  it("clears inherited vendors and restores them on re-enable without changing overrides or typed costs", async () => {
+    const { f, ids } = await threeLabels();
+    const override = await newVendor(f, "Lantern Print");
+    const own = await admin.from("materials").update({ default_vendor_id: override }).eq("id", ids[2]);
+    expect(own.error).toBeNull();
+    const ordinary = await ins("materials", {
+      brewery_id: f.brewery.id, name: "Can ends", category: "packaging", base_uom: "each",
+      purchase_uom: "each", default_vendor_id: f.vendorId, purchase_unit_cost_cents: 8.25,
+    });
+
+    await saveLabel(f, null, 9000);
+    expect(await vendorsOf([...ids, ordinary.id])).toEqual([null, null, override, f.vendorId]);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+
+    const northside = await newVendor(f, "Northside Labels");
+    await saveLabel(f, northside, 7500);
+    expect(await vendorsOf([...ids, ordinary.id])).toEqual([northside, northside, override, f.vendorId]);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  it("switches the inherited vendor and price without rewriting stock, receipts or an old vendor's outstanding PO", async () => {
+    const { f, ids } = await threeLabels();
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: ids[0], locationId: shelf.id, binId: shelf.binId, qty: 10, createdBy: f.owner.userId });
+    const po = await runCommand("create_purchase_order", {
+      vendorId: f.vendorId, expectedOn: "2026-12-23",
+      lines: [{ materialId: ids[0], qtyOrdered: 200, unitCostCents: 6.75 }],
+    }, f.owner) as { id: string };
+    await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, f.owner);
+    const line = await admin.from("purchase_order_lines").select("id").eq("po_id", po.id).single();
+    expect(line.error).toBeNull();
+    const receive = (qtyCounted: number) => runCommand("receive_purchase_order", {
+      poId: po.id, locationId: shelf.id, binId: shelf.binId,
+      lines: [{ poLineId: line.data!.id, qtyCounted }],
+    }, f.owner);
+    await receive(40);
+    const before = await admin.from("material_movements").select("*").eq("material_id", ids[0]).order("id");
+    expect(before.error).toBeNull();
+    const receipt = await admin.from("receipt_lines").select("*").eq("po_line_id", line.data!.id);
+    expect(receipt.error).toBeNull();
+
+    const northside = await newVendor(f, "Northside Labels");
+    await saveLabel(f, northside, 7500);
+    expect(await vendorsOf(ids)).toEqual([northside, northside, northside]);
+    expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+    expect((await admin.from("material_movements").select("*").eq("material_id", ids[0]).order("id")).data).toEqual(before.data);
+    expect((await admin.from("receipt_lines").select("*").eq("po_line_id", line.data!.id)).data).toEqual(receipt.data);
+    expect((await admin.from("purchase_orders").select("vendor_id, expected_on, status").eq("id", po.id).single()).data)
+      .toEqual({ vendor_id: f.vendorId, expected_on: "2026-12-23", status: "partially_received" });
+    expect((await admin.from("purchase_order_lines").select("material_id, qty_ordered, unit_cost_cents").eq("po_id", po.id)).data)
+      .toEqual([{ material_id: ids[0], qty_ordered: 200, unit_cost_cents: 6.75 }]);
+
+    await saveLabel(f, null, null);
+    expect(await receive(160)).toMatchObject({ status: "received" });
+    expect((await admin.from("purchase_orders").select("vendor_id").eq("id", po.id).single()).data).toEqual({ vendor_id: f.vendorId });
+    const movements = await admin.from("material_movements").select("qty").eq("material_id", ids[0]);
+    expect(movements.error).toBeNull();
+    expect(movements.data!.reduce((sum, movement) => sum + Number(movement.qty), 0)).toBe(210);
+    expect(await priceOf(ids[0])).toBe(7.5);
+  });
+
+  it("allows a price-only edit with a mixed draft but names that draft when switching or clearing the vendor", async () => {
+    const { f, ids } = await threeLabels();
+    const northside = await newVendor(f, "Northside Labels");
+    const ends = await ins("materials", { brewery_id: f.brewery.id, name: "Can ends", category: "packaging", base_uom: "each", purchase_uom: "each" });
+    const po = await runCommand("create_purchase_order", {
+      vendorId: northside,
+      lines: [{ materialId: ends.id, qtyOrdered: 1 }, { materialId: ids[0], qtyOrdered: 200, unitCostCents: 6.75 }],
+    }, f.owner) as { id: string; po_no: number };
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+    expect((await admin.from("purchase_order_lines").select("unit_cost_cents").eq("po_id", po.id).eq("material_id", ids[0]).single()).data)
+      .toEqual({ unit_cost_cents: 6.75 });
+
+    for (const labelVendorId of [northside, null]) {
+      await expect(runCommand("set_brewery_operating_defaults", {
+        readingDueHours: 48, labelVendorId, labelPricePer1000Cents: labelVendorId ? 9000 : null,
+        labelBreakQty: null, labelBreakPricePer1000Cents: null,
+      }, f.owner)).rejects.toMatchObject({
+        status: 409, code: "conflict",
+        message: `resolve draft PO-${String(po.po_no).padStart(4, "0")} before changing the label vendor`,
+      });
+      expect((await admin.from("breweries").select("label_vendor_id, label_price_per_1000_cents, fermentation_reading_due_hours").eq("id", f.brewery.id).single()).data)
+        .toEqual({ label_vendor_id: f.vendorId, label_price_per_1000_cents: 7500, fermentation_reading_due_hours: 36 });
+      expect(await vendorsOf(ids)).toEqual([f.vendorId, f.vendorId, f.vendorId]);
+      expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+    }
+
+    await runCommand("cancel_purchase_order", { poId: po.id, reason: "Replacing the vendor" }, f.owner);
+    await saveLabel(f, northside, 9000);
+    expect(await vendorsOf(ids)).toEqual([northside, northside, northside]);
+    expect(await prices(ids)).toEqual([9, 9, 7.9]);
+  });
+
+  it("does not block a vendor change for a draft containing no label items", async () => {
+    const { f, ids } = await threeLabels();
+    const ends = await ins("materials", { brewery_id: f.brewery.id, name: "Can ends", category: "packaging", base_uom: "each", purchase_uom: "each" });
+    await runCommand("create_purchase_order", { vendorId: f.vendorId, lines: [{ materialId: ends.id, qtyOrdered: 100 }] }, f.owner);
+    const northside = await newVendor(f, "Northside Labels");
+    await saveLabel(f, northside, 7500);
+    expect(await vendorsOf(ids)).toEqual([northside, northside, northside]);
+    expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
   });
 });

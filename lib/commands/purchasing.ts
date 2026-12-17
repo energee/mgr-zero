@@ -8,9 +8,12 @@ import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
+import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
+import { poNo } from "@/lib/mgr/doc-no";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
+import type { Database } from "@/lib/supabase/database";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
 const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
@@ -147,12 +150,13 @@ defineCommand({
 
 // The picker's list: PO and material forms need a name, not the contract report.
 defineQuery({
-  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company",
-  input: z.object({ unmapped: unmappedInput }), roles: [...PURCHASING],
+  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company; active keeps only active (true) or inactive (false) vendors",
+  input: z.object({ unmapped: unmappedInput, active: z.boolean().optional().describe("true keeps only active vendors, false only inactive ones; omit for all") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const unmapped = i.unmapped ? await qboUnmappedFilter(ctx, "qbo_vendor_id") : null;
     return completeRows("Vendors", start => {
-      const query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      let query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      if (i.active !== undefined) query = query.eq("active", i.active);
       return (unmapped ? query.or(unmapped) : query).order("name").order("id").range(start, start + PAGE_SIZE - 1);
     });
   },
@@ -235,24 +239,29 @@ defineQuery({
 // IBU preview; pack_name: a null one reads the pack as its size), PO/count line pickers and the vendor
 // page's default materials (#1586). Inactive materials are hidden unless asked
 // for. The recipe page asks, so a line on one still reads its name; its pickers offer one only while the sheet uses it.
+// `label` marks a beer's label item (a brand's label_material_id), whose price
+// boxes show the price per 1,000 and whose PO line starts at its typed price.
 defineQuery({
-  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid and the typed price of one purchase unit; optionally only one kind, one default vendor, or those whose name contains q",
+  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid, the typed price of one purchase unit, and whether it is a beer's label; optionally only one kind, one default vendor, or those whose name contains q",
   input: z.object({
     includeInactive: z.boolean().optional(),
     q: z.string().trim().max(100).optional().describe("Only materials whose name contains this text"),
     category: z.enum(MATERIAL_CATEGORIES).optional().describe("Only materials of this kind"),
     defaultVendorId: z.string().uuid().optional().describe("Only materials whose default vendor is this one"),
   }), roles: [...PURCHASING],
-  handler: (ctx, i) => completeRows("Materials", start => {
-    let q = ctx.db.from("materials")
-      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("name").order("id");
-    if (!i.includeInactive) q = q.eq("active", true);
-    if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
-    if (i.category) q = q.eq("category", i.category);
-    if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
-    return q.range(start, start + PAGE_SIZE - 1);
-  }),
+  handler: async (ctx, i) => {
+    const rows = await completeRows("Materials", start => {
+      let q = ctx.db.from("materials")
+        .select(`id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active, ${LABEL_BRAND}(id)`, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).order("name").order("id");
+      if (!i.includeInactive) q = q.eq("active", true);
+      if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
+      if (i.category) q = q.eq("category", i.category);
+      if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
+      return q.range(start, start + PAGE_SIZE - 1);
+    });
+    return rows.map(({ brands, ...material }) => ({ ...material, label: brands.length > 0 }));
+  },
 });
 
 // What each material costs per base unit, for the recipe editor's live cost
@@ -402,6 +411,9 @@ defineCommand({
   })),
 });
 
+/** A material's embedded brand whose label it is: brands.label_material_id is unique, so the array holds at most one. */
+const LABEL_BRAND = "brands!brands_label_material_id_brewery_id_fkey";
+
 const PO_COLUMNS = "id, po_no, vendor_id, status, ordered_on, expected_on, sent_via, sent_by, note, created_at, closed_at, closed_by, close_reason";
 
 defineQuery({
@@ -433,13 +445,15 @@ defineQuery({
 // Lines carry ordered / received / open from po_open_balances (derived, never
 // stored) plus the material's name, units, pack word and lot tracking, so Receive PO
 // knows which lines ask for a lot and the draft's email names its packs; receipts list what has posted so far.
+// A label line's material carries `label_for`, the brand's current name and alias,
+// which its title and the email print instead of the label item's stored name.
 defineQuery({
-  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, and each material's pack word), and its receipts",
+  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, each material's pack word, and for a beer's label the beer's name and alias), and its receipts",
   input: z.object({ poId: z.string().uuid(), correctionReceiptId: z.string().uuid().optional() }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
     const [po, lines, balances, receipts] = await Promise.all([
       unwrap(ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name, email, qbo_vendor_id, qbo_realm_id)`).eq("brewery_id", ctx.breweryId).eq("id", i.poId).maybeSingle()),
-      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name)", { count: "exact" })
+      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select(`id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name, ${LABEL_BRAND}(name, alias))`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("seq").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
@@ -455,6 +469,13 @@ defineQuery({
     const receiptSnapshots = receipts.map(receipt => ({ ...receipt, receipt_lines: linesByReceipt.get(receipt.id) ?? [] }));
     const balance = new Map((balances ?? []).map((b) => [b.po_line_id as string, b]));
     const { vendors, ...header } = po;
+    type LineMaterial = { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null };
+    // The embedded label brand, at most one (LABEL_BRAND), becomes label_for: null for any material that is not a label.
+    const withLabel = (embedded: unknown) => {
+      if (!embedded) return null;
+      const { brands, ...material } = embedded as LineMaterial & { brands: LabelBrand[] };
+      return { ...material, label_for: brands[0] ?? null };
+    };
     const lineById = new Map((lines ?? []).map(line => [line.id as string, line]));
     const correctedBy = new Map((receipts ?? []).filter(r => r.corrects_receipt_id).map(r => [r.corrects_receipt_id as string, r.id as string]));
     const receiptById = new Map(receiptSnapshots.map(receipt => [receipt.id, receipt]));
@@ -480,7 +501,7 @@ defineQuery({
         const amounts = balance.get(l.id);
         if (!amounts) throw new CommandError("Purchase order lines changed while loading. Reload and try again.", 409, "conflict");
         return {
-          ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null } | null,
+          ...l, qty_ordered: Number(l.qty_ordered), material: withLabel(materials),
           qty_received: Number(amounts.qty_received), qty_open: Number(amounts.qty_open),
         };
       }),
@@ -494,7 +515,8 @@ defineQuery({
           qty_received: received, qty_open: Math.max(Number(line?.qty_ordered ?? 0) - (received - Number(count.qty_counted)), 0),
           expected_lot_code: count.lot_code,
           material: { name: count.material_name ?? "Original material name not captured", purchase_uom: count.purchase_uom ?? "purchase units",
-            purchase_uom_factor: count.purchase_uom_factor, base_uom: count.base_uom, lot_tracked: Boolean(line?.materials?.lot_tracked) },
+            purchase_uom_factor: count.purchase_uom_factor, base_uom: count.base_uom, lot_tracked: Boolean(line?.materials?.lot_tracked),
+            label_for: withLabel(line?.materials)?.label_for ?? null },
         };
       }) ?? [],
       receipts: receiptSnapshots.map(receipt => ({ ...receipt, ...billForReceipt(receipt), corrected_by_receipt_id: correctedBy.get(receipt.id) ?? null })),
@@ -504,15 +526,16 @@ defineQuery({
 
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
-// vendor and contract, names, and the vendor's typed lead time).
+// vendor and contract, names, the vendor's typed lead time, and whether the
+// material is a brand's label).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
       let q = ctx.db.from("material_requirements")
-        .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id", { count: "exact" })
+        .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id, label", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("needed_by").order("material_name").order("material_id");
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
@@ -524,14 +547,116 @@ defineQuery({
   },
 });
 
+/** One list_label_needs row: the label_needs view's columns, the brand's name and alias, and each named order's number ("PO-0003"). */
+export type LabelNeedRow = Database["public"]["Views"]["label_needs"]["Row"] & {
+  brandName: string; brandAlias: string | null; draftPoNumber: string | null; openPoNumber: string | null; warningPoNumber: string | null;
+};
+
+// The Labels list: the label_needs view, one row per packaging date and
+// labelled beer, with the brand's name and alias and the number of each order
+// the row names. A brewer reads it; ordering stays with PO_ROLES.
+defineQuery({
+  name: "list_label_needs",
+  description: "Labels each packaging date needs per beer: planned, running total, on hand, incoming eligible by that date, available after earlier runs, still to order, and drafted for the date. Stock and dated incoming carry forward without carrying earlier shortages. Planned is null when a can format has no cans per case; the running total, available and still to order are then null for that date and every later one. Each row names the date's draft, the first sent order contributing labels to that date, and, when short, the first later or undated delivery as a warning, with their PO numbers. Order-by uses the label vendor's business-day lead time (null without one); due and late use the brewery's local date. Drafts and later or undated deliveries never cover a shortage.",
+  input: z.object({}), roles: [...PURCHASING],
+  handler: async (ctx) => {
+    const rows = await completeRows("Label needs", start => ctx.db.from("label_needs").select("*", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).order("planned_on").order("material_id").range(start, start + PAGE_SIZE - 1));
+    const poIds = [...new Set(rows.flatMap(r => [r.draft_po_id, r.open_po_id, r.warning_po_id]).filter(id => id !== null))];
+    const [brands, pos] = await Promise.all([
+      inChunks([...new Set(rows.map(r => r.brand_id))], chunk => completeRows("Label brands", start =>
+        ctx.db.from("brands").select("id, name, alias", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+          .order("id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(poIds, chunk => completeRows("Label orders", start =>
+        ctx.db.from("purchase_orders").select("id, po_no", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+          .order("id").range(start, start + PAGE_SIZE - 1))),
+    ]);
+    const brandOf = new Map(brands.map(b => [b.id, b]));
+    const numberOf = new Map(pos.map(po => [po.id, poNo(po.po_no)]));
+    const changed = () => new CommandError("Label needs changed while loading. Reload and try again.", 409, "conflict");
+    const poNumber = (id: string | null) => {
+      if (id === null) return null;
+      const number = numberOf.get(id);
+      if (number === undefined) throw changed();
+      return number;
+    };
+    return rows.map(r => {
+      const brand = brandOf.get(r.brand_id);
+      if (!brand) throw changed();
+      return { ...r, brandName: brand.name, brandAlias: brand.alias, draftPoNumber: poNumber(r.draft_po_id), openPoNumber: poNumber(r.open_po_id), warningPoNumber: poNumber(r.warning_po_id) };
+    });
+  },
+});
+
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; materials with no vendor or past their buy-by are skipped and named with the reason",
+  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("draft_purchase_order_from_requirements", {
     p_brewery: ctx.breweryId, p_materials: i.materialIds, p_request_id: execution.requestId,
+  })),
+});
+
+// One packaging date's row of the Labels list becomes a draft order to the
+// label vendor; the database prices it and refuses a second draft for the date.
+defineCommand({
+  name: "draft_label_order",
+  description: "Draft one purchase order to the label vendor for a packaging date: one line per beer with labels still to order, expected that date, priced per label, or at the break price when the lines total the brewery's label break quantity or more; refused with no label vendor, with nothing to order, or when the date already has a draft",
+  compensation: "Reverse with cancel_purchase_order.",
+  input: z.object({ plannedOn: isoDate.describe("The packaging date") }),
+  roles: [...PO_ROLES],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("draft_label_order", {
+    p_brewery: ctx.breweryId, p_planned_on: i.plannedOn, p_request_id: execution.requestId,
+  })),
+});
+
+/** get_brand_label: the beer's label item with its stock (on hand and open on order, in labels), or null; and whether Track labels applies. */
+export type BrandLabel = {
+  label: { materialId: string; name: string; onHand: number; onOrder: number } | null;
+  canTrackLabels: boolean;
+};
+
+// The Labels row on a beer's Catalog page. Stock comes from material_on_hand
+// and material_on_order, without the schedule's delivery-date allocation.
+// A beer can be tracked when the brewery has a label vendor, the beer has
+// an active can SKU, and it has no label item yet.
+defineQuery({
+  name: "get_brand_label",
+  description: "A beer's label item, with its name, labels on hand and labels open on order, or null when it has none; and whether Track labels applies (a label vendor is set, the beer has an active can SKU, and it has no label item)",
+  input: z.object({ brandId: z.string().uuid() }), roles: [...PURCHASING],
+  handler: async (ctx, i): Promise<BrandLabel> => {
+    const brand = await unwrap(ctx.db.from("brands").select("label_material_id").eq("brewery_id", ctx.breweryId).eq("id", i.brandId).maybeSingle());
+    if (!brand) throw new CommandError("Brand not found", 404, "not_found");
+    const materialId = brand.label_material_id;
+    if (materialId) {
+      const [material, onHand, onOrder] = await Promise.all([
+        unwrap(ctx.db.from("materials").select("name").eq("brewery_id", ctx.breweryId).eq("id", materialId).single()),
+        unwrap(ctx.db.from("material_on_hand").select("qty").eq("brewery_id", ctx.breweryId).eq("material_id", materialId).maybeSingle()),
+        unwrap(ctx.db.from("material_on_order").select("qty").eq("brewery_id", ctx.breweryId).eq("material_id", materialId).maybeSingle()),
+      ]);
+      return { label: { materialId, name: material!.name, onHand: Number(onHand?.qty ?? 0), onOrder: Number(onOrder?.qty ?? 0) }, canTrackLabels: false };
+    }
+    const [brewery, cans] = await Promise.all([
+      unwrap(ctx.db.from("breweries").select("label_vendor_id").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("skus").select("id, formats!inner(package_type)").eq("brewery_id", ctx.breweryId).eq("brand_id", i.brandId)
+        .eq("active", true).eq("formats.package_type", "can").limit(1)),
+    ]);
+    return { label: null, canTrackLabels: brewery!.label_vendor_id !== null && cans!.length > 0 };
+  },
+});
+
+// Track labels on a beer's Catalog page: the beer's label item on request, for
+// a beer never on the packaging schedule; the database refuses without a label vendor.
+defineCommand({
+  name: "track_brand_labels",
+  description: "Make a beer's label item (\"Label · \" and the beer's name, from the label vendor at the label price) so it can be ordered and counted without a packaging run; returns the existing one when the beer has it; refused with no label vendor",
+  compensation: "None: a label item cannot be deleted, only set inactive with upsert_material.",
+  input: z.object({ brandId: z.string().uuid() }),
+  roles: [...PO_ROLES],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("track_brand_labels", {
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_request_id: execution.requestId,
   })),
 });
 

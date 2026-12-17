@@ -398,11 +398,24 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
 
 // The saved-run projection uses the same material plan as the schedule sheet,
 // joining stock once per page instead of requesting a stock plan per run.
-async function materialShortages(ctx: Ctx, runIds: string[]) {
-  const requirements = await inChunks(runIds, chunk => completeRows("Packaging materials", start =>
-    ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0)
-      .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1)));
+// The listed runs' brand labels are left out: the Labels list on the Packaging
+// page owns that need (list_label_needs), so a can run does not read "Label
+// short" until its label order is sent. A run plans only its own brand's label.
+async function materialShortages(ctx: Ctx, runs: Pick<RunRow, "id" | "brand_id">[]) {
+  const brandOf = new Map(runs.map(r => [r.id, r.brand_id]));
+  // Per chunk of at most 100 runs, so the excluded labels are at most 100 too.
+  const requirements = await inChunks(runs.map(r => r.id), async chunk => {
+    const labels = await completeRows("Brand labels", start => ctx.db.from("brands").select("label_material_id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in("id", [...new Set(chunk.map(id => brandOf.get(id)!))])
+      .not("label_material_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1));
+    const labelIds = labels.map(row => row.label_material_id!);
+    return completeRows("Packaging materials", start => {
+      const query = ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0);
+      return (labelIds.length > 0 ? query.not("material_id", "in", `(${labelIds.join(",")})`) : query)
+        .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1);
+    });
+  });
   const materials = await inChunks([...new Set(requirements.map(row => row.material_id!))], chunk =>
     unwrap(ctx.db.from("materials").select("id, name, base_uom").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? []));
   const materialById = new Map(materials.map(row => [row.id, row]));
@@ -430,7 +443,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
     brandNames(ctx, runs.map(r => r.brand_id)),
     vesselNames(ctx, runs.map(r => r.occupancy_id)),
     outputsByRun(ctx, runs),
-    list === "upcoming" ? materialShortages(ctx, runs.map(r => r.id)) : null,
+    list === "upcoming" ? materialShortages(ctx, runs) : null,
   ]);
   return Promise.all(runs.map(async r => {
     const { lines, planned, outputs: actual } = outputs.get(r.id)!;
@@ -453,7 +466,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
 
 defineQuery({
   name: "list_packaging_runs",
-  description: "Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of. Use list_packaging_history for closed or cancelled runs.",
+  description: "Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.",
   input: z.object({}), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx) => {
     const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
