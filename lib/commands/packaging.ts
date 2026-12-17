@@ -396,13 +396,24 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
   return byRun;
 }
 
-// Materials a run's plan needs beyond what is on hand or on order, from the
-// same projection the Schedule run sheet shows. An empty plan needs nothing.
-async function materialShortages(ctx: Ctx, lines: RunOutputs["lines"]) {
-  if (lines.length === 0) return [];
-  const plan = (await unwrap(ctx.db.rpc("get_packaging_material_plan", { p_brewery: ctx.breweryId, p_outputs: rpcOutputs(lines) }))) as
-    { planned: { name: string; unit: string; short: number | string }[] };
-  return plan.planned.filter(material => Number(material.short) > 0).map(material => ({ name: material.name, short: Number(material.short), unit: material.unit }));
+// The saved-run projection uses the same material plan as the schedule sheet,
+// joining stock once per page instead of requesting a stock plan per run.
+async function materialShortages(ctx: Ctx, runIds: string[]) {
+  const requirements = await inChunks(runIds, chunk => completeRows("Packaging materials", start =>
+    ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0)
+      .order("run_id").order("material_id").range(start, start + PAGE_SIZE - 1)));
+  const materials = await inChunks([...new Set(requirements.map(row => row.material_id!))], chunk =>
+    unwrap(ctx.db.from("materials").select("id, name, base_uom").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? []));
+  const materialById = new Map(materials.map(row => [row.id, row]));
+  const byRun = new Map<string, { name: string; short: number; unit: string }[]>();
+  for (const row of requirements) {
+    const material = materialById.get(row.material_id!)!;
+    const shortages = byRun.get(row.run_id!) ?? [];
+    shortages.push({ name: material.name, short: Number(row.short), unit: material.base_uom });
+    byRun.set(row.run_id!, shortages);
+  }
+  return byRun;
 }
 
 const RUN_COLUMNS = "id, run_no, brand_id, occupancy_id, planned_on, started_at, closed_at, cancelled_at, bbl_drawn, note";
@@ -415,10 +426,11 @@ function runLot(ctx: Ctx, runId: string) {
 /** Resolve only the facts needed for this list, for runs on the requested page. */
 async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "upcoming" | "history" | "batch") {
   if (runs.length === 0) return [];
-  const [brands, vessels, outputs] = await Promise.all([
+  const [brands, vessels, outputs, shortages] = await Promise.all([
     brandNames(ctx, runs.map(r => r.brand_id)),
     vesselNames(ctx, runs.map(r => r.occupancy_id)),
     outputsByRun(ctx, runs),
+    list === "upcoming" ? materialShortages(ctx, runs.map(r => r.id)) : null,
   ]);
   return Promise.all(runs.map(async r => {
     const { lines, planned, outputs: actual } = outputs.get(r.id)!;
@@ -430,7 +442,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
       qty_planned: lines.reduce((sum, line) => sum + line.qtyPlanned, 0),
       planned,
       outputs: actual,
-      ...(list === "upcoming" && { shortages: await materialShortages(ctx, lines) }),
+      ...(shortages && { shortages: shortages.get(r.id) ?? [] }),
       ...(list === "batch" && {
         packaged_on: lot?.packaged_on ?? null, lot_code: lot?.code ?? null,
         formats: lines.map(({ format, qtyPlanned, qtyActual, bbl }) => ({ format, qty_planned: qtyPlanned, qty_actual: qtyActual, bbl })),
@@ -557,52 +569,65 @@ defineQuery({
   },
 });
 
+// Both the schedule choices and the readiness/heel decisions start with these
+// same open occupancies. Every related lookup is bounded by ids, not row count.
+async function readOccupancies(ctx: Ctx) {
+  const occupied = await completeRows("Open tanks", start => ctx.db.from("occupancy_volumes")
+    .select("occupancy_id, vessel_id, batch_id, started_at, bbl", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).is("ended_at", null)
+    .order("started_at").order("occupancy_id").range(start, start + PAGE_SIZE - 1));
+  const [vessels, batches] = await Promise.all([
+    inChunks([...new Set(occupied.map(row => row.vessel_id!))], chunk =>
+      unwrap(ctx.db.from("vessels").select("id, name, kind").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? [])),
+    inChunks([...new Set(occupied.map(row => row.batch_id!))], chunk =>
+      unwrap(ctx.db.from("batches").select("id, batch_no, intended_brand_id").eq("brewery_id", ctx.breweryId).in("id", chunk)).then(rows => rows ?? [])),
+  ]);
+  const vesselById = new Map(vessels.map(row => [row.id, row]));
+  const batchById = new Map(batches.map(row => [row.id, row]));
+  const brands = await brandNames(ctx, batches.map(row => row.intended_brand_id));
+  const occupancies = occupied.map(row => {
+    const batch = batchById.get(row.batch_id!);
+    const intended = batch?.intended_brand_id ?? null;
+    return {
+      occupancy_id: row.occupancy_id!,
+      vessel_id: row.vessel_id!,
+      vessel_name: vesselById.get(row.vessel_id!)?.name ?? null,
+      batch_id: row.batch_id!,
+      batch_no: batch?.batch_no ?? null,
+      brand_id: intended,
+      brand_name: intended ? brands.get(intended) ?? null : null,
+      started_at: row.started_at!,
+      bbl: Number(row.bbl),
+    };
+  });
+  return { occupancies, briteIds: new Set(vessels.filter(vessel => vessel.kind === "brite").map(vessel => vessel.id)) };
+}
+
+async function packagingTanks(ctx: Ctx) {
+  const [{ occupancies, briteIds }, planned] = await Promise.all([
+    readOccupancies(ctx),
+    completeRows("Packaging sources", start => ctx.db.from("packaging_runs").select("occupancy_id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null).not("occupancy_id", "is", null)
+      .order("id").range(start, start + PAGE_SIZE - 1)),
+  ]);
+  const plannedIds = new Set(planned.map(run => run.occupancy_id));
+  return {
+    occupancies, planned,
+    ready: occupancies.filter(row => briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
+  };
+}
+
+defineQuery({
+  name: "get_packaging_tanks",
+  description: "Open tank choices, brite tanks ready to package, and the source occupancy IDs of unfinished packaging runs, read together without pricing material plans",
+  input: z.object({}), roles: ["admin", "brewer", "warehouse"],
+  handler: packagingTanks,
+});
+
 defineQuery({
   name: "list_occupancies",
   description: "Tanks with beer in them right now: the vessel, the batch, the brand it intends and how many barrels are left. readyToPackage keeps only brite tanks that no unfinished packaging run draws from",
   input: z.object({ readyToPackage: z.boolean().optional().describe("Only beer in a brite tank with no unfinished packaging run planned from it") }),
   roles: ["admin", "brewer", "warehouse"],
-  handler: async (ctx, i) => {
-    const occupied = (await unwrap(ctx.db.from("occupancy_volumes")
-      .select("occupancy_id, vessel_id, batch_id, started_at, bbl")
-      .eq("brewery_id", ctx.breweryId).is("ended_at", null).order("started_at"))) ?? [];
-    if (occupied.length === 0) return [];
-
-    const vesselQuery = ctx.db.from("vessels").select("id, name")
-      .in("id", [...new Set(occupied.map((r) => r.vessel_id as string))]);
-    const [vessels, planned] = await Promise.all([
-      unwrap(i.readyToPackage ? vesselQuery.eq("kind", "brite") : vesselQuery).then((v) => v ?? []),
-      i.readyToPackage ? completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("occupancy_id", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null).not("occupancy_id", "is", null)
-        .order("id").range(start, start + PAGE_SIZE - 1)) : [],
-    ]);
-    const briteIds = new Set(vessels.map((v) => v.id as string));
-    const plannedIds = new Set(planned.map((run) => run.occupancy_id as string));
-    const rows = i.readyToPackage
-      ? occupied.filter((r) => briteIds.has(r.vessel_id as string) && !plannedIds.has(r.occupancy_id as string))
-      : occupied;
-    if (rows.length === 0) return [];
-
-    const batches = (await unwrap(ctx.db.from("batches").select("id, batch_no, intended_brand_id")
-      .in("id", [...new Set(rows.map((r) => r.batch_id as string))]))) ?? [];
-    const vesselNameById = new Map(vessels.map((v) => [v.id as string, v.name as string]));
-    const batchById = new Map(batches.map((b) => [b.id as string, b]));
-    const brands = await brandNames(ctx, batches.map((b) => b.intended_brand_id as string | null));
-
-    return rows.map((r) => {
-      const batch = batchById.get(r.batch_id as string);
-      const intended = (batch?.intended_brand_id ?? null) as string | null;
-      return {
-        occupancy_id: r.occupancy_id as string,
-        vessel_id: r.vessel_id as string,
-        vessel_name: vesselNameById.get(r.vessel_id as string) ?? null,
-        batch_id: r.batch_id as string,
-        batch_no: (batch?.batch_no ?? null) as number | null,
-        brand_id: intended,
-        brand_name: intended ? brands.get(intended) ?? null : null,
-        started_at: r.started_at as string,
-        bbl: Number(r.bbl),
-      };
-    });
-  },
+  handler: async (ctx, i) => i.readyToPackage ? (await packagingTanks(ctx)).ready : (await readOccupancies(ctx)).occupancies,
 });

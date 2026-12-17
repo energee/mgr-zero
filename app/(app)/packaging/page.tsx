@@ -1,7 +1,7 @@
 // app/(app)/packaging/page.tsx — Work › Packaging: unfinished runs soonest
 // first (list_packaging_runs) and a page of finished ones grouped by planned
 // day (list_packaging_history), each opening its own page to pick a tank,
-// start, or close. Ready to package is list_occupancies({ readyToPackage }):
+// start, or close. get_packaging_tanks reads schedule choices and ready tanks together:
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on
 // that tank, and its batch links the batch for a role that can open Batches.
 // Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the
@@ -43,15 +43,15 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const canRepack = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
-  const [runs, recent, brands, occupancies, ready, skus, locations, bins, parents] = (await Promise.all([
+  const [runs, recent, brands, tanks, skus, locations, bins, parents] = (await Promise.all([
     runCommand("list_packaging_runs", {}, ctx), runCommand("list_packaging_history", { page: currentPage, limit }, ctx),
-    runCommand("list_brands", {}, ctx), runCommand("list_occupancies", {}, ctx),
-    runCommand("list_occupancies", { readyToPackage: true }, ctx),
+    runCommand("list_brands", {}, ctx), runCommand("get_packaging_tanks", {}, ctx),
     runCommand("list_skus", {}, ctx),
     // Only the repack form needs these; a brewer never sees it.
     canRepack ? runCommand("list_locations", {}, ctx) : [], canRepack ? runCommand("list_bins", {}, ctx) : [],
     canRepack ? runCommand("list_repack_parents", {}, ctx) : [],
-  ])) as [Run[], NumberedHistoryPage<Run & HistoryRow>, Brand[], Occupancy[], ReadyTank[], Sku[], Location[], Bin[], RepackParent[]];
+  ])) as [Run[], NumberedHistoryPage<Run & HistoryRow>, Brand[], { occupancies: Occupancy[]; ready: ReadyTank[] }, Sku[], Location[], Bin[], RepackParent[]];
+  const { occupancies, ready } = tanks;
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`)} pagination={page.pagination}

@@ -680,8 +680,16 @@ describe("closing the run", () => {
     // Once a run is planned from the tank, it is no longer waiting.
     const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: "2026-12-01", occupancyId: day.occupancy.id, outputs: [] }, ctx) as { id: string };
     expect((await ready()).some(tank => tank.occupancy_id === day.occupancy.id)).toBe(false);
+    const tanks = await runCommand("get_packaging_tanks", {}, ctx) as { occupancies: Tank[]; ready: Tank[]; planned: { occupancy_id: string | null }[] };
+    expect(tanks.occupancies).toContainEqual(expect.objectContaining({ occupancy_id: day.occupancy.id }));
+    expect(tanks.occupancies).toContainEqual(expect.objectContaining({ occupancy_id: fermenter.occupancyId }));
+    expect(tanks.ready.some(tank => tank.occupancy_id === day.occupancy.id)).toBe(false);
+    expect(tanks.planned).toContainEqual({ occupancy_id: day.occupancy.id });
     await runCommand("cancel_packaging_run", { runId: run.id }, ctx);
     expect((await ready()).some(tank => tank.occupancy_id === day.occupancy.id)).toBe(true);
+    const after = await runCommand("get_packaging_tanks", {}, ctx) as typeof tanks;
+    expect(after.ready).toContainEqual(expect.objectContaining({ occupancy_id: day.occupancy.id }));
+    expect(after.planned).not.toContainEqual({ occupancy_id: day.occupancy.id });
   });
 
   it("keeps closed yield and consumed materials frozen after a format correction", async () => {
