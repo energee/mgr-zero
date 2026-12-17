@@ -146,10 +146,11 @@ jobs:
           # Transfer only validated changes, never an old guide snapshot that
           # could revert unrelated prose merged while the audit was running.
           git diff --cached --binary > customer-guide.patch
-          # Frontmatter, guide coverage, anchors and chooser links remain CI's
-          # merge gate in tests/docs.test.ts; active-content safety is enforced
-          # above, before any publication can trigger a build.
           echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check the guides and help links before publication
+        if: steps.validate.outputs.changed == 'true'
+        run: bunx vitest run --project pure tests/docs.test.ts tests/guide-anchors.test.ts
 
       - name: Save the updated guide
         if: steps.validate.outputs.changed == 'true'

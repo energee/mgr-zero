@@ -110,7 +110,14 @@ cannot push. Neither writer merges: a person checks the cumulative diff
 and CI before approving and merging.
 
 Each pass carries forward the open PR's pending edits. Only new edits trigger
-publication. A validated combined patch is applied three-way to fresh `main`.
+publication. After the MDX safety check, the guide writer tests guide content
+and help links. The API writer tests the regenerated reference against the
+command registry and checks links and examples. A failure stops the upload
+and leaves any open PR untouched. Inspect the failed step in Actions and
+rerun the writer after correcting the problem. Findings are saved separately.
+PR CI repeats these checks on the proposed merge.
+
+A validated combined patch is applied three-way to fresh `main`.
 If a PR changes during writing or its edits conflict with `main`, review the
 pending changes, resolve conflicts, then rerun. A concurrent push cannot
 silently replace someone's work.

@@ -148,8 +148,12 @@ jobs:
           git diff --cached --check
           # The work travels to publish as a patch, not as copies of the files.
           git diff --cached --binary > api-reference.patch
-          # Everything else is checked by tests/api-docs.test.ts on the PR.
           echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Keep this separate: the API suite exercises the validate step in a fixture.
+      - name: Check the API reference before publication
+        if: steps.validate.outputs.changed == 'true'
+        run: bunx vitest run --project pure tests/api-docs.test.ts
 
       - name: Save the maintained reference
         if: steps.validate.outputs.changed == 'true'
