@@ -5227,7 +5227,7 @@ isOneToOne: false
 { Args: { "p_days": number,"p_from": string }; Returns: string
                            },
 "adjust_order_lines":
-{ Args: { "p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
                            },
 "advance_square_catalog_sync":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_expected_version": number,"p_next_version": number,"p_request_id": string }; Returns: boolean

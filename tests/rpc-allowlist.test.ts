@@ -74,7 +74,7 @@ const AUTHENTICATED_RPCS = [
   "leave_delivery_for_later(uuid,uuid,uuid)",
   "update_keg_pool(uuid,uuid,text,uuid,integer,integer,boolean,uuid)",
   "create_keg_pool(uuid,text,keg_pool_kind,uuid,integer,integer,uuid)",
-  "adjust_order_lines(uuid,jsonb,text,uuid,text)",
+  "adjust_order_lines(uuid,jsonb,text,uuid,text,jsonb)",
   "set_order_pickup(uuid,boolean,uuid)",
   "begin_chat_installation(uuid,text,text,text,uuid)",
   "begin_chat_reauthorization(uuid,uuid,text,text,uuid)",

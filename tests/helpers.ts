@@ -74,6 +74,11 @@ export function sql(q: string, quiet = false, errorVerbosity: "default" | "sqlst
   return execFileSync("psql", args, { encoding: "utf8", input: q }).trim().split("\n").filter(Boolean);
 }
 
+/** Capture the complete reviewed line set before a full order replacement. */
+export function orderLineBaseline(orderId: string): Record<string, number> {
+  return JSON.parse(sql(`select coalesce(jsonb_object_agg(id,qty_ordered),'{}') from public.order_lines where order_id='${orderId}'`)[0]);
+}
+
 // Real Postgres connections for race tests: each one is its own session, so
 // one can hold a transaction open while another runs. A test file opens them
 // with pgSession or staffSession and closes them all with closePgSessions in
