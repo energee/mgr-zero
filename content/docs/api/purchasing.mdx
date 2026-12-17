@@ -278,7 +278,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-One purchase order with vendor, lines (ordered, received so far, still open, and each material's pack word), and its receipts
+One purchase order with vendor, lines (ordered, received so far, still open, each material's pack word, and for a beer's label the beer's name and alias), and its receipts
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -343,7 +343,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid and the typed price of one purchase unit; optionally only one kind, one default vendor, or those whose name contains q
+Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid, the typed price of one purchase unit, and whether it is a beer's label; optionally only one kind, one default vendor, or those whose name contains q
 
 | Field | Type | Required |
 | --- | --- | --- |

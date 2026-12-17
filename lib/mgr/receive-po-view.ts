@@ -4,7 +4,8 @@ import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-in
 import { submitReason } from "./submit-reason";
 import { poLineErrors } from "./new-po-view";
 import type { DraftEmail } from "./po-email";
-import { PRICE_DECIMALS } from "./money";
+import { per1000, PRICE_DECIMALS } from "./money";
+import { labelLineName } from "./labels";
 
 export type ReceivePoLineView = {
   key: string;
@@ -17,6 +18,8 @@ export type ReceivePoLineView = {
   unit?: string;
   expectedLot?: string | null;
   cost?: string;
+  /** The line's material is a beer's label: its cost box shows the price per 1,000 under it (per1000Hint). */
+  label?: boolean;
   warning?: boolean;
   lot?: string;
   bestBy?: string;
@@ -46,17 +49,34 @@ export type ReceivePoViewModel = {
   editHref?: string;
   /** A draft's Email link to the vendor, or the note to add their address (draftEmail). */
   email?: DraftEmail;
+  /** A draft's note that its label lines are priced against the quantity break (labelBreakNote). */
+  breakNote?: string;
   history?: { key: string; label: string; detail: string; href?: string }[];
 };
 
-type PoLineAmounts = { qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null; material: { purchase_uom: string } | null };
+/** The brand whose label a PO line's material is (get_purchase_order's `label_for`), or null for any other material. */
+type LabelFor = { name: string; alias: string | null } | null;
+type PoLineAmounts = {
+  qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null; unit_cost_cents?: number | null;
+  material: { purchase_uom: string; label_for?: LabelFor } | null;
+};
 
 /** A PO line quantity with its purchase unit, when the material is known. */
 export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
 
-/** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot. */
-export const poLineDetail = (line: PoLineAmounts) =>
-  `ordered ${poLineQty(line.qty_ordered, line.material)} · received ${poLineQty(line.qty_received, line.material)} · still due ${poLineQty(line.qty_open, line.material)}${line.expected_lot_code ? ` · PO lot ${line.expected_lot_code}` : ""}`;
+/** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot. A label line
+ *  with a price ends with that price per 1,000, as the label vendor quotes it. */
+export function poLineDetail(line: PoLineAmounts): string {
+  const parts = [`ordered ${poLineQty(line.qty_ordered, line.material)}`, `received ${poLineQty(line.qty_received, line.material)}`, `still due ${poLineQty(line.qty_open, line.material)}`];
+  if (line.expected_lot_code) parts.push(`PO lot ${line.expected_lot_code}`);
+  const price = line.material?.label_for ? per1000(line.unit_cost_cents) : undefined;
+  if (price) parts.push(price);
+  return parts.join(" · ");
+}
+
+/** A PO line's title: a label line names its beer from the brand ("Bird #3 label"), any other its material. */
+export const poLineTitle = (line: { id: string; material: { name: string; label_for?: LabelFor } | null }) =>
+  line.material?.label_for ? labelLineName(line.material.label_for) : line.material?.name ?? `Line ${line.id}`;
 
 /** Remaining purchase units after this count; an excess stays explicit, never a negative balance. */
 export function receiptLineBalance(due: number, count: string): { remaining: number; excess: number } | null {

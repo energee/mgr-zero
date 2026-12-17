@@ -34,8 +34,8 @@ import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id
 const props = {
   vendors: [{ id: "vendor", name: "Saved inactive vendor", active: false, lead_time_days: 3 }], today: "2026-12-30",
   materials: [
-    { id: "untracked", name: "Cans", purchase_uom: "each", lot_tracked: false, default_vendor_id: null },
-    { id: "tracked", name: "Malt", purchase_uom: "sack", lot_tracked: true, default_vendor_id: "vendor" },
+    { id: "untracked", name: "Cans", purchase_uom: "each", lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false },
+    { id: "tracked", name: "Malt", purchase_uom: "sack", lot_tracked: true, default_vendor_id: "vendor", purchase_unit_cost_cents: null, label: false },
   ],
   contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null }],
   draft: { id: "draft", title: "Edit PO-0001", vendorId: "vendor", expectedOn: "2027-01-02", lines: [{ materialId: "tracked", qty: "1.5", cost: "28.50", lot: "MALT-1" }] },

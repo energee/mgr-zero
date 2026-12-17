@@ -18,7 +18,7 @@ function purchasingRows(): Record<string, Row[]> {
   const indexes = Array.from({ length: 1001 }, (_, n) => n);
   return {
     vendors: tenant(indexes.map(n => ({ id: id(n), name: "Same supplier name", active: true }))),
-    materials: tenant(indexes.map(n => ({ id: id(n), name: "Same material name", active: true, category: "packaging", default_vendor_id: id(n) }))),
+    materials: tenant(indexes.map(n => ({ id: id(n), name: "Same material name", active: true, category: "packaging", default_vendor_id: id(n), brands: [] }))),
     material_contracts: tenant(indexes.map(n => ({ id: id(n), vendor_id: id(n), material_id: id(n), created_at: "2026-12-01", materials: { name: "Material" } }))),
     contract_balances: tenant(indexes.map(n => ({ contract_id: id(n), vendor_id: id(n), qty_committed: 20, qty_received: 5, qty_on_order: 5, qty_available: 10 }))),
     vendor_lead_times: tenant(indexes.map(n => ({ vendor_id: id(n), sent_via: "external", n: 1, avg_lead_days: 2, avg_first_lead_days: 2, avg_late_days: null }))),
@@ -90,7 +90,7 @@ function receiptRows(): Record<string, Row[]> {
   const poId = id(9000), latest = id(11000);
   return {
     purchase_orders: tenant([{ id: poId, status: "received", vendors: null }]),
-    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false } }))),
+    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false, brands: [] } }))),
     po_open_balances: tenant(indexes.map(n => ({ po_line_id: id(n), po_id: poId, qty_received: 2, qty_open: 0 }))),
     receipts: tenant(indexes.map(n => ({ id: id(10000 + n), po_id: poId, received_on: "2026-12-01", corrects_receipt_id: n === 1000 ? id(10000) : null, qbo_bill_request_id: n === 0 ? "frozen-bill" : null, qbo_bill_id: n === 0 ? "bill" : null, qbo_bill_status: n === 0 ? "pushed" : null, qbo_bill_error: null,
       // The old embedded read gets a separately capped child array from PostgREST.

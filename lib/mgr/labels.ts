@@ -55,6 +55,14 @@ export const COLA_NOT_ON_FILE = "None on file";
  *  ("Copper Kite · Field Notes #14", "Cedar Trading · Evergreen Beer"). Brands and customers. */
 export const nameWithAlias = (r: { name: string; alias?: string | null }) => (r.alias ? `${r.name} · ${r.alias}` : r.name);
 
+/** A beer as a label order prints it: the alias, then the name in brackets ("Marsh Wren #2 (Bird #2)"), or the
+ *  name alone. The vendor's invoice names beers by name and the owner's email by series, so the order carries both. */
+export const labelOrderName = (b: { name: string; alias?: string | null }) => (b.alias ? `${b.alias} (${b.name})` : b.name);
+
+/** A beer's label as a purchase order line reads it: "Bird #3 label". Read from the brand, so it follows a rename
+ *  that the label item's own stored name ("Label · …") does not. */
+export const labelLineName = (b: { name: string; alias?: string | null }) => `${labelOrderName(b)} label`;
+
 /** A recipe's Brand pick: the "none" choice, then each brand as nameWithAlias. New brand is a button beside the pick. */
 export const brandPickOptions = (brands: { id: string; name: string; alias?: string | null }[], none: { value: string; label: string }) =>
   [none, ...brands.map((b) => ({ value: b.id, label: nameWithAlias(b) }))];

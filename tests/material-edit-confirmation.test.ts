@@ -21,7 +21,7 @@ import { MaterialForm, type Material } from "@/app/(app)/materials/material-form
 const material: Material = {
   id: "m1", name: "Can carrier", category: "packaging", base_uom: "each", purchase_uom: "each", purchase_uom_factor: 1,
   lot_tracked: false, default_vendor_id: null, reorder_point: null, active: true,
-  extract_potential: null, alpha_acid: null, pack_name: null, purchase_unit_cost_cents: null,
+  extract_potential: null, alpha_acid: null, pack_name: null, purchase_unit_cost_cents: null, label: false,
 };
 
 beforeEach(() => { vi.clearAllMocks(); });

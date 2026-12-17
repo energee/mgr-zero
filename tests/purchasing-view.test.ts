@@ -27,12 +27,12 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty, receiptLineBalance } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineQty, poLineTitle, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
-import { costOnMaterialPick, expectedFromLeadTime, leadTimeNote, newPoReason, poLineCents, poLineErrors, poTotalCents } from "../lib/mgr/new-po-view";
-import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "../lib/mgr/money";
+import { costOnMaterialPick, expectedFromLeadTime, labelBreakNote, leadTimeNote, newPoReason, poLineCents, poLineErrors, poTotalCents, prefillCost } from "../lib/mgr/new-po-view";
+import { dollarsInput, optionalMoneyError, per1000, per1000Hint, PRICE_DECIMALS, toCents } from "../lib/mgr/money";
 import { getCommandDefinition } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
@@ -1146,5 +1146,92 @@ describe("a lot's crop year", () => {
   it("is named beside the lot code in the lot picker when known", () => {
     expect(lotOptionLabel({ lot_code: "AUGA-1402", crop_year: 2025, qty: 44 }, "lb")).toBe("AUGA-1402 · 2025 crop · 44 lb");
     expect(lotOptionLabel({ lot_code: "L-0790", crop_year: null, qty: 22 }, "lb")).toBe("L-0790 · 22 lb");
+  });
+});
+
+describe("Label prices and label lines", () => {
+  const bird3 = { name: "Bird #3", alias: null };
+
+  it("reads a price per label in cents per 1,000, and nothing for a missing or invalid one", () => {
+    expect(per1000(8.25)).toBe("$82.50 per 1,000");
+    expect(per1000(7.5)).toBe("$75.00 per 1,000");
+    for (const cents of [undefined, null, Number.NaN, -1]) expect(per1000(cents)).toBeUndefined();
+    expect(per1000Hint("0.0825")).toBe("= $82.50 per 1,000");
+    for (const typed of ["", " ", "abc", "-0.01", "1e3", "0.0000001"]) expect(per1000Hint(typed)).toBeUndefined();
+  });
+
+  it("titles a label line by its beer and ends its detail with the price per 1,000", () => {
+    const line = { id: "l1", qty_ordered: 3264, qty_received: 0, qty_open: 3264, expected_lot_code: null, unit_cost_cents: 7.5,
+      material: { name: "Label · Old Bird", purchase_uom: "each", label_for: bird3 } };
+    expect(poLineTitle(line)).toBe("Bird #3 label");
+    expect(poLineDetail(line)).toBe("ordered 3264 each · received 0 each · still due 3264 each · $75.00 per 1,000");
+    expect(poLineDetail({ ...line, unit_cost_cents: null })).toBe("ordered 3264 each · received 0 each · still due 3264 each");
+    const malt = { ...line, unit_cost_cents: 7.5, material: { name: "Pale malt", purchase_uom: "lb", label_for: null } };
+    expect(poLineTitle(malt)).toBe("Pale malt");
+    expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb");
+    expect(poLineTitle({ id: "l2", material: null })).toBe("Line l2");
+  });
+
+  it("says when label lines are priced against the quantity break", () => {
+    const prices = { label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 };
+    const lines = (qty: number[], cost: number) => qty.map(n => ({ qty: n, costCents: cost, label: true }));
+    expect(labelBreakNote(prices, lines([2450, 2450, 2450, 2450], 7.5)))
+      .toBe("9,800 labels is under the 10,000 break. 4 lines are priced at the break price; the regular price is $82.50 per 1,000.");
+    expect(labelBreakNote(prices, [...lines([4000, 4000, 4000], 8.25), { qty: 50, costCents: 9, label: false }]))
+      .toBe("12,000 labels is at or over the 10,000 break. 3 lines are priced above the break price of $75.00 per 1,000.");
+    expect(labelBreakNote(prices, [...lines([9000], 7.5), ...lines([800], 8.25)]))
+      .toBe("9,800 labels is under the 10,000 break. 1 line is priced at the break price; the regular price is $82.50 per 1,000.");
+    expect(labelBreakNote(prices, lines([2450, 2450, 2450, 2450], 8.25))).toBeUndefined();
+    expect(labelBreakNote(prices, lines([4000, 4000, 4000], 7.5))).toBeUndefined();
+    expect(labelBreakNote({ ...prices, label_break_qty: null, label_break_price_per_1000_cents: null }, lines([9800], 7.5))).toBeUndefined();
+    // A line's other material, even at the break price, is not a label.
+    expect(labelBreakNote(prices, [{ qty: 9800, costCents: 7.5, label: false }])).toBeUndefined();
+  });
+
+  it("starts a label line's cost at the label's typed price, and a contract still wins", () => {
+    const label = { label: true, purchase_unit_cost_cents: 8.25 };
+    const malt = { label: false, purchase_unit_cost_cents: 82 };
+    expect(costOnMaterialPick("", prefillCost(undefined, malt), prefillCost(undefined, label))).toBe("0.0825");
+    expect(prefillCost(undefined, malt)).toBe("");
+    expect(prefillCost(800, label)).toBe("8.00");
+    // Picking another material clears the label's prefilled price.
+    expect(costOnMaterialPick("0.0825", prefillCost(undefined, label), prefillCost(undefined, malt))).toBe("");
+    expect(src("app/(app)/purchase-orders/new-po-form.tsx")).toMatch(/prefillCost\(/);
+  });
+
+  it("shows the per-1,000 reading under a label's price box on New and Edit purchase order", () => {
+    const model = { ...newPoDraft, materials: [...newPoDraft.materials, { id: "bird3", name: "Label · Bird #3", purchase_uom: "each", lot_tracked: false, label: true }],
+      lines: [{ key: "a", materialId: "bird3", qty: 3264, cost: "0.0825" }, { key: "b", materialId: "malt", qty: 40, cost: "0.0825" }],
+      breakNote: "9,800 labels is under the 10,000 break." };
+    const html = htmlOf(createElement(NewPoView, { controls: draftControls(), model }));
+    expect(html.match(/= \$82\.50 per 1,000/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-describedby="[^"]*-cost-0-per1000"/);
+    expect(html).toContain("9,800 labels is under the 10,000 break.");
+    const blank = htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...model, lines: [{ ...model.lines[0], cost: "" }] } }));
+    expect(blank).not.toContain("per 1,000");
+  });
+
+  it("shows the per-1,000 reading under a label's cost on Receive and Correct receipt", () => {
+    const line = { key: "bird3", title: "Bird #3 label", detail: "", qty: "3264", ordered: 3264, received: 0, due: 3264, unit: "each", cost: "0.075", label: true };
+    for (const base of [receivePoSent, correctReceiptPo]) {
+      const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...base, lines: [line, { ...line, key: "malt", title: "Malt", label: undefined }] } }));
+      expect(html.match(/= \$75\.00 per 1,000/g)).toHaveLength(1);
+      expect(html).toContain('id="receipt-bird3-cost"');
+      expect(html).toMatch(/aria-describedby="receipt-bird3-cost-per1000"/);
+    }
+  });
+
+  it("shows the per-1,000 reading under a label item's own price", () => {
+    expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825", label: true } }))).toContain("= $82.50 per 1,000");
+    expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825" } }))).not.toContain("per 1,000");
+  });
+
+  it("puts Email in a ghost button, with the label art line on a label order, and the break note on the draft", () => {
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource,
+      email: { label: "Email Northside Labels", href: "mailto:orders@labels.example?subject=PO", after: "Attach the label art in your mail program and send it, then Mark sent." },
+      breakNote: "12,000 labels is at or over the 10,000 break." } }));
+    expect(html).toMatch(/<a href="mailto:orders@labels\.example\?subject=PO" data-slot="button" data-variant="ghost"[^>]*>Email Northside Labels<\/a>/);
+    expect(html).toContain("Attach the label art in your mail program and send it, then Mark sent.");
+    expect(html).toContain("12,000 labels is at or over the 10,000 break.");
   });
 });

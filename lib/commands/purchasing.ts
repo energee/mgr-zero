@@ -238,24 +238,29 @@ defineQuery({
 // IBU preview; pack_name: a null one reads the pack as its size), PO/count line pickers and the vendor
 // page's default materials (#1586). Inactive materials are hidden unless asked
 // for. The recipe page asks, so a line on one still reads its name; its pickers offer one only while the sheet uses it.
+// `label` marks a beer's label item (a brand's label_material_id), whose price
+// boxes show the price per 1,000 and whose PO line starts at its typed price.
 defineQuery({
-  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid and the typed price of one purchase unit; optionally only one kind, one default vendor, or those whose name contains q",
+  name: "list_materials", description: "Materials, alphabetical, with kind, units, the word one purchase unit is sold by, lot tracking, default vendor, extract potential, alpha acid, the typed price of one purchase unit, and whether it is a beer's label; optionally only one kind, one default vendor, or those whose name contains q",
   input: z.object({
     includeInactive: z.boolean().optional(),
     q: z.string().trim().max(100).optional().describe("Only materials whose name contains this text"),
     category: z.enum(MATERIAL_CATEGORIES).optional().describe("Only materials of this kind"),
     defaultVendorId: z.string().uuid().optional().describe("Only materials whose default vendor is this one"),
   }), roles: [...PURCHASING],
-  handler: (ctx, i) => completeRows("Materials", start => {
-    let q = ctx.db.from("materials")
-      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("name").order("id");
-    if (!i.includeInactive) q = q.eq("active", true);
-    if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
-    if (i.category) q = q.eq("category", i.category);
-    if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
-    return q.range(start, start + PAGE_SIZE - 1);
-  }),
+  handler: async (ctx, i) => {
+    const rows = await completeRows("Materials", start => {
+      let q = ctx.db.from("materials")
+        .select(`id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active, ${LABEL_BRAND}(id)`, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).order("name").order("id");
+      if (!i.includeInactive) q = q.eq("active", true);
+      if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
+      if (i.category) q = q.eq("category", i.category);
+      if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
+      return q.range(start, start + PAGE_SIZE - 1);
+    });
+    return rows.map(({ brands, ...material }) => ({ ...material, label: brands.length > 0 }));
+  },
 });
 
 // What each material costs per base unit, for the recipe editor's live cost
@@ -405,6 +410,9 @@ defineCommand({
   })),
 });
 
+/** A material's embedded brand whose label it is: brands.label_material_id is unique, so the array holds at most one. */
+const LABEL_BRAND = "brands!brands_label_material_id_brewery_id_fkey";
+
 const PO_COLUMNS = "id, po_no, vendor_id, status, ordered_on, expected_on, sent_via, sent_by, note, created_at, closed_at, closed_by, close_reason";
 
 defineQuery({
@@ -436,13 +444,15 @@ defineQuery({
 // Lines carry ordered / received / open from po_open_balances (derived, never
 // stored) plus the material's name, units, pack word and lot tracking, so Receive PO
 // knows which lines ask for a lot and the draft's email names its packs; receipts list what has posted so far.
+// A label line's material carries `label_for`, the brand's current name and alias,
+// which its title and the email print instead of the label item's stored name.
 defineQuery({
-  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, and each material's pack word), and its receipts",
+  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, each material's pack word, and for a beer's label the beer's name and alias), and its receipts",
   input: z.object({ poId: z.string().uuid(), correctionReceiptId: z.string().uuid().optional() }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
     const [po, lines, balances, receipts] = await Promise.all([
       unwrap(ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name, email, qbo_vendor_id, qbo_realm_id)`).eq("brewery_id", ctx.breweryId).eq("id", i.poId).maybeSingle()),
-      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name)", { count: "exact" })
+      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select(`id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name, ${LABEL_BRAND}(name, alias))`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
@@ -458,6 +468,14 @@ defineQuery({
     const receiptSnapshots = receipts.map(receipt => ({ ...receipt, receipt_lines: linesByReceipt.get(receipt.id) ?? [] }));
     const balance = new Map((balances ?? []).map((b) => [b.po_line_id as string, b]));
     const { vendors, ...header } = po;
+    type LineMaterial = { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null };
+    type LabelBrand = { name: string; alias: string | null };
+    // The embedded label brand, at most one (LABEL_BRAND), becomes label_for: null for any material that is not a label.
+    const withLabel = (embedded: unknown) => {
+      if (!embedded) return null;
+      const { brands, ...material } = embedded as LineMaterial & { brands: LabelBrand[] };
+      return { ...material, label_for: brands[0] ?? null };
+    };
     const lineById = new Map((lines ?? []).map(line => [line.id as string, line]));
     const correctedBy = new Map((receipts ?? []).filter(r => r.corrects_receipt_id).map(r => [r.corrects_receipt_id as string, r.id as string]));
     const receiptById = new Map(receiptSnapshots.map(receipt => [receipt.id, receipt]));
@@ -483,7 +501,7 @@ defineQuery({
         const amounts = balance.get(l.id);
         if (!amounts) throw new CommandError("Purchase order lines changed while loading. Reload and try again.", 409, "conflict");
         return {
-          ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null } | null,
+          ...l, qty_ordered: Number(l.qty_ordered), material: withLabel(materials),
           qty_received: Number(amounts.qty_received), qty_open: Number(amounts.qty_open),
         };
       }),
@@ -497,7 +515,8 @@ defineQuery({
           qty_received: received, qty_open: Math.max(Number(line?.qty_ordered ?? 0) - (received - Number(count.qty_counted)), 0),
           expected_lot_code: count.lot_code,
           material: { name: count.material_name ?? "Original material name not captured", purchase_uom: count.purchase_uom ?? "purchase units",
-            purchase_uom_factor: count.purchase_uom_factor, base_uom: count.base_uom, lot_tracked: Boolean(line?.materials?.lot_tracked) },
+            purchase_uom_factor: count.purchase_uom_factor, base_uom: count.base_uom, lot_tracked: Boolean(line?.materials?.lot_tracked),
+            label_for: withLabel(line?.materials)?.label_for ?? null },
         };
       }) ?? [],
       receipts: receiptSnapshots.map(receipt => ({ ...receipt, ...billForReceipt(receipt), corrected_by_receipt_id: correctedBy.get(receipt.id) ?? null })),

@@ -4,13 +4,16 @@
 // stock, sent orders and earlier dates are counted, any draft for the date, the
 // oldest open order, and the order-by date from the label vendor's lead time.
 // Then draft_label_order: one date's labels as a draft order to the label
-// vendor, priced per label or at the quantity break. Every date comes from the
+// vendor, priced per label or at the quantity break. Last, how the drafted order
+// reads: each line named from its beer's current name. Every date comes from the
 // database's current_date through add_business_days.
 import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { fixture, labelledCases, labelOf, saveLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
+import { draftEmail } from "@/lib/mgr/po-email";
+import { poLineDetail, poLineTitle } from "@/lib/mgr/receive-po-view";
 import "@/lib/commands/all";
 
 const businessDay = (n: number) => sql(`select public.add_business_days(current_date, ${n})::text`, true)[0];
@@ -392,5 +395,37 @@ describe("draft_label_order with a break of 10,000 at $75.00 per 1,000", () => {
     const labels = await fourBeers(f, plannedOn);
     const { purchaseOrderId } = await draftLabels(f, plannedOn);
     expect(await linesOf(purchaseOrderId)).toEqual(priced(labels, 8.25));
+  });
+});
+
+describe("how a drafted label order reads", () => {
+  it("names each line from the beer as it is called now, for a warehouse member, in the line title and the email", async () => {
+    const f = await fixture();
+    const email = await admin.from("vendors").update({ email: "orders@harbor-print.example" }).eq("id", f.vendorId);
+    if (email.error) throw email.error;
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    // Renamed after its label item was made: the item keeps "Label · Lantern".
+    const renamed = await admin.from("brands").update({ name: "Bird #3", alias: "Marsh Wren #3" }).eq("id", brand.brandId);
+    if (renamed.error) throw renamed.error;
+
+    const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+    const po = await runCommand("get_purchase_order", { poId: purchaseOrderId }, warehouse) as Parameters<typeof draftEmail>[0] & {
+      lines: { id: string; qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null; unit_cost_cents: number | null;
+        material: { name: string; purchase_uom: string; label_for: { name: string; alias: string | null } | null } }[];
+    };
+    const [line] = po.lines;
+    expect(line.material).toMatchObject({ name: "Label · Lantern", label_for: { name: "Bird #3", alias: "Marsh Wren #3" } });
+    expect(poLineTitle(line)).toBe("Marsh Wren #3 (Bird #3) label");
+    expect(poLineDetail(line)).toBe("ordered 3264 each · received 0 each · still due 3264 each · $82.50 per 1,000");
+    const drafted = draftEmail(po);
+    expect(drafted && "href" in drafted && new URL(drafted.href).searchParams.get("body")?.replace(/\r\n/g, "\n"))
+      .toBe(`Label Order Request\n\nPackaging Date: ${longDate(plannedOn)}\n\nLabels Needed:\n\nMarsh Wren #3 (Bird #3) x 3,264 labels`);
+
+    const materials = await runCommand("list_materials", {}, warehouse) as { id: string; label: boolean }[];
+    expect(materials.find(m => m.id === labelId)?.label).toBe(true);
+    expect(materials.filter(m => m.id !== labelId).every(m => m.label === false)).toBe(true);
   });
 });
