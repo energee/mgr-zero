@@ -6,12 +6,12 @@ checkout=$PWD
 cd "$(dirname "$0")/.."
 action=${1:-}
 case "$action" in
-  start|stop|status|env|migrate|stop-test)
+  start|stop|status|env|migrate|sync|stop-test)
     if [ -z "${MGR_TEST_DB_LOCK_FD:-}" ]; then
       exec perl scripts/test-db-lock.pl ex bash scripts/native-db.sh "$action"
     fi ;;
   --start-test|--reset-test) ;; # internal to the locked scripts/test-db.sh
-  *) echo 'usage: bash scripts/native-db.sh start|stop|status|env|migrate|stop-test' >&2; exit 2 ;;
+  *) echo 'usage: bash scripts/native-db.sh start|stop|status|env|migrate|sync|stop-test' >&2; exit 2 ;;
 esac
 perl scripts/test-db-lock.pl check
 umask 077
@@ -51,6 +51,11 @@ case "$action" in
   stop|stop-test) cli stop; exit ;;
   status) cli status --output-format text; exit ;;
   env) cli status --output-format json | check_endpoints; cli status --env --output-format text; exit ;;
+  sync)
+    cli status --output-format json | check_endpoints
+    # Production uses the main checkout's standard CLI link, not a native stack.
+    unset SUPABASE_EXPERIMENTAL_STACK_ENABLED
+    exec node scripts/sync-db.mjs ;;
   --reset-test)
     cli status --output-format json | check_endpoints
     cli db reset

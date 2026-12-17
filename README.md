@@ -115,6 +115,23 @@ only. The original `dev@mgr.local` account is separate from these walkthroughs.
 Staff sign in at `/login`. These are real memberships. Changes persist; seeding
 again does not rewind a walkthrough. The seed does not connect external providers.
 
+### Refresh an existing local copy from production
+
+On a trusted Mac only, pause writes in all worktrees and run `bun run db:sync`.
+This **replaces local business data** for the matching brewery on native dev
+(`127.0.0.1:54342`), not the separate walkthrough brewery or test database.
+It requires `pg_dump`, Supabase CLI login, the main checkout linked to production,
+matching migrations and an existing `dev@mgr.local` admin for that brewery.
+A private pre-refresh database backup is saved under `~/.supabase/mgr-local/`.
+Treat both the backup and local customer records as confidential.
+
+The CLI reads a single-brewery snapshot in a read-only query. Local accounts,
+memberships, brewery settings, integrations and delivery queues stay local.
+Staff references in copied records point to the local developer, not production
+accounts. Storage files and cached label images are not refreshed. A missing
+reference or failed import rolls back the replacement. Sign in as `dev@mgr.local`
+to see the refreshed data.
+
 ### Shared local stacks
 
 Every checkout uses the same two native projects under `~/.supabase/mgr-local/`.
