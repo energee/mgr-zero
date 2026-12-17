@@ -2,8 +2,7 @@
 // the pack size, is the word one purchase unit is sold by (bag, box…); it offers
 // None only until a word is saved, because a saved word cannot be cleared.
 // Price per purchase unit is the typed price a recipe costs the material at
-// until a purchase order receipt gives a cost. A beer's label item is priced per
-// label, and the price per 1,000 shows under the box.
+// until a purchase order receipt gives a cost. A label's price per 1,000 shows under the box.
 import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";
 import { NONE } from "@/components/ui/select";
@@ -72,7 +71,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
     ...(model.soldBySaved ? [] : [{ value: NONE, label: "None" }]),
     ...PACK_NAMES.map(value => ({ value, label: sentenceCase(value) })),
   ];
-  const priceHint = model.label ? per1000Hint(model.price ?? "") : undefined;
+  const priceHint = model.label ? per1000Hint(model.price ?? "", Number(model.baseUnits)) : undefined;
   const changeSoldBy = controls.soldBy
     ? (value: string) => controls.soldBy?.(value === NONE ? "" : value)
     : undefined;

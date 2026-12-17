@@ -28,13 +28,13 @@ import { PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 
 type Vendor = { id: string; name: string; lead_time_days: number | null };
 /** `label`: a beer's label item (list_materials). */
-type Material = { id: string; name: string; purchase_uom: string; lot_tracked: boolean; default_vendor_id: string | null; purchase_unit_cost_cents: number | null; label: boolean };
+export type PoMaterial = { id: string; name: string; purchase_uom: string; purchase_uom_factor: number; lot_tracked: boolean; default_vendor_id: string | null; purchase_unit_cost_cents: number | null; label: boolean };
 type PoFormLine = { materialId: string; qty: string; cost: string; lot: string };
 const EMPTY: PoFormLine = { materialId: "", qty: "", cost: "", lot: "" };
 /** A saved draft Edit PO opens on; `title` is its heading. */
 type PoFormDraft = { id: string; title: string; vendorId: string; expectedOn: string; lines: PoFormLine[] };
 
-export function NewPoForm({ vendors, contracts, materials, today, draft, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: Material[]; today: string; draft?: PoFormDraft; labelPrices?: LabelPrices }) {
+export function NewPoForm({ vendors, contracts, materials, today, draft, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: PoMaterial[]; today: string; draft?: PoFormDraft; labelPrices?: LabelPrices }) {
   const router = useRouter();
   const [vendorId, setVendorId] = useState(draft?.vendorId ?? "");
   const [expectedOn, setExpectedOn] = useState(draft?.expectedOn ?? "");
@@ -83,9 +83,10 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       lines: lines.map((line, index) => ({
         key: String(index), materialId: line.materialId, qty: line.qty, cost: line.cost, lot: materialById.get(line.materialId)?.lot_tracked ? line.lot : undefined,
       })),
-      breakNote: labelPrices && labelBreakNote(labelPrices, lines.map(line => ({
-        qty: Number(line.qty), costCents: toCents(line.cost, PRICE_DECIMALS), label: materialById.get(line.materialId)?.label,
-      }))),
+      breakNote: labelPrices && labelBreakNote(labelPrices, lines.map(line => {
+        const material = materialById.get(line.materialId);
+        return { qty: Number(line.qty), costCents: toCents(line.cost, PRICE_DECIMALS), label: material?.label, factor: material?.purchase_uom_factor };
+      })),
     }} controls={{
       vendor: pickVendor, expected: setExpectedOn,
       material: (index, materialId) => set(index, { materialId, lot: "", cost: costOnMaterialPick(lines[index].cost, startCost(lines[index].materialId), startCost(materialId)) }),

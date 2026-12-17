@@ -14,7 +14,7 @@ import { poNo } from "@/lib/mgr/doc-no";
 import { dollarsInput } from "@/lib/mgr/money";
 import { navTitle } from "@/lib/mgr/nav";
 import type { LabelPrices, PoContract } from "@/lib/mgr/new-po-view";
-import { NewPoForm } from "../../new-po-form";
+import { NewPoForm, type PoMaterial } from "../../new-po-form";
 import "@/lib/commands/all";
 
 type Po = {
@@ -22,7 +22,6 @@ type Po = {
   lines: { material_id: string; qty_ordered: number; unit_cost_cents: number | null; expected_lot_code: string | null }[];
 };
 type Vendor = { id: string; name: string; active: boolean; lead_time_days: number | null; contracts: PoContract[] };
-type Material = { id: string; name: string; purchase_uom: string; lot_tracked: boolean; default_vendor_id: string | null; purchase_unit_cost_cents: number | null; label: boolean };
 
 const getEditPoData = cache(async function getEditPoData(id: string) {
   const brewery = await getActiveBrewery();
@@ -44,7 +43,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   if (po.status !== "draft") redirect(`/purchase-orders/${po.id}`);
   const [vendors, materials, brewerySettings] = await Promise.all([
     runPageQuery("list_vendors_and_contracts", {}, ctx) as Promise<Vendor[]>,
-    runPageQuery("list_materials", {}, ctx) as Promise<Material[]>,
+    runPageQuery("list_materials", {}, ctx) as Promise<PoMaterial[]>,
     runPageQuery("get_brewery", {}, ctx) as Promise<LabelPrices>,
   ]);
   // Only the three label prices reach the client form, not the whole brewery row.

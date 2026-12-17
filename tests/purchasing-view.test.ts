@@ -1165,11 +1165,25 @@ describe("Label prices and label lines", () => {
       material: { name: "Label · Old Bird", purchase_uom: "each", label_for: bird3 } };
     expect(poLineTitle(line)).toBe("Bird #3 label");
     expect(poLineDetail(line)).toBe("ordered 3264 each · received 0 each · still due 3264 each · $75.00 per 1,000");
+    expect(poLineDetail({ ...line, unit_cost_cents: 3750, material: { ...line.material, purchase_uom_factor: 500 } }))
+      .toBe("ordered 3264 each · received 0 each · still due 3264 each · $75.00 per 1,000");
     expect(poLineDetail({ ...line, unit_cost_cents: null })).toBe("ordered 3264 each · received 0 each · still due 3264 each");
     const malt = { ...line, unit_cost_cents: 7.5, material: { name: "Pale malt", purchase_uom: "lb", label_for: null } };
     expect(poLineTitle(malt)).toBe("Pale malt");
     expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb");
     expect(poLineTitle({ id: "l2", material: null })).toBe("Line l2");
+  });
+
+  it("combines packed and loose labels at the exact break, including unpriced quantities but not other materials", () => {
+    const prices = { label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 };
+    const lines = [
+      { qty: 18, factor: 500, costCents: 3750, label: true },
+      { qty: 500, factor: 1, costCents: 8.25, label: true },
+      { qty: 1, factor: 500, costCents: null, label: true },
+      { qty: 100, factor: 100, costCents: 900, label: false },
+    ];
+    expect(labelBreakNote(prices, lines))
+      .toBe("10,000 labels is at or over the 10,000 break. 1 line is priced above the break price of $75.00 per 1,000.");
   });
 
   it("says when label lines are priced against the quantity break", () => {
@@ -1211,7 +1225,7 @@ describe("Label prices and label lines", () => {
   });
 
   it("shows the per-1,000 reading under a label's cost on Receive and Correct receipt", () => {
-    const line = { key: "bird3", title: "Bird #3 label", detail: "", qty: "3264", ordered: 3264, received: 0, due: 3264, unit: "each", cost: "0.075", label: true };
+    const line = { key: "bird3", title: "Bird #3 label", detail: "", qty: "3", ordered: 3, received: 0, due: 3, unit: "each", cost: "37.50", label: true, factor: 500 };
     for (const base of [receivePoSent, correctReceiptPo]) {
       const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...base, lines: [line, { ...line, key: "malt", title: "Malt", label: undefined }] } }));
       expect(html.match(/= \$75\.00 per 1,000/g)).toHaveLength(1);
@@ -1221,7 +1235,8 @@ describe("Label prices and label lines", () => {
   });
 
   it("shows the per-1,000 reading under a label item's own price", () => {
-    expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825", label: true } }))).toContain("= $82.50 per 1,000");
+    expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, baseUnits: "1", price: "0.0825", label: true } }))).toContain("= $82.50 per 1,000");
+    expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, baseUnits: "500", price: "41.25", label: true } }))).toContain("= $82.50 per 1,000");
     expect(htmlOf(createElement(MaterialView, { model: { ...materialCitra, price: "0.0825" } }))).not.toContain("per 1,000");
   });
 
