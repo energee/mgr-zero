@@ -14,11 +14,13 @@ import { MgrIcon } from "@/components/mgr-icon";
 import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, signInPath } from "@/lib/auth/password";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { createServerClient } from "@/lib/supabase/server";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { endPasswordSessions, savePassword } from "../actions";
 
 export const metadata = { title: "Change password" };
 
 export default async function PasswordPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string; saved?: string; portal?: string }> }) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const [{ error, next, saved, portal }, { data: { user } }, { data: verified, error: claimsError }, cookieStore] = await Promise.all([
     searchParams, db.auth.getUser(), db.auth.getClaims(), cookies(),

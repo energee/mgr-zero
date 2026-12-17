@@ -10,10 +10,12 @@ import { buildContext } from "@/lib/commands/context";
 import { runCommand } from "@/lib/commands/registry";
 import { toAgentConsentModel } from "@/lib/mgr/agent-connect-view";
 import { createServerClient } from "@/lib/supabase/server";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
 export const metadata = { title: "Connect an agent" };
 
 export default async function AgentConsentPage({ searchParams }: { searchParams: Promise<{ authorization_id?: string }> }) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const { authorization_id: authorizationId } = await searchParams;
   const expired = <EntrySurface><AgentConsentView model={null} /></EntrySurface>;
   if (!authorizationId) return expired;

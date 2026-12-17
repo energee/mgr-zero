@@ -14,9 +14,10 @@ export type StaffRole = (typeof STAFF_ROLES)[number];
 export { STAFF_ROLES } from "@/lib/mgr/enums";
 /** Set when an outside agent's OAuth token made this request; it acts for `userId`. */
 type AgentClient = { clientId: string };
-export type PreTenantCtx = { db: SupabaseClient<Database>; userId: string; breweryId: null; roles: []; agent?: AgentClient };
+type Masquerade = { operatorId: string; expiresAt: string };
+export type PreTenantCtx = { db: SupabaseClient<Database>; userId: string; breweryId: null; roles: []; agent?: AgentClient; masquerade?: Masquerade };
 export type OperationCtx = Ctx | PreTenantCtx;
-export type Ctx = { db: SupabaseClient<Database>; userId: string; breweryId: string; roles: (StaffRole | "customer")[]; customerId?: string; agent?: AgentClient };
+export type Ctx = { db: SupabaseClient<Database>; userId: string; breweryId: string; roles: (StaffRole | "customer")[]; customerId?: string; agent?: AgentClient; masquerade?: Masquerade };
 
 /** Distinguishes side-effect-free reads from write operations that require idempotency metadata. */
 export type OperationKind = "query" | "command";
@@ -416,6 +417,43 @@ function createExecution(): CommandExecution {
   return { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID(), origin: "ui" };
 }
 
+// Operational reads and writes retain the selected user's permissions. Access,
+// credentials, consent, and external identity changes require the real session.
+const MASQUERADE_BLOCKED_COMMANDS: Partial<Record<string, true>> = {
+  invite_staff: true,
+  invite_customer_user: true,
+  resend_staff_invite: true,
+  update_staff_role: true,
+  revoke_staff: true,
+  revoke_customer_user: true,
+  resend_account_invitation: true,
+  revoke_account_invitation: true,
+  connect_qbo: true,
+  disconnect_qbo: true,
+  connect_square: true,
+  disconnect_square: true,
+  begin_chat_installation: true,
+  begin_chat_reauthorization: true,
+  disable_chat_installation: true,
+  disconnect_chat_installation: true,
+  set_slack_bot_settings: true,
+  set_brewery_typesafe_key: true,
+  set_brewery_suggestions_enabled: true,
+  set_brewery_agents_enabled: true,
+  approve_agent_proposal: true,
+  decline_agent_proposal: true,
+  consume_chat_link_proof: true,
+  unlink_chat_user: true,
+  set_notification_destination: true,
+};
+
+function masqueradeIsLive(ctx: OperationCtx): boolean {
+  return !ctx.masquerade || (ctx.masquerade.operatorId !== ctx.userId
+    && Date.parse(ctx.masquerade.expiresAt) > Date.now());
+}
+
+const masqueradeEnded = () => new CommandError("Switch user session ended or changed. Reload before trying again.", 409, "context_changed");
+
 /**
  * Whether `ctx`'s roles may run `name` at all — the same check runCommand makes,
  * for a handler that composes optional reads (the Work landing skips the areas
@@ -423,7 +461,9 @@ function createExecution(): CommandExecution {
  */
 export function canRun(ctx: OperationCtx, name: string): boolean {
   const def = registry.get(name);
-  if (!def) return false;
+  if (!def || !masqueradeIsLive(ctx)) return false;
+  if (ctx.masquerade && def.kind === "command"
+    && (def.scope === "pretenant" || MASQUERADE_BLOCKED_COMMANDS[name] === true)) return false;
   if (def.scope === "pretenant") return ctx.breweryId === null;
   if (ctx.breweryId === null) return false;
   if (def.roles === "any") return true;
@@ -454,6 +494,7 @@ export function parseInput(schema: ZodType<unknown>, rawInput: unknown) {
 export async function runCommand(name: string, rawInput: unknown, ctx: OperationCtx, execution?: CommandExecution): Promise<unknown> {
   const def = registry.get(name);
   if (!def) throw new CommandError(`unknown command: ${name}`, 404, "unknown_command");
+  if (!masqueradeIsLive(ctx)) throw masqueradeEnded();
   if (ctx.agent && (def.kind !== "query" || def.agentHidden)) throw new CommandError(`agents cannot run ${name}`, 403, "agent_not_allowed");
   const allowed = canRun(ctx, name);
   if (!allowed) throw new CommandError(`permission denied: ${name} requires ${JSON.stringify(def.roles)}`, 403, "permission_denied");
@@ -462,6 +503,14 @@ export async function runCommand(name: string, rawInput: unknown, ctx: Operation
   if (commandExecution?.origin === "chat" && (!def.preview || !def.requiresConfirmation
     || !commandExecution.previewToken || !commandExecution.conversationId)) {
     throw new CommandError("chat commands require a confirmed preview", 400, "preview_required");
+  }
+  if (ctx.masquerade && commandExecution) {
+    // A live, identity-switched database session must record the attempt before
+    // the handler can reach a provider, service boundary, or mutation RPC.
+    const audited = await unwrap(ctx.db.rpc("audit_masquerade_command", {
+      p_name: name, p_request_id: commandExecution.requestId, p_brewery: ctx.breweryId,
+    }));
+    if (audited !== true || !masqueradeIsLive(ctx)) throw masqueradeEnded();
   }
   try {
     return await def.execute(ctx, input, commandExecution);

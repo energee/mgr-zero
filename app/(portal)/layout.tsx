@@ -15,6 +15,7 @@ import { BreweryProvider } from "@/lib/brewery-provider";
 import { PortalShell } from "@/components/mgr/app-shell";
 import { Toaster } from "@/components/ui/sonner";
 import { MeSheet, MeSheetActions } from "@/components/mgr/me-sheet";
+import { MasqueradeBanner } from "@/components/mgr/masquerade-controls";
 import { PortalMeView } from "@/components/mgr/views/portal-me";
 import { toPortalMeViewProps } from "@/lib/mgr/portal-me-view";
 
@@ -25,13 +26,14 @@ export default async function PortalLayout({ children }: { children: React.React
       <PortalShell
         brand={customer.customerName}
         sidebarOpen={sidebarOpen}
+        banner={identity?.masquerade && <MasqueradeBanner email={identity.email ?? identity.userId} scope={`${customer.customerName} · ${customer.breweryName}`} expiresAt={identity.masquerade.expiresAt} />}
         headerRight={
           <MeSheet>
             <PortalMeView
               model={toPortalMeViewProps({ email: identity?.email ?? "", account: customer.customerName })}
               accounts={memberships.map(m => ({ value: m.customerId, label: `${m.customerName} · ${m.breweryName}` }))}
               activeCustomerId={customer.customerId} switchAction={switchCustomer}
-              footer={<MeSheetActions guide="/docs/portal-guide" />}
+              footer={<MeSheetActions guide="/docs/portal-guide" canMasquerade={identity?.canMasquerade} masquerading={Boolean(identity?.masquerade)} />}
             />
           </MeSheet>
         }

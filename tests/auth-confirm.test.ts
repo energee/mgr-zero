@@ -1,9 +1,12 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/(auth)/auth/confirm/route";
 import { makeBrewery, makeStaffCtx } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+
+// Route calls here run without Next's request-local cookie store.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 const mailpit = () => {
   const url = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);

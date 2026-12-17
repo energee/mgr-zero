@@ -2,6 +2,8 @@
 // It sits outside (app), so it mounts BreweryProvider itself: ChatLinkConsent
 // runs consume_chat_link_proof, and without the provider that command posts an
 // empty actorId the API rejects 400 (tests/command-context-provider.test.ts).
+import { redirect } from "next/navigation";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { MgrIcon } from "@/components/mgr-icon";
 import { E } from "@/components/mgr/e";
 import { EntrySurface } from "@/components/mgr/entry-surface";
@@ -18,6 +20,7 @@ import "@/lib/commands/all";
 export const metadata = { title: "Link your Slack" };
 
 export default async function ChatLinkPage({ searchParams }: { searchParams: Promise<{ proof?: string }> }) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const { proof } = await searchParams;
   const [brewery, identity] = await Promise.all([getActiveBrewery(), getRequestIdentity()]);
   const ctx = await buildContext(brewery.id);

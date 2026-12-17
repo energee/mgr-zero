@@ -467,7 +467,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   // require current staff membership of the proposal's brewery (assert_staff), covered by agent-proposals.test.ts.
   const ownNames = ["leave_agent_note","record_agent_step","begin_agent_proposal","create_agent_proposal","decline_agent_proposal","finish_agent_proposal","accept_account_invitation","set_my_gravity_unit","consume_chat_link_proof","unlink_chat_user","set_notification_preference","set_personal_notification_destination","create_chat_conversation","append_chat_message"];
   const existing = [...readFileSync(new URL("./rls-command-boundary.test.ts", import.meta.url), "utf8").matchAll(/rpc: "(\w+)"/g)].map(m => m[1]);
-  const infrastructureNames = ["agent_session_is_live", "consume_command_admission"];
+  const infrastructureNames = ["agent_session_is_live", "consume_command_admission", "audit_masquerade_command", "current_masquerade", "end_masquerade", "search_masquerade_users"];
   expect([...new Set(catalog.map(c => c.name))].sort()).toEqual([...new Set([...Object.keys(cases),...existing,...readNames,...ownNames,...infrastructureNames])].sort());
   const publicSnapshot = () => sql((Object.keys(matrix) as Table[]).map(table => {
     const predicate = table === "breweries" ? `id='${B}'` : table === "customer_users" ? `customer_id='${f.customer.customerId}'` : `brewery_id='${B}'`;
@@ -492,7 +492,10 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   expect(catalog.filter(c => ownNames.includes(c.name)).map(c => c.signature).sort()).toEqual([...ownSignatures].sort());
   // #467: brewery bootstrap is service-role only; the server passes the verified actor.
   expect(catalog.filter(c => c.name === "provision_brewery")).toEqual([]);
-  expect(catalog.filter(c => infrastructureNames.includes(c.name)).map(c => c.signature).sort()).toEqual(["agent_session_is_live()", "consume_command_admission()"]);
+  expect(catalog.filter(c => infrastructureNames.includes(c.name)).map(c => c.signature).sort()).toEqual([
+    "agent_session_is_live()", "audit_masquerade_command(text,uuid,uuid)", "consume_command_admission()",
+    "current_masquerade()", "end_masquerade(text)", "search_masquerade_users(text)",
+  ]);
   await expect(db.rpc("consume_command_admission")).resolves.toMatchObject({ data: [{ allowed: true, retry_after: 0 }], error: null });
   for (const name of new Set(existing)) expect(catalog.filter(c => c.name === name), `${name} existing lifecycle case`).toHaveLength(1);
   const sharedDestination = await db.rpc("set_notification_destination", { p_brewery: B, p_installation: I, p_external_destination_id: "shared", p_request_id: R(), p_actor: f.owner.id, p_version: now });
@@ -568,6 +571,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     chat_settings_request_completed: [B,f.taproom.id,importRequest],
     get_published_pos_menu: [R()], store_cola_label_image: [B,"26001001000999","https://ttbonline.gov/colasonline/publicViewAttachment.do?filename=Forged.jpg&filetype=l","data:image/jpeg;base64,/9j/2Q=="],
     provision_brewery: [f.taproom.id,"Fixture","America/New_York",null,R()],
+    start_masquerade: [f.taproom.id,R(),f.owner.id,B,null,R()],
     close_brewery: [B], agent_friction_report: [], prune_agent_history: [], prune_command_requests: [],
     // The brewery's TypeSafe key: service-only, so a signed-in caller cannot set, read or see it.
     set_brewery_typesafe_key: [B,f.taproom.id,"fixture-key-1234",R()], get_brewery_typesafe_key_status: [B,f.taproom.id],

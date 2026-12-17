@@ -5,6 +5,8 @@ import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logout } from "@/app/(auth)/actions";
+import { endMasquerade } from "@/app/(auth)/masquerade/actions";
+import { MasqueradeSubmit } from "@/components/mgr/masquerade-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Icon } from "@/components/mgr/icon";
@@ -39,15 +41,28 @@ export function MeSheet({ children }: { children: ReactNode }) {
 
 /** `guide` is the customer guide for this audience. Guide opens the current
  *  page's section of it, as the header "?" does, or its top when the page has none. */
-export function MeSheetActions({ guide }: { guide: "/docs/staff-guide" | "/docs/portal-guide" }) {
+export function MeSheetActions({ guide, canMasquerade = false, masquerading = false }: {
+  guide: "/docs/staff-guide" | "/docs/portal-guide";
+  canMasquerade?: boolean;
+  masquerading?: boolean;
+}) {
   const pathname = usePathname();
   return (
     <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:justify-end">
       <Button variant="outline" className="w-full md:w-fit md:self-end" asChild><Link href={guideHrefFor(pathname) ?? guide} target="_blank" rel="noopener noreferrer">Guide<span className="sr-only"> (opens in a new tab)</span></Link></Button>
-      <Button variant="outline" className="w-full md:w-fit md:self-end" asChild><Link href={`/password?next=${encodeURIComponent(pathname)}`}>Change password</Link></Button>
-      <form action={logout}>
-        <Button type="submit" variant="destructive" className="w-full md:w-fit md:self-end">Sign out</Button>
-      </form>
+      {masquerading ? (
+        <form action={endMasquerade}>
+          <MasqueradeSubmit label="Exit switch user" busy="Exiting…" variant="destructive" className="w-full md:w-fit" />
+        </form>
+      ) : (
+        <>
+          {canMasquerade && <Button variant="outline" className="w-full md:w-fit" asChild><Link prefetch={false} href="/masquerade">Switch user</Link></Button>}
+          <Button variant="outline" className="w-full md:w-fit md:self-end" asChild><Link href={`/password?next=${encodeURIComponent(pathname)}`}>Change password</Link></Button>
+          <form action={logout}>
+            <Button type="submit" variant="destructive" className="w-full md:w-fit md:self-end">Sign out</Button>
+          </form>
+        </>
+      )}
     </div>
   );
 }
