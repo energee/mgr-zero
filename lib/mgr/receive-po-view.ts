@@ -20,6 +20,7 @@ export type ReceivePoLineView = {
   cost?: string;
   /** The line's material is a beer's label: its cost box shows the price per 1,000 under it (per1000Hint). */
   label?: boolean;
+  factor?: number;
   warning?: boolean;
   lot?: string;
   bestBy?: string;
@@ -56,7 +57,7 @@ export type ReceivePoViewModel = {
 
 type PoLineAmounts = {
   qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null; unit_cost_cents?: number | null;
-  material: { purchase_uom: string; label_for?: LabelBrand | null } | null;
+  material: { purchase_uom: string; purchase_uom_factor?: number | null; label_for?: LabelBrand | null } | null;
 };
 
 /** A PO line quantity with its purchase unit, when the material is known. */
@@ -67,7 +68,7 @@ export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (
 export function poLineDetail(line: PoLineAmounts): string {
   const parts = [`ordered ${poLineQty(line.qty_ordered, line.material)}`, `received ${poLineQty(line.qty_received, line.material)}`, `still due ${poLineQty(line.qty_open, line.material)}`];
   if (line.expected_lot_code) parts.push(`PO lot ${line.expected_lot_code}`);
-  const price = line.material?.label_for ? per1000(line.unit_cost_cents) : undefined;
+  const price = line.material?.label_for ? per1000(line.unit_cost_cents, line.material.purchase_uom_factor ?? 1) : undefined;
   if (price) parts.push(price);
   return parts.join(" · ");
 }

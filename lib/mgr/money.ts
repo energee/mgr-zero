@@ -36,15 +36,20 @@ export function decimalsError(value: string, decimals: Decimals): string | undef
     : "Enter dollars and cents, with at most two decimal places.";
 }
 
-/** A price per label, in cents, read the way the label vendor quotes it: 8.25 → "$82.50 per 1,000". Rounded to
- *  the cent; undefined for a missing, negative or non-number price. */
-export const per1000 = (cents: number | null | undefined) =>
-  cents == null || !(cents >= 0) ? undefined : `${money(Math.round(cents * 1000))} per 1,000`;
+/** Convert cents per purchase unit to the vendor's whole cents per 1,000 labels. */
+export function centsPer1000(cents: number | null | undefined, factor = 1): number | undefined {
+  if (cents == null || !Number.isFinite(cents) || cents < 0 || !(factor > 0)) return undefined;
+  return Math.round(cents * 1000 / factor);
+}
 
-/** The line under a box where a label's price is typed per label: "= $82.50 per 1,000" for "0.0825". Nothing for a
- *  blank value or one the box refuses (optionalMoneyError), so it only ever restates a price that saves. */
-export function per1000Hint(dollars: string): string | undefined {
-  const reading = optionalMoneyError(dollars, PRICE_DECIMALS) ? undefined : per1000(toCents(dollars, PRICE_DECIMALS));
+export function per1000(cents: number | null | undefined, factor = 1): string | undefined {
+  const price = centsPer1000(cents, factor);
+  return price === undefined ? undefined : `${money(price)} per 1,000`;
+}
+
+/** Restate a valid purchase price in dollars per 1,000 labels below the input. */
+export function per1000Hint(dollars: string, factor = 1): string | undefined {
+  const reading = optionalMoneyError(dollars, PRICE_DECIMALS) ? undefined : per1000(toCents(dollars, PRICE_DECIMALS), factor);
   return reading && `= ${reading}`;
 }
 
