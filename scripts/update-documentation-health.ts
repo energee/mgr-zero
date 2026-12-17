@@ -2,7 +2,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { auditSteps, dashboard, maintenanceBranches, workflows } from "./documentation-health.config";
-import { auditResult, maintenanceWindow, renderHealth, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
+import { auditResult, isFullAudit, maintenanceWindow, renderHealth, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
+import { guideCoverage } from "./guide-coverage";
 import { issueDashboard } from "./issue-dashboard";
 
 const exec = promisify(execFile);
@@ -35,35 +36,49 @@ async function trackedIssues() {
   return issues;
 }
 
-// Read merged PRs directly: GitHub's search index can lag behind a merge.
-async function mergedSince(head: string, since: number) {
+// Read PRs directly: search can lag behind merges. Never accept matching fork branches.
+async function maintenancePulls(head: string, state: "OPEN" | "MERGED", since: number): Promise<Maintenance[]> {
   const [owner, name] = repo.split("/");
-  const query = `query($owner:String!, $name:String!, $head:String!, $base:String!, $cursor:String) {
+  const query = `query($owner:String!, $name:String!, $head:String!, $base:String!, $state:PullRequestState!, $cursor:String) {
     repository(owner:$owner, name:$name) {
-      pullRequests(headRefName:$head, baseRefName:$base, states:[MERGED], orderBy:{field:UPDATED_AT,direction:DESC}, first:25, after:$cursor) {
+      pullRequests(headRefName:$head, baseRefName:$base, states:[$state], orderBy:{field:UPDATED_AT,direction:DESC}, first:25, after:$cursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { number mergedAt updatedAt headRefName mergeCommit { oid } files(first:20) { nodes { path } } }
+        nodes { number state isDraft mergedAt updatedAt changedFiles headRefName headRepository { nameWithOwner } mergeCommit { oid }
+          files(first: 100) { nodes { path additions deletions } }
+        }
       }
     }
   }`;
-  type Page = { nodes: (Maintenance & { updatedAt: string })[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
-  const merged = [];
+  type Pull = Maintenance & { updatedAt: string; changedFiles: number };
+  type Page = { nodes: Pull[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
+  const selected: Pull[] = [];
   let cursor = "";
   for (;;) {
     const { data } = await api<{ data: { repository: { pullRequests: Page } } }>("graphql", "-f", `query=${query}`,
-      "-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `head=${head}`, "-f", `base=${branch}`, ...(cursor ? ["-f", `cursor=${cursor}`] : []));
+      "-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `head=${head}`, "-f", `base=${branch}`, "-f", `state=${state}`,
+      ...(cursor ? ["-f", `cursor=${cursor}`] : []));
     const page = data.repository.pullRequests;
-    merged.push(...page.nodes.filter(p => Date.parse(p.mergedAt) > since));
-    if (!page.pageInfo.hasNextPage || Date.parse(page.nodes[page.nodes.length - 1].updatedAt) <= since) return merged;
+    selected.push(...page.nodes.filter(p => p.headRepository?.nameWithOwner.toLowerCase() === repo.toLowerCase()
+      && (state === "OPEN" || (p.mergedAt !== null && Date.parse(p.mergedAt) > since))));
+    if (!page.pageInfo.hasNextPage || (state === "MERGED" && Date.parse(page.nodes[page.nodes.length - 1].updatedAt) <= since)) break;
     cursor = page.pageInfo.endCursor;
   }
+  return Promise.all(selected.map(async pr => {
+    if (pr.files?.nodes.length === pr.changedFiles) return pr;
+    const pages = await api<{ filename: string; additions: number; deletions: number }[][]>(
+      `repos/${repo}/pulls/${pr.number}/files?per_page=100`, "--paginate", "--slurp");
+    const files = pages.flat();
+    if (files.length !== pr.changedFiles) throw new Error("Incomplete maintenance PR diff; refusing to report partial document changes");
+    return { ...pr, files: { nodes: files.map(file => ({ path: file.filename, additions: file.additions, deletions: file.deletions })) } };
+  }));
 }
 
 async function collect(previous?: string) {
   const now = Date.now();
   const { start } = maintenanceWindow(previous, now);
   const tickets = trackedIssues();
-  const maintenance = Promise.all([...maintenanceBranches.keys()].map(head => mergedSince(head, start)));
+  const maintenance = Promise.all([...maintenanceBranches.keys()].flatMap(head =>
+    (["OPEN", "MERGED"] as const).map(state => maintenancePulls(head, state, start))));
   const actions = `repos/${repo}/actions`;
   const runPath = (file: string) => `${actions}/workflows/${file}/runs?exclude_pull_requests=true`;
   const latest = Promise.all(Object.entries(workflows).map(async ([key, workflow]) => {
@@ -81,7 +96,7 @@ async function collect(previous?: string) {
       const pages = await api<{ total_count: number; workflow_runs: Run[] }[]>(`${path}&event=${event}&per_page=100`, "--paginate", "--slurp");
       const runs = pages.flatMap(p => p.workflow_runs);
       if (runs.length !== pages[0].total_count) throw new Error("Incomplete audit run history");
-      for (const run of runs) {
+      for (const run of runs.filter(isFullAudit)) {
         const jobs = run.conclusion === "success" ? (await api<{ jobs: Job[] }>(`${actions}/runs/${run.id}/jobs`)).jobs : [];
         results.push({ ...run, source, result: auditResult(source, run.conclusion, jobs) });
       }
@@ -89,7 +104,8 @@ async function collect(previous?: string) {
     return results;
   }));
   const [issues, prs, runs, history] = await Promise.all([tickets, maintenance, latest, audits]);
-  return renderHealth({ repo, now, tickets: issues, maintenance: prs.flat(), runs: Object.fromEntries(runs), audits: history.flat() }, previous);
+  return renderHealth({ repo, now, tickets: issues, maintenance: prs.flat(), coverage: guideCoverage(),
+    runs: Object.fromEntries(runs), audits: history.flat() }, previous);
 }
 
 console.log(await issueDashboard(repo, dashboard, collect, process.argv.includes("--publish")));

@@ -25,23 +25,28 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   evidence is missing, skipped or incomplete. **Healthy** requires recent
   successful full audits with no known actionable finding or current failure.
   It describes the automation and tracked issues, not proof of correct prose.
-- The full audits are the scheduled and manual guide and API runs on the
-  default branch in the last 30 days. A pass requires a successful workflow,
-  maintenance job, model step and validation step. A skipped model on an
-  unchanged revision is not a pass. A PR run's head can differ from the merged
+- The full audits are the weekly and manual guide and API runs on the
+  default branch in the last 30 days. Daily triage never counts as a full
+  audit. A pass requires a successful workflow, maintenance job, model step
+  and validation step. A PR run's head can differ from the merged
   revision, so it appears in workflow status but never supplies an audited SHA.
   Both full audits are scheduled Mondays at 10:00 UTC. GitHub can start late.
   After nine days the audit is stale.
-- Coverage counts streams with at least one verified audit, not routes or
-  pages. Reliability is verified full runs divided by attempts. The rolling
+- **Guide coverage and gaps** checks whether each staff and portal page
+  links to a real guide heading. A detail page can inherit a parent link.
+  The two not-found handlers are not tasks. A missing link needs attention.
+  Even 100% cannot tell you whether the instructions are complete.
+- Historical coverage counts streams with at least one verified audit.
+  Reliability is verified full runs divided by attempts. The rolling
   windows use UTC. New counts issue creation; resolved counts explicit
   **Completed** events, not **Not planned** or disappearance. Reopens measure
   recurrence. Missing event history is unknown. Totals cover tracked tickets
   at their current severity, including documentation watchdog incidents (P2).
-- Maintenance keeps seven days of guide, API and Dreaming PRs visible.
-  **New** marks merges since the preceding report, even after a gap longer
-  than a week. Links lead to the PR and merge
-  commit. The report does not copy PR prose, issue bodies, logs or model text.
+- **Pending documentation** links to drafts and open PRs. Review the
+  affected documents and their diffs before merging. **Recent maintenance**
+  shows merged guide, API and Dreaming PRs for at least seven days. **New**
+  marks merges since the preceding report. Line changes show what was edited,
+  not whether an issue was fixed. The dashboard never copies model prose.
 
 ### Installation and permissions
 
@@ -75,18 +80,40 @@ stable to retain this bookmark across title changes.
 
 ## Guide maintenance
 
-After a pull request merges, weekly, or when manually dispatched on `main`,
-`.github/workflows/documentation-agent.yml` audits every current user-facing
-route, not only the triggering change, and updates the
-staff and portal field manuals linked from `content/docs/index.mdx` when behavior has drifted. The
-Claude job has read-only GitHub permissions and may edit those three MDX files, plus the
-Markdown described below. A separate deterministic job rejects wider or active-content changes, then maintains one
-reviewable `documentation/user-guide` pull request; the bot never commits directly
-to `main`. The validated guide changes travel as a binary patch, applied
-three-way to fresh `main` with full history. Unrelated intervening guide updates
-are preserved; conflicting edits fail publication before any commit or push.
-An empty audit or an already-applied correction produces no commit and leaves
-any existing maintenance PR unchanged. The App-token push still runs CI on the documentation PR, and human review remains required.
+- **After a feature merge:** the guide writer traces changed behavior and
+  writes missing staff and portal tasks, including access, steps, results
+  and recovery. The API writer documents caller workflows. Human PRs into
+  `main` trigger both unless the body contains `DOCS: none` or `API: none`
+  respectively. Bot merges do not start another writing cycle.
+- **Daily at 11:17 UTC:** each writer works through open P0–P3 `Docs gap`
+  tickets in priority order. The API writer handles API issues. The guide
+  writer handles the others. Empty queues do not spend a model run.
+  The read-only backlog job needs Issues, Actions and Contents read access.
+  It passes only ticket identifiers, categories, areas, severity and matching
+  observations from the latest linked findings artifact. If the artifact
+  expired, the writer checks the named area against current behavior.
+  For pages outside its authority, look for proposals in the daily run's
+  `doc-findings` or `api-findings` artifact. Daily triage does not refile
+  findings or close tickets.
+- **Monday at 10:00 UTC:** both writers check for whole missing workflows,
+  even on unchanged `main`. The guide writer starts with the same inventory
+  of staff and portal pages as the dashboard and follows tasks across pages.
+  Run either full pass now with **Actions → documentation agent** or
+  **http api agent → Run workflow**, on `main`. Rebuilding the dashboard
+  alone does not write documentation.
+
+The guide writer may edit `content/docs/index.mdx`, `staff-guide.mdx`,
+`portal-guide.mdx`, and the Markdown described below. The API writer may
+edit API reference prose only. A separate publisher maintains one reviewable
+`documentation/user-guide` PR and one `docs/http-api` PR. The model jobs
+cannot push. Neither writer merges: a person checks the cumulative diff
+and CI before approving and merging.
+
+Each pass carries forward the open PR's pending edits. Only new edits trigger
+publication. A validated combined patch is applied three-way to fresh `main`.
+If a PR changes during writing or its edits conflict with `main`, review the
+pending changes, resolve conflicts, then rerun. A concurrent push cannot
+silently replace someone's work.
 
 Markdown files the merged PR added (on a weekly or manual audit, those added in
 the last eight days) are integrated too, except plans (`docs/plans/`, which

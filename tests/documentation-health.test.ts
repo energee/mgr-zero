@@ -1,21 +1,119 @@
 import { describe, expect, it } from "vitest";
-import { auditResult, renderHealth, type Evidence, type Ticket } from "../scripts/documentation-health";
+import { auditResult, isFullAudit, renderHealth, type Evidence, type Maintenance, type Ticket } from "../scripts/documentation-health";
 
 const now = Date.parse("2026-12-17T10:00:00Z");
 const yesterday = "2026-12-16T00:00:00Z";
-const run = { id: 88, created_at: yesterday, updated_at: yesterday, head_sha: "a".repeat(40), conclusion: "success", status: "completed" };
+const run = { id: 88, created_at: yesterday, updated_at: yesterday, head_sha: "a".repeat(40), conclusion: "success", status: "completed",
+  event: "schedule", display_title: "Weekly documentation audit" };
 function evidence(): Evidence {
   return {
     repo: "org/project", now, tickets: [], maintenance: [],
+    coverage: [{ route: "/orders", href: "/docs/staff-guide#orders", covered: true }],
     runs: { guides: run, api: run, dreaming: run, watch: run },
     audits: ["guides", "api"].map(source => ({ ...run, source, result: "verified" as const })),
   };
+}
+function maintenance(number: number, state: "OPEN" | "MERGED" = "MERGED"): Maintenance {
+  return { number, state, isDraft: false, headRefName: "documentation/user-guide", headRepository: { nameWithOwner: "org/project" },
+    mergeCommit: state === "MERGED" ? { oid: run.head_sha } : null, mergedAt: state === "MERGED" ? yesterday : null,
+    files: { nodes: [{ path: "content/docs/staff-guide.mdx", additions: 12, deletions: 3 }] } };
 }
 function issue(number: number, title: string): Ticket {
   return { number, title, createdAt: yesterday, state: "OPEN", timelineItems: { nodes: [], pageInfo: { hasPreviousPage: false } } };
 }
 
 describe("documentation health", () => {
+  it("separates scheduled daily triage from full audits without hiding workflow status", () => {
+    const triage = { ...run, id: 99, created_at: "2026-12-17T09:00:00Z", display_title: "Daily documentation triage" };
+    expect(isFullAudit(triage)).toBe(false);
+    expect(isFullAudit({ ...triage, event: "workflow_dispatch" })).toBe(true);
+    expect(isFullAudit({ ...triage, display_title: "Weekly documentation audit" })).toBe(true);
+    const data = evidence();
+    data.runs.guides = triage;
+    data.audits.push({ ...triage, source: "guides", result: "verified" });
+    const report = renderHealth(data);
+    const audits = report.split("## Workflow status")[0];
+    expect(audits).not.toContain("/actions/runs/99");
+    expect(audits).toContain("| 7 days | 0 | 0 | 0 | 2/2 | 2/2 |");
+    expect(report.split("## Workflow status")[1]).toContain("/actions/runs/99");
+    data.audits = [{ ...triage, source: "guides", result: "verified" }];
+    expect(renderHealth(data)).toContain("**Unknown**");
+  });
+
+  it("highlights missing customer documentation separately from structural route links", () => {
+    const data = evidence();
+    data.tickets = [issue(31, "Docs gap: missing / staff [P2]"), issue(32, "Docs gap: customer / portal [P1]")];
+    data.coverage.push({ route: "/portal/orders/[id]", href: "/docs/portal-guide#missing", covered: false },
+      { route: "/new-screen", href: undefined, covered: false });
+    const report = renderHealth(data);
+    expect(report).toContain("**2 outstanding missing or customer-visible documentation gaps**");
+    expect(report).toContain("| Staff | 1/2 | 50% |");
+    expect(report).toContain("| Portal | 0/1 | 0% |");
+    expect(report).toContain("`/portal/orders/[id]` | Broken guide target");
+    expect(report).toContain("`/new-screen` | Unmapped route");
+    expect(report).toContain("Verified task completeness: **Unknown**");
+    expect(report).toContain("/issues/31");
+    expect(report).toContain("/issues/32");
+  });
+
+  it("does not infer coverage or completed writing from missing data", () => {
+    const data = evidence();
+    data.coverage = [];
+    data.maintenance = [{ ...maintenance(41), files: undefined }];
+    const report = renderHealth(data);
+    expect(report).toContain("Structural route coverage: **Unknown**");
+    expect(report).toContain("Document change evidence unavailable");
+    expect(report).not.toContain("+0 / −0");
+    data.coverage = [{ route: "/new-screen", href: undefined, covered: false }];
+    expect(renderHealth(data)).toContain("**Needs Attention**");
+  });
+
+  it("shows draft and ready pending work apart from merged writing using per-document diffs", () => {
+    const data = evidence();
+    data.maintenance = [
+      { ...maintenance(51, "OPEN"), isDraft: true },
+      { ...maintenance(52, "OPEN"), headRefName: "docs/http-api",
+        files: { nodes: [{ path: "content/docs/api/orders.mdx", additions: 6, deletions: 2 }] } },
+      { ...maintenance(53), headRefName: "docs/http-api",
+        files: { nodes: [{ path: "content/docs/api/orders.mdx", additions: 4, deletions: 1 },
+          { path: "content/docs/staff-guide.mdx", additions: 12, deletions: 3 }] } },
+      { ...maintenance(54), headRepository: { nameWithOwner: "external/project" } },
+      { ...maintenance(55), headRefName: "untrusted-branch" },
+      { ...maintenance(56), headRepository: null },
+    ];
+    const report = renderHealth(data);
+    const pending = report.split("## Pending documentation")[1].split("## Recent maintenance")[0];
+    const merged = report.split("## Recent maintenance")[1].split("## Workflow status")[0];
+    expect(pending).toContain("Draft · [#51]");
+    expect(pending).toContain("Ready for review · [#52]");
+    expect(pending).toContain("HTTP API · Orders");
+    expect(pending).toContain("+6 / −2");
+    expect(pending).not.toContain("/pull/53");
+    expect(merged).toContain("/pull/53");
+    expect(merged).not.toContain("/pull/51");
+    expect(merged).toContain("Staff guide");
+    expect(merged).toContain("HTTP API · Orders");
+    expect(merged).toContain("+4 / −1");
+    expect(merged).toMatch(/pull\/53\/files#diff-[a-f0-9]{64}/);
+    expect(merged).toContain("+12 / −3");
+    expect(report).toMatch(/pull\/51\/files#diff-[a-f0-9]{64}/);
+    expect(report).toMatch(/pull\/52\/files#diff-[a-f0-9]{64}/);
+    expect(report).not.toMatch(/\/pull\/5[456]/);
+    expect(report).toContain("Pending changes are not published documentation");
+  });
+
+  it("never renders PR prose or unrecognized file names as dashboard text", () => {
+    const data = evidence();
+    data.maintenance = [{ ...maintenance(61), title: "@attack", body: "model says everything is complete",
+      files: { nodes: [{ path: "content/docs/api/[evil](https://evil.test).mdx", additions: 99, deletions: 0 }] } } as Maintenance];
+    const report = renderHealth(data);
+    expect(report).not.toContain("@attack");
+    expect(report).not.toContain("model says");
+    expect(report).not.toContain("evil.test");
+    expect(report).toContain("No recognized document changes");
+    expect(report).toContain("/pull/61/files");
+  });
+
   it("requires actual audit and validation steps, not just a green workflow", () => {
     const model = { name: "Maintain customer documentation", conclusion: "success" };
     const validate = { name: "Validate the generated guide", conclusion: "success" };
@@ -92,7 +190,7 @@ describe("documentation health", () => {
 
   it("retains a week of maintenance across refreshes but flags only newly merged work", () => {
     const data = evidence();
-    data.maintenance = [11, 12].map(number => ({ number, headRefName: "documentation/user-guide", mergeCommit: { oid: run.head_sha },
+    data.maintenance = [11, 12].map(number => ({ ...maintenance(number),
       mergedAt: number === 11 ? "2026-12-16T05:00:00Z" : "2026-12-17T08:30:00Z" }));
     const previous = renderHealth({ ...data, now: Date.parse("2026-12-17T08:00:00Z") });
     const next = renderHealth(data, previous);

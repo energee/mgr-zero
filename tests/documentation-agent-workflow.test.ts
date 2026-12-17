@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 // yaml is installed through fumadocs, as in dreaming-workflow.test.ts; no new dependency.
 import { parse } from "yaml";
+import { backlog } from "../scripts/documentation-backlog";
 
 const load = (source: string) => parse(source) as Workflow;
 type Step = { name?: string; uses?: string; run?: string; with?: { path?: string; "fetch-depth"?: number } };
@@ -39,7 +40,7 @@ function installMdxValidation(repo: string) {
   writeFileSync(join(repo, "vitest.config.mts"), 'throw new Error("Default database test config must not load");\n');
 }
 
-function publication(root: string, edit: (repo: string) => void, intervene?: (repo: string) => void) {
+function publication(root: string, edit: (repo: string) => void, intervene?: (repo: string) => void, pending?: string) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "content/docs"), { recursive: true });
   git(repo, "init", "-b", "main");
@@ -50,12 +51,28 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   installMdxValidation(repo);
   git(repo, "add", ".");
   git(repo, "commit", "-m", "A audited revision");
-  edit(repo);
   const output = join(root, "output");
+  let baseline = "HEAD";
+  if (pending) {
+    git(repo, "switch", "-c", "proposal");
+    writeFileSync(join(repo, pending), "pending instructions\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "Unreviewed guide changes");
+    const tip = git(repo, "rev-parse", "HEAD");
+    git(repo, "update-ref", "refs/remotes/origin/documentation/user-guide", tip);
+    git(repo, "switch", "main");
+    writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}\n`, { mode: 0o755 });
+    const prepared = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", "documentation/user-guide"], {
+      cwd: repo, env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
+    });
+    if (prepared.status !== 0) throw new Error(prepared.stderr);
+    baseline = readFileSync(output, "utf8").match(/^tree=(\w+)$/m)![1];
+  }
+  edit(repo);
   const validation = workflow.jobs.maintain.steps.find((step) => step.name === "Validate the generated guide")!.run!;
   const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
     cwd: repo,
-    env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+    env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root, BASELINE: baseline },
     encoding: "utf8",
   });
   if (validated.status !== 0 || readFileSync(output, "utf8").includes("changed=false")) {
@@ -92,6 +109,40 @@ function checkPublication(edit: (repo: string) => void, check: (result: ReturnTy
   }
 }
 
+describe("daily documentation triage", () => {
+  const repo = "example/brewery";
+  const link = (id: number) => `[Artifact](https://github.com/${repo}/actions/runs/123/artifacts/${id})`;
+  const issue = (number: number, area: string, severity = "P2") => ({
+    number, title: `Docs gap: missing / ${area} [${severity}]`, user: { login: "github-actions[bot]" },
+    body: `Private notes ${link(1)} ${link(2)} [Other](https://github.com/another/repo/actions/runs/9/artifacts/77)`,
+  });
+
+  it("routes work by ownership and urgency and exposes only the matching private observations", () => {
+    const issues = [issue(2, "staff"), issue(3, "portal", "P0"), issue(4, "api"), issue(5, "operations", "P3")];
+    const ids: string[] = [];
+    const guides = backlog(repo, "guides", issues, id => {
+      ids.push(id);
+      return [
+        { category: "missing", area: "staff", detail: "Describe order recovery" },
+        { category: "outdated", area: "staff", detail: "Unrelated" },
+        { category: "missing", area: "api", detail: "Wrong audience" },
+      ];
+    });
+    expect(ids).toEqual(["2"]);
+    expect(guides.map(g => [g.number, g.details])).toEqual([[3, []], [2, ["Describe order recovery"]], [5, []]]);
+    expect(JSON.stringify(guides)).not.toContain("Private notes");
+    expect(backlog(repo, "api", issues, () => [])).toEqual([
+      { number: 4, category: "missing", area: "api", severity: "P2", details: [] },
+    ]);
+  });
+
+  it("skips informational, malformed, foreign and pull request matches without fetching evidence", () => {
+    const matches = [issue(1, "staff", "P4"), issue(2, "guess"), { ...issue(3, "staff"), user: { login: "outsider" } },
+      { ...issue(4, "staff"), pull_request: {} }, { ...issue(5, "portal"), title: "Docs gap: missing / portal [P0] extra" }];
+    expect(backlog(repo, "guides", matches, () => { throw new Error("Unexpected evidence request"); })).toEqual([]);
+  });
+});
+
 describe("documentation agent workflow", () => {
   it("runs only for main merges and publishes from fresh main with pre-image history", () => {
     expect(source).toContain("github.event.pull_request.base.ref == 'main'");
@@ -101,6 +152,90 @@ describe("documentation agent workflow", () => {
     }
     expect(source).toContain("ref: main\n          token:");
     expect(workflow.jobs.publish.steps.find((step) => step.uses?.startsWith("actions/checkout"))!.with!["fetch-depth"]).toBe(0);
+  });
+
+  it("adds a new task without dropping another guide's pending correction or a later main edit", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-cumulative-"));
+    try {
+      const result = publication(root, repo => {
+        expect(readFileSync(join(repo, guides[1]), "utf8")).toBe("pending instructions\n");
+        writeFileSync(join(repo, guides[2]), "new portal walkthrough\n");
+      }, repo => writeFileSync(join(repo, guides[0]), "revised chooser\n"), guides[1]);
+      expect(result.published?.status, result.published?.stderr).toBe(0);
+      expect(guides.map(path => readFileSync(join(result.repo, path), "utf8"))).toEqual([
+        "revised chooser\n", "pending instructions\n", "new portal walkthrough\n",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the open PR alone on a no-op and refuses pending executable changes", () => {
+    for (const path of [guides[2], "other.ts"]) {
+      const root = mkdtempSync(join(tmpdir(), "docs-pending-"));
+      try {
+        const run = () => publication(root, () => {}, undefined, path);
+        if (path === "other.ts") expect(run).toThrow("non-document");
+        else {
+          const result = run();
+          expect(result.validated.status).toBe(0);
+          expect(result.published).toBeUndefined();
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it.each([true, false])("can prepare an API checkout with a retained branch (open: %s)", open => {
+    const root = mkdtempSync(join(tmpdir(), "api-checkout-"));
+    try {
+      const source = join(root, "source");
+      const path = "content/docs/api/orders.mdx";
+      mkdirSync(join(source, "content/docs/api"), { recursive: true });
+      git(source, "init", "-b", "main");
+      git(source, "config", "core.hooksPath", "/dev/null");
+      git(source, "config", "user.email", "fixture@example.invalid");
+      git(source, "config", "user.name", "Fixture");
+      writeFileSync(join(source, path), "published\n");
+      git(source, "add", ".");
+      git(source, "commit", "-m", "Published");
+      git(source, "switch", "-c", "docs/http-api");
+      writeFileSync(join(source, path), "pending\n");
+      git(source, "commit", "-am", "Proposed");
+      const sha = git(source, "rev-parse", "HEAD");
+      git(source, "switch", "main");
+      const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
+      const depth = api.jobs.maintain.steps.find(step => step.uses?.startsWith("actions/checkout"))!.with?.["fetch-depth"] ?? 1;
+      git(root, "clone", ...(depth ? ["--depth", String(depth)] : []), `file://${source}`, "checkout");
+      writeFileSync(join(root, "gh"), `#!/bin/sh\necho '${open ? `33:${sha}` : ""}'\n`, { mode: 0o755 });
+      const output = join(root, "output");
+      const cwd = join(root, "checkout");
+      const prepared = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", "docs/http-api"], {
+        cwd, env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
+      });
+      expect(prepared.status, prepared.stderr).toBe(0);
+      expect(readFileSync(join(cwd, path), "utf8")).toBe(open ? "pending\n" : "published\n");
+      expect(readFileSync(output, "utf8")).toContain(`sha=${sha}\n`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not push after the reviewed PR was merged or closed during the pass", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-closed-"));
+    try {
+      writeFileSync(join(root, "gh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      writeFileSync(join(root, "git"), `#!/bin/sh\ntouch "${root}/pushed"\n`, { mode: 0o755 });
+      const result = spawnSync("bash", ["scripts/rolling-docs.sh", "push", "documentation/user-guide"], {
+        env: { ...env, PATH: `${root}:${env.PATH}`, EXPECTED_PR: "33:abc", EXPECTED_SHA: "abc" }, encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("PR changed");
+      expect(existsSync(join(root, "pushed"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("preserves an untouched guide updated in B while publishing the A audit change", () => {
@@ -265,21 +400,19 @@ describe("documentation agent workflow", () => {
   });
 
   // #864: GitHub transiently rejected the force push ("cannot lock ref"); one failure must not fail the run.
-  it.each(["documentation-agent.yml", "http-api-agent.yml"])("%s retries a transiently rejected branch push", (file) => {
-    const run = (load(readFileSync(`.github/workflows/${file}`, "utf8")) as Workflow).jobs.publish.steps
-      .map((step) => step.run ?? "")
-      .find((script) => script.includes("git push -f"))!;
-    const start = run.indexOf("for attempt");
-    expect(start, "push is not wrapped in a retry loop").toBeGreaterThan(-1);
-    const push = run.slice(start, run.indexOf("done", start) + 4);
+  it.each(["documentation/user-guide", "docs/http-api"])("%s retries a transient rejection without relaxing the lease", (branch) => {
     const root = mkdtempSync(join(tmpdir(), "docs-push-"));
     try {
       // Stub git and sleep: the first push fails, later pushes succeed.
-      writeFileSync(join(root, "git"), `#!/bin/sh\necho push >> "${root}/calls"\n[ "$(wc -l < "${root}/calls")" -gt 1 ]\n`, { mode: 0o755 });
+      writeFileSync(join(root, "git"), `#!/bin/sh\necho "$*" >> "${root}/calls"\n[ "$(wc -l < "${root}/calls")" -gt 1 ]\n`, { mode: 0o755 });
+      writeFileSync(join(root, "gh"), "#!/bin/sh\necho 33:abc\n", { mode: 0o755 });
       writeFileSync(join(root, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
-      const result = spawnSync("bash", ["-e", "-c", push], { env: { ...env, PATH: `${root}:${env.PATH}` }, encoding: "utf8" });
+      const result = spawnSync("bash", ["scripts/rolling-docs.sh", "push", branch], {
+        env: { ...env, PATH: `${root}:${env.PATH}`, EXPECTED_PR: "33:abc", EXPECTED_SHA: "abc" }, encoding: "utf8",
+      });
       expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toHaveLength(2);
+      const push = `push --force-with-lease=refs/heads/${branch}:abc origin ${branch}`;
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual([push, push]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

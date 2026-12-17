@@ -82,7 +82,6 @@ describe("post-merge documentation maintainer", () => {
     expect(workflow).toContain("GH_TOKEN: ${{ steps.mgr-app.outputs.token }}");
     expect(workflow).toContain("token: ${{ steps.mgr-app.outputs.token }}");
     expect(workflow).toContain("gh pr create");
-    expect(workflow).not.toContain("issues: read");
     expect(workflow).not.toContain("--json-schema");
   });
 

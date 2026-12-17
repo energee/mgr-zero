@@ -1,0 +1,40 @@
+name: Documentation backlog
+on:
+  workflow_call:
+    inputs:
+      stream:
+        type: string
+        required: true
+    outputs:
+      work:
+        value: ${{ jobs.queue.outputs.work }}
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    outputs:
+      work: ${{ steps.collect.outputs.work }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with: { bun-version-file: ".bun-version" }
+      - id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STREAM: ${{ inputs.stream }}
+        run: bun scripts/documentation-backlog.ts "$STREAM" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.collect.outputs.work == 'true'
+        with:
+          name: documentation-backlog
+          path: docs-backlog.json
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error

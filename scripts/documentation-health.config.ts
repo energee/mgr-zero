@@ -11,6 +11,7 @@ export const auditSteps = {
   api: ["Maintain the HTTP API reference", "Validate the maintained reference"],
 };
 export const schedule = { dayUTC: 1, hourUTC: 10, staleDays: 9 };
+export const dailyTriageTitle = "Daily documentation triage";
 export const maintenanceBranches = new Map([
   ["documentation/user-guide", "Customer guides"], ["docs/http-api", "HTTP API reference"], ["dreaming/main", "Agent documentation"],
 ]);
@@ -19,6 +20,13 @@ export const documentNames = new Map([
   ["content/docs/index.mdx", "Guide index"], ["README.md", "README"],
   [".agents/MEMORY.md", "Decisions"], [".agents/PROGRESS.md", "Progress"],
   [".agents/DRIFT.md", "Drift"], ["AGENTS.md", "Agent rules"], ["TODO.md", "Roadmap"],
+  ["content/docs/api/index.mdx", "HTTP API · Overview"], ["content/docs/api/today.mdx", "HTTP API · Today"],
+  ["content/docs/api/team.mdx", "HTTP API · Team"], ["content/docs/api/inventory.mdx", "HTTP API · Inventory"],
+  ["content/docs/api/customers.mdx", "HTTP API · Customers"], ["content/docs/api/orders.mdx", "HTTP API · Orders"],
+  ["content/docs/api/delivery.mdx", "HTTP API · Delivery"], ["content/docs/api/taproom.mdx", "HTTP API · Taproom"],
+  ["content/docs/api/packaging.mdx", "HTTP API · Packaging"], ["content/docs/api/catalog.mdx", "HTTP API · Catalog"],
+  ["content/docs/api/production.mdx", "HTTP API · Production"], ["content/docs/api/purchasing.mdx", "HTTP API · Purchasing"],
+  ["content/docs/api/compliance.mdx", "HTTP API · Compliance"], ["content/docs/api/portal.mdx", "HTTP API · Portal"],
 ]);
 export const severity = [
   { name: "Dangerous misinformation", days: 1 },
