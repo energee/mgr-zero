@@ -19,11 +19,11 @@ Private triage pending: P3 · run 50107517929-3.
 
 ## Findings by severity
 
-- P3 C2 DUP-004 · cola-brewery-permit · verified · last seen 2026-12-17
-- P3 C3 DUP-002 · keg-sizes · verified · last seen 2026-12-17
+- P3 C2 DUP-003 · cola-brewery-permit-lookup · verified · last seen 2026-12-17
+- P3 C3 DUP-002 · keg-size-options · verified · last seen 2026-12-17
 - P3 C3 DUP-002 · sale-channel-tax-treatments · verified · last seen 2026-12-17
-- P3 C3 DUP-002 · notification-reasons · verified · last seen 2026-12-17
+- P3 C3 DUP-002 · notification-reason-list · verified · last seen 2026-12-17
 
-Blind agreement (public): 4 unique; both in the same group 4, A only 0, B only 0, different groups only 0. Conflicting assessments across all reviews: 1. Repeatability vs last comparable run: 4 repeated, 0 added, 1 missing; 0 unchanged assessments, 4 changed.
+Blind agreement (public): 4 unique; both in the same group 4, A only 0, B only 0, different groups only 0. Conflicting assessments across all reviews: 1. Repeatability vs last comparable run: 4 repeated, 0 added, 0 missing; 3 unchanged assessments, 1 changed.
 
 Shadow mode — no issue creation
