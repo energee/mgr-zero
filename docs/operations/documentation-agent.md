@@ -112,12 +112,23 @@ edit API reference prose only. A separate publisher maintains one reviewable
 cannot push. Neither writer merges: a person checks the cumulative diff
 and CI before approving and merging.
 
-For a full guide audit, open the Actions run summary. Each area reports
-route coverage, tool counts and permission denials. Each route needs a task
-review, successful reads of its page files and a read of its guide section.
-A denied read does not count. Missing evidence stops publication. The
-summary omits tool inputs, file contents and model prose. Coverage shows
-which sources were inspected, not that the instructions are correct.
+For a full guide audit, open the Actions run summary or search the verification
+step log for **Guide audit evidence**. Each area counts routes missing:
+
+- **Source:** a full read of every assigned page, including parallel slots.
+  Partial and denied reads do not qualify.
+- **Guide:** a read covering the matching section, not just a search or heading.
+- **Assessment:** a usable task review for the route. Incomplete verdicts,
+  blank tasks and unreported unmapped routes do not qualify.
+
+These counts overlap. One route can lack all three. Check **Model** too:
+even full coverage cannot pass without a successful model result. Read counts are tool
+results, not unique routes. Compare them with the checklist reads, permission
+denials and assessment counts. An absent or invalid response supplies no
+usable rows. Duplicate or unexpected rows invalidate the batch. No execution
+file means coverage is unknown. Missing evidence stops publication.
+Diagnostics omit paths, tool inputs, file contents and model prose. Coverage
+shows which sources were inspected, not that the instructions are correct.
 
 Each pass carries forward the open PR's pending edits. Only new edits trigger
 publication. The guide writer checks MDX safety, guide content and help
