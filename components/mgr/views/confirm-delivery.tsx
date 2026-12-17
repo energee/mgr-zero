@@ -88,7 +88,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     <fieldset disabled={busy || blocked} className="flex min-w-0 flex-col gap-2">
     {transfer ? E.row("Transfer refused", "Stock stays in transit", E.sw(transferRefused, "Transfer refused", setTransferRefused)) : outcome.rows.map((line) => <Fragment key={line.key}>
       {E.edit(`${line.title} · refused`, line.value, "number", undefined, {
-        id: `refused-${line.key}`, min: 0, max: Number(line.qty), step: 1, error: line.error,
+        id: `refused-${line.key}`, min: 0, max: Number(line.qty), step: 0.01, error: line.error,
         onChange: (value) => setRefused({ ...refused, [line.key]: value }),
       })}
       {E.fld("Accepted", line.accepted === null ? "—" : String(line.accepted))}

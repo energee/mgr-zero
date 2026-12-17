@@ -1,7 +1,7 @@
 import { rawDatabase } from "./raw-database";
 // tests/pricing.test.ts — the price grid: channel × group × format (spec 2026-09-07-mgr-pricing-grid-naming).
 import { describe, it, expect, beforeAll } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, seedPriceGroup, channelId, makeCustomerUser, asUser } from "./helpers";
+import { orderLineBaseline, admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, seedPriceGroup, channelId, makeCustomerUser, asUser } from "./helpers"
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -237,10 +237,8 @@ describe("order lines reprice from orders.sale_channel_id", () => {
 
     // Move the DTC cell after the order exists; the adjust must read the new one.
     await cell(rDtc, 2500);
-    const adjusted = await rctx.db.rpc("adjust_order_lines", {
-      p_order: created.order_id, p_lines: [{ sku_id: a.skuId, qty: 1 }, { sku_id: bb.skuId, qty: 2 }],
-      p_reason_code: "customer_request", p_reason: "customer added a brand", p_request_id: crypto.randomUUID(),
-    });
+    const adjusted = await rctx.db.rpc("adjust_order_lines", { p_order: created.order_id, p_expected_lines: orderLineBaseline(created.order_id), p_lines: [{ sku_id: a.skuId, qty: 1 }, { sku_id: bb.skuId, qty: 2 }],
+    p_reason_code: "customer_request", p_reason: "customer added a brand", p_request_id: crypto.randomUUID(), });
     expect(adjusted.error).toBeNull();
     const lines = await admin.from("order_lines").select("sku_id, unit_price_cents").eq("order_id", created.order_id);
     expect(lines.data!.find((l) => l.sku_id === bb.skuId)!.unit_price_cents).toBe(2500);

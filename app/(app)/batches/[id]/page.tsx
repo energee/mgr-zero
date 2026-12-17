@@ -26,7 +26,7 @@ import { isUuid } from "@/lib/uuid";
 // the batch (batchLabel), not the Batches section.
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { batchBrandOptions, batchRecipeOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
+import { batchBrandOptions, batchRecipeOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BatchPackagingRun, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
@@ -68,16 +68,21 @@ const getBatchPageData = cache(async function getBatchPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // Confirm the batch exists before its dependent RPCs can fail independently.
-  const { batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds } = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as { batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null; packagedBbl: number | null; packagingBrandIds: string[] };
-  return { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds };
+  const day = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as {
+    batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null;
+    packagedBbl: number | null; packagingBrandIds: string[];
+  };
+  return { brewery, ctx, ...day };
 });
 
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds } = await getBatchPageData(id);
+  const phase = batchPhase(batch, Boolean(occupancy));
+  const recorded = phase === "active" || phase === "completed";
   // set_batch_brand refuses a cancelled batch, so it offers no pick; batchBrandOptions narrows the rest.
   const brandable = !batch.cancelled_at && canRun(ctx, "set_batch_brand");
-  const [activeVessels, occupancies, today, plan, history, brands, recipes] = (await Promise.all([
+  const [activeVessels, occupancies, today, plan, history, brands, recipes, packagingRuns] = (await Promise.all([
     runCommand("list_vessels", {}, ctx),
     runCommand("list_occupancies", {}, ctx),
     breweryToday(ctx),
@@ -85,7 +90,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     runCommand("get_brew_record", { batchId: id }, ctx),
     brandable ? runCommand("list_brands", {}, ctx) : null,
     startedFrom ? runCommand("list_recipes", {}, ctx) : null,
-  ])) as [Vessel[], TankOccupancy[], string, Plan, { records: BrewRecordView[] }, Brand[] | null, Recipe[] | null];
+    recorded ? runCommand("list_batch_packaging_runs", { batchId: id, includeCancelled: false }, ctx) : [],
+  ])) as [Vessel[], TankOccupancy[], string, Plan, { records: BrewRecordView[] }, Brand[] | null, Recipe[] | null, BatchPackagingRun[]];
   const vessels = activeVessels.map(vessel => {
     const held = occupancies.find(occupancy => occupancy.vessel_id === vessel.id);
     return held ? { ...vessel, holding: occupancyIdentity(held) } : vessel;
@@ -93,8 +99,6 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const brandOptions = brands && batchBrandOptions(batch, packagingBrandIds, brands);
   const brand = brandOptions && <BatchBrand batchId={batch.id} brandId={batch.intended_brand_id ?? ""} brands={brandOptions} />;
 
-  const phase = batchPhase(batch, Boolean(occupancy));
-  const recorded = phase === "active" || phase === "completed";
   const plannedBbl = Number(batch.planned_bbl), planned = plannedBbl + " bbl · " + formatDate(batch.planned_on);
   const title = batchLabel(batch.batch_no, batch.brand_name);
   if (phase === "planned") {
@@ -125,10 +129,12 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
     today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: occupancy?.vessel_name, vesselHref: occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined, vessels,
     initialBbl, brewedOn,
+    packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats }) => ({
+      id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats, href: `/packaging/${id}`,
+    })),
     startedFrom: startedFrom ? { label: batchLabel(startedFrom.batch_no, startedFrom.brand_name), href: `/batches/${startedFrom.batch_id}`, bbl: startedFrom.bbl } : undefined,
     baseRecipe: recipes?.find(recipe => recipe.id === batchRecipe?.base_recipe_id)?.title,
-    // get_brew_day reads packagedBbl whenever closed_at is set.
-    completion: batch.closed_at ? { on: formatDate(batch.closed_at, brewery.timeZone), writeOffBbl, packagedBbl: packagedBbl! } : undefined,
+    completion: batch.closed_at ? { on: formatDate(batch.closed_at, brewery.timeZone), writeOffBbl, packagedBbl } : undefined,
   };
   // A recorded batch still in a tank gets that tank's cellar verbs, so its page is not a dead end (#1508).
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.

@@ -5180,6 +5180,26 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"vendor_receipt_date_discrepancies": {
+                  Row: {
+                    "brewery_id": string,"vendor_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_orders_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_orders_vendor_id_brewery_id_fkey"
+      columns: ["vendor_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "vendors"
+      referencedColumns: ["id","brewery_id"]
+    }
+                  ]
                 },"vessel_contents": {
                   Row: {
                     "batch_id": string | null,"bbl": number | null,"brewery_id": string,"capacity_bbl": number,"kind": Database["public"]['Enums']["vessel_kind"],"name": string,"occupancy_id": string | null,"vessel_id": string
@@ -5207,7 +5227,7 @@ isOneToOne: false
 { Args: { "p_days": number,"p_from": string }; Returns: string
                            },
 "adjust_order_lines":
-{ Args: { "p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
                            },
 "advance_square_catalog_sync":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_expected_version": number,"p_next_version": number,"p_request_id": string }; Returns: boolean

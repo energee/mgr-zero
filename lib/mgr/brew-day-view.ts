@@ -36,6 +36,11 @@ export type BrewWaterAddition = { id: string; material_id: string; materialName:
 export type BrewRecordView = { id: string; turn: number; initial_bbl: number; brewed_on: string; created_at: string; correction_reason: string | null; corrects_id: string | null;
   plan_snapshot: BrewPlan; process: Record<string, number>; additions: { id: string; material_name: string; unit: string; confirmed_qty: number; stage: IngredientStage; recipe_ingredient_id: string | null; lot_code: string | null; location_name: string; bin_name: string;
     source: { material_id: string; location_id: string; bin_id: string; lot_id: string | null } }[] };
+export type BatchPackagingRun = {
+  id: string; run_no: number | null; planned_on: string; started_at: string | null; closed_at: string | null;
+  lot_code: string | null; packaged_on: string | null;
+  formats: { format: string; qty_planned: number; qty_actual: number | null; bbl: number | null }[];
+};
 export type BrewDayViewModel = {
   sources?: BrewMaterialSource[];
   actuals?: BrewActualDraft[];
@@ -43,6 +48,7 @@ export type BrewDayViewModel = {
   confirmEmpty?: boolean;
   plan?: BrewPlan;
   records?: BrewRecordView[];
+  packagingRuns?: (BatchPackagingRun & { href: string })[];
   correctionRecordId?: string;
   correctionReason?: string;
   backHref?: string;
@@ -65,7 +71,7 @@ export type BrewDayViewModel = {
   cancelled?: boolean;
   /** A completed batch: the day it completed, the loss its completion wrote off (null when none), and the barrels its
    *  closed packaging runs packaged (get_brew_day's packagedBbl). */
-  completion?: { on: string; writeOffBbl: number | null; packagedBbl: number };
+  completion?: { on: string; writeOffBbl: number | null; packagedBbl: number | null };
   /** A batch with no brew record that started from a transfer (get_brew_day's startedFrom): the source batch's label,
    *  where it opens, and the barrels transferred in. `brewedOn` is then the day it started. */
   startedFrom?: { label: string; href?: string; bbl: number };
