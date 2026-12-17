@@ -200,7 +200,13 @@ describe("label settings", () => {
     const owner = await makeStaffCtx(brewery.id);
     const northside = await vendor(brewery.id, "Northside Labels");
     const foreign = await vendor((await makeBrewery()).id, "Harbor Print");
-    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner)).rejects.toThrow();
+    // The command masks raw database text (rpcError); the direct call shows it is the composite foreign key.
+    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner)).rejects.toThrow("database error");
+    const direct = await owner.db.rpc("set_brewery_operating_defaults", {
+      p_brewery: brewery.id, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(),
+      p_label_vendor: foreign, p_label_price_per_1000_cents: 8250, p_set_label: true,
+    });
+    expect(direct.error?.code).toBe("23503");
     await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, null), owner))
       .rejects.toThrow("type both the break quantity and its price, or neither");
     await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, null, 7500), owner))

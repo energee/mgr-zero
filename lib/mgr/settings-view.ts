@@ -103,9 +103,10 @@ export function brewerySettingsReason(values: BrewerySettingsValues, initial: Br
   if (!Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
   missing.push(...labelReasons(values));
   if (missing.length) return submitReason(missing);
-  const label = new Set<keyof BrewerySettingsValues>(["labelVendorId", "labelPrice", "breakQty", "breakPrice"]);
-  const changed = labelSettingsChange(values, initial) !== undefined || (Object.keys(values) as (keyof BrewerySettingsValues)[]).some(key => {
-    if (label.has(key)) return false;
+  // The label fields compare as the command values they send (labelSettingsChange); the rest compare here.
+  const labelKeys: (keyof BrewerySettingsValues)[] = ["labelVendorId", "labelPrice", "breakQty", "breakPrice"];
+  const otherKeys = (Object.keys(values) as (keyof BrewerySettingsValues)[]).filter(key => !labelKeys.includes(key));
+  const changed = labelSettingsChange(values, initial) !== undefined || otherKeys.some(key => {
     if (key === "hours" || key === "daysToPackage") return Number(values[key]) !== Number(initial[key]);
     return values[key].trim() !== initial[key].trim();
   });

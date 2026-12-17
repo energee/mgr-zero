@@ -346,6 +346,10 @@ describe("label settings", () => {
     for (const breakPrice of ["82.50", "90.00"]) {
       expect(brewerySettingsReason({ ...picked, labelPrice: "82.50", breakQty: "10000", breakPrice }, initial)).toContain("a break price below the label price");
     }
+    for (const breakQty of ["0", "1.5"]) {
+      expect(brewerySettingsReason({ ...picked, labelPrice: "82.50", breakQty, breakPrice: "75.00" }, initial)).toContain("a break quantity of 1 or more (whole numbers)");
+    }
+    expect(brewerySettingsReason({ ...initial, breakQty: "10000", breakPrice: "75.00" }, initial)).toContain("a break price below the label price");
     expect(brewerySettingsReason({ ...picked, labelPrice: "82.50", breakQty: "10000", breakPrice: "75.00" }, initial)).toBeNull();
   });
 

@@ -230,6 +230,7 @@ defineCommand({
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brewery_operating_defaults", {
     p_brewery: ctx.breweryId, p_reading_due_hours: i.readingDueHours, p_request_id: execution.requestId,
     p_days_to_package: i.daysToPackage,
+    // null is None; the generated Args omit null, hence the casts.
     ...(i.labelVendorId !== undefined && {
       p_set_label: true, p_label_vendor: i.labelVendorId as string, p_label_price_per_1000_cents: i.labelPricePer1000Cents as number,
       p_label_break_qty: i.labelBreakQty as number, p_label_break_price_per_1000_cents: i.labelBreakPricePer1000Cents as number,

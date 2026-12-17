@@ -20,7 +20,7 @@ export async function withLabelVendor(brewery: { id: string }, owner: Ctx) {
   return { brewery, owner, vendorId: vendor.data.id as string };
 }
 
-/** The label settings go straight to the RPC: its TypeScript caller gains the label arguments in a later task. */
+/** The label settings go straight to the RPC, so a test can send what the command would refuse (a vendor with no price) or set p_set_label false. */
 export function setLabel(f: Fixture, vendor: string | null, price: number | null, setLabel = true) {
   return f.owner.db.rpc("set_brewery_operating_defaults", {
     p_brewery: f.brewery.id, p_reading_due_hours: 36, p_request_id: crypto.randomUUID(),
