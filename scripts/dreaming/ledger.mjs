@@ -80,7 +80,11 @@ export function dashboard(plan, result, totals) {
     const resolved = result.resolved.filter(r => r.severity === level).length;
     lines.push(`| ${level} | ${current.length + (totals[level] ?? 0)} | ${added} | ${current.filter(r => ['C3', 'C4'].includes(r.confidence)).length} | ${totals[level] ?? 0} | ${resolved} | ${open.length} |`);
   }
-  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts include unconfirmed observations. Details are withheld.');
+  if (result.state.comparison) {
+    const proven = plan.inventory.filter(path => coverage[path]?.receipts && coverage[path].blob === plan.blobs[path]).length;
+    lines.push('', `Full reviews with read receipts: ${proven}/${plan.inventory.length} current files. Older inspection counts include self-reports.`);
+  }
+  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.');
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {

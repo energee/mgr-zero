@@ -7,7 +7,8 @@ A read-only audit of a Git snapshot. Start with **sibling defects after a fix**,
 1. Copy `scripts/dreaming/`, `.github/workflows/dreaming-maintenance.yml` and `.github/claude-ci-settings.json` (merge the deny rules if a policy already exists). Keep the same paths. No application dependencies, package manager, database, or GitHub App are required. Use Node 24 and Git; the reporting runner also uses `gh`.
 2. Omit `.github/dreaming.json` for generic defaults or copy it and replace the MGR paths. `include`, `exclude` and `critical` are repository-relative file or directory names, not globs. Empty `include` means all. Set `extensions` including dots, `limit` for targets per run, `owners` mapping concepts to related paths and optionally `alias` for a root import prefix. Ownership hints are not proof. Review the rules in `catalog.mjs` against the destination's conventions.
 3. Set the Actions secret `CLAUDE_CODE_OAUTH_TOKEN`. Permit the report job to push **only the metrics branch operationally** by protecting your default branch against Actions writes; GitHub's `contents: write` is repository-wide. Keep `DREAMING_ISSUE_RULES` unset. Reserve the root paths `plan.json`, `investigation.json` and `verification.json` in the disposable runner checkout.
-4. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
+4. Choose a maintainer's OpenPGP encryption key. From their trusted machine run `gpg --armor --export "$FINGERPRINT" | gh variable set DREAMING_TRIAGE_PUBLIC_KEY`. Verify the recipient fingerprint. Only the public key belongs in GitHub. Keep the private key and its backup outside the checkout. Live assignments require the variable; the runner needs GnuPG (included on Ubuntu).
+5. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
 
 ## Follow the pinned dashboard
 
@@ -17,7 +18,11 @@ The dashboard refreshes after each scheduled or manual run, including failures. 
 
 Use comments for maintainer notes. The bot owns the issue body. It preserves existing text outside the markers and checks for concurrent changes, but GitHub issue edits are not atomic. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
 
-A verified private alert stays visible across audit rotations. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence. No private details are stored.
+A verified private alert stays visible across rotations. **Retrieve evidence within seven days**: `gh run download RUN_ID --pattern 'triage-*' --dir PRIVATE_DIRECTORY`, then `gpg --decrypt PRIVATE_DIRECTORY/triage-ATTEMPT-GROUP-PASS/triage.gpg` on the key holder's machine. Review each matching artifact in private, including earlier attempts if a job was retried. Only ciphertext is uploaded; never paste decrypted output in logs or issues. After triage, set `DREAMING_ACK_RUN` to the exact `runID-attempt` shown on the dashboard. The next report clears that warning unless it finds new verified private evidence.
+
+Live runs split the selected paths into groups of at most five. Each group gets two blind investigations on separate runners, each with a fresh verifier. Twenty targets cost 16 model sessions. Every session must show successful Read results covering every assigned line. Missing reads, missing jobs or invalid evidence block the entire snapshot. Receipts show that source was returned, not understood. Coverage with receipts is counted separately from older self-reports.
+
+The dashboard compares public candidates by rule, concept and affected paths. A-only or B-only means the other investigator didn't propose that identity. Conflicting verdicts or severities cannot file an issue. Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
 
 ## Calibrate detection without filing issues
 
@@ -71,6 +76,8 @@ node "$kit/audit.mjs" plan > plan.json
 # Save their structured results as investigation.json and verification.json respectively.
 # The models need no write tools. Generate the CLI schemas with:
 # node "$kit/model-output.mjs"
+# For local encrypted retention, set DREAMING_TRIAGE_PUBLIC_KEY and a fresh private RUNNER_TEMP.
+# Otherwise preserve restricted evidence privately before removing the scratch checkout.
 node "$kit/audit.mjs" bundle > bundle.json
 node "$kit/audit.mjs" report bundle.json
 ```
