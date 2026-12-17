@@ -119,26 +119,73 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
 
 const column = (field: string) => field.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
 
-/** The record an edit's top-level `id` names, as it is now; null for a new record or one this person cannot read.
- * ponytail: only commands that take the record as `id` (the upserts); add others when their cards need a before. */
-async function recordNow(ctx: Ctx, commandName: string, input: unknown): Promise<Row | null> {
-  const id = (input as { id?: unknown } | null)?.id;
-  const kind = idFieldKinds(commandName, "id").find(k => k in LABELS);
-  if (typeof id !== "string" || !kind) return null;
-  const { table, key = "id" } = LABELS[kind];
-  try {
-    // See readNames: the table varies by kind, so naming one satisfies the compiler.
-    return (await rows<Row>(ctx.db.from(table as "skus").select("*").eq("brewery_id", ctx.breweryId).eq(key as "id", id)))[0] ?? null;
-  } catch (error) {
-    // Safe like namesForCard: the card then shows no befores, and approving runs the command's own checks.
-    console.error(`proposal labels: ${kind} record read failed:`, error);
-    return null;
-  }
+type Proposal = { command: string; input: unknown; before?: boolean };
+
+// Only buyer membership names depend on a card's input. Keep that customer's
+// reads separate even when a user appears on more than one proposal.
+function nameReadKey(kind: string, input: unknown) {
+  if (kind !== "customer_user") return kind;
+  const customerId = input && typeof input === "object" && "customerId" in input ? input.customerId : undefined;
+  return `${kind}:${customerId}`;
+}
+
+function editedRecord({ command, input, before = true }: Proposal) {
+  const id = input && typeof input === "object" && "id" in input ? input.id : undefined;
+  const kind = idFieldKinds(command, "id").find(kind => kind in LABELS);
+  return before && typeof id === "string" && kind ? { id, kind } : null;
 }
 
 /** A proposal's input as rows for its approval card, one per value the input holds. Pass `before: false` once
  *  the change is decided: an approved edit's record already holds the new values, so every field would read unchanged. */
-export async function labelProposal(ctx: Ctx, commandName: string, input: unknown, { before = true } = {}): Promise<ProposalRow[]> {
+export async function labelProposal(ctx: Ctx, command: string, input: unknown, { before = true } = {}): Promise<ProposalRow[]> {
+  return (await labelProposals(ctx, [{ command, input, before }]))[0];
+}
+
+/** Label one page together. Records and names are shared only within this call,
+ * through the caller's RLS client; a later approval or request always reads fresh. */
+export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<ProposalRow[][]> {
+  const recordIds = new Map<string, Set<string>>();
+  for (const proposal of proposals) {
+    const record = editedRecord(proposal);
+    if (record) recordIds.set(record.kind, (recordIds.get(record.kind) ?? new Set()).add(record.id));
+  }
+  const records = new Map<string, Map<string, Row>>();
+  const names = new Map<string, Names>();
+  await Promise.all([...recordIds].map(async ([kind, ids]) => {
+    const { table, select, key = "id", label } = LABELS[kind];
+    try {
+      // Include the label's embeds along with current columns, so naming the
+      // edited record never requires a second lookup.
+      const found = await inChunks([...ids], chunk => rows<Row>(
+        ctx.db.from(table as "skus").select(`*,${select}`).eq("brewery_id", ctx.breweryId).in(key as "id", chunk)));
+      records.set(kind, new Map(found.map(row => [row[key] as string, row])));
+      names.set(kind, new Map(found.map(row => [row[key] as string, label(row)])));
+    } catch (error) {
+      // Omit befores, but still try the narrower name read. Approval rechecks the record.
+      console.error(`proposal labels: ${kind} record read failed:`, error);
+    }
+  }));
+  const prepared = proposals.map(proposal => {
+    const record = editedRecord(proposal);
+    return prepareProposal(proposal.command, proposal.input, record ? records.get(record.kind)?.get(record.id.toLowerCase()) ?? null : null);
+  });
+  const reads = new Map<string, { kind: string; ids: Set<string>; input: unknown }>();
+  for (const card of prepared) for (const [kind, ids] of card.idsByKind) {
+    const key = nameReadKey(kind, card.input);
+    const read = reads.get(key) ?? { kind, ids: new Set<string>(), input: card.input };
+    for (const id of ids) if (!names.has(kind) || !recordIds.get(kind)?.has(id)) read.ids.add(id);
+    if (read.ids.size) reads.set(key, read);
+  }
+  await Promise.all([...reads].map(async ([key, { kind, ids, input }]) => {
+    const found = await namesForCard(ctx, kind, [...ids], input);
+    const merged = names.get(key) ?? new Map<string, string>();
+    for (const [id, name] of found) merged.set(id, name);
+    names.set(key, merged);
+  }));
+  return prepared.map(card => card.render(names));
+}
+
+function prepareProposal(commandName: string, input: unknown, record: Row | null) {
   const definition = getCommandDefinition(commandName);
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
@@ -151,7 +198,6 @@ export async function labelProposal(ctx: Ctx, commandName: string, input: unknow
 
   // A top-level field (its place is its name) has a before when the edited record has its column. A value the
   // record keeps as another record (a brand's style, in style_id) reads from `<column>_id`, named by that kind.
-  const record = before ? await recordNow(ctx, commandName, input) : null;
   // `kinds` says which records can name the before, when it is an id.
   const beforeOf = (at: string): { before?: unknown; kinds: string[] } => {
     if (at === "id" || !record) return { kinds: [] };
@@ -176,17 +222,19 @@ export async function labelProposal(ctx: Ctx, commandName: string, input: unknow
     want(idFieldKinds(commandName, field.name), id);
     want(held.kinds, held.before);
   }
-  const names = new Map(await Promise.all([...idsByKind].map(async ([kind, ids]) =>
-    [kind, await namesForCard(ctx, kind, [...ids], input)] as const)));
-
-  const nameIn = (kinds: string[], id: string) => kinds.map(kind => names.get(kind)?.get(id)).find(Boolean);
-  return entries.map(({ at, value, field, id }) => {
-    const { before: held, kinds } = beforeOf(at);
-    const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
-    // Whatever the new value is: clearing a record field must still show the record it had.
-    if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
-    if (id === null) return row;
-    const name = nameIn(idFieldKinds(commandName, field.name), id);
-    return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
-  });
+  return {
+    idsByKind, input,
+    render(names: Map<string, Names>): ProposalRow[] {
+      const nameIn = (kinds: string[], id: string) => kinds.map(kind => names.get(nameReadKey(kind, input))?.get(id)).find(Boolean);
+      return entries.map(({ at, value, field, id }) => {
+        const { before: held, kinds } = beforeOf(at);
+        const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
+        // Whatever the new value is: clearing a record field must still show the record it had.
+        if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
+        if (id === null) return row;
+        const name = nameIn(idFieldKinds(commandName, field.name), id);
+        return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
+      });
+    },
+  };
 }

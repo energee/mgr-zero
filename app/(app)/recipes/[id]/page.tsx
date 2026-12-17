@@ -31,7 +31,7 @@ import "@/lib/commands/all";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { shouldKeepDraft } from "@/lib/mgr/recipe-draft";
 import { toRecipeMaterial, toWaterProfileOption, type RecipeMaterial, type WaterProfileRow } from "@/lib/mgr/recipe-process-view";
-import { basePickOptions, loadedNotice, recipePageTitle, toRecipePageModel, versionToDraft, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { basePickOptions, loadedNotice, recipeCopyState, recipePageTitle, toRecipePageModel, versionToDraft, type RecipeOutcome } from "@/lib/mgr/recipe-view";
 import { toMaterialCosts } from "@/lib/mgr/recipe-cost-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { getRecipePageData } from "../recipe-data";
@@ -72,10 +72,11 @@ export default async function RecipePage({ params, searchParams }: Props) {
   const bases = !version && snapshot.madeFromThis.length === 0
     ? basePickOptions(await runCommand("list_recipes", { bases: true }, ctx) as { id: string; title: string }[], recipe.id)
     : undefined;
-  if (v !== undefined && version?.version === latest) redirect(`/recipes/${id}`);
+  const copy = recipeCopyState(version?.version ?? null, latest);
+  if (v !== undefined && copy === "current") redirect(`/recipes/${id}`);
   const model = toRecipePageModel(snapshot, { materials, profiles, unit: gravityUnit.effective, timeZone: brewery.timeZone, outcomes: outcomes.batches });
   // An earlier copy is read as brewed; only the current one is edited.
-  if (version && version.version !== latest) return <RecipeView readOnly model={model} />;
+  if (copy === "earlier") return <RecipeView readOnly model={model} />;
 
   const initial = versionToDraft(snapshot) ?? undefined;
   // Use this again: the copy ?from names, read beside the current one. A copy that matches what is saved has nothing to load.

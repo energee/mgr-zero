@@ -643,7 +643,7 @@ describe("Product views and shared controls", () => {
 
   it("collapses cancelled history without removing links or inventing a brand or recipe", () => {
     const batch = { id: "cancelled", batch_no: 1, planned_on: "2026-10-15", planned_bbl: 0.5, brewed_on: null, closed_at: null, cancelled_at: "2026-10-16T12:00:00Z", brand_name: null, recipe_name: null, vessel_name: null, active_occupancies: [] };
-    const model = toBatchesViewProps(batchesFromQuery([batch, { ...batch, id: "planned", batch_no: 2, cancelled_at: null }], [], { batch: id => `/batches/${id}`, vessel: id => `/cellar/vessels/${id}` }));
+    const model = toBatchesViewProps(batchesFromQuery([batch, { ...batch, id: "planned", batch_no: 2, cancelled_at: null }], { batch: id => `/batches/${id}` }));
     expect(model.cancelled?.[0]).toMatchObject({ brand: null, recipe: null });
     const html = renderToStaticMarkup(createElement(BatchesView, { model }));
     const history = html.match(/<details\b[^>]*>[\s\S]*?<\/details>/)?.[0];

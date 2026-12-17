@@ -55,6 +55,16 @@ describe("composer agent tools", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("offers an in-app handoff, not a chat write, for a missing location", async () => {
+    const handler = vi.fn(async () => ({ hasLocation: false, hasBrand: true }));
+    defineQuery({ name: "get_first_run_state", input: z.object({}), roles: ["admin"], handler });
+    defineCommand({ name: "create_location", input: z.object({}), roles: ["admin"], handler });
+    const tools = createComposerTools(ctx, "conversation");
+    const result = await tools.run_query.execute!({ name: "get_first_run_state" }, options);
+    expect(result).toMatchObject({ workflow: { actions: [{ mode: "in_app", label: "Add a location" }] } });
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("will not run a previewed write as a read", async () => {
     const handler = vi.fn();
     const preview = vi.fn(async () => ({ effects: [], warnings: [], version: {}, previewToken: "preview" }));

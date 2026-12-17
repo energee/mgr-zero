@@ -17,6 +17,7 @@ import { NOTIFICATION_REASON_LABEL, type ChatPreviewFixture, type ChatPreviewId 
 import { chatSettingIsSaved, type ChatSettingSave } from "@/lib/mgr/chat-save-feedback";
 import { personalQuietHoursSchema, quietHoursWindowSchema, personalQuietHoursReason, breweryQuietHoursReason } from "@/lib/chat/quiet-hours";
 import { plural } from "@/lib/mgr/plural";
+import { chatChannelsWorkflow, chatConnectionDecision, chatInstallationAvailable, chatLinkConsentWorkflow, notificationWorkflow } from "@/lib/mgr/connections-workflow";
 
 const PREVIEW_TABS: [ChatPreviewId, string][] = [["app-home", "App Home"], ["personal-dm", "Personal DM"], ["team-digest", "Team digest"], ["preferences", "Sample preferences"]];
 
@@ -46,7 +47,8 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
   backHref?: string; healthHref?: string; disconnectHref?: string; preferencesHref?: string; channels?: { id: string; name: string }[] | null; channel?: string;
 }) {
   const installation = health.installation;
-  const connected = installation && !["disconnected", "pending"].includes(installation.state);
+  const connected = chatInstallationAvailable(installation);
+  const decision = chatConnectionDecision(health);
   return <>
     {E.back("Settings", "Chat", undefined, backHref)}
     {bot}
@@ -56,11 +58,11 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
     {E.row(connected ? `Slack notifications · ${installation.workspace}` : "Slack notifications", connected ? connectionStateLabel(installation.state) : "Not connected", connected ? E.act("Disconnect", "destructive", disconnectHref) : "", connected && installation.state === "active" ? "ok" : "w", SlackMark)}
     <details><summary>Connection permissions</summary>{E.fld("Required scopes", "chat:write · im:write · groups:read · users:read")}{connected && E.fld("Granted scopes", installation.scopes.join(" · ") || "None recorded; reauthorize Slack")}</details>
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
-    {installation?.state === "disconnected" && installation.lastError === "credential_delete_failed" && E.btn("Retry credential cleanup", "g", disconnectHref)}
-    {(!connected || installation.state !== "active") && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize={Boolean(connected)} />)}
+    {decision.cleanupPending && E.btn("Retry credential cleanup", "g", disconnectHref)}
+    {(!connected || installation.state !== "active") && (decision.canConnect || decision.canReauthorize) && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize={connected} />)}
     {connected && <>
       {health.destinations.map(destination => <div key={destination.id}>{E.row(`Operations channel · ${destination.channelId}`, `${destination.privacy.replaceAll("_", " ")} · ${destination.state}${destination.reason ? ` · ${destination.reason.replaceAll("_", " ")}` : ""}`)}</div>)}
-      {!health.destinations.length && E.note("No operations channel selected. Eligible personal reminders can still be delivered.", "alert")}
+      {decision.channelIssue && E.note(decision.recovery, "alert")}
       {fields !== undefined ? fields : <ChatSettingsFieldsView installation={installation} timezone={timezone} start={installation.quietStart?.slice(0, 5) ?? ""} end={installation.quietEnd?.slice(0, 5) ?? ""} channels={channels} channel={channel} configured={configured} delivery={null} />}
       {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Brewery details`, "", undefined, backHref)}
       {E.nav("Health", `${health.queue.retrying ?? "unavailable"} retrying · ${health.queue.queued ?? "unavailable"} queued`, "", undefined, healthHref)}
@@ -82,7 +84,8 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
   const [start, setStart] = useState(preferences.quietStart?.slice(0, 5) ?? "");
   const [end, setEnd] = useState(preferences.quietEnd?.slice(0, 5) ?? "");
   const [timezone, setTimezone] = useState(preferences.timezone);
-  const howToLink = preferences.installationActive ? E.info("To link your Slack, open the MGR app in Slack, go to its Home tab and choose Link MGR account. Then follow that link back here.") : E.info("Slack isn’t connected for your brewery yet.");
+  const workflow = notificationWorkflow(preferences);
+  const howToLink = workflow.recovery && E.info(workflow.recovery);
   const breweryQuiet = preferences.breweryQuietHours;
   const quiet = personalQuietHoursSchema.safeParse({ start: start || null, end: end || null, timezone });
   const quietError = (field: string) => quiet.error?.issues.find(issue => issue.path[0] === field)?.message;
@@ -92,6 +95,7 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
   return <>
     {E.back(back, "My notification preferences", undefined, backHref, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
     {preferences.link ? E.row(`Slack user ${preferences.link.external_user_id}`, "Linked to your MGR account", <Button variant="outline" disabled={busy} onClick={onUnlink}>Unlink my Slack</Button>) : howToLink}
+    {preferences.link && workflow.state === "delivery_paused" && howToLink}
     <SettingsSaveStatus busy={busy} saved={saved} error={error} />
     {preferences.preferences.map(({ reason, enabled, personalDestinationId }) => {
       const label = NOTIFICATION_REASON_LABEL[reason];
@@ -151,7 +155,7 @@ export function ChatSettingsFieldsView({ installation, timezone, start, end, cha
         {E.pick("Operations channel", channel, channels.map(option => ({ value: option.id, label: `#${option.name} · private` })), { onChange: onChannel, disabled: busy, required: true, placeholder: "Choose a private channel", id: `${id}-channel` })}
         <SettingsSaveStatus saved={!busy && chatSettingIsSaved(saved, { name: "set_notification_destination", channel })} error={error} />
       </div> : <>
-        {channels && E.note("No eligible private channels. Add MGR to a private channel with sharing turned off, then load again.")}
+        {channels && E.note(chatChannelsWorkflow(channels).recovery!)}
         <Button variant="outline" disabled={busy || !configured} onClick={onLoadChannels}>Load private channels</Button>
       </>}
       {E.note("Only active private channels with MGR added and sharing turned off are eligible. MGR checks again when you save and before delivery.")}
@@ -189,22 +193,23 @@ export function ChatDisableView({ busy = false, error, onDisable }: { busy?: boo
 /** Slack health. The raw queue states are listed only once Slack is connected (#1509). */
 export function ChatHealthView({ health, configured = true, connection, disable, backHref, disconnectHref }: { health: ChatHealth; configured?: boolean; connection?: ReactNode; disable?: ReactNode; backHref?: string; disconnectHref?: string }) {
   const installation = health.installation;
-  const connected = installation && !["disconnected", "pending"].includes(installation.state);
+  const connected = chatInstallationAvailable(installation);
+  const decision = chatConnectionDecision(health);
+  let settingsLabel = connected ? "Manage delivery" : "Connect Slack";
+  if (decision.cleanupPending) settingsLabel = "Manage connection";
   return <>
     {E.back("Chat", "Health", undefined, backHref)}
-    {installation?.state === "active" ? E.info("Slack delivery is enabled. Blocked channels do not receive team digests; eligible personal sends continue.")
-      : installation ? E.note("Slack delivery is stopped. Your MGR work remains available.")
-      : E.note("Slack is not connected yet. Your MGR work remains available.")}
+    {installation?.state === "active" ? E.info(decision.recovery) : E.note(decision.recovery)}
     {E.row("Connection", installation ? connectionStateLabel(installation.state) : "Not connected")}
     {E.row("Last successful message from Slack", health.lastCallback ?? "None yet", health.lastCallback ? E.status("Succeeded", "ok") : "")}
     {E.row("Last successful delivery", health.lastDelivery ?? "None yet", health.lastDelivery ? E.status("Succeeded", "ok") : "")}
     {connected && Object.entries(health.queue).map(([state, count]) => <div key={state}>{E.row(state.replaceAll("_", " "), `${count} deliveries`, state === "queued" && installation?.state !== "active" ? E.status("Paused", "w") : "", count ? "w" : "")}</div>)}
     {installation?.lastError && E.note(`Last provider error: ${installation.lastError.replaceAll("_", " ")}`, "alert")}
-    {installation && ["active", "disabled", "needs_reauthorization"].includes(installation.state) && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize />)}
-    {installation && ["active", "needs_reauthorization"].includes(installation.state) && (disable !== undefined ? disable : <ChatDisableView />)}
+    {decision.canReauthorize && (connection !== undefined ? connection : <ChatConnectionView configured={configured} reauthorize />)}
+    {decision.canDisable && (disable !== undefined ? disable : <ChatDisableView />)}
     {/* Chat settings is where Slack is connected, and where delivery is managed once it is. */}
-    {E.btn(installation ? "Manage delivery" : "Connect Slack", "g", backHref)}
-    {installation && E.btn(installation.lastError === "credential_delete_failed" ? "Retry credential cleanup" : "Disconnect Slack", "del", disconnectHref)}
+    {E.btn(settingsLabel, "g", backHref)}
+    {decision.canDisconnect && E.btn(decision.cleanupPending ? "Retry credential cleanup" : "Disconnect Slack", "del", disconnectHref)}
   </>;
 }
 
@@ -231,13 +236,14 @@ export function ChatLinkedPeopleView({ people, timeZone, busy = false, error, on
 }
 
 export function ChatLinkConsentView({ intent, backHref, busy = false, error, onLink }: { intent?: ChatLinkIntent | null; backHref?: string; busy?: boolean; error?: string | null; onLink?: () => void }) {
+  const workflow = chatLinkConsentWorkflow(intent);
   return <>
     {E.ttl("Link your Slack")}
     {intent ? <>
       {E.info(`Slack user ${intent.slackIdentity} in ${intent.workspace} will be linked to ${intent.mgrIdentity} in ${intent.brewery}.`)}
-      {E.note("This enables personal reminders and App Home. It does not change your MGR permissions.")}
+      {E.note(workflow.recovery)}
       <Button data-variant="irreversible" className="bg-irreversible text-irreversible-foreground hover:bg-irreversible/90" disabled={busy} onClick={onLink}>Link accounts</Button>
-    </> : E.info("This link is missing, expired, already used, or belongs to another brewery. Select the right brewery, then open the MGR app in Slack, go to its Home tab and choose Link MGR account for a fresh link.", "alert")}
+    </> : E.info(workflow.recovery, "alert")}
     <CommandFormMessage error={error} />
     {E.btn("Back", "g", backHref)}
   </>;

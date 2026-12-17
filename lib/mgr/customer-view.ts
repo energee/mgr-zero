@@ -4,6 +4,7 @@ import { plural } from "./plural";
 import { paymentTermLabel, sentenceCase } from "./labels";
 import { US_STATE_CODES } from "./enums";
 import { submitReason } from "./submit-reason";
+import { customerSetupWorkflow } from "./administration-workflow";
 
 /** State is required for US customers and ship-tos and is not supplied for other countries. */
 export function customerStateReason(values: Pick<CustomerEditValues, "country" | "state">): string | null {
@@ -59,6 +60,8 @@ export type CustomerViewModel = {
   /** Stored values seeding the edit form, built from the raw row, not the labels above. */
   editValues: CustomerEditValues;
   shipTos: string;
+  /** Why an address must be added before the first order. */
+  setupReason?: string;
   /** Buyers with portal access, by email; `key` is the portal user's userId. */
   portalUsers: { key: string; email: string }[];
   kegBalance: string;
@@ -123,6 +126,7 @@ export function toCustomerViewProps({
       releaseSharePct: customer.release_share_pct == null ? "" : String(Number(customer.release_share_pct)),
     },
     shipTos: shipTos.map((s) => s.label).join(" · ") || "none",
+    setupReason: customerSetupWorkflow({ shipTos }).recovery,
     portalUsers: (portalUsers ?? []).map((u) => ({ key: u.userId, email: u.email })),
     kegBalance: kegs
       ? `${kegs.out} out · ${money(kegs.depositCents)} deposits held`

@@ -2837,14 +2837,14 @@ isOneToOne: false
                   ]
                 },"purchase_order_lines": {
                   Row: {
-                    "brewery_id": string,"contract_id": string | null,"expected_lot_code": string | null,"id": string,"material_id": string,"po_id": string,"qty_ordered": number,"unit_cost_cents": number | null
+                    "brewery_id": string,"contract_id": string | null,"expected_lot_code": string | null,"id": string,"material_id": string,"po_id": string,"qty_ordered": number,"seq": number,"unit_cost_cents": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brewery_id": string,"contract_id"?: string | null,"expected_lot_code"?: string | null,"id"?: string,"material_id": string,"po_id": string,"qty_ordered": number,"unit_cost_cents"?: number | null
+                    "brewery_id": string,"contract_id"?: string | null,"expected_lot_code"?: string | null,"id"?: string,"material_id": string,"po_id": string,"qty_ordered": number,"seq"?: never,"unit_cost_cents"?: number | null
                   }
                   Update: {
-                    "brewery_id"?: string,"contract_id"?: string | null,"expected_lot_code"?: string | null,"id"?: string,"material_id"?: string,"po_id"?: string,"qty_ordered"?: number,"unit_cost_cents"?: number | null
+                    "brewery_id"?: string,"contract_id"?: string | null,"expected_lot_code"?: string | null,"id"?: string,"material_id"?: string,"po_id"?: string,"qty_ordered"?: number,"seq"?: never,"unit_cost_cents"?: number | null
                   }
                   Relationships: [
                     {
@@ -3023,14 +3023,14 @@ isOneToOne: false
                   ]
                 },"receipt_lines": {
                   Row: {
-                    "base_uom": Database["public"]['Enums']["uom"] | null,"brewery_id": string,"cost_order_id": string | null,"cost_recorded_at": string | null,"id": string,"lot_best_by": string | null,"lot_code": string | null,"lot_id": string | null,"lot_received_on": string | null,"material_id": string | null,"material_name": string | null,"movement_id": string | null,"po_line_id": string,"purchase_unit_cost_cents": number | null,"purchase_uom": Database["public"]['Enums']["uom"] | null,"purchase_uom_factor": number | null,"qty_counted": number,"qty_expected": number,"receipt_id": string,"variance": number | null
+                    "base_uom": Database["public"]['Enums']["uom"] | null,"brewery_id": string,"cost_order_id": string | null,"cost_recorded_at": string | null,"id": string,"lot_best_by": string | null,"lot_code": string | null,"lot_id": string | null,"lot_received_on": string | null,"material_id": string | null,"material_name": string | null,"movement_id": string | null,"po_line_id": string,"purchase_unit_cost_cents": number | null,"purchase_uom": Database["public"]['Enums']["uom"] | null,"purchase_uom_factor": number | null,"qty_counted": number,"qty_expected": number,"receipt_id": string,"seq": number,"variance": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_uom"?: Database["public"]['Enums']["uom"] | null,"brewery_id": string,"cost_order_id"?: string | null,"cost_recorded_at"?: string | null,"id"?: string,"lot_best_by"?: string | null,"lot_code"?: string | null,"lot_id"?: string | null,"lot_received_on"?: string | null,"material_id"?: string | null,"material_name"?: string | null,"movement_id"?: string | null,"po_line_id": string,"purchase_unit_cost_cents"?: number | null,"purchase_uom"?: Database["public"]['Enums']["uom"] | null,"purchase_uom_factor"?: number | null,"qty_counted": number,"qty_expected": number,"receipt_id": string,"variance"?: never
+                    "base_uom"?: Database["public"]['Enums']["uom"] | null,"brewery_id": string,"cost_order_id"?: string | null,"cost_recorded_at"?: string | null,"id"?: string,"lot_best_by"?: string | null,"lot_code"?: string | null,"lot_id"?: string | null,"lot_received_on"?: string | null,"material_id"?: string | null,"material_name"?: string | null,"movement_id"?: string | null,"po_line_id": string,"purchase_unit_cost_cents"?: number | null,"purchase_uom"?: Database["public"]['Enums']["uom"] | null,"purchase_uom_factor"?: number | null,"qty_counted": number,"qty_expected": number,"receipt_id": string,"seq"?: never,"variance"?: never
                   }
                   Update: {
-                    "base_uom"?: Database["public"]['Enums']["uom"] | null,"brewery_id"?: string,"cost_order_id"?: string | null,"cost_recorded_at"?: string | null,"id"?: string,"lot_best_by"?: string | null,"lot_code"?: string | null,"lot_id"?: string | null,"lot_received_on"?: string | null,"material_id"?: string | null,"material_name"?: string | null,"movement_id"?: string | null,"po_line_id"?: string,"purchase_unit_cost_cents"?: number | null,"purchase_uom"?: Database["public"]['Enums']["uom"] | null,"purchase_uom_factor"?: number | null,"qty_counted"?: number,"qty_expected"?: number,"receipt_id"?: string,"variance"?: never
+                    "base_uom"?: Database["public"]['Enums']["uom"] | null,"brewery_id"?: string,"cost_order_id"?: string | null,"cost_recorded_at"?: string | null,"id"?: string,"lot_best_by"?: string | null,"lot_code"?: string | null,"lot_id"?: string | null,"lot_received_on"?: string | null,"material_id"?: string | null,"material_name"?: string | null,"movement_id"?: string | null,"po_line_id"?: string,"purchase_unit_cost_cents"?: number | null,"purchase_uom"?: Database["public"]['Enums']["uom"] | null,"purchase_uom_factor"?: number | null,"qty_counted"?: number,"qty_expected"?: number,"receipt_id"?: string,"seq"?: never,"variance"?: never
                   }
                   Relationships: [
                     {
@@ -3589,14 +3589,14 @@ isOneToOne: false
                   ]
                 },"stock_transfer_lines": {
                   Row: {
-                    "brewery_id": string,"from_bin_id": string,"id": string,"keg_pool_id": string | null,"keg_size": Database["public"]['Enums']["keg_size"] | null,"material_id": string | null,"note": string | null,"qty": number,"qty_picked": number | null,"sku_id": string | null,"to_bin_id": string,"transfer_id": string
+                    "brewery_id": string,"from_bin_id": string,"id": string,"keg_pool_id": string | null,"keg_size": Database["public"]['Enums']["keg_size"] | null,"material_id": string | null,"note": string | null,"qty": number,"qty_picked": number | null,"seq": number,"sku_id": string | null,"to_bin_id": string,"transfer_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brewery_id": string,"from_bin_id": string,"id"?: string,"keg_pool_id"?: string | null,"keg_size"?: Database["public"]['Enums']["keg_size"] | null,"material_id"?: string | null,"note"?: string | null,"qty": number,"qty_picked"?: number | null,"sku_id"?: string | null,"to_bin_id": string,"transfer_id": string
+                    "brewery_id": string,"from_bin_id": string,"id"?: string,"keg_pool_id"?: string | null,"keg_size"?: Database["public"]['Enums']["keg_size"] | null,"material_id"?: string | null,"note"?: string | null,"qty": number,"qty_picked"?: number | null,"seq"?: never,"sku_id"?: string | null,"to_bin_id": string,"transfer_id": string
                   }
                   Update: {
-                    "brewery_id"?: string,"from_bin_id"?: string,"id"?: string,"keg_pool_id"?: string | null,"keg_size"?: Database["public"]['Enums']["keg_size"] | null,"material_id"?: string | null,"note"?: string | null,"qty"?: number,"qty_picked"?: number | null,"sku_id"?: string | null,"to_bin_id"?: string,"transfer_id"?: string
+                    "brewery_id"?: string,"from_bin_id"?: string,"id"?: string,"keg_pool_id"?: string | null,"keg_size"?: Database["public"]['Enums']["keg_size"] | null,"material_id"?: string | null,"note"?: string | null,"qty"?: number,"qty_picked"?: number | null,"seq"?: never,"sku_id"?: string | null,"to_bin_id"?: string,"transfer_id"?: string
                   }
                   Relationships: [
                     {
@@ -4898,7 +4898,7 @@ isOneToOne: false
                   ]
                 },"portal_invoices": {
                   Row: {
-                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"due_on": string | null,"id": string | null,"invoice_lines": Json | null,"invoice_no": number | null,"issued_on": string | null,"kind": Database["public"]['Enums']["invoice_kind"] | null,"paid_at": string | null,"qbo_accountant_drift": boolean | null,"qbo_balance_cents": number | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"] | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"shipment_id": string | null,"written_off_at": string | null
+                    "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"due_on": string | null,"id": string | null,"invoice_lines": Json | null,"invoice_no": number | null,"issued_on": string | null,"kind": Database["public"]['Enums']["invoice_kind"] | null,"paid_at": string | null,"qbo_accountant_drift": boolean | null,"qbo_balance_cents": number | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"] | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"settled_without_payment": boolean | null,"shipment_id": string | null,"written_off_at": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5080,6 +5080,32 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"selling_pos_catalog_variations": {
+                  Row: {
+                    "available": boolean,"brewery_id": string,"connection_id": string,"external_item_id": string,"external_item_name": string | null,"external_variation_id": string,"external_variation_name": string | null,"last_seen_at": string,"source_version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                           "available"?: boolean | null,"brewery_id"?: string | null,"connection_id"?: string | null,"external_item_id"?: string | null,"external_item_name"?: string | null,"external_variation_id"?: string | null,"external_variation_name"?: string | null,"last_seen_at"?: string | null,"source_version"?: number | null
+                         }
+                        Update: {
+                           "available"?: boolean | null,"brewery_id"?: string | null,"connection_id"?: string | null,"external_item_id"?: string | null,"external_item_name"?: string | null,"external_variation_id"?: string | null,"external_variation_name"?: string | null,"last_seen_at"?: string | null,"source_version"?: number | null
+                         }
+                        Relationships: [
+                    {
+      foreignKeyName: "pos_catalog_variations_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_catalog_variations_connection_id_brewery_id_fkey"
+      columns: ["connection_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "pos_connections"
+      referencedColumns: ["id","brewery_id"]
+    }
+                  ]
                 },"sku_inventory_value": {
                   Row: {
                     "brewery_id": string,"sku_id": string,"uncosted_qty": number | null,"value_cents": number | null
@@ -5180,6 +5206,26 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"vendor_receipt_date_discrepancies": {
+                  Row: {
+                    "brewery_id": string,"vendor_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_orders_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_orders_vendor_id_brewery_id_fkey"
+      columns: ["vendor_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "vendors"
+      referencedColumns: ["id","brewery_id"]
+    }
+                  ]
                 },"vessel_contents": {
                   Row: {
                     "batch_id": string | null,"bbl": number | null,"brewery_id": string,"capacity_bbl": number,"kind": Database["public"]['Enums']["vessel_kind"],"name": string,"occupancy_id": string | null,"vessel_id": string
@@ -5207,7 +5253,7 @@ isOneToOne: false
 { Args: { "p_days": number,"p_from": string }; Returns: string
                            },
 "adjust_order_lines":
-{ Args: { "p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_lines": Json,"p_order": string,"p_reason": string,"p_reason_code"?: string,"p_request_id": string }; Returns: Json
                            },
 "advance_square_catalog_sync":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_expected_version": number,"p_next_version": number,"p_request_id": string }; Returns: boolean
@@ -5920,7 +5966,7 @@ isOneToOne: false
                            },
 "portal_invoice_rows":
 { Args: Record<PropertyKey, never>; Returns: {
-              "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"shipment_id": string,"written_off_at": string
+              "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"settled_without_payment": boolean,"shipment_id": string,"written_off_at": string
             }[]
                            },
 "portal_keg_deposit_rows":

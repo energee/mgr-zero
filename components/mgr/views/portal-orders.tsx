@@ -21,7 +21,7 @@ export function PortalOrdersView({
     <>
       {E.hd("Order history")}
       {model.empty
-        ? E.blank(model.empty)
+        ? E.blank((pagination?.currentPage ?? 1) > 1 ? { title: "No orders on this page" } : model.empty)
         : model.rows.map((row) => (
           <Fragment key={row.key}>
             {row.verb

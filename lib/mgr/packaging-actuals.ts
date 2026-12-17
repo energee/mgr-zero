@@ -7,8 +7,8 @@ export type PackagingActualDraft = {
   used: string; loss: string; unused: string;
 };
 
-/** Confirm every planned material, including explicit zero use, at one row per source. */
-export function packagingActualsReady(rows: PackagingActualDraft[], materials: PackagingMaterial[], requiredIds: string[]) {
+/** Confirm every planned material at one row per source, with enough stock for used plus lost. */
+export function packagingActualsReady(rows: PackagingActualDraft[], materials: PackagingMaterial[], requiredIds: string[], stock: PackagingSource[]) {
   if (requiredIds.some(id => !rows.some(row => row.materialId === id))) return false;
   const sources = new Set<string>();
   return rows.every(row => {
@@ -17,6 +17,8 @@ export function packagingActualsReady(rows: PackagingActualDraft[], materials: P
     const source = materialSourceKey(row);
     if (sources.has(source)) return false;
     sources.add(source);
+    const available = stock.find(item => materialSourceKey(item) === source)?.qty ?? 0;
+    if (toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(available)) return false;
     return [row.used, row.loss, row.unused].every(value => {
       if (!isNumber(value)) return false;
       const quantity = Number(value);
@@ -54,7 +56,7 @@ export const removeActual = (rows: PackagingActualDraft[], key: string) => rows.
 
 /** A correction needs a reason and a complete set of replacement actuals against its restored plan. */
 export const packagingCorrectionReady = (reason: string, rows: PackagingActualDraft[], plan: PackagingClosePlan) =>
-  reason.trim() !== "" && packagingActualsReady(rows, plan.materials, plan.planned.map(row => row.materialId));
+  reason.trim() !== "" && packagingActualsReady(rows, plan.materials, plan.planned.map(row => row.materialId), plan.sources);
 
 /** Suggest FEFO sources, retaining unmet planned quantity visibly for review. */
 export function suggestedPackagingActuals(plan: Pick<PackagingClosePlan, "planned" | "sources">): PackagingActualDraft[] {

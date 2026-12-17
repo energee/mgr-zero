@@ -38,6 +38,6 @@ export default async function PosItemPage({ params, searchParams }: Props) {
   return <>{E.back("Menu", `${row.brand} · ${row.format}`, undefined, backHref)}<PosRouteSheet title={`${row.brand} · ${row.format}`} backHref={backHref}><PosItemControl posLocationId={location.externalLocationId} brandId={row.brandId} formatId={row.formatId} item={{
     brand: row.brand, format: row.format, sources: row.sources.map(source => `${source.name} · ${source.qty}`).join(" · "),
     serving: row.ounces == null ? "Defined by format" : `${row.ounces} oz`, price: row.priceCents == null ? "No format price" : money(row.priceCents),
-    override: dollarsInput(row.priceOverrideCents), websitePublished: Boolean(row.websitePublished), available: Boolean(row.available),
+    priceCents: row.priceCents, override: dollarsInput(row.priceOverrideCents), websitePublished: Boolean(row.websitePublished), available: Boolean(row.available),
   }} /></PosRouteSheet></>;
 }

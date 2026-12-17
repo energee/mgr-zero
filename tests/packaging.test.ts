@@ -20,6 +20,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { admin, DB, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { shiftDays } from "@/lib/mgr/release-view";
 import type { BinMoveStock } from "@/lib/commands/inventory";
 import type { Report } from "@/lib/commands/compliance";
 import "@/lib/commands/all";
@@ -614,7 +615,7 @@ describe("closing the run", () => {
     await admin.from("formats").update({ units_per_case: 24 }).eq("id", catalog.formatId).throwOnError();
     const kegFormatId = await insert("formats", { brewery_id: b.id, name: "Listed half", basis: "packaged", package_type: "keg", keg_size: "half_bbl", bbl_per_unit: 0.5 });
     const kegSkuId = await insert("skus", { brewery_id: b.id, brand_id: catalog.brandId, format_id: kegFormatId, name: "Listed half" });
-    const { occupancyId } = await brewInto("FV-LISTED", catalog.brandId, 10, "2026-11-10");
+    const { occupancyId, batchId } = await brewInto("FV-LISTED", catalog.brandId, 10, "2026-11-10");
     const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: "2026-12-01", occupancyId, outputs: [{ skuId: catalog.skuId, qtyPlanned: 10 }, { skuId: kegSkuId, qtyPlanned: 2 }] }, ctx) as { id: string };
     await runCommand("update_packaging_run", { runId: run.id, startedAt: "2026-12-01T14:00:00Z" }, ctx);
     await closeWithConfirmedMaterials({ runId: run.id, bblDrawn: 2.5, outputs: [{ skuId: catalog.skuId, qtyActual: 10 }, { skuId: kegSkuId, qtyActual: 2 }], lotCode: "LISTED", packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId }, ctx);
@@ -643,6 +644,18 @@ describe("closing the run", () => {
     expect(upcoming[position(later.id)].planned).toEqual([{ unit: "case", qty: 3, bbl: expect.closeTo(0.3) }]);
     expect(upcoming[position(later.id)].shortages).toEqual([{ name: "Listed lid", short: 3, unit: "each" }]);
     expect(upcoming[position(sooner.id)]).toMatchObject({ planned: [], shortages: [] });
+    // Same brand is not enough: neither tankless plan belongs to this batch.
+    const plannedOn = shiftDays(fixtureDate, 1);
+    const scheduled = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn, occupancyId, outputs: [{ skuId: kegSkuId, qtyPlanned: 4 }] }, ctx) as { id: string };
+    const cancelled = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn, occupancyId, outputs: [] }, ctx) as { id: string };
+    await runCommand("cancel_packaging_run", { runId: cancelled.id }, ctx);
+    expect(await runCommand("list_batch_packaging_runs", { batchId, includeCancelled: false }, ctx)).toMatchObject([
+      { id: run.id, lot_code: "LISTED", packaged_on: fixtureDate, formats: expect.arrayContaining([
+        { format: "Listed case", qty_planned: 10, qty_actual: 10, bbl: 1 },
+        { format: "Listed half", qty_planned: 2, qty_actual: 2, bbl: 1 },
+      ]) },
+      { id: scheduled.id, planned_on: plannedOn, lot_code: null, formats: [{ format: "Listed half", qty_planned: 4, qty_actual: null, bbl: null }] },
+    ]);
     // A planned format with no volume leaves the plan's barrels unknown, not zero.
     const noVolumeFormatId = await insert("formats", { brewery_id: b.id, name: "Listed no volume", basis: "packaged", package_type: "can" });
     const noVolumeSkuId = await insert("skus", { brewery_id: b.id, brand_id: catalog.brandId, format_id: noVolumeFormatId, name: "Listed no volume" });
@@ -667,8 +680,16 @@ describe("closing the run", () => {
     // Once a run is planned from the tank, it is no longer waiting.
     const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: "2026-12-01", occupancyId: day.occupancy.id, outputs: [] }, ctx) as { id: string };
     expect((await ready()).some(tank => tank.occupancy_id === day.occupancy.id)).toBe(false);
+    const tanks = await runCommand("get_packaging_tanks", {}, ctx) as { occupancies: Tank[]; ready: Tank[]; planned: { occupancy_id: string | null }[] };
+    expect(tanks.occupancies).toContainEqual(expect.objectContaining({ occupancy_id: day.occupancy.id }));
+    expect(tanks.occupancies).toContainEqual(expect.objectContaining({ occupancy_id: fermenter.occupancyId }));
+    expect(tanks.ready.some(tank => tank.occupancy_id === day.occupancy.id)).toBe(false);
+    expect(tanks.planned).toContainEqual({ occupancy_id: day.occupancy.id });
     await runCommand("cancel_packaging_run", { runId: run.id }, ctx);
     expect((await ready()).some(tank => tank.occupancy_id === day.occupancy.id)).toBe(true);
+    const after = await runCommand("get_packaging_tanks", {}, ctx) as typeof tanks;
+    expect(after.ready).toContainEqual(expect.objectContaining({ occupancy_id: day.occupancy.id }));
+    expect(after.planned).not.toContainEqual({ occupancy_id: day.occupancy.id });
   });
 
   it("keeps closed yield and consumed materials frozen after a format correction", async () => {
@@ -952,6 +973,73 @@ describe("record_repack", () => {
     expect(mats).toEqual([
       { material_id: trayId, qty: 1, type: "return_to_stock", location_id: repackLocationId, bin_id: repackBinId },
     ]);
+  });
+
+  it("refuses unrepresentable repack quantities before writing stock, BOM or request history", async () => {
+    const warehouseCtx = await makeStaffCtx(b.id, "warehouse");
+    const material = await seedMaterial(b.id, { name: "precision carrier", category: "packaging", uom: "each" });
+    await ins("format_bom", { brewery_id: b.id, format_id: caseFormatId, material_id: material, qty_per_unit: 1, on_break: "consumed" });
+    await seedMovement(b.id, { materialId: material, locationId: repackLocationId, binId: repackBinId, qty: 10, createdBy: warehouseCtx.userId });
+    const beforeStock = sql(`select id from inventory_movements where brewery_id='${b.id}' order by id`, true);
+    const beforeMaterials = sql(`select id from material_movements where brewery_id='${b.id}' order by id`, true);
+    for (const [parentQty, childQty] of [[1.0001, 6.0006], [0.0001, 0.0006], [1, 6.0001], [1, 10000000000], [10000000000, 60000000000], [0, 0], [-1, -6]]) {
+      const requestId = crypto.randomUUID();
+      const rejected = await warehouseCtx.db.rpc("record_repack", {
+        p_brewery: b.id, p_location: repackLocationId, p_bin: repackBinId,
+        p_parent_sku: caseSkuId, p_parent_qty: parentQty, p_child_sku: fourPackSkuId,
+        p_child_qty: childQty, p_lot: null, p_request_id: requestId,
+      });
+      expect(rejected.error?.message).toMatch(/at most two decimal places|no greater than/i);
+      await expect(runCommand("record_repack", {
+        locationId: repackLocationId, binId: repackBinId, parentSkuId: caseSkuId,
+        parentQty, childSkuId: fourPackSkuId, childQty,
+      }, warehouseCtx)).rejects.toThrow(/two decimal places|no greater than|greater than/i);
+      expect(sql(`select count(*) from private.command_requests where request_id='${requestId}'`, true)).toEqual(["0"]);
+    }
+    expect(sql(`select id from inventory_movements where brewery_id='${b.id}' order by id`, true)).toEqual(beforeStock);
+    expect(sql(`select id from material_movements where brewery_id='${b.id}' order by id`, true)).toEqual(beforeMaterials);
+    await admin.from("format_bom").delete().eq("format_id", caseFormatId).eq("material_id", material);
+  });
+
+  it("replays already completed repacks without applying new precision rules", async () => {
+    const warehouseCtx = await makeStaffCtx(b.id, "warehouse");
+    const requestId = crypto.randomUUID();
+    const payload = {
+      brewery: b.id, location: repackLocationId, bin: repackBinId, parent_sku: caseSkuId,
+      parent_qty: 1.0001, child_sku: fourPackSkuId, child_qty: 6.0006, lot: null,
+    };
+    sql(`insert into private.command_requests(actor_id,brewery_id,request_id,command_name,payload_hash,result)
+      values('${warehouseCtx.userId}','${b.id}','${requestId}','record_repack',
+      extensions.digest('${JSON.stringify(payload)}'::jsonb::text,'sha256'),
+      '{"ref":"${requestId}","parent_qty":1.0001,"child_qty":6.0006}'::jsonb)`);
+    const input = { locationId: repackLocationId, binId: repackBinId, parentSkuId: caseSkuId,
+      parentQty: 1.0001, childSkuId: fourPackSkuId, childQty: 6.0006 };
+    const execution = { requestId, correlationId: requestId };
+    expect(await runCommand("record_repack", input, warehouseCtx, execution))
+      .toEqual({ ref: requestId, parentQty: 1.0001, childQty: 6.0006 });
+    await expect(runCommand("record_repack", { ...input, parentQty: 1 }, warehouseCtx, execution))
+      .rejects.toMatchObject({ code: "conflict" });
+    expect(sql(`select id from inventory_movements where ref='${requestId}'`, true)).toEqual([]);
+  });
+
+  it("stores a fractional case and exact children with matching BOM quantities and replay", async () => {
+    const warehouseCtx = await makeStaffCtx(b.id, "warehouse");
+    const material = await seedMaterial(b.id, { name: "precision seal", category: "packaging", uom: "each" });
+    await ins("format_bom", { brewery_id: b.id, format_id: caseFormatId, material_id: material, qty_per_unit: 1, on_break: "consumed" });
+    await seedMovement(b.id, { materialId: material, locationId: repackLocationId, binId: repackBinId, qty: 1, createdBy: warehouseCtx.userId });
+    const input = {
+      locationId: repackLocationId, binId: repackBinId, parentSkuId: caseSkuId, parentQty: 0.1,
+      childSkuId: fourPackSkuId, childQty: 0.6,
+    };
+    const requestId = crypto.randomUUID();
+    const execution = { requestId, correlationId: requestId };
+    const result = await runCommand("record_repack", input, warehouseCtx, execution) as { ref: string; parentQty: number; childQty: number };
+    expect(result).toMatchObject({ parentQty: 0.1, childQty: 0.6 });
+    expect(await runCommand("record_repack", input, warehouseCtx, execution)).toEqual(result);
+    expect(sql(`select qty from inventory_movements where ref='${result.ref}' order by qty`, true)).toEqual(["-0.10", "0.60"]);
+    expect(sql(`select qty from material_movements where material_id='${material}' and type='consumption'`, true)).toEqual(["-1.0000"]);
+    expect(sql(`select qty from material_movements where material_id='${trayId}' and note='repack ${result.ref}'`, true)).toEqual([]);
+    await admin.from("format_bom").delete().eq("format_id", caseFormatId).eq("material_id", material);
   });
 
   it("rounds counted packaging to whole units and refuses a draw the bin cannot cover (#588)", async () => {

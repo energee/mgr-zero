@@ -12,7 +12,9 @@ function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: C
     {/* Unsorted, here and in the state totals: rows follow the TTB report's
         order, and staff copy them row by row onto the form. */}
     {E.tbl(["Class", "Begin", "In", "Out", "End"], model.lines, ["l", "r", "r", "r", "r"], { sortable: false })}
-    {E.info("Every package class balances: Begin + In − Out = End, in barrels. Cellar removals are included once in the removal totals below. Zeros print 0.00.")}
+    {E.info(model.balances
+      ? "Every package class balances: Begin + In − Out = End, in barrels. Cellar removals are included once in the removal totals below. Zeros print 0.00."
+      : "The report has blocking warnings. Review the package-class figures and warnings before filing. Figures are in barrels; cellar removals are included once in the totals below.")}
     {warnings.map((warning) => <Fragment key={warning}>{E.note(warning)}</Fragment>)}
     {E.row("Beer in process", model.inProcessAsOf ? `Shows beer remaining in tanks at the end of ${model.inProcessAsOf}, in the brewery's time zone.` : inProcessDetail, model.inProcess)}
     {E.row("Packaged", "Shows production added to finished goods.", model.packaged)}
@@ -38,10 +40,16 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
   fileAction?: ReactNode;
 }) {
   // Check filing status and period end before offering Save.
-  const record = model.filingDate ? E.status(`Snapshot saved ${model.filingDate}`, "ok")
-    : model.periodStatus !== "Past" ? E.status(`You can record the filing after ${model.title} ends`, "w")
-    : fileAction !== undefined ? fileAction
-    : <FileSnapshotForm reason={model.fileReason} />;
+  let record: ReactNode;
+  let figuresStatus = model.balances ? "Live figures" : "Does not balance";
+  if (model.filing) {
+    figuresStatus = model.filing.date ? `Filed ${model.filing.date}` : "Filed";
+    record = E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok");
+  } else if (model.periodStatus !== "Past") {
+    record = E.status(`You can record the filing after ${model.title} ends`, "w");
+  } else {
+    record = fileAction !== undefined ? fileAction : <FileSnapshotForm reason={model.fileReason} />;
+  }
   return <>
     {E.back("Compliance", model.title, E.status(model.periodStatus, model.periodStatus === "Current" ? "ok" : ""), model.backHref)}
     {model.periodStatus === "Upcoming" ? E.info(`This period has not started. It starts on ${model.periodStart}. You can record the filing only after it ends.`) : null}
@@ -60,15 +68,16 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
     {/* The step's description is the instruction: never clamp it (it truncated on a phone). */}
     <div className="[&_[data-slot=item-description]]:line-clamp-none">{E.row("1 · Review cellar losses", "Losses recorded when a batch completed or a transfer came up short. Reattribute part of one to samples, the taproom, or destruction; the original stays in history.")}</div>
     {model.losses.length === 0 ? E.info("No cellar losses were recorded in this period.") : model.losses.map((loss) => <section key={loss.key} className="rounded-xl border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{loss.title}</p><p className="text-sm text-muted-foreground">{loss.detail}</p></div>{lossAction ? lossAction(loss.source) : E.btn("Reattribute loss", "g")}</div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{loss.title}</p><p className="text-sm text-muted-foreground">{loss.detail}</p></div>{lossAction ? lossAction(loss.source) : E.btn("Reattribute loss", loss.reason ? "g disabled" : "g")}</div>
+      {loss.reason ? E.info(loss.reason) : null}
       {loss.allocations.length ? <div className="mt-3 grid gap-2">{loss.allocations.map((allocation) => <Fragment key={allocation.key}>{E.fld(`${allocation.title} · ${allocation.detail}`, allocation.bbl)}</Fragment>)}</div> : null}
     </section>)}
     {model.losses.length ? E.info("A reattribution counts in the period you save it. Earlier filed snapshots stay unchanged.") : null}
-    {E.row(model.filingDate ? "2 · Review original filed figures" : "2 · Review generated figures", "", E.status(model.filingDate ? `Filed ${model.filingDate}` : model.balances ? "Live figures" : "Does not balance", model.balances ? "" : "w"))}
-    {!model.filingDate ? E.info("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.") : null}
-    <ComplianceFigures model={model} warnings={model.warnings} inProcessDetail={model.filingDate ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />
-    {E.row("3 · Record the filing", "", model.filingDate ? E.status("Done", "ok") : "")}
-    {E.info(model.filingDate
+    {E.row(model.filing ? "2 · Review original filed figures" : "2 · Review generated figures", "", E.status(figuresStatus, model.balances ? "" : "w"))}
+    {!model.filing ? E.info("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.") : null}
+    <ComplianceFigures model={model} warnings={model.warnings} inProcessDetail={model.filing ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />
+    {E.row("3 · Record the filing", "", model.filing && E.status(model.filing.state === "needs_amendment" ? "Needs amendment" : "Done", model.filing.state === "needs_amendment" ? "w" : "ok"))}
+    {E.info(model.filing
       ? "MGR does not file with TTB or the state. This snapshot records the figures as filed."
       : "MGR does not file with TTB or the state. File your report there yourself, for example on Pay.gov, then record the filing here. The saved snapshot keeps these figures as filed.")}
     {record}

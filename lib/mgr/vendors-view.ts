@@ -11,6 +11,7 @@ export type VendorsVendor = {
   name: string;
   active: boolean;
   lead_time_days: number | null;
+  receipt_date_discrepancy: boolean;
   observed: { sent_via: string; n: number; avg_lead_days: number }[];
   contracts: unknown[];
   lead_time_evidence?: VendorLeadEvidence[];
@@ -32,7 +33,7 @@ export type VendorsRowView = {
   /** The typed lead time, "7 business days", or "Not set". */
   leadTime: string;
   /** Each observed average, in calendar days, with how many orders it rests on
-   *  and how they were sent (#1501), or "No received orders yet". */
+   *  and how they were sent (#1501), or "No valid completed orders yet". */
   observed: string;
   observedWarning?: boolean;
   observedHref?: string;
@@ -68,15 +69,15 @@ const days = (n: number, kind: "business" | "calendar") => `${fmtVendorQty(n)} $
 /** One vendor's row; the vendor page reads its status and lead times from it too. */
 export function toVendorsRow(v: VendorsVendor): VendorsRowView {
   const observed = v.observed.map((o) =>
-    `${o.avg_lead_days < 0 ? "Date discrepancy: " : ""}${days(o.avg_lead_days, "calendar")} over ${plural(o.n, "order")} sent ${PO_SENT_VIA[o.sent_via] ?? o.sent_via}`);
-  const discrepancy = v.observed.some(o => o.avg_lead_days < 0);
+    `${days(o.avg_lead_days, "calendar")} over ${plural(o.n, "order")} sent ${PO_SENT_VIA[o.sent_via] ?? o.sent_via}`);
+  const summary = observed.length ? observed.join(" · ") : "No valid completed orders yet";
   return {
     key: v.key,
     name: v.name,
     status: v.active ? "Active" : "Inactive",
     leadTime: v.lead_time_days === null ? "Not set" : days(v.lead_time_days, "business"),
-    observed: observed.length ? observed.join(" · ") : "No received orders yet",
-    ...(discrepancy ? { observedWarning: true, observedHref: `/vendors/${v.key}#lead-time-evidence` } : {}),
+    observed: v.receipt_date_discrepancy ? `Date discrepancy: ${summary}` : summary,
+    ...(v.receipt_date_discrepancy ? { observedWarning: true, observedHref: `/vendors/${v.key}#lead-time-evidence` } : {}),
     contracts: v.contracts.length,
     href: `/vendors/${v.key}`,
   };
