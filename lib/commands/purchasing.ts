@@ -148,12 +148,13 @@ defineCommand({
 
 // The picker's list: PO and material forms need a name, not the contract report.
 defineQuery({
-  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company",
-  input: z.object({ unmapped: unmappedInput }), roles: [...PURCHASING],
+  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company; active keeps only active (true) or inactive (false) vendors",
+  input: z.object({ unmapped: unmappedInput, active: z.boolean().optional().describe("true keeps only active vendors, false only inactive ones; omit for all") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const unmapped = i.unmapped ? await qboUnmappedFilter(ctx, "qbo_vendor_id") : null;
     return completeRows("Vendors", start => {
-      const query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      let query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      if (i.active !== undefined) query = query.eq("active", i.active);
       return (unmapped ? query.or(unmapped) : query).order("name").order("id").range(start, start + PAGE_SIZE - 1);
     });
   },

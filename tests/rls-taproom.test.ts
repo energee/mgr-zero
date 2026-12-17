@@ -371,7 +371,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     get_batch_volume_balance: [B,plannedBatch.id],
     reverse_inventory_movement: [B,reversible.id,"Wrong entry",R()],
     preview_inventory_movement: [B,SKU,W,BIN,1,"adjustment",null,null,null,null,R()],
-    set_brewery_operating_defaults: [B,24,R(),21,null,null,false], set_release_defaults: [B,75,7,14,null,2,50,null,R()], set_pallet_rules: [B,{ maxLb: 2500, maxHeightIn: 60, palletHeightIn: 5.5, kegLayers: [] },R()], set_brewery_books_opened_on: [B,"2026-10-01",R()], set_brewery_ai_model: [B,"openai/gpt-5.4",R()], begin_csv_import: [B,"opening_balances",importRows,R()], import_csv_row: [B,importRequest,0],
+    set_brewery_operating_defaults: [B,24,R(),21,null,null,false,null,null], set_release_defaults: [B,75,7,14,null,2,50,null,R()], set_pallet_rules: [B,{ maxLb: 2500, maxHeightIn: 60, palletHeightIn: 5.5, kegLayers: [] },R()], set_brewery_books_opened_on: [B,"2026-10-01",R()], set_brewery_ai_model: [B,"openai/gpt-5.4",R()], begin_csv_import: [B,"opening_balances",importRows,R()], import_csv_row: [B,importRequest,0],
     correct_reporting_basis: [B,"2026-09-01",null,"Correct basis",R()],
     claim_invite_request: [B,`${name}@test.local`,"staff","warehouse",null,R()], complete_invite_membership: [inviteRequest], record_invite_failure: [failureRequest],
     revoke_account_invitation: [B,consentInvite,R()], resend_account_invitation: [B,consentInvite,R()],

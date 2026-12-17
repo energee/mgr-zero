@@ -32,7 +32,7 @@ export default async function SettingsPage() {
   const serverEnv = getServerEnv();
   if (!brewery.roles.includes("admin")) redirect(deniedHref("Settings", ["admin"]));
   const ctx = await buildContext(brewery.id);
-  const [row, locations, team, ai, aiModels, reports, basisCorrections, releaseShares, formats, suggestions] = await Promise.all([
+  const [row, locations, team, ai, aiModels, reports, basisCorrections, releaseShares, formats, suggestions, vendors] = await Promise.all([
     runCommand("get_brewery", {}, ctx) as Promise<BrewerySettings & ReleaseSettings & { portal_fulfillment_location_id: string | null; gravity_unit: GravityUnit; agents_enabled: boolean; pallet_rules: PalletRules }>,
     runCommand("list_locations", {}, ctx) as Promise<{ id: string; name: string; uses: string[] }[]>,
     runCommand("list_team_members", {}, ctx) as Promise<unknown[]>,
@@ -44,6 +44,7 @@ export default async function SettingsPage() {
     // The Pallets section has one column per keg size the brewery packages.
     runCommand("list_formats", { basis: "packaged" }, ctx) as Promise<{ keg_size: string | null }[]>,
     runCommand("get_brewery_suggestion_settings", {}, ctx) as Promise<TypeSafeKeyStatus>,
+    runCommand("list_vendors", { active: true }, ctx) as Promise<{ id: string; name: string }[]>,
   ]);
   // Every location is already in hand for the summary line, so the portal's
   // fulfillment sources come out of that list rather than a second read.
@@ -73,7 +74,7 @@ export default async function SettingsPage() {
         locations: locations.map((l) => l.name).join(" · ") || "none yet",
         team: plural(team.length, "member"),
       }}
-      breweryForm={<SettingsForm key={row.books_opened_on ?? "unset"} brewery={row} hasFiledReports={hasFiledReports} />}
+      breweryForm={<SettingsForm key={row.books_opened_on ?? "unset"} brewery={row} vendors={vendors} hasFiledReports={hasFiledReports} />}
       unitsForm={<GravityUnitForm part="brewery" brewery={row.gravity_unit} mine={null} />}
       releaseForm={<ReleaseSettingsForm key={JSON.stringify([row.release_open_pct, row.release_order_by_days, row.release_cap_lift_days, row.release_digest_dow, row.release_share_window_days, row.release_stock_multiplier, row.release_max_share_pct])} brewery={row} shares={releaseShares} />}
       palletForm={<PalletRulesForm key={JSON.stringify(row.pallet_rules)} rules={row.pallet_rules} sizes={KEG_SIZES.filter((size) => formats.some((f) => f.keg_size === size))} />}

@@ -282,7 +282,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults and the pallet rules
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -916,12 +916,16 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Change the brewery fermentation reading cadence in hours and optionally its days-to-package estimate for projected batch packaging demand
+Change the brewery fermentation reading cadence in hours, optionally its days-to-package estimate for projected batch packaging demand, and optionally the label settings: the label vendor, its price per 1,000 labels and a quantity break. The four label fields are sent together or not at all; omitted, the stored ones are kept
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `readingDueHours` | integer | yes |
 | `daysToPackage` | integer | no |
+| `labelVendorId` | uuid or null | no |
+| `labelPricePer1000Cents` | integer or null | no |
+| `labelBreakQty` | integer or null | no |
+| `labelBreakPricePer1000Cents` | integer or null | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

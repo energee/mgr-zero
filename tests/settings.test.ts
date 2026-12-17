@@ -151,3 +151,76 @@ describe("projected packaging operating defaults", () => {
     expect(await runCommand("get_brewery", {}, owner)).toMatchObject({ fermentation_reading_due_hours: 48, days_to_package: 21 });
   });
 });
+
+// docs/plans/label-orders.md Task 8: the label vendor, its price per 1,000 and
+// an optional quantity break travel together through the operating defaults.
+describe("label settings", () => {
+  const labelRow = async (breweryId: string) => {
+    const row = await admin.from("breweries")
+      .select("label_vendor_id, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents").eq("id", breweryId).single();
+    expect(row.error).toBeNull();
+    return row.data;
+  };
+  const vendor = async (breweryId: string, name: string, active = true) => {
+    const row = await admin.from("vendors").insert({ brewery_id: breweryId, name, active }).select("id").single();
+    expect(row.error).toBeNull();
+    return row.data!.id as string;
+  };
+  const label = (labelVendorId: string | null, labelPricePer1000Cents: number | null, labelBreakQty: number | null = null, labelBreakPricePer1000Cents: number | null = null) =>
+    ({ readingDueHours: 24, labelVendorId, labelPricePer1000Cents, labelBreakQty, labelBreakPricePer1000Cents });
+
+  it("saves the vendor, price and break, reads them back, and keeps them on a call without them", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 7500), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 });
+    expect(await runCommand("get_brewery", {}, owner)).toMatchObject({
+      label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500,
+      label_vendor: { id: northside, name: "Northside Labels" },
+    });
+    await runCommand("set_brewery_operating_defaults", { readingDueHours: 48 }, owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 });
+  });
+
+  it("clears the break with both values null, and None clears the vendor", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 7500), owner);
+    await runCommand("set_brewery_operating_defaults", label(northside, 8250), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: northside, label_price_per_1000_cents: 8250, label_break_qty: null, label_break_price_per_1000_cents: null });
+    await runCommand("set_brewery_operating_defaults", label(null, null), owner);
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+    expect(await runCommand("get_brewery", {}, owner)).toMatchObject({ label_vendor: null });
+  });
+
+  it("refuses another brewery's vendor, half a break, a break price not below the label price, and label fields sent apart", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const northside = await vendor(brewery.id, "Northside Labels");
+    const foreign = await vendor((await makeBrewery()).id, "Harbor Print");
+    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner)).rejects.toThrow();
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, null), owner))
+      .rejects.toThrow("type both the break quantity and its price, or neither");
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, null, 7500), owner))
+      .rejects.toThrow("type both the break quantity and its price, or neither");
+    await expect(runCommand("set_brewery_operating_defaults", label(northside, 8250, 10000, 8250), owner))
+      .rejects.toThrow("type a break price below the label price");
+    await expect(runCommand("set_brewery_operating_defaults", label(null, null, 10000, 7500), owner))
+      .rejects.toThrow("type a break price below the label price");
+    await expect(runCommand("set_brewery_operating_defaults", { readingDueHours: 24, labelVendorId: northside }, owner)).rejects.toThrow();
+    await expect(runCommand("set_brewery_operating_defaults", { readingDueHours: 24, labelVendorId: northside, labelPricePer1000Cents: 8250 }, owner)).rejects.toThrow();
+    expect(await labelRow(brewery.id)).toEqual({ label_vendor_id: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+  });
+
+  it("list_vendors({ active: true }) leaves out an inactive vendor; without it every vendor is listed", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    await vendor(brewery.id, "Northside Labels");
+    await vendor(brewery.id, "Old Labels", false);
+    const names = async (input: object) => ((await runCommand("list_vendors", input, owner)) as { name: string }[]).map((v) => v.name);
+    expect(await names({ active: true })).toEqual(["Northside Labels"]);
+    expect(await names({})).toEqual(["Northside Labels", "Old Labels"]);
+  });
+});

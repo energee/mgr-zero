@@ -5,12 +5,15 @@
 -- made stay when the vendor is cleared or changed.
 --
 -- What changes, and only that:
--- - breweries gains label_vendor_id and label_price_per_1000_cents; brands
---   gains label_material_id. Both foreign keys use the composite form
---   breweries.portal_fulfillment_location_id uses (00001_baseline.sql).
+-- - breweries gains label_vendor_id, label_price_per_1000_cents and the
+--   optional quantity break (label_break_qty, label_break_price_per_1000_cents,
+--   both or neither); brands gains label_material_id. Both foreign keys use
+--   the composite form breweries.portal_fulfillment_location_id uses
+--   (00001_baseline.sql).
 -- - private.ensure_brand_label makes or returns a brand's label material.
 -- - private.replace_packaging_run_outputs calls it for each can output.
--- - set_brewery_operating_defaults gains the two label values and p_set_label.
+-- - set_brewery_operating_defaults gains the label values, p_set_label and
+--   the two break values.
 -- - public.sku_packaging_materials: a SKU's format_bom rows plus its label.
 --   packaging_material_plan, material_requirements (gaining label), close and
 --   output-correction cost read it; lock_packaging_materials also locks brands;
@@ -21,6 +24,9 @@
 alter table public.breweries
   add column label_vendor_id uuid,
   add column label_price_per_1000_cents integer check (label_price_per_1000_cents >= 0),
+  add column label_break_qty integer check (label_break_qty > 0),
+  add column label_break_price_per_1000_cents integer check (label_break_price_per_1000_cents >= 0),
+  add check ((label_break_qty is null) = (label_break_price_per_1000_cents is null)),
   add foreign key (label_vendor_id, id) references public.vendors (id, brewery_id);
 alter table public.brands
   add column label_material_id uuid unique,
@@ -90,10 +96,12 @@ begin
   end loop;
 end $$;
 
--- Copied from: 20261017143500_projected_packaging_demand.sql; the three label
--- parameters are new. The label values are written together and only when
--- p_set_label is true, so a null vendor can mean "None"; a call without
--- p_set_label keeps both, and its idempotency payload is the one it had before.
+-- Copied from: 20261017143500_projected_packaging_demand.sql; the five label
+-- parameters are new. The label values (vendor, price and the quantity break)
+-- are written together and only when p_set_label is true, so a null vendor can
+-- mean "None" and two null break values remove the break; a call without
+-- p_set_label keeps all four, and its idempotency payload is the one it had
+-- before. A break needs both its values and a price below the label price.
 -- Setting the vendor where there was none labels every brand already on an
 -- open can run. Saving the label takes the cellar lock schedule_packaging_run
 -- and update_packaging_run take, so a run planned at the same moment either
@@ -101,7 +109,8 @@ end $$;
 drop function public.set_brewery_operating_defaults(uuid,integer,uuid,integer);
 create function public.set_brewery_operating_defaults(
   p_brewery uuid, p_reading_due_hours integer, p_request_id uuid, p_days_to_package integer default null,
-  p_label_vendor uuid default null, p_label_price_per_1000_cents integer default null, p_set_label boolean default false
+  p_label_vendor uuid default null, p_label_price_per_1000_cents integer default null, p_set_label boolean default false,
+  p_label_break_qty integer default null, p_label_break_price_per_1000_cents integer default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_replay jsonb; v_had_vendor boolean;
 begin
@@ -110,10 +119,18 @@ begin
     jsonb_build_object('hours', p_reading_due_hours)
       || case when p_days_to_package is not null then jsonb_build_object('days_to_package', p_days_to_package) else '{}'::jsonb end
       || case when p_set_label then jsonb_build_object('label_vendor', p_label_vendor,
-           'label_price_per_1000_cents', p_label_price_per_1000_cents) else '{}'::jsonb end);
+           'label_price_per_1000_cents', p_label_price_per_1000_cents, 'label_break_qty', p_label_break_qty,
+           'label_break_price_per_1000_cents', p_label_break_price_per_1000_cents) else '{}'::jsonb end);
   if v_replay is not null then return v_replay; end if;
   if p_set_label and p_label_vendor is not null and p_label_price_per_1000_cents is null then
     raise exception 'type the label price per 1,000 to set a label vendor';
+  end if;
+  if p_set_label and (p_label_break_qty is null) <> (p_label_break_price_per_1000_cents is null) then
+    raise exception 'type both the break quantity and its price, or neither';
+  end if;
+  if p_set_label and p_label_break_qty is not null and (p_label_price_per_1000_cents is null
+      or p_label_break_price_per_1000_cents >= p_label_price_per_1000_cents) then
+    raise exception 'type a break price below the label price';
   end if;
   if p_set_label then
     perform private.lock_cellar_workflow(p_brewery);
@@ -122,7 +139,9 @@ begin
   update public.breweries set fermentation_reading_due_hours = p_reading_due_hours,
     days_to_package = coalesce(p_days_to_package, days_to_package),
     label_vendor_id = case when p_set_label then p_label_vendor else label_vendor_id end,
-    label_price_per_1000_cents = case when p_set_label then p_label_price_per_1000_cents else label_price_per_1000_cents end
+    label_price_per_1000_cents = case when p_set_label then p_label_price_per_1000_cents else label_price_per_1000_cents end,
+    label_break_qty = case when p_set_label then p_label_break_qty else label_break_qty end,
+    label_break_price_per_1000_cents = case when p_set_label then p_label_break_price_per_1000_cents else label_break_price_per_1000_cents end
   where id = p_brewery;
   if p_set_label and p_label_vendor is not null and not v_had_vendor then
     perform private.ensure_brand_label(p_brewery, open_can.brand_id)
@@ -136,8 +155,8 @@ begin
   end if;
   return private.complete_command_request(p_request_id, '{"ok":true}');
 end $$;
-revoke all on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean) from public, anon, authenticated, service_role;
-grant execute on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean) to authenticated;
+revoke all on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean,integer,integer) from public, anon, authenticated, service_role;
+grant execute on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean,integer,integer) to authenticated;
 
 -- Task 7: one view for what a SKU consumes. A can SKU of a brand with a label
 -- material uses one label per can: the format's units_per_case (24 a Case, 4

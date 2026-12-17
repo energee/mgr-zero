@@ -364,11 +364,12 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company
+Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company; active keeps only active (true) or inactive (false) vendors
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `unmapped` | boolean | no |
+| `active` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
