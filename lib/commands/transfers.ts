@@ -74,7 +74,7 @@ defineQuery({
         .eq("id", i.transferId).single()),
       completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
         .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("id").range(start, start + PAGE_SIZE - 1), line => line.id),
+        .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("seq").range(start, start + PAGE_SIZE - 1)),
     ]);
     // Submitted transfers still offer to pick the request. After picking, an omitted line moves nothing.
     const { status } = transfer!;
