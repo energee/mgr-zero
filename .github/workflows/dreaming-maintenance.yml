@@ -26,8 +26,40 @@ env:
   CALIBRATION: ${{ (inputs.calibration || github.event.schedule == '47 6 * * 1') && 'true' || 'false' }}
 
 jobs:
-  audit:
+  assignments:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CALIBRATION == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.CALIBRATION == 'true'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: plan
+        run: |
+          if [[ "$CALIBRATION" == true ]]; then
+            matrix=$(node scripts/dreaming/corpus.mjs matrix)
+          else
+            matrix='{"scenario":[0],"trial":[1]}'
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  audit:
+    needs: assignments
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.assignments.outputs.matrix) }}
+    env:
+      BUNDLE: ${{ (inputs.calibration || github.event.schedule == '47 6 * * 1') && format('sample-{0}-{1}.json', matrix.scenario, matrix.trial) || 'bundle.json' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -36,7 +68,6 @@ jobs:
       issues: read
     outputs:
       date: ${{ steps.plan.outputs.date }}
-      calibration: ${{ env.CALIBRATION }}
       artifact: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,9 +81,11 @@ jobs:
           package-manager-cache: false
       - name: Isolate calibration sources from answers and later Git history
         if: env.CALIBRATION == 'true'
+        env:
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           mv source "$RUNNER_TEMP/source"
-          (cd "$RUNNER_TEMP/source" && node scripts/dreaming/corpus.mjs "$RUNNER_TEMP/sample")
+          (cd "$RUNNER_TEMP/source" && node scripts/dreaming/corpus.mjs "$RUNNER_TEMP/sample" "$SCENARIO")
           cp -a "$RUNNER_TEMP/sample/." .
           # The Claude action sets origin's credential helper, even in read-only mode.
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -61,7 +94,7 @@ jobs:
           cp "$RUNNER_TEMP/source/.github/claude-ci-settings.json" .github/
           # Leave no answer key, post-fix tree or history on the model runner.
           cp "$RUNNER_TEMP/source/scripts/dreaming/"*.mjs scripts/dreaming/
-          rm scripts/dreaming/{corpus,calibration}.mjs
+          rm scripts/dreaming/{corpus,calibration,boundaries}.mjs
           rm -rf -- "${RUNNER_TEMP:?}/source"
       - name: Select evidence at the event commit
         id: plan
@@ -120,12 +153,12 @@ jobs:
       - name: Validate evidence and remove restricted material
         env:
           AUDIT_DATE: ${{ steps.plan.outputs.date }}
-        run: node scripts/dreaming/audit.mjs bundle > "$RUNNER_TEMP/bundle.json"
+        run: node scripts/dreaming/audit.mjs bundle > "$RUNNER_TEMP/$BUNDLE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: bundle
         with:
-          name: audit-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/bundle.json
+          name: audit-${{ github.run_attempt }}-${{ matrix.scenario }}-${{ matrix.trial }}
+          path: ${{ runner.temp }}/${{ env.BUNDLE }}
           retention-days: 1
           if-no-files-found: error
       - if: failure()
@@ -133,7 +166,7 @@ jobs:
 
   report:
     needs: audit
-    if: needs.audit.outputs.calibration == 'false'
+    if: ${{ !inputs.calibration && github.event.schedule != '47 6 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -183,24 +216,22 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.audit.result == 'success'
         with:
-          artifact-ids: ${{ needs.audit.outputs.artifact }}
+          pattern: audit-${{ github.run_attempt }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/review
-      - name: Score against the hidden answers without publishing findings
-        if: needs.audit.result == 'success'
-        env:
-          AUDIT_DATE: ${{ needs.audit.outputs.date }}
+      - name: Score each trial against its isolated source and hidden answers
         run: |
-          node scripts/dreaming/calibration.mjs "$RUNNER_TEMP/review/bundle.json" > "$RUNNER_TEMP/score.md"
-          cat "$RUNNER_TEMP/score.md" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/dreaming/calibration.mjs "$RUNNER_TEMP/review" > "$RUNNER_TEMP/score.md"
+          cat "$RUNNER_TEMP/score.md" "$RUNNER_TEMP/checks.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Update only the calibration section
         if: always() && vars.DREAMING_DASHBOARD == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          COMPLETE: ${{ needs.audit.result == 'success' && job.status == 'success' }}
+          COMPLETE: ${{ job.status == 'success' }}
         run: node scripts/dreaming/calibration.mjs publish >> "$GITHUB_STEP_SUMMARY"
+      - name: Reject an incomplete batch after reporting available scores
+        run: test ! -f "$RUNNER_TEMP/incomplete"
 
   dashboard:
     needs: [audit, report]
