@@ -220,6 +220,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "draft_purchase_order_from_requirements", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "materialIds": [ "00000000-0000-0000-0000-000000000000" ] } }'
 ```
 
+## get_brand_label [#get_brand_label]
+
+`query` · admin, warehouse, brewer
+
+A beer's label item, with its name, labels on hand and labels open on order, or null when it has none; and whether Track labels applies (a label vendor is set, the beer has an active can SKU, and it has no label item)
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `brandId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_brand_label", "input": { "brandId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## get_material_count_preview [#get_material_count_preview]
 
 `query` · admin, warehouse, brewer
@@ -541,6 +558,23 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "suggest_material_category", "input": { "name": "string" } }'
+```
+
+## track_brand_labels [#track_brand_labels]
+
+`command` · admin, warehouse
+
+Make a beer's label item ("Label · <beer>", from the label vendor at the label price) so it can be ordered and counted without a packaging run; returns the existing one when the beer has it; refused with no label vendor
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `brandId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "track_brand_labels", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "brandId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## update_purchase_order [#update_purchase_order]

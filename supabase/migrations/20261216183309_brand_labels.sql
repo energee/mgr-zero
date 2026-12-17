@@ -22,6 +22,8 @@
 --   needed and how many are left to order.
 -- - public.draft_label_order: one packaging date's labels as a draft order to
 --   the label vendor, at the label price or the quantity break.
+-- - public.track_brand_labels: a beer's label item on request, for a beer
+--   that is never on the packaging schedule.
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -516,3 +518,25 @@ begin
 end $$;
 revoke all on function public.draft_label_order(uuid, date, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.draft_label_order(uuid, date, uuid) to authenticated;
+
+-- Track labels on a beer's Catalog page: makes the brand's label item through
+-- private.ensure_brand_label, for a beer that is never scheduled (bought in
+-- bulk), so its label can be ordered and counted. A brand that already has one
+-- gets its id back and nothing is written, even after the label vendor is
+-- cleared; otherwise the call is refused while the brewery has no label vendor.
+-- The roles are draft_label_order's. Returns jsonb so a replayed request id
+-- returns the stored result.
+create function public.track_brand_labels(p_brewery uuid, p_brand uuid, p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_replay jsonb; v_label uuid;
+begin
+  perform private.assert_staff(p_brewery, array['admin','warehouse']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'track_brand_labels', p_request_id,
+    jsonb_build_object('brewery', p_brewery, 'brand', p_brand));
+  if v_replay is not null then return v_replay; end if;
+  v_label := private.ensure_brand_label(p_brewery, p_brand);
+  if v_label is null then raise exception 'pick a label vendor in Settings first'; end if;
+  return private.complete_command_request(p_request_id, jsonb_build_object('materialId', v_label));
+end $$;
+revoke all on function public.track_brand_labels(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+grant execute on function public.track_brand_labels(uuid, uuid, uuid) to authenticated;

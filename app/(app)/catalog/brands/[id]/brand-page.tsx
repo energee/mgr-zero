@@ -8,6 +8,8 @@
 // A role without create_sku gets disabled switches and no SKU sheet.
 // An active SKU also gets Release (release-form.tsx, portal releases), and each
 // open release under it Edit and Withdraw.
+// The Labels row's Track labels (track-labels-button.tsx) shows only for a role
+// that may run track_brand_labels.
 // The brand form is always writable: page.tsx admits Admin and Sales only.
 "use client";
 
@@ -30,6 +32,7 @@ import { EditReleaseForm, ReleaseForm, WithdrawRelease } from "../../release-for
 import { skuReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseRow } from "@/lib/mgr/release-view";
 import { ApprovalForm, RegistrationForm } from "./compliance-forms";
 import { ColaImage } from "../../cola-image";
+import { TrackLabelsButton } from "./track-labels-button";
 
 /** A list_brands SKU, with the facts SkuEditForm edits. */
 type BrandSku = BrandSnapshot["brand"]["skus"][number] & { name: string; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };
@@ -37,9 +40,13 @@ export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[]
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
-export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, releaseBatches = [], releaseDefaults, today }: {
+export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, canTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
   brand: BrandRow | null; styles: string[]; categories: string[]; priceGroups: BrandSnapshot["priceGroups"]; compliance: BrandSnapshot["compliance"]; cost: BrandSnapshot["cost"];
   sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean;
+  /** get_brand_label; absent draws no Labels row. */
+  label?: BrandSnapshot["label"];
+  /** The member may run track_brand_labels. */
+  canTrackLabels?: boolean;
   /** list_release_batches for the brand's SKUs: the planned batches a release can draw on. */
   releaseBatches?: ReleaseBatchRow[];
   /** The brewery's release defaults, which prefill a batch release's pool and order-by date. */
@@ -67,7 +74,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
     brand: { id: brand?.id ?? "", name: f.name, alias: f.alias, abv: f.abv, description: f.description, category: f.category, hops: f.hops, price_group_id: f.priceGroupId, styles: f.style ? { name: f.style } : null, skus: brand?.skus ?? [], pours: brand?.pours ?? [] },
-    styles, categories, priceGroups, compliance, cost, sells, backHref: "/catalog", saved: brand,
+    styles, categories, priceGroups, compliance, cost, sells, label, backHref: "/catalog", saved: brand,
   });
   const model = { ...viewModel, sells: { ...viewModel.sells, packages: viewModel.sells.packages.map((row) => ({ ...row, on: switched[row.formatId] ?? row.on })) } };
   // Sheets need a saved brand; BrandView draws no compliance section until there is one.
@@ -138,6 +145,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
         />}
         linkRows={canPrice}
         formatAction={canManageFormats ? E.btn("Manage formats", "g", "/catalog#formats") : null}
+        labelAction={brand && canTrackLabels ? <TrackLabelsButton brandId={brand.id} /> : null}
         pricingHref="/pricing"
         messages={<CommandFormMessage error={error} />}
         busy={busy}

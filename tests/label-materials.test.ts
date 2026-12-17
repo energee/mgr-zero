@@ -3,10 +3,13 @@
 // "Label · <brand>" packaging material the first time it has a can on an open
 // packaging run. That label is then something each can SKU of the brand
 // consumes (public.sku_packaging_materials): planned, costed at close, and
-// never drafted from Planning. Runs are scheduled through the app's command;
-// the shared fixture (tests/label-fixture.ts) saves the label settings.
+// never drafted from Planning. A beer that is never scheduled (bought in bulk)
+// gets its label item from Track labels on its Catalog page instead
+// (track_brand_labels), and get_brand_label says what that page's Labels row
+// shows. Runs are scheduled through the app's command; the shared fixture
+// (tests/label-fixture.ts) saves the label settings.
 import { describe, expect, it } from "vitest";
-import { admin, ins, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { costedBatch } from "./costed-batch-fixture";
 import { fixture, labelledCases, labelOf, saveLabel, setLabel, withLabelVendor, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
@@ -86,7 +89,6 @@ describe("label items on can runs", () => {
     await scheduleRun(f, lantern);
     expect(await labelOf(lantern.brandId)).toBe(labelId);
     expect(await materials(f)).toHaveLength(1);
-    // No entry point reads the return value yet; the label order (Task 7) will.
     expect(sql(`select private.ensure_brand_label('${f.brewery.id}', '${lantern.brandId}')`, true)).toEqual([labelId]);
   });
 
@@ -265,5 +267,131 @@ describe("a can lot's cost with labels", () => {
   it("costs the liquid alone when no labels were on hand to use", async () => {
     const t = await labelledBatch();
     expect(await t.close(0)).toBeCloseTo(LIQUID, 6);
+  });
+});
+
+async function track(f: Fixture, brandId: string, ctx = f.owner) {
+  return await runCommand("track_brand_labels", { brandId }, ctx) as { materialId: string };
+}
+
+describe("track labels for a beer that is not scheduled", () => {
+  it("makes the label item with the label vendor and price, linked to the brand", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+
+    const { materialId } = await track(f, lantern.brandId);
+    expect(await labelOf(lantern.brandId)).toBe(materialId);
+    expect(await materials(f)).toEqual([expect.objectContaining({
+      id: materialId, name: "Label · Lantern", category: "packaging", base_uom: "each", purchase_uom: "each",
+      purchase_uom_factor: 1, default_vendor_id: f.vendorId, purchase_unit_cost_cents: 8.25,
+    })]);
+  });
+
+  it("returns the same label item on a second call and makes no other", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const first = await track(f, lantern.brandId);
+
+    expect(await track(f, lantern.brandId)).toEqual(first);
+    expect(await materials(f)).toHaveLength(1);
+  });
+
+  it("refuses while the brewery has no label vendor", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+
+    await expect(track(f, lantern.brandId)).rejects.toThrow("pick a label vendor in Settings first");
+    expect(await labelOf(lantern.brandId)).toBeNull();
+    expect(await materials(f)).toEqual([]);
+  });
+
+  it("refuses another brewery's brand, and an admin of another brewery", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const other = await fixture();
+    const theirs = await seedCatalog(other.brewery.id, { product: "Harbor IV", sku: "Harbor IV case" });
+    await expect(track(f, theirs.brandId)).rejects.toThrow("brand not found");
+
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const outsider = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const direct = await outsider.db.rpc("track_brand_labels", { p_brewery: f.brewery.id, p_brand: lantern.brandId, p_request_id: crypto.randomUUID() });
+    expect(direct.error?.code).toBe("42501");
+    expect(await labelOf(lantern.brandId)).toBeNull();
+    expect(await labelOf(theirs.brandId)).toBeNull();
+  });
+
+  it("refuses a sales member, in the command and in the database", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const sales = await makeStaffCtx(f.brewery.id, "sales");
+
+    await expect(track(f, lantern.brandId, sales)).rejects.toThrow("permission denied");
+    const direct = await sales.db.rpc("track_brand_labels", { p_brewery: f.brewery.id, p_brand: lantern.brandId, p_request_id: crypto.randomUUID() });
+    expect(direct.error).toMatchObject({ code: "42501", message: "permission denied" });
+    expect(await labelOf(lantern.brandId)).toBeNull();
+  });
+
+  it("makes no second label item when the tracked beer is later scheduled in cans", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const { materialId } = await track(f, lantern.brandId);
+
+    await scheduleRun(f, lantern);
+    expect(await labelOf(lantern.brandId)).toBe(materialId);
+    expect(await materials(f)).toHaveLength(1);
+  });
+});
+
+describe("get_brand_label", () => {
+  const read = (f: Fixture, brandId: string, ctx = f.owner) => runCommand("get_brand_label", { brandId }, ctx);
+
+  it("offers tracking for a beer with an active can SKU while a label vendor is set", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    expect(await read(f, lantern.brandId)).toEqual({ label: null, canTrackLabels: true });
+  });
+
+  it("offers nothing without a label vendor, for a keg-only beer, or for an inactive can SKU", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    expect(await read(f, lantern.brandId)).toEqual({ label: null, canTrackLabels: false });
+
+    await saveLabel(f, f.vendorId, 8250);
+    const harbor = await seedCatalog(f.brewery.id, { product: "Harbor IV", sku: "Harbor IV keg", packageType: "keg", bblPerUnit: 0.5 });
+    expect(await read(f, harbor.brandId)).toEqual({ label: null, canTrackLabels: false });
+
+    const bird = await seedCatalog(f.brewery.id, { product: "Bird #3", sku: "Bird #3 case" });
+    const off = await admin.from("skus").update({ active: false }).eq("id", bird.skuId);
+    if (off.error) throw off.error;
+    expect(await read(f, bird.brandId)).toEqual({ label: null, canTrackLabels: false });
+  });
+
+  it("gives a tracked label's name, on hand and on order, to a brewer", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const { materialId } = await track(f, lantern.brandId);
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId, locationId: shelf.id, binId: shelf.binId, qty: 4000, createdBy: f.owner.userId });
+    const po = await runCommand("create_purchase_order", { vendorId: f.vendorId, lines: [{ materialId, qtyOrdered: 3264 }] }, f.owner) as { id: string };
+    await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, f.owner);
+    const brewer = await makeStaffCtx(f.brewery.id, "brewer");
+
+    expect(await read(f, lantern.brandId, brewer)).toEqual({
+      label: { materialId, name: "Label · Lantern", onHand: 4000, onOrder: 3264 }, canTrackLabels: false,
+    });
+  });
+
+  it("refuses a sales member and another brewery's brand", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    await expect(read(f, lantern.brandId, await makeStaffCtx(f.brewery.id, "sales"))).rejects.toThrow("permission denied");
+    const other = await fixture();
+    await expect(read(other, lantern.brandId)).rejects.toThrow("Brand not found");
   });
 });

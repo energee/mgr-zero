@@ -60,6 +60,7 @@ const pureTests = [
   "tests/pos-lifecycle.test.ts",
   "tests/mgr-screens.test.ts",
   "tests/label-orders-view.test.ts",
+  "tests/brand-labels-view.test.ts",
   "tests/live-navigation.test.ts",
   "tests/workflow-permissions.test.ts",
   "tests/theme-contrast.test.ts",

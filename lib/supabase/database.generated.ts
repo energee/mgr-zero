@@ -6528,6 +6528,9 @@ isOneToOne: false
 "trace_material_lot":
 { Args: { "p_brewery": string,"p_material_lot": string }; Returns: Json
                            },
+"track_brand_labels":
+{ Args: { "p_brand": string,"p_brewery": string,"p_request_id": string }; Returns: Json
+                           },
 "unlink_chat_user":
 { Args: { "p_brewery": string,"p_link": string,"p_request_id": string }; Returns: Json
                            },

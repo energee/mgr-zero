@@ -10,7 +10,9 @@
 // badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
 // count. Until its first save, a new brand's right column is one note.
 // A switched-on SKU also offers Release (portal releases), and each of its
-// open releases is a row under it with Edit and Withdraw.
+// open releases is a row under it with Edit and Withdraw. Under Sells as, a
+// Labels row gives the beer's label stock and opens it on Materials, or says
+// it is not tracked and offers Track labels; it is not drawn otherwise.
 // Style is typed against the brewery's own styles as suggestions: an
 // unmatched entry is the Add path. The recipe cost suggests a price group
 // (lib/mgr/price-group-suggestion.ts); Use only fills the select, and Save
@@ -72,6 +74,7 @@ export function BrandView({
   sellsDisabled = false,
   sellsMessages,
   formatAction,
+  labelAction,
   busy = false,
   nameError,
   nameBlur,
@@ -106,6 +109,8 @@ export function BrandView({
   sellsMessages?: ReactNode;
   /** Live: permitted link to Catalog's format setup; null hides the action. */
   formatAction?: ReactNode;
+  /** Live: Track labels on a beer not yet tracked; null for a member who cannot order. */
+  labelAction?: ReactNode;
   busy?: boolean;
   /** Live: the save's refusal of the name, such as a duplicate. */
   nameError?: string;
@@ -196,6 +201,9 @@ export function BrandView({
                   {model.sells.pours.length ? "Pours are servings from the tap, shared by every brand on this price group." : "No pours on this price group yet. Pours are servings from the tap, not SKUs."}
                   {linkRows !== false && <> {E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}</>}
                 </FieldDescription>}
+              {model.labels && (model.labels.href
+                ? E.nav("Labels", model.labels.detail, "", undefined, model.labels.href)
+                : E.row("Labels", model.labels.detail, labelAction !== undefined ? labelAction : E.act("Track labels")))}
               {E.ttl("Compliance", "compliance")}
               {model.compliance.map((row) => (
                 <div key={row.key}>

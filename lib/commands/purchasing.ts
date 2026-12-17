@@ -612,6 +612,54 @@ defineCommand({
   })),
 });
 
+/** get_brand_label: the beer's label item with its stock (on hand and open on order, in labels), or null; and whether Track labels applies. */
+export type BrandLabel = {
+  label: { materialId: string; name: string; onHand: number; onOrder: number } | null;
+  canTrackLabels: boolean;
+};
+
+// The Labels row on a beer's Catalog page. Stock comes from material_on_hand
+// and material_on_order, as label_needs reads it. A beer can be tracked when
+// the brewery has a label vendor, the beer has an active can SKU, and it has
+// no label item yet.
+defineQuery({
+  name: "get_brand_label",
+  description: "A beer's label item, with its name, labels on hand and labels open on order, or null when it has none; and whether Track labels applies (a label vendor is set, the beer has an active can SKU, and it has no label item)",
+  input: z.object({ brandId: z.string().uuid() }), roles: [...PURCHASING],
+  handler: async (ctx, i): Promise<BrandLabel> => {
+    const brand = await unwrap(ctx.db.from("brands").select("label_material_id").eq("brewery_id", ctx.breweryId).eq("id", i.brandId).maybeSingle());
+    if (!brand) throw new CommandError("Brand not found", 404, "not_found");
+    const materialId = brand.label_material_id;
+    if (materialId) {
+      const [material, onHand, onOrder] = await Promise.all([
+        unwrap(ctx.db.from("materials").select("name").eq("brewery_id", ctx.breweryId).eq("id", materialId).single()),
+        unwrap(ctx.db.from("material_on_hand").select("qty").eq("brewery_id", ctx.breweryId).eq("material_id", materialId).maybeSingle()),
+        unwrap(ctx.db.from("material_on_order").select("qty").eq("brewery_id", ctx.breweryId).eq("material_id", materialId).maybeSingle()),
+      ]);
+      return { label: { materialId, name: material!.name, onHand: Number(onHand?.qty ?? 0), onOrder: Number(onOrder?.qty ?? 0) }, canTrackLabels: false };
+    }
+    const [brewery, cans] = await Promise.all([
+      unwrap(ctx.db.from("breweries").select("label_vendor_id").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("skus").select("id, formats!inner(package_type)").eq("brewery_id", ctx.breweryId).eq("brand_id", i.brandId)
+        .eq("active", true).eq("formats.package_type", "can").limit(1)),
+    ]);
+    return { label: null, canTrackLabels: brewery!.label_vendor_id !== null && cans!.length > 0 };
+  },
+});
+
+// Track labels on a beer's Catalog page: the beer's label item on request, for
+// a beer never on the packaging schedule; the database refuses without a label vendor.
+defineCommand({
+  name: "track_brand_labels",
+  description: "Make a beer's label item (\"Label · <beer>\", from the label vendor at the label price) so it can be ordered and counted without a packaging run; returns the existing one when the beer has it; refused with no label vendor",
+  compensation: "None: a label item cannot be deleted, only set inactive with upsert_material.",
+  input: z.object({ brandId: z.string().uuid() }),
+  roles: [...PO_ROLES],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("track_brand_labels", {
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_request_id: execution.requestId,
+  })),
+});
+
 const materialCountInput = z.object({
   locationId: z.string().uuid(), binId: z.string().uuid(),
   lines: z.array(z.object({ materialId: z.string().uuid(), qty: z.number().nonnegative().describe("How much is in this bin, in the material's base units") })).min(1),
