@@ -74,14 +74,22 @@ agents own (`.agents/`, `content/docs/api/`).
 ## Overlooked documentation
 
 Anything you find but may not fix goes to `.docs-agent-findings.jsonl`, one
-JSON object per line: `{"title": "...", "body": "..."}`. The workflow lists
-them in one "Docs gaps: documentation agent" issue, replacing the previous
-run's list, so report every gap still open, not only new ones.
-Report, for example, a new document you could not place, two documents that
-contradict each other where the code does not settle it, a document under
-`.agents/` that a new file supersedes, or a user-facing route with no guide
-coverage you could write from the code. Title: under 100 characters, naming
-the file or screen. Body: the evidence (paths, routes) and the suggested fix.
+JSON object per line: `{"category":"missing","area":"staff","severity":"P2"}`.
+Use only these fields and enums:
+- `category`: `missing`, `outdated`, `contradiction`, `duplicate`, `link`, `customer`, `api`;
+- `area`: `staff`, `portal`, `chooser`, `integrations`, `api`, `operations`, `readme`, `agents`;
+- `severity`: `P0` dangerous misinformation, `P1` wrong instructions affecting outcomes, `P2` missing, conflicting or outdated material, `P3` minor errors or redundancy, `P4` informational;
+- `detail`: a short description with the affected section and correction for the private audit artifact. No secrets, personal data, mentions or URLs.
+
+Choose the affected documentation area, not the agent that found it. Report,
+for example, a new document you could not place, a contradiction the code does
+not settle, a superseded agent document, or guide coverage you cannot write
+from the code. Default to P2 unless the impact supports another severity.
+Only the three enums reach GitHub issues, never `detail`. The independent
+reporter groups by category and area and links the trusted audit run as
+evidence. It keeps one durable `Docs gap: <category> / <area> [P2]` issue
+(with the reported severity), reopens a closed issue on recurrence, and only
+escalates severity. Omitting a gap later never closes or erases it.
 Write nothing to this file when there is nothing to report.
 
 ## Required coverage

@@ -450,7 +450,7 @@ describe("post-merge HTTP API maintainer", () => {
       const workflow = parse(read(".github/workflows/http-api-agent.yml"));
       const validation = workflow.jobs.maintain.steps.find((step: { id?: string }) => step.id === "validate").run as string;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
-        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(repo, ".git", "output") },
+        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(repo, ".git", "output"), RUNNER_TEMP: join(repo, ".git") },
       });
       check(repo, result);
     } finally {
@@ -490,6 +490,16 @@ describe("post-merge HTTP API maintainer", () => {
     });
   });
 
+  it("passes API findings only to the reporter, even when there is no guide patch", () => {
+    const evidence = '{"category":"api","area":"api","severity":"P1","detail":"Registry mismatch"}';
+    validateEdit(put => put(".api-agent-findings.jsonl", evidence), (repo, result) => {
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(join(repo, ".git", "api-findings.jsonl"), "utf8")).toBe(evidence);
+      expect(readFileSync(join(repo, ".git", "output"), "utf8")).toContain("findings=true");
+      expect(existsSync(join(repo, "api-reference.patch"))).toBe(false);
+    });
+  });
+
   it("keeps an unchanged audit a no-op without importing the generator", () => {
     validateEdit(() => {}, (repo, result) => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
@@ -499,7 +509,7 @@ describe("post-merge HTTP API maintainer", () => {
     });
   });
 
-  // Two jobs, because maintain runs the model with read-only permissions and
+  // Separate jobs, because maintain runs the model with read-only permissions and
   // publish holds the App token. Carrying the work between them as file copies
   // meant publish laid a snapshot of an older tree over a fresh `main`: a PR
   // merging in between was silently reverted.
@@ -534,7 +544,9 @@ describe("post-merge HTTP API maintainer", () => {
     expect(prompt).toContain("lib/commands/");
     expect(prompt).toContain("tests/api-command.test.ts");
     expect(prompt).toContain("`lib/mgr/api-operations.ts` is read-only too");
-    expect(prompt).toContain("report the name and proposed area in your closing summary");
+    const { maintain, report } = parse(workflow).jobs;
+    expect(maintain.permissions.issues).toBeUndefined();
+    expect(report.permissions).toEqual({ contents: "read", issues: "write" });
     expect(workflow).toContain("## In CI");
   });
 });
