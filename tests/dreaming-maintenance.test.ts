@@ -96,13 +96,24 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     expect(targets).toEqual(["total.py"]);
     const envelope = { version: 1, head, inspected: targets };
     const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
-    save("investigation.json", { ...envelope, findings: [{ rule: "CON-002", concept: "price", paths: targets,
+    const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+    const extract = (stage: string, result: object) => {
+      const step = workflow.jobs.audit.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
+      save("execution.json", [{ type: "assistant", content: "private intermediate content" }, { type: "result", ...result }]);
+      run("bash", "-ec", `EXECUTION_FILE=execution.json\n${step.run}`);
+    };
+    for (const stage of ["investigation", "verification"]) {
+      expect(() => extract(stage, { subtype: "success", is_error: false, result: "No file written" })).toThrow();
+      expect(() => extract(stage, { subtype: "error", is_error: true, structured_output: { findings: [], verdicts: [] } })).toThrow();
+    }
+    const investigation = { ...envelope, findings: [{ rule: "CON-002", concept: "price", paths: targets,
       title: "Rounding before multiplication", impact: "Two half units total zero", expected: "Round the checkout total",
-      evidence, fix: "Multiply before rounding", risk: "Check credit rounding", acceptance: "Two half units total one", sensitive: false }] });
+      evidence, fix: "Multiply before rounding", risk: "Check credit rounding", acceptance: "Two half units total one", sensitive: false }] };
+    extract("investigation", { subtype: "success", is_error: false, structured_output: investigation });
     const verdict = { finding: 0, verdict: "confirmed", severity: "P2", confidence: "C3", sensitive: false, evidence,
       refutation: { attempt: "Check whether rounding each unit is required", outcome: "survives", reason: "The contract requires checkout rounding",
         evidence: [{ path: "total.py", line: 1, quote: "# round only at checkout" }] } };
-    save("verification.json", { ...envelope, verdicts: [verdict] });
+    extract("verification", { subtype: "success", is_error: false, structured_output: { ...envelope, verdicts: [verdict] } });
     writeFileSync(join(cwd, "bundle.json"), run("node", script, "bundle"));
     const report = run("node", script, "report", "bundle.json");
     expect(report).toContain("P2 C3 CON-002");
