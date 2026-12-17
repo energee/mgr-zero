@@ -29,7 +29,7 @@ it('keeps the original assignment after metrics rotate, including an initially e
     const targets = () => JSON.parse(audit('plan', '0')).targets;
     const original = targets();
     const rotate = (path: string) => {
-      save('state.json', { coverage: {}, records: [{ rule: 'DUP-002', paths: [path], severity: 'P2', status: 'verified' }] });
+      save('state.json', { runNumber: 42, coverage: {}, records: [{ rule: 'DUP-002', paths: [path], severity: 'P2', status: 'verified' }] });
       run('git', 'add', 'state.json');
       const tree = run('git', 'write-tree').trim();
       const sha = run('git', '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit-tree', tree, '-m', path).trim();
@@ -43,6 +43,9 @@ it('keeps the original assignment after metrics rotate, including an initially e
     expect(targets()).not.toEqual(pinned);
     Object.assign(env, { AUDIT_METRICS: pin });
     expect(targets()).toEqual(pinned);
+    Object.assign(env, { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'fixture/repo', GITHUB_RUN_NUMBER: '41',
+      GITHUB_SHA: run('git', 'rev-parse', 'HEAD').trim() });
+    expect(() => audit('publish', 'reviews')).toThrow(/newer audit already published/);
     Object.assign(env, { AUDIT_METRICS: '' });
     expect(targets()).toEqual(original);
   } finally { clean(); }

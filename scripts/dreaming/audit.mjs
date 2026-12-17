@@ -77,6 +77,11 @@ if (command === 'matrix') {
   const previous = env.AUDIT_METRICS === undefined ? rotation : loadMetrics(cwd);
   const repo = env.GITHUB_REPOSITORY;
   if (write && (!repo || !env.GITHUB_ACTIONS || env.GITHUB_SHA !== plan.head)) throw new Error('Publication requires a pinned Actions checkout');
+  // Actions keeps this sequence number across retries, including same-day runs.
+  const runNumber = Number(env.GITHUB_RUN_NUMBER);
+  if (write && !(runNumber >= (previous.runNumber ?? 1))) {
+    throw new Error('A newer audit already published. Start a new run instead of retrying this one.');
+  }
   const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -84,6 +89,7 @@ if (command === 'matrix') {
   const approved = (env.DREAMING_ISSUE_RULES || '').split(',').map(s => s.trim()).filter(Boolean);
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
+  if (write) result.state.runNumber = runNumber;
   if (stats) {
     result.state.comparison = comparison;
     if (!rule) for (const path of plan.targets) result.state.coverage[path].receipts = true;
