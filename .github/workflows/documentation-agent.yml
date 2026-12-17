@@ -39,7 +39,7 @@ jobs:
       changed: ${{ steps.validate.outputs.changed }}
       open: ${{ steps.pending.outputs.open }}
       sha: ${{ steps.pending.outputs.sha }}
-      findings: ${{ steps.validate.outputs.findings }}
+      findings: ${{ steps.collect.outputs.findings }}
       findings_artifact: ${{ steps.findings.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,6 +164,20 @@ jobs:
           EXECUTION_FILE: ${{ steps.maintain.outputs.execution_file }}
         run: bun scripts/guide-audit.ts portal
 
+      # Keep earlier findings and the last writer's observations even if its coverage gate failed.
+      - name: Collect guide findings
+        id: collect
+        if: always() && steps.context.outcome == 'success'
+        run: |
+          file="$RUNNER_TEMP/doc-findings.jsonl"
+          if [ -s .docs-agent-findings.jsonl ] && [ ! -L .docs-agent-findings.jsonl ]; then
+            awk '1' .docs-agent-findings.jsonl >> "$file"
+          fi
+          rm -f .docs-agent-findings.jsonl
+          if [ -s "$file" ]; then
+            echo "findings=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Validate the generated guide
         id: validate
         env:
@@ -177,14 +191,6 @@ jobs:
           allowed=$(printf '%s\n' content/docs/index.mdx content/docs/staff-guide.mdx content/docs/portal-guide.mdx README.md
             grep -E '^docs/.+\.md$' "$RUNNER_TEMP/new-docs.txt" 2>/dev/null || true)
           rm -f .docs-agent-pr.diff .docs-agent-pr.json .docs-agent-new-docs.txt .docs-agent-routes.json docs-backlog.json
-          # Overlooked-documentation findings become issues in the report job, never part of the patch.
-          if [ -s .docs-agent-findings.jsonl ]; then
-            mv .docs-agent-findings.jsonl "$RUNNER_TEMP/doc-findings.jsonl"
-          fi
-          if [ -s "$RUNNER_TEMP/doc-findings.jsonl" ]; then
-            echo "findings=true" >> "$GITHUB_OUTPUT"
-          fi
-          rm -f .docs-agent-findings.jsonl
           git add -A
           changed=$(git diff --cached --name-only --no-renames "${BASELINE:-HEAD}")
           unexpected=$(printf '%s\n' "$changed" | grep -vxF "$allowed" || true)
@@ -245,10 +251,9 @@ jobs:
           path: customer-guide.patch
           if-no-files-found: error
 
-      # always(): a run whose guide edits fail validation still reports what it found.
       - name: Save documentation findings
         id: findings
-        if: always() && steps.validate.outputs.findings == 'true'
+        if: always() && steps.collect.outputs.findings == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: doc-findings

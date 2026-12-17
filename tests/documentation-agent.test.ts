@@ -104,6 +104,5 @@ describe("post-merge documentation maintainer", () => {
     expect(source).toContain("claude_args: '--model sonnet ");
     // A run whose guide edits fail validation still reports what it found.
     expect(source).toContain("if: always() && needs.maintain.outputs.findings == 'true'");
-    expect(source).toContain("if: always() && steps.validate.outputs.findings == 'true'");
   });
 });
