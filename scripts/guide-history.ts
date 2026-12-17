@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
 import { areas, categories, severity } from "./documentation-health.config";
 import { excerpt } from "./dreaming/collect.mjs";
-import { auditTranscript, takeExecution } from "./guide-audit";
+import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
 
 const checklist = ".docs-agent-history.json";
 const source = /^(?:app\/\((?:app|portal)\)\/|app\/api\/|components\/mgr\/|lib\/).+\.tsx?$/;
@@ -81,13 +81,6 @@ function assignment(change: ReturnType<typeof historySample>[number]) {
   return { ...change, anchors, readFirst: {
     source: implementation, document: doc ?? (existsSync(guide) ? guide : null),
   } };
-}
-
-// Match the SDK's workspace-relative paths even when the citation includes
-// a local absolute path, section or line range. An outside path stays ../...
-function citationPath(citation: string) {
-  const file = citation.trim().replace(/(?:#.*|:\d+(?:-\d+)?)$/, "");
-  return relative(process.cwd(), resolve(file));
 }
 
 export function historyFindings(assignments: Assignment[], transcript: ReturnType<typeof auditTranscript>) {

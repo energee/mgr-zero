@@ -178,8 +178,15 @@ both the parent heading and the control. The verifier matches quoted
 evidence to successful source reads. Missing, incomplete or unsupported
 reviews block publication; a successful review is not a guarantee of accuracy.
 
-Check **Guide accuracy** in the run summary for reviewed changes and
-corrections per attempt. A factual discrepancy sends the writer private
+Check **Guide accuracy** in the run summary for verified changes and
+corrections per attempt. An unsupported citation gets one read-only retry
+for just the affected changes. The summary identifies each by number and
+lists the missing evidence, not the source or reviewer text. The retry
+must read the sources again and verify every citation for those changes.
+Verified corrections from the first pass carry forward. A second evidence
+failure blocks publication. This retry does not spend a writer repair.
+
+A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
 checks that advice against the code. After each repair, tests run again and
 a fresh reviewer checks the revised diff before a patch can be created.

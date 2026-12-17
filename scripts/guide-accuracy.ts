@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
-import { auditTranscript, takeExecution } from "./guide-audit";
+import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
 
 const checklist = ".docs-guide-review.json";
 const review = z.object({ reviews: z.array(z.object({
@@ -36,51 +37,79 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
+  const outstanding = new Map<number, string[]>();
   for (const { id, path } of changes) {
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
     if (row.verdict === "incomplete") throw new Error(`Guide accuracy: incomplete review of change ${id}`);
-    if (!row.evidence.length) throw new Error(`Guide accuracy: missing evidence for change ${id}`);
+    const missing = new Set<string>();
+    const sources = row.evidence.map(item => citationPath(item.path));
+    if (!sources.length) missing.add("missing evidence");
     const guide = /^content\/docs\/(staff|portal)-guide\.mdx$/.test(path);
-    if (guide && !row.evidence.some(item => /^(app|components)\/.+\.tsx$/.test(item.path))) {
-      throw new Error(`Guide accuracy: missing rendering component for change ${id}`);
+    if (guide && !sources.some(source => /^(app|components)\/.+\.tsx$/.test(source))) {
+      missing.add("missing rendering component");
     }
-    for (const item of row.evidence) {
-      const quote = item.quote.trim();
-      if (quote.length < 8 || item.path === path || item.path === checklist || !successful.some(read =>
-        read.path === item.path && read.text.split("<system-reminder>", 1)[0].includes(quote))) {
-        throw new Error(`Guide accuracy: unverified source evidence for change ${id}`);
+    for (const [index, source] of sources.entries()) {
+      const quote = row.evidence[index].quote.trim();
+      if (!source || source === path || source === checklist || source === ".." || source.startsWith("../")) {
+        missing.add("invalid source path");
+      } else if (!successful.some(read => read.path === source)) {
+        missing.add("missing source read");
+      } else if (quote.length < 8 || !successful.some(read =>
+        read.path === source && read.text.split("<system-reminder>", 1)[0].includes(quote))) {
+        missing.add("quote mismatch");
       }
     }
-    if (row.verdict === "incorrect") {
+    if (missing.size) {
+      outstanding.set(id, [...missing]);
+    } else if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
-      findings.push({ path, id, sources: row.evidence.map(item => item.path), correction: row.correction.slice(0, 800) });
+      findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
     }
   }
   if (rows.size) throw new Error("Guide accuracy: unexpected review");
   if (!changes.length || output.data.reviews.length !== changes.length) throw new Error("Guide accuracy: missing review");
-  return findings;
+  return { findings, outstanding };
+}
+
+function verify(attempt: string, retry: boolean) {
+  const state = join(process.env.RUNNER_TEMP!, `accuracy-${attempt}.json`);
+  const changes: Change[] = JSON.parse(readFileSync(checklist, "utf8"));
+  rmSync(checklist);
+  const { findings, outstanding } = accuracyFindings(changes, auditTranscript(takeExecution()));
+  const report = `Guide accuracy${retry ? " retry" : ""}: ${changes.length - outstanding.size}/${changes.length} changes verified, ${findings.length} corrections (attempt ${Number(attempt) + 1} of 3)`;
+  const gaps = [...outstanding].map(([id, reasons]) => `Change ${id}: ${reasons.join(", ")}`);
+  console.log(report, ...gaps);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [`**${report}**`, ...gaps].join("  \n") + "\n\n");
+
+  // Reassess whole changes with fresh reads. Carry forward only verified
+  // corrections, never partial evidence or the previous reviewer's verdict.
+  if (outstanding.size) {
+    if (retry) throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
+    const remaining = changes.filter(change => outstanding.has(change.id))
+      .map(change => ({ ...change, missing: outstanding.get(change.id) }));
+    writeFileSync(state, JSON.stringify(findings), { flag: "wx" });
+    writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
+    appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
+    return;
+  }
+  if (retry) {
+    findings.unshift(...JSON.parse(readFileSync(state, "utf8")));
+    rmSync(state);
+  }
+  if (findings.length) {
+    if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
+    // Never interpolate private reviewer feedback in a shell, Actions output or summary.
+    writeFileSync(".docs-validation.txt", `Failed check: factual accuracy. Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
+    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
+  } else {
+    writeFileSync("customer-guide.patch", execFileSync("git", ["diff", "--cached", "--binary"], { maxBuffer: 8 * 1024 * 1024 }));
+  }
 }
 
 if (import.meta.main) {
   const [action, arg] = process.argv.slice(2);
-  if (action === "prepare") {
-    prepare(arg);
-  } else {
-    const changes: Change[] = JSON.parse(readFileSync(checklist, "utf8"));
-    rmSync(checklist);
-    const findings = accuracyFindings(changes, auditTranscript(takeExecution()));
-    const report = `Guide accuracy: ${changes.length} changes reviewed, ${findings.length} corrections required (attempt ${Number(arg) + 1} of 3)`;
-    console.log(report);
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `**${report}**\n\n`);
-    if (findings.length) {
-      if (arg === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
-      // Never interpolate private reviewer feedback in a shell, Actions output or summary.
-      writeFileSync(".docs-validation.txt", `Failed check: factual accuracy. Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
-      appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
-    } else {
-      writeFileSync("customer-guide.patch", execFileSync("git", ["diff", "--cached", "--binary"], { maxBuffer: 8 * 1024 * 1024 }));
-    }
-  }
+  if (action === "prepare") prepare(arg);
+  else verify(arg, action === "retry");
 }
