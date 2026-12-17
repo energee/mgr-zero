@@ -35,6 +35,37 @@ it("scores a blind hit once, separates severity errors from misses and excludes 
   expect(summary(evaluate(key, []))).toContain("Scored precision **—**");
 });
 
+it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "portable-evidence-"));
+  const kit = join(process.cwd(), "scripts/dreaming");
+  const sample = join(cwd, "sample");
+  const run = (dir: string, bin: string, ...args: string[]) => execFileSync(bin, args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    // Bootstrap a repository containing the synthetic controls, without MGR history.
+    run(cwd, "node", join(kit, "corpus.mjs"), sample);
+    const commit = run(sample, "git", "rev-parse", "HEAD");
+    const source = "warehouse.ts";
+    const original = readFileSync(join(sample, source), "utf8").split("\n");
+    writeFileSync(join(sample, source), "post-fix answer");
+    writeFileSync(join(sample, ".github/dreaming-calibration.json"), JSON.stringify([
+      { commit, source, path: "ledger.sql", range: [2, 4] },
+      { commit, source, path: "entry.tsx", range: [6, 9] },
+    ]));
+    const replay = join(cwd, "replay");
+    run(sample, "node", join(kit, "corpus.mjs"), replay);
+    const audit = join(kit, "audit.mjs");
+    const plan = JSON.parse(run(replay, "node", audit, "plan"));
+    expect(plan.targets).toEqual(expect.arrayContaining(["ledger.sql", "entry.tsx"]));
+    expect(readFileSync(join(replay, "ledger.sql"), "utf8")).toBe(original.slice(1, 4).join("\n") + "\n");
+    expect(JSON.stringify(plan)).not.toContain("post-fix answer");
+    const base = { version: 1, head: plan.head, inspected: plan.targets };
+    writeFileSync(join(replay, "plan.json"), JSON.stringify(plan));
+    writeFileSync(join(replay, "investigation.json"), JSON.stringify({ ...base, findings: [] }));
+    writeFileSync(join(replay, "verification.json"), JSON.stringify({ ...base, inspected: ["orders.ts", "warehouse.ts"], verdicts: [] }));
+    expect(() => run(replay, "node", audit, "bundle")).toThrow(/verification did not inspect/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
 it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a miss, not a pass", () => {
   const cwd = mkdtempSync(join(tmpdir(), "portable-calibration-"));
   const kit = join(process.cwd(), "scripts/dreaming");
