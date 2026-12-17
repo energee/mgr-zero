@@ -16,6 +16,7 @@ import {
   type CommandRequest,
   type CommandSuccess,
   CommandError,
+  UncertainCommandError,
   getCommandDefinition,
   runCommand,
 } from "@/lib/commands/registry";
@@ -135,7 +136,10 @@ export async function POST(req: Request) {
     if (e instanceof CommandError) {
       const response: CommandFailure = {
         ok: false,
-        error: { code: e.code, message: e.message, ...(e.issues ? { issues: e.issues } : {}) },
+        error: {
+          code: e.code, message: e.message, ...(e.issues ? { issues: e.issues } : {}),
+          ...(e instanceof UncertainCommandError && { outcomeUnknown: e.outcomeUnknown }),
+        },
         ...(requestId === undefined ? {} : { requestId }),
         correlationId,
       };

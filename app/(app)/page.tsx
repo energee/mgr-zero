@@ -11,7 +11,8 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import type { TodayItem } from "@/lib/commands/today";
 import { todayActions, toTodayViewProps } from "@/lib/mgr/today-view";
 import "@/lib/commands/all";
-import { FirstRunChecklist, showFirstRun, type FirstRun } from "./first-run";
+import { FirstRunChecklist, type FirstRun } from "./first-run";
+import { firstRunNeedsSetup } from "@/lib/mgr/administration-workflow";
 import { taproomTodayRows } from "@/lib/mgr/taproom-today";
 import type { TapInterval } from "@/lib/mgr/tap-board-state";
 import { onlyRoles } from "@/lib/mgr/roles";
@@ -29,7 +30,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const [state, adminItems] = brewery.roles.includes("admin")
     ? await Promise.all([runCommand("get_first_run_state", {}, ctx) as Promise<FirstRun>, runCommand("get_today", {}, ctx) as Promise<TodayItem[]>])
     : [null, null];
-  if (state && showFirstRun(state)) return <FirstRunChecklist brewery={brewery.name} state={state} />;
+  if (state && firstRunNeedsSetup(state)) return <FirstRunChecklist brewery={brewery.name} state={state} />;
   const proposalNotice = (waiting: unknown[]) => waiting.length > 0
     && E.nav(`${plural(waiting.length, "change")} to approve`, "Proposed by your agents", "", undefined, "/proposals");
   if (onlyRoles(brewery.roles, ["taproom"])) {

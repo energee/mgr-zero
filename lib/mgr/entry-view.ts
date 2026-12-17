@@ -1,6 +1,7 @@
 // lib/mgr/entry-view.ts — view-model for Sign in / Reset / Set password family.
 import { sentenceCase } from "@/lib/mgr/labels";
 import type { PasswordErrors } from "@/lib/auth/password";
+import { membershipWorkflow } from "@/lib/mgr/administration-workflow";
 export type EntryViewModel = {
   title: string;
   inputs: string[];
@@ -62,7 +63,7 @@ export const portalForgotPasswordModel: EntryViewModel = {
 export const noMembershipModel: EntryViewModel = {
   title: "No brewery yet", inputs: [],
   note: "This login is not on a brewery or a customer account.",
-  info: "Contact your brewery administrator about access.",
+  info: membershipWorkflow({ signedIn: true, hasStaff: false, hasCustomer: false }).recovery,
   primary: "Create brewery", extraPrimary: "Sign out",
 };
 /** A staff login on no customer account sees this when it opens the portal; staff roles never grant the portal (#1145). */

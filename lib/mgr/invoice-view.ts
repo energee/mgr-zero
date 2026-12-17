@@ -13,7 +13,8 @@ import { PAYMENT_METHOD_LABEL } from "./labels";
 import { money, toCents } from "./money";
 import { isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
-import { invoiceBalanceCents, invoiceCurrentState, invoiceCurrentTotalCents, invoiceIsSettledWithoutPayment, invoiceLedgerOwnsBalance } from "./invoice-state";
+import { invoiceDetailSettlement } from "./commerce-workflow";
+import type { InvoiceSettlement } from "./invoice-state";
 
 export type InvoiceLineView = {
   key: string;
@@ -169,35 +170,18 @@ const KIND_GROUPS: [label: string, kinds: string[]][] = [
 ];
 const kindGroup = (kind: string) => KIND_GROUPS.find(([, kinds]) => kinds.includes(kind))?.[0] ?? "Adjustments";
 
-/** Renames the snapshot's push, payment and credit facts for invoice-state.ts. */
-const toLedgerFacts = ({ invoice, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents }: InvoiceSnapshot) => ({
-  ...invoice, has_pending_qbo_push: hasPendingPush, was_pushed_to_qbo: wasPushedToQbo, local_paid_cents: localPaidCents, local_credit_cents: localCreditCents,
-});
-
-function invoiceState(snapshot: InvoiceSnapshot, totalCents: number): InvoiceViewModel["state"] {
-  const { invoice } = snapshot;
-  if (invoice.kind === "credit_memo") return { label: "Credit memo", tone: "ok" };
-  const state = invoiceCurrentState(invoice);
-  // Neutral, not ok: a write-off closes the invoice without it being settled.
-  if (state === "written_off") return { label: "Written off", tone: "" };
-  if (state === "voided") return { label: "Voided", tone: "w" };
-  if (state === "deleted") return { label: "Deleted in QuickBooks", tone: "w" };
-  const facts = toLedgerFacts(snapshot);
-  const balance = invoiceBalanceCents(facts, totalCents);
-  if (invoiceLedgerOwnsBalance(facts)) {
-    if (balance != null && balance < 0) return { label: "Credit balance", tone: "ok" };
-    if (snapshot.localCreditCents > 0 && balance === 0) return { label: "Settled", tone: "ok" };
-  }
-  if (state === "paid") return { label: "Paid", tone: "ok" };
-  if (invoiceIsSettledWithoutPayment(invoice)) return { label: "Settled", tone: "ok" };
-  // All lines priced at zero: settled, never overdue, and takes no payment.
-  if (invoiceLedgerOwnsBalance(facts) && totalCents <= 0) return { label: "No payment due", tone: "ok" };
-  // The two sources never both hold money: MGR refuses a payment on a QuickBooks
-  // invoice, and start_qbo_push refuses an invoice with payments.
-  const partlyPaid = snapshot.localPaidCents > 0
-    || ((invoice.qbo_cash_collected_cents ?? 0) > 0 && (invoice.qbo_balance_cents ?? 0) > 0);
-  return { label: partlyPaid ? "Partially paid" : "Unpaid", tone: "" };
-}
+const INVOICE_STATES: Record<InvoiceSettlement["state"], InvoiceViewModel["state"]> = {
+  credit_memo: { label: "Credit memo", tone: "ok" },
+  written_off: { label: "Written off", tone: "" },
+  voided: { label: "Voided", tone: "w" },
+  deleted: { label: "Deleted in QuickBooks", tone: "w" },
+  credit_balance: { label: "Credit balance", tone: "ok" },
+  settled: { label: "Settled", tone: "ok" },
+  paid: { label: "Paid", tone: "ok" },
+  no_payment_due: { label: "No payment due", tone: "ok" },
+  partially_paid: { label: "Partially paid", tone: "" },
+  unpaid: { label: "Unpaid", tone: "" },
+};
 
 /** The invoice's money: subtotals by kind, one total, then the balance and
  *  cash. The QuickBooks total (zero included) wins over the local sum. Only
@@ -207,7 +191,7 @@ function invoiceState(snapshot: InvoiceSnapshot, totalCents: number): InvoiceVie
  *  MGR's ledger or QuickBooks. Only an invoice still owed shows it (a paid one
  *  only when the balance is known): a credit memo, voided, deleted or
  *  written-off document is not money due. */
-function invoiceSummary(snapshot: InvoiceSnapshot, localCents: number, totalCents: number): PriceSummaryModel {
+function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, current: state, balance, ledgerOwned }: InvoiceSettlement & { localCents: number; totalCents: number }): PriceSummaryModel {
   const { invoice, lines } = snapshot;
   const byGroup = new Map<string, number>();
   for (const line of lines) {
@@ -218,21 +202,24 @@ function invoiceSummary(snapshot: InvoiceSnapshot, localCents: number, totalCent
     .filter((label) => byGroup.has(label))
     .map((label) => ({ label, value: money(byGroup.get(label)!) }));
   if (invoice.kind === "credit_memo") {
-    return { rows, total: { label: "Credit memo total", value: money(totalCents) }, note: "Credit issued to the customer, not money they owe." };
+    return {
+      rows,
+      total: { label: "Credit memo total", value: money(totalCents) },
+      note: invoice.qbo_remote_state === "deleted"
+        ? "Deleted in QuickBooks. This credit is no longer available."
+        : "Credit issued to the customer, not money they owe.",
+    };
   }
   const edited = Boolean(invoice.qbo_accountant_drift);
   if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents) });
   else if (invoice.qbo_tax_cents != null && invoice.qbo_tax_cents > 0) rows.push({ label: "Tax (QuickBooks)", value: money(invoice.qbo_tax_cents) });
-  const state = invoiceCurrentState(invoice);
   const cash = invoice.qbo_cash_collected_cents ?? 0;
-  const facts = toLedgerFacts(snapshot);
-  const balance = invoiceBalanceCents(facts, totalCents);
   const showSettlement = state === "unpaid" || (state === "paid" && balance != null);
   const settlement = showSettlement ? [
     { label: balance != null && balance < 0 ? "Credit balance" : "Outstanding balance", value: balance == null ? "Unknown" : money(Math.abs(balance)), strong: true },
     ...(cash > 0 ? [{ label: "Cash received in QuickBooks", value: money(cash) }] : []),
     ...(snapshot.localPaidCents > 0 ? [{ label: "Paid in MGR", value: money(snapshot.localPaidCents) }] : []),
-    ...(invoiceLedgerOwnsBalance(facts) && snapshot.localCreditCents > 0 ? [{ label: "Credited in MGR", value: money(snapshot.localCreditCents) }] : []),
+    ...(ledgerOwned && snapshot.localCreditCents > 0 ? [{ label: "Credited in MGR", value: money(snapshot.localCreditCents) }] : []),
   ] : undefined;
   return {
     rows,
@@ -242,18 +229,6 @@ function invoiceSummary(snapshot: InvoiceSnapshot, localCents: number, totalCent
       : invoice.qbo_total_cents != null ? "From QuickBooks." : "Sum of the invoice lines.",
     settlement,
   };
-}
-
-/** record_invoice_payment's refusals, mirrored: only a ledger-owned invoice
- *  (no QuickBooks identity, pending push or earlier push) that is not written
- *  off, not paid, and still has money due takes a payment, of at most its
- *  balance. Otherwise null. The invoice page and the Invoices register both
- *  ask here (#1506), so the two never offer Record payment differently. */
-export function invoicePaymentBalanceCents(invoice: Parameters<typeof invoiceLedgerOwnsBalance>[0] & { written_off_at?: string | null }, totalCents: number): number | null {
-  const balance = invoiceBalanceCents(invoice, totalCents);
-  const takes = invoiceLedgerOwnsBalance(invoice) && !invoice.written_off_at && invoice.paid_at == null
-    && balance != null && balance > 0;
-  return takes ? balance : null;
 }
 
 const paymentView = (p: InvoicePaymentRecord): InvoicePaymentView => ({
@@ -301,12 +276,11 @@ export function invoiceTitle(invoice: { kind: "invoice" | "credit_memo"; invoice
 /** Map a get_invoice + list_invoice_questions payload onto InvoiceView. */
 export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel {
   const { invoice, lines, questions, mappings, backHref, timeZone } = snapshot;
-  const localCents = lines.reduce((sum, l) => sum + l.amount_cents, 0);
-  const totalCents = invoiceCurrentTotalCents(invoice, localCents);
+  const settlement = invoiceDetailSettlement(snapshot);
+  const { state } = settlement;
   const order = invoice.shipments?.orders;
-  const state = invoiceState(snapshot, totalCents);
   // Payments are newest first. Otherwise paid_at can be a sync or credit closure, not a receipt.
-  const paidOn = state.label === "Paid"
+  const paidOn = state === "paid"
     ? snapshot.payments.find(payment => !payment.void)?.received_on
       ?? (invoice.qbo_sync_status === "not_synced" ? invoice.paid_at : null)
     : null;
@@ -314,14 +288,14 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
     backHref,
     title: invoiceTitle(invoice),
     customer: invoice.customers?.name ?? "—",
-    state,
+    state: INVOICE_STATES[state],
     facts: [
       { label: "Issued", value: formatDate(invoice.issued_on) },
       { label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" },
       ...(paidOn ? [{ label: "Paid", value: formatDate(paidOn, timeZone) }] : []),
       ...(order ? [{ label: "Order", value: docNo("ORD", order.order_no, "Order"), ...(backHref ? { href: `/orders/${order.id}` } : {}) }] : []),
     ],
-    summary: invoiceSummary(snapshot, localCents, totalCents),
+    summary: invoiceSummary(snapshot, settlement),
     lines: lines.map((l) => {
       const name = l.skus ? lineLabel(l.skus).name : l.description;
       return {
@@ -344,6 +318,6 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
     // not_synced invoice (from before the books opened) is never pushed (#1515).
     mappings: snapshot.localPaidCents > 0 || invoice.qbo_sync_status === "not_synced" ? undefined : mappings,
     payments: snapshot.payments.map(paymentView),
-    paymentBalanceCents: invoicePaymentBalanceCents(toLedgerFacts(snapshot), totalCents),
+    paymentBalanceCents: settlement.paymentBalanceCents,
   };
 }

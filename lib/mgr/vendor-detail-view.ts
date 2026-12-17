@@ -77,7 +77,7 @@ export function toVendorDetailViewProps(s: VendorDetailSnapshot): VendorDetailVi
     title: v.name,
     facts,
     leadEvidence: {
-      warning: Boolean(row.observedWarning) || (v.lead_time_evidence ?? []).some(order => order.receipts.some(receipt => receipt.received_on < order.ordered_on)),
+      warning: v.receipt_date_discrepancy,
       orders: (v.lead_time_evidence ?? []).map(order => ({
         key: order.id, title: poNo(order.po_no), sent: formatDate(order.ordered_on), sentVia: PO_SENT_VIA[order.sent_via] ?? order.sent_via,
         status: order.status === "partially_received" ? "Partially received · not included in the completed-order average" : "Received",

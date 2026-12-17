@@ -578,6 +578,13 @@ export function movedBatchesText(moved: number | undefined): string | null {
   return moved ? `Saved. ${plural(moved, "scheduled batch", "scheduled batches")} will brew these changes.` : null;
 }
 
+/** Which copy is shown: none saved yet, the latest, or an earlier one. An earlier copy is read-only,
+ *  and only the latest can be scheduled (never a recipe that starts from a base). */
+export function recipeCopyState(version: number | null, latest: number | undefined) {
+  if (version === null) return "unwritten";
+  return version === latest ? "current" : "earlier";
+}
+
 /** The page's model of the selected saved copy; before the first save, the title and note alone.
  *  A copy before the newest is read as brewed: its note, Use this again, and a back link to the current recipe. */
 export function toRecipePageModel(
@@ -610,7 +617,7 @@ export function toRecipePageModel(
   const basis = { version: v.version, predicted: s.ogPlato !== null && s.fgPlato !== null && s.abv !== null ? { ogPlato: s.ogPlato, fgPlato: s.fgPlato, abv: s.abv } : null, assumedEfficiency: Number(v.brewhouse_efficiency), assumedAttenuation: Number(v.yeast_attenuation) };
   return {
     ...base,
-    ...(v.version === latest
+    ...(recipeCopyState(v.version, latest) === "current"
       ? { scheduleHref: final ? undefined : `/batches?recipe=${recipe.id}` }
       : {
         backHref: `/recipes/${recipe.id}`, backLabel: "Current recipe", useAgainHref: `/recipes/${recipe.id}?from=${v.version}`,

@@ -9,10 +9,14 @@ type Operation = ReturnType<typeof listTools>[number];
 export const FIND_OPERATIONS = "List what you can read or propose, optionally matching words in the name or description.";
 export const DESCRIBE_OPERATION = "Explain one operation: what it does, what each input field means, and an example input.";
 
-/** What a model acting for this person may reach at one brewery. A customer reaches only portal operations. */
+/** Discovery and record-specific hints share the same visibility boundary. */
+export function visibleOperation(ctx: OperationCtx, tool: { name: string; scope: string; agentHidden?: boolean }) {
+  return tool.scope === "tenant" && !tool.agentHidden && canRun(ctx, tool.name)
+    && (ctx.breweryId === null || !ctx.roles.includes("customer") || tool.name.startsWith("portal_"));
+}
+
 export function operationsFor(ctx: OperationCtx): Operation[] {
-  return listTools().filter(tool => tool.scope === "tenant" && !tool.agentHidden && canRun(ctx, tool.name)
-    && (ctx.breweryId === null || !ctx.roles.includes("customer") || tool.name.startsWith("portal_")));
+  return listTools().filter(tool => visibleOperation(ctx, tool));
 }
 
 export function findOperations(operations: Operation[], text?: string) {
@@ -32,5 +36,10 @@ export function describeOperation(operations: Operation[], name: string) {
     fields: fieldsOf(operation.inputSchema),
     meanings: Object.fromEntries(leafFields(operation.inputSchema).map(field => [field.name, fieldMeaning(field)])),
     example: sampleInput(operation.inputSchema),
+    ...(operation.kind === "command" && {
+      humanApprovalRequired: true,
+      compensation: operation.compensation,
+      offlineReplay: operation.offlineReplay,
+    }),
   };
 }

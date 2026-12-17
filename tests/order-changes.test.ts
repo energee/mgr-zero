@@ -4,7 +4,7 @@
 // and list_order_changes filters the staff report by reason, staff member and
 // customer in the query.
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { orderLineBaseline, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers"
 import { runCommand, type Ctx } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -40,11 +40,11 @@ beforeAll(async () => {
 
   changedId = await confirmedOrder(first);
   // Damaged: two of the first SKU gone; the second SKU dropped by the customer.
-  await runCommand("adjust_order_lines", { orderId: changedId, reasonCode: "damaged", reason: "Dropped on the dock", lines: [{ skuId, qty: 4 }, { skuId: otherSkuId, qty: 2 }] }, adminCtx);
-  await runCommand("adjust_order_lines", { orderId: changedId, reasonCode: "customer_request", lines: [{ skuId, qty: 4 }] }, salesCtx);
+  await runCommand("adjust_order_lines", { orderId: changedId, expectedLines: orderLineBaseline(changedId), reasonCode: "damaged", reason: "Dropped on the dock", lines: [{ skuId, qty: 4 }, { skuId: otherSkuId, qty: 2 }] }, adminCtx);
+  await runCommand("adjust_order_lines", { orderId: changedId, expectedLines: orderLineBaseline(changedId), reasonCode: "customer_request", lines: [{ skuId, qty: 4 }] }, salesCtx);
 
   otherCustomerOrderId = await confirmedOrder(second);
-  await runCommand("adjust_order_lines", { orderId: otherCustomerOrderId, reasonCode: "short", lines: [{ skuId, qty: 5 }, { skuId: otherSkuId, qty: 2 }] }, adminCtx);
+  await runCommand("adjust_order_lines", { orderId: otherCustomerOrderId, expectedLines: orderLineBaseline(otherCustomerOrderId), reasonCode: "short", lines: [{ skuId, qty: 5 }, { skuId: otherSkuId, qty: 2 }] }, adminCtx);
 
   // A pre-order change keeps free text and is not a change after confirm.
   const { order_id } = await runCommand("create_order", {
@@ -52,7 +52,7 @@ beforeAll(async () => {
   }, adminCtx) as { order_id: string };
   preOrderId = order_id;
   await runCommand("submit_order", { orderId: preOrderId }, adminCtx);
-  await runCommand("adjust_order_lines", { orderId: preOrderId, reason: "Buyer trimmed", lines: [{ skuId, qty: 3 }] }, adminCtx);
+  await runCommand("adjust_order_lines", { orderId: preOrderId, expectedLines: orderLineBaseline(preOrderId), reason: "Buyer trimmed", lines: [{ skuId, qty: 3 }] }, adminCtx);
 
   const buyer = await makeCustomerUser(first.customerId);
   buyerCtx = { db: await asUser(buyer.email), userId: buyer.id, breweryId: b.id, roles: ["customer"], customerId: first.customerId } as Ctx;
@@ -118,9 +118,9 @@ describe("a taproom transfer changed after confirm", () => {
     }, adminCtx) as { order_id: string };
     await runCommand("submit_order", { orderId }, adminCtx);
     await runCommand("confirm_order", { orderId }, adminCtx);
-    await expect(runCommand("adjust_order_lines", { orderId, reason: "Tap room full", lines: [{ skuId, qty: 3 }] }, adminCtx))
+    await expect(runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reason: "Tap room full", lines: [{ skuId, qty: 3 }] }, adminCtx))
       .rejects.toThrow(/reason code is required/);
-    await runCommand("adjust_order_lines", { orderId, reasonCode: "brewery_error", lines: [{ skuId, qty: 3 }] }, adminCtx);
+    await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "brewery_error", lines: [{ skuId, qty: 3 }] }, adminCtx);
     const { rows } = await runCommand("list_order_changes", { reasonCode: "brewery_error" }, adminCtx) as { rows: Record<string, unknown>[] };
     expect(rows).toEqual([expect.objectContaining({ order_id: orderId, kind: "taproom_transfer", customer_id: null, customer_name: null })]);
   });

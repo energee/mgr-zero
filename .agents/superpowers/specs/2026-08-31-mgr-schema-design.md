@@ -502,8 +502,11 @@ ordered_on date, expected_on date, note, created_by`. unique `(brewery_id, po_no
 
 ### `purchase_order_lines`
 `po_id → purchase_orders, material_id → materials, qty_ordered numeric > 0` (purchase
-uom), `unit_cost_cents int, contract_id → material_contracts` (drawdown),
-`expected_lot_code text`. idx `(po_id)`, `(material_id)`, `(contract_id)`.
+uom), `unit_cost_cents numeric` (cents; a fraction of a cent allowed), `contract_id → material_contracts` (drawdown),
+`expected_lot_code text`, `seq bigint identity`. idx `(po_id)`, `(material_id)`, `(contract_id)`.
+- `seq` is the order the lines were entered in: the database numbers each row at
+  insert and readers order by it. `receipt_lines` and `stock_transfer_lines` carry
+  the same column for the same reason.
 - `expected_lot_code` is the lot the vendor named when the order was placed — a
   contracted hop lot or crop year — and is advisory only. It creates no
   `material_lots` row and posts nothing. Receiving prefills its lot input from it,
@@ -520,7 +523,8 @@ uom), `unit_cost_cents int, contract_id → material_contracts` (drawdown),
 ### `receipt_lines`
 `receipt_id → receipts, po_line_id → purchase_order_lines, qty_expected numeric >= 0,
 qty_counted numeric >= 0, variance numeric generated (qty_counted − qty_expected),
-lot_id → material_lots, movement_id → material_movements unique`. Only counted qty
+lot_id → material_lots, movement_id → material_movements unique, seq bigint identity`
+(entry order, as on `purchase_order_lines`). Only counted qty
 posts: the receive command inserts the movement with `qty = qty_counted *
 purchase_uom_factor` and links it; `after insert` trigger updates PO status. Discrepancy
 view = `variance <> 0`. idx `(po_line_id)`.

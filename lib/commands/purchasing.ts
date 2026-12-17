@@ -6,8 +6,8 @@ import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // marking a PO sent is an attestation, so no email leaves here (§1).
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
-import { isoDate, completeRows, defineCommand, defineQuery, cents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
-import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS } from "@/lib/mgr/enums";
+import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
+import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
@@ -21,7 +21,7 @@ const PO_ROLES = ["admin", "warehouse"] as const;
 const SENT_VIA = ["mailto", "external"] as const;
 
 defineCommand({
-  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time Planning dates a buy-by from",
+  name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from",
   compensation: "Reverse an edit with upsert_vendor and the previous values; a new vendor cannot be deleted, only set inactive.",
   input: z.object({
     id: z.string().uuid().optional().describe("The vendor to edit; omit to create one"),
@@ -69,7 +69,7 @@ defineCommand({
     // Omitted on an edit keeps the word the material had, so an edit cannot clear one.
     packName: z.enum(PACK_NAMES).optional().describe("The word one purchase unit is sold by, so a recipe line of whole packs reads in them (23 bags)"),
     // Omitted on an edit keeps the price the material had. Recipe cost reads it only until the material is received.
-    purchaseUnitCostCents: cents.optional().describe("The price of one purchase unit; a recipe costs the material at it until a purchase order receipt gives a cost"),
+    purchaseUnitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25); a recipe costs the material at it until a purchase order receipt gives a cost"),
   }),
   roles: [...PURCHASING],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_material", {
@@ -147,30 +147,32 @@ defineCommand({
 
 // The picker's list: PO and material forms need a name, not the contract report.
 defineQuery({
-  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time; unmapped keeps only those with no QuickBooks id in the connected company",
+  name: "list_vendors", description: "Vendors, alphabetical, with active flag and typed lead time in business days; unmapped keeps only those with no QuickBooks id in the connected company",
   input: z.object({ unmapped: unmappedInput }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
-    const query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id").eq("brewery_id", ctx.breweryId);
     const unmapped = i.unmapped ? await qboUnmappedFilter(ctx, "qbo_vendor_id") : null;
-    return unwrap((unmapped ? query.or(unmapped) : query).order("name"));
+    return completeRows("Vendors", start => {
+      const query = ctx.db.from("vendors").select("id, name, active, lead_time_days, qbo_vendor_id, qbo_realm_id", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      return (unmapped ? query.or(unmapped) : query).order("name").order("id").range(start, start + PAGE_SIZE - 1);
+    });
   },
 });
 
 // Vendors with their contracts nested, each contract carrying the four
 // drawdown numbers from contract_balances (committed, received, on order,
 // available) so Contracts and Contract read the same figures. vendorId narrows
-// all four reads to one vendor for its page (#1586).
+// all reads to one vendor for its page (#1586).
 defineQuery({
-  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed and observed lead time and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
+  name: "list_vendors_and_contracts", description: "Vendors, alphabetical, with typed lead time in business days, observed lead time, and each one's contracts and their drawdown (committed, received, on order, available); optionally only one vendor, or vendors whose name contains q",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only vendors whose name contains this text"),
     vendorId: z.string().uuid().optional().describe("Only this vendor"),
   }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
-    let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active").eq("brewery_id", ctx.breweryId);
-    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name)").eq("brewery_id", ctx.breweryId);
-    let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available").eq("brewery_id", ctx.breweryId);
-    let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days").eq("brewery_id", ctx.breweryId);
+    let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
+    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
+    let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("contract_id");
+    let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("vendor_id").order("sent_via");
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
     if (i.vendorId) {
       vendorQuery = vendorQuery.eq("id", i.vendorId);
@@ -178,8 +180,8 @@ defineQuery({
       balanceQuery = balanceQuery.eq("vendor_id", i.vendorId);
       observedQuery = observedQuery.eq("vendor_id", i.vendorId);
     }
-    // Keep completed-order evidence at vendor_lead_times' exact rolling ten;
-    // partial receipts are separate evidence, never added to that average.
+    // Keep recent source history, including date discrepancies excluded from
+    // the observed average. Partial receipts remain separate evidence too.
     const vendorId = i.vendorId;
     const evidenceQuery = vendorId ? Promise.all((["received", "partially_received"] as const).map(status =>
       unwrap(ctx.db.from("purchase_orders")
@@ -188,18 +190,26 @@ defineQuery({
         .not("ordered_on", "is", null).order("ordered_on", { ascending: false }).order("id")
         .order("received_on", { referencedTable: "receipts" }).limit(10)),
     )).then(rows => rows.flat()) : Promise.resolve([]);
-    const [vendors, contracts, balances, observed, evidence] = await Promise.all([
-      unwrap(vendorQuery.order("name")),
-      unwrap(contractQuery.order("created_at")),
-      unwrap(balanceQuery),
-      unwrap(observedQuery),
+    const [vendors, contracts, balances, observed, evidence, discrepancies] = await Promise.all([
+      completeRows("Vendors", start => vendorQuery.range(start, start + PAGE_SIZE - 1)),
+      completeRows("Vendor contracts", start => contractQuery.range(start, start + PAGE_SIZE - 1)),
+      completeRows("Contract balances", start => balanceQuery.range(start, start + PAGE_SIZE - 1)),
+      completeRows("Observed vendor lead times", start => observedQuery.range(start, start + PAGE_SIZE - 1)),
       evidenceQuery,
+      completeRows("Vendor receipt date discrepancies", start => {
+        let query = ctx.db.from("vendor_receipt_date_discrepancies").select("vendor_id", { count: "exact" })
+          .eq("brewery_id", ctx.breweryId);
+        if (vendorId) query = query.eq("vendor_id", vendorId);
+        return query.order("vendor_id").range(start, start + PAGE_SIZE - 1);
+      }),
     ]);
     const balance = new Map((balances ?? []).map((b) => [b.contract_id as string, b]));
     const observedBy = Map.groupBy(observed ?? [], (o) => o.vendor_id as string);
+    const discrepancyVendors = new Set(discrepancies.map(row => row.vendor_id));
     const contractsBy = Map.groupBy(contracts ?? [], (c) => c.vendor_id as string);
     return (vendors ?? []).map((v) => ({
       ...v,
+      receipt_date_discrepancy: discrepancyVendors.has(v.id),
       ...(i.vendorId ? { lead_time_evidence: evidence } : {}),
       // Observed, never stored: n says how weak the evidence is ("14 days (n=3)").
       observed: (observedBy.get(v.id as string) ?? []).map((o) => ({
@@ -209,10 +219,11 @@ defineQuery({
       })),
       contracts: (contractsBy.get(v.id as string) ?? []).map(({ materials, ...c }) => {
         const b = balance.get(c.id as string);
+        if (!b) throw new CommandError("Contracts changed while loading. Reload and try again.", 409, "conflict");
         return {
           ...c, material_name: (materials as unknown as { name: string } | null)?.name ?? null,
-          qty_committed: Number(b?.qty_committed ?? 0), qty_received: Number(b?.qty_received ?? 0),
-          qty_on_order: Number(b?.qty_on_order ?? 0), qty_available: Number(b?.qty_available ?? 0),
+          qty_committed: Number(b.qty_committed), qty_received: Number(b.qty_received),
+          qty_on_order: Number(b.qty_on_order), qty_available: Number(b.qty_available),
         };
       }),
     }));
@@ -232,16 +243,16 @@ defineQuery({
     category: z.enum(MATERIAL_CATEGORIES).optional().describe("Only materials of this kind"),
     defaultVendorId: z.string().uuid().optional().describe("Only materials whose default vendor is this one"),
   }), roles: [...PURCHASING],
-  handler: (ctx, i) => {
+  handler: (ctx, i) => completeRows("Materials", start => {
     let q = ctx.db.from("materials")
-      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active")
-      .eq("brewery_id", ctx.breweryId).order("name");
+      .select("id, name, category, base_uom, purchase_uom, purchase_uom_factor, lot_tracked, default_vendor_id, reorder_point, extract_potential, alpha_acid, pack_name, purchase_unit_cost_cents, active", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).order("name").order("id");
     if (!i.includeInactive) q = q.eq("active", true);
     if (i.q) q = q.regexIMatch("name", escapeRegex(i.q));
     if (i.category) q = q.eq("category", i.category);
     if (i.defaultVendorId) q = q.eq("default_vendor_id", i.defaultVendorId);
-    return unwrap(q);
-  },
+    return q.range(start, start + PAGE_SIZE - 1);
+  }),
 });
 
 // What each material costs per base unit, for the recipe editor's live cost
@@ -285,7 +296,7 @@ defineQuery({
 const poLine = z.object({
   materialId: z.string().uuid(),
   qtyOrdered: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
-  unitCostCents: cents.optional(),
+  unitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25)"),
   contractId: z.string().uuid().optional(),
   expectedLotCode: z.string().trim().optional(),
 });
@@ -356,7 +367,7 @@ defineCommand({
 const receiptCountLine = z.object({
   poLineId: z.string().uuid(), qtyCounted: z.number().nonnegative().multipleOf(0.0001, "A count takes at most four decimal places.").describe("How much was counted, in purchase units"),
   lotCode: z.string().trim().optional(), bestBy: isoDate.optional(),
-  unitCostCents: cents.optional().describe("Actual cost per purchase unit; omitted keeps the PO price on receive or the frozen receipt price on correction"),
+  unitCostCents: priceCents.optional().describe("Actual cost per purchase unit in cents, to at most four decimal places (8.25); omitted keeps the PO price on receive or the frozen receipt price on correction"),
 });
 
 defineCommand({
@@ -400,12 +411,16 @@ defineQuery({
     vendorId: z.string().uuid().optional().describe("Only this vendor's orders"),
   }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
-    let q = ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name)`).eq("brewery_id", ctx.breweryId).order("created_at", { ascending: false });
-    if (!i.includeClosed) q = q.in("status", OPEN_PO_STATUSES);
-    if (i.vendorId) q = q.eq("vendor_id", i.vendorId);
     const [pos, open] = await Promise.all([
-      unwrap(q),
-      unwrap(ctx.db.from("po_open_balances").select("po_id").eq("brewery_id", ctx.breweryId).gt("qty_open", 0)),
+      completeRows("Purchase orders", start => {
+        let q = ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name)`, { count: "exact" }).eq("brewery_id", ctx.breweryId)
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+        if (!i.includeClosed) q = q.in("status", OPEN_PO_STATUSES);
+        if (i.vendorId) q = q.eq("vendor_id", i.vendorId);
+        return q.range(start, start + PAGE_SIZE - 1);
+      }),
+      completeRows("Open purchase order lines", start => ctx.db.from("po_open_balances").select("po_id, po_line_id", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).gt("qty_open", 0).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
     ]);
     const linesOpen = Map.groupBy(open ?? [], (o) => o.po_id as string);
     return (pos ?? []).map(({ vendors, ...po }) => ({
@@ -416,26 +431,35 @@ defineQuery({
 });
 
 // Lines carry ordered / received / open from po_open_balances (derived, never
-// stored) plus the material's name, units and lot tracking, so Receive PO
-// knows which lines ask for a lot; receipts list what has posted so far.
+// stored) plus the material's name, units, pack word and lot tracking, so Receive PO
+// knows which lines ask for a lot and the draft's email names its packs; receipts list what has posted so far.
 defineQuery({
-  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open), and its receipts",
+  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, and each material's pack word), and its receipts",
   input: z.object({ poId: z.string().uuid(), correctionReceiptId: z.string().uuid().optional() }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
     const [po, lines, balances, receipts] = await Promise.all([
       unwrap(ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name, email, qbo_vendor_id, qbo_realm_id)`).eq("brewery_id", ctx.breweryId).eq("id", i.poId).maybeSingle()),
-      unwrap(ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked)").eq("brewery_id", ctx.breweryId).eq("po_id", i.poId)),
-      unwrap(ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open").eq("po_id", i.poId)),
-      unwrap(ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error, receipt_lines(po_line_id, qty_expected, qty_counted, variance, lot_id, material_id, material_name, base_uom, purchase_uom, purchase_uom_factor, purchase_unit_cost_cents, lot_code, lot_received_on, lot_best_by)").eq("po_id", i.poId).order("received_on")),
+      completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select("id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("seq").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("received_on").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     if (!po) throw new CommandError("purchase order not found", 404, "not_found");
+    // Embedded arrays have their own PostgREST cap. Read every line of every revision explicitly.
+    const receiptLines = await inChunks(receipts.map(receipt => receipt.id), ids => completeRows("Receipt lines", start =>
+      ctx.db.from("receipt_lines").select("id, receipt_id, po_line_id, qty_expected, qty_counted, variance, lot_id, material_id, material_name, base_uom, purchase_uom, purchase_uom_factor, purchase_unit_cost_cents, lot_code, lot_received_on, lot_best_by", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("receipt_id", ids).order("seq").range(start, start + PAGE_SIZE - 1)));
+    const linesByReceipt = Map.groupBy(receiptLines, line => line.receipt_id);
+    const receiptSnapshots = receipts.map(receipt => ({ ...receipt, receipt_lines: linesByReceipt.get(receipt.id) ?? [] }));
     const balance = new Map((balances ?? []).map((b) => [b.po_line_id as string, b]));
     const { vendors, ...header } = po;
     const lineById = new Map((lines ?? []).map(line => [line.id as string, line]));
     const correctedBy = new Map((receipts ?? []).filter(r => r.corrects_receipt_id).map(r => [r.corrects_receipt_id as string, r.id as string]));
-    const receiptById = new Map((receipts ?? []).map(receipt => [receipt.id, receipt]));
+    const receiptById = new Map(receiptSnapshots.map(receipt => [receipt.id, receipt]));
     // A replacement receipt describes the same payable, not another vendor bill.
-    const billForReceipt = (receipt: NonNullable<typeof receipts>[number]) => {
+    const billForReceipt = (receipt: typeof receiptSnapshots[number]) => {
       let owner = receipt;
       while (!owner.qbo_bill_request_id && owner.corrects_receipt_id) {
         const previous = receiptById.get(owner.corrects_receipt_id);
@@ -448,14 +472,18 @@ defineQuery({
         qbo_bill_receipt_id: owner.qbo_bill_request_id ? owner.id : null,
       };
     };
-    const correction = i.correctionReceiptId ? receipts?.find(receipt => receipt.id === i.correctionReceiptId) : null;
+    const correction = i.correctionReceiptId ? receiptSnapshots.find(receipt => receipt.id === i.correctionReceiptId) : null;
     if (i.correctionReceiptId && !correction) throw new CommandError("receipt not found", 404, "not_found");
     return {
       ...header, vendor: vendors as unknown as { name: string; email: string | null; qbo_vendor_id: string | null; qbo_realm_id: string | null } | null,
-      lines: (lines ?? []).map(({ materials, ...l }) => ({
-        ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean } | null,
-        qty_received: Number(balance.get(l.id as string)?.qty_received ?? 0), qty_open: Number(balance.get(l.id as string)?.qty_open ?? l.qty_ordered),
-      })),
+      lines: lines.map(({ materials, ...l }) => {
+        const amounts = balance.get(l.id);
+        if (!amounts) throw new CommandError("Purchase order lines changed while loading. Reload and try again.", 409, "conflict");
+        return {
+          ...l, qty_ordered: Number(l.qty_ordered), material: materials as unknown as { name: string; purchase_uom: string; purchase_uom_factor: number; base_uom: string; lot_tracked: boolean; pack_name: PackName | null } | null,
+          qty_received: Number(amounts.qty_received), qty_open: Number(amounts.qty_open),
+        };
+      }),
       correction_receipt: correction ?? null,
       correction_lines: correction?.receipt_lines.map(count => {
         const line = lineById.get(count.po_line_id);
@@ -469,7 +497,7 @@ defineQuery({
             purchase_uom_factor: count.purchase_uom_factor, base_uom: count.base_uom, lot_tracked: Boolean(line?.materials?.lot_tracked) },
         };
       }) ?? [],
-      receipts: (receipts ?? []).map(receipt => ({ ...receipt, ...billForReceipt(receipt), corrected_by_receipt_id: correctedBy.get(receipt.id) ?? null })),
+      receipts: receiptSnapshots.map(receipt => ({ ...receipt, ...billForReceipt(receipt), corrected_by_receipt_id: correctedBy.get(receipt.id) ?? null })),
     };
   },
 });
@@ -479,14 +507,16 @@ defineQuery({
 // vendor and contract, names, and the vendor's typed lead time).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates, and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract; a null vendor or an out-of-reach buy-by cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
-    let q = ctx.db.from("material_requirements")
-      .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id")
-      .eq("brewery_id", ctx.breweryId).order("needed_by").order("material_name");
-    if (i.shortOnly) q = q.gt("short", 0);
-    const rows = await unwrap(q);
+    const rows = await completeRows("Material requirements", start => {
+      let q = ctx.db.from("material_requirements")
+        .select("material_id, material_name, base_uom, purchase_uom, required, projected, on_hand, on_order, short, needed_by, buy_by, out_of_reach, purchase_units_short, vendor_id, vendor_name, lead_time_days, contract_id", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).order("needed_by").order("material_name").order("material_id");
+      if (i.shortOnly) q = q.gt("short", 0);
+      return q.range(start, start + PAGE_SIZE - 1);
+    });
     return (rows ?? []).map((r) => ({
       ...r, required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),

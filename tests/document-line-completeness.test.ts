@@ -58,9 +58,14 @@ describe("document line reads past the row cap", () => {
     const route = await ins("routes", { brewery_id: brewery.id, delivery_date: "2026-12-15", departed_at: "2026-12-15T12:00:00Z" });
     const customerStop = await ins("deliveries", { brewery_id: brewery.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
     const transferStop = await ins("deliveries", { brewery_id: brewery.id, route_id: route.id, stock_transfer_id: transfer.id, stop_no: 2 });
+    const detail = await runCommand("get_stock_transfer", { transferId: transfer.id }, ctx) as { lines: { sku_id: string }[] };
+    expect(new Set(detail.lines.map(line => line.sku_id))).toEqual(new Set(skus.map(sku => sku.id)));
     for (const stop of [customerStop, transferStop]) {
       const { lines } = await runCommand("get_delivery_stop", { deliveryId: stop.id }, ctx) as { lines: { id: string }[] };
       expect.soft(new Set(lines.map(line => line.id)).size).toBe(LINES);
     }
+    // The transfer's lines were inserted in SKU order, and its stop reads them back that way across the page boundary.
+    const transferLines = await runCommand("get_delivery_stop", { deliveryId: transferStop.id }, ctx) as { lines: { name: string }[] };
+    expect(transferLines.lines.map(line => line.name)).toEqual(skus.map(sku => sku.name));
   }, 30_000);
 });

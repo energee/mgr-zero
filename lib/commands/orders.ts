@@ -8,6 +8,7 @@ import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, t
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
+import { orderLineCents } from "@/lib/mgr/order-view";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
@@ -99,6 +100,7 @@ defineCommand({
   // The RPC owns which one the order's status needs; here a caller only learns it sent neither.
   input: z.object({
     orderId: z.string().uuid(),
+    expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
     // A uuid in two letter cases is one SKU, as the RPC compares them.
@@ -106,6 +108,7 @@ defineCommand({
   }).refine(i => i.reasonCode !== undefined || (i.reason ?? "").length > 0, { path: ["reason"], message: "Give a reason or a reason code" }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("adjust_order_lines", {
     p_order: i.orderId, p_lines: toLines(i.lines), p_reason: i.reason ?? null, p_request_id: execution.requestId, p_reason_code: i.reasonCode,
+    p_expected_lines: i.expectedLines,
   })),
 });
 
@@ -153,7 +156,7 @@ defineCommand({
   compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to close"), signedBy: z.string().trim().optional(),
-    refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().int().positive().describe("Whole units of this line the customer refused") })).default([]),
+    refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units refused, to two decimal places; kegs must be whole") })).default([]),
     // Compatibility only: SQL replays completed old closed refusals, then rejects fresh ones.
     reason: z.enum([...REFUSAL_REASONS, "closed"]).optional().describe("Why goods were refused; closed only replays an old request"),
     note: z.string().optional(), transferRefused: z.boolean().default(false),
@@ -349,11 +352,11 @@ defineQuery({
     const price = new Map(prices.map(p => [p.sku_id, p.unit_price_cents]));
     const rows = costs;
     const cost_cents = rows.reduce((n, r) => n + Number(r.cost_cents), 0);
-    const revenue_cents = rows.reduce((n, r) => n + Number(r.qty) * (price.get(r.sku_id) ?? 0), 0);
+    const revenue_cents = rows.reduce((n, r) => n + orderLineCents(Number(r.qty), price.get(r.sku_id) ?? 0), 0);
     const uncosted_qty = rows.reduce((n, r) => n + Number(r.uncosted_qty), 0);
     // A partial cost must never read as a full one, so any uncosted unit withholds the margin.
     const margin_pct = uncosted_qty > 0 || revenue_cents <= 0 ? null : Math.round((revenue_cents - cost_cents) / revenue_cents * 1000) / 10;
-    return { cost_cents: Math.round(cost_cents), revenue_cents: Math.round(revenue_cents), uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
+    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
   },
 });
 
@@ -367,7 +370,8 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
       completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
-      unwrap(ctx.db.from("order_events").select().eq("order_id", i.orderId).order("created_at")),
+      completeRows("Order history", start => ctx.db.from("order_events").select("*", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.from("shipments").select("*, deliveries(outcome), invoices(id, invoice_no)").eq("order_id", i.orderId).maybeSingle()),
       completeRows("Order deposits", start => ctx.db.from("order_deposit_lines")
         .select("id, order_line_id, description, qty_ordered, unit_price_cents, amount_cents", { count: "exact" })

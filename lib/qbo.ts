@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { oauthState, sha256 } from "@/lib/hash";
-import { canRun, CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
+import { canRun, CommandError, UncertainCommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { consumeAdmission } from "@/lib/commands/admission";
 import {
@@ -586,7 +586,7 @@ export async function postReceiptBill(ctx: Ctx, receiptId: string, requestId: st
     let found = await client.findReceiptBill(realmId, providerRequestId, requestBody, tokens.accessToken)
       .catch((error: unknown) => {
         console.error("qbo_receipt_bill_failed", integrationFailureCause(error, stage));
-        throw new CommandError(outcomeUnknown, 409, "conflict");
+        throw new UncertainCommandError(outcomeUnknown, 409, "conflict");
       });
     if (!found.ok && found.status === 401) {
       tokens = await refreshQboCredentials(ctx, client, tokens);
@@ -595,13 +595,13 @@ export async function postReceiptBill(ctx: Ctx, receiptId: string, requestId: st
       found = await client.findReceiptBill(realmId, providerRequestId, requestBody, tokens.accessToken)
         .catch((error: unknown) => {
           console.error("qbo_receipt_bill_failed", integrationFailureCause(error, stage));
-          throw new CommandError(outcomeUnknown, 409, "conflict");
+          throw new UncertainCommandError(outcomeUnknown, 409, "conflict");
         });
     }
     if (found.ok && found.remoteId) return record(found.remoteId, null, { Id: found.remoteId });
     if (!found.ok) {
       console.error("qbo_receipt_bill_failed", integrationFailureCause({ name: "Error", status: found.status }, stage));
-      throw new CommandError(outcomeUnknown, 409, "conflict");
+      throw new UncertainCommandError(outcomeUnknown, 409, "conflict");
     }
   }
   // Replays use the frozen company, request id and bytes, including after an uncertain POST.
@@ -614,7 +614,7 @@ export async function postReceiptBill(ctx: Ctx, receiptId: string, requestId: st
       console.error("qbo_receipt_bill_failure_record_failed", integrationFailureCause(recordError, "receipt_bill_failure_record"));
     });
     if (error instanceof CommandError) throw error;
-    throw new CommandError(outcomeUnknown, 409, "conflict");
+    throw new UncertainCommandError(outcomeUnknown, 409, "conflict");
   });
   // Keep success recording outside the transport catch: a failed commit is not a rejection.
   if (created.ok) return record(created.remoteId, null, created.response);
@@ -625,7 +625,8 @@ export async function postReceiptBill(ctx: Ctx, receiptId: string, requestId: st
   await record(null, message, {}, created.definitive).catch((recordError: unknown) => {
     console.error("qbo_receipt_bill_failure_record_failed", integrationFailureCause(recordError, "receipt_bill_failure_record"));
   });
-  throw new CommandError(message, created.definitive ? 400 : 409, created.definitive ? "validation_error" : "conflict");
+  if (created.definitive) throw new CommandError(message, 400, "validation_error");
+  throw new UncertainCommandError(message, 409, "conflict");
 }
 
 export async function syncQboInvoices(ctx: Ctx, requestId: string, client: QboOAuthClient) {
