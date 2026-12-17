@@ -181,8 +181,11 @@ reviews block publication; a successful review is not a guarantee of accuracy.
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An unsupported citation gets one read-only retry
 for just the affected changes. The summary identifies each by number and
-lists the missing evidence, not the source or reviewer text. The retry
-must read the sources again and verify every citation for those changes.
+lists the missing evidence, not the source or reviewer text. The private
+retry checklist points to tracked implementation files and line numbers
+where the quoted text was found. An unmatched quote gets no line number.
+These hints never count as reads. The retry must read the sources again
+and verify every citation for those changes.
 Verified corrections from the first pass carry forward. A second evidence
 failure blocks publication. This retry does not spend a writer repair.
 
