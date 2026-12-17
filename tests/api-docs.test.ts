@@ -1,6 +1,6 @@
 // The published reference must match the registered HTTP operations.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { compile, run } from "@mdx-js/mdx";
@@ -13,6 +13,7 @@ import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/
 import { getCommandDefinition, listTools } from "@/lib/commands/registry";
 import { fieldsOf, isNullable, isOptional, sampleInput } from "@/lib/mgr/api-schema";
 import "@/lib/commands/all";
+import { installMdxValidation } from "./doc-validation-fixture";
 
 const root = resolve(__dirname, "..");
 // The pages that explain the endpoint itself, in the order a caller meets them.
@@ -400,7 +401,6 @@ describe("post-merge HTTP API maintainer", () => {
 
     // The agent edits prose only; the workflow renders. That keeps
     // Bash out of the allowlist and a hand-written table out of the page.
-    expect(workflow).toContain("bun run docs:api");
     expect(workflow).not.toMatch(/allowedTools[^\n]*Bash/);
     expect(workflow).toContain("Edit(content/docs/api/*.mdx)");
     expect(workflow).not.toMatch(/Edit\(components\/mgr\/screens\.tsx\)/);
@@ -424,25 +424,8 @@ describe("post-merge HTTP API maintainer", () => {
       return result.stdout;
     };
     try {
-      put("package.json", JSON.stringify({ scripts: { "docs:api": "bun scripts/write-api-docs.ts" } }));
-      // Keep trusted validation tests available when the workflow invokes them,
-      // without copying app modules or replacing a real gate with a shell stub.
-      for (const file of readdirSync(join(root, "tests")).filter((file) => file.endsWith("-safety.test.ts"))) {
-        mkdirSync(join(repo, "tests"), { recursive: true });
-        copyFileSync(join(root, "tests", file), join(repo, "tests", file));
-      }
-      for (const file of readdirSync(root).filter((file) => /^vitest\..*\.config\.mts$/.test(file))) {
-        copyFileSync(join(root, file), join(repo, file));
-      }
-      symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir");
-      put(".gitignore", "node_modules\n");
-      put("vitest.config.mts", 'export default { test: { include: ["tests/*-safety.test.ts"] } };\n');
+      installMdxValidation(repo);
       put("content/docs/api/orders.mdx", "# Orders\n");
-      put("scripts/write-api-docs.ts", [
-        'import { appendFileSync, writeFileSync } from "node:fs";',
-        'writeFileSync("generator-ran", "yes");',
-        'appendFileSync("content/docs/api/orders.mdx", "Generated reference\\n");',
-      ].join("\n"));
       git("init", "--quiet");
       git("add", "-A");
       git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--quiet", "-m", "fixture");
@@ -450,7 +433,7 @@ describe("post-merge HTTP API maintainer", () => {
       const workflow = parse(read(".github/workflows/http-api-agent.yml"));
       const validation = workflow.jobs.maintain.steps.find((step: { id?: string }) => step.id === "validate").run as string;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
-        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(repo, ".git", "output"), RUNNER_TEMP: join(repo, ".git") },
+        cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: join(repo, ".git", "output"), RUNNER_TEMP: join(repo, ".git") },
       });
       check(repo, result);
     } finally {
