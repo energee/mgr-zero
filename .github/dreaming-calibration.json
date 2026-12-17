@@ -109,5 +109,53 @@
       { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
       { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
     ]
+  },
+  {
+    "name": "Duplicate taproom variance formatting",
+    "commit": "84ead7abbfe223b296e31404473d4f1cb278b927",
+    "path": "taproom-today.ts",
+    "source": "lib/mgr/taproom-today.ts",
+    "range": [1, 28],
+    "lines": [12],
+    "rules": ["DUP-001", "DUP-002", "DUP-003"],
+    "severity": "P3",
+    "context": [
+      { "path": "taproom-variance-view.ts", "source": "lib/mgr/taproom-variance-view.ts", "range": [1, 5], "lines": [4] },
+      { "path": "weekly-count.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [12, 15] },
+      { "path": "weekly-comparison.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [77, 77] },
+      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 18] },
+      { "path": "variance-test.ts", "source": "tests/taproom-variance-view.test.ts", "range": [8, 14] }
+    ]
+  },
+  {
+    "name": "Conflicting portal invoice statuses",
+    "commit": "fc0bbc8912777852b65b7da3c0d2b0d120ae17c0",
+    "path": "portal-invoices-view.ts",
+    "source": "lib/mgr/portal-invoices-view.ts",
+    "range": [26, 75],
+    "lines": [46, 47, 58, 59, 60, 61, 62, 63, 67, 70],
+    "rules": ["CON-004", "CON-008", "DUP-002", "ARC-004"],
+    "severity": "P2",
+    "context": [
+      { "path": "portal-invoice-view.ts", "source": "lib/mgr/portal-invoice-view.ts", "range": [45, 103], "lines": [78, 79] },
+      { "path": "invoice-state.ts", "source": "lib/mgr/invoice-state.ts", "range": [1, 18] },
+      { "path": "invoice-columns.ts", "source": "lib/commands/portal.ts", "range": [27, 28] },
+      { "path": "invoice-list.ts", "source": "lib/commands/portal.ts", "range": [211, 216] },
+      { "path": "invoice-detail.ts", "source": "lib/commands/portal.ts", "range": [260, 269] },
+      { "path": "invoice-test.ts", "source": "tests/commands-portal.test.ts", "range": [593, 608] }
+    ]
+  },
+  {
+    "name": "Report vs loss precision",
+    "control": true,
+    "commit": "5a02d216b80cf60552a14a9a9bb536e4163a15d3",
+    "path": "volume.ts",
+    "source": "lib/volume.ts",
+    "range": [23, 28],
+    "context": [
+      { "path": "removals.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [37, 37] },
+      { "path": "monthly-report.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [61, 64] },
+      { "path": "volume-test.ts", "source": "tests/volume.test.ts", "range": [44, 59] }
+    ]
   }
 ]
