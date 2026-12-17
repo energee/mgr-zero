@@ -25,7 +25,7 @@ import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
-import { batchRunsFilter, brandNames } from "./packaging";
+import { batchPackagingSummary, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
@@ -961,24 +961,15 @@ async function startedFrom(ctx: Ctx, batchId: string) {
   return { batch_id: source.id, batch_no: source.batch_no, brand_name: source.intended_brand_id ? brands.get(source.intended_brand_id) ?? null : null, bbl: start.bbl, at: start.at };
 }
 
-/** The distinct brands of a batch's packaging runs that are not cancelled: the runs private.batch_packaged counts,
- *  drawn from one of its tanks or (history) naming the batch. Empty while the batch is unpackaged. */
-async function packagingBrandIds(ctx: Ctx, batchId: string) {
-  const filter = await batchRunsFilter(ctx, batchId);
-  const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select("brand_id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).is("cancelled_at", null).or(filter).order("id").range(start, start + PAGE_SIZE - 1));
-  return [...new Set(runs.map(run => run.brand_id))];
-}
-
 defineQuery({
-  name: "get_brew_day", description: "One batch, with its intended brand's name, and the occupancy it is currently sitting in (the oldest open one when split across tanks): the vessel's name and initial_bbl, the knockout volume that opened it, which is 0 for an occupancy opened by a transfer, where the beer arrives as the transfer; startedFrom is null for a brewed batch, and for a batch with no brew record that started from a transfer (split_batch, or record_cellar_transfer with toBatchId) it names the source batch of the first transfer in (batch_id, batch_no, brand_name), the bbl transferred in from other batches, and at, when the first arrived; closed_at is set once the batch is completed; then writeOffBbl is the barrels its completion wrote off as loss (null when none) and packagedBbl the barrels its closed packaging runs packaged (both null before completion); packagingBrandIds lists the distinct brands of its packaging runs that are not cancelled (empty while unpackaged)",
+  name: "get_brew_day", description: "One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. On completion, closed_at is set, writeOffBbl is the loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const batch = await unwrap(ctx.db.from("batches")
       .select("id, batch_no, intended_brand_id, recipe_version_id, planned_on, planned_bbl, brewed_on, closed_at, cancelled_at, completion_adjustment_id, note")
       .eq("brewery_id", ctx.breweryId).eq("id", i.batchId).maybeSingle());
     if (!batch) throw new CommandError("batch not found", 404, "not_found");
-    const [vessels, brands, from, writeOff, balance, packagingBrands] = await Promise.all([
+    const [vessels, brands, from, writeOff, balance, packaging] = await Promise.all([
       openVessels(ctx, [i.batchId]),
       brandNames(ctx, [batch.intended_brand_id]),
       // An unbrewed plan has no tank, so nothing was transferred in.
@@ -986,13 +977,14 @@ defineQuery({
       // complete_batch records its write-off as one negative loss adjustment, named by completion_adjustment_id.
       batch.completion_adjustment_id ? unwrap(ctx.db.from("volume_adjustments").select("bbl")
         .eq("brewery_id", ctx.breweryId).eq("id", batch.completion_adjustment_id).single()) : null,
-      // The packaged figure is the database's batch balance; the completion preview refuses a completed batch (#1480).
+      // The balance counts frozen production movements, not imported lots (#1480).
       batch.closed_at ? unwrap(ctx.db.rpc("get_batch_volume_balance", { p_brewery: ctx.breweryId, p_batch: i.batchId })) : null,
-      packagingBrandIds(ctx, i.batchId),
+      batchPackagingSummary(ctx, i.batchId),
     ]);
     const brand_name = batch.intended_brand_id ? brands.get(batch.intended_brand_id) ?? null : null;
     return { batch: { ...batch, brand_name }, occupancy: vessels.get(i.batchId)?.[0] ?? null, startedFrom: from, writeOffBbl: writeOff ? -Number(writeOff.bbl) : null,
-      packagedBbl: balance ? Number((balance as { packagedBbl: number }).packagedBbl) : null, packagingBrandIds: packagingBrands };
+      packagedBbl: balance && packaging.importedBbl !== undefined ? balance.packagedBbl + packaging.importedBbl : null,
+      packagingBrandIds: packaging.brandIds };
   },
 });
 

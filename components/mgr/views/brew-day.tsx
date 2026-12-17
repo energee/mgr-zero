@@ -3,7 +3,10 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
 import { recipeTitle, sentenceCase } from "@/lib/mgr/labels";
-import { bblExact } from "@/lib/volume";
+import { bblExact, formatVolume } from "@/lib/volume";
+import { runNo } from "@/lib/mgr/doc-no";
+import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
+import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
@@ -18,6 +21,33 @@ import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
 export const processFields = [["preBoilBbl", "Pre-boil barrels"], ["boilMinutes", "Boil minutes"], ["whirlpoolMinutes", "Whirlpool minutes"], ["whirlpoolTempF", "Whirlpool °F"], ["whirlpoolRestMinutes", "Whirlpool rest minutes"], ["knockoutTempF", "Knockout °F"], ["mashWaterGal", "Mash water gallons"], ["spargeWaterGal", "Sparge water gallons"], ["targetMashPh", "Mash pH"]] as const;
 
 import { PlanCancelled } from "./plan-actions";
+
+function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packagingRuns"]> }) {
+  return <>
+    {E.ttl("Packaging history")}
+    {!runs.length ? E.polite("No packaging runs yet.") : <RecordTable
+      headers={["Run", "Date", "Status", "Packages", "Packaged", "Lot"]}
+      align={["l", "l", "l", "l", "r", "l"]}
+      sortable={false}
+      rows={runs.toSorted((a, b) => (b.packaged_on ?? b.planned_on).localeCompare(a.packaged_on ?? a.planned_on)).map(run => {
+        const closed = Boolean(run.closed_at);
+        const status = closed ? "Closed" : run.started_at ? "Started" : "Scheduled";
+        const date = closed ? run.packaged_on : run.planned_on;
+        const quantities = run.formats.map(output => {
+          const qty = closed ? output.qty_actual : output.qty_planned;
+          return qty === null ? `${output.format}: not recorded` : `${qty} × ${output.format}`;
+        }).join(" · ");
+        const bbl = closed && run.formats.length ? packagedBbl(run.formats) : undefined;
+        return {
+          key: run.id, href: run.href,
+          cells: [runNo(run.run_no), date && formatDate(date), status,
+            !closed && quantities ? `Planned: ${quantities}` : quantities,
+            bbl === undefined ? null : formatVolume(bbl), run.lot_code],
+        };
+      })}
+    />}
+  </>;
+}
 
 /** `actions` are a recorded batch's cellar verbs for its open occupancy (Reading, Transfer, Addition,
  *  Complete batch), drawn first so the batch page is not a dead end (#1508). */
@@ -51,9 +81,10 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {E.fld(model.startedFrom ? "Started on" : "Brewed on", model.brewedOn ? formatDate(model.brewedOn) : "Unavailable")}
       {model.completion && <>
         {E.fld("Completed", model.completion.on)}
-        {E.fld("Packaged", bblExact(model.completion.packagedBbl, 8))}
+        {E.fld("Packaged", model.completion.packagedBbl === null ? "Unknown" : bblExact(model.completion.packagedBbl, 8))}
         {E.fld("Written off as loss", model.completion.writeOffBbl === null ? "None" : bblExact(model.completion.writeOffBbl, 8))}
       </>}
+      {model.packagingRuns && <PackagingHistory runs={model.packagingRuns} />}
       {!(model.records?.length) && E.note(model.startedFrom
         ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from."
         : "Historical frozen brew sheet unavailable. This brew predates confirmed material records.")}
