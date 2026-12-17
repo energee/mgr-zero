@@ -14,5 +14,5 @@
     "shared-controls": ["components/mgr/e.tsx", ".agents/ARCHITECTURE.md"],
     "open-drift": [".agents/DRIFT.md", ".agents/ARCHITECTURE.md"]
   },
-  "limit": 5
+  "limit": 20
 }
