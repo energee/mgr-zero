@@ -13,7 +13,8 @@
 -- - private.ensure_brand_label makes or returns a brand's label material.
 -- - private.replace_packaging_run_outputs calls it for each can output.
 -- - set_brewery_operating_defaults gains the label values, p_set_label and
---   the two break values.
+--   the two break values; a new label price reaches label items still at the
+--   old one.
 -- - public.sku_packaging_materials: a SKU's format_bom rows plus its label.
 --   packaging_material_plan, material_requirements (gaining label), close and
 --   output-correction cost read it; lock_packaging_materials also locks brands;
@@ -107,16 +108,20 @@ end $$;
 -- p_set_label keeps all four, and its idempotency payload is the one it had
 -- before. A break needs both its values and a price below the label price.
 -- Setting the vendor where there was none labels every brand already on an
--- open can run. Saving the label takes the cellar lock schedule_packaging_run
--- and update_packaging_run take, so a run planned at the same moment either
--- sees the new vendor or is seen by the backfill.
+-- open can run. Saving a different label price moves every label item still
+-- at the old price (the same price / 1000.0 ensure_brand_label wrote) to the
+-- new one; a hand-typed price differs, so it stays. A null old or new price
+-- (first price, or the vendor cleared) moves nothing. Saving the label takes
+-- the cellar lock schedule_packaging_run and update_packaging_run take, so a
+-- run planned at the same moment either sees the new vendor or is seen by the
+-- backfill.
 drop function public.set_brewery_operating_defaults(uuid,integer,uuid,integer);
 create function public.set_brewery_operating_defaults(
   p_brewery uuid, p_reading_due_hours integer, p_request_id uuid, p_days_to_package integer default null,
   p_label_vendor uuid default null, p_label_price_per_1000_cents integer default null, p_set_label boolean default false,
   p_label_break_qty integer default null, p_label_break_price_per_1000_cents integer default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_replay jsonb; v_had_vendor boolean;
+declare v_replay jsonb; v_had_vendor boolean; v_old_price integer;
 begin
   perform public.assert_chat_admin(p_brewery);
   v_replay := private.claim_command_request(p_brewery, 'set_brewery_operating_defaults', p_request_id,
@@ -139,7 +144,8 @@ begin
   if p_set_label then
     perform private.lock_cellar_workflow(p_brewery);
   end if;
-  select label_vendor_id is not null into v_had_vendor from public.breweries where id = p_brewery for no key update;
+  select label_vendor_id is not null, label_price_per_1000_cents into v_had_vendor, v_old_price
+  from public.breweries where id = p_brewery for no key update;
   update public.breweries set fermentation_reading_due_hours = p_reading_due_hours,
     days_to_package = coalesce(p_days_to_package, days_to_package),
     label_vendor_id = case when p_set_label then p_label_vendor else label_vendor_id end,
@@ -147,6 +153,12 @@ begin
     label_break_qty = case when p_set_label then p_label_break_qty else label_break_qty end,
     label_break_price_per_1000_cents = case when p_set_label then p_label_break_price_per_1000_cents else label_break_price_per_1000_cents end
   where id = p_brewery;
+  if p_set_label and v_old_price <> p_label_price_per_1000_cents then
+    update public.materials m set purchase_unit_cost_cents = p_label_price_per_1000_cents / 1000.0
+    from public.brands b
+    where b.brewery_id = p_brewery and b.label_material_id = m.id
+      and m.brewery_id = p_brewery and m.purchase_unit_cost_cents = v_old_price / 1000.0;
+  end if;
   if p_set_label and p_label_vendor is not null and not v_had_vendor then
     perform private.ensure_brand_label(p_brewery, open_can.brand_id)
     from (select distinct r.brand_id

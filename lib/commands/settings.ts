@@ -220,7 +220,7 @@ defineCommand({
   input: z.object({
     readingDueHours, daysToPackage: z.number().int().min(1).max(120).optional().describe("Days from brewing (or the planned brew date) to projected packaging; omit to keep the current value"),
     labelVendorId: z.string().uuid().nullable().optional().describe("The vendor that prints the labels; null is None"),
-    labelPricePer1000Cents: cents.nullable().optional().describe("What 1,000 labels cost, in whole cents; required with a vendor"),
+    labelPricePer1000Cents: cents.nullable().optional().describe("What 1,000 labels cost, in whole cents; required with a vendor. A new price moves every label item still at the old one; a hand-typed item price is kept"),
     labelBreakQty: z.number().int().min(1).max(PG_INT_MAX).nullable().optional().describe("An order of this many labels or more uses the break price; null with a null break price means no break"),
     labelBreakPricePer1000Cents: cents.nullable().optional().describe("The break price per 1,000 labels, in whole cents, below the label price"),
   }).refine((i) => {

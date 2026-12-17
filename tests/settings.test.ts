@@ -4,7 +4,8 @@
 // what a person sees and types. The brewery setter is admin-only, the personal
 // one is any staff role, and neither reaches another brewery.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, sql } from "./helpers";
+import { admin, makeBrewery, makeStaffCtx, seedCatalog, sql } from "./helpers";
+import { fixture, saveLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -228,5 +229,63 @@ describe("label settings", () => {
     const names = async (input: object) => ((await runCommand("list_vendors", input, owner)) as { name: string }[]).map((v) => v.name);
     expect(await names({ active: true })).toEqual(["Northside Labels"]);
     expect(await names({})).toEqual(["Northside Labels", "Old Labels"]);
+  });
+});
+
+// A label item takes the label price when it is made. Saving a different label
+// price moves every label item still at the old one; a hand-typed price stays.
+describe("a label price change reaches existing label items", () => {
+  const priceOf = async (materialId: string) => {
+    const row = await admin.from("materials").select("purchase_unit_cost_cents").eq("id", materialId).single();
+    expect(row.error).toBeNull();
+    return Number(row.data!.purchase_unit_cost_cents);
+  };
+  const prices = (ids: string[]) => Promise.all(ids.map(priceOf));
+  const track = async (f: Fixture, beer: string) => {
+    const { brandId } = await seedCatalog(f.brewery.id, { product: beer, sku: `${beer} case` });
+    return (await runCommand("track_brand_labels", { brandId }, f.owner) as { materialId: string }).materialId;
+  };
+  // Lantern and Harbor IV at $82.50 per 1,000 (8.25 a label); Bird #3 typed by hand at 7.9.
+  const threeLabels = async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const ids = [await track(f, "Lantern"), await track(f, "Harbor IV"), await track(f, "Bird #3")];
+    const typed = await admin.from("materials").update({ purchase_unit_cost_cents: 7.9 }).eq("id", ids[2]);
+    expect(typed.error).toBeNull();
+    return { f, ids };
+  };
+
+  it("moves the items still at the old price and keeps the hand-typed one", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+  });
+
+  it("changes nothing when the price is saved unchanged, even with a new break", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, f.vendorId, 8250, { qty: 10000, pricePer1000Cents: 7500 });
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  it("leaves another brewery's label items at their price", async () => {
+    const { f } = await threeLabels();
+    const other = await fixture();
+    await saveLabel(other, other.vendorId, 8250);
+    const otherLabel = await track(other, "Lantern");
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await priceOf(otherLabel)).toBe(8.25);
+  });
+
+  it("changes nothing when the label vendor is cleared", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, null, null);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  it("changes nothing when a price is set where there was none", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, null, null);
+    await saveLabel(f, f.vendorId, 7500);
+    expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
   });
 });
