@@ -88,6 +88,47 @@ return `invalid_input` without changing lines or reservations. Retry a saved
 request with its original input and request ID, including the original reason
 spacing. Completed historical requests replay before this new-write validation.
 
+### Place and ship a wholesale order [#wholesale-walkthrough]
+
+Run these steps in order. Each call is a `POST /api/command` with the same
+`breweryId`. Generate a `requestId` once per write, and reuse it only when
+you retry that same write. A new `requestId` for an unchanged `create_order`
+makes a second order.
+
+1. **Create the draft.** `create_order` (Admin or Sales). Send `kind`
+   `"wholesale"`, `fromLocationId`, `customerId`, and `lines` as
+   `{ skuId, qty }` objects. Add `requestedShipDate` as `YYYY-MM-DD` when the
+   customer needs a date. The result is `{ order_id }`.
+2. **Read the line IDs.** `get_order` (Admin, Sales or Warehouse) with
+   `orderId`. Keep each line's `id`. `record_pick` and `ship_order` name lines
+   by that ID.
+3. **Submit.** `submit_order` (Admin or Sales) with `orderId`. The order is
+   `submitted` and holds no stock yet.
+4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. It creates
+   the allocations and returns `{ order_id, warnings }`. A warning means a
+   SKU's available-to-promise went below zero. The order still confirms, so
+   check the warnings before you pick.
+5. **Pick.** `record_pick` (Admin or Warehouse) with `orderId` and `picks` as
+   `{ lineId, qty }` objects. Send a count for every line. The order becomes
+   `picked` when every line has a count. A line ID that belongs to another
+   order, or to a deleted line, returns `409 conflict`, and no count is saved.
+6. **Ship.** `ship_order` (Admin or Warehouse) with `orderId` and `ship` as
+   `{ lineId, qty }` objects. Every line needs a picked count, or the call is
+   refused. A wholesale line shipped below its picked count needs
+   `shortReason`. Add `carrier` and `tracking` when you have them. The default
+   `invoiceTiming` is `"now"`, which invoices in the same transaction. The
+   result is `{ order_id, invoice_id }`. With `invoiceTiming` set to
+   `"on_delivery"`, `invoice_id` is `null` until `confirm_delivery` invoices
+   the shipped quantities.
+
+To cancel before shipping, call `cancel_order` (Admin or Sales) with
+`orderId` and a `reason` that has text other than spaces. It releases the
+allocations. A shipped order cannot be cancelled.
+
+If a step times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
+send the identical input with the same `requestId`. The
+[retry rules](/docs/api#idempotency) explain the other cases.
+
 {/* ops:orders */}
 
 ## adjust_order_lines [#adjust_order_lines]
