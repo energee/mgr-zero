@@ -58,7 +58,10 @@ authenticated to preview without writes. `GITHUB_REPOSITORY=owner/name`
 selects a repository; `DEFAULT_BRANCH` defaults to `main`. Publish through
 the workflow so competing runs share its concurrency group. For a one-time
 bootstrap before installing the workflow, a repository owner can append
-`--publish` while no other writer is active. GitHub has no atomic issue-body
+`--publish` while no other writer is active. Discovery accepts Actions and
+the repository owner. For an organization, let Actions create the issue or
+set `dashboard.bootstrapAuthor` to the bootstrapping member's GitHub login.
+GitHub has no atomic issue-body
 compare-and-swap. The publisher rereads the issue before writing and refuses
 conflicting generated changes. A failed read leaves the previous report in place.
 

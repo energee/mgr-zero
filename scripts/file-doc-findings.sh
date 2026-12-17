@@ -46,7 +46,9 @@ fi
 # Paginate both states without GitHub search's result cap. Do not depend on a
 # label: removing it or editing severity must not create a second identity.
 issues=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
-  | jq '[.[][] | select(has("pull_request") | not) | select(.title | startswith("Docs gap: ")) | {number,title,state}]')
+  | jq --arg owner "${GITHUB_REPOSITORY%/*}" '[.[][] | select(has("pull_request") | not)
+    | select(.user.login == "github-actions[bot]" or .user.login == $owner)
+    | select(.title | startswith("Docs gap: ")) | {number,title,state}]')
 
 while IFS=$'\t' read -r category area severity; do
   prefix="Docs gap: $category / $area"

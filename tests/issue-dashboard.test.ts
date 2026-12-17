@@ -70,11 +70,13 @@ for (let i = 2; i < args.length; i++) {
 const method = args[args.indexOf("--method") + 1];
 if (endpoint === "search/issues") {
   let items = state.listsLagCreation ? [] : state.issues.filter(issue => issue.body.includes("issue-dashboard:health") && !state.searchHidden?.includes(issue.number));
+  const authors = fields.q.split(" ").filter(word => word.startsWith("author:")).map(word => word.slice(7));
+  if (authors.length) items = items.filter(issue => authors.includes(issue.user.login === "github-actions[bot]" ? "app/github-actions" : issue.user.login));
   if (fields.q.includes("is:open")) items = items.filter(issue => issue.state === "open");
   if (fields.q.includes("is:closed")) items = items.filter(issue => issue.state === "closed");
-  output({ total_count: state.totalCount ?? items.length, incomplete_results: state.incomplete ?? false, items });
+  output({ total_count: state.totalCount ?? items.length, incomplete_results: state.incomplete ?? false, items: items.slice(0, 100) });
 } else if (endpoint.startsWith("repos/example/brewery/issues?")) {
-  output(state.listsLagCreation ? [] : [...state.issues].sort((a, b) => b.number - a.number).slice(0, 100));
+  output(state.listsLagCreation ? [] : [...state.issues].sort((a, b) => b.number - a.number).slice(0, 10));
 } else if (endpoint === "repos/example/brewery/issues" && method === "POST") {
   const number = Math.max(0, ...state.issues.map(issue => issue.number)) + 1;
   const issue = { number, ...fields, state: "open", html_url: "https://github.com/example/brewery/issues/" + number, user: { login: "github-actions[bot]" }, author_association: "NONE" };
@@ -164,7 +166,7 @@ describe("issueDashboard", () => {
   });
 
   it("recovers the same old, closed, renamed, unpinned issue created by a human owner", async () => {
-    const old = fixture(1, { title: "Renamed dashboard", state: "closed", user: { login: "owner" }, author_association: "OWNER" });
+    const old = fixture(1, { title: "Renamed dashboard", state: "closed", user: { login: "example" }, author_association: "OWNER" });
     const later = Array.from({ length: 100 }, (_, i) => fixture(i + 2, { title: "Unrelated", body: "Other work" }));
     setState({ issues: [old, ...later], pinned: [] });
     const render = vi.fn(async () => "Recovered");
@@ -177,7 +179,7 @@ describe("issueDashboard", () => {
 
   it("accepts an org member's initial dashboard without admin-read API permissions", async () => {
     setState({ issues: [fixture(42, { user: { login: "maintainer" }, author_association: "MEMBER" })], pinned: [42] });
-    await issueDashboard(repo, spec, async () => "Updated by automation", true);
+    await issueDashboard(repo, { ...spec, bootstrapAuthor: "maintainer" }, async () => "Updated by automation", true);
     expect(state().issues[0].body).toContain(block("Updated by automation"));
     expect(calls().some(args => args.some(arg => arg.includes("collaborators")))).toBe(false);
   });
@@ -303,6 +305,19 @@ describe("issueDashboard", () => {
       return "New";
     }, true)).rejects.toThrow(/identity changed/);
     expect(mutations()).toEqual([]);
+  });
+
+  it.each([true, false])("updates the trusted dashboard beyond a page of lookalikes (pinned: %s)", async pinned => {
+    const original = fixture(1);
+    const lookalikes = Array.from({ length: 105 }, (_, i) => fixture(i + 2, {
+      user: { login: "outsider" }, author_association: "NONE", state: "closed",
+    }));
+    setState({ issues: [original, ...lookalikes], pinned: pinned ? [1] : [] });
+    expect(await issueDashboard(repo, spec, async () => "Current", true)).toBe(original.html_url);
+    const updated = state();
+    expect(updated.pinned).toEqual([1]);
+    expect(updated.issues[0].body).toContain(block("Current"));
+    expect(updated.issues.slice(1)).toEqual(lookalikes);
   });
 
   it("does not adopt an outsider's spoofed dashboard or a pull request", async () => {

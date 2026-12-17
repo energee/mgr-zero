@@ -34,7 +34,7 @@ async function api<T>(endpoint: string, fields: Record<string, string> = {}, met
  */
 export async function issueDashboard(
   repo: string,
-  spec: { id: string; title: string },
+  spec: { id: string; title: string; bootstrapAuthor?: string },
   render: (previous: string | undefined) => Promise<string>,
   publish: boolean,
 ): Promise<string> {
@@ -63,14 +63,16 @@ export async function issueDashboard(
     return { issue, before: body.slice(0, contentStart), generated: body.slice(contentStart, contentEnd), after: body.slice(contentEnd) };
   }
 
+  const [owner, name] = repo.split("/");
+  const bootstrap = spec.bootstrapAuthor ?? owner;
+  if (!/^[a-zA-Z0-9-]+$/.test(bootstrap)) throw new Error("Invalid dashboard bootstrap author.");
   function trusted(issue: Issue): boolean {
-    // GitHub supplies the association; dashboard text and the last editor do not.
     return issue.user.login === "github-actions[bot]" ||
-      issue.author_association === "OWNER" || issue.author_association === "MEMBER";
+      (issue.user.login.toLowerCase() === bootstrap.toLowerCase() &&
+        ["OWNER", "MEMBER"].includes(issue.author_association));
   }
 
   // A just-pinned dashboard can still be missing from *both* issue lists.
-  const [owner, name] = repo.split("/");
   const pins = await api<{ data: { repository: { pinnedIssues: { nodes: { issue: { number: number } }[] } } } }>("graphql", {
     query: "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pinnedIssues(first: 100) { nodes { issue { number } } } } }",
     owner, name,
@@ -78,13 +80,14 @@ export async function issueDashboard(
   const pinned = pins.data.repository.pinnedIssues.nodes.map(node => node.issue.number);
 
   async function discover(): Promise<ManagedIssue | undefined> {
-    // Search finds old, closed or renamed dashboards. The recent page covers
-    // newly created issues before GitHub's search index has caught up.
+    // Restrict search before GitHub counts or caps matches. Unrelated users
+    // can copy the title and markers but cannot consume the identity budget.
     const [search, recent] = await Promise.all([
       api<{ total_count: number; incomplete_results: boolean; items: Issue[] }>("search/issues", {
-        q: `repo:${repo} is:issue in:title,body "issue-dashboard:${spec.id}" OR "${spec.title}"`, per_page: "100",
+        q: `repo:${repo} is:issue author:app/github-actions author:${bootstrap} in:title,body "issue-dashboard:${spec.id}" OR "${spec.title}"`, per_page: "100",
       }),
-      api<Issue[]>(`repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=100`),
+      // Cover index lag without buffering 100 potentially full-length bodies.
+      api<Issue[]>(`repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=10`),
     ]);
     if (search.incomplete_results || search.total_count > 100) {
       throw new Error("Dashboard identity search is incomplete; refusing to create or overwrite an issue.");

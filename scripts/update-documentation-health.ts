@@ -28,7 +28,7 @@ async function trackedIssues() {
   }`;
   const pages = await api<{ data: { search: { issueCount: number; nodes: Ticket[] } } }[]>(
     "graphql", "--paginate", "--slurp", "-f", `query=${query}`, "-f",
-    `q=repo:${repo} is:issue in:title "Docs gap" OR "Doc agent failing" OR "Dreaming stale"`,
+    `q=repo:${repo} is:issue author:app/github-actions author:${repo.split("/")[0]} in:title "Docs gap" OR "Doc agent failing" OR "Dreaming stale"`,
   );
   const issues = pages.flatMap(p => p.data.search.nodes);
   if (issues.length !== pages[0].data.search.issueCount) throw new Error("Incomplete issue search; refusing to report partial counts");

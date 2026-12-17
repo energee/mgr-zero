@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 const script = resolve("scripts/file-doc-findings.sh");
 const evidence = "https://github.com/test/repo/actions/runs/123";
-type Issue = { number: number; title: string; state: "open" | "closed"; body?: string; pull_request?: object };
+type Issue = { number: number; title: string; state: "open" | "closed"; user: { login: string }; body?: string; pull_request?: object };
 
 function run(findings: string, issues: Issue[] = [], context: Record<string, string> = {}) {
   const root = mkdtempSync(join(tmpdir(), "doc-findings-"));
@@ -59,7 +59,7 @@ function finding(category = "missing", area = "staff", severity = "P2", extra = 
 }
 
 function issue(state: "open" | "closed", severity = "P2"): Issue {
-  return { number: 42, title: `Docs gap: missing / staff [${severity}]`, state };
+  return { number: 42, title: `Docs gap: missing / staff [${severity}]`, state, user: { login: "github-actions[bot]" } };
 }
 
 describe("file-doc-findings.sh", () => {
@@ -122,6 +122,7 @@ describe("file-doc-findings.sh", () => {
       { ...issue("open"), number: 2, title: "Docs gap: missing / staff [P2] extra" },
       { ...issue("open"), number: 3, title: "Docs gap: missing / staffing [P2]" },
       { ...issue("open"), number: 4, pull_request: {} },
+      { ...issue("open"), number: 5, user: { login: "outsider" } },
       issue("open"),
     ];
     const { result, mutations } = run(finding(), issues);
