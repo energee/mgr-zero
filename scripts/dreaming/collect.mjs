@@ -9,7 +9,7 @@ const hash = (text) => createHash('sha256').update(text).digest('hex');
 const day = 86_400_000;
 const testPath = (path) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[^.]+$/.test(path);
 const sensitive = /secret|token|password|credential|private.?key|authorization|bearer|api.?key|-----BEGIN|[A-Za-z0-9+/_=-]{40,}/i;
-const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
+export const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
 
 function safePrefix(value) {
   if (typeof value !== 'string') throw new Error('Paths must be strings');
@@ -40,7 +40,20 @@ function tokens(source) {
 function syntax(path, source) {
   const imports = [];
   const functions = [];
+  const structures = [];
   const list = tokens(source);
+  let offset = 0;
+  let line = 1;
+  // Both declaration and function starts are visited in source order.
+  function lineAt(index) {
+    while (offset < index) if (source[offset++] === '\n') line++;
+    return line;
+  }
+  // Capture only bounded, complete structures. Literal values and order matter.
+  function structure(name, start, end) {
+    const body = list.slice(start, end + 1).map(token => token.text);
+    structures.push({ hash: hash(JSON.stringify([name, body])), name, path, line: lineAt(list[start].index) });
+  }
   const literal = (token) => token && /^["']/.test(token.text) ? token.text.slice(1, -1) : undefined;
   const closing = (start, open, close) => {
     let depth = 0;
@@ -52,6 +65,29 @@ function syntax(path, source) {
   };
   for (let index = 0; index < list.length; index++) {
     const word = list[index].text;
+    if (word === '[' && literal(list[index + 1])) {
+      let end = index + 2;
+      while (list[end]?.text === ',' && literal(list[end + 1])) end += 2;
+      if (list[end]?.text === ',') end++;
+      if (list[end]?.text === ']' && end - index >= 8) structure('literal-list', index, end);
+    }
+    if (word === 'const' && list[index + 2]?.text === '=') {
+      // Adjacent declarations inside otherwise different handlers, not entire functions.
+      let end = index + 3;
+      let count = 0;
+      while (end < list.length && end - index < 120) {
+        const token = list[end].text;
+        if (token === '{' || token === '}') break;
+        if (token === ';') {
+          if (++count === 2) {
+            if (end - index >= 24) structure('declaration-pair', index, end);
+            break;
+          }
+          if (list[end + 1]?.text !== 'const' || list[end + 3]?.text !== '=') break;
+        }
+        end++;
+      }
+    }
     if (word === 'from' || word === 'import') {
       const value = literal(list[index + 1]);
       if (value) imports.push(value);
@@ -102,9 +138,9 @@ function syntax(path, source) {
     if (body.length < 6) continue;
     const parameters = list.slice(parameterStart + 1, parameterEnd).map((token) => token.text);
     functions.push({ hash: hash(JSON.stringify([parameters, body])), path, name,
-      line: source.slice(0, list[index].index).split('\n').length });
+      line: lineAt(list[index].index) });
   }
-  return { imports, functions };
+  return { imports, functions, structures };
 }
 
 function readBlobs(git, entries) {
@@ -187,6 +223,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
   const sources = readBlobs(git, entries.filter(({ path }) => /\.[cm]?[jt]sx?$/.test(path)));
   const imports = [];
   const groups = new Map();
+  const structures = new Map();
   for (const [path, source] of sources) {
     const parsed = syntax(path, source);
     for (const specifier of parsed.imports) {
@@ -198,9 +235,11 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
         .find((candidate) => known.has(candidate));
       if (resolved) imports.push({ from: path, to: resolved });
     }
-    for (const fn of parsed.functions) {
-      if (!groups.has(fn.hash)) groups.set(fn.hash, []);
-      groups.get(fn.hash).push({ hash: fn.hash, path: fn.path, name: fn.name, line: fn.line });
+    for (const [items, index] of [[parsed.functions, groups], [parsed.structures, structures]]) {
+      for (const item of items) {
+        if (!index.has(item.hash)) index.set(item.hash, []);
+        index.get(item.hash).push(item);
+      }
     }
   }
   const named = new Map();
@@ -214,7 +253,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
     .map(([name, functions]) => ({ name, functions })).sort((a, b) => compare(a.name, b.name));
   const links = [...new Map(imports.map((link) => [`${link.from}\0${link.to}`, link])).values()]
     .sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
-  const duplicates = [...groups].filter(([, functions]) => functions.length > 1)
+  const duplicates = [...groups, ...structures].filter(([, functions]) => functions.length > 1)
     .map(([hash, functions]) => ({ hash, functions })).sort((a, b) => compare(a.hash, b.hash));
   const recentFixes = commits.filter((commit) => commit.fix && commit.paths.length).slice(0, 20).map((commit) => {
     const fixed = new Set(commit.paths);

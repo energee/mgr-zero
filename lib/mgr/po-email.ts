@@ -7,13 +7,13 @@
 // the label vendor is used to; any other order reads as a "Purchase Order".
 import type { PackName } from "./enums";
 import { labelLineName, labelOrderName, type LabelBrand } from "./labels";
-import { unitWord } from "./pack-qty";
+import { fromPacks, unitWord } from "./pack-qty";
 import { poNo } from "./doc-no";
 import { receiveMode } from "./receive-po-view";
 
-/** One ordered line: `qty` in the material's purchase unit (`unit`), and the word its pack is sold by, if any.
+/** `qty` counts purchase units. A label-only email needs individual labels instead, `factor` per purchase unit.
  *  `labelFor` is the brand whose label the material is; the line is then named from the brand, not `name`. */
-export type PoEmailLine = { name: string; qty: number; unit: string; packName?: PackName | null; labelFor?: LabelBrand | null };
+export type PoEmailLine = { name: string; qty: number; unit: string; factor?: number | null; packName?: PackName | null; labelFor?: LabelBrand | null };
 /** `poNumber` is already formatted ("PO-0007"); `expectedOn` is a YYYY-MM-DD day. */
 export type PoEmail = { poNumber: string; vendorEmail: string | null; expectedOn: string | null; lines: PoEmailLine[] };
 
@@ -44,7 +44,10 @@ export function poEmailBody(po: PoEmail): string {
       "Label Order Request",
       po.expectedOn && `Packaging Date: ${longDay(po.expectedOn)}`,
       "Labels Needed:",
-      ...po.lines.map(line => `${labelOrderName(line.labelFor!)} x ${line.qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${line.qty === 1 ? "label" : "labels"}`),
+      ...po.lines.map(line => {
+        const qty = fromPacks(line.qty, 0, line.factor ?? 1);
+        return `${labelOrderName(line.labelFor!)} x ${qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${qty === 1 ? "label" : "labels"}`;
+      }),
     ].filter(Boolean).join("\n\n");
   }
   return [
@@ -78,7 +81,7 @@ export type DraftEmail = { label: string; href: string; after?: string } | { not
 
 type DraftPo = {
   po_no: number; status: string; expected_on: string | null; vendor: { name: string; email: string | null } | null;
-  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; pack_name?: PackName | null; label_for?: LabelBrand | null } | null }[];
+  lines: { qty_ordered: number; material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; pack_name?: PackName | null; label_for?: LabelBrand | null } | null }[];
 };
 
 /** A draft's Email link, or the no-email note; nothing once the order has gone out. */
@@ -89,7 +92,10 @@ export function draftEmail(po: DraftPo): DraftEmail | undefined {
   const email: PoEmail = {
     poNumber: poNo(po.po_no), vendorEmail: vendor.email, expectedOn: po.expected_on,
     // A PO line's material is a not-null foreign key in the same brewery; these fallbacks only satisfy the nullable query type.
-    lines: po.lines.map(line => ({ name: line.material?.name ?? "line", qty: line.qty_ordered, unit: line.material?.purchase_uom ?? "each", packName: line.material?.pack_name, labelFor: line.material?.label_for })),
+    lines: po.lines.map(({ material, qty_ordered }) => ({
+      name: material?.name ?? "line", qty: qty_ordered, unit: material?.purchase_uom ?? "each",
+      factor: material?.purchase_uom_factor, packName: material?.pack_name, labelFor: material?.label_for,
+    })),
   };
   return { label: `Email ${vendor.name}`, href: mailto(email, vendor.email), ...(isLabelOrder(email) && { after: LABEL_ART_NOTE }) };
 }

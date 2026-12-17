@@ -11,8 +11,8 @@ function snapshot(cwd) {
   return git(cwd, ['for-each-ref', '--format=%(objectname)', ref]);
 }
 
-export function loadMetrics(cwd) {
-  const parent = snapshot(cwd);
+export function loadMetrics(cwd, parent = snapshot(cwd)) {
+  if (parent && !/^[0-9a-f]{40,64}$/.test(parent)) throw new Error('Invalid planning snapshot');
   return parent ? JSON.parse(git(cwd, ['show', `${parent}:state.json`])) : { records: [], coverage: {} };
 }
 

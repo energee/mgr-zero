@@ -105,12 +105,37 @@ stable to retain this bookmark across title changes.
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
 
+Each manual or weekly guide audit also checks older changes. The sample
+rotates on Monday UTC. It skips the most recent eight days as of Monday,
+then inspects file changes in one window of up to 32 first-parent commits.
+It selects at most one change in each group: code without documentation,
+documentation deletions without code, and code with documentation. This is
+a sample, not a claim that all earlier changes were covered.
+
+The historical reviewer cannot edit files. It compares each lead against
+current code and documentation, including pending guide corrections.
+Check **Verify historical comparisons** for the sample size, commit IDs
+and finding count. No eligible changes means no historical model call.
+For each unfinished comparison, the summary names the missing evidence
+beside the short commit ID. One fresh pass reviews only those changes.
+It must read both the current source and documentation again. A failed
+review or unfinished retry blocks publication, not the route checks.
+Verified gaps use the existing findings and daily triage process, even if
+a later check fails.
+
 The guide writer may edit `content/docs/index.mdx`, `staff-guide.mdx`,
 `portal-guide.mdx`, and the Markdown described below. The API writer may
 edit API reference prose only. A separate publisher maintains one reviewable
 `documentation/user-guide` PR and one `docs/http-api` PR. The model jobs
 cannot push. Neither writer merges: a person checks the cumulative diff
 and CI before approving and merging.
+
+A successful model run that leaves routes unfinished gets one more pass
+on those routes only. It must read their pages and matching guide sections
+again and supply usable assessments. The retry counts in the summary refer
+only to that subset. Completed routes and earlier findings carry forward.
+A failed model run, duplicate or unexpected routes, or an incomplete retry
+blocks publication. This is separate from repairing validation failures.
 
 For a full guide audit, open the Actions run summary or search the verification
 step log for **Guide audit evidence**. Each area counts routes missing:
@@ -137,8 +162,23 @@ calls on an empty proposal. The API writer tests the regenerated reference again
 command registry and checks links and examples. PR CI repeats these checks
 on the proposed merge.
 
-If validation fails, the writer gets up to two attempts to repair its own
-proposed documents. Each attempt sees the failing check, selected test names
+After those tests pass, a separate read-only Sonnet review at high effort
+checks only new guide changes against current implementation. The writer
+stays at medium effort. No changes means no extra review call. The reviewer
+must cover each changed passage, including deletions. For staff and portal
+instructions it must cite a rendering component. For navigation it checks
+both the parent heading and the control. The verifier matches quoted
+evidence to successful source reads. Missing, incomplete or unsupported
+reviews block publication; a successful review is not a guarantee of accuracy.
+
+Check **Guide accuracy** in the run summary for reviewed changes and
+corrections per attempt. A factual discrepancy sends the writer private
+feedback with the affected document, source paths and correction. The writer
+checks that advice against the code. After each repair, tests run again and
+a fresh reviewer checks the revised diff before a patch can be created.
+
+Test failures and factual discrepancies share a limit of two repairs to
+the proposed documents. For failed tests the writer sees the failing check, selected test names
 and locations, and the proposed filenames, not the full test log. The writer
 cannot run commands or edit tests or application code. Each repair must pass
 the same checks from the beginning, including regeneration for the API.

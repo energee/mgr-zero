@@ -58,7 +58,6 @@ describe("post-merge documentation maintainer", () => {
 
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain("github.event_name == 'workflow_dispatch'");
-    expect(workflow).toContain("github.event.pull_request.merge_commit_sha || 'dev'");
     expect(workflow).toContain('EVENT_NAME: ${{ github.event_name }}');
     // A dispatched run is labelled "manual"; a scheduled one keeps its event name.
     expect(workflow).toContain("${EVENT_NAME/workflow_dispatch/manual} documentation audit");

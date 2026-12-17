@@ -11,7 +11,7 @@ import { backlog } from "../scripts/documentation-backlog";
 import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
-type Step = { name?: string; uses?: string; run?: string; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
+type Step = { id?: string; name?: string; uses?: string; run?: string; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
 type Workflow = {
   on: { pull_request: { branches: string[] } };
   jobs: {
@@ -38,6 +38,31 @@ function git(cwd: string, ...args: string[]) {
   const result = command(cwd, "git", args);
   if (result.status !== 0) throw new Error(result.stderr);
   return result.stdout.trim();
+}
+
+// Feed the real publication gate an SDK transcript from a separate read-only review.
+function reviewGuide(repo: string, attempt: number, correction = "") {
+  const root = join(repo, "..");
+  const file = ".docs-guide-review.json";
+  const source = "components/mgr/views/settings.tsx";
+  const execution = join(root, "execution.json");
+  const input = readFileSync(join(repo, file), "utf8");
+  const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
+    id, verdict: correction ? "incorrect" : "accurate", correction,
+    evidence: [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }],
+  }));
+  const messages = [file, source].flatMap(path => [
+    { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content: readFileSync(join(repo, path), "utf8") }] } },
+  ]);
+  writeFileSync(execution, JSON.stringify([...messages, {
+    type: "result", subtype: "success", is_error: false, structured_output: { reviews },
+  }]));
+  const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}`)!;
+  return spawnSync("bash", ["-e", "-c", step.run!], {
+    cwd: repo, encoding: "utf8", env: { ...env, EXECUTION_FILE: execution, RUNNER_TEMP: root,
+      GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
+  });
 }
 
 function publication(root: string, edit: (repo: string) => void, intervene?: (repo: string) => void, pending?: string) {
@@ -78,6 +103,9 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   if (validated.status !== 0 || /changed=false|repair=true/.test(readFileSync(output, "utf8"))) {
     return { root, repo, validated, published: undefined, before: git(repo, "rev-parse", "HEAD") };
   }
+  expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+  const approved = reviewGuide(repo, 0);
+  expect(approved.status, approved.stderr).toBe(0);
   const artifactPath = workflow.jobs.maintain.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"))!.with!.path!;
   const artifact = join(root, "artifact");
   cpSync(join(repo, artifactPath), artifact, { recursive: true });
@@ -108,6 +136,53 @@ function checkPublication(edit: (repo: string) => void, check: (result: ReturnTy
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+it("rotates older changes without missing a docs-only removal or exposing sensitive patch text", () => {
+  const repo = mkdtempSync(join(tmpdir(), "guide-history-"));
+  try {
+    git(repo, "init", "-b", "dev");
+    git(repo, "config", "user.name", "Fixture");
+    git(repo, "config", "user.email", "fixture@example.invalid");
+    git(repo, "config", "core.hooksPath", "/dev/null");
+    mkdirSync(join(repo, "lib"));
+    mkdirSync(join(repo, "content/docs"), { recursive: true });
+    function commitChange(subject: string, date = "2026-01-01") {
+      git(repo, "add", ".");
+      const at = `${date}T12:00:00Z`;
+      const commit = spawnSync("git", ["-c", "commit.gpgSign=false", "commit", "-qm", subject], {
+        cwd: repo, env: { ...env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }, encoding: "utf8",
+      });
+      expect(commit.status, commit.stderr).toBe(0);
+    }
+    function sample(date: string) {
+      const run = command(repo, "bun", ["-e", `import { historySample } from ${JSON.stringify(resolve("scripts/guide-history.ts"))};
+        console.log(JSON.stringify(historySample(Date.parse("${date}"))))`]);
+      expect(run.status, run.stderr).toBe(0);
+      return JSON.parse(run.stdout) as { subject: string }[];
+    }
+    writeFileSync(join(repo, guides[1]), "Old instructions\nRefuse part of a delivery\n");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const delivery = true;");
+    commitChange("mixed");
+    writeFileSync(join(repo, guides[1]), "Old instructions\n");
+    commitChange("remove refusal instructions");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const password = 'private-value';");
+    commitChange("orders");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const refusal = true;");
+    commitChange("refusals");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const changed = true;");
+    commitChange("too recent", "2026-03-01");
+
+    expect(sample("2026-01-05")).toEqual([]);
+    const first = sample("2026-03-02");
+    expect(first).toEqual(sample("2026-03-08"));
+    expect(first.map(item => item.subject)).toEqual([expect.stringMatching(/^(orders|refusals)$/), "remove refusal instructions", "mixed"]);
+    expect(JSON.stringify(first)).toContain("-Refuse part of a delivery");
+    expect(JSON.stringify(first)).not.toContain("private-value");
+    expect(sample("2026-03-09")[0].subject).not.toBe(first[0].subject);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
 
 describe("daily documentation triage", () => {
   const repo = "example/brewery";
@@ -153,6 +228,8 @@ describe("documentation validation repairs", () => {
     { writer: "api", proposal: "missing markers\n", repairs: [corrected], passes: true },
     { writer: "guides", proposal: invalid, repairs: ["{unsafe}\n", corrected], passes: true },
     { writer: "api", proposal: invalid, repairs: [invalid, invalid], passes: false },
+    { writer: "guides", proposal: "Open People and places.\n", repairs: [invalid, corrected], passes: true },
+    { writer: "guides", proposal: "Open People and places.\n", repairs: ["Still wrong\n", "Wrong again\n"], passes: false },
   ] as const)("revalidates $writer until success or exhaustion: $proposal → $repairs", ({ writer, proposal, repairs, passes }) => {
     const root = mkdtempSync(join(tmpdir(), "docs-repairs-"));
     try {
@@ -170,14 +247,21 @@ describe("documentation validation repairs", () => {
       const steps = (isApi ? api : workflow).jobs.maintain.steps;
       const validation = steps.findIndex(step => step.name?.startsWith("Validate the "));
       const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"));
-      const checks = steps.slice(validation, upload).filter(step => step.run);
+      const checks = steps.slice(validation, upload).filter(step => step.run && !step.id?.startsWith("accuracy_check_"));
       const output = join(root, "output");
       for (const [attempt, text] of [proposal, ...repairs].entries()) {
         writeFileSync(join(repo, page), text);
         writeFileSync(output, "");
-        const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
+        let result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
           cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
         });
+        const factual = !isApi && ![invalid, "{unsafe}\n", corrected].includes(text);
+        if (!isApi && result.status === 0 && !readFileSync(output, "utf8").includes("repair=true")) {
+          expect(existsSync(patch)).toBe(false);
+          expect(readFileSync(join(repo, ".docs-guide-review.json"), "utf8")).toContain(text.trim());
+          result = reviewGuide(repo, attempt, factual ? "Use Sales and fulfillment, not People and places." : "");
+          expect(result.stdout + result.stderr + readFileSync(join(root, "summary"), "utf8")).not.toContain("People and places");
+        }
         const again = readFileSync(output, "utf8").includes("repair=true");
         expect(again, result.stderr).toBe(attempt < repairs.length);
         expect(result.status === 0, result.stderr).toBe(again || passes);
@@ -185,7 +269,10 @@ describe("documentation validation repairs", () => {
         if (again) {
           const feedback = readFileSync(join(repo, ".docs-validation.txt"), "utf8");
           expect(feedback).toContain(page);
-          if (text === "missing markers\n") {
+          if (factual) {
+            expect(feedback).toContain("Use Sales and fulfillment");
+            expect(feedback).toContain("components/mgr/views/settings.tsx");
+          } else if (text === "missing markers\n") {
             expect(feedback).toContain("API generation");
             expect(readFileSync(join(repo, page), "utf8")).toBe(proposal);
             expect(readFileSync(join(repo, "content/docs/api/catalog.mdx"), "utf8")).toBe("Old catalog reference\n");
@@ -199,6 +286,7 @@ describe("documentation validation repairs", () => {
         const diff = readFileSync(patch, "utf8");
         expect(diff).toContain(`+${corrected}`);
         expect(diff).not.toContain(".docs-validation.txt");
+        expect(diff).not.toContain(".docs-guide-review.json");
         if (isApi) {
           expect(diff).toContain("+Generated reference");
           expect(diff).toContain("+Updated catalog reference");
@@ -258,7 +346,10 @@ describe("documentation agent workflow", () => {
       }
     }
     const checkout = (steps: Step[]) => steps.find(step => step.uses?.startsWith("actions/checkout"))!.with!;
-    expect(checkout(agent.jobs.maintain.steps).ref).toBe("${{ github.event.pull_request.merge_commit_sha || 'dev' }}");
+    const ref = checkout(agent.jobs.maintain.steps).ref!;
+    const revision = new Function("github", `return (${ref.slice(3, -2)});`);
+    expect(revision({ sha: "audit-start", event: { pull_request: {} } })).toBe("audit-start");
+    expect(revision({ sha: "event", event: { pull_request: { merge_commit_sha: "merged" } } })).toBe("merged");
     expect(checkout(agent.jobs.report.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps)["fetch-depth"]).toBe(0);

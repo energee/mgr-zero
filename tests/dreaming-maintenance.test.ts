@@ -184,6 +184,17 @@ it("keeps restricted claims out of both artifacts and subsequent issue drafts", 
   expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
 });
 
+it("retains the prior decision and issue when a duplicate gets its first source fingerprint", () => {
+  const original = { ...finding, rule: "DUP-003" };
+  const prior = advance(plan, [original], empty, {}, []).state;
+  const previous = { ...prior, records: [{ ...prior.records[0], issue: 17 }] };
+  const next = { ...original, conceptId: original.id, id: "source" };
+  const result = advance(plan, [next], previous, { [original.id]: "intentional" }, [original.rule]);
+  expect(result.eligible).toEqual([]);
+  expect(result.added.size).toBe(0);
+  expect(result.state.records).toMatchObject([{ id: "source", status: "intentional", issue: 17 }]);
+});
+
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
   const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
   const previous = { records: [record], coverage: {} };
@@ -236,9 +247,9 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     expect(targets).toEqual(["total.py"]);
     const envelope = { version: 1, head, inspected: targets };
     const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
-    const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+    const action = parse(readFileSync("scripts/dreaming/review/action.yml", "utf8"));
     const extract = (stage: string, result: object) => {
-      const step = workflow.jobs.audit.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
+      const step = action.runs.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
       save("execution.json", [{ type: "assistant", content: "private intermediate content" }, { type: "result", ...result }]);
       run("bash", "-ec", `EXECUTION_FILE=execution.json\n${step.run}`);
     };
@@ -266,6 +277,8 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
   for (const job of Object.values<{ permissions: Record<string, string>; steps: { uses?: string }[] }>(workflow.jobs)) {
-    if (job.steps.some(step => step.uses?.includes("claude-code-action"))) expect(Object.values(job.permissions)).not.toContain("write");
+    if (job.steps.some(step => step.uses?.includes("claude-code-action") || step.uses === "./scripts/dreaming/review")) {
+      expect(Object.values(job.permissions)).not.toContain("write");
+    }
   }
 });

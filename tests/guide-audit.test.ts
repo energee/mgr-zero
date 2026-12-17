@@ -1,10 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { auditEvidence, auditPlan } from "../scripts/guide-audit";
+import { auditEvidence, auditPlan, auditTranscript } from "../scripts/guide-audit";
+import { accuracyFindings } from "../scripts/guide-accuracy";
+import { historyFindings } from "../scripts/guide-history";
 import { guideCoverage } from "../scripts/guide-coverage";
 
 const guide = "content/docs/staff-guide.mdx";
@@ -28,6 +30,112 @@ function read(file: string, content: string, denied = false, limit?: number) {
 }
 const source = read(page, "1→export default Orders");
 const instructions = read(guide, " 550→## Staff orders [#orders]\n 551→\n 552→Select the order to correct.");
+
+describe("guide accuracy review", () => {
+  const renderer = "components/mgr/views/settings.tsx";
+  const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
+  const checklist = read(".docs-guide-review.json", "private changes");
+  const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
+  const row = { id: 1, verdict: "accurate", evidence: [{ path: renderer, quote }], correction: "" };
+  const other = { ...row, id: 2 };
+  const reads = [...checklist, ...read(renderer, `97→${quote}`)];
+  function check(reviews: unknown[], messages = reads, is_error = false) {
+    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]));
+  }
+
+  it("allows only independently evidenced changes, including deletions", () => {
+    expect(check([other, row])).toEqual([]);
+    expect(() => check([row])).toThrow(/missing/i);
+    expect(() => check([row, row])).toThrow(/duplicate/i);
+    expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
+    expect(() => check([row, { ...other, verdict: "incomplete" }])).toThrow(/incomplete/i);
+    expect(() => check([row, other], reads, true)).toThrow(/unsuccessful/i);
+    expect(() => check([row, other], read(renderer, quote))).toThrow(/checklist/i);
+  });
+
+  it("rejects a stale guide, a route without the cited rendering code and denied or invented evidence", () => {
+    for (const path of [guide, "lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
+      expect(() => check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)])).toThrow(/render/i);
+    }
+    for (const messages of [source, read(renderer, quote, true), read(renderer, "<h2>People and places</h2>")]) {
+      expect(() => check([row, other], [...checklist, ...messages])).toThrow(/evidence/i);
+    }
+    expect(() => check([{ ...row, evidence: [] }, other])).toThrow(/evidence/i);
+    expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+});
+
+describe("historical guide comparisons", () => {
+  const finding = { category: "missing", area: "portal", severity: "P2", detail: "Describe refused deliveries" };
+  const row = { commit: "first", source: page, document: guide, task: "Refusal", verdict: "reported", finding };
+  const checked = { ...row, commit: "second", verdict: "checked", finding: null };
+  const checklist = read(".docs-agent-history.json", "private history");
+  function verify(reviews: unknown[], reads = [...checklist, ...instructions, ...source], is_error = false) {
+    const messages = [...reads, { ...result(), is_error, structured_output: { reviews } }];
+    return historyFindings([{ commit: "first", anchors: [page] }, { commit: "second", anchors: [guide] }], auditTranscript(messages));
+  }
+
+  it("passes only a supported finding to triage and never copies historical prose into it", () => {
+    expect(verify([checked, row])).toEqual({ findings: [finding], outstanding: new Map() });
+  });
+
+  it("rejects duplicate, foreign or malformed comparisons, model failures and missing checklists", () => {
+    expect(() => verify([row, row])).toThrow(/duplicate/);
+    expect(() => verify([row, { ...checked, commit: "foreign" }])).toThrow(/unexpected commit/);
+    expect(() => verify([checked, { ...row, finding: { ...finding, area: "private" } }])).toThrow(/invalid structured/);
+    expect(() => verify([row, checked], undefined, true)).toThrow(/unsuccessful model/);
+    expect(() => verify([row, checked], [...source, ...instructions])).toThrow(/checklist/);
+  });
+
+  it("identifies overlapping gaps without exporting unverified findings", () => {
+    expect(verify([row]).outstanding.get("second")).toEqual(["missing review"]);
+    expect(verify([row, { ...checked, verdict: "incomplete" }]).outstanding.get("second")).toEqual(["incomplete task"]);
+    expect(verify([{ ...row, finding: null }, checked]).outstanding.get("first")).toEqual(["finding mismatch"]);
+    const denied = verify([row, checked], [...checklist, ...read(page, "denied", true)]);
+    expect(denied.findings).toEqual([]);
+    expect(denied.outstanding.get("first")).toEqual(["source read", "document read"]);
+    const unrelated = "lib/other.ts";
+    const outside = verify([{ ...row, source: unrelated }, checked],
+      [...checklist, ...instructions, ...source, ...read(unrelated, "unrelated")]);
+    expect(outside.outstanding.get("first")).toEqual(["changed path"]);
+    expect(outside.findings).toEqual([]);
+  });
+
+  it.each([true, false])("requires fresh evidence for only the unfinished comparison: complete=%s", complete => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "history-retry-")));
+    const file = join(cwd, ".docs-agent-history.json");
+    const output = join(cwd, "output");
+    const summary = join(cwd, "summary");
+    const execution = join(cwd, "execution");
+    const script = resolve("scripts/guide-history.ts");
+    const run = (action: string, reviews: unknown[], withGuide: boolean) => {
+      writeFileSync(execution, JSON.stringify([
+        ...read(file, "private checklist"), ...read(join(cwd, page), "private source"),
+        ...(withGuide ? read(join(cwd, guide), "private instructions") : []),
+        { ...result(), structured_output: { reviews } },
+      ]));
+      return spawnSync("bun", [script, action], { cwd, encoding: "utf8", env: { ...process.env,
+        RUNNER_TEMP: cwd, EXECUTION_FILE: execution, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } });
+    };
+    try {
+      const state = [{ commit: "first", anchors: [page] }, { commit: "second", anchors: [guide] }];
+      writeFileSync(join(cwd, "history-commits.json"), JSON.stringify(state));
+      writeFileSync(file, JSON.stringify(state));
+      const first = run("verify", [row, { ...checked, document: "content/docs/unread.mdx" }], true);
+      expect(first.status, first.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ ...state[1], missing: ["document read", "changed path"] }]);
+      expect(first.stdout).toContain("second: document read, changed path");
+      const last = run("retry", [checked], complete);
+      expect(last.status, last.stderr).toBe(complete ? 0 : 1);
+      if (!complete) expect(last.stderr).toContain("incomplete after retry");
+      expect(readFileSync(output, "utf8").trim()).toBe("retry=true");
+      expect(JSON.parse(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8"))).toEqual(finding);
+      expect(first.stdout + last.stdout + readFileSync(summary, "utf8")).not.toMatch(/private|\.mdx|\.tsx|Refusal/i);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("full guide audit", () => {
   it("emits a schema that a Draft 7 validator can use before starting the writer", () => {
@@ -141,6 +249,56 @@ describe("full guide audit", () => {
       expect(failed.status).toBe(1);
       expect(failed.stderr).toContain("no successful model result");
       expect(readFileSync(summary, "utf8")).toContain("1/1 routes · Model: failed or incomplete");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["completed", "incomplete", "missing guide", "wrong route", "model error"])("rechecks only unfinished routes once: %s", outcome => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "guide-retry-")));
+    const execution = join(cwd, "execution.json");
+    const output = join(cwd, "output");
+    const state = join(cwd, "guide-batches.json");
+    const next = { ...batch, area: "stock" };
+    const pick = { route: "/pick", pages: ["app/(app)/pick/page.tsx"], href: "/docs/staff-guide#pick-sheet" };
+    const pickClaim = { ...claim, route: pick.route };
+    const run = (args: string[], messages: unknown[]) => {
+      writeFileSync(execution, JSON.stringify(messages));
+      return spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales", ...args], {
+        cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, EXECUTION_FILE: execution,
+          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(cwd, "summary") },
+      });
+    };
+    const pickSource = read(join(cwd, pick.pages[0]), "pick source");
+    const pickGuide = read(join(cwd, guide), "## Pick [#pick-sheet]\nPick the order.");
+    const findings = join(cwd, ".docs-agent-findings.jsonl");
+    try {
+      writeFileSync(state, JSON.stringify([{ ...batch, routes: [...batch.routes, pick] }, next]));
+      writeFileSync(findings, "first\n");
+      const initial = run(["--allow-retry"], [
+        ...read(join(cwd, page), "orders source"), ...read(join(cwd, guide), "## Orders [#orders]\nChange it."),
+        ...pickSource, ...pickGuide, result([claim, { ...pickClaim, verdict: "incomplete" }]),
+      ]);
+      expect(initial.status, initial.stderr).toBe(0);
+      expect(readFileSync(output, "utf8")).toContain("retry=true");
+      const retry = JSON.parse(readFileSync(join(cwd, ".docs-agent-routes.json"), "utf8"));
+      expect(retry).toMatchObject({ retry: true, routes: [pick] });
+      expect(retry.routes).toHaveLength(1);
+      expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\n");
+      writeFileSync(findings, "second\n");
+      const row = outcome === "wrong route" ? claim : pickClaim;
+      const final = run(["--retry"], [...pickSource, ...(outcome === "missing guide" ? [] : pickGuide),
+        { ...result([{ ...row, verdict: outcome === "incomplete" ? "incomplete" : "checked" }]), is_error: outcome === "model error" },
+      ]);
+      if (outcome === "completed") {
+        expect(final.status, final.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(state, "utf8"))).toEqual([next]);
+        expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\nsecond\n");
+      } else {
+        expect(final.status).toBe(1);
+        expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("sales");
+        expect(readFileSync(output, "utf8").match(/retry=true/g)).toHaveLength(1);
+      }
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

@@ -7,8 +7,8 @@
 // vendor, priced per label or at the quantity break. Last, how the drafted order
 // reads: each line named from its beer's current name. Every date comes from the
 // database's current_date through add_business_days.
-import { describe, expect, it } from "vitest";
-import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { afterEach, describe, expect, it } from "vitest";
+import { admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedLocation, seedMovement, sql, staffSession } from "./helpers";
 import { fixture, labelledCases, labelOf, saveLabel, setLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -286,6 +286,46 @@ const priced = (labels: Record<string, number>, price: number) =>
 /** The labels without one beer's, for a beer the draft leaves out. */
 const without = (labels: Record<string, number>, id: string) =>
   Object.fromEntries(Object.entries(labels).filter(([key]) => key !== id));
+
+describe("manual label drafts and vendor changes", () => {
+  afterEach(closePgSessions);
+
+  it.each([
+    ["create", "draft"], ["update", "draft"], ["create", "settings"], ["update", "settings"],
+  ] as const)("serializes %s with a vendor switch when %s saves first", async (operation, first) => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const other = await ins("vendors", { brewery_id: f.brewery.id, name: "Beacon Press" });
+    const ends = await ins("materials", { brewery_id: f.brewery.id, name: "Ends", category: "packaging", base_uom: "each", purchase_uom: "each" });
+    const draft = await staffSession(f.owner.userId);
+    const settings = await staffSession(f.owner.userId);
+    const observer = await pgSession();
+    const poId = operation === "update" ? await labelOrder(f, ends.id, 1, { expectedOn: t.first }) : null;
+    const lines = JSON.stringify([{ material_id: ends.id, qty_ordered: 1 }, { material_id: t.labelId, qty_ordered: 480 }]);
+    const save = () => poId
+      ? draft.query("select public.update_purchase_order($1,$2,$3,$4,$5,$6)", [f.brewery.id, poId, f.vendorId, t.first, lines, crypto.randomUUID()])
+      : draft.query("select public.create_purchase_order($1,$2,$3,null,$4,$5)", [f.brewery.id, f.vendorId, t.first, lines, crypto.randomUUID()]);
+    const change = () => settings.query(
+      "select public.set_brewery_operating_defaults($1,36,$2,null,$3,8250,true)", [f.brewery.id, crypto.randomUUID(), other.id],
+    );
+    const [winner, waiter] = first === "draft" ? [draft, settings] : [settings, draft];
+    const { pid } = (await waiter.query("select pg_backend_pid() pid")).rows[0];
+    await (first === "draft" ? save() : change());
+    const waiting = (first === "draft" ? change() : save()).then(() => null, error => error);
+    await expect.poll(async () => (await observer.query("select cardinality(pg_blocking_pids($1)) > 0 as blocked", [pid])).rows[0].blocked,
+      { timeout: 3000 }).toBe(true);
+    await winner.query("commit");
+    expect(await waiting).toMatchObject({ code: "MG409", message: expect.stringContaining(first === "draft" ? "resolve draft PO-" : "label vendor changed") });
+    await waiter.query("rollback");
+    const [row] = await needs(f);
+    if (first === "draft") {
+      expect(row).toMatchObject({ qty_drafted: 480, draft_po_id: poId ?? expect.any(String) });
+    } else {
+      expect(row.draft_po_id).toBeNull();
+      expect(sql(`select count(*) from public.purchase_order_lines where material_id='${t.labelId}'`)).toEqual(["0"]);
+    }
+  });
+});
 
 describe("draft_label_order", () => {
   it("drafts one date's four beers to the label vendor, expected that day, at the label price", async () => {
