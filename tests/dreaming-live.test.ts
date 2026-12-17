@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,6 +112,57 @@ it('requires two complete assignments per group, including a short last group', 
     }
     expect(seen.size).toBe(6);
     expect(audit('report', '.')).toContain('Full reviews with read receipts: 6/6');
+  } finally { clean(); }
+});
+
+it('remembers only an exact privately reviewed maintenance decision and keeps encrypting matches', () => {
+  const { audit, cwd, env, run, save, clean } = fixture(2);
+  try {
+    const plan = JSON.parse(audit('plan', '0'));
+    save('plan.json', plan);
+    const base = { version: 1, head: plan.head, inspected: plan.targets };
+    const evidence = [0, 1].map(i => ({ path: `${i}.ts`, line: 2, quote: `return round(price) * ${i + 1};` }));
+    const candidate = { rule: 'DUP-003', concept: 'rounding', paths: plan.targets, title: 'Private password example',
+      impact: 'Independent edits', expected: 'One rule', evidence, fix: 'Share it', risk: 'Credits', acceptance: 'Totals agree', sensitive: false };
+    const review = { finding: 0, verdict: 'confirmed', severity: 'P3', confidence: 'C3', sensitive: false,
+      evidence, refutation: { attempt: 'Check ordering', outcome: 'survives', reason: 'Same contract',
+        evidence: [{ path: '0.ts', line: 1, quote: '// round at checkout only' }] } };
+    const gpg = (...args: string[]) => run('gpg', '--no-options', '--batch', '--homedir', cwd, ...args);
+    gpg('--pinentry-mode', 'loopback', '--passphrase', '', '--quick-generate-key', 'Test <test@example.invalid>', 'rsa2048', 'cert,encrypt', '0');
+    env.DREAMING_TRIAGE_PUBLIC_KEY = gpg('--armor', '--export', 'test@example.invalid');
+    const bundle = (change = {}, verdict = {}) => {
+      save('investigation.json', { ...base, findings: [{ ...candidate, ...change }] });
+      save('verification.json', { ...base, verdicts: [{ ...review, ...verdict }] });
+      env.RUNNER_TEMP = mkdtempSync(join(cwd, 'runner-'));
+      for (const pass of ['discovery', 'verification']) writeFileSync(join(env.RUNNER_TEMP, `${pass}.json`), JSON.stringify(plan.targets));
+      return JSON.parse(audit('bundle', 'sample-0-1.json'));
+    };
+    const decrypt = () => gpg('--decrypt', join(env.RUNNER_TEMP, 'triage.gpg'));
+    const decision = (input: string) => spawnSync('node', [join(process.cwd(), 'scripts/dreaming/triage.mjs'), '0'],
+      { input, cwd, encoding: 'utf8' });
+    expect(bundle().alerts).toEqual({ P3: 1 });
+    const key = decision(decrypt());
+    expect(key.status).toBe(0);
+    expect(key.stdout).toMatch(/^[a-f0-9]{64}\n$/);
+    Object.assign(env, { DREAMING_PRIVATE_DECISIONS: key.stdout });
+    const repeated = bundle({ evidence: [...evidence].reverse(), concept: 'renamed' });
+    expect(repeated).toMatchObject({ alerts: {}, restricted: { P3: 1 }, investigation: { findings: [] }, verification: { verdicts: [] } });
+    expect(JSON.stringify(repeated)).not.toContain(key.stdout.trim());
+    expect(JSON.parse(decrypt()).restricted[0].candidate.concept).toBe('renamed');
+    expect(bundle({}, { severity: 'P2' }).alerts).toEqual({ P2: 1 });
+    expect(bundle({}, { severity: 'P0' }).alerts).toEqual({ P0: 1 });
+    expect(bundle({}, { refutation: { ...review.refutation, evidence: [{ ...review.refutation.evidence[0], path: '1.ts' }] } }).alerts).toEqual({ P3: 1 });
+    expect(bundle({ rule: 'DUP-002' }).alerts).toEqual({ P3: 1 });
+    expect(bundle({ sensitive: true }).alerts).toEqual({ P3: 1 });
+    expect(bundle({}, { sensitive: true }).alerts).toEqual({ P3: 1 });
+    for (const input of [decrypt(), 'PRIVATE INVALID JSON']) {
+      const refused = decision(input);
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).not.toMatch(/private invalid|password example/i);
+    }
+    Object.assign(env, { DREAMING_PRIVATE_DECISIONS: '' });
+    expect(bundle().alerts).toEqual({ P3: 1 });
   } finally { clean(); }
 });
 

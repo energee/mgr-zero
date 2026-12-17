@@ -56,7 +56,7 @@ if (command === 'matrix') {
   const verification = read('verification.json');
   const findings = assess(plan, investigation, verification);
   if (command === 'validate') process.exit(0);
-  const bundle = redact(findings, investigation, verification);
+  const bundle = redact(findings, investigation, verification, input ? env.DREAMING_PRIVATE_DECISIONS : '');
   if (input || env.DREAMING_TRIAGE_PUBLIC_KEY) {
     const restricted = findings.flatMap((f, index) => f.sensitive || f.severity === 'P0'
       ? [{ ...f, candidate: investigation.findings[index], review: verification.verdicts.find(v => v.finding === index) }] : []);
