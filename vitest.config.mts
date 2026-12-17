@@ -205,6 +205,9 @@ const pureTests = [
   "tests/work-task-layout.test.ts",
   "tests/run-closed-heel.test.ts",
   "tests/database-sharding.test.ts",
+  "tests/packaging-actuals-rows.test.ts",
+  "tests/packaging-views.test.ts",
+  "tests/close-run-ready.test.ts",
 ];
 
 class DatabaseSequencer extends BaseSequencer {
