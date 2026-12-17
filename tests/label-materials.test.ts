@@ -1,4 +1,4 @@
-// Label items (docs/plans/label-orders.md, Tasks 6 and 7): a brewery names one
+// Label items (docs/plans/label-orders.md): a brewery names one
 // label vendor and one price per 1,000 labels, and each brand gets its own
 // "Label · <brand>" packaging material the first time it has a can on an open
 // packaging run. That label is then something each can SKU of the brand
@@ -298,6 +298,18 @@ describe("track labels for a beer that is not scheduled", () => {
     expect(await materials(f)).toHaveLength(1);
   });
 
+  it("replays a second call with the same request id", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const requestId = crypto.randomUUID();
+    const first = await runCommand("track_brand_labels", { brandId: lantern.brandId }, f.owner, { requestId, correlationId: requestId });
+    const replay = await runCommand("track_brand_labels", { brandId: lantern.brandId }, f.owner, { requestId, correlationId: requestId });
+
+    expect(replay).toEqual(first);
+    expect(await materials(f)).toHaveLength(1);
+  });
+
   it("refuses while the brewery has no label vendor", async () => {
     const f = await fixture();
     const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
@@ -384,6 +396,18 @@ describe("get_brand_label", () => {
 
     expect(await read(f, lantern.brandId, brewer)).toEqual({
       label: { materialId, name: "Label · Lantern", onHand: 4000, onOrder: 3264 }, canTrackLabels: false,
+    });
+  });
+
+  it("keeps a tracked label after the label vendor is cleared", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern case" });
+    const { materialId } = await track(f, lantern.brandId);
+    await saveLabel(f, null, null);
+
+    expect(await read(f, lantern.brandId)).toEqual({
+      label: { materialId, name: "Label · Lantern", onHand: 0, onOrder: 0 }, canTrackLabels: false,
     });
   });
 

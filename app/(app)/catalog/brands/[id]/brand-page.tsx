@@ -40,13 +40,13 @@ export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[]
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
-export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, canTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
+export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
   brand: BrandRow | null; styles: string[]; categories: string[]; priceGroups: BrandSnapshot["priceGroups"]; compliance: BrandSnapshot["compliance"]; cost: BrandSnapshot["cost"];
   sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean;
   /** get_brand_label; absent draws no Labels row. */
   label?: BrandSnapshot["label"];
-  /** The member may run track_brand_labels. */
-  canTrackLabels?: boolean;
+  /** The member may run track_brand_labels (not whether the beer can be tracked: that is label.canTrackLabels). */
+  mayTrackLabels?: boolean;
   /** list_release_batches for the brand's SKUs: the planned batches a release can draw on. */
   releaseBatches?: ReleaseBatchRow[];
   /** The brewery's release defaults, which prefill a batch release's pool and order-by date. */
@@ -145,7 +145,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
         />}
         linkRows={canPrice}
         formatAction={canManageFormats ? E.btn("Manage formats", "g", "/catalog#formats") : null}
-        labelAction={brand && canTrackLabels ? <TrackLabelsButton brandId={brand.id} /> : null}
+        labelAction={brand && mayTrackLabels ? <TrackLabelsButton brandId={brand.id} /> : null}
         pricingHref="/pricing"
         messages={<CommandFormMessage error={error} />}
         busy={busy}

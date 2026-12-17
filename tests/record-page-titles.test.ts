@@ -379,3 +379,25 @@ describe("the recipe page picks the editor or the read-out", () => {
     expect(readdirSync(join(ROOT, "app/(app)/recipes/[id]"))).not.toContain("new");
   });
 });
+
+describe("the brand page reads the beer's label only for a member who may", () => {
+  it.each([
+    ["reads it when get_brand_label is allowed", true],
+    ["skips it, and still loads, when get_brand_label is not", false],
+  ])("%s", async (_, mayRead) => {
+    const { bindings } = requestBindings();
+    const query = bindings.runCommand as (name: string) => Promise<unknown>;
+    const read = async (name: string) => name === "list_brands" ? [{ id: MISSING, name: "Lantern", skus: [] }] : query(name);
+    const optional: string[] = [];
+    const label = { label: null, canTrackLabels: true };
+    const detail = loadPage("app/(app)/catalog/brands/[id]/brand-detail.tsx", {
+      ...bindings, runCommand: read, runPageQuery: read,
+      canRun: (_ctx: unknown, name: string) => name !== "get_brand_label" || mayRead,
+      optionalPageQuery: async (name: string) => { optional.push(name); return name === "get_brand_label" ? label : undefined; },
+    });
+    const data = await (detail.findBrandPageData as (id: string) => Promise<{ brand: { id: string }; label: unknown }>)(MISSING);
+    expect(data.brand.id).toBe(MISSING);
+    expect(optional.includes("get_brand_label")).toBe(mayRead);
+    expect(data.label).toEqual(mayRead ? label : undefined);
+  });
+});

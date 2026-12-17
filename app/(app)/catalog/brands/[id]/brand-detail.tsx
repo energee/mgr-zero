@@ -51,6 +51,7 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
       runCommand("list_keg_pools", {}, ctx) as Promise<KegPoolOption[]>,
     ]),
     // Enrichment, like the recipe cost: Sales may open the page but not read stock, and sees no Labels row.
+    // A failed read hides only this row: nothing is written and Track labels is idempotent, so a reload recovers.
     id === "new" || !canRun(ctx, "get_brand_label") ? undefined : optionalPageQuery<BrandLabel>("get_brand_label", { brandId: id }, ctx),
   ]);
   const brand = id === "new" ? null : brands.find((b) => b.id === id);
@@ -88,7 +89,7 @@ export async function BrandDetail({ id }: { id: string }) {
       canSell={canRun(ctx, "create_sku")}
       canManageFormats={canRun(ctx, "upsert_format")}
       label={label}
-      canTrackLabels={canRun(ctx, "track_brand_labels")}
+      mayTrackLabels={canRun(ctx, "track_brand_labels")}
       canPrice={["list_sale_channels", "list_price_groups", "list_formats", "list_channel_prices", "list_price_group_barcodes"].every(name => canRun(ctx, name))}
     />
   );
