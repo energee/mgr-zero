@@ -105,12 +105,34 @@ stable to retain this bookmark across title changes.
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
 
+Each manual or weekly guide audit also checks older changes. The sample
+rotates on Monday UTC. It skips the most recent eight days as of Monday,
+then inspects file changes in one window of up to 32 first-parent commits.
+It selects at most one change in each group: code without documentation,
+documentation deletions without code, and code with documentation. This is
+a sample, not a claim that all earlier changes were covered.
+
+The historical reviewer cannot edit files. It compares each lead against
+current code and documentation, including pending guide corrections.
+Check **Verify historical comparisons** for the sample size, commit IDs
+and finding count. No eligible changes means no historical model call.
+A missing comparison or failed review blocks publication, not the route
+checks. Verified gaps use the existing findings and daily triage process,
+even if a later route check fails.
+
 The guide writer may edit `content/docs/index.mdx`, `staff-guide.mdx`,
 `portal-guide.mdx`, and the Markdown described below. The API writer may
 edit API reference prose only. A separate publisher maintains one reviewable
 `documentation/user-guide` PR and one `docs/http-api` PR. The model jobs
 cannot push. Neither writer merges: a person checks the cumulative diff
 and CI before approving and merging.
+
+A successful model run that leaves routes unfinished gets one more pass
+on those routes only. It must read their pages and matching guide sections
+again and supply usable assessments. The retry counts in the summary refer
+only to that subset. Completed routes and earlier findings carry forward.
+A failed model run, duplicate or unexpected routes, or an incomplete retry
+blocks publication. This is separate from repairing validation failures.
 
 For a full guide audit, open the Actions run summary or search the verification
 step log for **Guide audit evidence**. Each area counts routes missing:

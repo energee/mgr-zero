@@ -109,6 +109,53 @@ function checkPublication(edit: (repo: string) => void, check: (result: ReturnTy
   }
 }
 
+it("rotates older changes without missing a docs-only removal or exposing sensitive patch text", () => {
+  const repo = mkdtempSync(join(tmpdir(), "guide-history-"));
+  try {
+    git(repo, "init", "-b", "dev");
+    git(repo, "config", "user.name", "Fixture");
+    git(repo, "config", "user.email", "fixture@example.invalid");
+    git(repo, "config", "core.hooksPath", "/dev/null");
+    mkdirSync(join(repo, "lib"));
+    mkdirSync(join(repo, "content/docs"), { recursive: true });
+    function commitChange(subject: string, date = "2026-01-01") {
+      git(repo, "add", ".");
+      const at = `${date}T12:00:00Z`;
+      const commit = spawnSync("git", ["-c", "commit.gpgSign=false", "commit", "-qm", subject], {
+        cwd: repo, env: { ...env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }, encoding: "utf8",
+      });
+      expect(commit.status, commit.stderr).toBe(0);
+    }
+    function sample(date: string) {
+      const run = command(repo, "bun", ["-e", `import { historySample } from ${JSON.stringify(resolve("scripts/guide-history.ts"))};
+        console.log(JSON.stringify(historySample(Date.parse("${date}"))))`]);
+      expect(run.status, run.stderr).toBe(0);
+      return JSON.parse(run.stdout) as { subject: string }[];
+    }
+    writeFileSync(join(repo, guides[1]), "Old instructions\nRefuse part of a delivery\n");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const delivery = true;");
+    commitChange("mixed");
+    writeFileSync(join(repo, guides[1]), "Old instructions\n");
+    commitChange("remove refusal instructions");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const password = 'private-value';");
+    commitChange("orders");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const refusal = true;");
+    commitChange("refusals");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const changed = true;");
+    commitChange("too recent", "2026-03-01");
+
+    expect(sample("2026-01-05")).toEqual([]);
+    const first = sample("2026-03-02");
+    expect(first).toEqual(sample("2026-03-08"));
+    expect(first.map(item => item.subject)).toEqual([expect.stringMatching(/^(orders|refusals)$/), "remove refusal instructions", "mixed"]);
+    expect(JSON.stringify(first)).toContain("-Refuse part of a delivery");
+    expect(JSON.stringify(first)).not.toContain("private-value");
+    expect(sample("2026-03-09")[0].subject).not.toBe(first[0].subject);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 describe("daily documentation triage", () => {
   const repo = "example/brewery";
   const link = (id: number) => `[Artifact](https://github.com/${repo}/actions/runs/123/artifacts/${id})`;

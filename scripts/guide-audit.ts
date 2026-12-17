@@ -20,6 +20,7 @@ function areaOf(route: string): Area {
 type Batch = {
   area: Area;
   last: boolean;
+  retry?: boolean;
   routes: { route: string; pages: string[]; href?: string }[];
 };
 
@@ -47,13 +48,18 @@ type Message = {
   permission_denials?: unknown[]; structured_output?: unknown;
 };
 
-function observedReads(batch: Batch, messages: Message[]) {
-  const guide = batch.area === "portal" ? "content/docs/portal-guide.mdx" : "content/docs/staff-guide.mdx";
-  const assigned = new Set(batch.routes.flatMap(row => row.pages));
+export function takeExecution(): Message[] {
+  const execution = process.env.EXECUTION_FILE;
+  if (!execution) throw new Error("Guide audit execution file unavailable; coverage unknown");
+  const messages = readFileSync(execution, "utf8");
+  rmSync(execution);
+  return JSON.parse(messages);
+}
+
+export function auditTranscript(messages: Message[]) {
   const requests = new Map<string, { path: string; partial: boolean }>();
-  const reads = { checklist: 0, fullPage: 0, partialPage: 0, guide: 0, failed: 0 };
-  const pagesRead = new Set<string>();
-  const sections = new Set<string>();
+  const successful: { path: string; partial: boolean; text: string }[] = [];
+  let failed = 0;
   const tools = { Read: 0, Grep: 0, Glob: 0, Edit: 0, Write: 0 };
   for (const message of messages) {
     const blocks = message.message?.content;
@@ -70,36 +76,43 @@ function observedReads(batch: Batch, messages: Message[]) {
       const request = requests.get(block.tool_use_id);
       if (!request) continue;
       if (block.is_error || !block.content) {
-        reads.failed++;
+        failed++;
         continue;
       }
       const text = typeof block.content === "string" ? block.content : block.content.map(part => part.text).join("\n");
-      if (!text.trim()) continue;
-      if (request.path === ".docs-agent-routes.json") reads.checklist++;
-      if (request.path === guide) {
-        reads.guide++;
-        // Read may prefix lines with line numbers. Do not count links, a bare
-        // heading at the end of a chunk, or the SDK's trailing safety reminder.
-        const lines = text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trimEnd();
-        const end = lines.lastIndexOf("\n");
-        if (end > 0) {
-          for (const id of headingIds(lines.slice(0, end))) sections.add(id);
-        }
-      } else if (assigned.has(request.path)) {
-        if (request.partial) reads.partialPage++;
-        else {
-          reads.fullPage++;
-          pagesRead.add(request.path);
-        }
+      if (text.trim()) successful.push({ ...request, text });
+    }
+  }
+  const result = messages.findLast(message => message.type === "result");
+  const modelSucceeded = result?.subtype === "success" && result.is_error === false;
+  return { successful, failed, tools, result, modelSucceeded };
+}
+
+export function auditEvidence(batch: Batch, messages: Message[], outstanding: Batch["routes"] = []) {
+  const { successful, failed, tools, result, modelSucceeded } = auditTranscript(messages);
+  const guidePath = batch.area === "portal" ? "content/docs/portal-guide.mdx" : "content/docs/staff-guide.mdx";
+  const assigned = new Set(batch.routes.flatMap(row => row.pages));
+  const reads = { checklist: 0, fullPage: 0, partialPage: 0, guide: 0, failed };
+  const pagesRead = new Set<string>();
+  const sections = new Set<string>();
+  for (const { path, text, partial } of successful) {
+    if (path === ".docs-agent-routes.json") reads.checklist++;
+    if (path === guidePath) {
+      reads.guide++;
+      // Do not count links, a bare heading at the end of a chunk, or the SDK's safety reminder.
+      const lines = text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trimEnd();
+      const end = lines.lastIndexOf("\n");
+      if (end > 0) {
+        for (const id of headingIds(lines.slice(0, end))) sections.add(id);
+      }
+    } else if (assigned.has(path)) {
+      if (partial) reads.partialPage++;
+      else {
+        reads.fullPage++;
+        pagesRead.add(path);
       }
     }
   }
-  return { tools, reads, pagesRead, sections };
-}
-
-export function auditEvidence(batch: Batch, messages: Message[]) {
-  const { tools, reads, pagesRead, sections } = observedReads(batch, messages);
-  const result = messages.findLast(message => message.type === "result");
   const output = review.safeParse(result?.structured_output);
   const rows = output.success ? output.data.routes : [];
   const reviewed = new Map(rows.map(row => [row.route, row]));
@@ -108,7 +121,8 @@ export function auditEvidence(batch: Batch, messages: Message[]) {
   let covered = 0;
   let incomplete = 0;
   // Count independently: one route can lack all three kinds of evidence.
-  for (const { route, pages, href } of batch.routes) {
+  for (const assignedRoute of batch.routes) {
+    const { route, pages, href } = assignedRoute;
     const row = reviewed.get(route);
     reviewed.delete(route);
     const source = pages.every(page => pagesRead.has(page));
@@ -119,9 +133,9 @@ export function auditEvidence(batch: Batch, messages: Message[]) {
     if (!guide) missing.guide++;
     if (!assessment) missing.assessment++;
     if (source && guide && assessment) covered++;
+    else outstanding.push(assignedRoute);
   }
   const expected = batch.routes.length;
-  const modelSucceeded = result?.subtype === "success" && result.is_error === false;
   const complete = modelSucceeded && expected > 0 && covered === expected && rows.length === expected;
   // Only trusted labels, counts and booleans may leave the runner.
   const status = result?.structured_output == null ? "absent" : "invalid";
@@ -144,14 +158,14 @@ if (import.meta.main) {
   } else {
     const batch = plan.shift();
     if (!batch || batch.area !== action) throw new Error("Missing or out-of-order guide audit");
-    const execution = process.env.EXECUTION_FILE;
-    if (!execution) throw new Error("Guide audit execution file unavailable; coverage unknown");
-    const evidence = auditEvidence(batch, JSON.parse(readFileSync(execution, "utf8")));
-    rmSync(execution);
+    const mode = process.argv[3];
+    if (!!batch.retry !== (mode === "--retry")) throw new Error("Unexpected guide audit retry");
+    const outstanding: Batch["routes"] = [];
+    const evidence = auditEvidence(batch, takeExecution(), outstanding);
     const { tools, denials, covered, expected, missing, reads, assessments, modelSucceeded } = evidence;
     console.log("Guide audit evidence:", JSON.stringify(evidence));
     const summary = [
-      `**${batch.area}**: ${covered}/${expected} routes · Model: ${modelSucceeded ? "succeeded" : "failed or incomplete"} · Permission denials: ${denials ?? "unknown"}`,
+      `**${batch.area}${batch.retry ? " retry" : ""}**: ${covered}/${expected} routes · Model: ${modelSucceeded ? "succeeded" : "failed or incomplete"} · Permission denials: ${denials ?? "unknown"}`,
       `Missing evidence (routes, overlapping): source ${missing.source}, guide ${missing.guide}, assessment ${missing.assessment}`,
       `Read results: ${reads.checklist} checklist, ${reads.fullPage} full page, ${reads.partialPage} partial page, ${reads.guide} guide, ${reads.failed} failed`,
       `Assessments: ${assessments.status} · ${assessments.rows} rows, ${assessments.incomplete} incomplete, ${assessments.duplicates} duplicate, ${assessments.unexpected} unexpected`,
@@ -159,7 +173,14 @@ if (import.meta.main) {
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, summary.join("  \n") + "\n\n");
     if (!modelSucceeded) throw new Error(`Incomplete ${batch.area} audit: no successful model result`);
-    if (!evidence.complete) throw new Error(`Incomplete ${batch.area} audit: ${covered}/${expected} routes evidenced`);
+    if (!evidence.complete) {
+      // Retain only whole, independently evidenced routes. Never splice reads across writers.
+      if (mode !== "--allow-retry" || !outstanding.length || assessments.duplicates || assessments.unexpected) {
+        throw new Error(`Incomplete ${batch.area} audit: ${covered}/${expected} routes evidenced`);
+      }
+      plan.unshift({ ...batch, routes: outstanding, retry: true });
+      appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
+    }
     // A later writer cannot overwrite findings from an earlier area.
     const findings = ".docs-agent-findings.jsonl";
     if (existsSync(findings)) {
