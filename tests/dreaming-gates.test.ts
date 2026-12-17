@@ -184,6 +184,54 @@ describe("dreaming evidence gates", () => {
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
   });
 
+  it("matches renamed copies on pinned structure despite extra context and distinguishes different code", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-003";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    const group = { hash: "original", functions: [{ path: "source.js", line: 1 }, { path: "source.js", line: 2 }] };
+    const plan = { ...input.plan, evidence: { duplicates: [group] } };
+    const id = () => assess(plan, input.investigation, input.verification, { cwd })[0].id;
+    const first = id();
+    candidate.concept = "alternate-name";
+    candidate.evidence.reverse();
+    candidate.evidence.push({ path: "caller.js", line: 1, quote: guard });
+    expect(id()).toBe(first);
+    group.hash = "different";
+    expect(id()).not.toBe(first);
+    plan.evidence.duplicates = [];
+    const fallback = id();
+    candidate.concept = "third-name";
+    candidate.evidence.reverse();
+    expect(id()).toBe(fallback);
+  });
+
+  it("allows neutral duplicate-review comparisons without weakening sensitive claims or evidence", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-003";
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    const review = input.verification.verdicts[0];
+    const privateReview = () => assess(input.plan, input.investigation, input.verification, { cwd })[0].sensitive;
+    review.refutation.attempt = "Check different normalization, different authorization, or a different contract.";
+    for (const reason of ["There is no authorization difference.", "RLS applies either way.", "Tenant scoping comes from RLS."]) {
+      review.refutation.reason = reason;
+      expect(privateReview()).toBe(false);
+    }
+    for (const reason of ["RLS is off.", "Same authorization but leaks records.", "RLS applies to both but is bypassed.",
+      "Tenant scoping comes from RLS in a.ts, but b.ts runs as the admin client so other breweries' rows are returned.",
+      "Authorization is incomplete.", "Same authorization; private key exposed."]) {
+      review.refutation.reason = reason;
+      expect(privateReview()).toBe(true);
+    }
+    review.refutation.reason = "RLS applies equally.";
+    review.sensitive = true;
+    expect(privateReview()).toBe(true);
+    review.sensitive = false;
+    candidate.impact = "Missing authorization exposes customer records.";
+    expect(privateReview()).toBe(true);
+  });
+
   it("flags security candidates even if both models say nonsensitive", () => {
     const input = fixture();
     input.investigation.findings[0].impact = "The authorization boundary exposes another tenant's records.";

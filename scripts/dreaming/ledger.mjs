@@ -35,7 +35,9 @@ export function advance(plan, findings, previous, feedback, approved) {
   for (const f of findings) {
     if (restricted(f)) continue;
     const { id, rule, concept, severity, confidence, paths } = f;
-    const prior = records.get(id);
+    // Upgrade earlier concept keys without losing a decision or issue link.
+    const prior = records.get(id) ?? records.get(f.conceptId);
+    if (prior && prior.id !== id) records.delete(prior.id);
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: prior?.firstSeen ?? plan.date,

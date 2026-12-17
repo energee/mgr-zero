@@ -184,6 +184,17 @@ it("keeps restricted claims out of both artifacts and subsequent issue drafts", 
   expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
 });
 
+it("retains the prior decision and issue when a duplicate gets its first source fingerprint", () => {
+  const original = { ...finding, rule: "DUP-003" };
+  const prior = advance(plan, [original], empty, {}, []).state;
+  const previous = { ...prior, records: [{ ...prior.records[0], issue: 17 }] };
+  const next = { ...original, conceptId: original.id, id: "source" };
+  const result = advance(plan, [next], previous, { [original.id]: "intentional" }, [original.rule]);
+  expect(result.eligible).toEqual([]);
+  expect(result.added.size).toBe(0);
+  expect(result.state.records).toMatchObject([{ id: "source", status: "intentional", issue: 17 }]);
+});
+
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
   const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
   const previous = { records: [record], coverage: {} };
