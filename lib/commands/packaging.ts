@@ -398,14 +398,15 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
 
 // The saved-run projection uses the same material plan as the schedule sheet,
 // joining stock once per page instead of requesting a stock plan per run.
-// A brand's label is left out: the Labels list on the Packaging page owns that
-// need (list_label_needs), so a can run does not read "Label short" until its
-// label order is sent.
-async function materialShortages(ctx: Ctx, runIds: string[]) {
-  const labels = await completeRows("Brand labels", start => ctx.db.from("brands").select("label_material_id", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).not("label_material_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1));
+// The listed runs' brand labels are left out: the Labels list on the Packaging
+// page owns that need (list_label_needs), so a can run does not read "Label
+// short" until its label order is sent. A run plans only its own brand's label.
+async function materialShortages(ctx: Ctx, runs: Pick<RunRow, "id" | "brand_id">[]) {
+  const labels = await inChunks([...new Set(runs.map(r => r.brand_id))], chunk => completeRows("Brand labels", start =>
+    ctx.db.from("brands").select("label_material_id", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+      .not("label_material_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1)));
   const labelIds = labels.map(row => row.label_material_id!);
-  const requirements = await inChunks(runIds, chunk => completeRows("Packaging materials", start => {
+  const requirements = await inChunks(runs.map(r => r.id), chunk => completeRows("Packaging materials", start => {
     const query = ctx.db.from("packaging_run_requirements").select("run_id, material_id, short", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("run_id", chunk).gt("short", 0);
     return (labelIds.length > 0 ? query.not("material_id", "in", `(${labelIds.join(",")})`) : query)
@@ -438,7 +439,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
     brandNames(ctx, runs.map(r => r.brand_id)),
     vesselNames(ctx, runs.map(r => r.occupancy_id)),
     outputsByRun(ctx, runs),
-    list === "upcoming" ? materialShortages(ctx, runs.map(r => r.id)) : null,
+    list === "upcoming" ? materialShortages(ctx, runs) : null,
   ]);
   return Promise.all(runs.map(async r => {
     const { lines, planned, outputs: actual } = outputs.get(r.id)!;

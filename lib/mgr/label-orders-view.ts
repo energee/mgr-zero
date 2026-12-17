@@ -46,9 +46,12 @@ function dateRow(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelR
   const toOrder = rows.filter(r => (r.qty_to_order ?? 0) > 0);
   if (toOrder.length > 0) {
     const labels = toOrder.reduce((sum, r) => sum + r.qty_to_order!, 0);
-    const sent = toOrder.find(r => r.openPoNumber !== null);
-    const what = sent
-      ? `${sent.openPoNumber} sent · ${count(labels)} more for ${toOrder.length === 1 ? toOrder[0].brandName : beers(toOrder.length)}`
+    // open_po_id is the label's oldest sent order, not the date's: only a beer that order already
+    // covers in part (still to order is below its need) reads as "more since".
+    const [only] = toOrder;
+    const more = toOrder.length === 1 && only.openPoNumber !== null && only.qty_to_order! < only.qty_needed!;
+    const what = more
+      ? `${only.openPoNumber} sent · ${count(labels)} more for ${only.brandName}`
       : `${toOrder.length === rows.length ? beers(rows.length) : `${toOrder.length} of ${beers(rows.length)}`} · ${count(labels)} labels`;
     const when = orderBy === null ? "set a lead time on the label vendor" : pastDue ? `order was due ${day(orderBy)}` : `order by ${day(orderBy)}`;
     const view = row([what, when], pastDue, { draftDate: date });

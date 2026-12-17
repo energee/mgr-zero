@@ -82,6 +82,12 @@ describe("toLabelRows", () => {
     });
   });
 
+  it("counts a later date in full when the sent order holds none of its labels", () => {
+    // The label's oldest sent order is named on every date, but it covers only the first date's 480.
+    const later = need("Lantern", { ...sent, qty_needed: 336, qty_through: 816, on_order: 480, qty_to_order: 336 });
+    expect(one([later]).detail).toBe("1 beer · 336 labels · order by Wed, Dec 16");
+  });
+
   it("asks for a lead time when the label vendor has none, and is never late", () => {
     expect(one(four({ order_by: null }), AFTER)).toMatchObject({
       detail: "4 beers · 13,272 labels · set a lead time on the label vendor", late: false, draftDate: DATE,

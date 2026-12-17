@@ -33,7 +33,7 @@ describe("history lists page past 1000 rows (#759)", () => {
   it("list_packaging_runs returns every run with its brand, ties included", async () => {
     const runs = many(n => ({ id: id(n), run_no: n, brand_id: id(0), occupancy_id: null, planned_on: day(0), closed_at: null, cancelled_at: null }));
     const listed = await runCommand("list_packaging_runs", {}, context({
-      packaging_runs: runs, brands: [{ id: id(0), name: "Pils", brewery_id: breweryId }],
+      packaging_runs: runs, brands: [{ id: id(0), name: "Pils", brewery_id: breweryId, label_material_id: null }],
     }, "warehouse")) as Row[];
     expectAllOnce(listed);
     expect(listed[0]).toMatchObject({ brand_name: "Pils" });
