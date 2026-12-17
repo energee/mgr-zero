@@ -1,15 +1,15 @@
 // lib/mgr/batches-view.ts — view-model for the Batches Work list: one structured
-// row per batch (BatchesView draws the register from these fields) and one per vessel.
+// row per batch (BatchesView draws the register from these fields).
 import type { EmptyState } from "./empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
 import { batNo } from "@/lib/mgr/doc-no";
-import { sentenceCase } from "@/lib/mgr/labels";
 import { formatLatestReading, type VesselReading } from "./vessel-detail-view";
 import type { GravityUnit } from "./gravity-unit";
 import { formatDate } from "@/lib/date-format";
 import { CHANGE_PLAN_ID } from "./brew-prep-view";
 import { measuredGravity } from "@/lib/recipe-gravity";
 import { wholePercent } from "./recipe-view";
+import type { BatchReleaseForm } from "./release-view";
 
 /** One open occupancy of a brewed batch: the tank, its latest reading line, and where Reading goes.
  *  `abv` and `attenuation` are where the beer in this tank stands now, from the batch's first
@@ -25,7 +25,9 @@ export type BatchOccupancyView = { key: string; vessel: string; reading: string;
  *  completed one: the day each of those groups is dated by.
  *  `overdue` marks a planned batch dated before the brewery's day. `href`
  *  opens the batch; an overdue one lands on its open Reschedule or cancel
- *  fold, so a stale plan is cleared from there (#1582). */
+ *  fold, so a stale plan is cleared from there (#1582).
+ *  `release` is set only for a batch a portal release can draw on (it has a brand with an
+ *  active package and no packaging run yet), and only for staff who can release. */
 export type BatchesRowView = {
   key: string;
   batchNo: string;
@@ -41,10 +43,8 @@ export type BatchesRowView = {
   attenuation?: string;
   overdue?: boolean;
   href?: string;
+  release?: BatchReleaseForm;
 };
-
-/** One vessel in the setup table; `href` opens its edit page. */
-export type BatchVesselView = { key: string; name: string; kind: string; capacityBbl: number; active: boolean; href?: string };
 
 export type BatchesViewModel = {
   title: string;
@@ -52,7 +52,6 @@ export type BatchesViewModel = {
   active: BatchesRowView[];
   completed?: BatchesRowView[];
   cancelled?: BatchesRowView[];
-  vessels?: BatchVesselView[];
   empty?: EmptyState;
   workChips: string[];
   workChipIndex: number;
@@ -64,7 +63,6 @@ export type BatchesSnapshot = {
   active?: BatchesRowView[];
   completed?: BatchesRowView[];
   cancelled?: BatchesRowView[];
-  vessels?: BatchVesselView[];
   empty?: EmptyState;
 };
 
@@ -77,7 +75,6 @@ export function toBatchesViewProps(s: BatchesSnapshot): BatchesViewModel {
     active,
     completed: s.completed,
     cancelled: s.cancelled,
-    vessels: s.vessels,
     empty: s.empty ?? ([planned, active, s.completed, s.cancelled].every(rows => !rows?.length) ? { title: "No batches yet" } : undefined),
     workChips: WORK_CHIPS,
     workChipIndex: 3,
@@ -88,7 +85,6 @@ type GravityReading = { id: string; gravity_plato: number };
 /** One of a tank's last two gravity readings, newest first (list_batches readings). */
 export type RecentGravity = GravityReading & { at: string };
 export type BatchListRow = { id: string; batch_no: number | null; planned_on: string; planned_bbl: number; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null; brand_name: string | null; recipe_name: string | null; vessel_name: string | null; og_reading?: GravityReading | null; fg_reading?: GravityReading | null; active_occupancies: { id: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[] }[] };
-export type BatchVessel = { id: string; name: string; kind: string; capacity_bbl: number; active: boolean };
 
 export type FermentationState = "Fermenting" | "Finished";
 /** Whether a tank's beer still looks to be fermenting, from its last two gravity readings (newest first).
@@ -112,9 +108,11 @@ export function currentFigures(og: BatchListRow["og_reading"], latest: { id: str
 }
 
 /** `display.today` is the brewery's day (YYYY-MM-DD); without it no batch is marked overdue. `display.timeZone` is the
- *  brewery's, which prints a completed batch's day; without it a completed batch has no `completedOn`. */
-export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[], hrefs?: { batch: (id: string) => string; vessel: (id: string) => string; reading?: (id: string) => string }, display: { unit: GravityUnit; today?: string; timeZone?: string } = { unit: "plato" }): BatchesSnapshot {
-  const snapshot: BatchesSnapshot = { title: "Batches", planned: [], active: [], completed: [], cancelled: [], vessels: vessels.map(vessel => ({ key: vessel.id, name: vessel.name, kind: sentenceCase(vessel.kind), capacityBbl: Number(vessel.capacity_bbl), active: vessel.active, href: hrefs?.vessel(vessel.id) })) };
+ *  brewery's, which prints a completed batch's day; without it a completed batch has no `completedOn`.
+ *  `releases` are batchReleaseForms' forms, one per batch a release can draw on; each lands on its batch's row. */
+export function batchesFromQuery(batches: BatchListRow[], hrefs?: { batch: (id: string) => string; reading?: (id: string) => string }, display: { unit: GravityUnit; today?: string; timeZone?: string } = { unit: "plato" }, releases: BatchReleaseForm[] = []): BatchesSnapshot {
+  const releaseOf = new Map(releases.map(release => [release.batchId, release]));
+  const snapshot: BatchesSnapshot = { title: "Batches", planned: [], active: [], completed: [], cancelled: [] };
   for (const batch of batches) {
     const group = (batch.cancelled_at ? snapshot.cancelled : batch.closed_at ? snapshot.completed : batch.brewed_on ? snapshot.active : snapshot.planned)!;
     const overdue = group === snapshot.planned && !!display.today && batch.planned_on < display.today;
@@ -123,6 +121,7 @@ export function batchesFromQuery(batches: BatchListRow[], vessels: BatchVessel[]
       key: batch.id, batchNo: batNo(batch.batch_no), brand: batch.brand_name, recipe: batch.recipe_name,
       plannedOn: formatDate(batch.planned_on), plannedBbl: Number(batch.planned_bbl), vessel: batch.vessel_name,
       overdue: overdue || undefined, href: href && overdue ? `${href}#${CHANGE_PLAN_ID}` : href,
+      release: releaseOf.get(batch.id),
     };
     if (batch.brewed_on && !batch.closed_at) {
       row.brewedOn = formatDate(batch.brewed_on);

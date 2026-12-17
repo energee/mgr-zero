@@ -1,0 +1,298 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
+
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const unique = (values) => [...new Set(values)].sort(compare);
+const within = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
+const hash = (text) => createHash('sha256').update(text).digest('hex');
+const day = 86_400_000;
+const testPath = (path) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[^.]+$/.test(path);
+const sensitive = /secret|token|password|credential|private.?key|authorization|bearer|api.?key|-----BEGIN|[A-Za-z0-9+/_=-]{40,}/i;
+const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
+
+function safePrefix(value) {
+  if (typeof value !== 'string') throw new Error('Paths must be strings');
+  const path = value.replace(/\/$/, '');
+  if (!path || /^[A-Za-z]:/.test(path) || /[\\\x00-\x1f\x7f]/.test(path)
+      || path.split('/').some((part) => !part || part === '.' || part === '..' || part === '.git')) {
+    throw new Error('Unsafe repository path');
+  }
+  return path;
+}
+
+function timestamp(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Invalid date');
+  const time = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) throw new Error('Invalid date');
+  return time;
+}
+
+// Token evidence is deliberately conservative, not a claim of semantic equivalence.
+// Keep string contents intact so formatting matches but different literals do not.
+function tokens(source) {
+  const expression = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\s+|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|[^\s]/g;
+  return [...source.matchAll(expression)]
+    .filter(([text]) => !/^\s|^\/\/|^\/\*/.test(text))
+    .map((match) => ({ text: match[0], index: match.index }));
+}
+
+function syntax(path, source) {
+  const imports = [];
+  const functions = [];
+  const list = tokens(source);
+  const literal = (token) => token && /^["']/.test(token.text) ? token.text.slice(1, -1) : undefined;
+  const closing = (start, open, close) => {
+    let depth = 0;
+    for (let index = start; index < list.length; index++) {
+      if (list[index].text === open) depth++;
+      if (list[index].text === close && --depth === 0) return index;
+    }
+    return -1;
+  };
+  for (let index = 0; index < list.length; index++) {
+    const word = list[index].text;
+    if (word === 'from' || word === 'import') {
+      const value = literal(list[index + 1]);
+      if (value) imports.push(value);
+    }
+    if ((word === 'import' || word === 'require') && list[index + 1]?.text === '(') {
+      const value = literal(list[index + 2]);
+      if (value) imports.push(value);
+    }
+    let cursor = index + 1;
+    let name;
+    let arrow = false;
+    if (word === 'function') {
+      if (list[cursor]?.text === '*') cursor++;
+      name = list[cursor]?.text === '(' ? 'anonymous' : list[cursor++]?.text;
+      // Generic parameter lists precede the ordinary parameters.
+      while (cursor < list.length && !['(', ';', '{'].includes(list[cursor].text)) cursor++;
+    } else if (['const', 'let', 'var'].includes(word) && list[cursor + 1]?.text === '=') {
+      name = list[cursor].text;
+      cursor += 2;
+      if (list[cursor]?.text === 'async') cursor++;
+      arrow = true;
+    } else continue;
+    if (list[cursor]?.text !== '(') continue;
+    const parameterStart = cursor;
+    const parameterEnd = closing(cursor, '(', ')');
+    if (parameterEnd < 0) continue;
+    cursor = parameterEnd + 1;
+    // Handle common TypeScript return annotations without treating an object
+    // return type as an implementation body.
+    if (list[cursor]?.text === ':') {
+      cursor++;
+      if (list[cursor]?.text === '{') {
+        const typeEnd = closing(cursor, '{', '}');
+        if (typeEnd < 0) continue;
+        cursor = typeEnd + 1;
+      } else {
+        while (cursor < list.length && !['{', ';', '='].includes(list[cursor].text)) cursor++;
+      }
+    }
+    if (arrow) {
+      if (list[cursor]?.text !== '=' || list[cursor + 1]?.text !== '>') continue;
+      cursor += 2;
+    }
+    if (list[cursor]?.text !== '{') continue;
+    const bodyEnd = closing(cursor, '{', '}');
+    if (bodyEnd < 0) continue;
+    const body = list.slice(cursor, bodyEnd + 1).map((token) => token.text);
+    if (body.length < 6) continue;
+    const parameters = list.slice(parameterStart + 1, parameterEnd).map((token) => token.text);
+    functions.push({ hash: hash(JSON.stringify([parameters, body])), path, name,
+      line: source.slice(0, list[index].index).split('\n').length });
+  }
+  return { imports, functions };
+}
+
+function readBlobs(git, entries) {
+  if (!entries.length) return new Map();
+  const output = git(['cat-file', '--batch'], { input: entries.map((entry) => entry.object).join('\n') + '\n', encoding: null });
+  const sources = new Map();
+  let offset = 0;
+  for (const entry of entries) {
+    const end = output.indexOf(10, offset);
+    const [object, type, sizeText] = output.subarray(offset, end).toString('ascii').split(' ');
+    const size = Number(sizeText);
+    if (object !== entry.object || type !== 'blob' || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid Git blob response');
+    offset = end + 1;
+    sources.set(entry.path, output.subarray(offset, offset + size).toString('utf8'));
+    offset += size + 1;
+  }
+  return sources;
+}
+
+/**
+ * Collect immutable HEAD evidence; no application files or Git state are written.
+ * @param {{profile: object, coverage?: Record<string,{date: string, blob: string}>, records?: Array<{paths: string[], rule: string, status: string, severity?: string}>, date: string, head: string, scope?: string, cwd?: string}} options
+ */
+export function collect({ profile, coverage = {}, records = [], date, head, scope = '', cwd = process.cwd() }) {
+  const today = timestamp(date);
+  const prefixes = (values = []) => values.map(safePrefix);
+  const include = prefixes(profile.include);
+  const exclude = prefixes(profile.exclude);
+  const critical = prefixes(profile.critical);
+  const scopes = scope ? prefixes(scope.split(/[,\n]/).map((part) => part.trim())) : [];
+  const ownerPrefixes = Object.entries(profile.owners || {}).map(([concept, paths]) => [concept, prefixes(paths)]);
+  if (!Number.isInteger(profile.limit) || profile.limit < 1) throw new Error('Limit must be a positive integer');
+  if (typeof head !== 'string' || !head || /[\x00-\x1f\x7f]/.test(head)) throw new Error('Invalid Git head');
+  const git = (args, options = {}) => execFileSync('git', args, {
+    cwd, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], ...options,
+  });
+  const revision = git(['rev-parse', '--verify', '--end-of-options', `${head}^{commit}`]).trim();
+  const tree = git(['ls-tree', '-rz', '--full-tree', revision]);
+  const entries = [];
+  const allPaths = new Set();
+  for (const row of tree.split('\0').filter(Boolean)) {
+    const tab = row.indexOf('\t');
+    const [mode, type, object] = row.slice(0, tab).split(' ');
+    if (type !== 'blob' || !['100644', '100755'].includes(mode)) continue;
+    const path = row.slice(tab + 1);
+    try { safePrefix(path); } catch { continue; } // Unrepresentable paths never enter persisted metadata.
+    // Match the model's deny policy before collecting source or patch excerpts.
+    if (path.split('/').some(part => part.startsWith('.env') || part.includes('token'))) continue;
+    if (exclude.some((prefix) => within(path, prefix))) continue;
+    allPaths.add(path);
+    if (include.length && !include.some((prefix) => within(path, prefix))) continue;
+    if (profile.extensions?.length && !profile.extensions.includes(posix.extname(path))) continue;
+    entries.push({ path, object });
+  }
+  entries.sort((a, b) => compare(a.path, b.path));
+  const inventory = entries.map((entry) => entry.path);
+  const known = new Set(inventory);
+  const candidates = inventory.filter((path) => !scopes.length || scopes.some((prefix) => within(path, prefix)));
+  const candidateSet = new Set(candidates);
+  const owners = Object.fromEntries(inventory.map((path) => [path,
+    ownerPrefixes.filter(([, paths]) => paths.some((prefix) => within(path, prefix))).map(([concept]) => concept).sort(compare)]));
+  const since = new Date(today - 90 * day).toISOString();
+  const until = new Date(today + day - 1).toISOString();
+  const history = git(['log', '--max-count=200', '--no-renames', '--format=%x1e%H%x00%cs%x00%s', '--name-only', '-z', `--since=${since}`, `--until=${until}`, revision]);
+  const commits = history.split('\x1e').filter(Boolean).map((entry) => {
+    const [commit, committed, subject, ...paths] = entry.split('\0');
+    if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('Invalid Git history');
+    timestamp(committed);
+    const changedPaths = unique(paths.map((path) => path.replace(/^\n/, '')).filter((path) => allPaths.has(path)));
+    return { commit, date: committed, subject: excerpt(subject),
+      fix: /\b(fix(?:es|ed)?|bug|defect|regression|hotfix|security)\b|\bCVE-\d+/i.test(subject),
+      paths: changedPaths.filter((path) => known.has(path)), tests: changedPaths.filter(testPath) };
+  });
+  const churn = Object.fromEntries(inventory.map((path) => [path, 0]));
+  const defects = { ...churn };
+  for (const commit of commits) for (const path of commit.paths) {
+    churn[path]++;
+    if (commit.fix) defects[path]++;
+  }
+  const sources = readBlobs(git, entries.filter(({ path }) => /\.[cm]?[jt]sx?$/.test(path)));
+  const imports = [];
+  const groups = new Map();
+  for (const [path, source] of sources) {
+    const parsed = syntax(path, source);
+    for (const specifier of parsed.imports) {
+      const aliased = typeof profile.alias === 'string' && profile.alias.length && specifier.startsWith(profile.alias);
+      if (!specifier.startsWith('.') && !aliased) continue;
+      const base = posix.normalize(aliased ? specifier.slice(profile.alias.length) : posix.join(posix.dirname(path), specifier));
+      const stem = /\.[cm]?js$/.test(base) ? base.replace(/\.[cm]?js$/, '') : base;
+      const resolved = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'].flatMap((extension) => [stem + extension, `${base}/index${extension}`])]
+        .find((candidate) => known.has(candidate));
+      if (resolved) imports.push({ from: path, to: resolved });
+    }
+    for (const fn of parsed.functions) {
+      if (!groups.has(fn.hash)) groups.set(fn.hash, []);
+      groups.get(fn.hash).push({ hash: fn.hash, path: fn.path, name: fn.name, line: fn.line });
+    }
+  }
+  const named = new Map();
+  for (const functions of groups.values()) for (const fn of functions) {
+    if (fn.name === 'anonymous') continue;
+    if (!named.has(fn.name)) named.set(fn.name, []);
+    named.get(fn.name).push(fn);
+  }
+  const conflicts = [...named].filter(([, functions]) => new Set(functions.map((fn) => fn.path)).size > 1
+    && new Set(functions.map((fn) => fn.hash)).size > 1)
+    .map(([name, functions]) => ({ name, functions })).sort((a, b) => compare(a.name, b.name));
+  const links = [...new Map(imports.map((link) => [`${link.from}\0${link.to}`, link])).values()]
+    .sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
+  const duplicates = [...groups].filter(([, functions]) => functions.length > 1)
+    .map(([hash, functions]) => ({ hash, functions })).sort((a, b) => compare(a.hash, b.hash));
+  const recentFixes = commits.filter((commit) => commit.fix && commit.paths.length).slice(0, 20).map((commit) => {
+    const fixed = new Set(commit.paths);
+    const concepts = new Set(commit.paths.flatMap((path) => owners[path]));
+    const siblings = new Set(inventory.filter((path) => !fixed.has(path) && owners[path].some((concept) => concepts.has(concept))));
+    for (const group of [...duplicates, ...conflicts]) if (group.functions.some((fn) => fixed.has(fn.path))) {
+      for (const fn of group.functions) if (!fixed.has(fn.path)) siblings.add(fn.path);
+    }
+    for (const link of links) {
+      if (fixed.has(link.from) && !fixed.has(link.to)) siblings.add(link.to);
+      if (fixed.has(link.to) && !fixed.has(link.from)) siblings.add(link.from);
+    }
+    if (!siblings.size) {
+      for (const path of inventory.filter((path) => !fixed.has(path)
+        && commit.paths.some((fixedPath) => posix.dirname(fixedPath) === posix.dirname(path))).slice(0, 3)) siblings.add(path);
+    }
+    // Preserve owner and implementation matches ahead of generic imports.
+    const boundedSiblings = [...siblings].sort((a, b) => Number(candidateSet.has(b)) - Number(candidateSet.has(a))).slice(0, 8);
+    for (const path of boundedSiblings) defects[path]++;
+    return { commit: commit.commit, date: commit.date, subject: commit.subject, paths: commit.paths,
+      tests: unique([...commit.tests, ...commit.paths, ...boundedSiblings].filter(testPath)),
+      siblings: boundedSiblings.sort(compare),
+      rules: unique(['REG-001', ...records.filter(record => record.paths.some(path => fixed.has(path))).map(record => record.rule)]),
+      owners: [...concepts].sort(compare) };
+  });
+  const blobs = Object.fromEntries(entries.map(({ path, object }) => [path, object]));
+  const reach = Object.fromEntries(inventory.map((path) => [path, 0]));
+  for (const link of links) reach[link.to]++;
+  const observations = Object.fromEntries(inventory.map((path) => [path, 0]));
+  const active = records.filter(record => !['closed', 'resolved', 'intentional', 'duplicate', 'false-positive'].includes(record.status));
+  for (const record of active) for (const path of new Set(record.paths || [])) if (known.has(path)) observations[path]++;
+  const maximum = (values) => Object.values(values).reduce((max, value) => Math.max(max, value), 1);
+  const maxDefects = maximum(defects), maxChurn = maximum(churn), maxReach = maximum(reach), maxObservations = maximum(observations);
+  const reviewed = path => coverage[path]?.blob === blobs[path];
+  const ages = Object.fromEntries(inventory.map(path => [path,
+    reviewed(path) ? Math.max(0, (today - timestamp(coverage[path].date)) / day) : 90]));
+  const scores = Object.fromEntries(inventory.map((path) => {
+    const parts = { critical: critical.some((prefix) => within(path, prefix)) ? 30 : 0,
+      defect: 25 * defects[path] / maxDefects, churn: 15 * churn[path] / maxChurn,
+      age: 15 * Math.min(90, ages[path]) / 90, reach: 10 * reach[path] / maxReach,
+      observations: 5 * observations[path] / maxObservations };
+    return [path, { ...parts, total: Object.values(parts).reduce((sum, value) => sum + value, 0) }];
+  }));
+  const eligible = path => ages[path] >= 7;
+  const byRisk = (a, b) => Number(eligible(b)) - Number(eligible(a)) || scores[b].total - scores[a].total || compare(a, b);
+  const ranked = [...candidates].sort(byRisk);
+  const highRisk = ranked.filter((path) => scores[path].critical || defects[path]
+    || active.some((record) => ['P0', 'P1'].includes(record.severity) && record.paths?.includes(path)));
+  const limit = Math.min(profile.limit, candidates.length);
+  // Largest remainder gives 50/30/20 even for small limits; ties favor risk.
+  const allocation = [0.5, 0.3, 0.2].map((share, index) => ({ index, exact: limit * share, count: Math.floor(limit * share) }));
+  let remaining = limit - allocation.reduce((sum, item) => sum + item.count, 0);
+  for (const item of [...allocation].sort((a, b) => (b.exact - b.count) - (a.exact - a.count) || a.index - b.index)) {
+    if (remaining-- > 0) item.count++;
+  }
+  const selected = new Set();
+  const take = (paths, count) => {
+    const result = [];
+    for (const path of paths) if (!selected.has(path) && result.length < count) { selected.add(path); result.push(path); }
+    return result;
+  };
+  const risk = take(ranked, allocation[0].count);
+  const unreviewed = take(candidates.filter((path) => !reviewed(path)).sort(byRisk), allocation[1].count);
+  const oldest = take([...candidates].sort((a, b) => ages[b] - ages[a] || byRisk(a, b)), allocation[2].count);
+  const backfill = take(ranked, limit - selected.size);
+  const targets = [...risk, ...unreviewed, ...oldest, ...backfill];
+  const selectedEvidence = (group) => group.functions.some((fn) => selected.has(fn.path));
+  const fixes = recentFixes.filter((fix) => [...fix.paths, ...fix.siblings].some((path) => selected.has(path)))
+    .sort((a, b) => Number(b.paths.some((path) => selected.has(path))) - Number(a.paths.some((path) => selected.has(path)))
+      || compare(b.date, a.date) || compare(a.commit, b.commit)).slice(0, 5).map((fix) => {
+      const relevant = fix.paths.filter(path => selected.has(path));
+      const patch = git(['--literal-pathspecs', 'show', '--format=', '--no-ext-diff', '--no-textconv', '--unified=0', fix.commit, '--', ...(relevant.length ? relevant : fix.paths).slice(0, 3)]);
+      return { ...fix, changes: patch.split('\n').filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---)/.test(line)).slice(0, 12).map(excerpt) };
+    });
+  return { head: revision, date, inventory, targets, highRisk, scores, blobs,
+    rotation: { risk, unreviewed, oldest, backfill }, owners,
+    evidence: { parser: 'lexical',
+      imports: links.filter((link) => selected.has(link.from) || selected.has(link.to)),
+      duplicates: duplicates.filter(selectedEvidence), conflicts: conflicts.filter(selectedEvidence),
+      recentFixes: fixes } };
+}
