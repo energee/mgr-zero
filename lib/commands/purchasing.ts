@@ -549,7 +549,7 @@ defineQuery({
 
 /** One list_label_needs row: the label_needs view's columns, the brand's name and alias, and each named order's number ("PO-0003"). */
 export type LabelNeedRow = Database["public"]["Views"]["label_needs"]["Row"] & {
-  brandName: string; brandAlias: string | null; draftPoNumber: string | null; openPoNumber: string | null;
+  brandName: string; brandAlias: string | null; draftPoNumber: string | null; openPoNumber: string | null; warningPoNumber: string | null;
 };
 
 // The Labels list: the label_needs view, one row per packaging date and
@@ -557,12 +557,12 @@ export type LabelNeedRow = Database["public"]["Views"]["label_needs"]["Row"] & {
 // the row names. A brewer reads it; ordering stays with PO_ROLES.
 defineQuery({
   name: "list_label_needs",
-  description: "Labels each packaging date needs per beer: planned, running total, on hand, on order, still to order, and drafted for the date. Planned is null when a can format has no cans per case, and the running total and still to order are then null for that date and every later one. Each row names the date's draft and the oldest sent order still owing the label, with their numbers, and an order-by date from the label vendor's business-day lead time (null without one).",
+  description: "Labels each packaging date needs per beer: planned, running total, on hand, incoming eligible by that date, available after earlier runs, still to order, and drafted for the date. Stock and dated incoming carry forward without carrying earlier shortages. Planned is null when a can format has no cans per case; the running total, available and still to order are then null for that date and every later one. Each row names the date's draft, the first sent order contributing labels to that date, and, when short, the first later or undated delivery as a warning, with their PO numbers. Order-by uses the label vendor's business-day lead time (null without one); due and late use the brewery's local date. Drafts and later or undated deliveries never cover a shortage.",
   input: z.object({}), roles: [...PURCHASING],
   handler: async (ctx) => {
     const rows = await completeRows("Label needs", start => ctx.db.from("label_needs").select("*", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).order("planned_on").order("material_id").range(start, start + PAGE_SIZE - 1));
-    const poIds = [...new Set(rows.flatMap(r => [r.draft_po_id, r.open_po_id]).filter(id => id !== null))];
+    const poIds = [...new Set(rows.flatMap(r => [r.draft_po_id, r.open_po_id, r.warning_po_id]).filter(id => id !== null))];
     const [brands, pos] = await Promise.all([
       inChunks([...new Set(rows.map(r => r.brand_id))], chunk => completeRows("Label brands", start =>
         ctx.db.from("brands").select("id, name, alias", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
@@ -583,7 +583,7 @@ defineQuery({
     return rows.map(r => {
       const brand = brandOf.get(r.brand_id);
       if (!brand) throw changed();
-      return { ...r, brandName: brand.name, brandAlias: brand.alias, draftPoNumber: poNumber(r.draft_po_id), openPoNumber: poNumber(r.open_po_id) };
+      return { ...r, brandName: brand.name, brandAlias: brand.alias, draftPoNumber: poNumber(r.draft_po_id), openPoNumber: poNumber(r.open_po_id), warningPoNumber: poNumber(r.warning_po_id) };
     });
   },
 });
@@ -619,9 +619,9 @@ export type BrandLabel = {
 };
 
 // The Labels row on a beer's Catalog page. Stock comes from material_on_hand
-// and material_on_order, as label_needs reads it. A beer can be tracked when
-// the brewery has a label vendor, the beer has an active can SKU, and it has
-// no label item yet.
+// and material_on_order, without the schedule's delivery-date allocation.
+// A beer can be tracked when the brewery has a label vendor, the beer has
+// an active can SKU, and it has no label item yet.
 defineQuery({
   name: "get_brand_label",
   description: "A beer's label item, with its name, labels on hand and labels open on order, or null when it has none; and whether Track labels applies (a label vendor is set, the beer has an active can SKU, and it has no label item)",

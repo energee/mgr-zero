@@ -159,8 +159,8 @@ function finished(run: PackagingRunSnapshot): boolean {
   return phase === "closed" || phase === "cancelled";
 }
 
-/** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date,
- *  and a label order is late once that day passes its order-by date.
+/** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date.
+ *  Label orders use the query's brewery-local `late` flag.
  *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.
  *  `labels` are list_label_needs rows and whether this member may run draft_label_order.
  *  ponytail: the planned day stands in for the lot's packaged-on date, which matches it on every run so far;
@@ -174,7 +174,7 @@ export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone:
       ...row(run, today, hrefFor?.(run.id)),
       heading: run.planned_on === done[index - 1]?.planned_on ? undefined : dayHeading(done.filter(other => other.planned_on === run.planned_on)),
     })),
-    labels: toLabelRows(labels.needs, today, labels.canOrder),
+    labels: toLabelRows(labels.needs, labels.canOrder),
     empty: runs.length === 0 ? { title: "No runs planned" } : undefined,
     workChips: WORK_CHIPS,
   };

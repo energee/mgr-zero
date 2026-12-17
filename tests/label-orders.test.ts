@@ -2,14 +2,14 @@
 // public.label_needs and the list_label_needs query. One row per date and
 // beer: the labels the date's open runs plan, how many are left to order once
 // stock, sent orders and earlier dates are counted, any draft for the date, the
-// oldest open order, and the order-by date from the label vendor's lead time.
+// first contributing order, and the order-by date from the label vendor's lead time.
 // Then draft_label_order: one date's labels as a draft order to the label
 // vendor, priced per label or at the quantity break. Last, how the drafted order
 // reads: each line named from its beer's current name. Every date comes from the
 // database's current_date through add_business_days.
 import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
-import { fixture, labelledCases, labelOf, saveLabel, type Fixture } from "./label-fixture";
+import { fixture, labelledCases, labelOf, saveLabel, setLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
 import { draftEmail } from "@/lib/mgr/po-email";
@@ -59,6 +59,7 @@ describe("label needs per packaging date", () => {
       brewery_id: f.brewery.id, planned_on: plannedOn, material_id: labelId, brand_id: brand.brandId,
       qty_needed: 3264, qty_through: 3264, on_hand: 0, on_order: 0, qty_to_order: 3264,
       qty_drafted: 0, draft_po_id: null, open_po_id: null, order_by: businessDay(5),
+      available: 0, warning_po_id: null, warning_expected_on: null, due: false, late: false,
     }]);
   });
 
@@ -74,7 +75,51 @@ describe("label needs per packaging date", () => {
     const t = await twoDates(f);
     const sent = await labelOrder(f, t.labelId, 480, { expectedOn: t.first, send: true });
     expect((await needs(f)).map((r) => [r.planned_on, r.on_order, r.qty_to_order, r.open_po_id]))
-      .toEqual([[t.first, 480, 0, sent], [t.second, 480, 336, sent]]);
+      .toEqual([[t.first, 480, 0, sent], [t.second, 480, 336, null]]);
+  });
+
+  it.each([
+    [9, 0, 216], [10, 0, 216], [12, 480, 0], [16, 480, 336], [null, 480, 336],
+  ] as const)("allocates a 600-label shipment due on business day %s only once it can arrive", async (offset, first, second) => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const expectedOn = offset === null ? undefined : businessDay(offset);
+    const sent = await labelOrder(f, t.labelId, 600, { expectedOn, send: true });
+    const rows = await needs(f);
+    expect(rows.map(r => r.qty_to_order)).toEqual([first, second]);
+    expect(rows[0]).toMatchObject(first
+      ? { warning_po_id: sent, warning_expected_on: expectedOn ?? null, open_po_id: null }
+      : { warning_po_id: null, open_po_id: sent });
+  });
+
+  it.each([10, 15])("counts a partial receipt now and only its balance on day %i", async offset => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const poId = await labelOrder(f, t.labelId, 600, { expectedOn: businessDay(offset), send: true });
+    const wh = await seedLocation(f.brewery.id);
+    const poLineId = sql(`select id from public.purchase_order_lines where po_id='${poId}'`)[0];
+    await runCommand("receive_purchase_order", {
+      poId, locationId: wh.id, binId: wh.binId, receivedOn: businessDay(0), lines: [{ poLineId, qtyCounted: 200 }],
+    }, f.owner);
+    expect((await needs(f)).map(r => r.qty_to_order)).toEqual(offset === 10 ? [0, 216] : [280, 0]);
+  });
+
+  it("does not charge an earlier shortage to a later delivery, including on the draft", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    await labelOrder(f, t.labelId, 400, { expectedOn: t.second, send: true });
+    await runCommand("reschedule_packaging_run", { runId: t.run.id, plannedOn: businessDay(8) }, f.owner);
+    const { purchaseOrderId } = await draftLabels(f, businessDay(8));
+    expect(await linesOf(purchaseOrderId)).toEqual({ [t.labelId]: [480, 8.25] });
+    await expect(draftLabels(f, t.second)).rejects.toThrow("nothing to order");
+  });
+
+  it("names the first delivery still contributing after earlier runs use up a PO", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const first = await labelOrder(f, t.labelId, 480, { expectedOn: t.first, send: true });
+    const second = await labelOrder(f, t.labelId, 336, { expectedOn: t.second, send: true });
+    expect((await needs(f)).map(r => r.open_po_id)).toEqual([first, second]);
   });
 
   it("orders nothing for either date with 4,800 on hand", async () => {
@@ -125,7 +170,21 @@ describe("label needs per packaging date", () => {
     if (update.error) throw update.error;
     const brand = await lantern(f);
     await labelledCases(f, brand.brandId, 136, businessDay(10));
-    expect(await needs(f)).toEqual([expect.objectContaining({ qty_needed: 3264, order_by: null })]);
+    expect(await needs(f)).toEqual([expect.objectContaining({ qty_needed: 3264, order_by: null, due: false, late: false })]);
+  });
+
+  it("changes from due to late at brewery midnight, not UTC midnight", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const day = sql("select (now() at time zone 'Pacific/Honolulu')::date", true)[0];
+    const vendor = await admin.from("vendors").update({ lead_time_days: 0 }).eq("id", f.vendorId);
+    if (vendor.error) throw vendor.error;
+    await labelledCases(f, brand.brandId, 20, day);
+    for (const timezone of ["Pacific/Honolulu", "Pacific/Kiritimati"]) {
+      const update = await admin.from("breweries").update({ timezone }).eq("id", f.brewery.id);
+      if (update.error) throw update.error;
+      expect(await needs(f)).toMatchObject([{ due: true, late: timezone === "Pacific/Kiritimati" }]);
+    }
   });
 
   it("keeps a row with an unknown need, never zero, for a can format with no cans per case", async () => {
@@ -170,7 +229,7 @@ describe("list_label_needs", () => {
   it("lets a brewer read a date holding both a draft and an earlier sent order, each by its own number", async () => {
     const f = await fixture();
     const t = await twoDates(f);
-    const sent = await labelOrder(f, t.labelId, 480, { expectedOn: t.first, send: true });
+    const sent = await labelOrder(f, t.labelId, 580, { expectedOn: t.first, send: true });
     const draft = await labelOrder(f, t.labelId, 336, { expectedOn: t.second });
     const numbers = await admin.from("purchase_orders").select("id, po_no").in("id", [sent, draft]);
     if (numbers.error) throw numbers.error;
@@ -179,9 +238,18 @@ describe("list_label_needs", () => {
 
     const rows = await runCommand("list_label_needs", {}, brewer) as Record<string, unknown>[];
     expect(rows.find((r) => r.planned_on === t.second)).toMatchObject({
-      brand_id: t.brandId, brandName: "Lantern", brandAlias: null, qty_needed: 336, qty_drafted: 336, qty_to_order: 336,
+      brand_id: t.brandId, brandName: "Lantern", brandAlias: null, qty_needed: 336, qty_drafted: 336, qty_to_order: 236,
       draft_po_id: draft, draftPoNumber: number(draft), open_po_id: sent, openPoNumber: number(sent),
     });
+  });
+
+  it("has no rows once the label vendor is cleared, though a tracked beer is on an open can run", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    await labelledCases(f, brand.brandId, 136, businessDay(10));
+    await saveLabel(f, null, null);
+
+    expect(await runCommand("list_label_needs", {}, f.owner)).toEqual([]);
   });
 });
 
@@ -288,6 +356,71 @@ describe("draft_label_order", () => {
     await fourBeers(f, plannedOn);
     await draftLabels(f, plannedOn);
     await expect(draftLabels(f, plannedOn)).rejects.toThrow("a label order is already drafted for that date");
+  });
+
+  it("keeps the existing draft visible and blocks changing its vendor", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    const other = await admin.from("vendors").insert({ brewery_id: f.brewery.id, name: "Beacon Press" }).select("id").single();
+    if (other.error) throw other.error;
+    const number = await admin.from("purchase_orders").select("po_no").eq("id", purchaseOrderId).single();
+    if (number.error) throw number.error;
+    const change = await setLabel(f, other.data.id, 8250);
+    expect(change.error?.message).toContain(poNo(number.data.po_no));
+
+    const rows = await runCommand("list_label_needs", {}, f.owner) as Record<string, unknown>[];
+    expect(rows.map((r) => [r.planned_on, r.draft_po_id, r.draftPoNumber]))
+      .toEqual(Array(4).fill([plannedOn, purchaseOrderId, poNo(number.data.po_no)]));
+    await expect(draftLabels(f, plannedOn)).rejects.toThrow("a label order is already drafted for that date");
+    const pos = await admin.from("purchase_orders").select("id").eq("brewery_id", f.brewery.id);
+    expect(pos.data).toEqual([{ id: purchaseOrderId }]);
+  });
+
+  it("serializes simultaneous drafts even with different request IDs", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const results = await Promise.allSettled([draftLabels(f, t.first), draftLabels(f, t.first)]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find(r => r.status === "rejected")?.reason.message).toContain("already drafted");
+    const next = await draftLabels(f, t.second);
+    expect(await linesOf(next.purchaseOrderId)).toEqual({ [t.labelId]: [336, 8.25] });
+  });
+
+  it("cannot strand a draft when a vendor switch races creation", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const other = await ins("vendors", { brewery_id: f.brewery.id, name: "Beacon Press" });
+    const [draft, change] = await Promise.all([draftLabels(f, t.first), setLabel(f, other.id, 7500)]);
+    const po = await admin.from("purchase_orders").select("vendor_id").eq("id", draft.purchaseOrderId).single();
+    if (change.error) expect(change.error.message).toContain("resolve draft PO-");
+    expect(po.data?.vendor_id).toBe(change.error ? f.vendorId : other.id);
+    expect(await linesOf(draft.purchaseOrderId)).toEqual({ [t.labelId]: [480, change.error ? 8.25 : 7.5] });
+  });
+
+  it("keeps the date's draft when a different beer replaces the original run", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    const { purchaseOrderId } = await draftLabels(f, t.first);
+    await runCommand("reschedule_packaging_run", { runId: t.run.id, plannedOn: t.second }, f.owner);
+    const other = await seedCatalog(f.brewery.id, { product: "Beacon", sku: "Beacon keg", packageType: "keg", bblPerUnit: 0.5 });
+    const sku = await ins("skus", { brewery_id: f.brewery.id, brand_id: other.brandId, format_id: t.caseFormatId, name: "Beacon Case" });
+    await scheduleCases(f, other.brandId, sku.id, 10, t.first);
+    expect((await needs(f))[0]).toMatchObject({ draft_po_id: purchaseOrderId, qty_drafted: 0, qty_to_order: 240 });
+    await expect(draftLabels(f, t.first)).rejects.toThrow("already drafted");
+  });
+
+  it("counts old-vendor supply and drafts the remaining gap at the new price", async () => {
+    const f = await fixture();
+    const t = await twoDates(f);
+    await labelOrder(f, t.labelId, 400, { expectedOn: t.first, send: true });
+    const other = await ins("vendors", { brewery_id: f.brewery.id, name: "Beacon Press" });
+    await saveLabel(f, other.id, 7500);
+    const { purchaseOrderId } = await draftLabels(f, t.first);
+    expect(await linesOf(purchaseOrderId)).toEqual({ [t.labelId]: [80, 7.5] });
+    const po = await admin.from("purchase_orders").select("vendor_id").eq("id", purchaseOrderId).single();
+    expect(po.data?.vendor_id).toBe(other.id);
   });
 
   it("refuses with no label vendor set", async () => {

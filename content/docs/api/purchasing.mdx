@@ -313,7 +313,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Labels each packaging date needs per beer: planned, running total, on hand, on order, still to order, and drafted for the date. Planned is null when a can format has no cans per case, and the running total and still to order are then null for that date and every later one. Each row names the date's draft and the oldest sent order still owing the label, with their numbers, and an order-by date from the label vendor's business-day lead time (null without one).
+Labels each packaging date needs per beer: planned, running total, on hand, incoming eligible by that date, available after earlier runs, still to order, and drafted for the date. Stock and dated incoming carry forward without carrying earlier shortages. Planned is null when a can format has no cans per case; the running total, available and still to order are then null for that date and every later one. Each row names the date's draft, the first sent order contributing labels to that date, and, when short, the first later or undated delivery as a warning, with their PO numbers. Order-by uses the label vendor's business-day lead time (null without one); due and late use the brewery's local date. Drafts and later or undated deliveries never cover a shortage.
 
 Takes no input.
 

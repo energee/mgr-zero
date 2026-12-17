@@ -219,7 +219,7 @@ defineCommand({
   compensation: "Reverse with set_brewery_operating_defaults and the previous values.",
   input: z.object({
     readingDueHours, daysToPackage: z.number().int().min(1).max(120).optional().describe("Days from brewing (or the planned brew date) to projected packaging; omit to keep the current value"),
-    labelVendorId: z.string().uuid().nullable().optional().describe("The vendor that prints the labels; null is None. A different vendor moves every label item still at the old vendor to it; an item at any other vendor keeps it"),
+    labelVendorId: z.string().uuid().nullable().optional().describe("The vendor that prints the labels; null is None. Changing it is refused while any draft PO contains a label item, naming the draft to resolve first. A different vendor moves label items still at the old vendor; None clears those defaults but keeps their typed costs. Setting a vendor again restores empty defaults; an item at another vendor keeps it"),
     labelPricePer1000Cents: cents.nullable().optional().describe("What 1,000 labels cost, in whole cents; required with a vendor. A new price moves every label item still at the old one; an item at any other price, such as one typed by hand, keeps it"),
     labelBreakQty: z.number().int().min(1).max(PG_INT_MAX).nullable().optional().describe("An order of this many labels or more uses the break price; null with a null break price means no break"),
     labelBreakPricePer1000Cents: cents.nullable().optional().describe("The break price per 1,000 labels, in whole cents, below the label price"),

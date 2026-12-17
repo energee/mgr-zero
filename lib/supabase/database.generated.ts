@@ -4460,7 +4460,7 @@ isOneToOne: false
                   ]
                 },"label_needs": {
                   Row: {
-                    "brand_id": string,"brewery_id": string,"draft_po_id": string | null,"material_id": string | null,"on_hand": number | null,"on_order": number | null,"open_po_id": string | null,"order_by": string | null,"planned_on": string,"qty_drafted": number | null,"qty_needed": number | null,"qty_through": number | null,"qty_to_order": number | null
+                    "available": number | null,"brand_id": string,"brewery_id": string,"draft_po_id": string | null,"due": boolean | null,"late": boolean | null,"material_id": string | null,"on_hand": number | null,"on_order": number | null,"open_po_id": string | null,"order_by": string | null,"planned_on": string,"qty_drafted": number | null,"qty_needed": number | null,"qty_through": number | null,"qty_to_order": number | null,"warning_expected_on": string | null,"warning_po_id": string | null
                   }
                   ComputedFields: never
                   Relationships: [

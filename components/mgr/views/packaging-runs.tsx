@@ -93,7 +93,7 @@ function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
 
 /** One row per canning date: the date, what its labels need, and Create label order (from the page's `labelAction`) or the order's number as a link. */
 function LabelRows({ rows, labelAction }: { rows: LabelRowView[]; labelAction?: (row: LabelRowView) => ReactNode }) {
-  return <section aria-label="Labels" className="flex flex-col gap-1">
+  return <section aria-label="Labels" className="flex flex-col gap-1 [&_[data-slot=item-description]]:line-clamp-none">
     {E.ttl("Labels")}
     {rows.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail,
       row.draftDate ? labelAction?.(row) : row.po ? E.act(row.po.text, "primary", row.po.href) : "",

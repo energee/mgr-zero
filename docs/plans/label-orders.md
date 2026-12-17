@@ -1,7 +1,8 @@
 # Label orders from the packaging schedule
 
-Status: design approved by the owner 2026-12-15. The task list at the end
-awaits approval. No implementation code yet.
+Status: design approved by the owner 2026-12-15. Phases 1 and 2 landed
+in #2094 and #2095. Phase 3 is in progress in #2116. Tasks 1–5 below
+describe the original implementation, not work to repeat.
 
 Source: owner conversation 2026-12-15. Line numbers are from `origin/main`
 fc164f37f and may move a little.
@@ -223,8 +224,8 @@ Each packaging date with can runs shows one label line. Nothing is stored.
 - What a date needs comes from its runs, through `packaging_material_plan`.
   `material_requirements` cannot give it: that view has one row per material,
   summed across every date.
-- What covers it comes from the label material's stock on hand, its sent
-  purchase orders, and any draft purchase order that holds it.
+- Use stock first, then outstanding deliveries expected by the packaging
+  date. Drafts are visible but never supply. With no vendor, hide the list.
 - Only scheduled runs count. Projected demand from unscheduled batches and
   orders still shows in Planning, and is not part of a label order.
 
@@ -240,9 +241,9 @@ Each packaging date with can runs shows one label line. Nothing is stored.
 **Create label order** drafts one PO for the label vendor. Its expected date is
 the packaging date. A late line is still drafted.
 
-Each line is one beer. Its quantity is the labels that beer's runs need up to
-and including this date, minus labels on hand and on order, and never below
-zero. A beer packaged again on a later date is ordered with that later date.
+Each line is one beer's uncovered quantity on that date. Carry unused supply
+forward, not shortages. If Dec 23 needs 480 and Dec 30 needs 336, a delivery
+of 400 expected Dec 30 leaves 480 to order for Dec 23 and none for Dec 30.
 
 A beer whose quantity comes to zero is not left off silently. The label line
 names what covers it: labels on hand, or the earlier order still open.
@@ -924,7 +925,9 @@ Planning does not draft labels:
 - A label item is a material some brand's `label_material_id` names. The
   price compared and written is `purchase_unit_cost_cents`, the label price
   per 1,000 divided by `1000.0`.
-- Clearing the label vendor changes no item.
+- Clearing the vendor removes inherited vendor assignments, not prices or
+  stock. Re-enabling assigns items with no vendor. Preserve explicit overrides.
+  Refuse switching or clearing while any draft contains labels. Name the PO.
 
 - [ ] Add tests: two label items at the old price and one typed by hand;
   after saving a new label price the two hold the new price and the third is
@@ -952,10 +955,13 @@ Planning does not draft labels:
 | `brewery_id`, `planned_on`, `material_id`, `brand_id` | the row's key |
 | `qty_needed` | labels the date's runs plan, through `packaging_material_plan` |
 | `qty_through` | `qty_needed` summed over this material's open runs on or before `planned_on`; null when any of those dates has a null `qty_needed` |
-| `on_hand`, `on_order` | from `material_on_hand` and `material_on_order` |
-| `qty_to_order` | `greatest(0, least(qty_needed, qty_through - on_hand - on_order))` |
+| `on_hand`, `on_order` | Stock and outstanding `po_open_balances` due by this date, across vendors. Received quantities count only in stock. |
+| `available` | Stock and eligible deliveries less supply consumed by earlier dates. An unmet need stays on its own date. |
+| `qty_to_order` | `greatest(0, qty_needed - available)` when known |
 | `qty_drafted` | this material's quantity on draft POs for the label vendor whose `expected_on` is `planned_on` |
-| `draft_po_id`, `open_po_id` | the draft, and the oldest sent or partly received PO holding the material |
+| `draft_po_id`, `open_po_id` | The date's label draft even if the scheduled beers change, and the first delivery contributing to this beer on this date |
+| `warning_po_id`, `warning_expected_on` | When short, the first later or undated delivery. It does not suppress ordering. |
+| `due`, `late` | Order by today or earlier, and strictly before today, in the brewery's timezone. Both false without a deadline. |
 | `order_by` | `add_business_days(planned_on, -lead_time_days)` of the brewery's label vendor; null when the vendor has no lead time |
 
 A labelled beer on a can format with null `units_per_case` still gets a row,
@@ -968,10 +974,9 @@ with a Case run and a loose-can run of one beer has a null `qty_needed`.
   `brewer`, rows as above with `brandName`, `brandAlias`, `draftPoNumber` and
   `openPoNumber`. A row can hold both a draft and an earlier open order, and
   that date's row in the Labels list names each by its own number.
-- The view has no `late` column. The Labels list works it out from `order_by`
-  and the brewery's own date (Task 11), so "late" cannot turn on before the
-  brewery's day ends. A test derives its dates from `current_date` with
-  `add_business_days`, never from a literal date.
+- Return `warningPoNumber` for late or undated deliveries. Use the view's
+  deadlines for the schedule and Today. Test early, on-time, late, undated
+  and partially received deliveries, reschedules and local midnight.
 
 - [ ] Write `tests/label-orders.test.ts` with these cases:
   - one beer, one run of 136 Cases: `qty_to_order` 3,264;
@@ -1027,6 +1032,9 @@ Rules:
 - Refuse with "nothing to order for that date" when every row is zero.
 - Refuse with "a label order is already drafted for that date" when
   `draft_po_id` is set on any row.
+- Keep the brewery row lock through the draft check and insert. Settings
+  takes the same lock before checking for drafts. Test simultaneous requests
+  with different IDs and a vendor switch racing a draft.
 
 - [ ] Add tests for each rule, plus: the draft for 2026-12-23 holds four lines
   of 3,168, 3,168, 3,672 and 3,264; a late date still drafts; a second call
@@ -1081,9 +1089,9 @@ export type LabelRowView = {
   draftDate?: string;      // set when Create label order is offered
   po?: { text: string; href: string };
 };
-export function toLabelRows(rows: LabelNeedRow[], today: string, canOrder: boolean): LabelRowView[];
+export function toLabelRows(rows: LabelNeedRow[], canOrder: boolean): LabelRowView[];
 ```
-- `today` is the brewery's own date. `late` is `order_by < today`.
+- Use the query's `late` flag rather than the browser's date.
 - `canOrder` is `canRun(ctx, "draft_label_order")`. A brewer reads the list
   and cannot order. Without `canOrder` a row has no `draftDate` and no `po`,
   and a row with something to order ends " · an admin or warehouse member
@@ -1218,7 +1226,7 @@ The review of the whole branch added four behaviors that no task above names.
 - **Track labels waits for a Settings save.** `track_brand_labels` takes the brewery's workflow lock before it makes the item. A label price saved at the same moment cannot leave the new item at the old price.
 - **A vendor change moves label items.** Changing the label vendor moves each label item whose default vendor is still the old vendor. An item pointed at another vendor by hand stays.
 - **A label is never short on the material plan.** `get_packaging_material_plan` keeps a label row's on-hand and on-order figures and leaves its shortage empty. The schedule sheet, the close form and chat no longer call a label short, because labels are ordered per run.
-- **A draft is matched, not linked.** A draft label order belongs to a packaging date by vendor and expected date. Moving the run or changing the vendor leaves the old draft; the guide says to cancel or edit it.
+- **A draft is matched, not linked.** Moving a run leaves its draft on the original expected date. Resolve label drafts before changing vendors.
 
 ## Phase 4: keep or discard at run close
 
@@ -1402,7 +1410,7 @@ date:
 | Field | Value |
 | --- | --- |
 | `reason` | `label_order_due` |
-| When | a `label_needs` row for the date has `qty_to_order > 0`, and `order_by <= current_date`. A draft does not lower `qty_to_order`, so the row stays until the order is sent. |
+| When | A `label_needs` row has `qty_to_order > 0` and `due`. A draft, late delivery or short order does not clear a remaining gap. |
 | `subject_type`, `subject_id` | `packaging_run`, the date's lowest-numbered run |
 | `safe_label` | "Labels for Dec 23" |
 | `detail` | "order by Dec 16", or "order was due Dec 16"; with a draft, "PO-0003 is drafted, not sent" |

@@ -27,16 +27,15 @@ const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", nu
 
 const DATE = "2026-12-23";
 const ORDER_BY = "2026-12-16";
-const BEFORE = "2026-12-15";
-const AFTER = "2026-12-17";
 
 /** One beer on the date: 3,264 labels to order, nothing in stock, no orders. */
 function need(brandName: string, o: Partial<LabelNeedRow> = {}): LabelNeedRow {
   return {
     brewery_id: "brewery", planned_on: DATE, material_id: `label-${brandName}`, brand_id: `brand-${brandName}`,
-    qty_needed: 3264, qty_through: 3264, on_hand: 0, on_order: 0, qty_to_order: 3264,
-    qty_drafted: 0, draft_po_id: null, open_po_id: null, order_by: ORDER_BY,
-    brandName, brandAlias: null, draftPoNumber: null, openPoNumber: null, ...o,
+    qty_needed: 3264, qty_through: 3264, on_hand: 0, on_order: 0, available: 0, qty_to_order: 3264,
+    qty_drafted: 0, draft_po_id: null, open_po_id: null, warning_po_id: null, warning_expected_on: null,
+    order_by: ORDER_BY, due: false, late: false,
+    brandName, brandAlias: null, draftPoNumber: null, openPoNumber: null, warningPoNumber: null, ...o,
   };
 }
 
@@ -48,8 +47,8 @@ const four = (o: Partial<LabelNeedRow> = {}) => [
 
 const drafted = { draft_po_id: "po-3", draftPoNumber: "PO-0003", qty_drafted: 3264 };
 const sent = { open_po_id: "po-3", openPoNumber: "PO-0003" };
-const one = (rows: LabelNeedRow[], today = BEFORE, canOrder = true) => {
-  const out = toLabelRows(rows, today, canOrder);
+const one = (rows: LabelNeedRow[], canOrder = true) => {
+  const out = toLabelRows(rows, canOrder);
   expect(out).toHaveLength(1);
   return out[0];
 };
@@ -63,7 +62,7 @@ describe("toLabelRows", () => {
   });
 
   it("says when a draft was due once the order-by date has passed", () => {
-    expect(one([need("Bird #3", drafted)], AFTER)).toMatchObject({
+    expect(one([need("Bird #3", { ...drafted, due: true, late: true })])).toMatchObject({
       detail: "PO-0003 draft, not sent · was due Wed, Dec 16", late: true, po: { text: "PO-0003" },
     });
   });
@@ -74,13 +73,13 @@ describe("toLabelRows", () => {
   });
 
   it("says when a short draft was due once the order-by date has passed", () => {
-    const rows = [need("Bird #3", { ...drafted, qty_drafted: 3168 })];
-    expect(one(rows, AFTER)).toMatchObject({ detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · was due Wed, Dec 16", late: true });
+    const rows = [need("Bird #3", { ...drafted, qty_drafted: 3168, due: true, late: true })];
+    expect(one(rows)).toMatchObject({ detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · was due Wed, Dec 16", late: true });
   });
 
   it("tells a brewer who orders labels on a short draft, since labels are still to order", () => {
     const rows = [need("Bird #3", { ...drafted, qty_drafted: 3168 })];
-    expect(one(rows, BEFORE, false)).toEqual({
+    expect(one(rows, false)).toEqual({
       key: DATE, title: "Wed, Dec 23", late: false,
       detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · an admin or warehouse member orders labels",
     });
@@ -97,7 +96,7 @@ describe("toLabelRows", () => {
   });
 
   it("is on time on the order-by date itself", () => {
-    expect(one(four(), ORDER_BY)).toMatchObject({ detail: "4 beers · 13,272 labels · order by Wed, Dec 16", late: false });
+    expect(one(four({ due: true }))).toMatchObject({ detail: "4 beers · 13,272 labels · order by Wed, Dec 16", late: false });
   });
 
   it("offers a label order for the date's beers, labels and order-by date", () => {
@@ -107,7 +106,7 @@ describe("toLabelRows", () => {
   });
 
   it("says the order was due, and marks the row late, past the order-by date", () => {
-    expect(one(four(), AFTER)).toMatchObject({ detail: "4 beers · 13,272 labels · order was due Wed, Dec 16", late: true, draftDate: DATE });
+    expect(one(four({ due: true, late: true }))).toMatchObject({ detail: "4 beers · 13,272 labels · order was due Wed, Dec 16", late: true, draftDate: DATE });
   });
 
   it("counts only the beers still to order when stock covers some", () => {
@@ -123,26 +122,76 @@ describe("toLabelRows", () => {
   });
 
   it("counts a later date in full when the sent order holds none of its labels", () => {
-    // The label's oldest sent order is named on every date, but it covers only the first date's 480.
-    const later = need("Lantern", { ...sent, qty_needed: 336, qty_through: 816, on_order: 480, qty_to_order: 336 });
+    // Eligible incoming was used by the first date, so this date has no contributing order.
+    const later = need("Lantern", { qty_needed: 336, qty_through: 816, on_order: 480, qty_to_order: 336 });
     expect(one([later]).detail).toBe("1 beer · 336 labels · order by Wed, Dec 16");
   });
 
+  it.each([
+    ["2026-12-30", "PO-0004 due Wed, Dec 30"],
+    [null, "PO-0004 delivery unknown"],
+  ])("warns about incoming expected %s without suppressing the order action", (expectedOn, warning) => {
+    const rows = [need("Bird #3", {
+      warning_po_id: "po-4", warningPoNumber: "PO-0004", warning_expected_on: expectedOn,
+    })];
+    expect(one(rows)).toEqual({
+      key: DATE, title: "Wed, Dec 23", late: false, draftDate: DATE,
+      detail: `1 beer · 3,264 labels · order by Wed, Dec 16 · ${warning}`,
+    });
+    expect(one(rows, false)).toEqual({
+      key: DATE, title: "Wed, Dec 23", late: false,
+      detail: `1 beer · 3,264 labels · order by Wed, Dec 16 · ${warning} · an admin or warehouse member orders labels`,
+    });
+  });
+
+  it("shows a shared shipment warning once alongside the beers' shortages", () => {
+    const rows = four({ warning_po_id: "po-4", warningPoNumber: "PO-0004", warning_expected_on: "2026-12-30" });
+    expect(one(rows)).toMatchObject({
+      detail: "4 beers · 13,272 labels · order by Wed, Dec 16 · PO-0004 due Wed, Dec 30",
+      draftDate: DATE,
+    });
+  });
+
+  it("distinguishes contributing incoming from a later delivery while still offering the missing labels", () => {
+    const rows = [need("Bird #3", {
+      ...sent, on_order: 3168, available: 3168, qty_to_order: 96,
+      warning_po_id: "po-4", warningPoNumber: "PO-0004", warning_expected_on: null,
+    })];
+    expect(one(rows)).toMatchObject({
+      detail: "PO-0003 sent · 96 more for Bird #3 · order by Wed, Dec 16 · PO-0004 delivery unknown",
+      draftDate: DATE,
+    });
+  });
+
+  it("keeps a short draft's link and unknown count beside its delivery warning", () => {
+    const rows = [
+      need("Bird #3", {
+        ...drafted, qty_drafted: 3168, warning_po_id: "po-4", warningPoNumber: "PO-0004", warning_expected_on: null,
+      }),
+      need("Harbor IV", { qty_needed: null, qty_through: null, available: null, qty_to_order: null }),
+    ];
+    expect(one(rows)).toEqual({
+      key: DATE, title: "Wed, Dec 23", late: false,
+      detail: "PO-0003 draft has 3,168 for Bird #3 · needs 3,264 · PO-0004 delivery unknown · Harbor IV: cans per case not set",
+      po: { text: "PO-0003", href: "/purchase-orders/po-3" },
+    });
+  });
+
   it("asks for a lead time when the label vendor has none, and is never late", () => {
-    expect(one(four({ order_by: null }), AFTER)).toMatchObject({
+    expect(one(four({ order_by: null }))).toMatchObject({
       detail: "4 beers · 13,272 labels · set a lead time on the label vendor", late: false, draftDate: DATE,
     });
   });
 
   it("names a sent order that covers the date and links it", () => {
-    expect(one([need("Bird #3", { ...sent, on_order: 3264, qty_to_order: 0 })], AFTER)).toEqual({
+    expect(one([need("Bird #3", { ...sent, on_order: 3264, available: 3264, qty_to_order: 0 })])).toEqual({
       key: DATE, title: "Wed, Dec 23", detail: "PO-0003 sent, not received", late: false,
       po: { text: "PO-0003", href: "/purchase-orders/po-3" },
     });
   });
 
   it("draws no row for a date whose labels are all on hand, whatever is on order", () => {
-    expect(toLabelRows([need("Bird #3", { ...sent, on_hand: 3264, on_order: 500, qty_to_order: 0 })], BEFORE, true)).toEqual([]);
+    expect(toLabelRows([need("Bird #3", { on_hand: 3264, on_order: 500, available: 3764, qty_to_order: 0 })], true)).toEqual([]);
   });
 
   it("names a beer with no cans per case and still draws its date", () => {
@@ -163,26 +212,28 @@ describe("toLabelRows", () => {
   });
 
   it("tells a brewer who orders labels, with no button and no order link", () => {
-    expect(one(four(), BEFORE, false)).toEqual({
+    expect(one(four(), false)).toEqual({
       key: DATE, title: "Wed, Dec 23", late: false,
       detail: "4 beers · 13,272 labels · order by Wed, Dec 16 · an admin or warehouse member orders labels",
     });
-    expect(one([need("Bird #3", drafted)], BEFORE, false)).toEqual({ key: DATE, title: "Wed, Dec 23", detail: "PO-0003 draft, not sent", late: false });
+    expect(one([need("Bird #3", drafted)], false)).toEqual({ key: DATE, title: "Wed, Dec 23", detail: "PO-0003 draft, not sent", late: false });
   });
 
   it("draws one row per date, in date order", () => {
-    const rows = toLabelRows([need("Bird #3"), need("Bird #3", { planned_on: "2026-12-30", order_by: "2026-12-23" })], BEFORE, true);
+    const rows = toLabelRows([need("Bird #3"), need("Bird #3", { planned_on: "2026-12-30", order_by: "2026-12-23" })], true);
     expect(rows.map(row => [row.key, row.title])).toEqual([[DATE, "Wed, Dec 23"], ["2026-12-30", "Wed, Dec 30"]]);
   });
 });
 
 describe("the Labels section", () => {
-  it("is late by the brewery's own date when UTC has not reached it", () => {
-    // 12:00 UTC on Dec 16 is 1:00 on Dec 17 in Auckland (UTC+13), so an order-by of Dec 16 has passed there.
+  it("uses SQL's late flag regardless of the rendering timezone or clock", () => {
     const at = new Date("2026-12-16T12:00:00Z");
-    const labels = { needs: four(), canOrder: true };
-    expect(toPackagingRunsViewProps([], "Pacific/Auckland", undefined, at, labels).labels[0]).toMatchObject({ late: true });
-    expect(toPackagingRunsViewProps([], "UTC", undefined, at, labels).labels[0]).toMatchObject({ late: false });
+    for (const timeZone of ["Pacific/Auckland", "UTC"]) {
+      const late = { needs: four({ due: true, late: true }), canOrder: true };
+      const onTime = { needs: four(), canOrder: true };
+      expect(toPackagingRunsViewProps([], timeZone, undefined, at, late).labels[0]).toMatchObject({ late: true });
+      expect(toPackagingRunsViewProps([], timeZone, undefined, at, onTime).labels[0]).toMatchObject({ late: false });
+    }
   });
 
   it("sits above Upcoming with the order button or the order's link", () => {
