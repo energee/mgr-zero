@@ -95,7 +95,7 @@ command, run this before calling the work done.
 ## In CI
 
 `.github/workflows/http-api-agent.yml` runs this prompt after every merge to
-`main` (skipped when the PR body says `API: none`), weekly, on demand and
+`dev` (skipped when the PR body says `API: none`), weekly, on demand and
 for daily triage. Edit only prose in `content/docs/api/*.mdx` and the findings
 file below. You have no shell. Keep unrelated pending edits from the open PR.
 

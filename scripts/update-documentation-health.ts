@@ -8,7 +8,7 @@ import { issueDashboard } from "./issue-dashboard";
 
 const exec = promisify(execFile);
 const repo = process.env.GITHUB_REPOSITORY ?? (await exec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])).stdout.trim();
-const branch = process.env.DEFAULT_BRANCH ?? "main";
+const branch = process.env.DEFAULT_BRANCH ?? "dev";
 
 async function api<T>(...args: string[]): Promise<T> {
   const { stdout } = await exec("gh", ["api", ...args], { maxBuffer: 16 * 1024 * 1024 });

@@ -12,7 +12,7 @@ Run `.agents/skills/orient/SKILL.md` first; on a red flag, wait for the user.
 1. Try `gh pr view <number>`, then `gh issue view <number>`. Read the title,
    body, branches, merge state and linked context.
 2. An issue gets its own branch and worktree under `.agents/worktrees/<branch>`,
-   from freshly fetched `origin/main` unless the user chose another base. One issue per branch, never the
+   from freshly fetched `origin/dev`. Target `dev` only. One issue per branch, never the
    repository root. A PR uses its head branch's clean worktree, or a new one
    from the remote head.
 3. Confirm the worktree is clean and on that branch before editing.
@@ -37,7 +37,7 @@ skipped, then resolve it (`resolveReviewThread`).
 ## Repair a PR conflict
 
 Run `scripts/land-pr.sh <pr> --sync-only` from the PR's worktree, never a hand
-merge of `main`. It resolves only a `supabase/migrations.lock.json` conflict;
+merge of `dev`. It resolves only a `supabase/migrations.lock.json` conflict;
 on any other it exits 2 with the merge in progress. Resolve, commit, rerun.
 Never rebase a pushed branch. Exit codes: `.agents/skills/land/SKILL.md`.
 
@@ -47,7 +47,7 @@ Resolve each hunk by intent, not by picking ours, theirs or both:
   Keep the PR's feature plus newer compatible base changes.
 - Debt lists, allowlists, imports and docs are contracts: adding both sides can
   bring back debt, or an implementation the PR replaces.
-- A legacy stacked PR: the parent lands on `main` as a squash commit while the
+- A legacy stacked PR: the parent lands on `dev` as a squash commit while the
   child keeps its original commits, so equivalent history can give an empty
   merge plus real textual conflicts.
 - No conflict markers left; stage only resolved files; `git diff --check`.
@@ -62,7 +62,7 @@ route on phone and desktop, then close the session and the server.
 
 Check `git status`, `git diff` and `git diff --check`, then commit. Right before
 pushing, re-read `gh pr view <n> --json state,mergedAt`: if it merged, cherry-pick
-onto a new branch from `origin/main` and open a new PR. After pushing, the PR
+onto a new branch from `origin/dev` and open a new PR. After pushing, the PR
 must report `mergeable: MERGEABLE`. Report CI exactly as GitHub shows it: a
 cleared conflict with pending checks is mergeable, not ready to merge.
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parse as load } from "yaml";
 
 const read = (path: string) => readFileSync(path, "utf8");
-type Workflow = { on: Record<string, { workflows?: string[]; types?: string[] } | null>; jobs: Record<string, { if?: string; permissions?: Record<string, string>; steps?: { run?: string }[] }> };
+type Workflow = { on: Record<string, { workflows?: string[]; types?: string[] } | null>; jobs: Record<string, { if?: string; permissions?: Record<string, string>; steps?: { name?: string; run?: string; with?: Record<string, unknown> }[] }> };
 
 describe("doc agent watch", () => {
   const source = read(".github/workflows/doc-agent-watch.yml");
@@ -27,6 +27,37 @@ describe("doc agent watch", () => {
     expect(source).toContain("--grep='^dream:'");
     expect(watch.jobs["failed-run"].permissions).toEqual({ issues: "write", actions: "read" });
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
+  });
+
+  it("watches dev documentation runs but keeps hosted-job alerts on main", () => {
+    const condition = watch.jobs["failed-run"].if!;
+    const evaluate = (name: string, branch: string) => {
+      const github = { event_name: "workflow_run", event: { workflow_run: { name, head_branch: branch, conclusion: "failure" } } };
+      return new Function("github", "contains", "fromJSON", `return ${condition}`)(
+        github, (values: string[], value: string) => values.includes(value), JSON.parse,
+      );
+    };
+    for (const name of ["Dreaming", "documentation agent", "http api agent"]) {
+      expect(evaluate(name, "dev")).toBe(true);
+      expect(evaluate(name, "main")).toBe(false);
+      expect(evaluate(name, "feature")).toBe(false);
+    }
+    expect(evaluate("hosted jobs", "main")).toBe(true);
+    expect(evaluate("hosted jobs", "dev")).toBe(false);
+    expect(watch.jobs.recovered.if).toContain("github.event.workflow_run.head_branch == 'main'");
+  });
+
+  it("checks stale dreams on dev without renaming the dreaming/main head", () => {
+    const job = watch.jobs["stale-dream"];
+    const checkout = job.steps!.find((step) => step.with?.["fetch-depth"] === 0)!;
+    expect(checkout.with?.ref).toBe("dev");
+    const script = job.steps!.find((step) => step.name === "Open an issue when no dream has landed for 3 days")!.run!;
+    expect(script).toContain("git log origin/dev");
+    expect(script).toContain('$dream..origin/dev');
+    expect(script).toContain("PR targeting dev");
+    expect(script).toContain("dreaming/main");
+    expect(script).not.toContain("origin/main");
+    expect(source).toContain("Dreaming stale: no dream on dev for 3+ days");
   });
 
   // Runs a job's step under bash with a fake gh and curl. The job lookup builds the run's
