@@ -52,8 +52,16 @@ function markerIds(finding) {
 }
 
 function matchIssue(issues, finding) {
-  const markers = markerIds(finding).map(id => `<!-- dreaming:finding:${id} -->`);
-  const exact = issues.find(issue => issue.author?.login === "app/github-actions" && markers.some(marker => issue.body?.startsWith(marker)));
+  const markers = new Set(markerIds(finding).map(id => `<!-- dreaming:finding:${id} -->`));
+  // Trust only the leading marker block, never a marker quoted in issue prose.
+  const exact = issues.find(issue => {
+    if (issue.author?.login !== "app/github-actions") return false;
+    for (const line of issue.body?.split("\n", 4) ?? []) {
+      if (!/^<!-- dreaming:finding:[a-f0-9]{64} -->$/.test(line)) break;
+      if (markers.has(line)) return true;
+    }
+    return false;
+  });
   if (exact) return exact;
   const concept = words(finding.concept);
   const title = words(finding.title);
@@ -78,7 +86,7 @@ function issueBody(finding, head, repo) {
     return `- [${safeText(path)}:${line}](${url})`;
   }).join("\n");
   return [
-    `<!-- dreaming:finding:${finding.id} -->`,
+    [finding.id, ...(finding.pairIds ?? [])].map(id => `<!-- dreaming:finding:${id} -->`).join("\n"),
     `Rule: ${safeText(finding.rule)} · Concept: ${safeText(finding.concept)} · Confidence: ${safeText(finding.confidence)}`,
     `## Impact\n${safeText(finding.impact)}`,
     `## Expected behavior\n${safeText(finding.expected)}`,

@@ -23,6 +23,11 @@ export function redact(findings, investigation, verification) {
 
 export function advance(plan, findings, previous, feedback, approved) {
   const records = new Map(previous.records.map(r => [r.id, { ...r, status: feedback[r.id] ?? r.status }]));
+  // A fourth copy makes a former trio ambiguous. Retain links for each original pair.
+  const trios = new Map();
+  for (const record of records.values()) {
+    for (const pair of record.pairIds ?? []) trios.set(pair, record);
+  }
   const rejected = new Map();
   for (const r of records.values()) {
     if (r.status === 'false-positive') rejected.set(r.rule, (rejected.get(r.rule) ?? 0) + 1);
@@ -36,7 +41,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     if (restricted(f)) continue;
     const { id, rule, concept, severity, confidence, paths } = f;
     // Upgrade earlier concept keys without losing a decision or issue link.
-    let prior = records.get(id);
+    let prior = records.get(id) ?? trios.get(id);
     let firstSeen = prior?.firstSeen;
     // Keep linked decisions over unfiled copies. Never discard a second linked issue.
     for (const key of f.pairIds ?? []) {
@@ -51,6 +56,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
+      ...(f.pairIds && { pairIds: f.pairIds }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     records.set(id, record);
     current.push(record);

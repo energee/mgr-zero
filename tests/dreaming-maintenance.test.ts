@@ -202,6 +202,9 @@ it("collapses historical pair copies without losing linked decisions or the firs
   const result = advance(plan, [next], { records, coverage: {} }, { ab: "intentional" }, approved);
   expect(result.eligible).toEqual([]);
   expect(result.state.records).toMatchObject([{ id: finding.id, status: "intentional", issue: 17, firstSeen: "2026-01-02" }]);
+  const expanded = advance(plan, [{ ...finding, id: "ab", streak: 3 }], result.state, {}, approved);
+  expect(expanded.eligible).toEqual([]);
+  expect(expanded.state.records).toMatchObject([{ id: "ab", issue: 17, status: "intentional" }]);
 });
 
 it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
