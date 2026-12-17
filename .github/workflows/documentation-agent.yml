@@ -142,7 +142,7 @@ jobs:
         with: *history_reader
       - name: Verify historical retry
         id: history_final
-        if: steps.history_retry.outcome == 'success'
+        if: "!cancelled() && steps.history_check.outputs.retry == 'true'"
         continue-on-error: true
         env:
           EXECUTION_FILE: ${{ steps.history_retry.outputs.execution_file }}
@@ -297,7 +297,8 @@ jobs:
         if: >-
           steps.context.outputs.history == 'true' && (
             steps.history.outcome != 'success' || steps.history_check.outcome != 'success' ||
-            (steps.history_check.outputs.retry == 'true' && steps.history_final.outcome != 'success'))
+            (steps.history_check.outputs.retry == 'true' && (
+              steps.history_retry.outcome != 'success' || steps.history_final.outcome != 'success')))
         run: |
           echo "::error::Historical audit incomplete. Review the historical comparison steps."
           exit 1
