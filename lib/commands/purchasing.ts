@@ -571,6 +571,19 @@ defineCommand({
   })),
 });
 
+// One packaging date's row of the Labels list becomes a draft order to the
+// label vendor; the database prices it and refuses a second draft for the date.
+defineCommand({
+  name: "draft_label_order",
+  description: "Draft one purchase order to the label vendor for a packaging date: one line per beer with labels still to order, expected that date, priced per label, or at the break price when the lines total the brewery's label break quantity or more; refused with no label vendor, with nothing to order, or when the date already has a draft",
+  compensation: "Reverse with cancel_purchase_order.",
+  input: z.object({ plannedOn: isoDate.describe("The packaging date") }),
+  roles: [...PO_ROLES],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("draft_label_order", {
+    p_brewery: ctx.breweryId, p_planned_on: i.plannedOn, p_request_id: execution.requestId,
+  })),
+});
+
 const materialCountInput = z.object({
   locationId: z.string().uuid(), binId: z.string().uuid(),
   lines: z.array(z.object({ materialId: z.string().uuid(), qty: z.number().nonnegative().describe("How much is in this bin, in the material's base units") })).min(1),

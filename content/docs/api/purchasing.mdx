@@ -186,6 +186,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "delete_material_contract", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "contractId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## draft_label_order [#draft_label_order]
+
+`command` · admin, warehouse
+
+Draft one purchase order to the label vendor for a packaging date: one line per beer with labels still to order, expected that date, priced per label, or at the break price when the lines total the brewery's label break quantity or more; refused with no label vendor, with nothing to order, or when the date already has a draft
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `plannedOn` | date (YYYY-MM-DD) | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "draft_label_order", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "plannedOn": "2026-01-31" } }'
+```
+
 ## draft_purchase_order_from_requirements [#draft_purchase_order_from_requirements]
 
 `command` · admin, warehouse

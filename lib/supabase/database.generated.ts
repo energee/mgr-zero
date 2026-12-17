@@ -5653,6 +5653,9 @@ isOneToOne: false
 "disconnect_chat_installation":
 { Args: { "p_brewery": string,"p_installation": string,"p_request_id": string }; Returns: Json
                            },
+"draft_label_order":
+{ Args: { "p_brewery": string,"p_planned_on": string,"p_request_id": string }; Returns: Json
+                           },
 "draft_purchase_order_from_requirements":
 { Args: { "p_brewery": string,"p_materials": (string)[],"p_request_id": string }; Returns: Json
                            },

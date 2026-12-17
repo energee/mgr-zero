@@ -3,7 +3,8 @@
 // beer: the labels the date's open runs plan, how many are left to order once
 // stock, sent orders and earlier dates are counted, any draft for the date, the
 // oldest open order, and the order-by date from the label vendor's lead time.
-// Every date comes from the database's current_date through add_business_days.
+// Then draft_label_order (Task 10): one date's labels as a draft order to the
+// label vendor, priced per label or at the quantity break. Every date comes from the database's current_date through add_business_days.
 import { describe, expect, it } from "vitest";
 import { admin, ins, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { fixture, labelledCases, labelOf, saveLabel, type Fixture } from "./label-fixture";
@@ -164,5 +165,196 @@ describe("list_label_needs", () => {
       brand_id: t.brandId, brandName: "Lantern", brandAlias: null, qty_needed: 336, qty_drafted: 336, qty_to_order: 336,
       draft_po_id: draft, draftPoNumber: number(draft), open_po_id: sent, openPoNumber: number(sent),
     });
+  });
+});
+
+/** "December 23, 2026" for "2026-12-23", built apart from the SQL's to_char. */
+const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** Four beers on one date: 132, 132, 153 and 136 Cases, so 3,168, 3,168, 3,672 and 3,264 labels (13,272). */
+async function fourBeers(f: Fixture, plannedOn: string) {
+  const lanternBrand = await lantern(f);
+  const first = await labelledCases(f, lanternBrand.brandId, 132, plannedOn);
+  const labels: Record<string, number> = { [first.labelId]: 3168 };
+  for (const [name, cases, qty] of [["Bird #3", 132, 3168], ["Harbor IV", 153, 3672], ["Beacon", 136, 3264]] as const) {
+    const brand = await seedCatalog(f.brewery.id, { product: name, sku: `${name} keg`, packageType: "keg", bblPerUnit: 0.5 });
+    const sku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brand.brandId, format_id: first.caseFormatId, name: `${name} Case` });
+    await scheduleCases(f, brand.brandId, sku.id, cases, plannedOn);
+    labels[await labelOf(brand.brandId) as string] = qty;
+  }
+  return labels;
+}
+
+const draftLabels = (f: Fixture, plannedOn: string, ctx = f.owner) =>
+  runCommand("draft_label_order", { plannedOn }, ctx) as Promise<{ purchaseOrderId: string }>;
+
+/** The draft's lines as material id → [labels, price per label]. */
+async function linesOf(poId: string) {
+  const lines = await admin.from("purchase_order_lines").select("material_id, qty_ordered, unit_cost_cents").eq("po_id", poId);
+  if (lines.error) throw lines.error;
+  return Object.fromEntries(lines.data.map((l) => [l.material_id, [Number(l.qty_ordered), Number(l.unit_cost_cents)]]));
+}
+
+const priced = (labels: Record<string, number>, price: number) =>
+  Object.fromEntries(Object.entries(labels).map(([id, qty]) => [id, [qty, price]]));
+
+/** The labels without one beer's, for a beer the draft leaves out. */
+const without = (labels: Record<string, number>, id: string) =>
+  Object.fromEntries(Object.entries(labels).filter(([key]) => key !== id));
+
+describe("draft_label_order", () => {
+  it("drafts one date's four beers to the label vendor, expected that day, at the label price", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    const labels = await fourBeers(f, plannedOn);
+
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    const po = await admin.from("purchase_orders").select("vendor_id, status, expected_on, note").eq("id", purchaseOrderId).single();
+    expect(po.data).toEqual({ vendor_id: f.vendorId, status: "draft", expected_on: plannedOn, note: `Label order for packaging ${longDate(plannedOn)}` });
+    expect(await linesOf(purchaseOrderId)).toEqual(priced(labels, 8.25));
+    expect((await needs(f)).map((r) => r.draft_po_id)).toEqual([purchaseOrderId, purchaseOrderId, purchaseOrderId, purchaseOrderId]);
+  });
+
+  it("drafts a date already past its order-by date", async () => {
+    const f = await fixture();
+    const update = await admin.from("vendors").update({ lead_time_days: 20 }).eq("id", f.vendorId);
+    if (update.error) throw update.error;
+    const brand = await lantern(f);
+    const plannedOn = businessDay(5);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    // String(null) is "null", which sorts after any date, so a missing order-by fails too.
+    expect(String((await needs(f))[0].order_by) < sql("select current_date::text", true)[0]).toBe(true);
+
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual({ [labelId]: [3264, 8.25] });
+  });
+
+  it("orders only what stock leaves short, and skips a beer it covers", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    const labels = await fourBeers(f, plannedOn);
+    const [covered, partly] = Object.keys(labels);
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: covered, locationId: shelf.id, binId: shelf.binId, qty: 4000, createdBy: f.owner.userId });
+    await seedMovement(f.brewery.id, { materialId: partly, locationId: shelf.id, binId: shelf.binId, qty: 168, createdBy: f.owner.userId });
+
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual(priced(without({ ...labels, [partly]: 3000 }, covered), 8.25));
+  });
+
+  it("returns the same order for a second call with the same request id", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    const requestId = crypto.randomUUID();
+    const first = await runCommand("draft_label_order", { plannedOn }, f.owner, { requestId, correlationId: requestId });
+    const replay = await runCommand("draft_label_order", { plannedOn }, f.owner, { requestId, correlationId: requestId });
+
+    expect(replay).toEqual(first);
+    const pos = await admin.from("purchase_orders").select("id").eq("vendor_id", f.vendorId);
+    expect(pos.data).toHaveLength(1);
+  });
+
+  it("refuses a second draft for the same date", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    await draftLabels(f, plannedOn);
+    await expect(draftLabels(f, plannedOn)).rejects.toThrow("a label order is already drafted for that date");
+  });
+
+  it("refuses with no label vendor set", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    await saveLabel(f, null, null);
+    await expect(draftLabels(f, plannedOn)).rejects.toThrow("no label vendor set");
+  });
+
+  it("refuses when stock covers every beer on the date", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: labelId, locationId: shelf.id, binId: shelf.binId, qty: 4800, createdBy: f.owner.userId });
+    await expect(draftLabels(f, plannedOn)).rejects.toThrow("nothing to order for that date");
+  });
+
+  it("refuses when the date's only label count is unknown, and a date with no runs", async () => {
+    const f = await fixture();
+    await saveLabel(f, f.vendorId, 8250);
+    const brand = await lantern(f);
+    await scheduleCases(f, brand.brandId, await looseCan(f, brand.brandId), 100, businessDay(10));
+    await expect(draftLabels(f, businessDay(10))).rejects.toThrow("nothing to order for that date");
+    await expect(draftLabels(f, businessDay(11))).rejects.toThrow("nothing to order for that date");
+  });
+
+  it("refuses a brewer, in the command and in the database", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    const brewer = await makeStaffCtx(f.brewery.id, "brewer");
+    await expect(draftLabels(f, plannedOn, brewer)).rejects.toThrow("permission denied");
+    const direct = await brewer.db.rpc("draft_label_order", { p_brewery: f.brewery.id, p_planned_on: plannedOn, p_request_id: crypto.randomUUID() });
+    expect(direct.error).not.toBeNull();
+    const pos = await admin.from("purchase_orders").select("id").eq("vendor_id", f.vendorId);
+    expect(pos.data).toEqual([]);
+  });
+});
+
+describe("draft_label_order with a break of 10,000 at $75.00 per 1,000", () => {
+  const withBreak = (f: Fixture) => saveLabel(f, f.vendorId, 8250, { qty: 10000, pricePer1000Cents: 7500 });
+
+  it("prices every line of the 13,272-label draft at the break", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    const labels = await fourBeers(f, plannedOn);
+    await withBreak(f);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual(priced(labels, 7.5));
+  });
+
+  it("keeps the label price on a one-line draft of 3,264", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    await withBreak(f);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual({ [labelId]: [3264, 8.25] });
+  });
+
+  it("gives the break to a draft of exactly 10,000 labels", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    // 416 Cases (9,984 labels) and 4 Four Packs (16 labels) on one date.
+    const { labelId, fourPackSkuId } = await labelledCases(f, brand.brandId, 416, plannedOn);
+    await scheduleCases(f, brand.brandId, fourPackSkuId, 4, plannedOn);
+    await withBreak(f);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual({ [labelId]: [10000, 7.5] });
+  });
+
+  it("decides the break on labels to order, not labels needed", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    const labels = await fourBeers(f, plannedOn);
+    // Harbor IV's 3,672 on the shelf: 13,272 needed, 9,600 to order.
+    const harbor = Object.keys(labels)[2];
+    const shelf = await seedLocation(f.brewery.id);
+    await seedMovement(f.brewery.id, { materialId: harbor, locationId: shelf.id, binId: shelf.binId, qty: 3672, createdBy: f.owner.userId });
+    await withBreak(f);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual(priced(without(labels, harbor), 8.25));
+  });
+
+  it("keeps the label price on the 13,272-label draft with no break set", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    const labels = await fourBeers(f, plannedOn);
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    expect(await linesOf(purchaseOrderId)).toEqual(priced(labels, 8.25));
   });
 });

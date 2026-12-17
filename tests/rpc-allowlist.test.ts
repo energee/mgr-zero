@@ -144,6 +144,7 @@ const AUTHENTICATED_RPCS = [
   "save_catalog_category(uuid,text,text,uuid)",
   "disable_chat_installation(uuid,uuid,uuid)",
   "disconnect_chat_installation(uuid,uuid,uuid)",
+  "draft_label_order(uuid,date,uuid)",
   "draft_purchase_order_from_requirements(uuid,uuid[],uuid)",
   "file_compliance_report(uuid,text,date,date,text,uuid)",
   "generate_compliance_report(uuid,text,date,date)",

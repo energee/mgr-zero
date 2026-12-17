@@ -20,6 +20,8 @@
 --   draft_purchase_order_from_requirements skips a label with reason label.
 -- - public.label_needs: per packaging date and labelled beer, the labels
 --   needed and how many are left to order.
+-- - public.draft_label_order: one packaging date's labels as a draft order to
+--   the label vendor, at the label price or the quantity break.
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -464,3 +466,44 @@ create view public.label_needs with (security_invoker = true) as
 revoke all on public.label_needs from public, anon, authenticated;
 grant select on public.label_needs to authenticated;
 grant all on public.label_needs to postgres, service_role;
+
+-- Task 10: one packaging date's labels as a draft order to the label vendor,
+-- one line per beer with labels left to order (late or not), expected on the
+-- date. It is not draft_purchase_order_from_requirements, which reads totals
+-- per material, skips late lines and sets no expected date. A line's price is
+-- the label's own price per label, or, when the brewery has a quantity break
+-- and the lines drafted here total at least label_break_qty labels, the break
+-- price per 1,000 over 1000.0. Quantities and prices assume the label material
+-- keeps its purchase_uom_factor of 1 (each), as ensure_brand_label makes it.
+-- The brewery row is locked, so two calls for one date cannot both draft.
+create function public.draft_label_order(p_brewery uuid, p_planned_on date, p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor uuid; v_replay jsonb; v_vendor uuid; v_break_qty integer; v_break_price integer;
+  v_drafted boolean; v_total numeric; v_po uuid;
+begin
+  v_actor := private.assert_staff(p_brewery, array['admin','warehouse']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'draft_label_order', p_request_id,
+    jsonb_build_object('brewery', p_brewery, 'planned_on', p_planned_on));
+  if v_replay is not null then return v_replay; end if;
+  select label_vendor_id, label_break_qty, label_break_price_per_1000_cents into v_vendor, v_break_qty, v_break_price
+  from public.breweries where id = p_brewery for update;
+  if v_vendor is null then raise exception 'no label vendor set'; end if;
+  select bool_or(n.draft_po_id is not null), sum(n.qty_to_order) filter (where n.qty_to_order > 0)
+  into v_drafted, v_total
+  from public.label_needs n where n.brewery_id = p_brewery and n.planned_on = p_planned_on;
+  if v_drafted then raise exception 'a label order is already drafted for that date'; end if;
+  if v_total is null then raise exception 'nothing to order for that date'; end if;
+  insert into public.purchase_orders (brewery_id, vendor_id, expected_on, note, created_by)
+  values (p_brewery, v_vendor, p_planned_on, 'Label order for packaging ' || to_char(p_planned_on, 'FMMonth FMDD, YYYY'), v_actor)
+  returning id into v_po;
+  insert into public.purchase_order_lines (brewery_id, po_id, material_id, qty_ordered, unit_cost_cents)
+  select p_brewery, v_po, n.material_id, n.qty_to_order,
+    case when v_total >= v_break_qty then v_break_price / 1000.0 else m.purchase_unit_cost_cents end
+  from public.label_needs n join public.materials m on m.id = n.material_id
+  where n.brewery_id = p_brewery and n.planned_on = p_planned_on and n.qty_to_order > 0
+  order by n.material_id;
+  return private.complete_command_request(p_request_id, jsonb_build_object('purchaseOrderId', v_po));
+end $$;
+revoke all on function public.draft_label_order(uuid, date, uuid) from public, anon, authenticated, service_role;
+grant execute on function public.draft_label_order(uuid, date, uuid) to authenticated;

@@ -20,16 +20,20 @@ export async function withLabelVendor(brewery: { id: string }, owner: Ctx) {
   return { brewery, owner, vendorId: vendor.data.id as string };
 }
 
-/** The label settings go straight to the RPC, so a test can send what the command would refuse (a vendor with no price) or set p_set_label false. */
-export function setLabel(f: Fixture, vendor: string | null, price: number | null, setLabel = true) {
+/** A quantity break: an order of `qty` labels or more costs `pricePer1000Cents` per 1,000. */
+export type LabelBreak = { qty: number; pricePer1000Cents: number };
+
+/** The label settings go straight to the RPC, so a test can send what the command would refuse (a vendor with no price) or set p_set_label false. Saving without a break removes any break. */
+export function setLabel(f: Fixture, vendor: string | null, price: number | null, setLabel = true, labelBreak?: LabelBreak) {
   return f.owner.db.rpc("set_brewery_operating_defaults", {
     p_brewery: f.brewery.id, p_reading_due_hours: 36, p_request_id: crypto.randomUUID(),
     p_label_vendor: vendor, p_label_price_per_1000_cents: price, p_set_label: setLabel,
+    ...(labelBreak && { p_label_break_qty: labelBreak.qty, p_label_break_price_per_1000_cents: labelBreak.pricePer1000Cents }),
   });
 }
 
-export async function saveLabel(f: Fixture, vendor: string | null, price: number | null) {
-  const saved = await setLabel(f, vendor, price);
+export async function saveLabel(f: Fixture, vendor: string | null, price: number | null, labelBreak?: LabelBreak) {
+  const saved = await setLabel(f, vendor, price, true, labelBreak);
   expect(saved.error).toBeNull();
 }
 
@@ -47,7 +51,7 @@ export async function cans(f: Fixture, brandId: string) {
   if (component.error) throw component.error;
   const caseSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: casePack.id, name: "Lantern Case" });
   const fourPackSku = await ins("skus", { brewery_id: f.brewery.id, brand_id: brandId, format_id: fourPack.id, name: "Lantern Four Pack" });
-  return { caseSkuId: caseSku.id, fourPackSkuId: fourPackSku.id };
+  return { caseFormatId: casePack.id, caseSkuId: caseSku.id, fourPackSkuId: fourPackSku.id };
 }
 
 /** Saves the label vendor, then schedules a run of `cases` Cases, which makes the brand's label. */
