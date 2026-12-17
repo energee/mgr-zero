@@ -187,6 +187,41 @@ describe("documentation agent workflow", () => {
     }
   });
 
+  it.each([true, false])("can prepare an API checkout with a retained branch (open: %s)", open => {
+    const root = mkdtempSync(join(tmpdir(), "api-checkout-"));
+    try {
+      const source = join(root, "source");
+      const path = "content/docs/api/orders.mdx";
+      mkdirSync(join(source, "content/docs/api"), { recursive: true });
+      git(source, "init", "-b", "main");
+      git(source, "config", "core.hooksPath", "/dev/null");
+      git(source, "config", "user.email", "fixture@example.invalid");
+      git(source, "config", "user.name", "Fixture");
+      writeFileSync(join(source, path), "published\n");
+      git(source, "add", ".");
+      git(source, "commit", "-m", "Published");
+      git(source, "switch", "-c", "docs/http-api");
+      writeFileSync(join(source, path), "pending\n");
+      git(source, "commit", "-am", "Proposed");
+      const sha = git(source, "rev-parse", "HEAD");
+      git(source, "switch", "main");
+      const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
+      const depth = api.jobs.maintain.steps.find(step => step.uses?.startsWith("actions/checkout"))!.with?.["fetch-depth"] ?? 1;
+      git(root, "clone", ...(depth ? ["--depth", String(depth)] : []), `file://${source}`, "checkout");
+      writeFileSync(join(root, "gh"), `#!/bin/sh\necho '${open ? `33:${sha}` : ""}'\n`, { mode: 0o755 });
+      const output = join(root, "output");
+      const cwd = join(root, "checkout");
+      const prepared = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", "docs/http-api"], {
+        cwd, env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
+      });
+      expect(prepared.status, prepared.stderr).toBe(0);
+      expect(readFileSync(join(cwd, path), "utf8")).toBe(open ? "pending\n" : "published\n");
+      expect(readFileSync(output, "utf8")).toContain(`sha=${sha}\n`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("does not push after the reviewed PR was merged or closed during the pass", () => {
     const root = mkdtempSync(join(tmpdir(), "docs-closed-"));
     try {
