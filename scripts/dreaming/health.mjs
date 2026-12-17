@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { reconcilePin } from './pinned.mjs';
 import { outstanding } from './ledger.mjs';
+import { describe } from './agreement.mjs';
 
 const levels = ['P0', 'P1', 'P2', 'P3', 'P4'];
 
@@ -26,8 +27,9 @@ export function health({ repo, attempt, complete, latest, week, month }) {
   }
   if (!/^[a-f0-9]{40,64}$/.test(run.head) || !/^\d{4}-\d{2}-\d{2}$/.test(run.date)) throw new Error('Invalid snapshot metadata');
   lines.push(`Snapshot: ${run.date} · [${run.head.slice(0, 8)}](${base}/commit/${run.head}) · ${run.targets.length} targets · ${run.approved.length ? 'selected rules can file issues' : 'shadow mode'}`,
-    '', '[Audit history](' + base + '/commits/dreaming/metrics) · [Coverage and decisions](' + base + '/tree/dreaming/metrics)', '',
-    '| Severity | Outstanding | 7 days ago | 30 days ago | Restricted this snapshot |', '|---|---:|---:|---:|---:|');
+    '', '[Audit history](' + base + '/commits/dreaming/metrics) · [Coverage and decisions](' + base + '/tree/dreaming/metrics)', '');
+  if (run.stats) lines.push(describe(run.stats), '', 'Restricted counts are observations; blind passes can flag the same issue.', '');
+  lines.push('| Severity | Outstanding | 7 days ago | 30 days ago | Restricted this snapshot |', '|---|---:|---:|---:|---:|');
   const history = [active, week && outstanding(week.state), month && outstanding(month.state)];
   for (const level of levels) {
     const counts = history.map(rows => rows ? rows.filter(r => r.severity === level).length : '—');
