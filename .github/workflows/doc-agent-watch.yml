@@ -5,7 +5,7 @@
 # line, and nothing told anyone. `hosted jobs` failed 20 runs in a row (404 from
 # a stale production build) the same way. This opens one issue per problem: a
 # run of any watched workflow that did not succeed, or no `dream:` commit on
-# main for 3 days while main moved. Doc agent failures comment on the open issue.
+# main for 3 days while main moved. Recurring failures reopen their original issue.
 # Hosted jobs deduplicate by failed job name, so repeated hourly failures
 # stay quiet but a different failing worker opens its own issue. A hosted job's
 # issue closes when that job next succeeds, even in a run where another job
@@ -38,6 +38,9 @@ env:
 
 jobs:
   failed-run:
+    concurrency:
+      group: watchdog-failure-${{ github.event.workflow_run.name }}
+      queue: max
     if: >-
       github.event_name == 'workflow_run' &&
       contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
@@ -73,7 +76,7 @@ jobs:
             body="The **$NAME / $job** workflow job ended \`$CONCLUSION\`: $URL"
             open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
             closed=""
-            if [ -z "$open" ] && [ "$NAME" = "hosted jobs" ]; then
+            if [ -z "$open" ]; then
               closed=$(gh issue list --state closed --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
             fi
             labels=()
@@ -81,7 +84,7 @@ jobs:
             if [ -n "$closed" ]; then gh issue reopen "$closed" --comment "$body"
             elif [ -z "$open" ]; then gh issue create --title "$title" --body "$body" "${labels[@]}"
             elif [ "$NAME" = "hosted jobs" ]; then echo "hosted job $job issue #$open already open; not commenting"
-            else gh issue comment "$open" --body "$body"; fi
+            else echo "$NAME issue #$open already open; not commenting"; fi
           done <<< "$jobs"
 
   recovered:
@@ -153,6 +156,8 @@ jobs:
 
   stale-dream:
     if: github.event_name == 'schedule'
+    concurrency:
+      group: watchdog-stale-dream
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -181,4 +186,7 @@ jobs:
           age=$(( ( $(date +%s) - $(git show -s --format=%ct "$dream") ) / 86400 ))
           echo "last dream ${age}d ago; ${newer} commits on main since"
           [ "$age" -ge 3 ] && [ "$newer" -gt 0 ] || exit 0
-          gh issue create --title "$TITLE" --body "The last \`dream:\` commit on main is ${age} days old and main has moved ${newer} commits since. Check the Dreaming runs and any open \`dreaming/main\` PR."
+          body="The last \`dream:\` commit on main is ${age} days old and main has moved ${newer} commits since. Check the Dreaming runs and any open \`dreaming/main\` PR."
+          closed=$(gh issue list --state closed --search "in:title \"$TITLE\"" --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -n "$closed" ]; then gh issue reopen "$closed" --comment "$body"
+          else gh issue create --title "$TITLE" --body "$body"; fi

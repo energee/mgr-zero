@@ -96,19 +96,35 @@ command, run this before calling the work done.
 
 `.github/workflows/http-api-agent.yml` runs this prompt after every merge to
 `main` (skipped when the PR body says `API: none`) and weekly, with a narrower reach than you have interactively. There you may edit
-only prose in `content/docs/api/*.mdx`. You have no shell.
+only prose in `content/docs/api/*.mdx` and the findings file below. You have no shell.
 
 - **Do not run `bun run docs:api`** — the workflow runs it for you after validating the paths.
 - **`lib/commands/` is read-only to you there.** A registry `description` or
   `roles` that reads badly as documentation (step 2) is still worth finding —
-  name it and the fix you would make in your closing summary, so it reaches the
-  pull request description rather than being silently dropped.
+  report an `api` finding below rather than silently dropping it.
 - **`lib/mgr/api-operations.ts` is read-only too.** If a new name needs an area
-  assignment (step 5), report the name and proposed area in your closing summary
-  instead of editing the module. That implementation needs its own reviewed PR.
+  assignment (step 5), include the name and proposed area in the `detail` of
+  an `api` finding. That implementation needs its own reviewed PR.
 - **`tests/api-command.test.ts` is out of reach too.** If the envelope or auth
-  changed under you, say so plainly instead of editing around it; that is a
-  code change wearing a docs change's clothes, and it needs its own PR.
+  changed under you, report an `api` finding below instead of editing around
+  it; that is a code change wearing a docs change's clothes, and it needs its own PR.
+
+Write discrepancies you cannot fix to `.api-agent-findings.jsonl`, one JSON
+object per line: `{"category":"api","area":"api","severity":"P2"}`.
+Use only these fields and enums:
+- `category`: `missing`, `outdated`, `contradiction`, `duplicate`, `link`, `customer`, `api`;
+- `area`: `staff`, `portal`, `chooser`, `integrations`, `api`, `operations`, `readme`, `agents`;
+- `severity`: `P0` dangerous misinformation, `P1` wrong instructions affecting outcomes, `P2` missing, conflicting or outdated material, `P3` minor errors or redundancy, `P4` informational;
+- `detail`: a short description with the affected section and correction for the private audit artifact. No secrets, personal data, mentions or URLs.
+
+Choose the affected documentation area. Default to P2 unless the impact
+supports another severity. Only the three enums reach GitHub issues, never
+`detail`. The independent reporter groups by category and area, links the
+trusted audit run as evidence, and keeps one durable
+`Docs gap: <category> / <area> [P2]` issue (with the reported severity).
+It reopens a closed issue on recurrence and only escalates severity.
+Omitting a gap later never closes or erases it. Write nothing to this file
+when there is nothing to report. Do not call GitHub APIs or write issues yourself.
 
 ## Doc voice
 

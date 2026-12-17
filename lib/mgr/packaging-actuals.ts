@@ -42,8 +42,40 @@ export type PackagingMaterialRecord = {
 /** False for a run closed with no planned materials and no actuals: nothing to show or correct. */
 export const hasPackagingMaterials = (record: PackagingMaterialRecord) => record.planned.length > 0 || record.actuals.length > 0;
 
-/** A blank source row the person fills in. */
-export const emptyPackagingActual = (): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId: "", locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" });
+/** A blank source row the person fills in; `materialId` starts it on a planned material (Add source). */
+export const emptyPackagingActual = (materialId = ""): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId, locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" });
+
+/** A material quantity for reading, up to four decimals; "—" when it is not known. */
+export const materialQty = (value: number | undefined) => value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+
+type SourceLocation = { id: string; name: string };
+type SourceBin = { id: string; location_id: string; name: string };
+
+/** One Source option per bin, "Location · Bin", so one pick chooses both. Grouped by location in the order of
+ *  `locations` (list_bins orders by bin name across locations); a bin whose location is not listed is not offered. */
+export const binSourceOptions = (locations: SourceLocation[], bins: SourceBin[]) =>
+  locations.flatMap(location => bins.filter(bin => bin.location_id === location.id).map(bin => ({ value: bin.id, label: `${location.name} · ${bin.name}` })));
+
+/** The row patch for a picked bin: the bin and its location, or both empty for a bin not in the list. */
+export function sourceOfBin(bins: SourceBin[], binId: string) {
+  const bin = bins.find(item => item.id === binId);
+  return { locationId: bin?.location_id ?? "", binId: bin?.id ?? "" };
+}
+
+/** A material row's detail line. The first row of a planned material states its plan and any known stock; any other row is an extra source. */
+export function materialRowDetail(requirement: PackagingRequirement | undefined, first: boolean) {
+  if (!requirement || !first) return "Extra source";
+  const parts = [`Planned ${materialQty(requirement.qty)} ${requirement.unit}`];
+  // A correction's recorded plan carries no stock figures, so on hand is left out rather than shown as "—".
+  if (requirement.onHand !== undefined) parts.push(`${materialQty(requirement.onHand)} on hand`);
+  if ((requirement.onOrder ?? 0) > 0) parts.push(`${materialQty(requirement.onOrder)} on order`);
+  if ((requirement.short ?? 0) > 0) parts.push(`short ${materialQty(requirement.short)}`);
+  return parts.join(" · ");
+}
+
+/** Planned materials that no source row names yet, so the list can still show them. */
+export const unsourcedRequirements = (planned: PackagingRequirement[], rows: PackagingActualDraft[]) =>
+  planned.filter(requirement => !rows.some(row => row.materialId === requirement.materialId));
 
 /** Draft rows in the command's wire shape. */
 export const packagingActualPayload = (rows: PackagingActualDraft[]) => rows.map(row => ({

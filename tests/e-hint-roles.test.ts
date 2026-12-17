@@ -109,7 +109,7 @@ describe("hint roles", () => {
         rows: [{ key: "row", materialId: "cans", locationId: "warehouse", binId: "shelf", lotId: null, used: "1", loss: "0", unused: "0" }],
       }));
       expect(cards(packaging, "alert")).toContain(restoring ? "Replacement use plus loss exceeds" : "Used plus loss exceeds");
-      expect(cards(packaging, "note")).toContain("Unused returned is an observation");
+      expect(cards(packaging, "note")).toContain("Unused is an observation");
     }
   });
 

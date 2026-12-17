@@ -177,7 +177,8 @@ connection's realm, as `start_qbo_push` does for customers.
    ("Receipt line <material> has no unit cost; enter this bill in QuickBooks").
 8. Skip zero-count lines. Refuse a receipt whose counted total is zero.
 9. Build the body: `VendorRef`, `TxnDate`, `PrivateNote`, one
-   `AccountBasedExpenseLineDetail` line per counted receipt line.
+   `AccountBasedExpenseLineDetail` line per counted receipt line, in the
+   order the receipt was counted (`receipt_lines.seq`).
 10. Insert the attempt with a new `provider_request_id`, then complete the
     request with the start payload.
 

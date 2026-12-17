@@ -27,6 +27,7 @@ jobs:
     outputs:
       changed: ${{ steps.validate.outputs.changed }}
       findings: ${{ steps.validate.outputs.findings }}
+      findings_artifact: ${{ steps.findings.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +138,7 @@ jobs:
 
       # always(): a run whose guide edits fail validation still reports what it found.
       - name: Save documentation findings
+        id: findings
         if: always() && steps.validate.outputs.findings == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -152,6 +154,10 @@ jobs:
     permissions:
       contents: read
       issues: write
+    concurrency:
+      group: documentation-findings
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,9 +167,10 @@ jobs:
         with:
           name: doc-findings
           path: ${{ runner.temp }}
-      - name: List overlooked documentation in the agent's Docs gaps issue
+      - name: File durable documentation gaps
         env:
           GH_TOKEN: ${{ github.token }}
+          FINDINGS_ARTIFACT_URL: ${{ needs.maintain.outputs.findings_artifact }}
         run: scripts/file-doc-findings.sh "$RUNNER_TEMP/doc-findings.jsonl" "documentation agent"
 
   publish:

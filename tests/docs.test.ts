@@ -225,8 +225,11 @@ describe(".env.example", () => {
         (m) => m[1] ?? m[2] ?? m[3],
       ),
     );
-    // Set by the runtime or by the test harness, not by an operator.
-    const RUNTIME = new Set(["NODE_ENV", "TEST_DATABASE_URL", "DATABASE_URL", "MGR_TEST_DB_RESET", "CLAUDE_SESSION_URL"]);
+    // Set by the runtime, test harness or Actions job, not by an operator.
+    const RUNTIME = new Set([
+      "NODE_ENV", "TEST_DATABASE_URL", "DATABASE_URL", "MGR_TEST_DB_RESET", "CLAUDE_SESSION_URL",
+      "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "FINDINGS_ARTIFACT_URL",
+    ]);
     const example = read(".env.example");
     const missing = [...new Set(names)].filter((name) => !RUNTIME.has(name) && !new RegExp(`^#? ?${name}=`, "m").test(example));
     expect(missing).toEqual([]);

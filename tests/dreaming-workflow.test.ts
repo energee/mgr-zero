@@ -358,7 +358,7 @@ describe("dreaming workflow", () => {
   it("keeps findings out of the dream", () => {
     checkBundle((repo) => {
       writeFileSync(join(repo, "AGENTS.md"), "linked\n");
-      writeFileSync(join(repo, ".dream-findings.jsonl"), '{"title":"x","body":"y"}\n');
+      writeFileSync(join(repo, ".dream-findings.jsonl"), '{"category":"missing","area":"agents","severity":"P2"}\n');
     }, ({ published, publisher, base }) => {
       expect(published.status, published.stderr?.toString()).toBe(0);
       expect(git(publisher, "diff", "--name-only", base, "HEAD")).toBe("AGENTS.md");

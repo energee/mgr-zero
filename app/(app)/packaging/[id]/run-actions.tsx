@@ -88,7 +88,7 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
     onField={(field, value) => setFields(previous => ({ ...previous, [field]: value, ...(field === "locationId" ? { binId: onlyBinIn(bins, value) } : {}) }))}
     onOutput={(id, value) => setQuantities(previous => ({ ...previous, [id]: value }))}
     onActual={(key, patch) => setActuals(previous => patchActual(previous, key, patch))}
-    onAdd={() => setActuals(previous => [...previous, emptyPackagingActual()])}
+    onAdd={materialId => setActuals(previous => [...previous, emptyPackagingActual(materialId)])}
     onRemove={key => setActuals(previous => removeActual(previous, key))}
     onSubmit={() => {
       if (busy || reviewing) return;
