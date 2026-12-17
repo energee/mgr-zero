@@ -184,6 +184,45 @@ it("rotates older changes without missing a docs-only removal or exposing sensit
   }
 });
 
+it("gives the historical reader current counterparts without treating suggested files as changed anchors", () => {
+  const root = mkdtempSync(join(tmpdir(), "guide-history-reads-"));
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "lib/commands"), { recursive: true });
+    mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+    git(repo, "init", "-b", "dev");
+    git(repo, "config", "user.name", "Fixture");
+    git(repo, "config", "user.email", "fixture@example.invalid");
+    git(repo, "config", "core.hooksPath", "/dev/null");
+    function save(path: string, text: string) {
+      writeFileSync(join(repo, path), text);
+      git(repo, "add", path);
+      const commit = spawnSync("git", ["commit", "-m", path], {
+        cwd: repo, encoding: "utf8", env: { ...env, GIT_COMMITTER_DATE: "2001-01-01T12:00:00Z" },
+      });
+      expect(commit.status, commit.stderr).toBe(0);
+    }
+    const api = "content/docs/api/portal.mdx";
+    const command = "lib/commands/portal.ts";
+    save(api, "The buyer sees their account and sale channel.\n");
+    save(command, "export const fields = ['name', 'ship_to'];\n");
+    save(api, "The buyer sees their account and ship-to addresses.\n");
+    save(guides[2], "## Account [#account]\nReview your address.\n");
+    const start = spawnSync("bun", [resolve("scripts/guide-history.ts"), "start"], {
+      cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"),
+        GITHUB_STEP_SUMMARY: join(root, "summary") },
+    });
+    expect(start.status, start.stderr).toBe(0);
+    const checklist = JSON.parse(readFileSync(join(repo, ".docs-agent-history.json"), "utf8"));
+    expect(checklist).toEqual(expect.arrayContaining([
+      expect.objectContaining({ anchors: [api], readFirst: { source: command, document: api } }),
+      expect.objectContaining({ anchors: [command], readFirst: { source: command, document: guides[2] } }),
+    ]));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 describe("daily documentation triage", () => {
   const repo = "example/brewery";
   const link = (id: number) => `[Artifact](https://github.com/${repo}/actions/runs/123/artifacts/${id})`;
