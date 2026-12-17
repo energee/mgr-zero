@@ -1,12 +1,13 @@
-// What each packaging date needs in labels (docs/plans/label-orders.md, Task 9):
+// What each packaging date needs in labels (docs/plans/label-orders.md):
 // public.label_needs and the list_label_needs query. One row per date and
 // beer: the labels the date's open runs plan, how many are left to order once
 // stock, sent orders and earlier dates are counted, any draft for the date, the
 // oldest open order, and the order-by date from the label vendor's lead time.
-// Then draft_label_order (Task 10): one date's labels as a draft order to the
-// label vendor, priced per label or at the quantity break. Every date comes from the database's current_date through add_business_days.
+// Then draft_label_order: one date's labels as a draft order to the label
+// vendor, priced per label or at the quantity break. Every date comes from the
+// database's current_date through add_business_days.
 import { describe, expect, it } from "vitest";
-import { admin, ins, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { fixture, labelledCases, labelOf, saveLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -297,9 +298,44 @@ describe("draft_label_order", () => {
     const brewer = await makeStaffCtx(f.brewery.id, "brewer");
     await expect(draftLabels(f, plannedOn, brewer)).rejects.toThrow("permission denied");
     const direct = await brewer.db.rpc("draft_label_order", { p_brewery: f.brewery.id, p_planned_on: plannedOn, p_request_id: crypto.randomUUID() });
-    expect(direct.error).not.toBeNull();
+    expect(direct.error).toMatchObject({ code: "42501", message: "permission denied" });
     const pos = await admin.from("purchase_orders").select("id").eq("vendor_id", f.vendorId);
     expect(pos.data).toEqual([]);
+  });
+
+  it("refuses an admin of another brewery", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+    const outsider = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const direct = await outsider.db.rpc("draft_label_order", { p_brewery: f.brewery.id, p_planned_on: plannedOn, p_request_id: crypto.randomUUID() });
+    expect(direct.error?.code).toBe("42501");
+  });
+
+  it("refuses a label bought in packs, naming it, and writes no order", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    const update = await admin.from("materials").update({ pack_name: "box", purchase_uom_factor: 1000 }).eq("id", labelId);
+    if (update.error) throw update.error;
+
+    await expect(draftLabels(f, plannedOn)).rejects.toThrow("Label · Lantern is bought in packs; a label order needs it bought each");
+    const pos = await admin.from("purchase_orders").select("id").eq("vendor_id", f.vendorId);
+    expect(pos.data).toEqual([]);
+  });
+
+  it("leaves a line's price empty when the label has no price and no break applies", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const plannedOn = businessDay(10);
+    const { labelId } = await labelledCases(f, brand.brandId, 136, plannedOn);
+    const update = await admin.from("materials").update({ purchase_unit_cost_cents: null }).eq("id", labelId);
+    if (update.error) throw update.error;
+
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    const lines = await admin.from("purchase_order_lines").select("material_id, qty_ordered, unit_cost_cents").eq("po_id", purchaseOrderId);
+    expect(lines.data).toEqual([{ material_id: labelId, qty_ordered: 3264, unit_cost_cents: null }]);
   });
 });
 

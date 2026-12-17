@@ -45,7 +45,7 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
 language plpgsql set search_path = '' as $$
 declare v_vendor uuid; v_price integer; v_brand public.brands; v_label uuid; v_name text;
 begin
-  select * into v_brand from public.brands where id = p_brand and brewery_id = p_brewery for update;
+  select * into v_brand from public.brands where id = p_brand and brewery_id = p_brewery for no key update;
   if v_brand.id is null then raise exception 'brand not found'; end if;
   if v_brand.label_material_id is not null then return v_brand.label_material_id; end if;
   select label_vendor_id, label_price_per_1000_cents into v_vendor, v_price
@@ -137,7 +137,7 @@ begin
   if p_set_label then
     perform private.lock_cellar_workflow(p_brewery);
   end if;
-  select label_vendor_id is not null into v_had_vendor from public.breweries where id = p_brewery for update;
+  select label_vendor_id is not null into v_had_vendor from public.breweries where id = p_brewery for no key update;
   update public.breweries set fermentation_reading_due_hours = p_reading_due_hours,
     days_to_package = coalesce(p_days_to_package, days_to_package),
     label_vendor_id = case when p_set_label then p_label_vendor else label_vendor_id end,
@@ -160,7 +160,7 @@ end $$;
 revoke all on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean,integer,integer) from public, anon, authenticated, service_role;
 grant execute on function public.set_brewery_operating_defaults(uuid,integer,uuid,integer,uuid,integer,boolean,integer,integer) to authenticated;
 
--- Task 7: one view for what a SKU consumes. A can SKU of a brand with a label
+-- One view for what a SKU consumes. A can SKU of a brand with a label
 -- material uses one label per can: the format's units_per_case (24 a Case, 4
 -- a Four Pack). A can format with no units_per_case gets no label row. Every
 -- reader that works out what a run needs reads this view; repack and the
@@ -436,7 +436,7 @@ create view public.label_needs with (security_invoker = true) as
   ), through as (
     select d.*, case when bool_and(d.qty_needed is not null) over w then sum(d.qty_needed) over w end as qty_through
     from dates d
-    window w as (partition by d.material_id order by d.planned_on)
+    window w as (partition by d.brewery_id, d.material_id order by d.planned_on)
   )
   select t.brewery_id, t.planned_on, t.material_id, t.brand_id, t.qty_needed, t.qty_through,
     coalesce(oh.qty, 0) as on_hand, coalesce(oo.qty, 0) as on_order,
@@ -467,42 +467,51 @@ revoke all on public.label_needs from public, anon, authenticated;
 grant select on public.label_needs to authenticated;
 grant all on public.label_needs to postgres, service_role;
 
--- Task 10: one packaging date's labels as a draft order to the label vendor,
--- one line per beer with labels left to order (late or not), expected on the
--- date. It is not draft_purchase_order_from_requirements, which reads totals
--- per material, skips late lines and sets no expected date. A line's price is
--- the label's own price per label, or, when the brewery has a quantity break
--- and the lines drafted here total at least label_break_qty labels, the break
--- price per 1,000 over 1000.0. Quantities and prices assume the label material
--- keeps its purchase_uom_factor of 1 (each), as ensure_brand_label makes it.
--- The brewery row is locked, so two calls for one date cannot both draft.
+-- One packaging date's labels as a draft order to the label vendor, one line
+-- per beer with labels left to order (late or not), expected on the date. It
+-- is not draft_purchase_order_from_requirements, which reads totals per
+-- material, skips late lines and sets no expected date. A line's price is the
+-- label's own price per label, or, when the brewery has a quantity break and
+-- the lines drafted here total at least label_break_qty labels, the break price
+-- per 1,000 over 1000.0. The break total is taken inside the one insert that
+-- writes the lines, so the two cannot disagree; with no line written the call
+-- is refused and the header rolls back. Lines are written in labels, so a label
+-- whose purchase unit is not one label (purchase_uom_factor <> 1) is refused by
+-- name rather than ordered wrong. The brewery row is locked (no key update, so
+-- foreign-key checks to the brewery do not wait), so two calls for one date
+-- cannot both draft.
 create function public.draft_label_order(p_brewery uuid, p_planned_on date, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid; v_replay jsonb; v_vendor uuid; v_break_qty integer; v_break_price integer;
-  v_drafted boolean; v_total numeric; v_po uuid;
+  v_po uuid; v_lines integer; v_pack text;
 begin
   v_actor := private.assert_staff(p_brewery, array['admin','warehouse']::public.staff_role[]);
   v_replay := private.claim_command_request(p_brewery, 'draft_label_order', p_request_id,
     jsonb_build_object('brewery', p_brewery, 'planned_on', p_planned_on));
   if v_replay is not null then return v_replay; end if;
   select label_vendor_id, label_break_qty, label_break_price_per_1000_cents into v_vendor, v_break_qty, v_break_price
-  from public.breweries where id = p_brewery for update;
+  from public.breweries where id = p_brewery for no key update;
   if v_vendor is null then raise exception 'no label vendor set'; end if;
-  select bool_or(n.draft_po_id is not null), sum(n.qty_to_order) filter (where n.qty_to_order > 0)
-  into v_drafted, v_total
-  from public.label_needs n where n.brewery_id = p_brewery and n.planned_on = p_planned_on;
-  if v_drafted then raise exception 'a label order is already drafted for that date'; end if;
-  if v_total is null then raise exception 'nothing to order for that date'; end if;
+  if exists (select 1 from public.label_needs n
+             where n.brewery_id = p_brewery and n.planned_on = p_planned_on and n.draft_po_id is not null) then
+    raise exception 'a label order is already drafted for that date';
+  end if;
   insert into public.purchase_orders (brewery_id, vendor_id, expected_on, note, created_by)
   values (p_brewery, v_vendor, p_planned_on, 'Label order for packaging ' || to_char(p_planned_on, 'FMMonth FMDD, YYYY'), v_actor)
   returning id into v_po;
   insert into public.purchase_order_lines (brewery_id, po_id, material_id, qty_ordered, unit_cost_cents)
   select p_brewery, v_po, n.material_id, n.qty_to_order,
-    case when v_total >= v_break_qty then v_break_price / 1000.0 else m.purchase_unit_cost_cents end
+    case when sum(n.qty_to_order) over () >= v_break_qty then v_break_price / 1000.0 else m.purchase_unit_cost_cents end
   from public.label_needs n join public.materials m on m.id = n.material_id
   where n.brewery_id = p_brewery and n.planned_on = p_planned_on and n.qty_to_order > 0
   order by n.material_id;
+  get diagnostics v_lines = row_count;
+  if v_lines = 0 then raise exception 'nothing to order for that date'; end if;
+  select m.name into v_pack
+  from public.purchase_order_lines l join public.materials m on m.id = l.material_id
+  where l.po_id = v_po and m.purchase_uom_factor <> 1 order by m.name limit 1;
+  if v_pack is not null then raise exception '% is bought in packs; a label order needs it bought each', v_pack; end if;
   return private.complete_command_request(p_request_id, jsonb_build_object('purchaseOrderId', v_po));
 end $$;
 revoke all on function public.draft_label_order(uuid, date, uuid) from public, anon, authenticated, service_role;
