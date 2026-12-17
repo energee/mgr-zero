@@ -140,10 +140,11 @@ describe("documentation validation repairs", () => {
   const corrected = "Use the [request envelope](/docs/api#endpoint).\n";
 
   it.each([
-    { writer: "api", repairs: [corrected], passes: true },
-    { writer: "guides", repairs: ["{unsafe}\n", corrected], passes: true },
-    { writer: "api", repairs: [invalid, invalid], passes: false },
-  ] as const)("revalidates $writer until success or exhaustion: $repairs", ({ writer, repairs, passes }) => {
+    { writer: "api", proposal: invalid, repairs: [corrected], passes: true },
+    { writer: "api", proposal: "missing markers\n", repairs: [corrected], passes: true },
+    { writer: "guides", proposal: invalid, repairs: ["{unsafe}\n", corrected], passes: true },
+    { writer: "api", proposal: invalid, repairs: [invalid, invalid], passes: false },
+  ] as const)("revalidates $writer until success or exhaustion: $proposal → $repairs", ({ writer, proposal, repairs, passes }) => {
     const root = mkdtempSync(join(tmpdir(), "docs-repairs-"));
     try {
       const repo = join(root, "repo");
@@ -160,7 +161,7 @@ describe("documentation validation repairs", () => {
       const steps = (isApi ? api : workflow).jobs.maintain.steps;
       const checks = steps.slice(steps.findIndex(step => step.id === "validate"), steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"))).filter(step => step.run);
       const output = join(root, "output");
-      for (const [attempt, text] of [invalid, ...repairs].entries()) {
+      for (const [attempt, text] of [proposal, ...repairs].entries()) {
         writeFileSync(join(repo, page), text);
         writeFileSync(output, "");
         const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
@@ -173,7 +174,13 @@ describe("documentation validation repairs", () => {
         if (again) {
           const feedback = readFileSync(join(repo, ".docs-validation.txt"), "utf8");
           expect(feedback).toContain(page);
-          expect(feedback).toContain(text === invalid ? "keeps the endpoint in the overview" : "MDX safety");
+          if (text === "missing markers\n") {
+            expect(feedback).toContain("API generation");
+            expect(readFileSync(join(repo, page), "utf8")).toBe(proposal);
+            expect(readFileSync(join(repo, "content/docs/api/catalog.mdx"), "utf8")).toBe("Old catalog reference\n");
+          } else {
+            expect(feedback).toContain(text === invalid ? "keeps the endpoint in the overview" : "MDX safety");
+          }
           expect(feedback).not.toContain("private-assertion-value");
         }
       }
@@ -181,7 +188,10 @@ describe("documentation validation repairs", () => {
         const diff = readFileSync(patch, "utf8");
         expect(diff).toContain(`+${corrected}`);
         expect(diff).not.toContain(".docs-validation.txt");
-        if (isApi) expect(diff).toContain("+Generated reference");
+        if (isApi) {
+          expect(diff).toContain("+Generated reference");
+          expect(diff).toContain("+Updated catalog reference");
+        }
       }
     } finally {
       rmSync(root, { recursive: true, force: true });

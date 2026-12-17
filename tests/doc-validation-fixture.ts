@@ -24,11 +24,15 @@ export function installDocValidation(repo: string, writer: "api" | "guides") {
     });
   `);
   if (api) {
+    mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+    put("content/docs/api/catalog.mdx", "Old catalog reference\n");
     put("package.json", JSON.stringify({ scripts: { "docs:api": "bun scripts/write-api-docs.ts" } }));
     put("scripts/write-api-docs.ts", `
       import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
       appendFileSync('generator-ran', 'yes');
+      writeFileSync('content/docs/api/catalog.mdx', 'Updated catalog reference\\n');
       const page = '${page}';
+      if (readFileSync(page, 'utf8').includes('missing markers')) throw new Error('Missing order markers');
       writeFileSync(page, readFileSync(page, 'utf8').replace(/Generated reference\\n$/, '') + 'Generated reference\\n');
     `);
   }

@@ -44,10 +44,8 @@ done < "$paths"
 
 # Keep assertion values, document bodies and runner output out of the prompt
 # and the Actions log. Test names and locations point to the trusted rules.
-check() {
+failed() {
   local stage=$1
-  shift
-  if NO_COLOR=1 "$@" > "$log" 2>&1; then return; fi
   echo "Documentation validation failed: $stage (attempt $((attempt + 1)) of 3)." >&2
   {
     echo "Failed check: $stage"
@@ -69,11 +67,17 @@ check() {
   exit 0
 }
 
+export NO_COLOR=1
 if [ "$writer" = api ]; then
-  check 'API generation: check the ops markers in the proposed pages' bun run docs:api
+  if ! bun run docs:api > "$log" 2>&1; then
+    # Generation writes one page at a time. Discard partial rewrites, not
+    # the staged proposal, before measuring the next repair's edits.
+    git restore --worktree -- content/docs/api/
+    failed 'API generation: check the ops markers in the proposed pages'
+  fi
   git add -- content/docs/api/
 fi
-check 'MDX safety' bunx vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts
-check 'Whitespace' git diff --cached --check
-check 'Documentation tests' bunx vitest run --project pure "${tests[@]}"
+bunx vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts > "$log" 2>&1 || failed 'MDX safety'
+git diff --cached --check > "$log" 2>&1 || failed 'Whitespace'
+bunx vitest run --project pure "${tests[@]}" > "$log" 2>&1 || failed 'Documentation tests'
 git diff --cached --binary > "$patch"
