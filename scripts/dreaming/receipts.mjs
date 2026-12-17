@@ -1,5 +1,6 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { expand } from './citations.mjs';
 
 function inside(root, path) {
   const name = relative(root, path);
@@ -94,11 +95,22 @@ function complete(ranges, count) {
 
 // Only paired native Read actions count. Model output and inspected claims are
 // deliberately ignored. Call separately for each pass with its own execution.
-export function receipts(plan, execution, root = process.cwd()) {
+export function receipts(plan, execution, root = process.cwd(), response) {
   const targets = targetsOf(plan, root);
   const messages = Array.isArray(execution) ? execution : execution?.messages;
   if (!Array.isArray(messages)) throw new Error('Invalid receipt execution');
   const assigned = new Set(targets);
+  const cited = new Map();
+  for (const row of response?.findings ?? response?.verdicts ?? []) {
+    for (const id of [...row.evidence, ...(row.refutation?.evidence ?? [])]) {
+      const match = typeof id === 'string' && id.match(/^(.+):([1-9]\d*)$/);
+      if (!match) throw new Error('Invalid citation');
+      const [, path, line] = match;
+      if (path.split('/').some(part => part === '.git' || part.startsWith('.env') || part.includes('token'))) throw new Error('Excluded citation');
+      assigned.add(path);
+      cited.set(id, { path, line: Number(line) });
+    }
+  }
   const ids = new Map();
   for (const message of messages) {
     if (message?.type !== 'assistant') continue;
@@ -139,7 +151,20 @@ export function receipts(plan, execution, root = process.cwd()) {
       }
     }
   }
-  return targets.filter(path => ranges.has(path) && complete(ranges.get(path), sources.get(path).count));
+  const read = targets.filter(path => ranges.has(path) && complete(ranges.get(path), sources.get(path).count));
+  if (response && read.length === targets.length) {
+    // The gate independently compares the resolved lines with Git before export.
+    const index = new Map();
+    for (const [id, { path, line }] of cited) {
+      if (!ranges.get(path)?.some(([start, end]) => line > start && line <= end)) throw new Error('Unread citation');
+      const quote = sources.get(path).lines[line - 1];
+      if (!quote?.trim()) throw new Error('Blank citation');
+      index.set(id, { path, line, quote });
+    }
+    expand(index, { findings: response.findings ?? [] }, { verdicts: response.verdicts ?? [] });
+    response.inspected = read;
+  }
+  return read;
 }
 
 function safePath(path) {
@@ -149,16 +174,20 @@ function safePath(path) {
 
 if (import.meta.main) {
   try {
-    if (process.argv.length !== 3) throw new Error('Invalid receipt arguments');
+    const result = process.argv[3];
+    if (result && !['investigation.json', 'verification.json'].includes(result)) throw new Error('Invalid receipt stage');
     const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
     const execution = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-    const read = receipts(plan, execution);
+    const response = result && JSON.parse(readFileSync(result, 'utf8'));
+    const read = receipts(plan, execution, process.cwd(), response);
     process.stdout.write(`${JSON.stringify(read)}\n`);
     const observed = new Set(read);
     const missing = plan.targets.filter(path => !observed.has(path));
     if (missing.length) {
       process.stderr.write(`Missing Read coverage: ${missing.map(safePath).join(', ')}\n`);
       process.exitCode = 1;
+    } else if (result) {
+      writeFileSync(result, JSON.stringify(response));
     }
   } catch {
     // Parser errors and filesystem exceptions can contain model or secret data.

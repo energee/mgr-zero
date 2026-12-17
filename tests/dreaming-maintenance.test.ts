@@ -247,9 +247,9 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     expect(targets).toEqual(["total.py"]);
     const envelope = { version: 1, head, inspected: targets };
     const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
-    const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+    const action = parse(readFileSync("scripts/dreaming/review/action.yml", "utf8"));
     const extract = (stage: string, result: object) => {
-      const step = workflow.jobs.audit.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
+      const step = action.runs.steps.find((s: { name: string }) => s.name === `Save ${stage} result`);
       save("execution.json", [{ type: "assistant", content: "private intermediate content" }, { type: "result", ...result }]);
       run("bash", "-ec", `EXECUTION_FILE=execution.json\n${step.run}`);
     };
@@ -277,6 +277,8 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
   for (const job of Object.values<{ permissions: Record<string, string>; steps: { uses?: string }[] }>(workflow.jobs)) {
-    if (job.steps.some(step => step.uses?.includes("claude-code-action"))) expect(Object.values(job.permissions)).not.toContain("write");
+    if (job.steps.some(step => step.uses?.includes("claude-code-action") || step.uses === "./scripts/dreaming/review")) {
+      expect(Object.values(job.permissions)).not.toContain("write");
+    }
   }
 });
