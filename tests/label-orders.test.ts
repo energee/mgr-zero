@@ -418,6 +418,8 @@ describe("how a drafted label order reads", () => {
     };
     const [line] = po.lines;
     expect(line.material).toMatchObject({ name: "Label · Lantern", label_for: { name: "Bird #3", alias: "Marsh Wren #3" } });
+    // A number, not numeric text: the break note skips a price that is not a finite number.
+    expect(line.unit_cost_cents).toBe(8.25);
     expect(poLineTitle(line)).toBe("Marsh Wren #3 (Bird #3) label");
     expect(poLineDetail(line)).toBe("ordered 3264 each · received 0 each · still due 3264 each · $82.50 per 1,000");
     const drafted = draftEmail(po);

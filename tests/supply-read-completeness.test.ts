@@ -90,7 +90,7 @@ function receiptRows(): Record<string, Row[]> {
   const poId = id(9000), latest = id(11000);
   return {
     purchase_orders: tenant([{ id: poId, status: "received", vendors: null }]),
-    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false, brands: [] } }))),
+    purchase_order_lines: tenant(indexes.map(n => ({ id: id(n), po_id: poId, material_id: id(n), qty_ordered: 2, materials: { name: "Current material", lot_tracked: false, brands: n === 0 ? [{ name: "Bird #3", alias: null }] : [] } }))),
     po_open_balances: tenant(indexes.map(n => ({ po_line_id: id(n), po_id: poId, qty_received: 2, qty_open: 0 }))),
     receipts: tenant(indexes.map(n => ({ id: id(10000 + n), po_id: poId, received_on: "2026-12-01", corrects_receipt_id: n === 1000 ? id(10000) : null, qbo_bill_request_id: n === 0 ? "frozen-bill" : null, qbo_bill_id: n === 0 ? "bill" : null, qbo_bill_status: n === 0 ? "pushed" : null, qbo_bill_error: null,
       // The old embedded read gets a separately capped child array from PostgREST.
@@ -107,15 +107,19 @@ function receiptRows(): Record<string, Row[]> {
 describe("complete receipt correction facts", () => {
   it("keeps every revision and frozen receipt line instead of correcting a truncated count", async () => {
     const result = await runCommand("get_purchase_order", { poId: id(9000), correctionReceiptId: id(11000) }, context(receiptRows())) as {
-      lines: { id: string; qty_received: number; qty_open: number }[];
+      lines: { id: string; qty_received: number; qty_open: number; material: { label_for: unknown } }[];
       receipts: { id: string; corrected_by_receipt_id: string | null; qbo_bill_receipt_id: string | null; qbo_bill_id: string | null; receipt_lines: { material_name: string }[] }[];
-      correction_lines: { id: string; qty_counted: number; material: { name: string } }[];
+      correction_lines: { id: string; qty_counted: number; material: { name: string; label_for: unknown } }[];
     };
     expect(result.lines.map(row => [row.id, row.qty_received, row.qty_open])).toEqual(Array.from({ length: 1001 }, (_, n) => [id(n), 2, 0]));
     expect(result.receipts.find(row => row.id === id(10000))?.corrected_by_receipt_id).toBe(id(11000));
     expect(result.receipts.find(row => row.id === id(11000))).toMatchObject({ qbo_bill_receipt_id: id(10000), qbo_bill_id: "bill" });
     expect(result.correction_lines.map(row => [row.id, row.qty_counted, row.material.name])).toEqual(Array.from({ length: 1001 }, (_, n) => [id(n), 2, `Frozen material ${n}`]));
     expect(supplyWorkflow("get_purchase_order", result)?.state).toBe("receipt_correctable");
+    // A label line's brand reaches both the live line and its correction, so Correct receipt shows the per-1,000 hint.
+    const labelFor = (rows: { id: string; material: { label_for: unknown } }[]) => rows.filter(row => row.material.label_for).map(row => [row.id, row.material.label_for]);
+    expect(labelFor(result.lines)).toEqual([[id(0), { name: "Bird #3", alias: null }]]);
+    expect(labelFor(result.correction_lines)).toEqual([[id(0), { name: "Bird #3", alias: null }]]);
   });
 
   it("reads past a receipt's embedded-array cap even when there is only one receipt", async () => {

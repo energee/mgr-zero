@@ -86,6 +86,18 @@ describe("live purchase draft recovery", () => {
     expect(harness.run).toHaveBeenCalledTimes(1);
     expect(harness.push).toHaveBeenCalledWith("/purchase-orders");
   });
+  it("starts a label line on Edit PO at the label's own price, and notes lines priced against the break", () => {
+    const label = { id: "label", name: "Label · Bird #3", purchase_uom: "each", lot_tracked: false, default_vendor_id: "vendor", purchase_unit_cost_cents: 8.25, label: true };
+    const input = { ...props, materials: [...props.materials, label],
+      labelPrices: { label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 },
+      draft: { ...props.draft, lines: [{ materialId: "untracked", qty: "9800", cost: "", lot: "" }] } };
+    draftForm(input).controls.material(0, "label");
+    expect(draftForm(input).view.props.model.lines[0]).toMatchObject({ materialId: "label", cost: "0.0825" });
+    expect(draftForm(input).view.props.model.breakNote).toBeUndefined();
+    draftForm(input).controls.cost(0, "0.075");
+    expect(draftForm(input).view.props.model.breakNote)
+      .toBe("9,800 labels is under the 10,000 break. 1 line is priced at the break price; the regular price is $82.50 per 1,000.");
+  });
   it("updates decimal quantities and cents, then sends the saved ID rather than the input draft ID", async () => {
     harness.run.mockImplementation(async (_name, _input, success) => { success?.({ id: "saved-id" }); return true; });
     const { controls } = draftForm();
