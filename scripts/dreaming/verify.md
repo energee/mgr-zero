@@ -6,7 +6,15 @@ Attempt to disprove each candidate with a concrete alternative explanation: an u
 
 No application writes, code changes, dependency installation, tests, credential access, network, or GitHub writes. Use source proof only. Return one JSON object through StructuredOutput. Do not write files; the runner saves `verification.json`. Return exactly one verdict for each zero-based investigation finding index, with no duplicates or omissions. If any candidate cannot be fully checked, retain it as uncertain rather than inventing evidence. Never omit a sensitive candidate; flag it. Never include credential values or personal data in quotes or prose.
 
-Severity: P0 catastrophic immediate harm; P1 major data/security or core-operation failure; P2 meaningful correctness/reliability defect; P3 bounded maintenance/performance/documentation defect; P4 minor improvement. Judge the actual reachable impact, not the rule family.
+Severity measures consequence, not confidence or repair effort. Trace one valid starting state through the caller and the last effective guard. In `refutation.reason`, explain what actually reaches the user or system and why the guard does or does not contain it. Apply the first supported level:
+
+- P0: Immediate catastrophic harm. Do not infer this from a sensitive topic alone.
+- P1: Major data loss, security breach, or failure of a core guarantee. This includes accepting a binding commitment the system cannot honor under normal use, even if an operator could later unwind it.
+- P2: A wrong business fact reaches a reader, a valid operation produces an incorrect result, or an accepted value cannot be represented faithfully downstream. A small amount, read-only display, or rare but supported input does not make a wrong result cosmetic.
+- P3: The consequence is contained. Examples: an unusable action or invalid edit that a later guard rejects before any incorrect business result, avoidable work, or conflicting documentation. Prove the guard before relying on it.
+- P4: Minor improvement with no demonstrated defect or operational cost.
+
+Do not inflate severity based on hypothetical downstream decisions. A rejected invalid input is not data loss. An authoritative report showing a false result is not merely a formatting problem. Missing proof lowers confidence; it does not turn a possible severe defect into a verified minor one.
 
 Confidence: C0 disproven/no support; C1 plausible hypothesis; C2 incomplete or materially uncertain; C3 independently source-proven with a concrete failed refutation; C4 mechanically reproduced. This source-only pass cannot establish C4. The deterministic gate caps all ratings at C3, uncertain at C2, and refuted at C0. Confirm only when independent source proof and concrete refutation evidence support the claim. Confirmed/refuted verdicts require nonempty independent evidence covering every affected path and nonempty refutation evidence; uncertain may have empty evidence arrays. Match the verdict to the refutation outcome exactly.
 
