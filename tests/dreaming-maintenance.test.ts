@@ -57,11 +57,17 @@ it("distinguishes a depleted matching count from a shortage that can still be ra
   ]);
 });
 
-it("checks exact reservation, half-cent and ledger boundaries independently of model conclusions", () => {
+it("checks exact reservation and half-cent boundaries independently of model conclusions", () => {
   expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
-  expect(boundaries("ledger-scale").map(row => [row.reference, row.probe])).toEqual([
-    [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], ["reject", 0.6060000000000001], ["reject", 0.006],
+});
+
+it("separates rejected valid products from invalid parent inputs that pass the form", () => {
+  expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
+    [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],
+  ]);
+  expect(boundaries("parent-scale").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [true, true], [false, true], [false, true],
   ]);
 });
 
