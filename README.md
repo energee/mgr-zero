@@ -43,6 +43,12 @@ track it. During dependency review, check
 Update that URL and `bun.lock` together; retain the tarball workaround until
 Bun can resolve the compatibility package's nested alias correctly.
 
+Use Docker Desktop for local Supabase on Apple Silicon. Leave the
+[experimental stack](https://supabase.com/docs/guides/local-development/docker-and-native-runtimes)
+disabled. In CLI 3.6.0 the native runtime does not enforce the same Postgres
+administrator authentication as Docker on macOS. Switching runtimes also
+creates a separate database and Storage area; it does not move existing data.
+
 Local Supabase runs on non-default ports (54341/54342/54343) configured
 in the committed `supabase/config.toml`. These ports are used by every
 developer and in CI — they were chosen to avoid colliding with a
@@ -106,6 +112,24 @@ only. The original `dev@mgr.local` account is separate from these walkthroughs.
 
 Staff sign in at `/login`. These are real memberships. Changes persist; seeding
 again does not rewind a walkthrough. The seed does not connect external providers.
+
+To free resources without removing containers or volumes, first check that
+no other worktree is using the shared dev stack. In the same shell, save
+the running dev container IDs before stopping them, then resume only those
+containers when needed. This leaves the test stack and other projects alone.
+
+```bash
+mgr_dev=$(docker ps -q --filter label=com.supabase.cli.project=mgr)
+printf '%s\n' "$mgr_dev" | xargs docker stop
+
+# Later, in the same shell:
+printf '%s\n' "$mgr_dev" | xargs docker start
+bunx supabase status
+```
+
+Do not use `supabase stop --no-backup` to save memory. It deletes local data.
+For test startup and resets, use `bash scripts/test-db.sh` so other agents'
+test runs hold their lock.
 
 Working in a worktree: create it with `scripts/worktree.sh <branch> [base]`.
 It checks out `.agents/worktrees/<branch>`, symlinks the gitignored
