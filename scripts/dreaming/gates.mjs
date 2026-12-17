@@ -31,6 +31,8 @@ function paths(value, allowed, label) {
 
 const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
 
+export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
+
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
 export function assess(plan, investigation, verification, { cwd = process.cwd() } = {}) {
   requireValue(plan && typeof plan === "object", "plan must be an object");
@@ -106,8 +108,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     text(verdict.refutation.reason, "refutation.reason");
     requireValue(["survives", "refuted", "inconclusive"].includes(verdict.refutation.outcome), "invalid refutation outcome");
     evidence(verdict.refutation.evidence, "refutation.evidence");
-    const expectedOutcome = { confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" }[verdict.verdict];
-    requireValue(verdict.refutation.outcome === expectedOutcome, "verdict conflicts with refutation");
+    requireValue(verdict.refutation.outcome === outcomes[verdict.verdict], "verdict conflicts with refutation");
     if (verdict.verdict !== "uncertain") {
       requireValue(verdict.evidence.length > 0 && verdict.refutation.evidence.length > 0, "decisive verdict needs independent and refutation evidence");
       const confirmedPaths = new Set(verdict.evidence.map((item) => item.path));
