@@ -46,7 +46,9 @@ Run in a clean disposable checkout. Use an absolute path to the toolkit when aud
 kit="$PWD/scripts/dreaming"
 node "$kit/audit.mjs" plan > plan.json
 # In separate read-only model contexts follow investigate.md, then verify.md.
-# Each context may write only its designated JSON result.
+# Save their structured results as investigation.json and verification.json respectively.
+# The models need no write tools. Generate the CLI schemas with:
+# node "$kit/model-output.mjs"
 node "$kit/audit.mjs" bundle > bundle.json
 node "$kit/audit.mjs" report bundle.json
 ```

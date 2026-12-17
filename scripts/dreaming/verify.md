@@ -4,7 +4,7 @@ Read `plan.json` and `investigation.json` in the audited repository root. Invest
 
 Attempt to disprove each candidate with a concrete alternative explanation: an upstream guard, intentional exception, different domain semantics, unreachable caller, later migration, bounded workload, existing owner, or already-covered regression. State the exact countercondition you checked and its observed source-backed result, not just "verified" or "no exception found". Check callers and documented intentional exceptions before accepting a duplicate, rule conflict, or missing-boundary claim. For regression siblings, verify that the sibling actually shares the fixed contract. For redundant implementations, verify both are current and not intentionally different. For a missing test, establish a concrete behavioral defect rather than demanding coverage for its own sake.
 
-No application writes, code changes, dependency installation, tests, credential access, network, or GitHub writes. Use source proof only. Write only `verification.json` in the repository root. Do not change the plan or investigation. Return exactly one verdict for each zero-based investigation finding index, with no duplicates or omissions. If any candidate cannot be fully checked, retain it as uncertain rather than inventing evidence. Never omit a sensitive candidate; flag it. Never include credential values or personal data in quotes or prose.
+No application writes, code changes, dependency installation, tests, credential access, network, or GitHub writes. Use source proof only. Return one JSON object through StructuredOutput. Do not write files; the runner saves `verification.json`. Return exactly one verdict for each zero-based investigation finding index, with no duplicates or omissions. If any candidate cannot be fully checked, retain it as uncertain rather than inventing evidence. Never omit a sensitive candidate; flag it. Never include credential values or personal data in quotes or prose.
 
 Severity: P0 catastrophic immediate harm; P1 major data/security or core-operation failure; P2 meaningful correctness/reliability defect; P3 bounded maintenance/performance/documentation defect; P4 minor improvement. Judge the actual reachable impact, not the rule family.
 
@@ -23,7 +23,7 @@ Exact output schema (all keys required, no other keys; prose strings nonempty an
     finding: number; // zero-based investigation.findings index, exactly once
     verdict: "confirmed" | "refuted" | "uncertain";
     severity: "P0" | "P1" | "P2" | "P3" | "P4";
-    confidence: "C0" | "C1" | "C2" | "C3" | "C4";
+    confidence: "C0" | "C1" | "C2" | "C3";
     sensitive: boolean;
     evidence: Array<{ path: string; line: number; quote: string }>;
     refutation: {
