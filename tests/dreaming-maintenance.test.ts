@@ -1,0 +1,120 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { parse } from "yaml";
+import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
+import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
+
+const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
+const finding = {
+  id: "d".repeat(64), rule: "CON-002", concept: "price", paths: ["a.ts"], severity: "P1", confidence: "C3", verdict: "confirmed",
+  title: "Do not store model prose", sensitive: false, evidence: [{ path: "a.ts", line: 2 }],
+};
+const approved = ["CON-002"];
+const empty = { records: [], coverage: {} };
+
+it("keeps shadow runs read-only for issues and never treats disagreement as a defect", () => {
+  const shadow = advance(plan, [finding], empty, {}, []);
+  expect(shadow.eligible).toEqual([]);
+  expect(JSON.stringify(shadow.state)).not.toContain(finding.title);
+  expect(shadow.state.coverage).toEqual({ "a.ts": { date: plan.date, blob: "abc" } });
+  expect(dashboard({ ...plan, blobs: { ...plan.blobs, "a.ts": "changed" } }, shadow, {})).toContain("0/2 files");
+  for (const change of [{ verdict: "refuted" }, { confidence: "C2" }, { severity: "P4" }, { rule: "DUP-001" }]) {
+    expect(advance(plan, [{ ...finding, ...change }], empty, {}, approved).eligible).toEqual([]);
+  }
+  expect(advance(plan, [finding], shadow.state, {}, approved).eligible).toEqual([finding]);
+  const uncertain = advance(plan, [{ ...finding, confidence: "C2", verdict: "uncertain" }], shadow.state, {}, approved);
+  expect(uncertain.state.records[0].status).toBe("verified");
+  expect(uncertain.eligible).toEqual([]);
+});
+
+it("keeps restricted claims out of both artifacts and subsequent issue drafts", () => {
+  const candidates = [{ ...finding, severity: "P0" }, finding, { ...finding, sensitive: true }];
+  const bundle = redact(candidates, { findings: candidates }, { verdicts: [2, 0, 1].map(finding => ({ finding })) });
+  expect(bundle.investigation.findings).toEqual([finding]);
+  expect(bundle.verification.verdicts).toEqual([{ finding: 0 }]);
+  expect(bundle.restricted).toMatchObject({ P0: 1, P1: 1 });
+  expect(bundle.alerts).toMatchObject({ P0: 1, P1: 1 });
+  const uncertain = redact([{ ...finding, severity: "P0", verdict: "refuted" }, { ...finding, sensitive: true, confidence: "C2" }],
+    { findings: [] }, { verdicts: [] });
+  expect(uncertain.restricted).toEqual({ P0: 1, P1: 1 });
+  expect(uncertain.alerts).toEqual({});
+  expect(advance(plan, candidates, empty, {}, approved).state.records).toHaveLength(1);
+});
+
+it("preserves decisions and existing issues, suspends noisy rules and never closes by omission", () => {
+  const record = { ...advance(plan, [finding], empty, {}, approved).state.records[0], issue: 7 };
+  const previous = { records: [record], coverage: {} };
+  const denied = advance(plan, [finding], previous, { [record.id]: "intentional" }, approved);
+  expect(denied.eligible).toEqual([]);
+  expect(advance(plan, [], denied.state, {}, approved).state.records[0]).toMatchObject({ status: "intentional", issue: 7 });
+  const history = { records: [record, { ...record, id: "second", issue: 8 }], coverage: {} };
+  const result = advance(plan, [{ ...finding, id: "new" }], history, { [record.id]: "false-positive", second: "false-positive" }, approved);
+  expect(result.eligible).toEqual([]);
+  expect(dashboard(plan, result, {})).toContain("0/2");
+});
+
+it("does not count targeted single-rule checks as a full audit", () => {
+  const result = advance({ ...plan, rule: "CON-002" }, [], empty, {}, []);
+  expect(result.state.coverage).toEqual({});
+  expect(dashboard(plan, result, {})).toContain("0/1");
+});
+
+it("round trips metrics in an isolated Git ref without touching working files or history", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "portable-dream-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q", "-b", "trunk");
+    git("remote", "add", "origin", cwd);
+    expect(loadMetrics(cwd)).toEqual(empty);
+    saveMetrics(cwd, empty, "first", { run: "123-1" });
+    saveMetrics(cwd, { ...empty, coverage: { "a.ts": plan.date } }, "second", { run: "123-2" });
+    expect(loadMetrics(cwd).coverage).toEqual({ "a.ts": plan.date });
+    expect(git("show", "dreaming/metrics~1:README.md")).toBe("first");
+    expect(JSON.parse(git("show", "dreaming/metrics:vercel.json")).git.deploymentEnabled).toBe(false);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(git("branch", "--show-current")).toBe("trunk");
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("audits a foreign repository without MGR, scores a blinded case and rejects partial review", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "portable-audit-"));
+  const script = join(process.cwd(), "scripts/dreaming/audit.mjs");
+  const run = (bin: string, ...args: string[]) => execFileSync(bin, args, { cwd, encoding: "utf8",
+    env: { ...process.env, AUDIT_DATE: "2026-04-02", AUDIT_SCOPE: "", AUDIT_RULE: "" }, stdio: "pipe" });
+  const save = (path: string, data: unknown) => writeFileSync(join(cwd, path), JSON.stringify(data));
+  try {
+    run("git", "init", "-q", "-b", "trunk");
+    writeFileSync(join(cwd, "total.py"), "# round only at checkout\nreturn round(price) * count\n");
+    run("git", "add", "total.py");
+    run("git", "-c", "user.email=a@example.invalid", "-c", "user.name=Fixture", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "baseline");
+    const assignment = JSON.parse(run("node", script, "plan"));
+    save("plan.json", assignment);
+    const { head, targets } = assignment;
+    expect(targets).toEqual(["total.py"]);
+    const envelope = { version: 1, head, inspected: targets };
+    const evidence = [{ path: "total.py", line: 2, quote: "return round(price) * count" }];
+    save("investigation.json", { ...envelope, findings: [{ rule: "CON-002", concept: "price", paths: targets,
+      title: "Rounding before multiplication", impact: "Two half units total zero", expected: "Round the checkout total",
+      evidence, fix: "Multiply before rounding", risk: "Check credit rounding", acceptance: "Two half units total one", sensitive: false }] });
+    const verdict = { finding: 0, verdict: "confirmed", severity: "P2", confidence: "C3", sensitive: false, evidence,
+      refutation: { attempt: "Check whether rounding each unit is required", outcome: "survives", reason: "The contract requires checkout rounding",
+        evidence: [{ path: "total.py", line: 1, quote: "# round only at checkout" }] } };
+    save("verification.json", { ...envelope, verdicts: [verdict] });
+    writeFileSync(join(cwd, "bundle.json"), run("node", script, "bundle"));
+    const report = run("node", script, "report", "bundle.json");
+    expect(report).toContain("P2 C3 CON-002");
+    save("answers.json", [{ rule: "CON-002", concept: "price", path: "total.py", severity: "P2" }]);
+    expect(JSON.parse(run("node", script, "evaluate", "answers.json")).detected).toBe(1);
+    save("verification.json", { ...envelope, inspected: [], verdicts: [verdict] });
+    expect(() => run("node", script, "bundle")).toThrow(/did not inspect/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+it("keeps model steps out of write-authorized jobs", () => {
+  const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
+  for (const job of Object.values<{ permissions: Record<string, string>; steps: { uses?: string }[] }>(workflow.jobs)) {
+    if (job.steps.some(step => step.uses?.includes("claude-code-action"))) expect(Object.values(job.permissions)).not.toContain("write");
+  }
+});

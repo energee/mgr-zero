@@ -1,0 +1,96 @@
+import { expect, it } from 'vitest';
+import { health } from '../scripts/dreaming/health.mjs';
+import { pendingTriage } from '../scripts/dreaming/ledger.mjs';
+import { reconcilePin } from '../scripts/dreaming/pinned.mjs';
+
+const repo = 'example/demo';
+const key = 'dreaming:health';
+const title = 'Dreaming — Repository Health';
+const base = { repo, complete: true, attempt: '23-1' };
+const run = { run: '23-1', head: 'a'.repeat(40), date: '2026-12-10', targets: ['src/order.ts'], findings: [], approved: [], restricted: {}, alerts: {} };
+const finding = { severity: 'P2', status: 'verified', rule: 'CON-002', concept: 'order-price', firstSeen: '2026-12-01' };
+const latest = { run, state: { records: [finding, { ...finding, severity: 'P1', issue: 13, status: 'reported' }] } };
+
+it('orders by severity, counts verified shadow findings and distinguishes missing history from zero', () => {
+  const text = health({ ...base, latest, week: { state: { records: [{ ...finding, status: 'resolved', issue: 9 }] } }, month: undefined });
+  expect(text).toContain('Needs attention');
+  expect(text).toContain('| P2 | 1 | 0 | — | 0 |');
+  expect(text.indexOf('#13')).toBeLessThan(text.indexOf('not filed'));
+  expect(text).not.toContain('#9');
+});
+
+it('does not call a missing, failed, scoped or stale snapshot healthy', () => {
+  const clean = { state: { records: [] }, run };
+  const options = { ...base, latest: clean, week: undefined, month: undefined };
+  expect(health(options)).toContain('Healthy');
+  expect(health({ ...options, latest: undefined })).toContain('Unknown');
+  expect(health({ ...options, complete: false })).toContain('Unknown');
+  expect(health({ ...options, attempt: '24-1' })).toContain('Unknown');
+  expect(health({ ...options, attempt: '23-2' })).toContain('Healthy');
+  expect(health({ ...options, latest: { ...clean, run: { ...run, rule: 'REG-001' } } })).not.toContain('Healthy');
+  expect(health({ ...options, latest: { ...clean, run: { ...run, restricted: { P0: 1 } } } })).not.toContain('Critical');
+  const triage = pendingTriage(undefined, { P0: 1 }, '23-1', undefined);
+  const restricted = health({ ...options, complete: false, latest: { state: { ...clean.state, triage }, run: { ...run, restricted: { P0: 1 } } } });
+  expect(pendingTriage(triage, {}, '24-1', '22-1')).toEqual(triage);
+  expect(pendingTriage(triage, {}, '24-1', '23-1')).toBeUndefined();
+  expect(pendingTriage(triage, { P1: 1 }, '24-1', '23-1')).toEqual({ run: '24-1', severity: 'P1' });
+  expect(restricted).toContain('Critical');
+  expect(restricted).toContain('| P0 | 0 | — | — | 1 |');
+});
+
+const section = '<!-- dreaming:health:begin -->\nold\n<!-- dreaming:health:end -->';
+const original = { number: 7, title, user: { login: 'github-actions[bot]' }, body: `before\n${section}\nnotes`, state: 'open' };
+function fixture(issues: typeof original[], pins: number[], current = issues[0]) {
+  const writes: string[][] = [];
+  const gh = (...args: string[]) => {
+    if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { pinnedIssues: { nodes: pins.map(number => ({ issue: { number } })) } } } });
+    if (args[1] === 'list') return JSON.stringify(issues);
+    if (args[1] === '--paginate') return JSON.stringify([issues]);
+    if (args[0] === 'api') return JSON.stringify(current);
+    writes.push(args);
+    return 'https://github.com/example/demo/issues/8';
+  };
+  return { refresh: (markdown = 'new') => reconcilePin({ gh, key, title, repo, markdown }), writes };
+}
+
+it('creates one dashboard, pins it and never evicts other pins', () => {
+  const first = fixture([], [1]);
+  expect(first.refresh()).toContain('/issues/8');
+  expect(first.writes.map(args => args[1])).toEqual(['create', 'pin']);
+  const full = fixture([], [1, 2, 3]);
+  expect(() => full.refresh()).toThrow(/No available/);
+  expect(full.writes).toEqual([]);
+});
+
+it('preserves notes on renamed dashboards, does nothing on replay and recovers a missing pin', () => {
+  const renamed = fixture([{ ...original, title: 'Renamed' }], [7]);
+  renamed.refresh();
+  expect(renamed.writes).toHaveLength(1);
+  expect(renamed.writes[0]).toContain(original.body.replace('old', 'new'));
+  const same = fixture([original], [7]);
+  same.refresh('old');
+  expect(same.writes).toEqual([]);
+  const unpinned = fixture([original], []);
+  unpinned.refresh('old');
+  expect(unpinned.writes.map(args => args[1])).toEqual(['pin']);
+});
+
+it('ignores contributor title and marker collisions during both creation and update', () => {
+  const foreign = { ...original, number: 9, user: { login: 'contributor' } };
+  const first = fixture([foreign], []);
+  first.refresh();
+  expect(first.writes.map(args => args[1])).toEqual(['create', 'pin']);
+  const existing = fixture([original, foreign], [7]);
+  existing.refresh();
+  expect(existing.writes[0].slice(0, 3)).toEqual(['issue', 'edit', '7']);
+});
+
+it('refuses ambiguous, edited, closed or damaged dashboards', () => {
+  for (const client of [fixture([original, { ...original, number: 9 }], []),
+    fixture([original], [], { ...original, body: 'concurrent edit' }),
+    fixture([{ ...original, state: 'closed' }], []),
+    fixture([{ ...original, body: '<!-- dreaming:health:begin -->\nnotes' }], [])]) {
+    expect(() => client.refresh()).toThrow();
+    expect(client.writes).toEqual([]);
+  }
+});
