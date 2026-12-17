@@ -27,7 +27,7 @@ Both model passes see an isolated Git snapshot with synthetic stock arithmetic a
 
 A hit requires a confirmed C3 finding in an accepted rule family with evidence on a keyed line in the affected file. Each finding counts at most once. Severity agreement uses detected cases only. A verified claim solely against a correct control counts as a false positive. Other unmatched claims need manual review, not an automatic false-positive label. Precision here is hits divided by hits plus control false positives, not an estimate for the whole repository. Review the sanitized one-day artifact for details.
 
-In another repository, omit `.github/dreaming-calibration.json` for the synthetic benchmark or replace its entries with trusted full pre-fix commits, original source paths and inclusive one-based ranges. Use distinct flat `.ts` filenames for the excerpts. A named entry specifies original evidence lines, allowed rule IDs and expected severity. An unnamed entry supplies context only. Changing the examples changes the benchmark.
+In another repository, omit `.github/dreaming-calibration.json` for the synthetic benchmark or replace its entries with trusted full pre-fix commits, original source paths and inclusive one-based ranges. Use distinct flat `.ts`, `.tsx` or `.sql` filenames for the excerpts. A named entry specifies original evidence lines, allowed rule IDs and expected severity. Unnamed entries supply context without adding scored cases. Both passes must inspect them. Include the caller, storage contract and relevant tests from the same pre-fix commit, not the correction or regression test added later. Changing the evidence changes the benchmark.
 
 ## What to review first
 
