@@ -230,7 +230,7 @@ Each packaging date with can runs shows one label line. Nothing is stored.
 
 | State | The line reads |
 | --- | --- |
-| Labels are short and no PO covers them | Labels: order by Wed Dec 16, with **Create label order** |
+| Labels are short and no PO covers them | Labels: order by Wed, Dec 16, with **Create label order** |
 | The order-by date has passed | The same, marked late |
 | A draft PO holds them | Labels: PO-0003 draft, linking to it |
 | A draft PO holds them, past the order-by date | The same, marked late and not sent |
@@ -426,7 +426,7 @@ Each line has a test in the task that owns the code.
 | --- | --- | --- |
 | 1 | 1, 2, 3 | 1 then 2. Task 3 runs beside them. |
 | 2 | 4, 5 | 4 then 5. Phase 2 can be built beside Phase 1. Land them one at a time. |
-| 3 | 6 to 12, 17 | 6, then 7 and 8 together, then 9, 10, 11. Tasks 12 and 17 run beside 9 to 11. Needs Phases 1 and 2 on `main`. |
+| 3 | 6 to 12, 17, 18 | 6, then 7 and 8 together, then 9, 10, 11. Tasks 12, 17 and 18 run beside 9 to 11. Needs Phases 1 and 2 on `main`. |
 | 4 | 13, 14 | 13 then 14. Needs Phase 3. Can be built beside Phase 5. |
 | 5 | 15 | Needs Phase 3. |
 
@@ -908,6 +908,34 @@ Planning does not draft labels:
 
 **Depends on:** Task 6. Runs beside Tasks 9 to 12.
 
+### Task 18: a label price change reaches existing label items
+
+**Files**
+- Modify: the Task 6 migration (`set_brewery_operating_defaults`)
+- Test: `tests/settings.test.ts`
+- Docs: `content/docs/staff-guide.mdx`, Brewery details
+
+**Rule**
+- A label item takes the label price when it is made. When Settings saves a
+  different label price, every label item of the brewery whose price still
+  equals the old label price takes the new one.
+- A label item whose price was typed by hand, so it differs from the old label
+  price, keeps its price.
+- A label item is a material some brand's `label_material_id` names. The
+  price compared and written is `purchase_unit_cost_cents`, the label price
+  per 1,000 divided by `1000.0`.
+- Clearing the label vendor changes no item.
+
+- [ ] Add tests: two label items at the old price and one typed by hand;
+  after saving a new label price the two hold the new price and the third is
+  unchanged; saving the same price changes nothing; another brewery's label
+  items are untouched. Run; they fail.
+- [ ] Add one `update` to `set_brewery_operating_defaults`, after it reads the
+  old price under its lock.
+- [ ] Say it in the staff guide beside the label price field.
+
+**Depends on:** Task 8. Runs beside Tasks 12 and 17.
+
 ### Task 9: what each packaging date needs
 
 **Files**
@@ -1038,7 +1066,7 @@ Each row is dense, like a row in a GitHub list:
 
 | Part | Holds |
 | --- | --- |
-| Title | the date, "Wed Dec 23" |
+| Title | the date, "Wed, Dec 23" |
 | Detail | one sentence, from the table below |
 | Right | **Create label order**, or the PO's number as a link |
 | Tone | the warning dot when late |
@@ -1047,7 +1075,7 @@ Each row is dense, like a row in a GitHub list:
 ```ts
 export type LabelRowView = {
   key: string;             // ISO packaging date
-  title: string;           // "Wed Dec 23"
+  title: string;           // "Wed, Dec 23"
   detail: string;
   late: boolean;
   draftDate?: string;      // set when Create label order is offered
@@ -1070,12 +1098,12 @@ matches wins.
 | State | Detail | Right |
 | --- | --- | --- |
 | A draft holds the date's labels | "PO-0003 draft, not sent" | PO-0003 |
-| The same, past the order-by date | "PO-0003 draft, not sent · was due Wed Dec 16" | PO-0003 |
+| The same, past the order-by date | "PO-0003 draft, not sent · was due Wed, Dec 16" | PO-0003 |
 | The draft is short for a beer | "PO-0003 draft has 3,168 for Bird #3 · needs 3,264" | PO-0003 |
-| Something to order | "4 beers · 13,272 labels · order by Wed Dec 16" | Create label order |
-| The same, late | "4 beers · 13,272 labels · order was due Wed Dec 16" | Create label order |
-| Some of the date's beers are covered | "2 of 4 beers · 6,528 labels · order by Wed Dec 16" | Create label order |
-| A sent PO, and more to order since | "PO-0003 sent · 96 more for Bird #3 · order by Wed Dec 16" | Create label order |
+| Something to order | "4 beers · 13,272 labels · order by Wed, Dec 16" | Create label order |
+| The same, late | "4 beers · 13,272 labels · order was due Wed, Dec 16" | Create label order |
+| Some of the date's beers are covered | "2 of 4 beers · 6,528 labels · order by Wed, Dec 16" | Create label order |
+| A sent PO, and more to order since | "PO-0003 sent · 96 more for Bird #3 · order by Wed, Dec 16" | Create label order |
 | The label vendor has no lead time | "4 beers · 13,272 labels · set a lead time on the label vendor" | Create label order |
 | A sent PO covers it | "PO-0003 sent, not received" | PO-0003 |
 | Everything is on hand | no row | |
