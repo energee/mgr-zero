@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -82,6 +82,61 @@ describe("full guide audit", () => {
     ["missing result", [...source, ...instructions]],
   ] as const)("rejects %s", (_, messages) => {
     expect(auditEvidence(batch, [...messages]).complete).toBe(false);
+  });
+
+  it("counts evidence gaps independently, including repeated reads and incomplete verdicts", () => {
+    const routes = [
+      ...batch.routes,
+      { route: "/pick", pages: ["app/(app)/pick/page.tsx"], href: "/docs/staff-guide#pick-sheet" },
+    ];
+    const evidence = auditEvidence({ ...batch, routes }, [
+      ...read(".docs-agent-routes.json", "private checklist"), ...source, ...source, ...instructions,
+      ...read(routes[1].pages[0], "partial", false, 2), ...read(guide, "denied", true),
+      result([claim, { ...claim, route: "/pick", verdict: "incomplete" }]),
+    ]);
+    expect(evidence).toMatchObject({
+      complete: false, covered: 1, expected: 2, missing: { source: 1, guide: 1, assessment: 1 },
+      reads: { checklist: 1, fullPage: 2, partialPage: 1, guide: 1, failed: 1 },
+      assessments: { status: "valid", rows: 2, incomplete: 1 },
+    });
+  });
+
+  it.each([
+    ["source", [...instructions, result()], { source: 1, guide: 0, assessment: 0 }],
+    ["guide", [...source, result()], { source: 0, guide: 1, assessment: 0 }],
+    ["assessment", [...source, ...instructions, result([])], { source: 0, guide: 0, assessment: 1 }],
+  ] as const)("isolates a missing %s without blaming other evidence", (_, messages, missing) => {
+    expect(auditEvidence(batch, [...messages]).missing).toEqual(missing);
+  });
+
+  it("distinguishes absent, malformed and surplus assessments from missing reads", () => {
+    expect(auditEvidence(batch, [...source, ...instructions]).assessments.status).toBe("absent");
+    expect(auditEvidence(batch, [{ ...result(), structured_output: { routes: "private" } }]).assessments.status).toBe("invalid");
+    const extra = result([claim, claim, { ...claim, route: "/unrelated" }]);
+    expect(auditEvidence(batch, [...source, ...instructions, extra])).toMatchObject({
+      complete: false, covered: 1, assessments: { duplicates: 1, unexpected: 1 },
+    });
+  });
+
+  it("emits only safe diagnostics to both log and summary before rejecting the batch", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "audit-evidence-"));
+    try {
+      const execution = join(cwd, "execution.json");
+      const summary = join(cwd, "summary");
+      writeFileSync(join(cwd, "guide-batches.json"), JSON.stringify([batch]));
+      writeFileSync(execution, JSON.stringify([...read(page, "private source"), result()]));
+      const run = spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales"], {
+        env: { ...process.env, RUNNER_TEMP: cwd, GITHUB_STEP_SUMMARY: summary, EXECUTION_FILE: execution },
+        encoding: "utf8",
+      });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('"missing":{"source":0,"guide":1,"assessment":0}');
+      const report = readFileSync(summary, "utf8");
+      expect(report).toContain("source 0, guide 1, assessment 0");
+      expect(run.stdout + run.stderr + report).not.toMatch(/private|orders|page\.tsx|staff-guide\.mdx/i);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("does not let a parent or parallel slot stand in for another page", () => {

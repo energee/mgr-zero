@@ -114,8 +114,10 @@ jobs:
           # Integrating new docs (deduplicating, settling contradictions against the code,
           # judging what to report) is cross-document synthesis, like dreaming's.
           claude_args: '--model sonnet --effort medium --setting-sources user --permission-mode dontAsk --tools "Read,Grep,Glob,Edit,Write" --allowedTools "Read,Grep,Glob,StructuredOutput,Edit(content/docs/index.mdx),Write(content/docs/index.mdx),Edit(content/docs/staff-guide.mdx),Write(content/docs/staff-guide.mdx),Edit(content/docs/portal-guide.mdx),Write(content/docs/portal-guide.mdx),Edit(docs/**/*.md),Write(docs/**/*.md),Edit(README.md),Write(README.md),Write(.docs-agent-findings.jsonl)" ${{ steps.context.outputs.args }}'
+      # A failed action can still leave an execution file (e.g. missing structured output).
+      # Diagnose it without running the next area or permitting publication.
       - name: Verify sales coverage
-        if: *full
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.sales.outcome != 'skipped'"
         env:
           EXECUTION_FILE: ${{ steps.sales.outputs.execution_file }}
         run: bun scripts/guide-audit.ts sales
@@ -126,7 +128,7 @@ jobs:
         uses: *claude
         with: *writer
       - name: Verify stock coverage
-        if: *full
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.stock.outcome != 'skipped'"
         env:
           EXECUTION_FILE: ${{ steps.stock.outputs.execution_file }}
         run: bun scripts/guide-audit.ts stock
@@ -137,7 +139,7 @@ jobs:
         uses: *claude
         with: *writer
       - name: Verify production coverage
-        if: *full
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.production.outcome != 'skipped'"
         env:
           EXECUTION_FILE: ${{ steps.production.outputs.execution_file }}
         run: bun scripts/guide-audit.ts production
@@ -148,7 +150,7 @@ jobs:
         uses: *claude
         with: *writer
       - name: Verify administration coverage
-        if: *full
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.administration.outcome != 'skipped'"
         env:
           EXECUTION_FILE: ${{ steps.administration.outputs.execution_file }}
         run: bun scripts/guide-audit.ts administration
@@ -159,7 +161,7 @@ jobs:
         uses: *claude
         with: *writer
       - name: Verify full guide coverage
-        if: *full
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.maintain.outcome != 'skipped'"
         env:
           EXECUTION_FILE: ${{ steps.maintain.outputs.execution_file }}
         run: bun scripts/guide-audit.ts portal
