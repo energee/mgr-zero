@@ -90,14 +90,22 @@ describe("documentation health", () => {
     expect(report).not.toContain("/issues/22");
   });
 
-  it("reports only maintenance merged after the previous snapshot, with PR and commit provenance", () => {
+  it("retains a week of maintenance across refreshes but flags only newly merged work", () => {
     const data = evidence();
     data.maintenance = [11, 12].map(number => ({ number, headRefName: "documentation/user-guide", mergeCommit: { oid: run.head_sha },
       mergedAt: number === 11 ? "2026-12-16T05:00:00Z" : "2026-12-17T08:30:00Z" }));
     const previous = renderHealth({ ...data, now: Date.parse("2026-12-17T08:00:00Z") });
     const next = renderHealth(data, previous);
-    expect(next).not.toContain("/pull/11");
-    expect(next).toContain("/pull/12");
+    expect(next).toContain("/pull/11");
+    expect(next).toContain("**1 new**");
+    expect(next).toMatch(/\*\*New\*\*.*\/pull\/12/);
+    const refreshed = renderHealth({ ...data, now: now + 60000 }, next);
+    expect(refreshed).toContain("**0 new**");
+    expect(refreshed).toContain("/pull/12");
+    const later = renderHealth({ ...data, now: now + 8 * 86400000 }, refreshed);
+    expect(later).not.toContain("/pull/12");
+    data.maintenance.push({ ...data.maintenance[0], number: 13, mergedAt: "2026-12-17T11:00:00Z" });
+    expect(renderHealth({ ...data, now: now + 8 * 86400000 }, refreshed)).toContain("/pull/13");
     expect(next).toContain("2026-12-21 10:00 UTC");
     expect(next).toContain("/commit/aaaaaaaa");
   });

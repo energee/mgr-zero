@@ -64,9 +64,11 @@ function classify(title: string) {
   if (area && description) return { level: Number(level), type, area, description };
 }
 
-export function sinceReport(previous: string | undefined, now: number): number {
+export function maintenanceWindow(previous: string | undefined, now: number) {
   const stamp = previous?.match(/^<!-- reported: (\d{4}-\d\d-\d\dT[\d:.]+Z) -->$/m)?.[1];
-  return stamp ? Date.parse(stamp) : now - 7 * day;
+  const last = stamp ? Date.parse(stamp) : undefined;
+  const week = now - 7 * day;
+  return { last, start: Math.min(last ?? week, week) };
 }
 
 function nextAudit(now: number): number {
@@ -162,15 +164,20 @@ export function renderHealth(data: Evidence, previous?: string): string {
   }
   lines.push("", "Resolved counts explicit completed closures. Reopens indicate recurrence. Coverage counts guide/API streams, not pages. Skipped and incomplete attempts are not passes.", "",
     "## Recent maintenance", "");
-  const since = sinceReport(previous, now);
-  const merged = data.maintenance.filter(p => Date.parse(p.mergedAt) > since && maintenanceBranches.has(p.headRefName))
+  const { start, last } = maintenanceWindow(previous, now);
+  const merged = data.maintenance.filter(p => Date.parse(p.mergedAt) > start && maintenanceBranches.has(p.headRefName))
     .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
-  lines.push(`Maintenance PRs merged since ${date(since)}${previous ? "" : " (first report: 7 days)"}.`, "");
+  lines.push(`Maintenance PRs merged since ${date(start)}.`, "");
+  if (last !== undefined) {
+    const added = merged.filter(p => Date.parse(p.mergedAt) > last).length;
+    lines.push(`**${added} new** since the previous report (${date(last)}).`, "");
+  }
   if (!merged.length) lines.push("None recorded.");
   if (merged.length > 5) lines.push(`<details><summary>${merged.length} merged updates</summary>`, "");
   for (const pr of merged) {
     const docs = pr.files?.nodes.map(f => documentNames.get(f.path)).filter(Boolean).join(", ");
-    lines.push(`- ${pr.mergedAt.slice(0, 10)} · ${docs || maintenanceBranches.get(pr.headRefName)} · [#${pr.number}](${root}/pull/${pr.number}) · ${pr.mergeCommit ? commit(pr.mergeCommit.oid) : "Unknown commit"}`);
+    const badge = last !== undefined && Date.parse(pr.mergedAt) > last ? "**New** · " : "";
+    lines.push(`- ${badge}${pr.mergedAt.slice(0, 10)} · ${docs || maintenanceBranches.get(pr.headRefName)} · [#${pr.number}](${root}/pull/${pr.number}) · ${pr.mergeCommit ? commit(pr.mergeCommit.oid) : "Unknown commit"}`);
   }
   if (merged.length > 5) lines.push("", "</details>");
   lines.push("", "## Workflow status", "", "| Workflow | Latest run | Started |", "|---|---|---|");

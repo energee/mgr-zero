@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { auditSteps, dashboard, maintenanceBranches, workflows } from "./documentation-health.config";
-import { auditResult, renderHealth, sinceReport, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
+import { auditResult, maintenanceWindow, renderHealth, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
 import { issueDashboard } from "./issue-dashboard";
 
 const exec = promisify(execFile);
@@ -61,9 +61,9 @@ async function mergedSince(head: string, since: number) {
 
 async function collect(previous?: string) {
   const now = Date.now();
-  const since = sinceReport(previous, now);
+  const { start } = maintenanceWindow(previous, now);
   const tickets = trackedIssues();
-  const maintenance = Promise.all([...maintenanceBranches.keys()].map(head => mergedSince(head, since)));
+  const maintenance = Promise.all([...maintenanceBranches.keys()].map(head => mergedSince(head, start)));
   const actions = `repos/${repo}/actions`;
   const runPath = (file: string) => `${actions}/workflows/${file}/runs?exclude_pull_requests=true`;
   const latest = Promise.all(Object.entries(workflows).map(async ([key, workflow]) => {

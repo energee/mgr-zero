@@ -38,8 +38,9 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   **Completed** events, not **Not planned** or disappearance. Reopens measure
   recurrence. Missing event history is unknown. Totals cover tracked tickets
   at their current severity, including documentation watchdog incidents (P2).
-- Maintenance covers merged guide, API and Dreaming PRs since the preceding
-  report, or seven days on first publication. Links lead to the PR and merge
+- Maintenance keeps seven days of guide, API and Dreaming PRs visible.
+  **New** marks merges since the preceding report, even after a gap longer
+  than a week. Links lead to the PR and merge
   commit. The report does not copy PR prose, issue bodies, logs or model text.
 
 ### Installation and permissions
