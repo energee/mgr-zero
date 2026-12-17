@@ -5,12 +5,15 @@ import { E } from "@/components/mgr/e";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { phoneError } from "@/lib/mgr/phone";
+import { optionalMoneyError } from "@/lib/mgr/money";
 import { brewerySettingsReason, refreshBrewerySettingsValues, type BrewerySettingsValues } from "@/lib/mgr/settings-view";
 import { TimezonePicker } from "@/components/mgr/timezone-picker";
 
-/** The Brewery details section of Settings: its own form, named by its legend, saved only by Save brewery. */
-export function BrewerySettingsFormView({ initial, onSave, busy = false, error = null, basisLocked = false, fieldErrors = {} }: {
+/** The Brewery details section of Settings: its own form, named by its legend, saved only by Save brewery.
+ *  `labelVendors` are the Label vendor choices, from labelVendorOptions. */
+export function BrewerySettingsFormView({ initial, labelVendors, onSave, busy = false, error = null, basisLocked = false, fieldErrors = {} }: {
   initial: BrewerySettingsValues;
+  labelVendors: { value: string; label: string }[];
   onSave?: (values: BrewerySettingsValues) => void;
   busy?: boolean;
   error?: string | null;
@@ -52,6 +55,11 @@ export function BrewerySettingsFormView({ initial, onSave, busy = false, error =
           {E.edit("Days to package", values.daysToPackage, "number", undefined, { onChange: (value) => change("daysToPackage", value), id: `${id}-daysToPackage`, min: 1, max: 120, step: 1, required: true, "aria-describedby": `${id}-daysToPackage-help` })}
           <FieldDescription id={`${id}-daysToPackage-help`}>Required: a whole number from 1 to 120. Expected days from brewing to packaging. Planning uses this for projected batch packaging materials.</FieldDescription>
         </div>
+        {E.pick("Label vendor", values.labelVendorId, labelVendors, { id: `${id}-labelVendorId`, onChange: (value) => change("labelVendorId", value) })}
+        {E.edit("Label price per 1,000 ($)", values.labelPrice, "number", undefined, { id: `${id}-labelPrice`, onChange: (value) => change("labelPrice", value), min: 0, step: 0.01, error: optionalMoneyError(values.labelPrice) })}
+        {E.edit("Break quantity (labels)", values.breakQty, "number", undefined, { id: `${id}-breakQty`, onChange: (value) => change("breakQty", value), min: 1, step: 1, "aria-describedby": `${id}-break-help` })}
+        {E.edit("Break price per 1,000 ($)", values.breakPrice, "number", undefined, { id: `${id}-breakPrice`, onChange: (value) => change("breakPrice", value), min: 0, step: 0.01, error: optionalMoneyError(values.breakPrice), "aria-describedby": `${id}-break-help` })}
+        <FieldDescription id={`${id}-break-help`} className="@min-[24rem]:col-span-2">An order of this many labels or more uses the break price.</FieldDescription>
         <div className="flex min-w-0 flex-col gap-2 @min-[24rem]:col-span-2">
           {E.edit("Books opened on · optional", values.booksOpenedOn, "date", undefined, { onChange: (nextValue: string) => change("booksOpenedOn", nextValue), id: `${id}-booksOpenedOn`, disabled: basisLocked, "aria-describedby": `${id}-booksOpenedOn-help` })}
           <FieldDescription id={`${id}-booksOpenedOn-help`}>{basisLocked ? "Filed reporting basis. Use Correct reporting basis below to record a correction and flag affected periods." : "Set or clear before your first filed snapshot. Later changes require a recorded admin correction."}</FieldDescription>

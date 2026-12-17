@@ -87,7 +87,7 @@ Each one has cost a revert or a rework here before.
     the lock.)
 20. **Don't touch an unnamed database.** Before a backup, import, or reset,
     name the target (dev `:54342`, test `:54352`, or hosted) and confirm it
-    with `docker ps` or the URL. (A test-stack database was backed up instead
+    with `bash scripts/native-db.sh status`, `docker ps` or the URL. (A test-stack database was backed up instead
     of dev.)
 
 ## Live UI development
@@ -104,8 +104,10 @@ request IDs, busy states and error recovery.
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
 (step 4), and run `bunx vitest run tests/mgr-screens.test.ts tests/theme-contrast.test.ts tests/docs.test.ts tests/api-docs.test.ts tests/guide-anchors.test.ts tests/purchasing-view.test.ts`.
-Use the local seeded accounts in README. Test roles at the actual authorization
-boundary, not by simulating what a user is allowed to see.
+Use the local seeded accounts in README only on a demo database. Never run
+`scripts/seed-dev.ts` on shared dev containing a production copy, even from an
+older branch. Test roles at the actual authorization boundary, not by simulating
+what a user is allowed to see.
 
 ## Where to look
 
@@ -135,8 +137,10 @@ boundary, not by simulating what a user is allowed to see.
 
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
    Code) — report worktree, branch, status, PR base, then wait for confirmation.
-1. `bunx supabase start` must be running for the database-backed suites and
-   the dev server; those suites hit the real local database. A UI-only
+1. On Apple Silicon use `bash scripts/native-db.sh start` for dev and
+   `bash scripts/test-db.sh` for database suites. Native projects are shared
+   across worktrees. Never start Docker on their ports. On other platforms
+   use `bunx supabase start` for dev. Suites hit a real local database. A UI-only
    change needs only the pure files (see above).
 2. Find the owner of the concept in `.agents/ARCHITECTURE.md` and change it there.
    Then design the diff `/simplify` would leave alone. Step 5 is a backstop,

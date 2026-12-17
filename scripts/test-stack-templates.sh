@@ -6,5 +6,6 @@
 # stack: scripts/test-db.sh locally, the CI test job on a fresh runner.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p tests/supabase/supabase/.temp/templates
-cp supabase/templates/invite.html tests/supabase/supabase/.temp/templates/invite.html
+dest=${1:-tests/supabase/supabase/.temp/templates}
+mkdir -p "$dest"
+cp "${2:-$PWD}/supabase/templates/invite.html" "$dest/invite.html"

@@ -6,16 +6,24 @@ import { phoneError } from "@/lib/mgr/phone";
 import type { UnitsViewModel } from "@/lib/mgr/units-view";
 import type { ReleaseSettingsValues, ReleaseShareRow } from "@/lib/mgr/release-settings-view";
 import type { PalletRulesValues } from "@/lib/mgr/pallet-rules-view";
+import { dollarsInput, optionalMoneyError, toCents } from "@/lib/mgr/money";
 
 export type BrewerySettings = {
   name: string; timezone: string; ttb_registry_no: string | null;
   customer_phone: string | null; fermentation_reading_due_hours: number; days_to_package: number;
   books_opened_on: string | null;
+  /** The label vendor (get_brewery reads its name from the brewery's row, so an inactive one still shows),
+   *  its price per 1,000 labels and the optional quantity break, in whole cents. */
+  label_vendor: { id: string; name: string } | null;
+  label_price_per_1000_cents: number | null;
+  label_break_qty: number | null; label_break_price_per_1000_cents: number | null;
 };
 
 export type BrewerySettingsValues = {
   name: string; timezone: string; ttb: string; phone: string; hours: string;
   daysToPackage: string; booksOpenedOn: string;
+  /** "" is None. The prices are dollars per 1,000 labels, two decimals. */
+  labelVendorId: string; labelPrice: string; breakQty: string; breakPrice: string;
 };
 
 export function toBrewerySettingsValues(brewery: BrewerySettings): BrewerySettingsValues {
@@ -24,7 +32,49 @@ export function toBrewerySettingsValues(brewery: BrewerySettings): BrewerySettin
     phone: brewery.customer_phone ?? "",
     hours: String(brewery.fermentation_reading_due_hours), daysToPackage: String(brewery.days_to_package),
     booksOpenedOn: brewery.books_opened_on ?? "",
+    labelVendorId: brewery.label_vendor?.id ?? "", labelPrice: dollarsInput(brewery.label_price_per_1000_cents),
+    breakQty: brewery.label_break_qty == null ? "" : String(brewery.label_break_qty),
+    breakPrice: dollarsInput(brewery.label_break_price_per_1000_cents),
   };
+}
+
+/** The Label vendor choices: None, the active vendors (list_vendors({ active: true })), and the stored
+ *  vendor as its own option when it is no longer active, so the form still names it. */
+export function labelVendorOptions(active: { id: string; name: string }[], stored: { id: string; name: string } | null) {
+  const vendors = stored && !active.some((vendor) => vendor.id === stored.id) ? [...active, stored] : active;
+  return [{ value: "", label: "None" }, ...vendors.map((vendor) => ({ value: vendor.id, label: vendor.name }))];
+}
+
+type LabelValues = Pick<BrewerySettingsValues, "labelVendorId" | "labelPrice" | "breakQty" | "breakPrice">;
+
+/** The four label fields as set_brewery_operating_defaults takes them: null for None or a blank field. */
+function labelInput(values: LabelValues) {
+  return {
+    labelVendorId: values.labelVendorId || null,
+    labelPricePer1000Cents: toCents(values.labelPrice) ?? null,
+    labelBreakQty: values.breakQty.trim() === "" ? null : Number(values.breakQty),
+    labelBreakPricePer1000Cents: toCents(values.breakPrice) ?? null,
+  };
+}
+
+/** The label fields to send, or undefined when none changed: the command then keeps the stored
+ *  values, and a save of the other details does not take the cellar lock a label save takes. */
+export function labelSettingsChange(values: LabelValues, initial: LabelValues) {
+  const input = labelInput(values);
+  return JSON.stringify(input) === JSON.stringify(labelInput(initial)) ? undefined : input;
+}
+
+/** What the label fields still need; the server refuses the same values. */
+function labelReasons(values: LabelValues): string[] {
+  const { labelVendorId, labelPricePer1000Cents: price, labelBreakQty: qty, labelBreakPricePer1000Cents: breakPrice } = labelInput(values);
+  const missing: string[] = [];
+  if (optionalMoneyError(values.labelPrice) || (labelVendorId && price === null)) missing.push("a label price per 1,000");
+  if ((values.breakQty.trim() === "") !== (values.breakPrice.trim() === "")) missing.push("both the break quantity and its price, or neither");
+  else if (qty !== null) {
+    if (!Number.isInteger(qty) || qty < 1) missing.push("a break quantity of 1 or more (whole numbers)");
+    if (optionalMoneyError(values.breakPrice) || price === null || breakPrice === null || breakPrice >= price) missing.push("a break price below the label price");
+  }
+  return missing;
 }
 
 export function readingDueHoursIsValid(hours: number): boolean {
@@ -51,8 +101,12 @@ export function brewerySettingsReason(values: BrewerySettingsValues, initial: Br
   const { readingDueHours, daysToPackage } = breweryOperatingDefaultsCommand(values).input;
   if (!readingDueHoursIsValid(readingDueHours)) missing.push("reading overdue hours from 1 to 168 (whole numbers)");
   if (!Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
+  missing.push(...labelReasons(values));
   if (missing.length) return submitReason(missing);
-  const changed = (Object.keys(values) as (keyof BrewerySettingsValues)[]).some(key => {
+  // The label fields compare as the command values they send (labelSettingsChange); the rest compare here.
+  const labelKeys: (keyof BrewerySettingsValues)[] = ["labelVendorId", "labelPrice", "breakQty", "breakPrice"];
+  const otherKeys = (Object.keys(values) as (keyof BrewerySettingsValues)[]).filter(key => !labelKeys.includes(key));
+  const changed = labelSettingsChange(values, initial) !== undefined || otherKeys.some(key => {
     if (key === "hours" || key === "daysToPackage") return Number(values[key]) !== Number(initial[key]);
     return values[key].trim() !== initial[key].trim();
   });

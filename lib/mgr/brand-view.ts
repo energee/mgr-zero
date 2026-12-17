@@ -1,10 +1,11 @@
 // lib/mgr/brand-view.ts — view-model for Brand detail. list_brands (one row)
 // plus list_price_groups, the brewery's styles, the brand's rows from
-// get_compliance_registry and the Sells as reads (brand-sells-view.ts) paint
-// BrandView.
+// get_compliance_registry, the Sells as reads (brand-sells-view.ts) and the
+// beer's label (get_brand_label) paint BrandView.
 import { NONE } from "@/components/ui/select";
 import { formatDate } from "@/lib/date-format";
 import type { BrandRecipeCost } from "@/lib/commands/catalog";
+import type { BrandLabel } from "@/lib/commands/purchasing";
 import type { RegistryBrand } from "@/lib/commands/compliance";
 import { toBrandSellsModel, type BrandSellsModel, type BrandSellsSnapshot } from "./brand-sells-view";
 import { COLA_NOT_ON_FILE, nameWithAlias } from "./labels";
@@ -47,6 +48,8 @@ export type BrandViewModel = {
   sells: BrandSellsModel;
   /** The brand's own compliance: its COLA/formula approvals and state registrations; a pending row when no COLA is on file. */
   compliance: BrandComplianceRow[];
+  /** The Labels row: the tracked label's stock and its Materials link, or "Not tracked" for a beer that can be; null draws no row. */
+  labels: { detail: string; href?: string } | null;
 };
 
 /** The select value for "no price group": the Select kit's own sentinel, never a name a real group could carry. */
@@ -77,6 +80,8 @@ export type BrandSnapshot = {
   sells?: Omit<BrandSellsSnapshot, "brand">;
   /** This brand's rows from get_compliance_registry. Absent means none on file. */
   compliance?: Pick<RegistryBrand, "approvals" | "registrations">;
+  /** get_brand_label. Absent for a new brand or a member who may not read it: no Labels row. */
+  label?: BrandLabel;
   backHref?: string;
   /** The brand as last saved, for the title and badges; defaults to `brand` (the inventory has no typing). */
   saved?: Pick<BrandSnapshot["brand"], "name" | "alias" | "category" | "price_group_id"> | null;
@@ -119,6 +124,7 @@ export function toBrandViewProps({
   backHref,
   saved: savedOrNull,
   sells = { formats: [], prices: [], channels: [] },
+  label,
 }: BrandSnapshot): BrandViewModel {
   const saved = savedOrNull ?? brand;
   // "Unpriced" is a real choice: a brand on no group cannot be ordered.
@@ -154,5 +160,15 @@ export function toBrandViewProps({
     hops: brand.hops ?? "",
     sells: toBrandSellsModel({ brand: { ...brand, price_group_id: saved.price_group_id, pours: brand.pours ?? [] }, ...sells }),
     compliance: rows,
+    labels: brandLabelsRow(label),
   };
+}
+
+/** A tracked label opens on Materials, found by its own stored name (it can differ from the brand's after a rename). */
+function brandLabelsRow(read: BrandLabel | undefined): BrandViewModel["labels"] {
+  if (read?.label) {
+    const { name, onHand, onOrder } = read.label;
+    return { detail: `${onHand.toLocaleString("en-US")} on hand · ${onOrder.toLocaleString("en-US")} on order`, href: `/materials?q=${encodeURIComponent(name)}` };
+  }
+  return read?.canTrackLabels ? { detail: "Not tracked. A scheduled can run starts it." } : null;
 }

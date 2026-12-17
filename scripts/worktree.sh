@@ -15,11 +15,9 @@ base=${2:-HEAD}
 root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 dir="$root/.agents/worktrees/${branch//\//-}"
 
-# No -C: a default base of HEAD is the caller's HEAD.
+# Use the caller's setup script even if the base predates it.
+setup=$(cd "$(dirname "$0")" && pwd)/worktree-env.sh
 git worktree add "$dir" -b "$branch" "$base"
-for f in .env.local .env.test.local; do
-  [ -e "$root/$f" ] && ln -sfn "$root/$f" "$dir/$f"
-done
-(cd "$dir" && bun install --frozen-lockfile)
+(cd "$dir" && bash "$setup" && bun install --frozen-lockfile)
 
 echo "ready: $dir ($branch)"

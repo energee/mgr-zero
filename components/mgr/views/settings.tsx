@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { QuickBooksMark, SlackMark, SquareMark } from "@/components/mgr/brand-icons";
 import { navAbout } from "@/lib/mgr/nav";
-import type { SettingsViewModel } from "@/lib/mgr/settings-view";
+import { labelVendorOptions, type SettingsViewModel } from "@/lib/mgr/settings-view";
 import { WATER_PROFILES_CAPTION } from "@/lib/mgr/water-profiles-view";
 import { AgentsSettingsView } from "@/components/mgr/views/agents-settings";
 import { AiModelSettingsView } from "@/components/mgr/views/ai-model-settings";
@@ -85,7 +85,8 @@ export function SettingsView({
         <div className="@container flex min-w-0 flex-col gap-6">
           <section aria-labelledby="settings-details" className="flex min-w-0 flex-col gap-2">
             <h2 id="settings-details" tabIndex={-1} className="mt-3 scroll-mt-4 text-base font-semibold">Details and production</h2>
-            {breweryForm ?? <BrewerySettingsFormView basisLocked={model.hasFiledReports} initial={{ name: model.name, timezone: model.timezone, ttb: model.ttb, phone: model.phone, hours: model.overdueHours, daysToPackage: model.daysToPackage, booksOpenedOn: model.booksOpenedOn }} />}
+            {/* The shared inventory has no vendors, so its label fields start at None. */}
+            {breweryForm ?? <BrewerySettingsFormView basisLocked={model.hasFiledReports} labelVendors={labelVendorOptions([], null)} initial={{ name: model.name, timezone: model.timezone, ttb: model.ttb, phone: model.phone, hours: model.overdueHours, daysToPackage: model.daysToPackage, booksOpenedOn: model.booksOpenedOn, labelVendorId: "", labelPrice: "", breakQty: "", breakPrice: "" }} />}
             {unitsForm ?? (model.units && <GravityUnitControls model={model.units} part="brewery" />)}
             {model.hasFiledReports ? reportingBasisForm ?? <ReportingBasisView basis={model.booksOpenedOn || null} history={model.basisCorrections ?? []} timeZone={model.timezone} /> : null}
             {E.nav("Water profiles", WATER_PROFILES_CAPTION, "", undefined, hrefs.water)}

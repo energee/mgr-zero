@@ -21,11 +21,11 @@ const PAGE_QUERIES: Record<string, readonly string[]> = {
   "/cellar": ["list_occupancies", "list_vessels", "get_gravity_unit"],
   "/packaging": [
     "list_packaging_runs", "list_packaging_history", "list_brands", "list_locations", "list_bins", "list_skus",
-    "get_packaging_run", "get_packaging_tanks",
+    "get_packaging_run", "get_packaging_tanks", "list_label_needs",
   ],
   "/materials": ["list_materials", "get_material_on_hand", "list_vendors", "list_locations", "list_bins"],
   "/vendors": ["list_vendors_and_contracts", "list_materials"],
-  "/purchase-orders": ["list_purchase_orders", "list_vendors", "list_vendors_and_contracts", "list_materials", "get_purchase_order", "list_locations", "list_bins", "get_material_on_hand"],
+  "/purchase-orders": ["list_purchase_orders", "list_vendors", "list_vendors_and_contracts", "list_materials", "get_purchase_order", "list_locations", "list_bins", "get_material_on_hand", "get_brewery"],
   "/planning": ["get_material_requirements"],
   "/routes": ["list_routes"],
   "/compliance": ["list_compliance_reports", "list_compliance_active_periods", "list_lots", "generate_compliance_report", "get_compliance_registry", "trace_lot"],

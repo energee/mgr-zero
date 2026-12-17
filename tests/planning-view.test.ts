@@ -14,7 +14,7 @@ const rows = (model: PlanningViewModel) => model.groups.flatMap((group) => group
 const gap = {
   material_id: "ends", material_name: "Ends", base_uom: "each", purchase_uom: "case",
   required: 10, projected: 0, on_hand: 0, on_order: 0, short: 10, purchase_units_short: 1,
-  needed_by: "2026-11-02", vendor_id: "can-co", vendor_name: "Can Co", lead_time_days: 7, buy_by: "2026-10-26", out_of_reach: false,
+  needed_by: "2026-11-02", vendor_id: "can-co", vendor_name: "Can Co", lead_time_days: 7, buy_by: "2026-10-26", out_of_reach: false, label: false,
 };
 
 describe("Planning view", () => {
@@ -24,7 +24,7 @@ describe("Planning view", () => {
       material_id: "ends", material_name: "Ends", base_uom: "each", purchase_uom: "case",
       required: 2832, projected: 0, on_hand: 2400, on_order: 0, short: 432, purchase_units_short: 1,
       needed_by: "2026-09-12", vendor_id: null, vendor_name: null, lead_time_days: null,
-      buy_by: null, out_of_reach: false,
+      buy_by: null, out_of_reach: false, label: false,
     }] });
     expect(rows(model)[0]).toMatchObject({ title: "Ends", quantity: "1 case", warning: true });
     expect(rows(model)[0].detail).not.toContain("projected");
@@ -36,7 +36,7 @@ describe("Planning view", () => {
       material_id: "labels", material_name: "Labels", base_uom: "each", purchase_uom: "roll",
       required: 960, projected: 480, on_hand: 120, on_order: 0, short: 840, purchase_units_short: 2,
       needed_by: "2026-10-30", vendor_id: "vendor", vendor_name: "Label supplier", lead_time_days: 7,
-      buy_by: "2026-10-23", out_of_reach: false,
+      buy_by: "2026-10-23", out_of_reach: false, label: false,
     }] });
     expect(rows(model)).toHaveLength(1);
     expect(rows(model)[0]).toMatchObject({ key: "labels", quantity: "2 roll", warning: false });
@@ -69,6 +69,15 @@ describe("Planning view", () => {
     expect(model.groups.map((group) => group.draftIds)).toEqual([["ends"], []]);
   });
 
+  it("drafts no label: a label vendor's group has no draft ids and each row says where labels are ordered", () => {
+    const model = toPlanningViewProps({ requirements: [
+      { ...gap, material_id: "label-lantern", vendor_id: "print", vendor_name: "Harbor Print", label: true },
+      { ...gap, material_id: "label-bird", vendor_id: "print", vendor_name: "Harbor Print", label: true },
+    ] });
+    expect(model.groups.map((group) => [group.vendor, group.draftIds])).toEqual([["Harbor Print", []]]);
+    expect(rows(model).every((row) => row.detail.endsWith("order from the packaging schedule"))).toBe(true);
+  });
+
   it("offers Set vendor only on rows with no vendor, linking Materials for a role that can open it (#1516)", () => {
     const requirements = [{ ...gap }, { ...gap, material_id: "hops", material_name: "Hop bags", vendor_id: null, vendor_name: null }];
     const live = (roles: StaffRole[]) => toPlanningViewProps({ requirements, roles }).groups.flatMap((group) => group.rows.map((row) => row.setVendorHref));
@@ -97,7 +106,7 @@ describe("Planning view", () => {
     const row = {
       material_id: "ends", material_name: "Ends", base_uom: "each", purchase_uom: "case",
       required: 10, projected: 0, on_hand: 0, on_order: 0, short: 10, purchase_units_short: 1,
-      vendor_id: "vendor", vendor_name: "Can Co", lead_time_days: 7, buy_by: "2026-09-05", out_of_reach: false,
+      vendor_id: "vendor", vendor_name: "Can Co", lead_time_days: 7, buy_by: "2026-09-05", out_of_reach: false, label: false,
     };
     const model = toPlanningViewProps({ today: "2026-10-08", requirements: [
       { ...row, material_id: "late", needed_by: "2026-10-07" },
@@ -135,7 +144,7 @@ describe("Planning view", () => {
     const covered = {
       material_id: "malt", material_name: "Malt", base_uom: "lb", purchase_uom: "bag",
       required: 100, projected: 0, on_hand: 100, on_order: 0, short: 0, purchase_units_short: 0,
-      needed_by: null, vendor_id: "vendor", vendor_name: "Malt Co", lead_time_days: 7, buy_by: null, out_of_reach: false,
+      needed_by: null, vendor_id: "vendor", vendor_name: "Malt Co", lead_time_days: 7, buy_by: null, out_of_reach: false, label: false,
     };
     const model = toPlanningViewProps({ requirements: [covered] });
     expect(model.groups).toEqual([]);

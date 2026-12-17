@@ -10,6 +10,9 @@
 // create_sku / update_sku (only for a role that may run create_sku), and
 // slots the compliance and SKU sheets. A role that may release (Admin, Sales)
 // also reads the SKUs' open releases and the planned batches they can draw on.
+// A saved brand read by a role that may run get_brand_label also reads its
+// label (the Labels row); Track labels shows for a role that may run
+// track_brand_labels.
 import { cache } from "react";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -19,6 +22,7 @@ import { optionalPageQuery, requirePagePermission, runPageQuery as runCommand } 
 import { notFound } from "next/navigation";
 import "@/lib/commands/all";
 import type { BrandSnapshot } from "@/lib/mgr/brand-view";
+import type { BrandLabel } from "@/lib/commands/purchasing";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { BrandPage, type BrandRow, type SellsReads } from "./brand-page";
 import { releaseDefaultsOf, type ReleaseBatchRow, type ReleaseRow } from "@/lib/mgr/release-view";
@@ -32,7 +36,7 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
   const ctx = await buildContext(brewery.id);
   // The page edits; whoever may not save a brand is sent to No access, not shown a read-only form.
   requirePagePermission(ctx, "upsert_brand", "Brand");
-  const [brands, groups, registry, cost, categories, sells] = await Promise.all([
+  const [brands, groups, registry, cost, categories, sells, label] = await Promise.all([
     runCommand("list_brands", {}, ctx) as Promise<BrandRow[]>,
     runCommand("list_price_groups", {}, ctx) as Promise<BrandSnapshot["priceGroups"]>,
     runCommand("get_compliance_registry", {}, ctx) as Promise<{ brands: RegistryBrand[] }>,
@@ -46,6 +50,9 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
       runCommand("list_sale_channels", {}, ctx) as Promise<SellsReads["channels"]>,
       runCommand("list_keg_pools", {}, ctx) as Promise<KegPoolOption[]>,
     ]),
+    // Enrichment, like the recipe cost: Sales may open the page but not read stock, and sees no Labels row.
+    // A failed read hides only this row: nothing is written and Track labels is idempotent, so a reload recovers.
+    id === "new" || !canRun(ctx, "get_brand_label") ? undefined : optionalPageQuery<BrandLabel>("get_brand_label", { brandId: id }, ctx),
   ]);
   const brand = id === "new" ? null : brands.find((b) => b.id === id);
   if (brand === undefined) return null;
@@ -56,7 +63,7 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
     runCommand("list_release_batches", { skuIds }, ctx) as Promise<ReleaseBatchRow[]>,
     (runCommand("get_brewery", {}, ctx) as Promise<Parameters<typeof releaseDefaultsOf>[0]>).then(releaseDefaultsOf),
   ]) : [[], [], undefined];
-  return { ctx, brands, groups, cost, categories, sells, brand, own, releases, releaseBatches, releaseDefaults, today: breweryDate(brewery.timeZone) };
+  return { ctx, brands, groups, cost, categories, sells, label, brand, own, releases, releaseBatches, releaseDefaults, today: breweryDate(brewery.timeZone) };
 });
 
 /** findBrandPageData for the page: a saved id with no brand renders not-found.tsx. */
@@ -65,7 +72,7 @@ export const getBrandPageData = cache(async function getBrandPageData(id: string
 });
 
 export async function BrandDetail({ id }: { id: string }) {
-  const { ctx, brands, groups, cost, categories, sells, brand, own, releases, releaseBatches, releaseDefaults, today } = await getBrandPageData(id);
+  const { ctx, brands, groups, cost, categories, sells, label, brand, own, releases, releaseBatches, releaseDefaults, today } = await getBrandPageData(id);
   return (
     <BrandPage
       brand={brand}
@@ -81,6 +88,8 @@ export async function BrandDetail({ id }: { id: string }) {
       pools={sells?.[3] ?? []}
       canSell={canRun(ctx, "create_sku")}
       canManageFormats={canRun(ctx, "upsert_format")}
+      label={label}
+      mayTrackLabels={canRun(ctx, "track_brand_labels")}
       canPrice={["list_sale_channels", "list_price_groups", "list_formats", "list_channel_prices", "list_price_group_barcodes"].every(name => canRun(ctx, name))}
     />
   );

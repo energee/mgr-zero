@@ -23,6 +23,8 @@ export type MaterialRequirementSnapshot = {
   lead_time_days: number | null;
   buy_by: string | null;
   out_of_reach: boolean;
+  /** Some brand's label item: never drafted from Planning. */
+  label: boolean;
 };
 
 export type PlanningSnapshot = {
@@ -67,7 +69,7 @@ export type PlanningRowView = { key: string; title: string; detail: string; quan
 
 /** The rows that resolve to one vendor (vendor null: no contract and no
  *  default vendor). draftIds are the materials its purchase order would
- *  cover: the rows still in reach of their buy-by date. */
+ *  cover: the rows still in reach of their buy-by date, never a label. */
 export type PlanningGroupView = { key: string; vendor: string | null; rows: PlanningRowView[]; draftIds: string[] };
 
 export type PlanningViewModel = {
@@ -125,6 +127,7 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
           // The group heading names the vendor; a row keeps only its timing.
           vendorId ? leadText(row) : undefined,
           row.out_of_reach ? "past the buy-by date · left off the purchase order" : undefined,
+          row.label ? "order from the packaging schedule" : undefined,
         ].filter(Boolean).join(" · "),
         quantity: `${fmt(row.purchase_units_short)} ${row.purchase_uom ?? ""}`.trim(),
         warning: !vendorId || row.out_of_reach || overdue,

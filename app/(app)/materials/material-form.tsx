@@ -35,6 +35,8 @@ export type Material = {
   id: string; name: string; category: string; base_uom: string; purchase_uom: string; purchase_uom_factor: number;
   lot_tracked: boolean; default_vendor_id: string | null; reorder_point: number | null; active: boolean;
   extract_potential: number | null; alpha_acid: number | null; pack_name: PackName | null; purchase_unit_cost_cents: number | null;
+  /** A beer's label item: its price is typed per label, with the price per 1,000 under the box. */
+  label: boolean;
 };
 type Option = { id: string; name: string };
 
@@ -99,7 +101,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={material ? "Edit material" : "Add material"} trigger={trigger}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">
         <MaterialView
-          model={{ name, kind: category, kindOptions: MATERIAL_CATEGORIES, kindSuggestion: category === "" ? suggestion.data?.category ?? undefined : undefined, baseUnits: factor, purchaseUnit: purchaseUom, purchaseUnitOptions: UOMS, soldBy: packName, soldBySaved: Boolean(material?.pack_name), unit: baseUom, unitOptions: UOMS, defaultVendorId: vendorId, defaultVendorOptions: vendors.map(({ id, name: label }) => ({ id, label })), extractPotential: extract, alphaAcid: alpha, price, priceError, lotTracked, active }}
+          model={{ name, kind: category, kindOptions: MATERIAL_CATEGORIES, kindSuggestion: category === "" ? suggestion.data?.category ?? undefined : undefined, baseUnits: factor, purchaseUnit: purchaseUom, purchaseUnitOptions: UOMS, soldBy: packName, soldBySaved: Boolean(material?.pack_name), unit: baseUom, unitOptions: UOMS, defaultVendorId: vendorId, defaultVendorOptions: vendors.map(({ id, name: label }) => ({ id, label })), extractPotential: extract, alphaAcid: alpha, price, priceError, label: material?.label, lotTracked, active }}
           controls={{ name: setName, kind: material ? setCategory : changeKind, baseUnits: setFactor, purchaseUnit: setPurchaseUom, soldBy: setPackName, unit: setBaseUom, defaultVendorId: setVendorId, extractPotential: setExtract, alphaAcid: setAlpha, price: setPrice, lotTracked: setLotTracked, active: setActive, nameBlur: () => { similar.check(name); if (!material) setAskedName(name.trim()); } }}
           nameNote={similar.note}
           messages={<CommandFormMessage error={form.error} />}

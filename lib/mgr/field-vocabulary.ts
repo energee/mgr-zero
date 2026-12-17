@@ -59,6 +59,8 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   channelId: { meaning: "The sale channel to delete.", entity: "sale_channel" },
   position: { meaning: "This row's place in the price grid, lowest first." },
   costCeilingCents: { meaning: "The highest recipe cost per barrel this group is suggested for.", unit: "cents per bbl" },
+  labelPricePer1000Cents: { meaning: "What 1,000 labels cost from the label vendor.", unit: "cents per 1,000 labels" },
+  labelBreakPricePer1000Cents: { meaning: "The price of 1,000 labels on an order of the break quantity or more.", unit: "cents per 1,000 labels" },
   unitPriceCents: { meaning: "The price of one unit.", unit: "cents" },
   taxTreatment: { meaning: "The tax treatment removals are recorded under." },
 
@@ -206,6 +208,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   materialIds: { meaning: "The materials to draft purchase orders for.", entity: "material" },
   vendorId: { meaning: "A supplier.", entity: "vendor" },
   defaultVendorId: { meaning: "The supplier a material is normally bought from.", entity: "vendor" },
+  labelVendorId: { meaning: "The vendor that prints the brewery's can labels; null means none.", entity: "vendor" },
   leadTimeDays: { meaning: "How long the vendor takes to deliver.", unit: "business days" },
   baseUom: { meaning: "The unit a material's stock is counted in." },
   purchaseUom: { meaning: "The unit a material is bought in." },

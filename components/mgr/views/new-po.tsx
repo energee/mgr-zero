@@ -5,7 +5,7 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { FieldDescription, FieldGroup } from "@/components/ui/field";
-import { money, PRICE_DECIMALS } from "@/lib/mgr/money";
+import { money, per1000Hint, PRICE_DECIMALS } from "@/lib/mgr/money";
 import { pastExpectedWarning, poLineCents, poLineErrors, poTotalCents, type NewPoViewModel } from "@/lib/mgr/new-po-view";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -52,6 +52,9 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
           const { cost } = line;
           const amount = poLineCents(line);
           const errors = touched.shown(index) ? poLineErrors({ qty: line.qty, cost }, PRICE_DECIMALS) : {};
+          // A label is typed per label; the line under its box restates the price per 1,000.
+          const hint = model.materials.find(material => material.id === line.materialId)?.label ? per1000Hint(cost) : undefined;
+          const hintId = `${id}-cost-${index}-per1000`;
           return <section key={line.key} aria-label={`Line ${index + 1}`} className="min-w-0">
             <FieldGroup className="grid min-w-0 grid-cols-1 gap-4 min-[390px]:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div className="min-w-0 min-[390px]:col-span-2 lg:col-span-1">
@@ -67,12 +70,15 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
                 onChange: value => controls.quantity(index, value),
                 error: errors.qty,
               })}
-              {E.edit("Unit cost ($)", cost, "number", undefined, {
-                onChange: value => controls.cost(index, value),
-                onBlur: () => touched.touch(index),
-                min: "0", step: "any", placeholder: "Optional", id: `${id}-cost-${index}`, "aria-label": `Line ${index + 1} unit cost`,
-                error: errors.cost,
-              })}
+              <div className="flex min-w-0 flex-col gap-2">
+                {E.edit("Unit cost ($)", cost, "number", undefined, {
+                  onChange: value => controls.cost(index, value),
+                  onBlur: () => touched.touch(index),
+                  min: "0", step: "any", placeholder: "Optional", id: `${id}-cost-${index}`, "aria-label": `Line ${index + 1} unit cost`,
+                  error: errors.cost, "aria-describedby": hint ? hintId : undefined,
+                })}
+                {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+              </div>
             </FieldGroup>
             {amount !== undefined && <div className="mt-2">{E.polite(`Line total ${money(amount)}`)}</div>}
             {line.lot !== undefined && <div className="mt-4">
@@ -90,6 +96,7 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
         })}
         <Button type="button" variant="ghost" className="w-fit" onClick={controls.add}>Add line</Button>
         {total !== undefined && E.polite(`PO total ${money(total)}`)}
+        {model.breakNote && E.note(model.breakNote)}
       </div>
     </fieldset>
     {messages}

@@ -13,6 +13,8 @@ import { emailError } from "@/lib/mgr/email";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
 import { brandHazy } from "./fixtures/catalog";
 import { toWaterProfileFields, waterPhError } from "@/lib/mgr/water-profiles-view";
+import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings-form";
+import { labelVendorOptions, toBrewerySettingsValues } from "@/lib/mgr/settings-view";
 
 type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 function elements(node: ReactNode): Element[] {
@@ -118,5 +120,13 @@ describe("Oct 23 settings field validation (#1121)", () => {
     expect(html.match(/<button[^>]*>Send invite<\/button>/)?.[0]).not.toContain('disabled=""');
     (nodes.find(node => node.type === "form")!.props.onSubmit as (event: unknown) => void)({ preventDefault: vi.fn() });
     expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  // The label prices are dollars per 1,000 to two decimals.
+  it("draws a label price or break price the column cannot hold under its own field", () => {
+    const initial = toBrewerySettingsValues({ name: "Brewery", timezone: "America/New_York", ttb_registry_no: null, customer_phone: "", fermentation_reading_due_hours: 24, books_opened_on: null, days_to_package: 14, label_vendor: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+    const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial: { ...initial, labelPrice: "-1", breakQty: "10000", breakPrice: "75.555" }, labelVendors: labelVendorOptions([], null) }));
+    expectAssociatedError(html, "Label price per 1,000 ($)", "Enter an amount of zero or more.");
+    expectAssociatedError(html, "Break price per 1,000 ($)", "Enter dollars and cents, with at most two decimal places.");
   });
 });

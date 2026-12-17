@@ -34,6 +34,8 @@ export type MaterialViewModel = {
   price?: string;
   /** Why the typed price cannot be saved, drawn under the field. */
   priceError?: string;
+  /** The material is a beer's label (list_materials `label`): the price per 1,000 shows under its price. */
+  label?: boolean;
   lotTracked: boolean;
   active: boolean;
 };
