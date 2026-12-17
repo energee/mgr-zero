@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 
 // Opt in business tables only. New auth, job or integration tables never ride along.
@@ -20,7 +21,21 @@ const tables = `allocations batch_additions batches bins brand_approvals brands 
   transfers vendors vessel_occupancies vessels volume_adjustment_reclassifications volume_adjustments
   water_profiles`.split(/\s+/);
 const local = "postgresql://supabase_admin@127.0.0.1:54342/postgres";
-const versions = "select md5(string_agg(version, ',' order by version)) from supabase_migrations.schema_migrations";
+
+// Compare the columns we copy, not unrelated migrations. Read the catalog even
+// for empty tables: json_populate_recordset silently ignores unknown fields.
+export const syncColumnsSql = `select t.relname::text as name,
+  jsonb_agg(jsonb_build_object(
+    'col', quote_ident(a.attname), 'type', format_type(a.atttypid, a.atttypmod),
+    'identity', a.attidentity <> '',
+    'actor', exists (select from pg_constraint c where c.conrelid = a.attrelid and c.contype = 'f'
+      and c.confrelid = 'auth.users'::regclass and a.attnum = any(c.conkey))
+  ) order by a.attname collate "C")::text as columns
+  from pg_attribute a join pg_class t on t.oid = a.attrelid
+  where t.relnamespace = 'public'::regnamespace and t.relname in ('${tables.join("','")}')
+    and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+    and a.attname not in ('qbo_sync_token', 'qbo_idempotency_key')
+  group by t.relname`;
 
 function snapshot() {
   const git = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
@@ -29,8 +44,8 @@ function snapshot() {
   const queries = tables.map(table => `select '${table}' as name, count(*) as n,
     json_agg(to_jsonb(t) - 'qbo_sync_token' - 'qbo_idempotency_key')::text as data
     from public.${table} t where brewery_id = (select id from public.breweries)`);
-  const sql = `select (select id from public.breweries) as brewery, (${versions}) as versions, s.*
-    from (${queries.join(" union all ")}) s`;
+  const sql = `select (select id from public.breweries) as brewery, c.columns, s.*
+    from (${queries.join(" union all ")}) s join (${syncColumnsSql}) c using (name)`;
   const output = execFileSync("bunx", ["--no-install", "supabase", "db", "query", "--workdir", dirname(git.trim()),
     "--remote", "--read-only", "-o", "json", sql], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] });
   const { rows } = JSON.parse(output);
@@ -58,13 +73,20 @@ async function checkReferences(db) {
   }
 }
 
-async function replaceTable(db, table, { data, n }, brewery, developerId) {
-  const { rows } = await db.query(`select quote_ident(a.attname) as col, a.attidentity <> '' as identity,
-    exists (select from pg_constraint c where c.conrelid = a.attrelid and c.contype = 'f'
-      and c.confrelid = 'auth.users'::regclass and a.attnum = any(c.conkey)) as actor
-    from pg_attribute a where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
-      and a.attgenerated = '' and a.attname not in ('qbo_sync_token', 'qbo_idempotency_key')`, [`public.${table}`]);
+export async function importColumns(db, records) {
+  const { rows } = await db.query(syncColumnsSql);
+  const result = new Map();
+  for (const { name, columns } of rows) {
+    if (columns !== records.get(name)?.columns) {
+      throw new Error(`Incompatible sync columns: public.${name}. Align this table before refreshing.`);
+    }
+    result.set(name, JSON.parse(columns));
+  }
+  if (result.size !== tables.length) throw new Error("Incomplete local sync schema");
+  return result;
+}
 
+async function replaceTable(db, table, { data, n }, rows, brewery, developerId) {
   // Keep nullable staff references null, and attribute the rest to the local developer.
   const fields = rows.filter(r => !r.identity);
   const columns = fields.map(r => r.col);
@@ -85,21 +107,21 @@ async function sync() {
   await db.connect();
   try {
     const records = snapshot();
-    const { brewery, versions: remote } = records.get("orders");
-    const admin = await db.query(`select u.id, (${versions}) = $2 as current
+    const { brewery } = records.get("orders");
+    const admin = await db.query(`select u.id
       from auth.users u join public.brewery_users b on b.user_id = u.id
-      where u.email = 'dev@mgr.local' and b.brewery_id = $1 and 'admin' = any(b.roles)`, [brewery, remote]);
+      where u.email = 'dev@mgr.local' and b.brewery_id = $1 and 'admin' = any(b.roles)`, [brewery]);
     if (admin.rowCount !== 1) throw new Error("No matching local dev@mgr.local admin for this brewery");
-    if (!admin.rows[0].current) throw new Error("Local and production migrations differ");
 
     await db.query("begin");
     await db.query(`lock table ${tables.map(t => `public.${t}`).join(",")} in exclusive mode nowait`);
+    const columns = await importColumns(db, records);
     const backup = join(mkdtempSync(join(homedir(), ".supabase/mgr-local/pre-sync-")), "postgres.dump");
     execFileSync("pg_dump", ["-Fc", "-f", backup, local], { env: { PATH: process.env.PATH }, stdio: "inherit" });
     console.log(`Local dev backup: ${backup}`);
     await db.query("set local session_replication_role = replica");
     for (const table of tables) {
-      await replaceTable(db, table, records.get(table), brewery, admin.rows[0].id);
+      await replaceTable(db, table, records.get(table), columns.get(table), brewery, admin.rows[0].id);
     }
     await checkReferences(db);
     await db.query("commit");
@@ -110,4 +132,6 @@ async function sync() {
   }
 }
 
-sync().catch(error => { console.error(error.message.split("\n")[0]); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  sync().catch(error => { console.error(error.message.split("\n")[0]); process.exitCode = 1; });
+}
