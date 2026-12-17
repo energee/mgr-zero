@@ -22,7 +22,9 @@ A verified private alert stays visible across rotations. **Retrieve evidence wit
 
 Live runs split the selected paths into groups of at most five. Each group gets two blind investigations on separate runners, each with a fresh verifier. Twenty targets cost 16 model sessions. Every session must show successful Read results covering every assigned line. Missing reads, missing jobs or invalid evidence block the entire snapshot. Receipts show that source was returned, not understood. Coverage with receipts is counted separately from older self-reports.
 
-The dashboard compares public candidates by rule, concept and affected paths. A matching pair requires both investigators to find the same candidate in the same group. Matches across different groups alone are separate. Conflicting verdicts or severities anywhere in the run prevent automatic filing.
+The dashboard compares public candidates by rule and affected paths. Duplicate findings use the matching source structure instead of the investigator's name. Cite the first line of each copy. Without a unique structural match, the audit uses substantive cited source lines, falling back to the concept if none qualify. Other rules keep concept-based identity. A matching pair requires both investigators to find the same candidate in the same group. Matches across different groups alone are separate. Conflicting verdicts or severities anywhere in the run prevent automatic filing.
+
+The scanner proposes matching JS/TS functions, adjacent declarations and lists of four or more strings. These are leads, not defects. The verifier may describe equivalent authorization or RLS behavior without automatically making a duplicate private. Sensitive claims, flagged findings and sensitive evidence remain restricted.
 
 Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
 
@@ -59,7 +61,7 @@ Start with two weeks of shadow results and enough human-adjudicated examples to 
 
 ## Enable only proven rules
 
-Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current, confirmed C3 findings at P1–P3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification. A finding is keyed by rule, stable concept and sorted affected paths, not line numbers or generated titles.
+Set the Actions **variable** `DREAMING_ISSUE_RULES` to a comma-separated list, for example `REG-001,CON-002`. Remove it to stop issue creation. Only current, confirmed C3 findings at P1–P3 qualify. Publication checks the remote head, searches open and closed issues and reuses matching issues without rewriting them. Three new P2/P3 issues per run at most; P1 has no such cap. Unpublished observations stay in the ledger, but a future issue requires fresh verification.
 
 An automatic match requires the GitHub Actions bot's exact finding marker. To link an existing human issue instead, a maintainer must first apply an explicit `dreaming:` feedback label and the issue must match the finding. A copied title or marker alone is never authoritative.
 
