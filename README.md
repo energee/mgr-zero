@@ -10,20 +10,22 @@ Confirmed / adjudicated: 0/0. Rules suspended: none.
 | P0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3 | 4 | 0 | 4 | 0 | 0 | 0 |
+| P3 | 5 | 0 | 4 | 1 | 0 | 0 |
 | P4 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Full reviews with read receipts: 20/893 current files. Older inspection counts include self-reports.
+
+Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.
 
 Private triage pending: P3 · run 50107517929-3.
 
 ## Findings by severity
 
-- P3 C3 DUP-004 · brewery-ttb-registry-permit · verified · last seen 2026-12-17
+- P3 C3 DUP-004 · cola-brewery-permit-read · verified · last seen 2026-12-17
 - P3 C3 DUP-002 · keg-sizes · verified · last seen 2026-12-17
 - P3 C3 DUP-002 · sale-channel-tax-treatments · verified · last seen 2026-12-17
 - P3 C3 DUP-002 · notification-reasons · verified · last seen 2026-12-17
 
-Blind agreement (public): 4 unique; both in the same group 4, A only 0, B only 0, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability vs last comparable run: 4 repeated, 0 added, 0 missing; 4 unchanged assessments, 0 changed. Persistence (consecutive blind confirmations): 0 at 1/3, 4 at 2/3, 0 at 3/3.
+Blind agreement (public): 4 unique; both in the same group 3, A only 1, B only 0, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability vs last comparable run: 4 repeated, 0 added, 0 missing; 4 unchanged assessments, 0 changed. Persistence (consecutive blind confirmations): 0 at 1/3, 0 at 2/3, 3 at 3/3.
 
 Shadow mode — no issue creation
