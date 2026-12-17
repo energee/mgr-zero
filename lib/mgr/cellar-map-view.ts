@@ -97,9 +97,9 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
 // A tile is narrow, so it says only the beer's ABV so far ("5.4% ABV"), from
 // the same figures Batches shows; the reading itself, its age and Fermenting or
 // Finished are on Batches and Vessel detail. A tank whose only gravity is the
-// OG says "No ABV yet". A tank never read, a brite after a whole transfer,
-// still says the ABV its batch reached before; it has no reading time, so it
-// is not read today.
+// OG says "No ABV yet". A tank never read, a brite after a transfer, still
+// says the ABV its batch had reached when the beer arrived; it has no reading
+// time, so it is not read today.
 type CellarBatch = { og_reading?: { id: string; gravity_plato: number } | null; active_occupancies: { id: string; latest_reading?: VesselReading | null; current_gravity?: { id: string; gravity_plato: number } | null }[] };
 export function cellarReadings(batches: CellarBatch[]): Record<string, CellarReading> {
   return Object.fromEntries(batches.flatMap(batch => batch.active_occupancies.flatMap(({ id, latest_reading, current_gravity }) => {
