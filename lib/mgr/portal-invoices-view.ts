@@ -30,6 +30,7 @@ export type PortalInvoicesSnapshot = {
     kind: "invoice" | "credit_memo";
     due_on: string | null;
     paid_at: string | null;
+    settled_without_payment?: boolean;
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;

@@ -327,5 +327,10 @@ a link proof. Older pending links without a display name must be restarted
 from Slack Home.
 
 
+If Slack rate-limits a notification, MGR waits the full requested delay from
+the failed call before retrying. Temporary failures also wait from the failure,
+not from the start of the batch. If credential lookup leaves too little time
+to send safely, that worker does not send; a later batch picks up the reminder.
+
 Measured delivery and scan capacity against the 60 s delivery lease are in
 [worker capacity, 2026-10-23](worker-capacity-local-2026-10-23.md).

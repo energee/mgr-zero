@@ -23,8 +23,13 @@ A stock transfer moves finished goods, materials, or empty kegs between two of
 the brewery's locations, bin to bin, without an order or an invoice.
 `create_stock_transfer` refuses a transfer whose source and destination
 location are the same — move within one location with `move_stock_bin`
-instead. `receive_stock_transfer` posts every line's paired ledger rows in one
-transaction, so a transfer is never left half-received.
+instead. `receive_stock_transfer` posts paired ledger rows in one transaction.
+A line left out of `lines` is received at its picked quantity, never its
+requested quantity. After a partial pick, a line never picked counts as zero,
+so a receipt quantity for it is refused. If the transfer has a stop on a route
+that has not departed, depart the route or remove the stop before receiving.
+`get_stock_transfer` reads a line with no pick as `qty_picked: 0`, not `null`,
+on a picked or in-transit transfer.
 
 `create_bin` and `update_bin` reject names already used by another bin at the
 same location and brewery, comparing after trimming spaces and ignoring case.

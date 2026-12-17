@@ -614,6 +614,22 @@ describe("route edges", () => {
     expect((await admin.from("stock_transfers").select("status").eq("id", tr).single()).data?.status).toBe("in_transit");
   });
 
+  it("reserves a transfer for departure, including a later route after an unattempted stop", async () => {
+    const transferId = await transfer();
+    const plan = { deliveryDate: "2026-09-19", stops: [{ stockTransferId: transferId, stopNo: 1 }] };
+    const first = await runCommand("save_route", plan, adminCtx) as { routeId: string };
+    const receive = () => runCommand("receive_stock_transfer", { transferId, lines: [] }, adminCtx);
+    await expect(receive()).rejects.toThrow(/depart/i);
+    await runCommand("depart_route", first, adminCtx);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", first.routeId).single();
+    await runCommand("leave_delivery_for_later", { routeId: first.routeId, deliveryId: stop!.id }, adminCtx);
+
+    const second = await runCommand("save_route", plan, adminCtx) as { routeId: string };
+    await expect(receive()).rejects.toThrow(/depart/i);
+    await runCommand("depart_route", second, adminCtx);
+    await expect(receive()).resolves.toEqual({ transferId });
+  });
+
   it("refuses to cancel a transfer that is an open route stop, and allows it once the stop is closed", async () => {
     // Undeparted: cancelling would leave a stop that blocks Depart for the whole route.
     const waiting = await transfer();

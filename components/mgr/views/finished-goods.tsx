@@ -1,6 +1,6 @@
 // components/mgr/views/finished-goods.tsx — Finished goods register, drawn by
 // the shared RecordTable. SKUs sit under a heading per brand, so the rows keep
-// that order and do not sort. The SKU name is each row's one link (SKU detail); a
+// that order and do not sort. A row's name (its format) is its one link (SKU detail); a
 // negative Available adds a Shortfall link under the figure. For a user who may
 // record a movement, each active SKU's row ends with Record movement on the
 // desk, the same deep link as SKU detail's header button (#1507); a phone

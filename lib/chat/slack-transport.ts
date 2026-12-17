@@ -52,7 +52,7 @@ export function checkSlackConversation(info: Partial<SlackConversationInfo>): De
 export class SlackTransport implements ChatProviderTransport {
   readonly provider = "slack" as const;
   readonly capabilities = SLACK_CAPABILITIES;
-  constructor(private readonly clientFor: (installationId: string) => SlackClientLike, private readonly o: { mgrBaseUrl: string }) {}
+  constructor(private readonly clientFor: (installationId: string, beforeRequest?: () => void) => SlackClientLike, private readonly o: { mgrBaseUrl: string }) {}
 
   async validateDestination({ installationId, destinationId }: { installationId: string; destinationId: string }): Promise<DestinationCheck> {
     let info: SlackConversationInfo;
@@ -66,15 +66,15 @@ export class SlackTransport implements ChatProviderTransport {
     return checkSlackConversation(info);
   }
 
-  async send({ installationId, destinationId, notification, intentId }: { installationId: string; destinationId: string; notification: PortableNotification; intentId: string }): Promise<ProviderMessageRef> {
+  async send({ installationId, destinationId, notification, intentId, beforeRequest }: { installationId: string; destinationId: string; notification: PortableNotification; intentId: string; beforeRequest?: () => void }): Promise<ProviderMessageRef> {
     const { text, blocks } = renderSlackMessage(notification, { mgrBaseUrl: this.o.mgrBaseUrl, intentId });
-    const r = await this.clientFor(installationId).postMessage({ channel: destinationId, text, blocks });
+    const r = await this.clientFor(installationId, beforeRequest).postMessage({ channel: destinationId, text, blocks });
     return { conversationId: r.channel, messageId: r.ts };
   }
 
-  async update({ installationId, ref, notification, intentId, resolved }: { installationId: string; ref: ProviderMessageRef; notification: PortableNotification; intentId: string; resolved?: boolean }): Promise<void> {
+  async update({ installationId, ref, notification, intentId, resolved, beforeRequest }: { installationId: string; ref: ProviderMessageRef; notification: PortableNotification; intentId: string; resolved?: boolean; beforeRequest?: () => void }): Promise<void> {
     const { text, blocks } = renderSlackMessage(notification, { mgrBaseUrl: this.o.mgrBaseUrl, intentId, resolved });
-    await this.clientFor(installationId).updateMessage({ channel: ref.conversationId, ts: ref.messageId, text, blocks });
+    await this.clientFor(installationId, beforeRequest).updateMessage({ channel: ref.conversationId, ts: ref.messageId, text, blocks });
   }
 
   async publishHome({ installationId, externalUserId, items, linkUrl, intents }: { installationId: string; externalUserId: string; items: readonly PortableNotification[]; linkUrl?: string; intents?: Record<string, string> }): Promise<void> {

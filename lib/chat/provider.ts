@@ -11,8 +11,10 @@ export interface ChatProviderTransport {
   readonly provider: "slack";
   readonly capabilities: ChatCapabilitySet;
   validateDestination(input: { installationId: string; destinationId: string }): Promise<DestinationCheck>;
-  send(input: { installationId: string; destinationId: string; notification: PortableNotification; intentId: string }): Promise<ProviderMessageRef>;
-  update(input: { installationId: string; ref: ProviderMessageRef; notification: PortableNotification; intentId: string; resolved?: boolean }): Promise<void>;
+  // Run beforeRequest after credential lookup, immediately before the write;
+  // throwing cancels the provider request without a side effect.
+  send(input: { installationId: string; destinationId: string; notification: PortableNotification; intentId: string; beforeRequest?: () => void }): Promise<ProviderMessageRef>;
+  update(input: { installationId: string; ref: ProviderMessageRef; notification: PortableNotification; intentId: string; resolved?: boolean; beforeRequest?: () => void }): Promise<void>;
   publishHome(input: { installationId: string; externalUserId: string; items: readonly PortableNotification[]; linkUrl?: string; intents?: Record<string, string> }): Promise<void>;
 }
 
