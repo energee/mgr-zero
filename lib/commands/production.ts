@@ -857,7 +857,8 @@ async function gravityReadings(ctx: Ctx, batchIds: string[], last = false) {
  *  With readings, each of those batches also carries og_reading, its first gravity reading, null when it has none,
  *  and each of its tanks carries current_gravity, the gravity its ABV so far is measured to: the tank's own newest
  *  gravity reading. Gravity is read in the fermenter and rarely in the brite, so a tank with none of its own takes
- *  the batch's newest one from before beer last came into it. A later reading belongs to beer that stayed behind. */
+ *  the batch's newest one from before beer last came into it. A later reading belongs to beer that stayed behind.
+ *  Readings taken in the tank the beer came from, or in no tank, win over another tank's: a split's halves differ. */
 async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], readings = false) {
   const activeIds = batches.filter(b => b.brewed_on && !b.closed_at && !b.cancelled_at).map(b => b.id);
   const [vessels, gravity] = await Promise.all([openVessels(ctx, activeIds, readings), readings ? gravityReadingsOf(ctx, activeIds) : undefined]);
@@ -872,8 +873,11 @@ async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], reading
       brand_name: brand?.name ?? null,
       recipe_name: recipe_version?.recipe ? recipeTitle(recipe_version.recipe) : null,
       vessel_name: open.map(v => v.vessel_name).join(", ") || null,
-      active_occupancies: takenOf ? open.map(({ arrived_at, ...v }) => ({ ...v, current_gravity: reading(v.recent_gravity?.[0]
-        ?? taken.findLast(g => Date.parse(g.at) <= Date.parse(arrived_at!))) })) : open,
+      active_occupancies: takenOf ? open.map(({ arrived, ...v }) => {
+        const before = taken.filter(g => Date.parse(g.at) <= Date.parse(arrived!.at));
+        const fromSource = before.findLast(g => g.occupancy_id === null || g.occupancy_id === arrived!.from_occupancy_id);
+        return { ...v, current_gravity: reading(v.recent_gravity?.[0] ?? fromSource ?? before.at(-1)) };
+      }) : open,
     };
   });
 }
@@ -887,15 +891,16 @@ async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], reading
 // occupancy's newest fermentation reading and its last two gravity readings
 // (recent_gravity, newest first), so the Batches list and Cellar map can figure
 // ABV past a temperature-only check and tell a steady gravity from a falling one.
-// It also gives arrived_at, when beer last came into the tank: the newest transfer
-// in, or the tank's start when none did (a brew). batchListRows reads it and drops it.
+// It also gives arrived, when beer last came into the tank and the tank it came
+// from: the newest transfer in, or the tank's start when none did (a brew).
+// batchListRows reads it and drops it.
 type RecentGravity = { id: string; at: string; gravity_plato: number };
-type OpenVessel = { id: string; vessel_id: string; initial_bbl: number; started_at: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[]; arrived_at?: string };
-type OpenRow = { id: string; batch_id: string; vessel_id: string; initial_bbl: number; started_at: string; latest?: VesselReading[]; recent_gravity?: RecentGravity[]; arrivals?: { at: string }[] };
+type OpenVessel = { id: string; vessel_id: string; initial_bbl: number; started_at: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[]; arrived?: { at: string; from_occupancy_id?: string } };
+type OpenRow = { id: string; batch_id: string; vessel_id: string; initial_bbl: number; started_at: string; latest?: VesselReading[]; recent_gravity?: RecentGravity[]; arrivals?: { at: string; from_occupancy_id: string }[] };
 async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
   const rows = await inChunks(batchIds, async (chunk): Promise<OpenRow[]> => {
     const columns = "id, batch_id, vessel_id, initial_bbl, started_at";
-    const open = ctx.db.from("vessel_occupancies").select(withReadings ? `${columns}, latest:fermentation_readings(id,at,temp_f,gravity_plato,ph,note), recent_gravity:fermentation_readings(id,at,gravity_plato), arrivals:transfers!transfers_to_occupancy_id_brewery_id_fkey(at)` : columns)
+    const open = ctx.db.from("vessel_occupancies").select(withReadings ? `${columns}, latest:fermentation_readings(id,at,temp_f,gravity_plato,ph,note), recent_gravity:fermentation_readings(id,at,gravity_plato), arrivals:transfers!transfers_to_occupancy_id_brewery_id_fkey(at,from_occupancy_id)` : columns)
       .in("batch_id", chunk).is("ended_at", null).order("created_at").order("id");
     return (await unwrap(withReadings ? open
       // Both embeds read fermentation_readings, so each is aliased and ordered by its alias:
@@ -922,7 +927,7 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
       started_at: r.started_at as string, vessel_name: names.get(r.vessel_id as string) ?? "",
       ...(r.latest && { latest_reading: r.latest[0] ?? null }),
       ...(r.recent_gravity && { recent_gravity: r.recent_gravity.map(g => ({ ...g, gravity_plato: num(g.gravity_plato) })) }),
-      ...(r.arrivals && { arrived_at: r.arrivals[0]?.at ?? r.started_at as string }),
+      ...(r.arrivals && { arrived: r.arrivals[0] ?? { at: r.started_at } }),
     });
     byBatch.set(r.batch_id as string, list);
   }
@@ -930,7 +935,7 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
 }
 
 defineQuery({
-  name: "list_batches", description: "Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
+  name: "list_batches", description: "Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
   input: z.object({
     readings: z.boolean().optional().describe("Add each active occupancy's latest fermentation reading, last two gravity readings and current gravity, and each active batch's first gravity reading"),
     open: z.boolean().optional().describe("True keeps brewed, unclosed batches; false keeps unstarted plans; omitted returns both"),

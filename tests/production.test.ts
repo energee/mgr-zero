@@ -775,7 +775,22 @@ describe("a batch split across tanks", () => {
     await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: bt.id, volumeBbl: 15 }, ctx);
     expect(await tanks()).toEqual([[bt.name, 4]]);
     expect((await listed()).og_reading).toMatchObject({ gravity_plato: 15 });
-    expect((await listed()).active_occupancies[0]).not.toHaveProperty("arrived_at");
+    expect((await listed()).active_occupancies[0]).not.toHaveProperty("arrived");
+  });
+
+  // Two halves of a split are read apart. A brite filled from one half shows that half's gravity, not the other's newer one.
+  it("borrows the gravity of the tank the beer came from, not a newer one from the other half", async () => {
+    const vessel = async (name: string, kind: "fermenter" | "brite") => (await runCommand("upsert_vessel", { name: `${name} ${crypto.randomUUID()}`, kind, capacityBbl: 30 }, owner)) as { id: string; name: string };
+    const [fv1, fv2, bt] = [await vessel("FV-HALF-A", "fermenter"), await vessel("FV-HALF-B", "fermenter"), await vessel("BT-HALF", "brite")];
+    const batch = (await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 20 }, ctx)) as { id: string };
+    const brew = (await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: fv1.id, initialBbl: 20, brewedOn: "2026-10-01" }, ctx)) as { occupancy: { id: string } };
+    await runCommand("record_fermentation_reading", { occupancyId: brew.occupancy.id, at: "2026-10-01T12:00:00Z", tempF: 65, gravityPlato: 15 }, ctx);
+    const split = (await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: fv2.id, volumeBbl: 10 }, ctx)) as { to_occupancy: { id: string } };
+    await runCommand("record_fermentation_reading", { occupancyId: brew.occupancy.id, at: new Date().toISOString(), tempF: 68, gravityPlato: 6 }, ctx);
+    await runCommand("record_fermentation_reading", { occupancyId: split.to_occupancy.id, at: new Date().toISOString(), tempF: 68, gravityPlato: 4 }, ctx);
+    await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: bt.id, volumeBbl: 10 }, ctx);
+    const row = ((await runCommand("list_batches", { readings: true }, ctx)) as { id: string; active_occupancies: { vessel_name: string; current_gravity: { gravity_plato: number } | null }[] }[]).find((r) => r.id === batch.id)!;
+    expect(row.active_occupancies.map((tank) => [tank.vessel_name, tank.current_gravity?.gravity_plato ?? null])).toEqual([[fv2.name, 4], [bt.name, 6]]);
   });
 });
 
