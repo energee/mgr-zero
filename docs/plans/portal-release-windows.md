@@ -52,7 +52,7 @@ one offer is open. A SKU can show both: "In stock" and
 
 ### Releasing
 
-- **From a planned batch.** **Release for ordering** on a Planning row opens a
+- **From a planned batch.** **Release for ordering** on a Planning or Batches row opens a
   form prefilled from `projected_batch_packaging_units` (#869). Each SKU with a
   batch share gets its projected units. **Ships from** is the batch's ready
   date. **Order by** is optional.
