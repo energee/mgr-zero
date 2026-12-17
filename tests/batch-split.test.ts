@@ -253,7 +253,7 @@ describe("a split batch on its own pages", () => {
     expect(row.active_occupancies.map(occupancy => occupancy.id)).toEqual([split.occupancyId]);
     expect(row.og_reading?.gravity_plato).toBe(12);
 
-    const snapshot = batchesFromQuery(active, []);
+    const snapshot = batchesFromQuery(active);
     const shown = snapshot.active!.find(batch => batch.key === split.batchId)!;
     expect(shown.readings!.map(reading => reading.key)).toEqual([split.occupancyId]);
     expect(snapshot.planned).toEqual([]);
@@ -336,7 +336,7 @@ describe("a split batch on its own pages", () => {
     const closed = await runCommand("get_brew_day", { batchId: split.batchId }, ctx) as BrewDay & { writeOffBbl: number | null; packagedBbl: number | null };
     expect(closed).toMatchObject({ occupancy: null, writeOffBbl: 8, packagedBbl: 0 });
     const history = await runCommand("list_batch_history", { status: "completed" }, ctx) as { rows: BatchListRow[] };
-    expect(batchesFromQuery(history.rows, []).completed!.map(batch => batch.key)).toContain(split.batchId);
+    expect(batchesFromQuery(history.rows).completed!.map(batch => batch.key)).toContain(split.batchId);
   });
 });
 

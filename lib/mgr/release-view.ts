@@ -66,10 +66,14 @@ export type ReleaseForm = {
 const batchSource = (row: ReleaseBatchRow) => `${batNo(row.batch_no)} · ready ${formatDate(row.needed_by)}`;
 const skuName = (row: ReleaseBatchRow) => row.skus?.name ?? row.sku_id;
 
+/** One batch's release form with how its row reads: `title` names the batch, `detail` is its Planning line,
+ *  and `released` says every package of it already has an open release. */
+export type BatchReleaseForm = ReleaseForm & { title: string; detail: string; released: boolean };
+
 /** One form per planned batch, every package not yet released ticked, with the
  *  batch's pool; `released` once every one of them has an open release.
  *  title and detail are the batch's Planning row. */
-export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): (ReleaseForm & { title: string; detail: string; released: boolean })[] {
+export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): BatchReleaseForm[] {
   const released = new Set(releases.map((r) => releasedKey(r.batch_id, r.sku_id)));
   return [...Map.groupBy(rows, (row) => row.batch_id).values()].map((batch) => {
     const unreleased = batch.filter((row) => !released.has(releasedKey(row.batch_id, row.sku_id)));
