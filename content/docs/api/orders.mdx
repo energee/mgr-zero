@@ -24,7 +24,9 @@ SKU below zero; a release never warns. These are soft warnings. The write still
 succeeds, because the brewery, not the API, decides whether to oversell.
 
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line
-IDs to their `qty_ordered` values from the order you reviewed. The command compares
+IDs to their `qty_ordered` values from the order you reviewed. Take each `id` and
+`qty_ordered` from the `lines` that `get_order` returns, with the IDs exactly as it
+returns them. The command compares
 it under the order lock before replacing any lines. A changed or missing baseline
 returns `conflict` (409); reload and review before sending a new request.
 Exact completed legacy requests without this field still replay unchanged.
