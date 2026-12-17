@@ -43,6 +43,13 @@ describe("what agents cannot reach", () => {
     expect(queriesReachingOutside().filter(name => !hidden.has(name))).toEqual([]);
   });
 
+  it("reserves company-wide Beer Sales setup for a person's Admin session and retires SKU mapping", () => {
+    expect(hidden).toContain("set_qbo_beer_sales_mapping");
+    expect(getCommandDefinition("set_qbo_beer_sales_mapping")?.roles).toEqual(["admin"]);
+    expect(isProposable("set_qbo_beer_sales_mapping")).toBe(false);
+    expect(getCommandDefinition("set_qbo_item_mapping")).toBeUndefined();
+  });
+
   it("reserves MGR bot settings for admins and hides them from agent tools and proposals", () => {
     for (const name of ["get_slack_bot_settings", "set_slack_bot_settings"]) {
       expect(hidden).toContain(name);

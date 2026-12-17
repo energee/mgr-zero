@@ -1,6 +1,8 @@
 // tests/rls-portal-order-columns.test.ts — a portal customer reads only buyer
 // columns of orders, order_lines and skus: never orders.created_by (a staff
-// uuid) or skus.qbo_item_id (QuickBooks bookkeeping). Same shape as #754's
+// uuid), order_lines.qty_picked (internal warehouse counts) or the retired
+// skus.qbo_item_id, which keeps its old values until the column is dropped.
+// Same shape as #754's
 // tests/rls-portal-columns.test.ts: no customer policy on the base table, a
 // portal_* projection instead; staff reads are unchanged.
 import { describe, it, expect, beforeAll } from "vitest";
@@ -148,10 +150,12 @@ describe("portal customers cannot read internal order and SKU columns", () => {
     expect(foreign.data).toEqual([]);
   });
 
-  it("staff still read created_by and qbo_item_id", async () => {
+  it("staff still read created_by and warehouse picking counts", async () => {
     const o = await staffDb.from("orders").select("created_by").eq("id", orderId).single();
+    expect(o.error).toBeNull();
     expect(o.data!.created_by).toBe(staffId);
-    const s = await staffDb.from("skus").select("qbo_item_id").eq("id", skuId).single();
-    expect(s.data!.qbo_item_id).toBe("QBO-ITEM-77");
+    const line = await staffDb.from("order_lines").select("qty_picked").eq("order_id", orderId).eq("sku_id", skuId).single();
+    expect(line.error).toBeNull();
+    expect(line.data!.qty_picked).toBe(2);
   });
 });

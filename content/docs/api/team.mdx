@@ -60,6 +60,16 @@ sends that person's Auth invitation email again and returns `{ userId }`. Any ot
 `userId` is refused with `409 no_pending_invite`. Only an admin may call it.
 `revoke_staff` ends such a membership.
 
+For QuickBooks setup, read `connectionId` and `beerSalesItemId` from
+`get_qbo_connection`. Use `list_qbo_items` with `beerSales: true` to pick an
+active non-inventory item. An admin saves `connectionId` and `qboItemId` with
+`set_qbo_beer_sales_mapping`. A stale connection or failed verification does
+not change the saved item. The setting applies to every beer in that company.
+
+`set_qbo_item_mapping` has been removed. Stop sending `unmapped` to
+`list_skus`. Neither that list nor the SKUs on `get_invoice` lines return
+`qbo_item_id` or `qbo_realm_id`. Customer and vendor mappings are unchanged.
+
 `provision_brewery` omits `breweryId`; authenticated callers send name, a valid
 timezone, and optional `ttb`. One transaction creates the brewery and first
 admin membership and returns the brewery UUID. Replay returns that UUID without
@@ -675,9 +685,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Read the connected QuickBooks company's active items live, by name, for a person to pick an item mapping; nothing is preselected
+Read the connected QuickBooks company's active items live; Beer Sales offers only non-inventory items
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `beerSales` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -1083,6 +1095,24 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_pos_website_publication", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "posLocationId": "string", "formatId": "00000000-0000-0000-0000-000000000000", "brandId": "00000000-0000-0000-0000-000000000000", "published": true } }'
 ```
 
+## set_qbo_beer_sales_mapping [#set_qbo_beer_sales_mapping]
+
+`command` · admin
+
+Set the current company's Beer Sales item after verifying it is active and non-inventory in QuickBooks
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `connectionId` | uuid | yes |
+| `qboItemId` | string | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_qbo_beer_sales_mapping", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "connectionId": "00000000-0000-0000-0000-000000000000", "qboItemId": "string" } }'
+```
+
 ## set_qbo_customer_mapping [#set_qbo_customer_mapping]
 
 `command` · admin, sales
@@ -1116,24 +1146,6 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_qbo_deposit_mapping", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "qboItemId": "string" } }'
-```
-
-## set_qbo_item_mapping [#set_qbo_item_mapping]
-
-`command` · admin, sales
-
-Bind a SKU to a QuickBooks item in the current company
-
-| Field | Type | Required |
-| --- | --- | --- |
-| `skuId` | uuid | yes |
-| `qboItemId` | string | yes |
-
-```bash
-curl -X POST "$MGR_URL/api/command" \
-  -H 'content-type: application/json' \
-  -H "authorization: Bearer $MGR_TOKEN" \
-  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_qbo_item_mapping", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "skuId": "00000000-0000-0000-0000-000000000000", "qboItemId": "string" } }'
 ```
 
 ## set_qbo_one_way_fee_mapping [#set_qbo_one_way_fee_mapping]

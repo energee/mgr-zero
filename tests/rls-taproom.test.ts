@@ -421,8 +421,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     schedule_batch: [B,BRAND,f.version.id,day,2,null,R()], schedule_packaging_run: [B,BRAND,day,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],R()], send_purchase_order: [B,draftPo.id,"external",R()], update_purchase_order: [B,draftPo.id,VENDOR,day,[{material_id:MAT,qty_ordered:1}],R()],
     similar_names: [B,"vendor","Fixture vendor",null],
     set_brewery_agents_enabled: [B,true,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
-    set_qbo_customer_mapping: [B,f.customer.customerId,"qbo-customer",R()], set_qbo_item_mapping: [B,SKU,"qbo-item",R()],
-    set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()], start_qbo_push: [B,f.invoice.id,"initial",R()], write_off_invoice: [B,f.invoice.id,"Fixture",R()],
+    set_qbo_customer_mapping: [B,f.customer.customerId,"qbo-customer",R()],
+    set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()],
+    start_qbo_push: [B,f.invoice.id,null,R(),null,true], write_off_invoice: [B,f.invoice.id,"Fixture",R()],
     record_invoice_payment: [B,f.invoice.id,100,day,"check",null,R()], void_invoice_payment: [B,sql(`select id from public.invoice_payments where brewery_id='${B}'`,true)[0],"Fixture",R()],
     set_qbo_vendor_mapping: [B,VENDOR,"qbo-vendor",R()], set_qbo_purchase_account: [B,"qbo-account",R()],
     start_qbo_receipt_bill: [B,receipt.id,R(),null],
@@ -499,7 +500,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   expect(sharedDestination.error?.code).toBe("42501");
   const before = sql(`select md5(string_agg(row_to_json(t)::text,'' order by request_id)) from private.command_requests t where brewery_id='${B}';
     select md5(string_agg(row_to_json(t)::text,'' order by request_id)) from private.invite_requests t where brewery_id='${B}'`);
-  const qboGenericPermission = new Set(["get_qbo_sync_status","begin_qbo_oauth","begin_qbo_invoice_sync","set_qbo_customer_mapping","set_qbo_item_mapping","set_qbo_deposit_mapping","set_qbo_push_defaults","start_qbo_push","write_off_invoice"]);
+  const qboGenericPermission = new Set(["get_qbo_sync_status","begin_qbo_oauth","begin_qbo_invoice_sync","set_qbo_customer_mapping","set_qbo_deposit_mapping","set_qbo_push_defaults","start_qbo_push","write_off_invoice"]);
   for (const [name, args] of Object.entries(cases)) {
     const definition = catalog.filter(c => c.name === name);
     expect(definition, `${name} has one classified signature`).toHaveLength(1);
@@ -519,6 +520,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const pos = (await admin.from("pos_connections").select("id").eq("brewery_id", B).single()).data!.id;
   const destination = (await admin.from("notification_destinations").select("id").eq("brewery_id", B).eq("user_id", f.taproom.id).single()).data!.id;
   const serviceCases: Record<string, unknown[]> = {
+    set_qbo_beer_sales_mapping: [B,R(),f.taproom.id,"beer",R(),true],
+    freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
     lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
     record_qbo_invoice_sync_failure: [B,f.taproom.id,R()],

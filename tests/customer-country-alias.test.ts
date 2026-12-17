@@ -197,9 +197,9 @@ describe("QuickBooks invoice address", () => {
     const shipTo = (await upsertShipTo({ p_customer: customer.id, p_country: "JP", p_address1: "1-1 Chiyoda", p_city: "Tokyo", p_zip: "100-0001", p_is_default: true })).data as ShipTo;
     expect(shipTo.country).toBe("JP");
     const realm = `realm-${R()}`;
-    await admin.from("qbo_connections").insert({ brewery_id: breweryId, realm_id: realm, state: "connected" }).throwOnError();
+    await admin.from("qbo_connections").insert({ brewery_id: breweryId, realm_id: realm, state: "connected", qbo_beer_sales_item_id: "item-1" }).throwOnError();
     sql(`update public.customers set qbo_customer_id = 'jp-customer', qbo_realm_id = '${realm}' where id = '${customer.id}'`);
-    const sku = await seedSku(realm);
+    const sku = await seedSku();
     const invoice = (await admin.from("invoices").insert({ brewery_id: breweryId, customer_id: customer.id, issued_on: "2026-10-15" })
       .select("id").single().throwOnError()).data!.id;
     await admin.from("invoice_lines").insert({ brewery_id: breweryId, invoice_id: invoice, kind: "sku", sku_id: sku, qty: 1, unit_price_cents: 100, description: "Case" }).throwOnError();
@@ -210,10 +210,10 @@ describe("QuickBooks invoice address", () => {
   });
 });
 
-async function seedSku(realm: string) {
+async function seedSku() {
   const brand = (await admin.from("brands").insert({ brewery_id: breweryId, name: `Export lager ${R()}` }).select("id").single().throwOnError()).data!.id;
   const format = (await admin.from("formats").insert({ brewery_id: breweryId, name: `case ${R()}`, basis: "packaged", package_type: "can", bbl_per_unit: 0.0645 })
     .select("id").single().throwOnError()).data!.id;
-  return (await admin.from("skus").insert({ brewery_id: breweryId, brand_id: brand, format_id: format, name: "Export lager case", qbo_item_id: "item-1", qbo_realm_id: realm })
+  return (await admin.from("skus").insert({ brewery_id: breweryId, brand_id: brand, format_id: format, name: "Export lager case" })
     .select("id").single().throwOnError()).data!.id as string;
 }

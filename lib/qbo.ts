@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { oauthState, sha256 } from "@/lib/hash";
 import { canRun, CommandError, UncertainCommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
+import type { QboInvoiceTax } from "@/lib/mgr/qbo-ui";
 import { consumeAdmission } from "@/lib/commands/admission";
 import {
   beginQboInvoiceSync,
@@ -14,11 +15,13 @@ import {
   confirmPortalInvoicePayment,
   finishQboPush,
   finishQboReceiptBill,
+  freezeQboPushTax,
   leaseQboTokenRefresh,
   markQboAuthorizationFailed,
   readPortalInvoicePayment,
   readPortalQuoteTaxTokens,
   getQboHealth,
+  saveQboBeerSalesMapping,
   readVersionedIntegrationTokens,
   releaseQboTokenRefresh,
   type QboInvoiceObservation,
@@ -57,6 +60,7 @@ export type QboCustomerWriteResult =
       kind: "authorization" | "stale_token" | "retryable" | "validation" };
 /** A QuickBooks customer or item offered by the mapping picker: its exact id and the name a person reads. */
 export type QboRecord = { id: string; name: string };
+type QboItem = QboRecord & { type: string };
 const QUERY_PAGE_SIZE = 1000; // documented MAXRESULTS ceiling for a query
 const QBO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):?(\d{2}))$/;
 export type QboTaxInput = {
@@ -94,9 +98,20 @@ export type QboOAuthStore = {
   realmInUse(realmId: string): Promise<boolean>;
 };
 
+export type QboTaxDecision = { beer: boolean; fee: boolean; code: string | null };
+type InvoiceTaxInput = {
+  customerId: string;
+  beerItemId?: string;
+  feeItemId?: string;
+  original?: QboTaxDecision;
+  choice?: string;
+};
+
 export type QboPushStart = {
+  /** Absent on pre-cutover pushes and once the server has frozen the tax decision. */
+  taxInput?: InvoiceTaxInput | null;
   pushId?: string;
-  providerRequestId?: string;
+  providerRequestId?: string | null;
   finishRequestId?: string;
   requestBody?: string;
   entityType?: "Invoice" | "CreditMemo";
@@ -292,14 +307,36 @@ export async function resolvePortalInvoicePayment(
  * matches or preselects by name. One 401 refreshes the token and reads again;
  * any other failure says only that QuickBooks is unavailable.
  */
-export async function listQboRecords(ctx: Ctx, kind: "customer" | "item", client: QboOAuthClient): Promise<QboRecord[]> {
+export async function listQboRecords(ctx: Ctx, kind: "customer" | "item", client: QboOAuthClient, options: { beerSales?: boolean } = {}): Promise<QboRecord[]> {
+  const records = await readQboMapping(ctx, client, async (realmId, accessToken): Promise<QboRecord[]> => {
+    if (kind === "customer") {
+      return (await client.queryCustomers(realmId, accessToken)).filter(row => row.active).map(row => ({ id: row.id, name: row.displayName }));
+    }
+    const items = await client.queryItems(realmId, accessToken);
+    return items.filter(row => !options.beerSales || row.type === "NonInventory").map(({ id, name }) => ({ id, name }));
+  });
+  return records.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Verify exactly the selected item in the company the Admin confirmed. */
+export async function setQboBeerSalesMapping(ctx: Ctx, connectionId: string, qboItemId: string, requestId: string, client: QboOAuthClient) {
+  if (!hasAnyRole(ctx.roles, ["admin"])) throw new CommandError("permission denied: brewery admin required", 403);
+  const replay = await saveQboBeerSalesMapping(ctx, connectionId, qboItemId, requestId, false);
+  if (replay) return replay;
+  const record = await readQboMapping(ctx, client,
+    (realmId, accessToken) => client.readTaxRecord(realmId, "item", qboItemId, accessToken), connectionId);
+  if (record.Id !== qboItemId || record.Active !== true || record.Type !== "NonInventory") {
+    throw new CommandError("Choose an active non-inventory QuickBooks item for Beer Sales", 409, "conflict");
+  }
+  return saveQboBeerSalesMapping(ctx, connectionId, qboItemId, requestId, true);
+}
+
+/** Mapping reads share refresh handling and reject a company switch during the provider call. */
+async function readQboMapping<T>(ctx: Ctx, client: QboOAuthClient, read: (realmId: string, accessToken: string) => Promise<T>, expectedConnection?: string) {
   const health = await getQboHealth(ctx);
-  // A connected row always carries its realm; reading it this way only narrows the type.
   const realmId = health.connected ? health.realmId : undefined;
   if (!realmId) throw new CommandError("Connect QuickBooks before mapping records", 409, "conflict");
-  const read = async (accessToken: string): Promise<QboRecord[]> => kind === "item"
-    ? client.queryItems(realmId, accessToken)
-    : (await client.queryCustomers(realmId, accessToken)).filter(row => row.active).map(row => ({ id: row.id, name: row.displayName }));
+  if (expectedConnection && health.connectionId !== expectedConnection) throw new CommandError("QuickBooks connection changed", 409, "conflict");
   let tokens = await readVersionedIntegrationTokens(ctx, "qbo");
   if (tokens.connectionId !== health.connectionId) throw new CommandError("QuickBooks connection changed", 409, "conflict");
   let refreshed = false;
@@ -307,15 +344,19 @@ export async function listQboRecords(ctx: Ctx, kind: "customer" | "item", client
     tokens = await refreshQboCredentials(ctx, client, tokens);
     refreshed = true;
   }
-  let records: QboRecord[];
+  let record: T;
   try {
-    records = await read(tokens.accessToken);
+    record = await read(realmId, tokens.accessToken);
   } catch (error) {
     if (refreshed || !(error instanceof QboHttpError && error.status === 401)) throw new Error(sanitizeQboError(error, "mapping_read"));
     tokens = await refreshQboCredentials(ctx, client, tokens);
-    records = await read(tokens.accessToken).catch((retryError: unknown) => { throw new Error(sanitizeQboError(retryError, "mapping_read_retry")); });
+    record = await read(realmId, tokens.accessToken).catch((retryError: unknown) => { throw new Error(sanitizeQboError(retryError, "mapping_read_retry")); });
   }
-  return records.sort((a, b) => a.name.localeCompare(b.name));
+  const current = await getQboHealth(ctx);
+  if (!current.connected || current.connectionId !== health.connectionId || current.realmId !== realmId) {
+    throw new CommandError("QuickBooks connection changed", 409, "conflict");
+  }
+  return record;
 }
 
 export async function beginQboOAuth(ctx: Ctx, client: QboOAuthClient, providerIntent: "connect" | "reconnect", requestId: string = randomUUID()) {
@@ -467,19 +508,115 @@ export async function reapQboOAuthExchanges(store: QboOAuthReapStore, client: Pi
   return { done, failed };
 }
 
+type InvoiceTaxSettings =
+  | { decision: QboTaxDecision; message: string }
+  | { beer: boolean; fee: boolean; automatic: boolean; defaultCode: string | null };
+
+/** Preview and push both read the customer and items. Only the push can freeze a decision. */
+async function invoiceTaxSettings(client: QboOAuthClient, realm: string, input: InvoiceTaxInput, accessToken: string): Promise<InvoiceTaxSettings | string> {
+  const { beerItemId, feeItemId, original } = input;
+  const records = await Promise.all([
+    original ? null : client.readTaxRecord(realm, "preferences", "", accessToken),
+    client.readTaxRecord(realm, "customer", input.customerId, accessToken),
+    beerItemId ? client.readTaxRecord(realm, "item", beerItemId, accessToken) : null,
+    feeItemId ? client.readTaxRecord(realm, "item", feeItemId, accessToken) : null,
+  ]).catch((error: unknown) => {
+    if (error instanceof QboHttpError && [400, 404].includes(error.status)) return null;
+    throw error;
+  });
+  if (!records) return "Check that the mapped customer and items still exist in QuickBooks before pushing.";
+  const [preferences, customer, beer, fee] = records;
+  if (customer.Active !== true) return "Map an active QuickBooks customer before pushing.";
+  if (beer && (beer.Active !== true || beer.Type !== "NonInventory")) {
+    return "Ask an Admin to map Beer Sales to an active non-inventory item in Accounting.";
+  }
+  if (fee && fee.Active !== true) return "Ask an Admin to map an active one-way keg fee item in Accounting.";
+  if (original) return {
+    decision: { beer: !!beer && original.beer, fee: !!fee && original.fee, code: original.code },
+    message: "This credit uses the original sale’s saved sales tax settings.",
+  };
+
+  const prefs = asObject(preferences?.TaxPrefs);
+  const decision = { beer: false, fee: false, code: null };
+  if (customer.Taxable === false) return { decision, message: "This customer is tax-exempt in QuickBooks. No sales tax will be requested." };
+  if (prefs?.UsingSalesTax === false) return { decision, message: "Sales tax is turned off in QuickBooks." };
+  if (prefs?.UsingSalesTax !== true || customer.Taxable !== true
+    || (beer && typeof beer.Taxable !== "boolean") || (fee && typeof fee.Taxable !== "boolean")) {
+    return "Check sales tax settings for the company, customer and items in QuickBooks before pushing.";
+  }
+  const taxable = { beer: beer?.Taxable === true, fee: fee?.Taxable === true };
+  if (!taxable.beer && !taxable.fee) return { decision, message: "QuickBooks marks the items on this document non-taxable." };
+  const code = asObject(customer.DefaultTaxCodeRef)?.value;
+  const defaultCode = typeof code === "string" && code.trim() && code !== "NON" && code !== "TAX" ? code : null;
+  return { ...taxable, automatic: prefs.PartnerTaxEnabled === true, defaultCode };
+}
+
+export async function getQboInvoiceTax(ctx: Ctx, invoiceId: string, client: QboOAuthClient, newAttemptReason?: "corrected" | "remote_deleted"): Promise<QboInvoiceTax> {
+  const { taxInput, connectionId, realmId } = await unwrap(ctx.db.rpc("start_qbo_push", {
+    p_brewery: ctx.breweryId, p_invoice: invoiceId, p_new_attempt_reason: newAttemptReason ?? null,
+    p_request_id: randomUUID(), p_preview: true,
+  })) as QboPushStart;
+  if (!connectionId || !realmId) throw new Error("QuickBooks tax preview was invalid");
+  if (!taxInput) return { message: "Refundable keg deposits and their refunds are not taxed." };
+  const preview = await readQboMapping(ctx, client, async (realm, accessToken) => {
+    if (realm !== realmId) return "QuickBooks company changed. Reopen the invoice.";
+    const settings = await invoiceTaxSettings(client, realm, taxInput, accessToken);
+    if (typeof settings === "string") return settings;
+    if ("decision" in settings) return { message: settings.message };
+    const codes = await client.queryTaxCodes(realm, accessToken);
+    const options = codes.sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => ({ value: id, label: name }));
+    if (settings.automatic) options.unshift({ value: "automatic", label: "Automatic calculation" });
+    if (!options.length) return "Set up an active sales tax rate in QuickBooks before pushing.";
+    return {
+      message: settings.automatic
+        ? "Choose a saved rate or use the ship-to address. Automatic calculation can return zero where QuickBooks isn’t set up to collect tax."
+        : "Choose the QuickBooks sales tax rate for this sale.",
+      rates: { realmId, customerRef: taxInput.customerId, options },
+    };
+  }, connectionId);
+  if (typeof preview === "string") throw new CommandError(preview, 409, "conflict");
+  return preview;
+}
+
+async function invoiceTaxDecision(client: QboOAuthClient, realm: string, input: InvoiceTaxInput, accessToken: string, requestBody: string): Promise<QboTaxDecision | string> {
+  const settings = await invoiceTaxSettings(client, realm, input, accessToken);
+  if (typeof settings === "string") return settings;
+  if ("decision" in settings) return input.choice ? `${settings.message} Review sales tax again.` : settings.decision;
+  const { beer, fee, automatic, defaultCode } = settings;
+  if (input.choice === "automatic") {
+    if (!automatic) return "Automatic sales tax is not enabled in QuickBooks. Choose a saved rate.";
+    const { ShipAddr } = JSON.parse(requestBody) as { ShipAddr?: Record<string, string> };
+    if (!ShipAddr?.Line1?.trim() || !ShipAddr.City?.trim() || !ShipAddr.CountrySubDivisionCode?.trim() || !ShipAddr.PostalCode?.trim()) {
+      return "Complete the customer's ship-to address in MGR before pushing a taxable invoice.";
+    }
+    return { beer, fee, code: null };
+  }
+  if (input.choice) {
+    const available = await client.queryTaxCodes(realm, accessToken);
+    if (!available.some(rate => rate.id === input.choice)) return "Choose an active QuickBooks sales tax rate before pushing.";
+    return { beer, fee, code: input.choice };
+  }
+  // Manual-tax API clients may rely on the customer's configured default. An
+  // automated company must choose: location alone can produce the wrong zero.
+  if (automatic) return "Choose a saved sales tax rate or automatic calculation before pushing.";
+  if (!defaultCode) return "Choose a sales tax code or set the customer’s default in QuickBooks before pushing.";
+  return { beer, fee, code: defaultCode };
+}
+
 export async function pushInvoiceToQbo(
   ctx: Ctx,
   invoiceId: string,
   requestId: string,
   client: QboOAuthClient,
   newAttemptReason?: "corrected" | "remote_deleted",
+  salesTax?: { realmId: string; customerRef: string; code: string },
 ) {
   if (!hasAnyRole(ctx.roles, ["admin", "sales"])) {
     throw new CommandError("permission denied: QuickBooks push requires admin or sales", 403, "permission_denied");
   }
   const start = await unwrap(ctx.db.rpc("start_qbo_push", {
     p_brewery: ctx.breweryId, p_invoice: invoiceId,
-    p_new_attempt_reason: newAttemptReason ?? null, p_request_id: requestId,
+    p_new_attempt_reason: newAttemptReason ?? null, p_request_id: requestId, p_sales_tax: salesTax,
   })) as QboPushStart;
   if (start.alreadyFinished && start.status === "pushed" && start.remoteId && start.pushId) {
     return { pushId: start.pushId, status: "pushed" as const, remoteId: start.remoteId };
@@ -490,7 +627,7 @@ export async function pushInvoiceToQbo(
   if (start.alreadyFinished && start.status === "push_failed") {
     throw new CommandError(start.error ?? "QuickBooks rejected the invoice; fix the mapping and choose corrected", 400);
   }
-  if (!start.pushId || !start.providerRequestId || !start.finishRequestId || !start.requestBody
+  if (!start.pushId || !start.finishRequestId || !start.requestBody
     || !start.entityType || !start.realmId || !start.connectionId) {
     throw new Error("QuickBooks push start was invalid");
   }
@@ -503,6 +640,25 @@ export async function pushInvoiceToQbo(
     tokens = await refreshQboCredentials(ctx, client, tokens);
     refreshed = true;
   }
+  if (start.taxInput) {
+    let decision: QboTaxDecision | string;
+    try {
+      decision = await invoiceTaxDecision(client, start.realmId, start.taxInput, tokens.accessToken, start.requestBody);
+    } catch (error) {
+      if (!(error instanceof QboHttpError && error.status === 401 && !refreshed)) {
+        throw new Error(sanitizeQboError(error, "invoice_tax"));
+      }
+      tokens = await refreshQboCredentials(ctx, client, tokens);
+      refreshed = true;
+      if (tokens.connectionId !== start.connectionId) throw new Error("QuickBooks is unavailable");
+      decision = await invoiceTaxDecision(client, start.realmId, start.taxInput, tokens.accessToken, start.requestBody)
+        .catch((cause: unknown) => { throw new Error(sanitizeQboError(cause, "invoice_tax_retry")); });
+    }
+    const frozen = await freezeQboPushTax(ctx, start.pushId, decision);
+    start.requestBody = frozen.requestBody;
+    start.providerRequestId = frozen.providerRequestId;
+  }
+  if (!start.providerRequestId) throw new Error("QuickBooks push start was invalid");
   if (!start.mayPost) {
     // A CommandError is MGR's own conflict advice; any other lookup failure may carry provider text.
     let stage = "invoice_reconcile";
@@ -551,10 +707,18 @@ export async function pushInvoiceToQbo(
     }
     throw new Error(sanitizeQboError({ name: "Error", status: created.status }, stage));
   }
-  return finishQboPush(ctx, {
+  // A different tax result still belongs to the created document. Link it
+  // before warning staff so a review can never turn into a second invoice.
+  const result = await finishQboPush(ctx, {
     pushId: start.pushId, finishRequestId: start.finishRequestId, status: "pushed",
     remoteId: created.remoteId, error: null, response: created.response,
   });
+  const body = JSON.parse(start.requestBody) as { TxnTaxDetail?: { TxnTaxCodeRef?: { value: string } } };
+  const requested = body.TxnTaxDetail?.TxnTaxCodeRef?.value;
+  if (requested && (requested !== created.taxCode || created.response.TotalTax === 0)) {
+    return { ...result, taxWarning: "QuickBooks created the document but did not confirm the expected sales tax. Review the rate and amount in QuickBooks before sending." };
+  }
+  return result;
 }
 
 type ReceiptBillStart = {
@@ -732,7 +896,8 @@ function qboTransactionResult(entity: unknown) {
     .map((key) => [key, row[key]]));
   const tax = asObject(row.TxnTaxDetail);
   if (tax && typeof tax.TotalTax === "number" && Number.isFinite(tax.TotalTax)) safe.TotalTax = tax.TotalTax;
-  return { ok: true as const, remoteId: row.Id, response: safe };
+  const taxCode = asObject(tax?.TxnTaxCodeRef)?.value;
+  return { ok: true as const, remoteId: row.Id, response: safe, ...(typeof taxCode === "string" ? { taxCode } : {}) };
 }
 
 export class QboOAuthClient {
@@ -794,8 +959,21 @@ export class QboOAuthClient {
    * name ("Beer:Pils" for a sub-item). Category items are left out because an
    * invoice line cannot use one. All-or-error, paged like queryCustomers.
    */
-  async queryItems(realmId: string, accessToken: string): Promise<QboRecord[]> {
+  async queryItems(realmId: string, accessToken: string): Promise<QboItem[]> {
     return this.queryAll(realmId, accessToken, "Item", "Active = true", parseItem);
+  }
+
+  /** Transaction tax groups with a sales rate: never the TAX/NON line markers, hidden codes, or codes whose only rates are for purchases. */
+  async queryTaxCodes(realmId: string, accessToken: string): Promise<QboRecord[]> {
+    return this.queryAll(realmId, accessToken, "TaxCode", "Active = true", raw => {
+      const row = asObject(raw);
+      if (!row || typeof row.Id !== "string" || !row.Id.trim()) throw new Error("QuickBooks tax code response was invalid");
+      const rates = asObject(row.SalesTaxRateList)?.TaxRateDetail;
+      if (row.Active !== true || row.Hidden === true || row.Taxable !== true || row.TaxGroup !== true
+        || row.Id === "NON" || row.Id === "TAX" || !Array.isArray(rates) || !rates.length) return null;
+      if (typeof row.Name !== "string" || !row.Name.trim()) throw new Error("QuickBooks tax code response was invalid");
+      return { id: row.Id, name: row.Name.trim() };
+    });
   }
 
   /**
@@ -803,7 +981,7 @@ export class QboOAuthClient {
    * each row with `parse`, which returns null for a row to leave out. Any HTTP,
    * shape or repeated-id failure rejects the whole read, never a partial list.
    */
-  private async queryAll<T extends { id: string }>(realmId: string, accessToken: string, entity: "Customer" | "Item", where: string, parse: (raw: unknown) => T | null): Promise<T[]> {
+  private async queryAll<T extends { id: string }>(realmId: string, accessToken: string, entity: "Customer" | "Item" | "TaxCode", where: string, parse: (raw: unknown) => T | null): Promise<T[]> {
     const invalid = () => new Error(`QuickBooks ${entity.toLowerCase()} response was invalid`);
     const rows: T[] = [];
     const seen = new Set<string>();
@@ -884,6 +1062,23 @@ export class QboOAuthClient {
     const customer = parseCustomer(payload.Customer);
     if (expectedId !== undefined && customer.id !== expectedId) throw invalidCustomer();
     return { ok: true, customer };
+  }
+
+  /** Read only the requested company's record. Never persist the customer or company response. */
+  async readTaxRecord(realmId: string, kind: "item" | "customer" | "preferences", id: string, accessToken: string) {
+    const path = kind === "preferences" ? kind : `${kind}/${encodeURIComponent(id)}`;
+    const url = new URL(`/v3/company/${encodeURIComponent(realmId)}/${path}`, this.config.apiBaseUrl);
+    url.searchParams.set("minorversion", ACCOUNTING_MINOR_VERSION);
+    const response = await this.request(url, {
+      method: "GET", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, redirect: "error",
+    });
+    if (!response.ok) throw new QboHttpError("QuickBooks tax lookup failed", response.status);
+    const payload = asObject(await response.json());
+    const record = asObject(payload?.[kind === "preferences" ? "Preferences" : kind === "item" ? "Item" : "Customer"]);
+    if (!record || payload?.Fault || (kind !== "preferences" && record.Id !== id)) {
+      throw new Error("QuickBooks tax response was invalid");
+    }
+    return record;
   }
 
   /** Confirms the token can read this realm's CompanyInfo; returns its CompanyName (trimmed), or null when blank. */
@@ -1287,13 +1482,13 @@ function parseCustomer(raw: unknown): QboCustomer {
 }
 
 /** An active Item as a picker record, or null for a Category (no invoice line can use one). */
-function parseItem(raw: unknown): QboRecord | null {
+function parseItem(raw: unknown): QboItem | null {
   const row = asObject(raw);
   const name = row?.FullyQualifiedName ?? row?.Name;
-  if (!row || typeof row.Id !== "string" || !row.Id.trim() || typeof name !== "string" || !name.trim() || typeof row.Type !== "string") {
+  if (!row || typeof row.Id !== "string" || !row.Id.trim() || typeof name !== "string" || !name.trim() || typeof row.Type !== "string" || typeof row.Active !== "boolean") {
     throw new Error("QuickBooks item response was invalid");
   }
-  return row.Type === "Category" ? null : { id: row.Id, name };
+  return row.Type === "Category" || !row.Active ? null : { id: row.Id, name, type: row.Type };
 }
 
 /** Fault fields safe to keep: code and Message only (Detail can echo customer data), length-capped; never headers or credentials. */
@@ -1330,15 +1525,23 @@ function meaningfulInvoiceContent(invoice: Record<string, unknown>) {
   field("DueDate", "dueDate");
   field("AllowOnlineACHPayment", "allowAch");
   field("AllowOnlineCreditCardPayment", "allowCard");
-  field("Line", "lines", lines.filter((line) => line && typeof line === "object"
-      && (line as Record<string, unknown>).DetailType === "SalesItemLineDetail").map((line) => {
-      const row = line as Record<string, unknown>;
-      const detail = row.SalesItemLineDetail as Record<string, unknown> | undefined;
-      return {
-        amount: row.Amount, description: row.Description, item: ref(detail?.ItemRef),
-        qty: detail?.Qty, unitPrice: detail?.UnitPrice,
-      };
-    }));
+  const salesLines = [];
+  const taxCodes = [];
+  for (const value of lines) {
+    const line = asObject(value);
+    if (line?.DetailType !== "SalesItemLineDetail") continue;
+    const detail = asObject(line.SalesItemLineDetail);
+    salesLines.push({
+      amount: line.Amount, description: line.Description, item: ref(detail?.ItemRef),
+      qty: detail?.Qty, unitPrice: detail?.UnitPrice,
+    });
+    taxCodes.push(ref(detail?.TaxCodeRef));
+  }
+  field("Line", "lines", salesLines);
+  // Compare only tax choices the saved request made. QuickBooks supplies NON even on legacy requests.
+  const code = ref(asObject(invoice.TxnTaxDetail)?.TxnTaxCodeRef);
+  if (code !== undefined) result.taxCode = code;
+  if (taxCodes.some(value => value !== undefined)) result.lineTaxCodes = taxCodes;
   return result;
 }
 

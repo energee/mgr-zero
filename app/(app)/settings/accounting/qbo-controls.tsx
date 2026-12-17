@@ -9,7 +9,7 @@ import { QboMappingView, QboMappingSheetView, type QboMappingKind, type QboPicke
 import { InvoiceAccountingActionsView } from "@/components/mgr/views/invoice-accounting";
 import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-form";
 import type { QboSyncStatus } from "@/lib/mgr/accounting-view";
-import { qboMappingVersion, type QboInvoiceAction, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
+import { qboMappingVersion, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
 import { toast } from "sonner";
 
 export function QboConnectionAction({ configured, reconnect = false }: { configured: boolean; reconnect?: boolean }) {
@@ -51,37 +51,51 @@ export function QboDisconnectAction({ connectionId }: { connectionId: string }) 
   </CommandForm>;
 }
 
-type MappingProps = { kind: QboMappingKind; localId?: string; label: string; currentId?: string | null; context?: "accounting" | "invoice" };
+type MappingProps = { kind: QboMappingKind; localId?: string; label: string; currentId?: string | null; context?: "accounting" | "invoice"; connectionId?: string; company?: string };
 export function QboMappingForm(props: MappingProps) {
-  return <QboMappingFields key={qboMappingVersion(props.currentId)} {...props} />;
+  return <QboMappingFields key={`${props.connectionId ?? ""}:${qboMappingVersion(props.currentId)}`} {...props} />;
 }
 
 /** Customer and item mappings pick from a live QuickBooks list, read each time
  *  the dialog opens (#1515); vendors and the purchase account keep typed IDs. */
 const PICKER_QUERY: Partial<Record<QboMappingKind, string>> = {
-  customer: "list_qbo_customers", item: "list_qbo_items", deposit: "list_qbo_items", one_way_fee: "list_qbo_items",
+  customer: "list_qbo_customers", beer_sales: "list_qbo_items", deposit: "list_qbo_items", one_way_fee: "list_qbo_items",
+};
+const MAPPING_COMMAND: Record<QboMappingKind, string> = {
+  customer: "set_qbo_customer_mapping",
+  beer_sales: "set_qbo_beer_sales_mapping",
+  deposit: "set_qbo_deposit_mapping",
+  one_way_fee: "set_qbo_one_way_fee_mapping",
+  vendor: "set_qbo_vendor_mapping",
+  purchase_account: "set_qbo_purchase_account",
 };
 
-function QboMappingFields({ kind, localId, label, currentId, context = "accounting" }: MappingProps) {
+function QboMappingFields({ kind, localId, label, currentId, context = "accounting", connectionId, company }: MappingProps) {
   const [remoteId, setRemoteId] = useState(currentId ?? "");
   const list = useCommandAction();
   const [options, setOptions] = useState<QboPicker["options"]>([]);
   const query = PICKER_QUERY[kind];
   const picker = query ? { options, loading: list.busy, error: list.error } : undefined;
-  const name = kind === "customer" ? "set_qbo_customer_mapping" : kind === "item" ? "set_qbo_item_mapping"
-    : kind === "vendor" ? "set_qbo_vendor_mapping" : kind === "purchase_account" ? "set_qbo_purchase_account"
-      : kind === "deposit" ? "set_qbo_deposit_mapping" : "set_qbo_one_way_fee_mapping";
-  const build = () => kind === "customer" ? { customerId: localId, qboCustomerId: remoteId.trim() }
-    : kind === "item" ? { skuId: localId, qboItemId: remoteId.trim() }
-      : kind === "vendor" ? { vendorId: localId, qboVendorId: remoteId.trim() }
-        : kind === "purchase_account" ? { qboAccountId: remoteId.trim() } : { qboItemId: remoteId.trim() };
-  const form = useCommandForm(name, { build, reset: () => setRemoteId(currentId ?? "") });
+  const build = () => {
+    const qboId = remoteId.trim();
+    switch (kind) {
+      case "customer": return { customerId: localId, qboCustomerId: qboId };
+      case "beer_sales": return { connectionId, qboItemId: qboId };
+      case "vendor": return { vendorId: localId, qboVendorId: qboId };
+      case "purchase_account": return { qboAccountId: qboId };
+      default: return { qboItemId: qboId };
+    }
+  };
+  const form = useCommandForm(MAPPING_COMMAND[kind], { build, reset: () => setRemoteId(currentId ?? "") });
   const openChange = (open: boolean) => {
     form.setOpen(open);
-    if (open && query) void list.run(query, {}, data => setOptions(data as QboPicker["options"]), { durable: false, refresh: false });
+    if (open && query) {
+      setOptions([]);
+      void list.run(query, kind === "beer_sales" ? { beerSales: true } : {}, data => setOptions(data as QboPicker["options"]), { durable: false, refresh: false });
+    }
   };
   return <QboMappingSheetView open={form.open} onOpenChange={openChange} context={context} currentId={currentId}>
-    <QboMappingView kind={kind} label={label} value={remoteId} onChange={setRemoteId} onSubmit={form.submit} busy={form.submitting} error={form.error} companyConflict={context === "accounting"} picker={picker} />
+    <QboMappingView kind={kind} label={label} currentId={currentId} company={company} value={remoteId} onChange={setRemoteId} onSubmit={form.submit} busy={form.submitting} error={form.error} companyConflict={context === "accounting"} picker={picker} />
   </QboMappingSheetView>;
 }
 
@@ -95,16 +109,41 @@ export function QboSyncButton({ status, disabled = false }: { status?: QboSyncSt
   return <QboSyncView status={status} disabled={disabled} busy={action.busy} error={action.error} onSync={() => void sync()} />;
 }
 
-export function QboInvoiceActions({ invoiceId, invoiceLabel, actions }: { invoiceId: string; invoiceLabel: string; actions: QboInvoiceAction[] }) {
+export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions }: { invoiceId: string; invoiceLabel: string; kind: "invoice" | "credit_memo"; actions: QboInvoiceAction[] }) {
   const commandAction = useCommandAction();
   const [reason, setReason] = useState("");
   const [pendingPush, setPendingPush] = useState<QboRemoteCreateAction | null>(null);
+  const lookup = useCommandAction();
+  const [preview, setPreview] = useState<QboInvoiceTax | null>(null);
+  const [code, setCode] = useState("");
+  const router = useRouter();
   const writeOff = useCommandForm("write_off_invoice", { build: () => ({ invoiceId, reason }), reset: () => setReason("") });
-  const push = async (action: QboRemoteCreateAction) => {
-    const newAttemptReason = action === "corrected_push" ? "corrected" : action === "repush" ? "remote_deleted" : undefined;
-    if (await commandAction.run("push_invoice_to_qbo", { invoiceId, ...(newAttemptReason ? { newAttemptReason } : {}) }, undefined, { target: invoiceId })) setPendingPush(null);
+  const input = (action: QboRemoteCreateAction) => ({
+    invoiceId, newAttemptReason: action === "corrected_push" ? "corrected" : action === "repush" ? "remote_deleted" : undefined,
+  });
+  const onPending = (next: QboRemoteCreateAction | null) => {
+    if (commandAction.busy || (next && lookup.busy)) return;
+    setPendingPush(next);
+    commandAction.setError(null);
+    lookup.setError(null);
+    setCode("");
+    setPreview(null);
+    if (next && next !== "retry") {
+      void lookup.run("get_qbo_invoice_tax", input(next), data => setPreview(data as QboInvoiceTax), { durable: false, refresh: false });
+    }
   };
-  return <InvoiceAccountingActionsView invoiceLabel={invoiceLabel} actions={actions} mappingHref={`/invoices/${invoiceId}/mapping`}
-    push={{ pending: pendingPush, onPending: next => { setPendingPush(next); commandAction.setError(null); }, busy: commandAction.busy, error: commandAction.error, onConfirm: action => void push(action) }}
+  const push = async (action: QboRemoteCreateAction) => {
+    const rates = preview?.rates;
+    const salesTax = rates && { realmId: rates.realmId, customerRef: rates.customerRef, code };
+    const ok = await commandAction.run("push_invoice_to_qbo", { ...input(action), salesTax }, data => {
+      const { taxWarning } = data as { taxWarning?: string };
+      if (taxWarning) toast.warning(taxWarning, { duration: Infinity, closeButton: true });
+    }, { target: invoiceId });
+    if (ok) setPendingPush(null);
+    else router.refresh(); // A rejected or uncertain push changes which attempt is allowed next.
+  };
+  return <InvoiceAccountingActionsView invoiceLabel={invoiceLabel} kind={kind} actions={actions} mappingHref={`/invoices/${invoiceId}/mapping`}
+    push={{ pending: pendingPush, onPending, busy: commandAction.busy, error: commandAction.error ?? lookup.error, onConfirm: action => void push(action),
+      tax: pendingPush === "retry" ? undefined : { preview, loading: lookup.busy, code, onChange: setCode } }}
     writeOff={{ open: writeOff.open, onOpenChange: writeOff.setOpen, reason, onReasonChange: setReason, busy: writeOff.submitting, error: writeOff.error, onSubmit: writeOff.submit }} />;
 }
