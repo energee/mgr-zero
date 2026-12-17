@@ -5,6 +5,7 @@ import type { EmptyState } from "@/lib/mgr/empty-state";
 import { plural } from "@/lib/mgr/plural";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import type { BinMoveStock } from "@/lib/commands/inventory";
+import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type LocationBinsRowView = {
   key: string;
@@ -39,6 +40,19 @@ export type LocationBinsSnapshot = {
 };
 
 type BinStock = Pick<BinMoveStock, "bin_id" | "kind" | "name" | "keg_size" | "lot_code" | "qty" | "unit">;
+
+/** Why Move stock is withheld, or null. `selected` is the chosen stock in its source bin. The database refuses a
+ *  move larger than that bin holds (#451); the form stops it first with the same bound. */
+export function moveStockReason(selected: Pick<BinMoveStock, "bin_id" | "kind" | "qty" | "unit"> | undefined, value: MoveStockValue): string | null {
+  const amount = Number(value.qty);
+  const missing: string[] = [];
+  if (!selected) missing.push("the stock to move");
+  if (!value.toBinId || value.toBinId === selected?.bin_id) missing.push("a destination bin");
+  if (!(amount > 0 && Number.isFinite(amount))) missing.push("a quantity above zero");
+  else if (selected && amount > Number(selected.qty)) missing.push(`a quantity of ${selected.qty} ${selected.unit} or less`);
+  else if (selected?.kind === "keg" && !Number.isInteger(amount)) missing.push("a whole number of kegs");
+  return submitReason(missing);
+}
 
 /** Which of a stock's units a bin row means: a keg size, a lot, or untracked stock. Move stock's picker names it the same way. */
 export const binStockIdentity = (s: Pick<BinMoveStock, "kind" | "keg_size" | "lot_code">) =>

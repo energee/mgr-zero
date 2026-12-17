@@ -1,6 +1,6 @@
 "use client";
 
-import { binSourceOptions, hasPackagingMaterials, materialQty, materialRowDetail, packagingCorrectionReady, sourceOfBin, unsourcedRequirements } from "@/lib/mgr/packaging-actuals";
+import { binSourceOptions, hasPackagingMaterials, materialQty, materialRowDetail, packagingCorrectionReason, sourceOfBin, unsourcedRequirements } from "@/lib/mgr/packaging-actuals";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { formatDate } from "@/lib/date-format";
@@ -89,18 +89,18 @@ export function PackagingMaterialHistory({ records, timeZone }: { records: Packa
   </section>) : E.info("This run closed before confirmed material records were available.")}</>;
 }
 
-export function PackagingMaterialCorrection({ plan, rows, locations, bins, reason, disabled, ready, retry, onReason, onChange, onAdd, onRemove, onSubmit, messages }: {
+export function PackagingMaterialCorrection({ plan, rows, locations, bins, reason, disabled, retry, needs = packagingCorrectionReason(reason, rows, plan), onReason, onChange, onAdd, onRemove, onSubmit, messages }: {
   plan: PackagingClosePlan; rows: PackagingActualDraft[]; locations: { id: string; name: string }[]; bins: { id: string; location_id: string; name: string }[];
-  reason: string; disabled?: boolean; ready?: boolean; retry?: boolean; onReason?: (value: string) => void;
+  reason: string; disabled?: boolean; needs?: string | null; retry?: boolean; onReason?: (value: string) => void;
   onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
 }) {
-  const maySubmit = ready ?? packagingCorrectionReady(reason, rows, plan);
   return <section className="flex flex-col gap-3">
     {E.ttl("Correct material actuals")}
     {E.info("Corrections preserve the original record, reverse its material movements and record replacements. Finished outputs and tank draw stay unchanged. Downstream stock use, a completed batch or a filed report prevents correction.")}
     {E.edit("Correction reason", reason, "text", undefined, { required: true, disabled, onChange: onReason })}
     <PackagingMaterialActuals plan={plan} rows={rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={onChange} onAdd={onAdd} onRemove={onRemove} />
     {messages}
-    <Button type="button" disabled={!maySubmit || (disabled && !retry)} onClick={onSubmit}>{retry ? "Retry unchanged correction" : "Correct material actuals"}</Button>
+    {retry ? <Button type="button" onClick={onSubmit}>Retry unchanged correction</Button>
+      : E.submit("Correct material actuals", { type: "button", reason: needs, disabled, onClick: onSubmit })}
   </section>;
 }

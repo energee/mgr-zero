@@ -1,5 +1,6 @@
 import { fromTicks, isNumber, MATERIAL_QTY_MAX, toTicks } from "./quantity-input";
 import { materialSourceKey, restoreSources } from "./material-source";
+import { submitReason } from "./submit-reason";
 
 export type PackagingMaterial = { id: string; name: string; unit: string; lotTracked: boolean };
 export type PackagingActualDraft = {
@@ -87,8 +88,13 @@ export const patchActual = (rows: PackagingActualDraft[], key: string, patch: Pa
 export const removeActual = (rows: PackagingActualDraft[], key: string) => rows.filter(row => row.key !== key);
 
 /** A correction needs a reason and a complete set of replacement actuals against its restored plan. */
-export const packagingCorrectionReady = (reason: string, rows: PackagingActualDraft[], plan: PackagingClosePlan) =>
-  reason.trim() !== "" && packagingActualsReady(rows, plan.materials, plan.planned.map(row => row.materialId), plan.sources);
+export function packagingCorrectionReason(reason: string, rows: PackagingActualDraft[], plan: PackagingClosePlan) {
+  const complete = packagingActualsReady(rows, plan.materials, plan.planned.map(row => row.materialId), plan.sources);
+  return submitReason([
+    ...(reason.trim() ? [] : ["a correction reason"]),
+    ...(complete ? [] : ["complete material actuals within source stock for every planned material"]),
+  ]);
+}
 
 /** Suggest FEFO sources, retaining unmet planned quantity visibly for review. */
 export function suggestedPackagingActuals(plan: Pick<PackagingClosePlan, "planned" | "sources">): PackagingActualDraft[] {
