@@ -39,7 +39,9 @@ function restrictedContent(finding, verdict) {
   const explanation = `${attempt} ${reason}`;
   if (/\b(?:authorization|RLS)\b/i.test(explanation) &&
       /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i.test(explanation)) return true;
-  const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)|(?:scoping|isolation) comes from RLS)\b/gi;
+  // Require a complete equivalence clause. A prefix before a qualification
+  // ("RLS in A, but B ...") is not an assertion of equivalence.
+  const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)(?:, and the lookup is identical)?|(?:scoping|isolation) comes from RLS(?: rather than a per-caller filter)?)(?=\.(?:\s|$)|$)/gi;
   return sensitivePattern.test(JSON.stringify([finding, { ...verdict, refutation: proof },
     attempt.replace(/\bdifferent authorization(?=,| or )/gi, "").replace(neutral, ""), reason.replace(neutral, "")]));
 }
@@ -117,10 +119,11 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
     const sortedPaths = [...finding.paths].sort();
     const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan.evidence?.duplicates ?? []) : finding.concept;
-    const id = createHash("sha256").update(JSON.stringify([finding.rule, anchor, sortedPaths])).digest("hex");
+    const identity = key => createHash("sha256").update(JSON.stringify([finding.rule, key, sortedPaths])).digest("hex");
+    const id = identity(anchor);
     requireValue(!ids.has(id), "duplicate finding identity");
     ids.add(id);
-    return { ...finding, id, paths: sortedPaths };
+    return { ...finding, id, ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }), paths: sortedPaths };
   });
   requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
   const verdicts = new Map();

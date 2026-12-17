@@ -74,6 +74,14 @@ describe("dreaming issue publishing", () => {
     expect(writes(gh)).toEqual([]);
   });
 
+  it("recognizes a bot marker from before source fingerprints without creating a second issue", () => {
+    const prior = "9".repeat(64);
+    const gh = client({ issues: [{ number: 18, title: "Changed title", body: marker(prior), author: bot }] });
+    const candidate = { ...finding(), conceptId: prior };
+    expect(run(gh, [candidate])).toEqual({ [candidate.id]: 18 });
+    expect(writes(gh)).toEqual([]);
+  });
+
   it("matches a differently titled human issue about the same concept", () => {
     const gh = client({ issues: [{ number: 15, title: "Order access leaks tenant data", state: "OPEN", labels: confirmed }] });
     expect(run(gh)).toEqual({ [finding().id]: 15 });

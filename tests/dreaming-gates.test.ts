@@ -219,6 +219,7 @@ describe("dreaming evidence gates", () => {
       expect(privateReview()).toBe(false);
     }
     for (const reason of ["RLS is off.", "Same authorization but leaks records.", "RLS applies to both but is bypassed.",
+      "Tenant scoping comes from RLS in a.ts, but b.ts runs as the admin client so other breweries' rows are returned.",
       "Authorization is incomplete.", "Same authorization; private key exposed."]) {
       review.refutation.reason = reason;
       expect(privateReview()).toBe(true);
