@@ -8,8 +8,8 @@
         "@ai-sdk/react": "4.0.201",
         "@ai-sdk/typesafe-ai": "3.0.51",
         "@base-ui/react": "^1.9.0",
-        "@chat-adapter/slack": "^4.47.0",
-        "@chat-adapter/state-pg": "^4.47.0",
+        "@chat-adapter/slack": "^4.49.0",
+        "@chat-adapter/state-pg": "^4.49.0",
         "@hugeicons/core-free-icons": "^4.5.0",
         "@hugeicons/react": "^1.1.11",
         "@lobehub/icons": "^6.21.0",
@@ -20,7 +20,7 @@
         "@tanstack/react-table": "9.3.1",
         "@vercel/speed-insights": "2.1.1",
         "ai": "7.1.5",
-        "chat": "^4.47.0",
+        "chat": "^4.49.0",
         "class-variance-authority": "^0.7.1",
         "cmdk": "^1.1.1",
         "cn": "0.5.2",
@@ -170,13 +170,13 @@
 
     "@cacheable/utils": ["@cacheable/utils@2.5.0", "", { "dependencies": { "hashery": "^1.5.1", "keyv": "^5.6.0" } }, "sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA=="],
 
-    "@chat-adapter/catalog": ["@chat-adapter/catalog@4.47.0", "", {}, "sha512-9Pm8JQX2IYJZWkDNpLla0l32KZEFPRFHlQJbLKqNvIDn4PyhOuvyNAymBHf37WHAx7BSgApAlxZ0C1k8Uo54RQ=="],
+    "@chat-adapter/catalog": ["@chat-adapter/catalog@4.49.0", "", {}, "sha512-YGKiOb9MQRq4sT6IUm9faAsjTO2Aj8SYJb76eXbLUDWvHzOD4R8XA5n3Ve70gaBAA+tLksMuB7qRGNXMl4vB4g=="],
 
-    "@chat-adapter/shared": ["@chat-adapter/shared@4.47.0", "", { "dependencies": { "chat": "4.47.0" } }, "sha512-5KXLVnkLODw0VM4rOD4cfHqYMXGiNPvshBHLNtmNxQnUOuptznOxyOI+NabuZqjfLa5dg8GtjPay7J2ZkuJpHg=="],
+    "@chat-adapter/shared": ["@chat-adapter/shared@4.49.0", "", { "dependencies": { "chat": "4.49.0" } }, "sha512-Y4gkgNyup9elR4vu4ALzOgKmUR9G3l7FfF4lnF+xiTdW8+z78lS/UhtOcoAFsl5lT1wHVnyPwBoAlK153ON6Hg=="],
 
-    "@chat-adapter/slack": ["@chat-adapter/slack@4.47.0", "", { "dependencies": { "@chat-adapter/shared": "4.47.0", "@slack/socket-mode": "^2.0.5", "@slack/web-api": "^7.18.0", "chat": "4.47.0" } }, "sha512-Cw8PbMpVGLdrFKtKqNQs3SVM69ns5OoefXv3nleY9lW3aZr482ULznb3bzA6tMn6gnCteEEeQFcPsn55XFVc2Q=="],
+    "@chat-adapter/slack": ["@chat-adapter/slack@4.49.0", "", { "dependencies": { "@chat-adapter/shared": "4.49.0", "@slack/socket-mode": "^2.0.5", "@slack/web-api": "^7.18.0", "chat": "4.49.0" } }, "sha512-/Fe2RK4GpjaUdZ1d1eA/BBRPAKOQulcXYnfW+AOYH+FJQ7fQjJcf+nfbqrTmowp3u7vFEcz3sXStlUGIXWi+/g=="],
 
-    "@chat-adapter/state-pg": ["@chat-adapter/state-pg@4.47.0", "", { "dependencies": { "chat": "4.47.0", "pg": "^8.20.0" } }, "sha512-eNxL0LAUwmAunOZGDFr8c2WPx8WP7vp7znebV98edY4ijzMIrX5qfgqHUZh32y/0wkDEHnBcFuQOlqwS00mtsA=="],
+    "@chat-adapter/state-pg": ["@chat-adapter/state-pg@4.49.0", "", { "dependencies": { "chat": "4.49.0", "pg": "^8.20.0" } }, "sha512-oVlte1heLBQZaFwCN5XJfPvbOSxEsWV8XaVE4g4FRSRxrdFF+h1jkOlO5+vsT7qXCrd65J/HC77pff5/hAt6IQ=="],
 
     "@date-fns/tz": ["@date-fns/tz@1.5.0", "", {}, "sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg=="],
 
@@ -1054,7 +1054,7 @@
 
     "character-reference-invalid": ["character-reference-invalid@2.0.1", "", {}, "sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw=="],
 
-    "chat": ["chat@4.47.0", "", { "dependencies": { "@chat-adapter/catalog": "4.47.0", "@workflow/serde": "4.1.0-beta.2", "mdast-util-to-string": "^4.0.0", "remark-gfm": "^4.0.0", "remark-parse": "^11.0.0", "remark-stringify": "^11.0.0", "remend": "^1.2.1", "unified": "^11.0.5" }, "peerDependencies": { "ai": "^6.0.182 || ^7.0.0", "workflow": "^5.0.0-beta.35", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["ai", "workflow", "zod"] }, "sha512-cjLPQh+T4Eck6T8lJxxpXM4ZiGYS1N2/DbNguNhb8SN++JI5EAHzZOuBDA21MeUJ3g9Q6Yw4+ulD4K/2Ewe+OA=="],
+    "chat": ["chat@4.49.0", "", { "dependencies": { "@chat-adapter/catalog": "4.49.0", "@workflow/serde": "4.1.0-beta.2", "mdast-util-to-string": "^4.0.0", "remark-gfm": "^4.0.0", "remark-parse": "^11.0.0", "remark-stringify": "^11.0.0", "remend": "^1.2.1", "unified": "^11.0.5" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0", "ai": "^6.0.182 || ^7.0.0", "workflow": "^5.0.0-beta.35", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["@opentelemetry/api", "ai", "workflow", "zod"] }, "sha512-fclfeDwKFdfEtm/z8ODjrvfcUI4iKbdm3xLPf5b9bYAE8lrN2Zm0e1x9Yp5Tm5ygAa0M1qPRL/5hthrsYPg/bw=="],
 
     "chroma-js": ["chroma-js@3.2.0", "", {}, "sha512-os/OippSlX1RlWWr+QDPcGUZs0uoqr32urfxESG9U93lhUfbnlyckte84Q8P1UQY/qth983AS1JONKmLS4T0nw=="],
 
@@ -2006,7 +2006,7 @@
 
     "remark-stringify": ["remark-stringify@11.0.0", "", { "dependencies": { "@types/mdast": "^4.0.0", "mdast-util-to-markdown": "^2.0.0", "unified": "^11.0.0" } }, "sha512-1OSmLd3awB/t8qdoEOMazZkNsfVTeY4fTsgzcQFdXNq8ToTN4ZGwrMnlda4K6smTFKD+GRV6O48i6Z4iKgPPpw=="],
 
-    "remend": ["remend@1.5.1", "", {}, "sha512-Mvum2BFoAlLukpqIb5bCzzvjdNQk4w9OasdKEUuVkXTEPlWpiN3pRCbbSgOXWZIxbQFB16YL/s4D7PMnQ3oU5Q=="],
+    "remend": ["remend@1.5.2", "", {}, "sha512-2WiKnYfBzVqBYDAKWjkJ1Fpb4RUpI7peLFGAj30RYDuBB9dlU0pQJCf9lVuijpVCWtDYTgg3c6cuwUqk53qRuw=="],
 
     "require-from-string": ["require-from-string@2.0.2", "", {}, "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="],
 
@@ -2731,8 +2731,6 @@
     "split-string/extend-shallow": ["extend-shallow@3.0.2", "", { "dependencies": { "assign-symbols": "^1.0.0", "is-extendable": "^1.0.1" } }, "sha512-BwY5b5Ql4+qZoefgMj2NUmx+tehVTH/Kf4k1ZEtOHNFcm2wSxMRo992l6X3TIgni2eZVTZ85xMOjF31fwZAj6Q=="],
 
     "streamdown/hast-util-to-jsx-runtime": ["hast-util-to-jsx-runtime@2.3.7", "", { "dependencies": { "@types/estree": "^1.0.0", "@types/hast": "^3.0.0", "@types/unist": "^3.0.0", "comma-separated-tokens": "^2.0.0", "devlop": "^1.0.0", "estree-util-is-identifier-name": "^3.0.0", "hast-util-whitespace": "^3.0.0", "mdast-util-mdx-expression": "^2.0.0", "mdast-util-mdx-jsx": "^3.0.0", "mdast-util-mdxjs-esm": "^2.0.0", "property-information": "^7.0.0", "space-separated-tokens": "^2.0.0", "style-to-object": "^2.0.0", "unist-util-position": "^5.0.0", "vfile-message": "^4.0.0" } }, "sha512-F7DNV2NMcTxA4GqPVHnXzX+mpoPHAIY9rJAVH3CZ1FdBZOcBUEjUuvMkMpHVs/sicEtznh9tMGj5WUR9S4E2rg=="],
-
-    "streamdown/remend": ["remend@1.5.2", "", {}, "sha512-2WiKnYfBzVqBYDAKWjkJ1Fpb4RUpI7peLFGAj30RYDuBB9dlU0pQJCf9lVuijpVCWtDYTgg3c6cuwUqk53qRuw=="],
 
     "streamdown/unist-util-visit": ["unist-util-visit@5.2.0", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-is": "^6.0.0", "unist-util-visit-parents": "^6.1.0" } }, "sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ=="],
 
