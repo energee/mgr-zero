@@ -33,14 +33,14 @@ it("leaves the note out of a list's latest reading and keeps it on Vessel detail
 it("gives a tank its current ABV and attenuation from the batch's first gravity and the tank's newest gravity", () => {
   const latest = { id: "latest", at: "2026-09-29T12:00:00Z", temp_f: 68, gravity_plato: 5 as number | null, ph: null, note: null };
   const noGravity = { id: "batch", batch_no: 1, planned_on: "2026-09-27", planned_bbl: 10, brewed_on: "2026-09-27", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1",
-    active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: latest, recent_gravity: [{ id: "latest", at: latest.at, gravity_plato: 5 }] }] };
+    active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: latest, current_gravity: { id: "latest", gravity_plato: 5 } as { id: string; gravity_plato: number } | null }] };
   const batch = { ...noGravity, og_reading: { id: "og", gravity_plato: 20 } };
   const tank = (row: typeof batch | typeof noGravity) => batchesFromQuery([row]).active![0].readings![0];
   expect(tank(batch)).toMatchObject({ abv: "8.9%", attenuation: "76%" });
   // One gravity reading is the OG alone: nothing has fermented yet, so there is no figure.
   expect(tank({ ...batch, og_reading: { id: "latest", gravity_plato: 5 } })).not.toHaveProperty("abv");
   // A tank with no gravity reading, and a batch with no gravity reading, give none either.
-  expect(tank({ ...batch, active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: { ...latest, gravity_plato: null }, recent_gravity: [] }] })).not.toHaveProperty("attenuation");
+  expect(tank({ ...batch, active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: { ...latest, gravity_plato: null }, current_gravity: null }] })).not.toHaveProperty("attenuation");
   expect(tank(noGravity)).not.toHaveProperty("abv");
 });
 
@@ -68,6 +68,6 @@ it("figures ABV from the newest gravity reading, so a later temperature check do
   const batch = { id: "batch", batch_no: 1, planned_on: "2026-09-20", planned_bbl: 10, brewed_on: "2026-09-20", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1",
     og_reading: { id: "og", gravity_plato: 15 }, active_occupancies: [{ id: "first", vessel_name: "FV1",
       latest_reading: { id: "temp", at: "2026-09-29T12:00:00Z", temp_f: 34, gravity_plato: null, ph: null, note: null },
-      recent_gravity: [gravity("2026-09-28T12:00:00Z", 3), gravity("2026-09-27T12:00:00Z", 3.1)] }] };
+      current_gravity: gravity("2026-09-28T12:00:00Z", 3), recent_gravity: [gravity("2026-09-28T12:00:00Z", 3), gravity("2026-09-27T12:00:00Z", 3.1)] }] };
   expect(batchesFromQuery([batch]).active?.[0].readings?.[0]).toMatchObject({ abv: expect.stringMatching(/^\d+\.\d%$/), attenuation: expect.stringMatching(/%$/), state: "Finished" });
 });

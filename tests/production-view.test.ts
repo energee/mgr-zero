@@ -884,14 +884,20 @@ describe("cellar readings (#700)", () => {
     const reading = { id: "r1", at: "2026-09-01T15:00:00Z", temp_f: 66, gravity_plato: 4.5, ph: null, note: null };
     const readings = cellarReadings([
       { og_reading: { id: "og", gravity_plato: 15 }, active_occupancies: [
-        { id: "o1", latest_reading: reading, recent_gravity: [{ id: "r1", at: reading.at, gravity_plato: 4.5 }] },
-        { id: "o2", latest_reading: null },
-        { id: "o3", latest_reading: { ...reading, id: "og" }, recent_gravity: [{ id: "og", at: reading.at, gravity_plato: 15 }] },
+        { id: "o1", latest_reading: reading, current_gravity: { id: "r1", gravity_plato: 4.5 } },
+        { id: "o2", latest_reading: null, current_gravity: null },
+        { id: "o3", latest_reading: { ...reading, id: "og" }, current_gravity: { id: "og", gravity_plato: 15 } },
       ] },
+      // A brite never read: list_batches hands it the gravity its batch reached in the fermenter.
+      { og_reading: { id: "og2", gravity_plato: 15 }, active_occupancies: [{ id: "o4", latest_reading: null, current_gravity: { id: "r2", gravity_plato: 4.5 } }] },
       { active_occupancies: [] },
     ]);
-    // A tank with no reading has no entry: an unlinked tile says "No readings yet", a linked one only Add reading.
-    expect(Object.keys(readings)).toEqual(["o1", "o3"]);
+    // A tank with no reading and no ABV has no entry: an unlinked tile says "No readings yet", a linked one only Add reading.
+    expect(Object.keys(readings)).toEqual(["o1", "o3", "o4"]);
+    // The never-read brite shows its batch's ABV, but was not read today: it has no reading time of its own.
+    expect(readings.o4).toEqual({ text: readings.o1.text, at: undefined });
+    const brite = toCellarMapViewProps([{ id: "v4", name: "BT1", kind: "brite" as const, capacity_bbl: 10 }], [{ vessel_id: "v4", occupancy_id: "o4", brand_name: null, started_at: "2026-09-01T12:00:00Z", bbl: 2 }], readings, {}, undefined, "UTC", new Date(reading.at)).tiles[0];
+    expect(brite).toMatchObject({ reading: readings.o1.text, readToday: false });
     // The tile says ABV and nothing else: values, age and Fermenting/Finished live on Batches and Vessel detail.
     expect(readings.o1).toEqual({ text: expect.any(String), at: reading.at });
     expect(readings.o1.text).toMatch(/^\d+\.\d% ABV$/);

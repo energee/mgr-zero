@@ -854,18 +854,29 @@ async function gravityReadings(ctx: Ctx, batchIds: string[], last = false) {
 }
 
 /** Only brewed, unfinished batches need occupancy reads. History has no current vessels.
- *  With readings, each of those batches also carries og_reading, null when it has no gravity reading. */
+ *  With readings, each of those batches also carries og_reading, null when it has no gravity reading, and each of
+ *  its tanks carries current_gravity, the gravity its ABV so far is measured to: the tank's own newest gravity
+ *  reading. Gravity is read in the fermenter and rarely in the brite, so a tank with none of its own takes the
+ *  batch's newest one, but only as the batch's one open tank: tanks holding a split batch can differ. */
 async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], readings = false) {
   const activeIds = batches.filter(b => b.brewed_on && !b.closed_at && !b.cancelled_at).map(b => b.id);
-  const [vessels, ogs] = await Promise.all([openVessels(ctx, activeIds, readings), readings ? gravityReadings(ctx, activeIds) : undefined]);
-  return batches.map(({ brand, recipe_version, ...batch }) => ({
-    ...batch,
-    ...(ogs && activeIds.includes(batch.id) && { og_reading: ogs.get(batch.id) ?? null }),
-    brand_name: brand?.name ?? null,
-    recipe_name: recipe_version?.recipe ? recipeTitle(recipe_version.recipe) : null,
-    vessel_name: vessels.get(batch.id)?.map(v => v.vessel_name).join(", ") || null,
-    active_occupancies: vessels.get(batch.id) ?? [],
-  }));
+  const [vessels, ogs, newest] = await Promise.all([openVessels(ctx, activeIds, readings),
+    readings ? gravityReadings(ctx, activeIds) : undefined, readings ? gravityReadings(ctx, activeIds, true) : undefined]);
+  return batches.map(({ brand, recipe_version, ...batch }) => {
+    const open = vessels.get(batch.id) ?? [];
+    const carried = open.length === 1 ? newest?.get(batch.id) : undefined;
+    return {
+      ...batch,
+      ...(ogs && activeIds.includes(batch.id) && { og_reading: ogs.get(batch.id) ?? null }),
+      brand_name: brand?.name ?? null,
+      recipe_name: recipe_version?.recipe ? recipeTitle(recipe_version.recipe) : null,
+      vessel_name: open.map(v => v.vessel_name).join(", ") || null,
+      active_occupancies: newest ? open.map(v => {
+        const [own] = v.recent_gravity ?? [];
+        return { ...v, current_gravity: own ? { id: own.id, gravity_plato: own.gravity_plato } : carried ?? null };
+      }) : open,
+    };
+  });
 }
 
 // The open occupancies (ended_at is null) are where a batch physically is; the
@@ -915,9 +926,9 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
 }
 
 defineQuery({
-  name: "list_batches", description: "Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
+  name: "list_batches", description: "Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or the batch's newest when it has none and is the batch's only open occupancy; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
   input: z.object({
-    readings: z.boolean().optional().describe("Add each active occupancy's latest fermentation reading and last two gravity readings, and each active batch's first gravity reading"),
+    readings: z.boolean().optional().describe("Add each active occupancy's latest fermentation reading, last two gravity readings and current gravity, and each active batch's first gravity reading"),
     open: z.boolean().optional().describe("True keeps brewed, unclosed batches; false keeps unstarted plans; omitted returns both"),
   }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
