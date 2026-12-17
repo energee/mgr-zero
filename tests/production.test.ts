@@ -755,8 +755,8 @@ describe("a batch split across tanks", () => {
   });
 
   // Gravity is read in the fermenter, rarely in the brite: a tank never read takes the batch's newest gravity
-  // from before the beer reached it. A reading taken later in the tank it left describes other beer.
-  it("gives a tank with no gravity reading the batch's newest one from before the beer reached it", async () => {
+  // from before beer last came into it. A reading taken after that in the tank it left describes other beer.
+  it("gives a tank with no gravity reading the batch's newest one from before beer last came into it", async () => {
     const fv = (await runCommand("upsert_vessel", { name: `FV-MOVE ${crypto.randomUUID()}`, kind: "fermenter", capacityBbl: 30 }, owner)) as { id: string; name: string };
     const bt = (await runCommand("upsert_vessel", { name: `BT-MOVE ${crypto.randomUUID()}`, kind: "brite", capacityBbl: 30 }, owner)) as { id: string; name: string };
     const batch = (await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 20 }, ctx)) as { id: string };
@@ -771,9 +771,11 @@ describe("a batch split across tanks", () => {
     // The fermenter is read again after the split: the brite keeps the gravity its beer left with.
     await runCommand("record_fermentation_reading", { occupancyId: brew.occupancy.id, at: new Date().toISOString(), tempF: 68, gravityPlato: 4 }, ctx);
     expect(await tanks()).toEqual([[fv.name, 4], [bt.name, 5]]);
+    // The rest follows it in: the brite now holds beer that left at the later gravity.
     await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: bt.id, volumeBbl: 15 }, ctx);
-    expect(await tanks()).toEqual([[bt.name, 5]]);
+    expect(await tanks()).toEqual([[bt.name, 4]]);
     expect((await listed()).og_reading).toMatchObject({ gravity_plato: 15 });
+    expect((await listed()).active_occupancies[0]).not.toHaveProperty("arrived_at");
   });
 });
 
