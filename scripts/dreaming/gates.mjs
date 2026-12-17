@@ -69,7 +69,11 @@ function duplicateAnchor(finding, plan) {
         "DUP_QUERY: classify repeated projections as DUP-004");
     }
     if (finding.paths.every(path => hits.some(e => e.path === path))) {
-      matches.push({ hash: group.hash, paths: [...new Set(hits.map(hit => hit.path))].sort() });
+      // Any two pairs from three sites share a copy. Four sites can describe
+      // disjoint obligations, so keep the cited paths in that case.
+      const trio = group.functions.length === 3 && group.functions[0].name === "literal-list";
+      const sites = trio ? group.functions : hits;
+      matches.push({ hash: group.hash, paths: [...new Set(sites.map(site => site.path))].sort(), trio });
     }
   }
   if (matches.length === 1) return matches[0];
@@ -140,12 +144,15 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.
     const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
+    // Recognize historical two-copy markers without inventing evidence for the third site.
+    const pairIds = anchor.trio && anchor.paths.length === 3
+      ? anchor.paths.map(omit => identity(anchor.hash, "DUP", anchor.paths.filter(path => path !== omit))) : [];
     // Keep independent verdicts for different classifications of the same copies.
     // The agreement pass compares them before allowing publication.
     const classification = `${finding.rule}:${id}`;
     requireValue(!ids.has(classification), "duplicate finding identity");
     ids.add(classification);
-    return { ...finding, id, paths: sortedPaths,
+    return { ...finding, id, paths: sortedPaths, ...(pairIds.length && { pairIds }),
       ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
       ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });

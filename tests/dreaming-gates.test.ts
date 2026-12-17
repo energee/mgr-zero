@@ -215,6 +215,33 @@ describe("dreaming evidence gates", () => {
     expect([first.severity, second.severity]).toEqual(["P3", "P4"]);
   });
 
+  it("matches overlapping list reports without inventing evidence or collapsing disjoint pairs", () => {
+    const input = fixture();
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-002";
+    const paths = ["options.js", "sizes.js", "colors.js", "caller.js"];
+    const lines = citations({ head, targets: paths }, cwd);
+    const sites = paths.map(path => ({ path, line: 1, name: "literal-list" }));
+    const group = { hash: "shared-list", functions: sites.slice(0, 2) };
+    const plan = { ...input.plan, inventory: paths, targets: paths, evidence: { duplicates: [group] } };
+    input.investigation.inspected = input.verification.inspected = paths;
+    const check = (copies: string[]) => {
+      candidate.paths = copies;
+      candidate.evidence = input.verification.verdicts[0].evidence = copies.map(path => lines.get(`${path}:1`));
+      return assess(plan, input.investigation, input.verification, { cwd })[0];
+    };
+    const pair = paths.slice(0, 2);
+    const old = check(pair);
+    group.functions = sites.slice(0, 3);
+    const partial = check(pair);
+    expect(partial.id).toBe(check(paths.slice(0, 3)).id);
+    expect(partial.pairIds).toContain(old.id);
+    expect(partial.paths).toEqual(pair);
+    expect(partial.evidence.some((e: {path: string}) => e.path === "colors.js")).toBe(false);
+    group.functions = sites;
+    expect(check(pair).id).not.toBe(check(paths.slice(2)).id);
+  });
+
   it("requires the query classification for repeated projections without changing a scoped review", () => {
     const input = fixture();
     const targets = ["lookup.js"];
