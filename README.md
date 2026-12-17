@@ -10,8 +10,8 @@ Confirmed / adjudicated: 0/0. Rules suspended: none.
 | P0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3 | 4 | 3 | 3 | 1 | 0 | 0 |
-| P4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P3 | 3 | 1 | 1 | 2 | 0 | 0 |
+| P4 | 1 | 0 | 0 | 1 | 0 | 0 |
 
 Full reviews with read receipts: 20/893 current files. Older inspection counts include self-reports.
 
@@ -21,10 +21,8 @@ Private triage pending: P3 · run 50107517929-3.
 
 ## Findings by severity
 
-- P3 C3 DUP-003 · cola-registry-permit-lookup · verified · last seen 2026-12-17
-- P3 C3 DUP-003 · keg-size-options · verified · last seen 2026-12-17
-- P3 C3 DUP-003 · sale-channel-tax-treatments · verified · last seen 2026-12-17
+- P3 C3 DUP-003 · cola-brewery-permit-lookup · verified · last seen 2026-12-17
 
-Blind agreement (public): 3 unique; both in the same group 1, A only 0, B only 2, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability: no comparable history.
+Blind agreement (public): 1 unique; both in the same group 0, A only 0, B only 1, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability vs last comparable run: 0 repeated, 1 added, 3 missing; 0 unchanged assessments, 0 changed.
 
 Shadow mode — no issue creation
