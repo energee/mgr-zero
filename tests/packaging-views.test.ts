@@ -231,19 +231,22 @@ describe("packaging views", () => {
     it("chooses each row's source with one Location · Bin pick, and a lot only for a lot-tracked material", () => {
       expect(html).not.toContain("Source location");
       expect(html).not.toContain("Source bin");
-      expect(count('aria-label="Source · 16oz can"')).toBe(2);
+      expect(count('aria-label="Source · 16oz can"')).toBe(1);
+      expect(count('aria-label="Source 2 · 16oz can"')).toBe(1);
       expect(count('aria-label="Source · Label roll"')).toBe(1);
       expect(html).toContain("Demo Warehouse · Cold");
       expect(html).toContain('aria-label="Lot · Label roll"');
       expect(html).not.toContain('aria-label="Lot · 16oz can"');
-      expect(html).toContain("2,000 available at this source");
+      expect(html).toContain("2,000 each available at this source");
     });
 
     it("shortens the visible number labels and keeps the material in each accessible name", () => {
       for (const label of ["Used", "Lost", "Unused"]) expect(html).toMatch(new RegExp(`<label[^>]*>${label}</label>`));
       expect(html).toContain('aria-label="Damaged / lost · 16oz can (each)"');
       expect(html).toContain('aria-label="Unused returned · Label roll (each)"');
-      expect(count('aria-label="Remove source · 16oz can"')).toBe(2);
+      expect(count('aria-label="Remove source · 16oz can"')).toBe(1);
+      expect(count('aria-label="Remove source 2 · 16oz can"')).toBe(1);
+      expect(count('aria-label="Used 2 · 16oz can (each)"')).toBe(1);
     });
 
     it("puts Remove on the row's right and the numbers and picks under its title, where they get the row's width", () => {
@@ -264,9 +267,29 @@ describe("packaging views", () => {
       expect(html).toMatch(/<button[^>]*data-variant="ghost"[^>]*>Add material source<\/button>/);
     });
 
+    it("gives a blank row the Material pick as its title and calls it an extra source", () => {
+      const blank = htmlOf(createElement(PackagingMaterialActuals, { plan, locations, bins, rows: [{ ...draft, key: "new", materialId: "", locationId: "", binId: "", used: "0" }] }));
+      expect(blank).toMatch(/data-slot="item-title"[^>]*>[\s\S]*?aria-label="Material 1"[\s\S]*?data-slot="item-description"[^>]*>Extra source</);
+    });
+
+    it("marks a short row and an overdrawn row with the warning dot", () => {
+      const dot = 'aria-label="Needs attention"';
+      // Each render plans only the material it shows, so no unsourced row adds a dot of its own.
+      const row = (planned: typeof plan.planned, rows: typeof actuals) => htmlOf(createElement(PackagingMaterialActuals, { plan: { ...plan, planned }, locations, bins, rows }));
+      expect(row([can], [actuals[0]])).not.toContain(dot);
+      expect(row([can], [{ ...actuals[0], used: "2001" }])).toContain(dot);
+      expect(row([label], [actuals[2]])).toContain(dot);
+    });
+
+    it("passes disabled to Remove and Add source", () => {
+      const off = htmlOf(createElement(PackagingMaterialActuals, { plan, locations, bins, rows: actuals, disabled: true }));
+      expect(off).toMatch(/<button[^>]*aria-label="Remove source · Label roll"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Remove source · Label roll"/);
+      expect(off).toMatch(/<button[^>]*aria-label="Add source · Case tray"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Add source · Case tray"/);
+    });
+
     it("says the correction's available stock is after reversal", () => {
       const correction = htmlOf(createElement(PackagingMaterialCorrection, { plan, rows: actuals, locations, bins, reason: "" }));
-      expect(correction).toContain("2,000 available after reversal");
+      expect(correction).toContain("2,000 each available after reversal");
       expect(correction).not.toContain("available at this source");
     });
   });

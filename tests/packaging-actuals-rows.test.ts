@@ -21,6 +21,20 @@ describe("Close packaging run material rows", () => {
     ]);
   });
 
+  it("groups Source options by location in the locations' order and leaves out a bin whose location is not listed", () => {
+    const byName = [
+      { id: "back", location_id: "tr", name: "Back room" },
+      { id: "cold", location_id: "wh", name: "Cold" },
+      { id: "stray", location_id: "gone", name: "Dry" },
+      { id: "dry", location_id: "wh", name: "Dry" },
+    ];
+    expect(binSourceOptions(locations, byName)).toEqual([
+      { value: "cold", label: "Demo Warehouse · Cold" },
+      { value: "dry", label: "Demo Warehouse · Dry" },
+      { value: "back", label: "Taproom · Back room" },
+    ]);
+  });
+
   it("a picked bin sets its location too, and an unknown bin clears both", () => {
     expect(sourceOfBin(bins, "back")).toEqual({ locationId: "tr", binId: "back" });
     expect(sourceOfBin(bins, "gone")).toEqual({ locationId: "", binId: "" });

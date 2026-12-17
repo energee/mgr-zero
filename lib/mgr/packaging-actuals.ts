@@ -51,9 +51,10 @@ export const materialQty = (value: number | undefined) => value === undefined ? 
 type SourceLocation = { id: string; name: string };
 type SourceBin = { id: string; location_id: string; name: string };
 
-/** One Source option per bin, "Location · Bin", so one pick chooses both. Kept in the order given. */
+/** One Source option per bin, "Location · Bin", so one pick chooses both. Grouped by location in the order of
+ *  `locations` (list_bins orders by bin name across locations); a bin whose location is not listed is not offered. */
 export const binSourceOptions = (locations: SourceLocation[], bins: SourceBin[]) =>
-  bins.map(bin => ({ value: bin.id, label: `${locations.find(location => location.id === bin.location_id)?.name ?? ""} · ${bin.name}` }));
+  locations.flatMap(location => bins.filter(bin => bin.location_id === location.id).map(bin => ({ value: bin.id, label: `${location.name} · ${bin.name}` })));
 
 /** The row patch for a picked bin: the bin and its location, or both empty for a bin not in the list. */
 export function sourceOfBin(bins: SourceBin[], binId: string) {

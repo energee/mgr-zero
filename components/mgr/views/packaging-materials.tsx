@@ -29,25 +29,29 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
       const requirement = plan.planned.find(item => item.materialId === row.materialId);
-      const first = rows.findIndex(item => item.materialId === row.materialId) === index;
+      // A later row of the same material numbers its controls ("Source 2 · 16oz can") so no two share a name.
+      const ordinal = rows.slice(0, index).filter(item => item.materialId === row.materialId).length + 1;
+      const first = ordinal === 1;
+      const nth = first ? "" : ` ${ordinal}`;
       const source = plan.sources.find(item => materialSourceKey(item) === materialSourceKey(row));
       const name = material?.name ?? `source ${index + 1}`;
       const overdrawn = toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(source?.qty ?? 0);
       const patch = (value: Partial<PackagingActualDraft>) => onChange?.(row.key, value);
       const title = material ? material.name : E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { hideLabel: true, placeholder: "Choose material", disabled, onChange: value => patch({ materialId: value, lotId: null }) });
-      // One grid: the three numbers share a line on a phone with the picks under them, and all five share one line from md up.
+      // One grid: the three numbers share a line on a phone with the picks under them; from md up the numbers and
+      // picks share one line (five cells for a lot-tracked material, four otherwise).
       const foot = <>
         <div className="grid grid-cols-3 items-end gap-2 md:grid-cols-[repeat(3,minmax(0,7rem))_minmax(0,16rem)_minmax(0,12rem)]">
           {ACTUAL_FIELDS.map(([field, label, spoken]) => <div key={field}>
-            {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
+            {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken}${nth} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
           </div>)}
-          <div className="col-span-3 md:col-span-1">{E.pick(`Source · ${name}`, row.binId, sourceOptions, { hideLabel: true, placeholder: "Choose source", disabled, onChange: value => patch(sourceOfBin(bins, value)) })}</div>
-          {material?.lotTracked ? <div className="col-span-3 md:col-span-1">{E.pick(`Lot · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) })}</div> : null}
+          <div className="col-span-3 md:col-span-1">{E.pick(`Source${nth} · ${name}`, row.binId, sourceOptions, { hideLabel: true, placeholder: "Choose source", disabled, onChange: value => patch(sourceOfBin(bins, value)) })}</div>
+          {material?.lotTracked ? <div className="col-span-3 md:col-span-1">{E.pick(`Lot${nth} · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) })}</div> : null}
         </div>
-        <p className="text-sm text-muted-foreground">{materialQty(source?.qty ?? 0)} available {restoring ? "after reversal" : "at this source"}</p>
+        <p className="text-sm text-muted-foreground">{`${materialQty(source?.qty ?? 0)}${material ? ` ${material.unit}` : ""} available ${restoring ? "after reversal" : "at this source"}`}</p>
         {overdrawn ? E.note(restoring ? "Replacement use plus loss exceeds stock after reversal. Choose or split the source." : "Used plus loss exceeds this source’s current stock. Choose or split the source before closing.", "alert") : null}
       </>;
-      const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
+      const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source${nth} · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
       const short = first && (requirement?.short ?? 0) > 0;
       return <div key={row.key}>{E.row(title, materialRowDetail(requirement, first), remove, short || overdrawn ? "w" : "", undefined, foot)}</div>;
     })}
