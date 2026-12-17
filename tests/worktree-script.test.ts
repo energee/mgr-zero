@@ -106,6 +106,31 @@ describe("scripts/worktree.sh", () => {
     expect(existsSync(join(worktreeDir, ".env.test.local"))).toBe(false);
   });
 
+  it("links native dev on direct worktree creation but leaves later checkouts and hosted environments alone", () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), "worktree-script-"));
+    createdRoots.push(projectRoot);
+    initRepo(projectRoot);
+    const hooks = join(projectRoot, ".git", "hooks");
+    const hook = join(hooks, "post-checkout");
+    writeFileSync(hook, readFileSync(join(__dirname, "../scripts/worktree-env.sh")), { mode: 0o755 });
+    git(projectRoot, ["config", "core.hooksPath", hooks]);
+    const env = join(projectRoot, ".env.local");
+    writeFileSync(env, "NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54341\n");
+    const worktree = join(projectRoot, ".agents/worktrees/direct");
+    expect(git(projectRoot, ["worktree", "add", worktree]).status).toBe(0);
+    const linked = join(worktree, ".env.local");
+    expect(realpathSync(linked)).toBe(realpathSync(env));
+
+    rmSync(linked);
+    expect(git(worktree, ["switch", "-c", "another"]).status).toBe(0);
+    expect(existsSync(linked)).toBe(false);
+
+    writeFileSync(env, "NEXT_PUBLIC_SUPABASE_URL=https://hosted.example\n");
+    const other = join(projectRoot, ".agents/worktrees/other");
+    expect(git(projectRoot, ["worktree", "add", other]).status).toBe(0);
+    expect(existsSync(join(other, ".env.local"))).toBe(false);
+  });
+
   it("branches from an explicit base instead of HEAD", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "worktree-script-"));
     createdRoots.push(projectRoot);

@@ -47,19 +47,18 @@ check_endpoints() {
   fi
 }
 
+check_running() { cli status --output-format json | check_endpoints; }
+
 case "$action" in
   stop|stop-test) cli stop; exit ;;
   status) cli status --output-format text; exit ;;
-  env) cli status --output-format json | check_endpoints; cli status --env --output-format text; exit ;;
+  env) check_running; cli status --env --output-format text; exit ;;
   sync)
-    cli status --output-format json | check_endpoints
+    check_running
     # Production uses the main checkout's standard CLI link, not a native stack.
     unset SUPABASE_EXPERIMENTAL_STACK_ENABLED
     exec node scripts/sync-db.mjs ;;
-  --reset-test)
-    cli status --output-format json | check_endpoints
-    cli db reset
-    exit ;;
+  --reset-test) check_running; cli db reset; exit ;;
 esac
 
 # Templates must be real files inside the project. Migrations can use the
@@ -68,7 +67,7 @@ mkdir -p "$config"
 if [ "$project" = dev ]; then checkout=$PWD; fi
 ln -sfn "$checkout/supabase/migrations" "$config/migrations"
 if [ "$action" = migrate ]; then
-  cli status --output-format json | check_endpoints
+  check_running
   cli migration up
   exit
 fi

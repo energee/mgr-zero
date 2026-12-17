@@ -180,8 +180,22 @@ Docker tests. Unset it to return to native. CI stays on Docker.
 Working in a worktree: create it with `scripts/worktree.sh <branch> [base]`.
 It checks out `.agents/worktrees/<branch>`, symlinks the gitignored
 `.env.local` and `.env.test.local` from the main checkout, and runs
-`bun install`. A plain `git worktree add` has neither, so Supabase calls fail
-with `supabaseKey is required`.
+`bun install`. For Orca or direct Git creation, enable the same environment
+links once per trusted clone (Git 2.54+). Run this from the updated checkout:
+
+```bash
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+install -m 700 scripts/worktree-env.sh "$common/mgr-worktree-env.sh"
+git config --local hook.mgr-env.command 'bash "$(git rev-parse --path-format=absolute --git-common-dir)/mgr-worktree-env.sh"'
+git config --local hook.mgr-env.event post-checkout
+```
+
+New checkouts under `.agents/worktrees/` then inherit the main checkout's
+environment files when it points at `http://127.0.0.1:54341`, even on older
+branches. Existing files and ordinary branch switches are left alone. Only
+use this for trusted branches: the links share **all** variables in those files.
+Run `bun install --frozen-lockfile` if needed. The hook does not start, reset,
+seed or sync a database. To disable it, run `git config --local --remove-section hook.mgr-env`.
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes

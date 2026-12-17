@@ -45,15 +45,39 @@ async function checkReferences(db) {
   const { rows } = await db.query(`select c.conname, c.conrelid::regclass as child, c.confrelid::regclass as parent,
     string_agg(format('x.%I is not null', a.attname), ' and ') as present,
     string_agg(format('x.%I = y.%I', a.attname, b.attname), ' and ') as matches
-    from pg_constraint c, unnest(c.conkey, c.confkey) k(src, dst), pg_attribute a, pg_attribute b
+    from pg_constraint c
+    cross join lateral unnest(c.conkey, c.confkey) k(src, dst)
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.src
+    join pg_attribute b on b.attrelid = c.confrelid and b.attnum = k.dst
     where c.contype = 'f' and (c.conrelid = any($1::regclass[]) or c.confrelid = any($1::regclass[]))
-    and a.attrelid = c.conrelid and a.attnum = k.src and b.attrelid = c.confrelid and b.attnum = k.dst
     group by c.oid`, [tables.map(t => `public.${t}`)]);
   for (const { conname, child, parent, present, matches } of rows) {
     const missing = await db.query(`select 1 from ${child} x where ${present}
       and not exists (select 1 from ${parent} y where ${matches}) limit 1`);
     if (missing.rowCount) throw new Error(`Broken reference: ${child}.${conname}`);
   }
+}
+
+async function replaceTable(db, table, { data, n }, brewery, developerId) {
+  const { rows } = await db.query(`select quote_ident(a.attname) as col, a.attidentity <> '' as identity,
+    exists (select from pg_constraint c where c.conrelid = a.attrelid and c.contype = 'f'
+      and c.confrelid = 'auth.users'::regclass and a.attnum = any(c.conkey)) as actor
+    from pg_attribute a where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
+      and a.attgenerated = '' and a.attname not in ('qbo_sync_token', 'qbo_idempotency_key')`, [`public.${table}`]);
+
+  // Keep nullable staff references null, and attribute the rest to the local developer.
+  const fields = rows.filter(r => !r.identity);
+  const columns = fields.map(r => r.col);
+  const values = fields.map(r => r.actor ? `case when ${r.col} is not null then $3::uuid end` : r.col);
+  const params = [data, brewery];
+  if (fields.some(r => r.actor)) params.push(developerId);
+
+  // Line sequence numbers are local identities; retain their relative order.
+  const order = rows.some(r => r.identity) ? "order by seq" : "";
+  await db.query(`delete from public.${table} where brewery_id = $1`, [brewery]);
+  const result = await db.query(`insert into public.${table} (${columns}) select ${values}
+    from json_populate_recordset(null::public.${table}, $1) where brewery_id = $2 ${order}`, params);
+  if (result.rowCount !== n) throw new Error(`Row count mismatch: ${table}`);
 }
 
 async function sync() {
@@ -75,23 +99,7 @@ async function sync() {
     console.log(`Local dev backup: ${backup}`);
     await db.query("set local session_replication_role = replica");
     for (const table of tables) {
-      const { data, n } = records.get(table);
-      const { rows } = await db.query(`select quote_ident(a.attname) as col, a.attidentity <> '' as identity,
-        exists (select from pg_constraint c where c.conrelid = a.attrelid and c.contype = 'f'
-          and c.confrelid = 'auth.users'::regclass and a.attnum = any(c.conkey)) as actor
-        from pg_attribute a where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
-          and a.attgenerated = '' and a.attname not in ('qbo_sync_token', 'qbo_idempotency_key')`, [`public.${table}`]);
-      const fields = rows.filter(r => !r.identity);
-      const columns = fields.map(r => r.col);
-      const values = fields.map(r => r.actor ? `case when ${r.col} is not null then $3::uuid end` : r.col);
-      const params = [data, brewery];
-      if (fields.some(r => r.actor)) params.push(admin.rows[0].id);
-      // Line sequence numbers are local identities; retain their relative order.
-      const order = rows.some(r => r.identity) ? "order by seq" : "";
-      await db.query(`delete from public.${table} where brewery_id = $1`, [brewery]);
-      const result = await db.query(`insert into public.${table} (${columns}) select ${values}
-        from json_populate_recordset(null::public.${table}, $1) where brewery_id = $2 ${order}`, params);
-      if (result.rowCount !== n) throw new Error(`Row count mismatch: ${table}`);
+      await replaceTable(db, table, records.get(table), brewery, admin.rows[0].id);
     }
     await checkReferences(db);
     await db.query("commit");
