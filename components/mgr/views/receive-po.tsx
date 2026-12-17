@@ -57,7 +57,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           // A blank count leaves the line out of a new receipt, so its cost and lot details are inactive.
           const skipped = !correcting && count.trim() === "";
           const costId = `receipt-${line.key}-cost`;
-          const hint = line.label ? per1000Hint(line.cost ?? "") : undefined;
+          const hint = line.label ? per1000Hint(line.cost ?? "", line.factor) : undefined;
           let remaining = "";
           if (count.trim() === "") remaining = `Not receiving this line · ${line.due} ${line.unit} still due.`;
           else if (balance) remaining = `${balance.remaining} ${line.unit} remaining after this receipt${balance.excess ? ` · ${balance.excess} ${line.unit} over the amount due` : ""}.`;

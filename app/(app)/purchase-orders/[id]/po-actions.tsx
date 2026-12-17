@@ -53,7 +53,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const view: ReceivePoViewModel = {
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
     lines: open.map(line => ({
-      key: line.id, title: poLineTitle(line), label: Boolean(line.material?.label_for),
+      key: line.id, title: poLineTitle(line), label: Boolean(line.material?.label_for), factor: line.material?.purchase_uom_factor ?? 1,
       detail: correcting ? `originally counted ${line.qty_counted} ${line.material?.purchase_uom ?? "purchase units"}` : poLineDetail(line),
       qty: receiving ? counts[line.id] ?? "" : poLineQty(line.qty_ordered, line.material),
       ordered: line.qty_ordered, received: line.qty_received, due: line.qty_open, unit: line.material?.purchase_uom ?? "purchase units",

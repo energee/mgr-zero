@@ -48,12 +48,27 @@ function restrictedContent(finding, verdict) {
 
 // Prefer the actual repeated implementation. A reviewer may cite extra guards or
 // call sites, or give the same source a different name on the next run.
-function duplicateAnchor(finding, duplicates) {
+function duplicateAnchor(finding, plan) {
   const matches = [];
-  for (const group of duplicates) {
+  const lists = [];
+  for (const group of plan.evidence?.duplicates ?? []) {
+    // The publisher has the whole matrix; use only this review's leads.
+    if (!group.functions.some(site => plan.targets.includes(site.path))) continue;
     const hits = finding.evidence.filter(e => group.functions.some(site =>
       e.path === site.path && e.line === site.line));
-    if (hits.length >= 2 && finding.paths.every(path => hits.some(e => e.path === path))) {
+    if (hits.length < 2) continue;
+    // Check before requiring a complete path match: combined lists often have
+    // different owners. Lists starting on the same line cannot be distinguished.
+    if (group.functions[0].name === "literal-list") {
+      requireValue(lists.every(other => other.some(site => hits.includes(site))),
+        "DUP_COMBINED: report each repeated list separately");
+      lists.push(hits);
+    }
+    if (!plan.rule && group.functions[0].rule === "DUP-004") {
+      requireValue(!["DUP-001", "DUP-003"].includes(finding.rule),
+        "DUP_QUERY: classify repeated projections as DUP-004");
+    }
+    if (finding.paths.every(path => hits.some(e => e.path === path))) {
       matches.push({ hash: group.hash, paths: [...new Set(hits.map(hit => hit.path))].sort() });
     }
   }
@@ -120,7 +135,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(finding.paths.every((path) => evidenced.has(path)), "finding paths lack evidence");
     requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
     const sortedPaths = [...finding.paths].sort();
-    const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan.evidence?.duplicates ?? []) : finding.concept;
+    const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan) : finding.concept;
     const identity = (key, rule = finding.rule, sites = sortedPaths) =>
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.

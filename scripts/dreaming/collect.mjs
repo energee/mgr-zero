@@ -52,7 +52,12 @@ function syntax(path, source) {
   // Capture only bounded, complete structures. Literal values and order matter.
   function structure(name, start, end) {
     const body = list.slice(start, end + 1).map(token => token.text);
-    structures.push({ hash: hash(JSON.stringify([name, body])), name, path, line: lineAt(list[start].index) });
+    // Keep the fingerprint independent of the classification hint.
+    const query = name === 'declaration-pair' && body.some((token, i) =>
+      token === 'from' && body[i - 1] === '.' && body[i + 1] === '(' &&
+      body[i + 3] === ')' && body[i + 4] === '.' && body[i + 5] === 'select' && body[i + 6] === '(');
+    structures.push({ hash: hash(JSON.stringify([name, body])), name, path, line: lineAt(list[start].index),
+      ...(query && { rule: 'DUP-004' }) });
   }
   const literal = (token) => token && /^["']/.test(token.text) ? token.text.slice(1, -1) : undefined;
   const closing = (start, open, close) => {

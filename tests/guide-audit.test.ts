@@ -75,6 +75,16 @@ describe("historical guide comparisons", () => {
     return historyFindings([{ commit: "first", anchors: [page] }, { commit: "second", anchors: [guide] }], auditTranscript(messages));
   }
 
+  it("matches citations to successful workspace reads without accepting foreign or unread paths", () => {
+    const cited = { ...row, source: `${resolve(page)}:8-12`, document: `./${guide}#orders` };
+    expect(verify([cited, checked]).outstanding.size).toBe(0);
+    const foreign = { ...cited, source: `../other/${page}`, document: "content/docs/portal-guide.mdx:42" };
+    expect(verify([foreign, checked]).outstanding.get("first")).toEqual(["invalid source citation", "document read", "changed path"]);
+    const denied = verify([cited, checked], [...checklist, ...instructions, ...read(page, "denied", true)]);
+    expect(denied.outstanding.get("first")).toEqual(["source read"]);
+    expect(denied.findings).toEqual([]);
+  });
+
   it("passes only a supported finding to triage and never copies historical prose into it", () => {
     expect(verify([checked, row])).toEqual({ findings: [finding], outstanding: new Map() });
   });
