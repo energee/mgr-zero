@@ -11,13 +11,17 @@ import { formatDate } from "@/lib/date-format";
 import { poNo } from "@/lib/mgr/doc-no";
 import { plural } from "@/lib/mgr/plural";
 import { purchaseOrderNext } from "@/lib/mgr/purchase-orders-view";
-import { TODAY_VERB } from "@/lib/mgr/today-view";
+import { todayAction } from "@/lib/mgr/today-view";
+import { driverBlock, routeSummaryState } from "@/lib/mgr/fulfillment-workflow";
 import { onlyRoles } from "@/lib/mgr/roles";
 import type { StaffRole } from "./registry";
 
 export type WorkKind = "orders" | "transfers" | "batches" | "runs" | "POs" | "routes";
 /** `id` is the row's own identity: two rows can share an href (two open questions on one invoice). */
-type OpenRoute = { id: string; name: string | null; delivery_date: string; departed_at: string | null; deliveries: { count: number }[] };
+type OpenRoute = {
+  id: string; name: string | null; delivery_date: string; departed_at: string | null;
+  driver_user_id: string | null; deliveries: { count: number }[]; remaining: { count: number }[];
+};
 /** `orderId` is set when the row's subject is an order (not an invoice question or a refused delivery), so Work can open it in the order sheet.
  *  `customerName` is the customer a Today row is for, when it has one. */
 export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
@@ -103,12 +107,14 @@ defineQuery({
       // The open routes list_routes lists (gated by its roles), with a stop count: Work never shows the
       // stops, so it does not read them (#759). Ordered like list_routes so same-day routes keep their order.
       canRun(ctx, "list_routes") ? completeRows("Open routes", (start) => ctx.db.from("routes")
-        .select("id, name, delivery_date, departed_at, deliveries(count)", { count: "exact" })
+        .select("id, name, delivery_date, departed_at, driver_user_id, deliveries(count), remaining:deliveries(count)", { count: "exact" })
+        .is("remaining.delivered_at", null)
         .eq("brewery_id", ctx.breweryId).is("returned_at", null)
         .order("delivery_date").order("created_at").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<OpenRoute[]> : [],
     ]);
+    const canPlan = canRun(ctx, "save_route");
     const rows: WorkRow[] = [
-      ...today.map((t) => ({ kind: KIND[t.reason], id: t.subjectId, ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}), ...(t.customerName ? { customerName: t.customerName } : {}), label: t.safeLabel, detail: t.detail, href: t.href, verb: TODAY_VERB[t.reason][0], tone: TODAY_VERB[t.reason][1], dueAt: t.dueAt })),
+      ...today.map((t) => ({ kind: KIND[t.reason], id: t.subjectId, ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}), ...(t.customerName ? { customerName: t.customerName } : {}), label: t.safeLabel, detail: t.detail, href: t.href, ...todayAction(t), dueAt: t.dueAt })),
       ...pos.map((p) => {
         const poNumber = poNo(p.po_no);
         const supplierName = p.vendor_name ?? "vendor";
@@ -119,10 +125,22 @@ defineQuery({
           href: `/purchase-orders/${p.id}`, ...purchaseOrderNext(p.status)!, dueAt: p.expected_on,
         };
       }),
-      ...routes.map((r) => ({
-        kind: "routes" as const, id: r.id, label: r.name ?? "Route", detail: `${plural(r.deliveries[0]?.count ?? 0, "stop")} · ${formatDate(r.delivery_date)}`,
-        href: `/routes/${r.id}`, verb: r.departed_at ? "Return" : "Depart", tone: "info" as const, dueAt: r.delivery_date,
-      })),
+      ...routes.map((r): WorkRow => {
+        const count = r.deliveries[0]?.count ?? 0;
+        let verb = "View route";
+        if (canPlan) {
+          if (!r.departed_at && !r.driver_user_id) verb = "Assign";
+          else if (!r.departed_at && !count) verb = "Add stops";
+          else if (!driverBlock(r.driver_user_id, ctx)) {
+            const state = routeSummaryState(r, r.remaining[0].count > 0);
+            verb = state === "planned" ? "Depart" : state === "in_progress" ? "Resume" : "Return";
+          }
+        }
+        return {
+          kind: "routes", id: r.id, label: r.name ?? "Route", detail: `${plural(count, "stop")} · ${formatDate(r.delivery_date)}`,
+          href: `/routes/${r.id}`, verb, tone: "info", dueAt: r.delivery_date,
+        };
+      }),
     ];
     return rows.sort((a, b) => (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999"));
   },

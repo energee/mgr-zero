@@ -11,7 +11,7 @@ import { createRequestAuthContext } from "../lib/auth/request-context";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 
-const HIDDEN_INVOICE_COLUMNS = ["qbo_sync_error", "qbo_sync_token", "qbo_idempotency_key", "written_off_reason", "written_off_by"];
+const HIDDEN_INVOICE_COLUMNS = ["qbo_sync_error", "qbo_sync_token", "qbo_idempotency_key", "written_off_reason", "written_off_by", "local_paid_cents", "local_credit_cents", "invoice_payments", "invoice_payment_voids"];
 
 let customerDb: Awaited<ReturnType<typeof asUser>>;
 let staffDb: Awaited<ReturnType<typeof asUser>>;

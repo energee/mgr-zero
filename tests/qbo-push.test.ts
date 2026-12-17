@@ -957,6 +957,7 @@ async function receiptBillFixture(options: {
   accountMapping?: boolean;
   unitCostCents?: number | null;
   receiveUnitCostCents?: number;
+  qty?: number;
 } = {}) {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, ["sales", "admin"]);
@@ -968,14 +969,14 @@ async function receiptBillFixture(options: {
   const unitCostCents = options.unitCostCents === undefined ? 333 : options.unitCostCents;
   const po = await runCommand("create_purchase_order", {
     vendorId: vendor.id,
-    lines: [{ materialId: material.id, qtyOrdered: 10, ...(unitCostCents === null ? {} : { unitCostCents }) }],
+    lines: [{ materialId: material.id, qtyOrdered: options.qty ?? 10, ...(unitCostCents === null ? {} : { unitCostCents }) }],
   }, ctx) as { id: string };
   await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, ctx);
   const detail = await runCommand("get_purchase_order", { poId: po.id }, ctx) as { lines: { id: string }[] };
   const lineId = detail.lines[0].id;
   const receipt = await runCommand("receive_purchase_order", {
     poId: po.id, locationId: location.id, binId: location.binId, receivedOn: "2026-09-20",
-    lines: [{ poLineId: lineId, qtyCounted: 3, unitCostCents: options.receiveUnitCostCents }],
+    lines: [{ poLineId: lineId, qtyCounted: options.qty ?? 3, unitCostCents: options.receiveUnitCostCents }],
   }, ctx) as { receipt_id: string };
   const realm = `receipt-realm-${crypto.randomUUID()}`;
   const connection = await admin.from("qbo_connections").insert({
@@ -1090,6 +1091,17 @@ describe("QuickBooks receipt Bills", () => {
       qbo_bill_status: "pushed", qbo_bill_id: "bill-1", qbo_bill_request_id: frozen.providerRequestId,
       qbo_bill_error: null, qbo_bill_receipt_id: f.receiptId,
     });
+  });
+
+  it("prices a receipt of labels at 8.25 cents each to the cent", async () => {
+    const f = await receiptBillFixture({ unitCostCents: 8.25, qty: 3120 });
+    const detail = await runCommand("get_purchase_order", { poId: f.po.id }, f.ctx) as { lines: { unit_cost_cents: unknown }[] };
+    expect(detail.lines[0].unit_cost_cents).toBe(8.25);
+    const remote = syntheticReceiptBills();
+    await expect(postReceiptBill(f.ctx, f.receiptId, crypto.randomUUID(), new QboOAuthClient(config, remote.fetch)))
+      .resolves.toMatchObject({ status: "pushed" });
+    const [frozen] = receiptBillAttempts(f.brewery.id);
+    expect(JSON.parse(frozen.requestBody).Line).toMatchObject([{ Amount: 257.40 }]);
   });
 
   it("replays the exact frozen payload and provider key only after an empty reconciliation query", async () => {

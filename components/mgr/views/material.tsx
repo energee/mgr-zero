@@ -101,7 +101,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
         ? E.edit("Alpha acid % · optional", model.alphaAcid ?? "", "number", undefined, { onChange: controls.alphaAcid, min: 0.01, max: 30, step: 0.01, inputMode: "decimal" })
         : null}
       {E.edit("Price per purchase unit ($) · optional", model.price ?? "", "number", undefined, {
-        onChange: controls.price, min: 0, step: 0.01, inputMode: "decimal", error: model.priceError,
+        onChange: controls.price, min: 0, step: "any", inputMode: "decimal", error: model.priceError,
       })}
       {E.info("Recipes cost this material at its last purchase order receipt. Until it has one, they use this price.")}
       {pick(

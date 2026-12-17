@@ -215,13 +215,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Filed snapshots, newest period first, optionally one jurisdiction and period, plus the brewery's today and books-opened date for the month list; which recent periods hold activity is list_compliance_active_periods
+Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `jurisdiction` | string | no |
 | `periodStart` | date (YYYY-MM-DD) | no |
 | `periodEnd` | date (YYYY-MM-DD) | no |
+| `overlapping` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

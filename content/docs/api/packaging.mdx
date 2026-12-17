@@ -30,6 +30,8 @@ The corrected draw rounds to three decimals before storage. Its stored value can
 
 A source occupancy ended by a cellar transfer cannot have its stored `bblDrawn` reduced. That would restore inaccessible beer into the ended tank stay. Correcting output quantities while retaining the draw remains allowed, subject to the other guards.
 
+`record_repack` requires positive, finite `parentQty` and `childQty`, each at most 9,999,999,999.99 with no more than two decimal places. The child must equal the parent times the saved composition exactly; neither leg is silently rounded. Rejections roll back stock, material movements and the request claim. Completed requests still replay their original result before these checks.
+
 {/* ops:packaging */}
 
 ## cancel_packaging_run [#cancel_packaging_run]
@@ -253,6 +255,21 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_packaging_run", "input": { "runId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
+## get_packaging_tanks [#get_packaging_tanks]
+
+`query` · admin, brewer, warehouse
+
+Open tank choices, brite tanks ready to package, and the source occupancy IDs of unfinished packaging runs, read together without pricing material plans
+
+Takes no input.
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_packaging_tanks", "input": {} }'
 ```
 
 ## list_formats [#list_formats]

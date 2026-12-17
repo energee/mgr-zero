@@ -8,6 +8,7 @@ import { optionalPageQuery, runPageQuery as runCommand } from "@/lib/mgr/page-qu
 import type { ChatHealth, ChatLinkedPerson, SlackBotSettings } from "@/lib/commands/chat";
 import { CHAT_PREVIEW_FIXTURES } from "@/lib/chat/preview-fixtures";
 import { ChatSettingsView } from "@/components/mgr/views/chat";
+import { chatInstallationAvailable } from "@/lib/mgr/connections-workflow";
 import "@/lib/commands/all";
 import { ChatConnectionAction, ChatSettingsControls, ChatDelivery, ChatLinkedPeople, SlackBotControls } from "./chat-settings-client";
 import { navTitle } from "@/lib/mgr/nav";
@@ -26,7 +27,7 @@ export default async function ChatSettingsPage({ searchParams }: { searchParams:
   const botConfig = mgrBotConfig(brewery.id);
   const installation = health.installation;
   const configured = isSlackConfigured();
-  const connected = installation && !["disconnected", "pending"].includes(installation.state);
+  const connected = chatInstallationAvailable(installation);
   // Channels and linked people load with the page (#1509). A failed channel
   // read leaves Load private channels; a failed people read leaves the section out.
   const [channels, people] = connected ? await Promise.all([

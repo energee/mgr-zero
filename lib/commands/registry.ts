@@ -40,6 +40,7 @@ export type CommandExecution = {
 export type PublicError = {
   code: string;
   message: string;
+  outcomeUnknown?: true;
   issues?: InputIssue[];
 };
 
@@ -80,6 +81,11 @@ export class CommandError extends Error {
     super(message);
     this.name = "CommandError";
   }
+}
+
+/** The provider may have applied the request even when the HTTP conflict is definitive. */
+export class UncertainCommandError extends CommandError {
+  readonly outcomeUnknown = true;
 }
 
 // Awaits a Supabase query and turns its { data, error } into data-or-throw,
@@ -178,6 +184,11 @@ z.config({
 
 /** Whole cents stored in an int column: never negative, never past PG_INT_MAX. */
 export const cents = z.number().int().nonnegative().max(PG_INT_MAX);
+
+/** A purchase price in cents, stored in a numeric column checked to four decimals: labels priced per thousand
+ *  cost 8.25 cents each. The toFixed check also refuses binary float noise (0.1 + 0.2) the column would reject. */
+export const priceCents = z.number().nonnegative().max(PG_INT_MAX)
+  .refine((n) => Number(n.toFixed(4)) === n, "Enter cents with at most four decimal places.");
 
 /** A real two-letter US state code (US_STATE_CODES), for customers.state, ship_tos.state and the registry tables. */
 export const stateCode = z.string().refine((s) => (US_STATE_CODES as readonly string[]).includes(s), "a US state code, such as PA");
@@ -389,6 +400,7 @@ export function getCommandDefinition(name: string): CommandDefinitionMetadata | 
     input: definition.input,
     roles: definition.roles,
     requiresConfirmation: definition.requiresConfirmation,
+    agentHidden: definition.agentHidden,
     risk: definition.risk,
     compensation: definition.compensation,
     idempotency: definition.idempotency,

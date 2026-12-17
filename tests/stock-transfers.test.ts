@@ -72,11 +72,11 @@ describe("stock transfer lifecycle", () => {
     const { data: hdr } = await admin.from("stock_transfers").select("status, transfer_no, note").eq("id", row.transferId).single();
     expect(hdr).toMatchObject({ status: "submitted", transfer_no: 1, note: "weekly" });
     const detail = await runCommand("get_stock_transfer", { transferId: row.transferId }, ctx) as
-      { transfer: { from_location: { name: string }; to_location: { name: string } }; lines: { skus: { name: string } }[]; bins: unknown[] };
+      { transfer: { from_location: { name: string }; to_location: { name: string } }; lines: { skus: { name: string } }[]; bins: { id: string }[] };
     expect(detail.transfer.from_location.name).toBe("WH");
     expect(detail.transfer.to_location.name).toBe("Storage");
     expect(detail.lines[0].skus.name).toBe("IPA case");
-    expect(detail.bins.length).toBe(6);
+    expect(detail.bins.map(bin => bin.id).sort()).toEqual([fromBins![0].id, toBins![0].id].sort());
 
     // a pick needs the stock in the source bin (#487)
     await runCommand("record_movement", { skuId, locationId: from.id, binId: fromBins![0].id, qty: 2, type: "opening_balance" }, ctx);

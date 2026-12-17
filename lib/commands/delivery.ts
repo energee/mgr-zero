@@ -55,8 +55,8 @@ defineQuery({
   input: z.object({ id: z.string().uuid().optional().describe("Only this route"), date: isoDate.optional().describe("Only routes running on this day"), status: z.enum(ROUTE_STATUSES).optional().describe("open, the default, is every route not yet returned; returned is every returned route") }),
   handler: async (ctx, i) => {
     const returned = i.status === "returned";
-    let q = ctx.db.from("routes").select("*").eq("brewery_id", ctx.breweryId)
-      .order("delivery_date", { ascending: !returned }).order("created_at", { ascending: !returned });
+    let q = ctx.db.from("routes").select("*", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+      .order("delivery_date", { ascending: !returned }).order("created_at", { ascending: !returned }).order("id", { ascending: !returned });
     if (i.id) q = q.eq("id", i.id);
     else if (i.date) q = q.eq("delivery_date", i.date);
     else if (returned) q = q.not("returned_at", "is", null);
@@ -67,7 +67,7 @@ defineQuery({
     // shipment-level "handed to carrier" state is the upgrade path once that list outgrows one screen.
     // A pickup order (orders.pickup) is the customer collecting it, so it never waits here.
     const [routes, shipments, transfers, team, today, returnedRoutes] = await Promise.all([
-      rows<RouteRow>(q),
+      completeRows<RouteRow>("Routes", start => q.range(start, start + PAGE_SIZE - 1)),
       completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, ${SHIPMENT_LABEL}, deliveries(id)`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).is("deliveries", null).eq("orders.pickup", false).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<ShipmentRow[]>,
       completeRows("Unrouted transfers", (start) => ctx.db.from("stock_transfers").select(`id, ${TRANSFER_LABEL}, deliveries(id)`, { count: "exact" })
@@ -114,7 +114,7 @@ defineQuery({
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to read") }),
   handler: async (ctx, i) => {
     const delivery = await unwrap(ctx.db.from("deliveries")
-      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, ship_to_id, customers(name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
+      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, ship_to_id, customers(name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, status, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
       .eq("id", i.deliveryId).single());
     // to-one embeds come back as objects; without generated types supabase-js says array
     const { shipments, stock_transfers } = delivery as unknown as { shipments: { id: string; orders: { id: string; ship_to_id: string | null } } | null; stock_transfers: { id: string } | null };

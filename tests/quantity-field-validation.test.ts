@@ -57,12 +57,12 @@ describe("repack quantity corrections", () => {
     expectAssociatedError(renderToStaticMarkup(createElement(RepackView, { ...props, submitted: true })), "Packages to repack", "Enter a quantity above zero.");
   });
 
-  it.each(["", "0", "-2", "no", "Infinity", "10000000000"])("blocks invalid repack quantity %j", qty => {
+  it.each(["", "0", "-2", "no", "Infinity", "10000000000", "1.0001", "0.0001", "2.555"])("blocks invalid repack quantity %j", qty => {
     expect(repackQuantityError(qty)).toBeTruthy();
     expect(repackReason({ parentSkuId: "parent", locationId: "location", binId: "bin", qty })).not.toBeNull();
   });
 
-  it.each(["1.5", "2.555", "9999999999.99"])("retains valid fractional repack quantity %j", qty => {
+  it.each(["0.1", "1.5", "2.55", "9999999999.99"])("retains valid fractional repack quantity %j", qty => {
     expect(repackQuantityError(qty)).toBeUndefined();
     expect(repackReason({ parentSkuId: "parent", locationId: "location", binId: "bin", qty })).toBeNull();
   });
