@@ -1,9 +1,9 @@
 // Structural help-link coverage, not proof that a guide explains every task.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { guideHrefFor } from "../lib/mgr/guide-anchors";
 
-function headingIds(mdx: string): Set<string> {
+export function headingIds(mdx: string): Set<string> {
   const headings = new Set<string>();
   const content = mdx
     .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "")
@@ -27,10 +27,9 @@ function headingIds(mdx: string): Set<string> {
   return headings;
 }
 
-/** Actual staff and portal page patterns, sorted by URL. A parent guide link
- * counts only when its target has that explicit heading ID. `root` is a checkout. */
-export function guideCoverage(root = "."): { route: string; href: string | undefined; covered: boolean }[] {
-  const routes = new Set<string>();
+/** One URL can render several pages through parallel slots. Keep every source. */
+export function guidePages(root = ".") {
+  const routes = new Map<string, string[]>();
   function visit(directory: string, segments: string[]): void {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -39,15 +38,22 @@ export function guideCoverage(root = "."): { route: string; href: string | undef
         const transparentSegment = /^\(.*\)$/.test(entry.name) || entry.name.startsWith("@");
         visit(join(directory, entry.name), transparentSegment ? segments : [...segments, entry.name]);
       } else if (entry.isFile() && /^page\.(tsx|ts|jsx|js|mdx)$/.test(entry.name)) {
-        routes.add(`/${segments.join("/")}`);
+        const route = `/${segments.join("/")}`;
+        const pages = routes.get(route) ?? [];
+        pages.push(relative(root, join(directory, entry.name)));
+        routes.set(route, pages);
       }
     }
   }
   visit(join(root, "app/(app)"), []);
   visit(join(root, "app/(portal)"), []);
+  return routes;
+}
 
+/** A parent guide link counts only when its target has that explicit heading ID. */
+export function guideCoverage(root = "."): { route: string; href: string | undefined; covered: boolean }[] {
   const guides = new Map<string, Set<string>>();
-  return [...routes].sort().map((route) => {
+  return [...guidePages(root).keys()].sort().map((route) => {
     const href = guideHrefFor(route);
     if (!href) return { route, href, covered: false };
     const [guide, anchor] = href.split("#");

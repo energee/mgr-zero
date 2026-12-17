@@ -23,6 +23,7 @@ type Workflow = {
 };
 const source = readFileSync(".github/workflows/documentation-agent.yml", "utf8");
 const workflow = load(source);
+const collectFindings = workflow.jobs.maintain.steps.find(step => step.name === "Collect guide findings")!.run!;
 const guides = ["index", "staff-guide", "portal-guide"].map((name) => `content/docs/${name}.mdx`);
 // Hooks export GIT_DIR and friends; never let fixture commands reach the real repository.
 const env = { ...process.env };
@@ -69,7 +70,7 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   }
   edit(repo);
   const validation = workflow.jobs.maintain.steps.find((step) => step.name === "Validate the generated guide")!.run!;
-  const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
+  const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", `${collectFindings}\n${validation}`], {
     cwd: repo,
     env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root, BASELINE: baseline },
     encoding: "utf8",
@@ -451,6 +452,19 @@ describe("documentation agent workflow", () => {
     });
   });
 
+  it("fails an unchanged audit with a broken baseline without asking for an empty repair", () => {
+    checkPublication(repo => {
+      writeFileSync(join(repo, guides[1]), "POST /api/command\n");
+      git(repo, "commit", "-am", "Existing duplicate endpoint");
+    }, ({ repo, validated, published }) => {
+      expect(validated.status).toBe(1);
+      expect(validated.stderr).toContain("Documentation tests");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
+      expect(published).toBeUndefined();
+    });
+  });
+
   it("rejects edits outside the allowed guide suite before artifact transfer", () => {
     checkPublication((repo) => writeFileSync(join(repo, "content/docs/integrations.mdx"), "forbidden\n"), ({ validated, published }) => {
       expect(validated.status).toBe(1);
@@ -490,6 +504,26 @@ describe("documentation agent workflow", () => {
       expect(validated.status).toBe(1);
       expect(published).toBeUndefined();
     });
+  });
+
+  it("keeps findings from both an earlier area and a failed area without running validation", () => {
+    const root = mkdtempSync(join(tmpdir(), "partial-guide-audit-"));
+    try {
+      const output = join(root, "output");
+      const file = join(root, "doc-findings.jsonl");
+      const earlier = '{"category":"missing","area":"staff","severity":"P2"}';
+      const latest = '{"category":"link","area":"portal","severity":"P1"}';
+      writeFileSync(file, earlier + "\n");
+      writeFileSync(join(root, ".docs-agent-findings.jsonl"), latest);
+      const result = spawnSync("bash", ["-e", "-c", collectFindings], {
+        cwd: root, env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(`${earlier}\n${latest}\n`);
+      expect(readFileSync(output, "utf8")).toContain("findings=true");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("moves findings out of the patch and flags them for the report job", () => {
