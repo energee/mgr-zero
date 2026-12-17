@@ -100,7 +100,7 @@ jobs:
         if: steps.context.outputs.history == 'true'
         continue-on-error: true
         uses: &claude anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
-        with:
+        with: &history_reader
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           display_report: false
@@ -114,7 +114,12 @@ jobs:
             A deleted paragraph or a change without docs is a lead, not proof of a gap. Use Read on the actual
             implementation and corresponding content/docs MDX, not only Grep. Return one review per commit with
             its full hash, the exact repo-relative source and document paths you read and the task compared.
-            At least one cited path must be listed for that change if any listed path still exists.
+            Read and cite one of the exact paths in anchors for each change unless its anchors list is empty.
+            Cite one current .ts or .tsx under app/(app)/, app/(portal)/, app/api/, components/mgr/ or lib/ and
+            one current content/docs/*.mdx (including subfolders). No line numbers, fragments or absolute paths.
+            Use Read with small line ranges for large files. Verify both reads succeeded before reporting.
+            If missing is present this is a retry: address those evidence gaps and repeat both reads from scratch.
+            Return rows ONLY for the commits in the current checklist, not every possible schema value.
             Use checked with finding null if covered or obsolete, incomplete with null if you cannot verify.
             Use reported only for a verified current gap. Include a finding with the affected documentation area,
             category, severity (P0 dangerous, P1 wrong outcome, P2 missing/conflicting, P3 minor, P4 informational)
@@ -129,6 +134,19 @@ jobs:
         env:
           EXECUTION_FILE: ${{ steps.history.outputs.execution_file }}
         run: bun scripts/guide-history.ts verify
+      - name: Retry outstanding historical comparisons
+        id: history_retry
+        if: steps.history.outcome == 'success' && steps.history_check.outputs.retry == 'true'
+        continue-on-error: true
+        uses: *claude
+        with: *history_reader
+      - name: Verify historical retry
+        id: history_final
+        if: steps.history_retry.outcome == 'success'
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.history_retry.outputs.execution_file }}
+        run: bun scripts/guide-history.ts retry
 
       # Full audits share a proposal, not a conversation. Consume the private
       # execution file before the next action reuses its path.
@@ -276,7 +294,10 @@ jobs:
           fi
 
       - name: Require historical audit success when sampled
-        if: steps.context.outputs.history == 'true' && (steps.history.outcome != 'success' || steps.history_check.outcome != 'success')
+        if: >-
+          steps.context.outputs.history == 'true' && (
+            steps.history.outcome != 'success' || steps.history_check.outcome != 'success' ||
+            (steps.history_check.outputs.retry == 'true' && steps.history_final.outcome != 'success'))
         run: |
           echo "::error::Historical audit incomplete. Review the historical comparison steps."
           exit 1
