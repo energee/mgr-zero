@@ -112,10 +112,21 @@ and CI before approving and merging.
 Each pass carries forward the open PR's pending edits. Only new edits trigger
 publication. After the MDX safety check, the guide writer tests guide content
 and help links. The API writer tests the regenerated reference against the
-command registry and checks links and examples. A failure stops the upload
-and leaves any open PR untouched. Inspect the failed step in Actions and
-rerun the writer after correcting the problem. Findings are saved separately.
-PR CI repeats these checks on the proposed merge.
+command registry and checks links and examples. PR CI repeats these checks
+on the proposed merge.
+
+If validation fails, the writer gets up to two attempts to repair its own
+proposed documents. Each attempt sees the failing check, selected test names
+and locations, and the proposed filenames, not the full test log. The writer
+cannot run commands or edit tests or application code. Each repair must pass
+the same checks from the beginning, including regeneration for the API.
+A passing first draft needs no repair run. A file outside the allowed scope
+stops the run immediately.
+
+If neither repair passes, the workflow fails without uploading a patch or
+changing the open PR. Findings are saved separately. Follow the failed run
+link on **Documentation — Health & Status**, inspect the failing check in
+Actions, and rerun the writer once the cause is fixed.
 
 A validated combined patch is applied three-way to fresh `main`.
 If a PR changes during writing or its edits conflict with `main`, review the

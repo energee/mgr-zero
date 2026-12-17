@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // yaml is installed through fumadocs, as in dreaming-workflow.test.ts; no new dependency.
 import { parse } from "yaml";
 import { backlog } from "../scripts/documentation-backlog";
+import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
 type Step = { name?: string; uses?: string; run?: string; with?: { path?: string; "fetch-depth"?: number } };
@@ -30,16 +31,6 @@ function git(cwd: string, ...args: string[]) {
   return result.stdout.trim();
 }
 
-function installMdxValidation(repo: string) {
-  mkdirSync(join(repo, "tests"), { recursive: true });
-  cpSync(resolve("tests/mdx-safety.test.ts"), join(repo, "tests/mdx-safety.test.ts"));
-  symlinkSync(resolve("node_modules"), join(repo, "node_modules"), "dir");
-  writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
-  cpSync(resolve("vitest.mdx.config.mts"), join(repo, "vitest.mdx.config.mts"));
-  // A safe audit must work even when the app's DB-backed test config cannot.
-  writeFileSync(join(repo, "vitest.config.mts"), 'throw new Error("Default database test config must not load");\n');
-}
-
 function publication(root: string, edit: (repo: string) => void, intervene?: (repo: string) => void, pending?: string) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "content/docs"), { recursive: true });
@@ -48,7 +39,7 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   git(repo, "config", "user.email", "fixture@example.invalid");
   git(repo, "config", "core.hooksPath", "/dev/null");
   for (const guide of guides) writeFileSync(join(repo, guide), "original\n");
-  installMdxValidation(repo);
+  installMdxValidation(repo, "guides");
   git(repo, "add", ".");
   git(repo, "commit", "-m", "A audited revision");
   const output = join(root, "output");
@@ -75,7 +66,7 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
     env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root, BASELINE: baseline },
     encoding: "utf8",
   });
-  if (validated.status !== 0 || readFileSync(output, "utf8").includes("changed=false")) {
+  if (validated.status !== 0 || /changed=false|repair=true/.test(readFileSync(output, "utf8"))) {
     return { root, repo, validated, published: undefined, before: git(repo, "rev-parse", "HEAD") };
   }
   const artifactPath = workflow.jobs.maintain.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"))!.with!.path!;
@@ -140,6 +131,93 @@ describe("daily documentation triage", () => {
     const matches = [issue(1, "staff", "P4"), issue(2, "guess"), { ...issue(3, "staff"), user: { login: "outsider" } },
       { ...issue(4, "staff"), pull_request: {} }, { ...issue(5, "portal"), title: "Docs gap: missing / portal [P0] extra" }];
     expect(backlog(repo, "guides", matches, () => { throw new Error("Unexpected evidence request"); })).toEqual([]);
+  });
+});
+
+describe("documentation validation repairs", () => {
+  const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
+  const invalid = "Use `POST /api/command` with private-assertion-value.\n";
+  const corrected = "Use the [request envelope](/docs/api#endpoint).\n";
+
+  it.each([
+    { writer: "api", proposal: invalid, repairs: [corrected], passes: true },
+    { writer: "api", proposal: "missing markers\n", repairs: [corrected], passes: true },
+    { writer: "guides", proposal: invalid, repairs: ["{unsafe}\n", corrected], passes: true },
+    { writer: "api", proposal: invalid, repairs: [invalid, invalid], passes: false },
+  ] as const)("revalidates $writer until success or exhaustion: $proposal → $repairs", ({ writer, proposal, repairs, passes }) => {
+    const root = mkdtempSync(join(tmpdir(), "docs-repairs-"));
+    try {
+      const repo = join(root, "repo");
+      const isApi = writer === "api";
+      const page = isApi ? "content/docs/api/orders.mdx" : guides[1];
+      const patch = join(repo, isApi ? "api-reference.patch" : "customer-guide.patch");
+      mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+      installMdxValidation(repo, writer);
+      git(repo, "init", "-b", "dev");
+      writeFileSync(join(repo, page), "original\n");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+
+      const steps = (isApi ? api : workflow).jobs.maintain.steps;
+      const validation = steps.findIndex(step => step.name?.startsWith("Validate the "));
+      const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"));
+      const checks = steps.slice(validation, upload).filter(step => step.run);
+      const output = join(root, "output");
+      for (const [attempt, text] of [proposal, ...repairs].entries()) {
+        writeFileSync(join(repo, page), text);
+        writeFileSync(output, "");
+        const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
+          cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+        });
+        const again = readFileSync(output, "utf8").includes("repair=true");
+        expect(again, result.stderr).toBe(attempt < repairs.length);
+        expect(result.status === 0, result.stderr).toBe(again || passes);
+        expect(existsSync(patch)).toBe(!again && passes);
+        if (again) {
+          const feedback = readFileSync(join(repo, ".docs-validation.txt"), "utf8");
+          expect(feedback).toContain(page);
+          if (text === "missing markers\n") {
+            expect(feedback).toContain("API generation");
+            expect(readFileSync(join(repo, page), "utf8")).toBe(proposal);
+            expect(readFileSync(join(repo, "content/docs/api/catalog.mdx"), "utf8")).toBe("Old catalog reference\n");
+          } else {
+            expect(feedback).toContain(text === invalid ? "keeps the endpoint in the overview" : "MDX safety");
+          }
+          expect(feedback).not.toContain("private-assertion-value");
+        }
+      }
+      if (passes) {
+        const diff = readFileSync(patch, "utf8");
+        expect(diff).toContain(`+${corrected}`);
+        expect(diff).not.toContain(".docs-validation.txt");
+        if (isApi) {
+          expect(diff).toContain("+Generated reference");
+          expect(diff).toContain("+Updated catalog reference");
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["tests/docs.test.ts", "scripts/validate-docs.sh", "app/page.tsx", guides[2]])("rejects a repair touching %s before running it", path => {
+    checkPublication(repo => {
+      writeFileSync(join(repo, guides[1]), "{unsafe}\n");
+      writeFileSync(join(repo, ".docs-agent-findings.jsonl"), "original finding\n");
+    }, ({ root, repo }) => {
+      const output = join(root, "retry");
+      writeFileSync(join(repo, guides[1]), corrected);
+      mkdirSync(join(repo, "app"));
+      writeFileSync(join(repo, path), "not an authorized edit\n");
+      const run = workflow.jobs.maintain.steps.find(step => step.name === "Recheck the guide after repair")!.run!;
+      const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", run], {
+        cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("outside the original proposal");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(readFileSync(join(root, "doc-findings.jsonl"), "utf8")).toBe("original finding\n");
+    });
   });
 });
 
@@ -341,8 +419,10 @@ describe("documentation agent workflow", () => {
   ])("rejects generated active content before producing a patch: %s", (mdx) => {
     checkPublication(
       (repo) => writeFileSync(join(repo, guides[1]), mdx),
-      ({ repo, validated, published }) => {
-        expect(validated.status).not.toBe(0);
+      ({ root, repo, validated, published }) => {
+        expect(validated.status, validated.stderr).toBe(0);
+        expect(readFileSync(join(root, "output"), "utf8")).toContain("repair=true");
+        expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("MDX safety");
         expect(published).toBeUndefined();
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
       },
@@ -381,20 +461,18 @@ describe("documentation agent workflow", () => {
       git(root, "init", "-b", "main");
       git(root, "config", "user.name", "Fixture");
       git(root, "config", "user.email", "fixture@example.invalid");
-      writeFileSync(join(root, "content/docs/api/index.mdx"), "original\n");
+      writeFileSync(join(root, "content/docs/api/orders.mdx"), "original\n");
       git(root, "add", ".");
       git(root, "-c", "core.hooksPath=/dev/null", "commit", "-m", "baseline");
-      writeFileSync(join(root, "content/docs/api/index.mdx"), mdx);
-      git(root, "add", ".");
+      writeFileSync(join(root, "content/docs/api/orders.mdx"), mdx + "\n");
       const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
-      const run = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
-      // Exercise the real non-evaluating gate through patch creation, without
-      // importing the API generator's unrelated application code.
-      const gate = run.slice(run.indexOf("# Parse untrusted"));
+      const gate = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
+      const output = join(root, ".git", "output");
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", gate], {
-        cwd: root, env: { ...env, GITHUB_OUTPUT: join(root, ".git", "output") }, encoding: "utf8",
+        cwd: root, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: join(root, ".git") }, encoding: "utf8",
       });
-      expect(result.status === 0, result.stderr).toBe(accepted);
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(output, "utf8").includes("repair=true")).toBe(!accepted);
       expect(existsSync(join(root, "api-reference.patch"))).toBe(accepted);
     } finally {
       rmSync(root, { recursive: true, force: true });
