@@ -50,10 +50,10 @@ actuals to record". One `E.row` per source row.
 
 | Part of the row | Content |
 | --- | --- |
-| Title | the material's name. A row with no material yet shows the Material pick here. |
-| Detail | first row of a planned material: "Planned 3,264 each · 9,000 on hand", then " · 480 on order" when above zero, then " · short 264" when short. A second source of the same material, or a material not on the plan: "Extra source". |
-| Right side | **Used**, **Lost** and **Unused** as compact number fields. `compact` draws a plain number box with a small label and no −/+ buttons (`components/mgr/qty.tsx:31`), so three fit side by side at 390 wide. |
-| Foot | one wrapping line: the Source pick, the Lot pick for a lot-tracked material, "9,000 available at this source" ("after reversal" in a correction), and a ghost Remove button. Under it, the existing warning when used plus lost is more than the source holds. |
+| Title | the material's name. Rows of a split material share the name; the accessible names of their fields are numbered, such as "Source 2 · 16oz can". A row with no material yet is titled "Extra source". |
+| Detail | first row of a planned material: "Planned 3,264 each · 9,000 on hand", then " · 480 on order" when above zero, then " · short 264" when short. A second source of the same material, or a material not on the plan: "Extra source". A row with no material yet: "Choose a material". |
+| Right side | a ghost **Remove** button. |
+| Foot | for a row with no material yet, the Material pick first: the title clips a focus ring. Then **Used**, **Lost** and **Unused** as compact number fields. `compact` draws a plain number box with a small label and no −/+ buttons (`components/mgr/qty.tsx:31`), so three fit side by side at 390 wide. Then the Source pick, the Lot pick for a lot-tracked material, and "9,000 each available at this source" ("after reversal" in a correction). Under them, the existing warning when used plus lost is more than the source holds. |
 | Warning dot | when the material is short, or used plus lost is more than the source holds. |
 
 - **Source** is one pick of "Location · Bin" for every bin, in place of the
