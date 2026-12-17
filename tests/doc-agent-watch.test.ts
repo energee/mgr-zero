@@ -213,14 +213,12 @@ describe("doc agent watch", () => {
     });
   });
 
-  it("re-audits the guides and the API reference weekly, skipping an unchanged main", () => {
+  it("keeps weekly audits independent of a successful daily triage", () => {
     for (const file of ["documentation-agent", "http-api-agent"]) {
       const text = read(`.github/workflows/${file}.yml`);
       const workflow = load(text) as Workflow;
       expect(workflow.on).toHaveProperty("schedule");
       expect(workflow.jobs.maintain.if).toContain("github.event_name == 'schedule'");
-      expect(text).toContain(`gh run list --workflow ${file}.yml --event schedule --status success`);
-      expect(text).toContain("if: steps.context.outputs.skip != 'true'");
     }
     // CI-only merges skip the API agent the way DOCS: none skips the guide agent.
     const api = load(read(".github/workflows/http-api-agent.yml")) as Workflow;

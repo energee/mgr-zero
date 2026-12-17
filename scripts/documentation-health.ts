@@ -1,4 +1,5 @@
-import { areas, auditSteps, categories, documentNames, maintenanceBranches, schedule, severity, trackedAlerts, workflows } from "./documentation-health.config";
+import { createHash } from "node:crypto";
+import { areas, auditSteps, categories, dailyTriageTitle, documentNames, maintenanceBranches, schedule, severity, trackedAlerts, workflows } from "./documentation-health.config";
 
 const day = 86_400_000;
 const date = (time: number) => new Date(time).toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -12,6 +13,8 @@ export interface Run {
   head_sha: string;
   conclusion: string | null;
   status: string;
+  event: string;
+  display_title: string;
 }
 type Step = { name: string; conclusion: string | null };
 export type Job = Step & { steps?: Step[] };
@@ -27,10 +30,13 @@ export interface Ticket {
 }
 export interface Maintenance {
   number: number;
+  state: "OPEN" | "MERGED";
+  isDraft: boolean;
   headRefName: string;
+  headRepository: { nameWithOwner: string } | null;
   mergeCommit: { oid: string } | null;
-  mergedAt: string;
-  files?: { nodes: { path: string }[] };
+  mergedAt: string | null;
+  files?: { nodes: { path: string; additions: number; deletions: number }[] };
 }
 type AuditResult = "failed" | "skipped" | "incomplete" | "verified";
 export interface Evidence {
@@ -38,8 +44,13 @@ export interface Evidence {
   now: number;
   tickets: Ticket[];
   maintenance: Maintenance[];
+  coverage: { route: string; href: string | undefined; covered: boolean }[];
   runs: Partial<Record<keyof typeof workflows, Run>>;
   audits: (Run & { source: string; result: AuditResult })[];
+}
+
+export function isFullAudit(run: Run): boolean {
+  return run.event !== "schedule" || run.display_title !== dailyTriageTitle;
 }
 
 export function auditResult(source: keyof typeof auditSteps, conclusion: string | null, jobs: Job[]): AuditResult {
@@ -78,12 +89,14 @@ function nextAudit(now: number): number {
   return next.getTime() > now ? next.getTime() : next.getTime() + 7 * day;
 }
 
-function health(levels: number[], latest: Evidence["audits"], { runs, now }: Evidence) {
+function health(levels: number[], latest: Evidence["audits"], { runs, now, coverage }: Evidence) {
   if (levels.includes(0)) return "**Critical** · Dangerous misinformation needs immediate review.";
   if (Object.values(runs).some(r => failed(r.conclusion)) || latest.some(a => a.result === "failed")) {
     return "**Needs Attention** · A documentation workflow failed. Check the run links below.";
   }
   if (levels.some(level => level < 4)) return "**Needs Attention** · Actionable documentation issues remain open.";
+  if (coverage.some(route => !route.covered)) return "**Needs Attention** · Structural guide coverage has gaps.";
+  if (!coverage.length) return "**Unknown** · Structural guide coverage evidence is missing.";
   if (latest.some(a => age(now, a.created_at) >= schedule.staleDays)) return "**Needs Attention** · A full audit is overdue.";
   if (latest.length < Object.keys(auditSteps).length || latest.some(a => a.result !== "verified")) {
     return "**Unknown** · A full audit is missing, skipped or incomplete. No clean result inferred.";
@@ -108,7 +121,7 @@ export function renderHealth(data: Evidence, previous?: string): string {
     return [{ ...ticket, ...info, days, overdue: limit !== null && days >= limit }];
   });
   const open = findings.filter(f => f.state === "OPEN").sort((a, b) => a.level - b.level || a.number - b.number);
-  const audits = [...data.audits].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  const audits = data.audits.filter(isFullAudit).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
   const latest = [];
   const rows = [];
   for (const source of Object.keys(auditSteps) as (keyof typeof auditSteps)[]) {
@@ -123,9 +136,28 @@ export function renderHealth(data: Evidence, previous?: string): string {
     health(open.map(f => f.level), latest, data), "",
     `Updated ${date(now)} · Next scheduled full audit: **${date(nextAudit(now))}**`, "",
     "| Full audit | Last successful | Last attempted | Audited commit |", "|---|---|---|---|", ...rows, "",
-    "Scheduled and manual audits on the default branch. A verified run passed both maintenance and validation; it does not prove every page was inspected.", "",
-    "## Documentation health", "", "| Category | Open tickets |", "|---|---:|",
+    "Full audits only: weekly and manual runs on the default branch. Daily triage and merge runs do not count.", "",
+    "## Guide coverage and gaps", "",
+    "Verified task completeness: **Unknown** · A working link does not confirm complete instructions.", "",
   ];
+  const missing = open.filter(f => f.type === "missing" || f.type === "customer");
+  lines.push(`**${missing.length} outstanding missing or customer-visible documentation gaps** · See linked outstanding issues below.`, "");
+  if (!data.coverage.length) lines.push("Structural route coverage: **Unknown** · No route evidence available.", "");
+  else {
+    lines.push("| Structural route coverage | Linked routes | Coverage |", "|---|---:|---:|");
+    for (const portal of [false, true]) {
+      const routes = data.coverage.filter(r => (r.route === "/portal" || r.route.startsWith("/portal/")) === portal);
+      const count = routes.filter(r => r.covered).length;
+      lines.push(`| ${portal ? "Portal" : "Staff"} | ${count}/${routes.length} | ${routes.length ? `${Math.round(count / routes.length * 100)}%` : "Unknown"} |`);
+    }
+    const gaps = data.coverage.filter(r => !r.covered);
+    if (gaps.length) {
+      lines.push("", "| Route | Structural gap |", "|---|---|");
+      for (const route of gaps) lines.push(`| \`${route.route}\` | ${route.href ? "Broken guide target" : "Unmapped route"} |`);
+    } else lines.push("", "No broken or unmapped routes found.");
+    lines.push("");
+  }
+  lines.push("## Documentation health", "", "| Category | Open tickets |", "|---|---:|");
   for (const [key, label] of categories) lines.push(`| ${label} | ${open.filter(f => f.type === key).length} |`);
   lines.push("", "Counts reflect tracked issues, not an assertion that unreported problems do not exist.", "",
     "## Findings by severity", "", "| Severity | Open | New (7d) | Resolved (7d) | Overdue |", "|---|---:|---:|---:|---:|");
@@ -162,10 +194,32 @@ export function renderHealth(data: Evidence, previous?: string): string {
     const reliability = attempts.length ? `${verified.length}/${attempts.length}` : "Insufficient Data";
     lines.push(`| ${days} days | ${added} | ${fixed} | ${reopened} | ${coverage} | ${reliability} |`);
   }
-  lines.push("", "Resolved counts explicit completed closures. Reopens indicate recurrence. Coverage counts guide/API streams, not pages. Skipped and incomplete attempts are not passes.", "",
-    "## Recent maintenance", "");
+  lines.push("", "Resolved counts explicit completed closures. Reopens indicate recurrence. Audit-stream coverage counts guide/API streams, not pages. Skipped and incomplete attempts are not passes.", "",
+    "## Pending documentation", "", "Pending changes are not published documentation. Line counts describe the diff, not the quality or completeness of the writing.", "");
+  const maintenance = data.maintenance.filter(p => p.headRepository?.nameWithOwner.toLowerCase() === repo.toLowerCase() && maintenanceBranches.has(p.headRefName));
+  const pending = maintenance.filter(p => p.state === "OPEN").sort((a, b) => a.number - b.number);
+  function documentChanges(pr: Maintenance): void {
+    const filesUrl = `${root}/pull/${pr.number}/files`;
+    if (!pr.files) {
+      lines.push(`  - Document change evidence unavailable · [Review diff](${filesUrl})`);
+      return;
+    }
+    const files = pr.files.nodes.filter(f => documentNames.has(f.path));
+    if (!files.length) lines.push(`  - No recognized document changes · [Review diff](${filesUrl})`);
+    for (const file of files) {
+      const anchor = createHash("sha256").update(file.path).digest("hex");
+      lines.push(`  - [${documentNames.get(file.path)}](${filesUrl}#diff-${anchor}) · +${file.additions} / −${file.deletions} lines`);
+    }
+    if (files.length < pr.files.nodes.length) lines.push("  - Other changed files omitted; review the full PR diff.");
+  }
+  if (!pending.length) lines.push("No open maintenance PRs.");
+  for (const pr of pending) {
+    lines.push(`- ${pr.isDraft ? "Draft" : "Ready for review"} · [#${pr.number}](${root}/pull/${pr.number}) · ${maintenanceBranches.get(pr.headRefName)}`);
+    documentChanges(pr);
+  }
+  lines.push("", "## Recent maintenance", "");
   const { start, last } = maintenanceWindow(previous, now);
-  const merged = data.maintenance.filter(p => Date.parse(p.mergedAt) > start && maintenanceBranches.has(p.headRefName))
+  const merged = maintenance.filter((p): p is Maintenance & { mergedAt: string } => p.state === "MERGED" && p.mergedAt !== null && Date.parse(p.mergedAt) > start)
     .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
   lines.push(`Maintenance PRs merged since ${date(start)}.`, "");
   if (last !== undefined) {
@@ -175,9 +229,9 @@ export function renderHealth(data: Evidence, previous?: string): string {
   if (!merged.length) lines.push("None recorded.");
   if (merged.length > 5) lines.push(`<details><summary>${merged.length} merged updates</summary>`, "");
   for (const pr of merged) {
-    const docs = pr.files?.nodes.map(f => documentNames.get(f.path)).filter(Boolean).join(", ");
     const badge = last !== undefined && Date.parse(pr.mergedAt) > last ? "**New** · " : "";
-    lines.push(`- ${badge}${pr.mergedAt.slice(0, 10)} · ${docs || maintenanceBranches.get(pr.headRefName)} · [#${pr.number}](${root}/pull/${pr.number}) · ${pr.mergeCommit ? commit(pr.mergeCommit.oid) : "Unknown commit"}`);
+    lines.push(`- ${badge}${pr.mergedAt.slice(0, 10)} · ${maintenanceBranches.get(pr.headRefName)} · [#${pr.number}](${root}/pull/${pr.number}) · ${pr.mergeCommit ? commit(pr.mergeCommit.oid) : "Unknown commit"}`);
+    documentChanges(pr);
   }
   if (merged.length > 5) lines.push("", "</details>");
   lines.push("", "## Workflow status", "", "| Workflow | Latest run | Started |", "|---|---|---|");

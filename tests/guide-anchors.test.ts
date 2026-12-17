@@ -1,19 +1,17 @@
-// tests/guide-anchors.test.ts — the per-page "?" map (#1741): every anchor it
-// names is a heading in the guide it points at, and every top-level page has
-// an entry, so a new page cannot ship without help.
-import { readdirSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+// The per-page "?" map and the structural inventory used by documentation audits.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GUIDE_ANCHORS, guideHrefFor } from "@/lib/mgr/guide-anchors";
-
-const dirs = (path: string) =>
-  readdirSync(path, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("[")).map((d) => d.name);
+import { guideCoverage } from "../scripts/guide-coverage";
 
 describe("guide anchors", () => {
   it("names only headings that exist in the guide", () => {
     for (const href of Object.values(GUIDE_ANCHORS)) {
       const [guide, anchor] = href.split("#");
       const mdx = readFileSync(`content${guide}.mdx`, "utf8");
-      expect(mdx, href).toContain(`[#${anchor}]`);
+      expect(mdx, href).toMatch(new RegExp(`^#{1,6} .+ \\[#${anchor}\\]$`, "m"));
     }
   });
 
@@ -32,9 +30,12 @@ describe("guide anchors", () => {
     }
   });
 
-  it("has an entry for every top-level staff and portal page", () => {
-    const routes = ["/", "/portal", ...dirs("app/(app)").map((d) => `/${d}`), ...dirs("app/(portal)/portal").map((d) => `/portal/${d}`)];
-    expect(routes.filter((r) => !guideHrefFor(r))).toEqual([]);
+  it("inventories real nested staff and portal pages in route order", () => {
+    const coverage = guideCoverage();
+    expect(coverage.map((entry) => entry.route)).toEqual(coverage.map((entry) => entry.route).sort());
+    expect(coverage).toContainEqual({ route: "/orders/[id]/pick", href: "/docs/staff-guide#pick-sheet", covered: true });
+    expect(coverage).toContainEqual({ route: "/portal/invoices/[id]", href: "/docs/portal-guide#invoices", covered: true });
+    expect(coverage.some((entry) => entry.route === "/portal/invoices/[id]/pay")).toBe(false);
   });
 
   it("picks the most specific entry, and a detail page inherits its area", () => {
@@ -48,5 +49,104 @@ describe("guide anchors", () => {
     expect(guideHrefFor("/planning")).toBe("/docs/staff-guide#planning");
     expect(guideHrefFor("/ordersX")).toBeUndefined();
     expect(guideHrefFor("/docs/integrations")).toBeUndefined();
+  });
+});
+
+describe("guide coverage inventory", () => {
+  let root: string;
+
+  function fixture(path: string, text = ""): void {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "mgr-guide-coverage-"));
+    mkdirSync(join(root, "app/(app)"), { recursive: true });
+    mkdirSync(join(root, "app/(portal)"), { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("discovers only pages, strips route groups and slots, and preserves dynamic routes", () => {
+    fixture("app/(app)/(staff)/page.tsx");
+    fixture("app/(app)/(staff)/orders/[orderId]/page.tsx");
+    fixture("app/(app)/(staff)/orders/[orderId]/pick/page.tsx");
+    fixture("app/(app)/(staff)/orders/[[...filters]]/page.jsx");
+    fixture("app/(app)/(staff)/orders/@summary/[orderId]/page.tsx");
+    fixture("app/(app)/(staff)/orders/_draft/page.tsx");
+    fixture("app/(app)/layouts-only/layout.tsx");
+    fixture("app/(app)/form-only/form.tsx");
+    fixture("app/(app)/orders/submit/route.ts");
+    fixture("app/(portal)/portal/(buyer)/orders/[id]/page.js");
+    fixture("app/(portal)/portal/[...missing]/page.tsx");
+    fixture("app/(app)/[...missing]/page.tsx");
+    fixture("content/docs/staff-guide.mdx", "# Navigation [#navigation]\n## Orders [#orders]\n### Pick [#pick-sheet]\n");
+    fixture("content/docs/portal-guide.mdx", "## Shop [#shop]\n## Orders [#orders]\n");
+
+    expect(guideCoverage(root)).toEqual([
+      { route: "/", href: "/docs/staff-guide#navigation", covered: true },
+      { route: "/orders/[[...filters]]", href: "/docs/staff-guide#orders", covered: true },
+      { route: "/orders/[orderId]", href: "/docs/staff-guide#orders", covered: true },
+      { route: "/orders/[orderId]/pick", href: "/docs/staff-guide#pick-sheet", covered: true },
+      { route: "/portal/orders/[id]", href: "/docs/portal-guide#orders", covered: true },
+    ]);
+  });
+
+  it("reports unmapped routes and mapped links whose guide is missing", () => {
+    fixture("app/(app)/undocumented/page.tsx");
+    fixture("app/(app)/orders/page.tsx");
+    fixture("app/(portal)/portal/invoices/[id]/page.tsx");
+
+    expect(guideCoverage(root)).toEqual([
+      { route: "/orders", href: "/docs/staff-guide#orders", covered: false },
+      { route: "/portal/invoices/[id]", href: "/docs/portal-guide#invoices", covered: false },
+      { route: "/undocumented", href: undefined, covered: false },
+    ]);
+  });
+
+  it("requires the exact stable heading ID in the linked guide, not prose, comments or examples", () => {
+    fixture("app/(app)/orders/page.tsx");
+    fixture("app/(portal)/portal/orders/page.tsx");
+    fixture("content/docs/staff-guide.mdx", [
+      "---",
+      "example: |",
+      "  ## Orders [#orders]",
+      "---",
+      "See [#orders] for help.",
+      "## Orders without a stable ID",
+      "## Another section [#orders-extra]",
+      "> ## Quoted heading [#orders]",
+      "    ## Indented code [#orders]",
+      "<!--",
+      "## Commented heading [#orders]",
+      "-->",
+      "{/*",
+      "## MDX comment [#orders]",
+      "*/}",
+      "```md",
+      "## Example [#orders]",
+      "````",
+      "~~~md",
+      "## Another example [#orders]",
+      "~~~",
+    ].join("\n"));
+    fixture("content/docs/portal-guide.mdx", "## Real portal heading [#orders]\n");
+
+    expect(guideCoverage(root)).toEqual([
+      { route: "/orders", href: "/docs/staff-guide#orders", covered: false },
+      { route: "/portal/orders", href: "/docs/portal-guide#orders", covered: true },
+    ]);
+  });
+
+  it("rereads updated headings rather than retaining stale coverage", () => {
+    fixture("app/(app)/orders/page.tsx");
+    fixture("content/docs/staff-guide.mdx", "## Orders [#orders]");
+    expect(guideCoverage(root)[0].covered).toBe(true);
+    fixture("content/docs/staff-guide.mdx", "## Replaced [#other]");
+    expect(guideCoverage(root)[0].covered).toBe(false);
   });
 });
