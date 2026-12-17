@@ -1,7 +1,7 @@
 // Batch reads remain at their existing authorized command boundary. Vessels are set up from Cellar.
 // ?recipe=<recipe id> (the Recipe page's Schedule batch, #1581) opens New batch
 // on that recipe as last saved.
-// Admin and sales also get Release for ordering on each batch a portal release
+// Admin also gets Release for ordering on each batch a portal release
 // can draw on (list_release_batches, marked Released from list_releases, open
 // only), with the same form Planning uses (../catalog/release-form.tsx).
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
