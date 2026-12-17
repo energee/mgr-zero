@@ -32,6 +32,10 @@ describe("Close packaging run material rows", () => {
     expect(materialRowDetail({ ...can, short: -5 }, true)).toBe("Planned 3,264 each · 9,000 on hand");
   });
 
+  it("leaves out on hand when it is not known, as in a correction's recorded plan", () => {
+    expect(materialRowDetail({ ...can, onHand: undefined, onOrder: undefined, short: undefined }, true)).toBe("Planned 3,264 each");
+  });
+
   it("calls a second source, or a material not on the plan, an extra source", () => {
     expect(materialRowDetail(can, false)).toBe("Extra source");
     expect(materialRowDetail(undefined, true)).toBe("Extra source");

@@ -61,10 +61,12 @@ export function sourceOfBin(bins: SourceBin[], binId: string) {
   return { locationId: bin?.location_id ?? "", binId: bin?.id ?? "" };
 }
 
-/** A material row's detail line. The first row of a planned material states its plan and stock; any other row is an extra source. */
+/** A material row's detail line. The first row of a planned material states its plan and any known stock; any other row is an extra source. */
 export function materialRowDetail(requirement: PackagingRequirement | undefined, first: boolean) {
   if (!requirement || !first) return "Extra source";
-  const parts = [`Planned ${materialQty(requirement.qty)} ${requirement.unit}`, `${materialQty(requirement.onHand)} on hand`];
+  const parts = [`Planned ${materialQty(requirement.qty)} ${requirement.unit}`];
+  // A correction's recorded plan carries no stock figures, so on hand is left out rather than shown as "—".
+  if (requirement.onHand !== undefined) parts.push(`${materialQty(requirement.onHand)} on hand`);
   if ((requirement.onOrder ?? 0) > 0) parts.push(`${materialQty(requirement.onOrder)} on order`);
   if ((requirement.short ?? 0) > 0) parts.push(`short ${materialQty(requirement.short)}`);
   return parts.join(" · ");
