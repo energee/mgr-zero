@@ -390,8 +390,10 @@ describe("documentation agent workflow", () => {
       const run = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
       // Exercise the real non-evaluating gate through patch creation, without
       // importing the API generator's unrelated application code.
-      const gate = run.slice(run.indexOf("# Parse untrusted"), run.indexOf("# Everything else"));
-      const result = command(root, "bash", ["-e", "-o", "pipefail", "-c", gate]);
+      const gate = run.slice(run.indexOf("# Parse untrusted"));
+      const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", gate], {
+        cwd: root, env: { ...env, GITHUB_OUTPUT: join(root, ".git", "output") }, encoding: "utf8",
+      });
       expect(result.status === 0, result.stderr).toBe(accepted);
       expect(existsSync(join(root, "api-reference.patch"))).toBe(accepted);
     } finally {
