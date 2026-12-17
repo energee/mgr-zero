@@ -913,6 +913,7 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
       .order("id", { referencedTable: "recent_gravity", ascending: false })
       .limit(2, { referencedTable: "recent_gravity" })
       .order("at", { referencedTable: "arrivals", ascending: false })
+      .order("id", { referencedTable: "arrivals", ascending: false })
       .limit(1, { referencedTable: "arrivals" }) : open) ?? []) as unknown as OpenRow[];
   });
   const byBatch = new Map<string, OpenVessel[]>();
