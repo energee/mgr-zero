@@ -41,10 +41,12 @@ jobs:
     concurrency:
       group: watchdog-failure-${{ github.event.workflow_run.name }}
       queue: max
+    # The writers filter PRs by base. Their workflow_run reports the topic branch as head.
     if: >-
       github.event_name == 'workflow_run' &&
-      ((github.event.workflow_run.name == 'hosted jobs' && github.event.workflow_run.head_branch == 'main') ||
-       (github.event.workflow_run.name != 'hosted jobs' && github.event.workflow_run.head_branch == 'dev')) &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       github.event.workflow_run.head_branch == 'dev' ||
+       (github.event.workflow_run.name == 'hosted jobs' && github.event.workflow_run.head_branch == 'main')) &&
       contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     permissions:
@@ -93,7 +95,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.name == 'hosted jobs' &&
-      github.event.workflow_run.head_branch == 'main' &&
+      contains(fromJSON('["dev","main"]'), github.event.workflow_run.head_branch) &&
       contains(fromJSON('["success","failure","timed_out"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     permissions:

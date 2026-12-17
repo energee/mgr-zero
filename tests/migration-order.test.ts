@@ -102,12 +102,10 @@ describe("migration CLI against trusted history", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({
       scripts: { "migrations:lock": "bun scripts/lock-migrations.ts", "docs:api": "true" },
     }));
-    writeFileSync(join(root, "gh"), `#!/bin/sh
-case "$*" in
-  *baseRefName*) echo dev ;;
-  *headRefName*) echo feature ;;
-  *author*) echo false ;;
-esac
+    writeFileSync(join(root, "gh"), `#!/bin/bash
+if [ "$1 $2" = "pr view" ]; then
+  jq -r "\${@: -1}" <<< '{"state":"OPEN","isCrossRepository":false,"baseRefName":"dev","headRefName":"feature","author":{"is_bot":true}}'
+fi
 `, { mode: 0o755 });
     commit(root);
 

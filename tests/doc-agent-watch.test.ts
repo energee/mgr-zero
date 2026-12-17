@@ -29,22 +29,29 @@ describe("doc agent watch", () => {
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
   });
 
-  it("watches dev documentation runs but keeps hosted-job alerts on main", () => {
-    const condition = watch.jobs["failed-run"].if!;
-    const evaluate = (name: string, branch: string) => {
-      const github = { event_name: "workflow_run", event: { workflow_run: { name, head_branch: branch, conclusion: "failure" } } };
-      return new Function("github", "contains", "fromJSON", `return ${condition}`)(
-        github, (values: string[], value: string) => values.includes(value), JSON.parse,
-      );
-    };
+  function watches(job: string, name: string, event: string, headBranch: string): boolean {
+    const conclusion = job === "recovered" ? "success" : "failure";
+    const github = { event_name: "workflow_run", event: { workflow_run: { name, event, head_branch: headBranch, conclusion } } };
+    return new Function("github", "contains", "fromJSON", `return ${watch.jobs[job].if}`)(
+      github, (values: string[], value: string) => values.includes(value), JSON.parse,
+    );
+  }
+
+  it("reports dev audits and post-merge writer failures on the PR's topic branch", () => {
     for (const name of ["Dreaming", "documentation agent", "http api agent"]) {
-      expect(evaluate(name, "dev")).toBe(true);
-      expect(evaluate(name, "main")).toBe(false);
-      expect(evaluate(name, "feature")).toBe(false);
+      expect(watches("failed-run", name, "schedule", "dev")).toBe(true);
+      expect(watches("failed-run", name, "workflow_dispatch", "main")).toBe(false);
+      expect(watches("failed-run", name, "workflow_dispatch", "feature")).toBe(false);
     }
-    expect(evaluate("hosted jobs", "main")).toBe(true);
-    expect(evaluate("hosted jobs", "dev")).toBe(false);
-    expect(watch.jobs.recovered.if).toContain("github.event.workflow_run.head_branch == 'main'");
+    for (const name of ["documentation agent", "http api agent"]) {
+      expect(watches("failed-run", name, "pull_request", "feature")).toBe(true);
+    }
+  });
+
+  it.each(["failed-run", "recovered"])("tracks hosted %s on dev schedules and main dispatches", (job) => {
+    expect(watches(job, "hosted jobs", "schedule", "dev")).toBe(true);
+    expect(watches(job, "hosted jobs", "workflow_dispatch", "main")).toBe(true);
+    expect(watches(job, "hosted jobs", "workflow_dispatch", "feature")).toBe(false);
   });
 
   it("checks stale dreams on dev without renaming the dreaming/main head", () => {
