@@ -116,9 +116,12 @@ The historical reviewer cannot edit files. It compares each lead against
 current code and documentation, including pending guide corrections.
 Check **Verify historical comparisons** for the sample size, commit IDs
 and finding count. No eligible changes means no historical model call.
-A missing comparison or failed review blocks publication, not the route
-checks. Verified gaps use the existing findings and daily triage process,
-even if a later route check fails.
+For each unfinished comparison, the summary names the missing evidence
+beside the short commit ID. One fresh pass reviews only those changes.
+It must read both the current source and documentation again. A failed
+review or unfinished retry blocks publication, not the route checks.
+Verified gaps use the existing findings and daily triage process, even if
+a later check fails.
 
 The guide writer may edit `content/docs/index.mdx`, `staff-guide.mdx`,
 `portal-guide.mdx`, and the Markdown described below. The API writer may
