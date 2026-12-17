@@ -57,6 +57,8 @@ const pureTests = [
   "tests/retention-prune-route.test.ts",
   "tests/job-scheduler-workflow.test.ts",
   "tests/doc-agent-watch.test.ts",
+  "tests/documentation-health.test.ts",
+  "tests/issue-dashboard.test.ts",
   "tests/claude-workflow.test.ts",
   "tests/pos-lifecycle.test.ts",
   "tests/mgr-screens.test.ts",

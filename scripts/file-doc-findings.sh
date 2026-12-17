@@ -1,32 +1,82 @@
 #!/usr/bin/env bash
-# scripts/file-doc-findings.sh — keeps one open "Docs gaps: <agent>" issue per doc
-# agent, listing what its latest run found but may not fix. Used by
-# documentation-agent.yml and dreaming.yml; the model runs never get issue-write
-# access themselves.
-#
 # Usage: file-doc-findings.sh <findings.jsonl> <agent name>
-# Each line is {"title": "...", "body": "..."}. The lines are model output, so:
-# - the issue title is fixed: model text never reaches a title, where dreaming's
-#   watchdog collector looks, and a rerun edits the open issue instead of filing more;
-# - a malformed file fails the run (the watchdog then opens an issue);
-# - at most 20 findings are listed, and @-mentions are defused.
+# Model output contributes only allowlisted enums. Report jobs serialize all
+# callers with the documentation-findings concurrency group (queue: max).
 set -euo pipefail
 file=$1 agent=$2
-title="Docs gaps: $agent"
 
-jq -e -s 'all(.[]; (.title | type == "string" and length > 0) and (.body | type == "string"))' "$file" >/dev/null \
-  || { echo "Malformed findings file: every line must be {\"title\": string, \"body\": string}."; exit 1; }
-[ "$(jq -s length "$file")" -gt 0 ] || { echo "No documentation findings."; exit 0; }
+findings=$(jq -c -s '
+  def member($values): type == "string" and (. as $value | $values | index($value) != null);
+  if all(.[];
+    type == "object" and
+    (.category | member(["missing", "outdated", "contradiction", "duplicate", "link", "customer", "api"])) and
+    (.area | member(["staff", "portal", "chooser", "integrations", "api", "operations", "readme", "agents"])) and
+    (.severity | member(["P0", "P1", "P2", "P3", "P4"]))
+  ) then
+    group_by([.category, .area]) | map({
+      category: .[0].category, area: .[0].area, severity: (map(.severity) | min)
+    })
+  else error("Invalid findings") end
+' "$file" 2>/dev/null) || {
+  echo 'Malformed findings file: expected category, area and severity enums.' >&2
+  exit 1
+}
+[ "$findings" != '[]' ] || { echo 'No documentation findings.'; exit 0; }
 
-# A zero-width space after each @ stops GitHub notifying whoever the text names.
-body=$(jq -rs --arg agent "$agent" '
-  "Gaps the \($agent) found but may not fix, from its latest run. Each run replaces this list; close the issue once they are handled.\n\n"
-  + (.[:20] | map("### \(.title)\n\n\(.body)") | join("\n\n"))
-  | gsub("@"; "@​")' "$file")
-
-open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
-if [ -n "$open" ]; then
-  gh issue edit "$open" --body "$body"
-else
-  gh issue create --title "$title" --label documentation --body "$body"
+case "$agent" in
+  'documentation agent'|'dreaming agent'|'http api agent') ;;
+  *) echo 'Unknown documentation agent.' >&2; exit 1 ;;
+esac
+# These values come from Actions, never from the model or artifact. Fix the
+# origin and validate the path components before constructing the evidence URL.
+[[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ ]] || {
+  echo 'Missing trusted GitHub run context.' >&2
+  exit 1
+}
+evidence="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+artifact=${FINDINGS_ARTIFACT_URL:-}
+if [ -n "$artifact" ]; then
+  artifact_id=${artifact#"$evidence/artifacts/"}
+  [[ "$artifact" = "$evidence/artifacts/$artifact_id" && "$artifact_id" =~ ^[0-9]+$ ]] || {
+    echo 'Invalid trusted findings artifact URL.' >&2
+    exit 1
+  }
 fi
+
+# Paginate both states without GitHub search's result cap. Do not depend on a
+# label: removing it or editing severity must not create a second identity.
+issues=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
+  | jq '[.[][] | select(has("pull_request") | not) | select(.title | startswith("Docs gap: ")) | {number,title,state}]')
+
+while IFS=$'\t' read -r category area severity; do
+  prefix="Docs gap: $category / $area"
+  existing=$(jq -c --arg prefix "$prefix" '
+    [.[] | select(.title | startswith($prefix + " ["))
+      | select(.title | test(" \\[P[0-4]\\]$"))
+      | select(.title | length == ($prefix | length) + 5)]
+    | sort_by([(.state != "open"), .number]) | .[0] // empty
+  ' <<< "$issues")
+  body=$(printf 'Documentation gap: **%s / %s**.\n\nReported by the %s. [Audit run](%s).\n\nReview this area against the current application and documentation. Close this issue only when the gap is resolved. Later audits omitting this gap do not resolve it. Severity can be edited in the title; automated reports only escalate it.' "$category" "$area" "$agent" "$evidence")
+  if [ -n "$artifact" ]; then
+    body=$(printf '%s\n\n[Findings artifact (repository access required)](%s).' "$body" "$artifact")
+  fi
+  if [ -z "$existing" ]; then
+    gh issue create --title "$prefix [$severity]" --label documentation --body "$body"
+    continue
+  fi
+  number=$(jq -r '.number' <<< "$existing")
+  current=$(jq -r '.title | capture("\\[(?<severity>P[0-4])\\]$").severity' <<< "$existing")
+  if [[ "$severity" < "$current" ]]; then
+    gh issue edit "$number" --title "$prefix [$severity]"
+  fi
+  if [ "$(jq -r '.state' <<< "$existing")" = closed ]; then
+    gh issue reopen "$number"
+  fi
+  # Link new evidence once without opening another thread or notifying subscribers on every run.
+  link="[Audit $GITHUB_RUN_ID]($evidence)"
+  if [ -n "$artifact" ]; then link="$link · [Artifact]($artifact)"; fi
+  gh issue view "$number" --json body | jq -r --arg link "$link" --arg url "${artifact:-$evidence}" '
+    if (.body // "" | contains($url)) then empty else (.body // "") + "\n\n" + $link end
+  ' > "$file.links"
+  if [ -s "$file.links" ]; then gh issue edit "$number" --body-file "$file.links"; fi
+done < <(jq -r '.[] | [.category, .area, .severity] | @tsv' <<< "$findings")

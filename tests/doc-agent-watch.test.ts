@@ -25,11 +25,6 @@ describe("doc agent watch", () => {
     expect(watch.jobs["failed-run"].if).toContain('["failure","timed_out","startup_failure"]');
     expect(watch.on).toHaveProperty("schedule");
     expect(source).toContain("--grep='^dream:'");
-    // One open issue per problem: a daily failure must not file thirteen.
-    // The third lookup is the recovery close below, the fourth the production deploy;
-    // a closed issue is reopened, not duplicated.
-    expect(source.match(/gh issue list --state open/g)).toHaveLength(4);
-    expect(source.match(/gh issue list --state closed/g)).toHaveLength(2);
     expect(watch.jobs["failed-run"].permissions).toEqual({ issues: "write", actions: "read" });
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
   });
@@ -70,6 +65,17 @@ describe("doc agent watch", () => {
         CURL_FAILS: "", MGR_URL: "https://mgr.example.test", ...env },
     });
   };
+
+  it("keeps one documentation failure thread even across a manual closure", () => {
+    const title = "Doc agent failing: documentation agent";
+    const repeat = runFailedRun({ NAME: "documentation agent", EXISTING_TITLE: title });
+    expect(repeat.status).toBe(0);
+    expect(repeat.stdout).not.toMatch(/CREATE|COMMENT|REOPEN/);
+    const recurrence = runFailedRun({ NAME: "documentation agent", CLOSED_TITLE: title });
+    expect(recurrence.status).toBe(0);
+    expect(recurrence.stdout).toContain("REOPEN issue reopen 1700");
+    expect(recurrence.stdout).not.toContain("CREATE");
+  });
 
   it("alerts for a different failed hosted worker while leaving repeat failures quiet", () => {
     const result = runFailedRun({ FAILED_JOBS: "order-email\nretention", EXISTING_TITLE: "Hosted job failing: order-email" });

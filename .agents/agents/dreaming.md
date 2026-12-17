@@ -103,13 +103,22 @@ when it is unlinked, duplicated, or contradicts a newer document.
 
 ## Overlooked documentation
 Write each gap you cannot fix to `.dream-findings.jsonl`, one JSON object per
-line: `{"title": "...", "body": "..."}`. The workflow lists them in one
-"Docs gaps: dreaming agent" issue, replacing the previous run's list, so report
-every gap still open, not only new ones. You cannot run `gh issue` yourself.
-Title: under 100 characters, naming the file. Body: the
-evidence (paths, PRs) and the suggested fix. Write nothing to this file when
-there is nothing to report. Drift between a read-only artifact and the code
-stays in `.agents/DRIFT.md`, not here.
+line: `{"category":"missing","area":"agents","severity":"P2"}`.
+Use only these fields and enums:
+- `category`: `missing`, `outdated`, `contradiction`, `duplicate`, `link`, `customer`, `api`;
+- `area`: `staff`, `portal`, `chooser`, `integrations`, `api`, `operations`, `readme`, `agents`;
+- `severity`: `P0` dangerous misinformation, `P1` wrong instructions affecting outcomes, `P2` missing, conflicting or outdated material, `P3` minor errors or redundancy, `P4` informational;
+- `detail`: a short description with the affected section and correction for the private audit artifact. No secrets, personal data, mentions or URLs.
+
+Choose the affected documentation area, not the reporting agent. Default to
+P2 unless the impact supports another severity. Only the three enums reach
+GitHub issues, never `detail`. The independent reporter groups by
+category and area and links the trusted audit run as evidence. It keeps a
+durable `Docs gap: <category> / <area> [P2]` issue (with the reported severity),
+reopens it on recurrence, and only escalates severity. A later omission never
+closes or erases an issue. You cannot run `gh issue` yourself.
+Write nothing to this file when there is nothing to report. Drift between a
+read-only artifact and the code stays in `.agents/DRIFT.md`, not here.
 
 ## Flag, never fix
 Drift in read-only artifacts — specs, wireframes, code, workflows — is durable

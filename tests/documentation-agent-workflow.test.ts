@@ -187,7 +187,7 @@ describe("documentation agent workflow", () => {
 
   it("moves findings out of the patch and flags them for the report job", () => {
     checkPublication((repo) => {
-      writeFileSync(join(repo, ".docs-agent-findings.jsonl"), '{"title":"x","body":"y"}\n');
+      writeFileSync(join(repo, ".docs-agent-findings.jsonl"), '{"category":"missing","area":"staff","severity":"P2"}\n');
       writeFileSync(join(repo, guides[1]), "agent correction\n");
     }, ({ root, repo, validated, published }) => {
       expect(validated.status, validated.stderr).toBe(0);
