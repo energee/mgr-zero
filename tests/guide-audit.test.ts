@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
 import { auditEvidence, auditPlan } from "../scripts/guide-audit";
 import { guideCoverage } from "../scripts/guide-coverage";
@@ -39,6 +39,8 @@ describe("full guide audit", () => {
         cwd, env: { ...process.env, RUNNER_TEMP: cwd, GITHUB_OUTPUT: output },
       });
       const schema = readFileSync(output, "utf8").match(/^args=--json-schema '([^']+)'$/m)![1];
+      // Resolve ESLint's Draft 7 validator regardless of Bun's hoisting layout.
+      const Ajv = createRequire(import.meta.resolve("eslint"))("ajv");
       const validate = new Ajv().compile(JSON.parse(schema));
       expect(validate({ routes: [claim] })).toBe(true);
       expect(validate({ routes: [{ route: claim.route }] })).toBe(false);
