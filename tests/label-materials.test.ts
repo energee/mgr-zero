@@ -171,6 +171,18 @@ describe("a can SKU consumes its brand's label", () => {
     expect(run.data).toEqual([{ required: 3264 }]);
   });
 
+  it("lists the label on the schedule sheet's plan with no shortage, since the Labels list owns that need", async () => {
+    const f = await fixture();
+    const lantern = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg", bblPerUnit: 0.5 });
+    const labelled = await labelledCases(f, lantern.brandId, 136);
+
+    const plan = await runCommand("get_packaging_material_plan", { outputs: [{ skuId: labelled.caseSkuId, qtyPlanned: 136 }] }, f.owner) as
+      { planned: Record<string, unknown>[] };
+    const label = plan.planned.find((row) => row.materialId === labelled.labelId);
+    expect(label).toMatchObject({ qty: 3264, onHand: 0, onOrder: 0 });
+    expect(label).not.toHaveProperty("short");
+  });
+
   it("shows the label short in Planning with the label vendor and a business-day buy-by", async () => {
     const f = await fixture();
     const update = await admin.from("vendors").update({ lead_time_days: 5 }).eq("id", f.vendorId);
@@ -267,6 +279,19 @@ describe("a can lot's cost with labels", () => {
   it("costs the liquid alone when no labels were on hand to use", async () => {
     const t = await labelledBatch();
     expect(await t.close(0)).toBeCloseTo(LIQUID, 6);
+  });
+
+  it("keeps the typed label price when the closed run's outputs are corrected", async () => {
+    const t = await labelledBatch();
+    await t.stock({ qty: 100, type: "receipt" });
+    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+    await runCommand("correct_packaging_run_outputs", {
+      runId: t.labelled.run.id, previousCorrectionId: null, reason: "One Case was miscounted", bblDrawn: 0.096,
+      outputs: [{ skuId: t.labelled.caseSkuId, qtyActual: 1 }], locationId: t.batch.location.id, binId: t.batch.location.binId,
+    }, t.f.owner);
+    const outputs = await admin.from("packaging_run_outputs").select("qty_actual, unit_cost_cents").eq("run_id", t.labelled.run.id);
+    expect(outputs.error).toBeNull();
+    expect(outputs.data?.map((o) => [Number(o.qty_actual), Number(o.unit_cost_cents)])).toEqual([[1, expect.closeTo(LIQUID + LABELS, 6)]]);
   });
 });
 

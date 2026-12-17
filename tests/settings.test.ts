@@ -4,7 +4,7 @@
 // what a person sees and types. The brewery setter is admin-only, the personal
 // one is any staff role, and neither reaches another brewery.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, seedCatalog, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, sql } from "./helpers";
 import { fixture, saveLabel, type Fixture } from "./label-fixture";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -153,7 +153,7 @@ describe("projected packaging operating defaults", () => {
   });
 });
 
-// docs/plans/label-orders.md Task 8: the label vendor, its price per 1,000 and
+// The label vendor, its price per 1,000 and
 // an optional quantity break travel together through the operating defaults.
 describe("label settings", () => {
   const labelRow = async (breweryId: string) => {
@@ -232,9 +232,11 @@ describe("label settings", () => {
   });
 });
 
-// A label item takes the label price when it is made. Saving a different label
-// price moves every label item still at the old one; a hand-typed price stays.
-describe("a label price change reaches existing label items", () => {
+// A label item takes the label price and vendor when it is made. Saving a
+// different label price moves every label item still at the old one, and a
+// different label vendor moves every label item still at the old vendor; an
+// item at any other price or vendor keeps it.
+describe("a label price or vendor change reaches existing label items", () => {
   const priceOf = async (materialId: string) => {
     const row = await admin.from("materials").select("purchase_unit_cost_cents").eq("id", materialId).single();
     expect(row.error).toBeNull();
@@ -255,10 +257,12 @@ describe("a label price change reaches existing label items", () => {
     return { f, ids };
   };
 
-  it("moves the items still at the old price and keeps the hand-typed one", async () => {
+  it("moves the items still at the old price and keeps the hand-typed one and a material that is not a label", async () => {
     const { f, ids } = await threeLabels();
+    const canEnds = await ins("materials", { brewery_id: f.brewery.id, name: "Can ends", category: "packaging", base_uom: "each", purchase_uom: "each", purchase_unit_cost_cents: 8.25 });
     await saveLabel(f, f.vendorId, 7500);
     expect(await prices(ids)).toEqual([7.5, 7.5, 7.9]);
+    expect(await priceOf(canEnds.id)).toBe(8.25);
   });
 
   it("changes nothing when the price is saved unchanged, even with a new break", async () => {
@@ -287,5 +291,36 @@ describe("a label price change reaches existing label items", () => {
     await saveLabel(f, null, null);
     await saveLabel(f, f.vendorId, 7500);
     expect(await prices(ids)).toEqual([8.25, 8.25, 7.9]);
+  });
+
+  const vendorsOf = (ids: string[]) => Promise.all(ids.map(async (id) => {
+    const row = await admin.from("materials").select("default_vendor_id").eq("id", id).single();
+    expect(row.error).toBeNull();
+    return row.data!.default_vendor_id;
+  }));
+  const newVendor = async (f: Fixture, name: string) => (await ins("vendors", { brewery_id: f.brewery.id, name })).id;
+
+  it("moves the items at the old label vendor to the new one and keeps an item set to another vendor", async () => {
+    const { f, ids } = await threeLabels();
+    const [northside, lanternPrint] = [await newVendor(f, "Northside Labels"), await newVendor(f, "Lantern Print")];
+    const own = await admin.from("materials").update({ default_vendor_id: lanternPrint }).eq("id", ids[2]);
+    expect(own.error).toBeNull();
+    await saveLabel(f, northside, 8250);
+    expect(await vendorsOf(ids)).toEqual([northside, northside, lanternPrint]);
+  });
+
+  it("leaves another brewery's label items at their vendor", async () => {
+    const { f } = await threeLabels();
+    const other = await fixture();
+    await saveLabel(other, other.vendorId, 8250);
+    const otherLabel = await track(other, "Lantern");
+    await saveLabel(f, await newVendor(f, "Northside Labels"), 8250);
+    expect(await vendorsOf([otherLabel])).toEqual([other.vendorId]);
+  });
+
+  it("moves no item's vendor when the label vendor is cleared", async () => {
+    const { f, ids } = await threeLabels();
+    await saveLabel(f, null, null);
+    expect(await vendorsOf(ids)).toEqual([f.vendorId, f.vendorId, f.vendorId]);
   });
 });

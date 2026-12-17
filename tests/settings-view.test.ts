@@ -292,8 +292,7 @@ describe("Wholesale fulfillment with no warehouse (#1147)", () => {
   });
 });
 
-// docs/plans/label-orders.md Task 8: the label vendor, its price per 1,000 and
-// an optional quantity break, saved with the operating defaults.
+// The label vendor, its price per 1,000 and an optional quantity break, saved with the operating defaults.
 describe("label settings", () => {
   const northside = { id: "00000000-0000-4000-8000-0000000000a1", name: "Northside Labels" };
   const saved = { ...brewery, label_vendor: northside, label_price_per_1000_cents: 8250, label_break_qty: 10000, label_break_price_per_1000_cents: 7500 };

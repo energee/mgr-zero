@@ -96,6 +96,19 @@ describe("label needs per packaging date", () => {
       .toEqual([[businessDay(15), 3264, 0, sent]]);
   });
 
+  // A draft follows its own expected date, not the run: moving the run leaves
+  // the draft on the old date and offers the new date an order again.
+  it("offers a run moved after its label order was drafted an order again on the new date", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const { run } = await labelledCases(f, brand.brandId, 136, businessDay(10));
+    await draftLabels(f, businessDay(10));
+    await runCommand("reschedule_packaging_run", { runId: run.id, plannedOn: businessDay(11) }, f.owner);
+
+    expect((await needs(f)).map((r) => [r.planned_on, r.qty_needed, r.qty_to_order, r.draft_po_id]))
+      .toEqual([[businessDay(11), 3264, 3264, null]]);
+  });
+
   it("shows a draft's 3,168 beside the 3,264 still to order, since a draft orders nothing yet", async () => {
     const f = await fixture();
     const brand = await lantern(f);
@@ -217,6 +230,16 @@ describe("draft_label_order", () => {
     expect(po.data).toEqual({ vendor_id: f.vendorId, status: "draft", expected_on: plannedOn, note: `Label order for packaging ${longDate(plannedOn)}` });
     expect(await linesOf(purchaseOrderId)).toEqual(priced(labels, 8.25));
     expect((await needs(f)).map((r) => r.draft_po_id)).toEqual([purchaseOrderId, purchaseOrderId, purchaseOrderId, purchaseOrderId]);
+  });
+
+  it("writes the lines in beer name order, so the order's page and email list them that way", async () => {
+    const f = await fixture();
+    const plannedOn = businessDay(10);
+    await fourBeers(f, plannedOn);
+
+    const { purchaseOrderId } = await draftLabels(f, plannedOn);
+    const po = await runCommand("get_purchase_order", { poId: purchaseOrderId }, f.owner) as { lines: { material: { label_for: { name: string } | null } }[] };
+    expect(po.lines.map((line) => line.material.label_for?.name)).toEqual(["Beacon", "Bird #3", "Harbor IV", "Lantern"]);
   });
 
   it("drafts a date already past its order-by date", async () => {

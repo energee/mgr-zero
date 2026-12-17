@@ -122,7 +122,7 @@ describe("Oct 23 settings field validation (#1121)", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
-  // docs/plans/label-orders.md Task 8: the label prices are dollars per 1,000 to two decimals.
+  // The label prices are dollars per 1,000 to two decimals.
   it("draws a label price or break price the column cannot hold under its own field", () => {
     const initial = toBrewerySettingsValues({ name: "Brewery", timezone: "America/New_York", ttb_registry_no: null, customer_phone: "", fermentation_reading_due_hours: 24, books_opened_on: null, days_to_package: 14, label_vendor: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
     const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial: { ...initial, labelPrice: "-1", breakQty: "10000", breakPrice: "75.555" }, labelVendors: labelVendorOptions([], null) }));

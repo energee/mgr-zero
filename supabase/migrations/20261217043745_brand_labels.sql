@@ -1,4 +1,4 @@
--- Label items (docs/plans/label-orders.md, Phase 3). A brewery names one label
+-- Label items (docs/plans/label-orders.md). A brewery names one label
 -- vendor and one label price, typed in whole cents per 1,000 labels. Each brand
 -- gets its own label material, "Label · <brand name>", the first time it has a
 -- can on an open packaging run while a label vendor is set. Label items already
@@ -14,7 +14,8 @@
 -- - private.replace_packaging_run_outputs calls it for each can output.
 -- - set_brewery_operating_defaults gains the label values, p_set_label and
 --   the two break values; a new label price reaches label items still at the
---   old one.
+--   old one, and a new label vendor reaches label items still at the old
+--   vendor.
 -- - public.sku_packaging_materials: a SKU's format_bom rows plus its label.
 --   packaging_material_plan, material_requirements (gaining label), close and
 --   output-correction cost read it; lock_packaging_materials also locks brands;
@@ -25,6 +26,8 @@
 --   the label vendor, at the label price or the quantity break.
 -- - public.track_brand_labels: a beer's label item on request, for a beer
 --   that is never on the packaging schedule.
+-- - get_packaging_material_plan gives a label no short, so the schedule sheet,
+--   like the run list, leaves label shortages to the Labels list.
 
 alter table public.breweries
   add column label_vendor_id uuid,
@@ -110,18 +113,22 @@ end $$;
 -- Setting the vendor where there was none labels every brand already on an
 -- open can run. Saving a different label price moves every label item still
 -- at the old price (the same price / 1000.0 ensure_brand_label wrote) to the
--- new one; a hand-typed price differs, so it stays. A null old or new price
--- (first price, or the vendor cleared) moves nothing. Saving the label takes
--- the cellar lock schedule_packaging_run and update_packaging_run take, so a
--- run planned at the same moment either sees the new vendor or is seen by the
--- backfill.
+-- new one; an item at any other price, such as a hand-typed one, stays. A
+-- null old or new price (first price, or the vendor cleared) moves nothing.
+-- Saving a different vendor in place of another moves every label item whose
+-- default vendor is still the old one to the new one; an item at any other
+-- vendor stays, and clearing or first setting the vendor moves none. Saving
+-- the label takes the cellar lock schedule_packaging_run,
+-- update_packaging_run and track_brand_labels take, so a label item made at
+-- the same moment either sees the new vendor and price or is seen by the
+-- backfill and the price and vendor moves.
 drop function public.set_brewery_operating_defaults(uuid,integer,uuid,integer);
 create function public.set_brewery_operating_defaults(
   p_brewery uuid, p_reading_due_hours integer, p_request_id uuid, p_days_to_package integer default null,
   p_label_vendor uuid default null, p_label_price_per_1000_cents integer default null, p_set_label boolean default false,
   p_label_break_qty integer default null, p_label_break_price_per_1000_cents integer default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_replay jsonb; v_had_vendor boolean; v_old_price integer;
+declare v_replay jsonb; v_old_vendor uuid; v_old_price integer;
 begin
   perform public.assert_chat_admin(p_brewery);
   v_replay := private.claim_command_request(p_brewery, 'set_brewery_operating_defaults', p_request_id,
@@ -144,7 +151,7 @@ begin
   if p_set_label then
     perform private.lock_cellar_workflow(p_brewery);
   end if;
-  select label_vendor_id is not null, label_price_per_1000_cents into v_had_vendor, v_old_price
+  select label_vendor_id, label_price_per_1000_cents into v_old_vendor, v_old_price
   from public.breweries where id = p_brewery for no key update;
   update public.breweries set fermentation_reading_due_hours = p_reading_due_hours,
     days_to_package = coalesce(p_days_to_package, days_to_package),
@@ -159,7 +166,13 @@ begin
     where b.brewery_id = p_brewery and b.label_material_id = m.id
       and m.brewery_id = p_brewery and m.purchase_unit_cost_cents = v_old_price / 1000.0;
   end if;
-  if p_set_label and p_label_vendor is not null and not v_had_vendor then
+  if p_set_label and v_old_vendor <> p_label_vendor then
+    update public.materials m set default_vendor_id = p_label_vendor
+    from public.brands b
+    where b.brewery_id = p_brewery and b.label_material_id = m.id
+      and m.brewery_id = p_brewery and m.default_vendor_id = v_old_vendor;
+  end if;
+  if p_set_label and p_label_vendor is not null and v_old_vendor is null then
     perform private.ensure_brand_label(p_brewery, open_can.brand_id)
     from (select distinct r.brand_id
           from public.packaging_runs r
@@ -214,6 +227,25 @@ begin
     join public.materials m on m.id=b.material_id and m.brewery_id=p_brewery group by m.id
   ) requirements;
   return planned;
+end $$;
+
+-- Copied from: 20260928100000_packaging_actuals.sql; only a label's row
+-- changed: it keeps its on hand and on order but gets no short, since the
+-- Labels list on the Packaging page owns that need (as the run list's
+-- shortages leave labels out). The signature is the same, so create or replace
+-- keeps its grants.
+create or replace function public.get_packaging_material_plan(p_brewery uuid,p_outputs jsonb)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare planned jsonb; requirements jsonb;
+begin
+  perform private.assert_staff_read(p_brewery,array['admin','sales','brewer','warehouse']::public.staff_role[]);
+  planned := public.packaging_material_plan(p_brewery,p_outputs);
+  select coalesce(jsonb_agg(p||jsonb_build_object('onHand',coalesce(oh.qty,0),'onOrder',coalesce(oo.qty,0))
+    ||case when exists(select 1 from public.brands b where b.label_material_id=(p->>'materialId')::uuid) then '{}'::jsonb
+      else jsonb_build_object('short',(p->>'qty')::numeric-coalesce(oh.qty,0)-coalesce(oo.qty,0)) end),'[]'::jsonb) into requirements
+  from jsonb_array_elements(planned) p left join public.material_on_hand oh on oh.material_id=(p->>'materialId')::uuid
+  left join public.material_on_order oo on oo.material_id=(p->>'materialId')::uuid;
+  return jsonb_build_object('planned',requirements,'revision',encode(extensions.digest(planned::text,'sha256'),'hex'));
 end $$;
 
 -- Copied from: 20261023150000_lock_retry_not_nowait.sql; brands joins the
@@ -491,9 +523,11 @@ grant all on public.label_needs to postgres, service_role;
 -- writes the lines, so the two cannot disagree; with no line written the call
 -- is refused and the header rolls back. Lines are written in labels, so a label
 -- whose purchase unit is not one label (purchase_uom_factor <> 1) is refused by
--- name rather than ordered wrong. The brewery row is locked (no key update, so
--- foreign-key checks to the brewery do not wait), so two calls for one date
--- cannot both draft.
+-- name rather than ordered wrong. Lines are written in the beer's name order,
+-- ties by material id; an order's lines read back in the order written (seq),
+-- so the order's page and email list the beers by name. The brewery row is
+-- locked (no key update, so foreign-key checks to the brewery do not wait), so
+-- two calls for one date cannot both draft.
 create function public.draft_label_order(p_brewery uuid, p_planned_on date, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -518,8 +552,9 @@ begin
   select p_brewery, v_po, n.material_id, n.qty_to_order,
     case when sum(n.qty_to_order) over () >= v_break_qty then v_break_price / 1000.0 else m.purchase_unit_cost_cents end
   from public.label_needs n join public.materials m on m.id = n.material_id
+  join public.brands br on br.id = n.brand_id
   where n.brewery_id = p_brewery and n.planned_on = p_planned_on and n.qty_to_order > 0
-  order by n.material_id;
+  order by br.name, n.material_id;
   get diagnostics v_lines = row_count;
   if v_lines = 0 then raise exception 'nothing to order for that date'; end if;
   select m.name into v_pack
@@ -536,8 +571,9 @@ grant execute on function public.draft_label_order(uuid, date, uuid) to authenti
 -- bulk), so its label can be ordered and counted. A brand that already has one
 -- gets its id back and nothing is written, even after the label vendor is
 -- cleared; otherwise the call is refused while the brewery has no label vendor.
--- The roles are draft_label_order's. Returns jsonb so a replayed request id
--- returns the stored result.
+-- The roles are draft_label_order's. It takes the cellar lock Settings takes
+-- to save the label, so the item is made at the saved vendor and price. Returns
+-- jsonb so a replayed request id returns the stored result.
 create function public.track_brand_labels(p_brewery uuid, p_brand uuid, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_replay jsonb; v_label uuid;
@@ -546,6 +582,7 @@ begin
   v_replay := private.claim_command_request(p_brewery, 'track_brand_labels', p_request_id,
     jsonb_build_object('brewery', p_brewery, 'brand', p_brand));
   if v_replay is not null then return v_replay; end if;
+  perform private.lock_cellar_workflow(p_brewery);
   v_label := private.ensure_brand_label(p_brewery, p_brand);
   if v_label is null then raise exception 'pick a label vendor in Settings first'; end if;
   return private.complete_command_request(p_request_id, jsonb_build_object('materialId', v_label));
