@@ -31,6 +31,35 @@ function paths(value, allowed, label) {
 
 const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
 
+// A verifier may explain why two implementations have equivalent access rules.
+// Keep the full screen for claims, paths, source quotes and any indication of harm.
+function restrictedContent(finding, verdict) {
+  if (!finding.rule.startsWith("DUP-")) return sensitivePattern.test(JSON.stringify([finding, verdict]));
+  const { attempt, reason, ...proof } = verdict.refutation;
+  const explanation = `${attempt} ${reason}`;
+  if (/\b(?:authorization|RLS)\b/i.test(explanation) &&
+      /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i.test(explanation)) return true;
+  const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)|(?:scoping|isolation) comes from RLS)\b/gi;
+  return sensitivePattern.test(JSON.stringify([finding, { ...verdict, refutation: proof },
+    attempt.replace(/\bdifferent authorization(?=,| or )/gi, "").replace(neutral, ""), reason.replace(neutral, "")]));
+}
+
+// Prefer the actual repeated implementation. A reviewer may cite extra guards or
+// call sites, or give the same source a different name on the next run.
+function duplicateAnchor(finding, duplicates) {
+  const matches = [];
+  for (const group of duplicates) {
+    const hits = finding.evidence.filter(e => group.functions.some(site =>
+      e.path === site.path && e.line === site.line));
+    if (hits.length >= 2 && finding.paths.every(path => hits.some(e => e.path === path))) matches.push(group.hash);
+  }
+  if (matches.length === 1) return ["structure", matches[0]];
+  const quotes = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12)
+    .map(e => JSON.stringify([e.path, e.quote.trim()]));
+  // A single shared caller line is not enough to identify two implementations.
+  return quotes.length >= Math.min(2, rules[finding.rule].minimumEvidence) ? ["source", quotes.sort()] : finding.concept;
+}
+
 export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
 
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
@@ -87,7 +116,8 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(finding.paths.every((path) => evidenced.has(path)), "finding paths lack evidence");
     requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
     const sortedPaths = [...finding.paths].sort();
-    const id = createHash("sha256").update(JSON.stringify([finding.rule, finding.concept, sortedPaths])).digest("hex");
+    const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan.evidence?.duplicates ?? []) : finding.concept;
+    const id = createHash("sha256").update(JSON.stringify([finding.rule, anchor, sortedPaths])).digest("hex");
     requireValue(!ids.has(id), "duplicate finding identity");
     ids.add(id);
     return { ...finding, id, paths: sortedPaths };
@@ -132,7 +162,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
       sensitive: finding.sensitive || verdict.sensitive || finding.rule === "CON-006"
-        || sensitivePattern.test(JSON.stringify([finding, verdict])),
+        || restrictedContent(finding, verdict),
       evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     };
   });
