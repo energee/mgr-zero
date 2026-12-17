@@ -1,0 +1,211 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { rules } from "../scripts/dreaming/catalog.mjs";
+import { assess } from "../scripts/dreaming/gates.mjs";
+
+let cwd: string;
+let head: string;
+const source = "export const total = rows.reduce(add, 0);";
+const guard = "export const bounded = false;";
+const env = { ...process.env };
+for (const key of Object.keys(env)) {
+  if (key.startsWith("GIT_")) delete env[key];
+}
+
+function git(...args: string[]) {
+  return execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+}
+
+function fixture() {
+  const evidence = [{ path: "source.js", line: 1, quote: source }];
+  return {
+    plan: { head, date: "2026-12-16", targets: ["source.js"], inventory: ["source.js"], rule: "" },
+    investigation: {
+      version: 1, head, inspected: ["source.js"],
+      findings: [{
+        rule: "PER-001", concept: "repeated-total", paths: ["source.js"],
+        title: "Total recalculated for each row", impact: "Rendering n rows repeats the same n-row sum n times.",
+        expected: "Compute the aggregate once for the same row set.", evidence,
+        fix: "Move the aggregate outside the row loop.", risk: "The aggregate must retain the same filter.",
+        acceptance: "All rows retain their total and only one aggregate is evaluated.", sensitive: false,
+      }],
+    },
+    verification: {
+      version: 1, head, inspected: ["source.js"],
+      verdicts: [{
+        finding: 0, verdict: "confirmed", severity: "P3", confidence: "C3", sensitive: false,
+        evidence: structuredClone(evidence),
+        refutation: {
+          attempt: "Check whether the caller bounds or caches the repeated aggregation.",
+          outcome: "survives", reason: "The caller's bounded flag is false and the aggregate is not cached.",
+          evidence: [{ path: "caller.js", line: 1, quote: guard }],
+        },
+      }],
+    },
+  };
+}
+
+beforeAll(() => {
+  cwd = mkdtempSync(join(tmpdir(), "dreaming-gates-"));
+  git("init", "-b", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "core.hooksPath", "/dev/null");
+  writeFileSync(join(cwd, "source.js"), `${source}\nexport const second = total;\n`);
+  writeFileSync(join(cwd, "caller.js"), `${guard}\n`);
+  symlinkSync("source.js", join(cwd, "link.js"));
+  git("add", ".");
+  git("commit", "-m", "fixture");
+  head = git("rev-parse", "HEAD");
+  writeFileSync(join(cwd, "source.js"), "changed worktree, not pinned source\n");
+});
+
+afterAll(() => rmSync(cwd, { recursive: true, force: true }));
+
+describe("dreaming evidence gates", () => {
+  it("uses pinned source and accepts supporting caller evidence outside the inventory", () => {
+    const input = fixture();
+    const [finding] = assess(input.plan, input.investigation, input.verification, { cwd });
+    expect(finding).toMatchObject({ rule: "PER-001", confidence: "C3", verdict: "confirmed", sensitive: false });
+    expect(finding.id).toMatch(/^[a-f0-9]{64}$/);
+    expect(finding.evidence).toEqual([{ path: "caller.js", line: 1 }, { path: "source.js", line: 1 }]);
+    expect(finding.evidence.some((item: object) => "quote" in item)).toBe(false);
+  });
+
+  it("keeps identity stable across prose changes and evidence movement", () => {
+    const input = fixture();
+    const [first] = assess(input.plan, input.investigation, input.verification, { cwd });
+    input.investigation.findings[0].title = "Different wording";
+    input.investigation.findings[0].evidence = [{ path: "source.js", line: 2, quote: "export const second = total;" }];
+    const [second] = assess(input.plan, input.investigation, input.verification, { cwd });
+    expect(second.id).toBe(first.id);
+    input.investigation.findings[0].concept = "different-domain-concept";
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].id).not.toBe(first.id);
+  });
+
+  it.each(["investigation", "verification"] as const)("rejects incomplete target inspection in %s", (artifact) => {
+    const input = fixture();
+    input[artifact].inspected = [];
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("did not inspect every target");
+  });
+
+  it.each(["investigation", "verification"] as const)("rejects missing or unknown %s fields", (artifact) => {
+    const input = fixture();
+    Object.assign(input[artifact], { extra: "untrusted" });
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("missing or unknown fields");
+  });
+
+  it.each(["candidate", "verdict", "refutation"])("independently checks %s evidence against Git", (which) => {
+    const input = fixture();
+    let evidence = input.investigation.findings[0].evidence;
+    if (which === "verdict") evidence = input.verification.verdicts[0].evidence;
+    if (which === "refutation") evidence = input.verification.verdicts[0].refutation.evidence;
+    evidence[0].quote = "invented source";
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("does not match pinned source");
+  });
+
+  it.each(["../outside.js", "untracked.js", "link.js"])("rejects evidence in nonregular or unpinned path %s", (path) => {
+    const input = fixture();
+    input.verification.verdicts[0].evidence[0].path = path;
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("unpinned path");
+  });
+
+  it("rejects missing and duplicate verification rather than silently dropping candidates", () => {
+    const input = fixture();
+    input.verification.verdicts = [];
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("cover every finding");
+    const duplicate = fixture();
+    duplicate.investigation.findings.push({ ...duplicate.investigation.findings[0], concept: "another-total" });
+    duplicate.verification.verdicts.push(structuredClone(duplicate.verification.verdicts[0]));
+    expect(() => assess(duplicate.plan, duplicate.investigation, duplicate.verification, { cwd })).toThrow("duplicate verification");
+  });
+
+  it("rejects duplicate candidate identities", () => {
+    const input = fixture();
+    input.investigation.findings.push(structuredClone(input.investigation.findings[0]));
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("duplicate finding identity");
+  });
+
+  it("does not accept a decisive verdict without source-backed refutation", () => {
+    const input = fixture();
+    input.verification.verdicts[0].refutation.evidence = [];
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("refutation evidence");
+  });
+
+  it("rejects a verdict that conflicts with its refutation outcome", () => {
+    const input = fixture();
+    input.verification.verdicts[0].refutation.outcome = "refuted";
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("conflicts with refutation");
+  });
+
+  it.each([
+    ["confirmed", "survives", "C3"], ["uncertain", "inconclusive", "C2"], ["refuted", "refuted", "C0"],
+  ])("returns %s candidates but caps unsupported confidence", (verdict, outcome, expected) => {
+    const input = fixture();
+    Object.assign(input.verification.verdicts[0], { verdict, confidence: "C4" });
+    input.verification.verdicts[0].refutation.outcome = outcome;
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe(expected);
+  });
+
+  it("caps repeated primary evidence at C2 despite a confident verifier", () => {
+    const input = fixture();
+    input.verification.verdicts[0].confidence = "C4";
+    input.verification.verdicts[0].refutation.evidence = structuredClone(input.investigation.findings[0].evidence);
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
+  });
+
+  it("allows an explicitly uncertain candidate without invented verifier evidence", () => {
+    const input = fixture();
+    Object.assign(input.verification.verdicts[0], { verdict: "uncertain", evidence: [] });
+    Object.assign(input.verification.verdicts[0].refutation, { outcome: "inconclusive", evidence: [] });
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
+  });
+
+  it("flags security candidates even if both models say nonsensitive", () => {
+    const input = fixture();
+    input.investigation.findings[0].impact = "The authorization boundary exposes another tenant's records.";
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].sensitive).toBe(true);
+  });
+
+  it("does not treat author or authoritative as authorization concerns", () => {
+    const input = fixture();
+    input.investigation.findings[0].expected = "Use the author's authoritative total.";
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].sensitive).toBe(false);
+  });
+
+  it("rejects oversized prose and non-string rule IDs", () => {
+    const input = fixture();
+    input.investigation.findings[0].title = "x".repeat(8001);
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("8000");
+    const invalidRule = fixture();
+    Object.assign(invalidRule.investigation.findings[0], { rule: ["PER-001"] });
+    expect(() => assess(invalidRule.plan, invalidRule.investigation, invalidRule.verification, { cwd })).toThrow("rule is unknown");
+  });
+
+  it("enforces a requested rule and distinct duplication evidence", () => {
+    const input = fixture();
+    input.plan.rule = "CON-001";
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("outside the requested rule");
+    input.plan.rule = "";
+    input.investigation.findings[0].rule = "DUP-003";
+    expect(() => assess(input.plan, input.investigation, input.verification, { cwd })).toThrow("sufficient source evidence");
+    input.investigation.findings[0].evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].rule).toBe("DUP-003");
+  });
+
+  it("accepts a complete clean inspection", () => {
+    const input = fixture();
+    input.investigation.findings = [];
+    input.verification.verdicts = [];
+    expect(assess(input.plan, input.investigation, input.verification, { cwd })).toEqual([]);
+  });
+
+  it("exposes individually versioned rules with fixed catalog identity", () => {
+    expect(rules["DUP-008"]).toMatchObject({ id: "DUP-008", version: 1 });
+    expect(rules["CON-009"]).toMatchObject({ id: "CON-009", version: 1 });
+    expect(rules["ARC-008"]).toMatchObject({ id: "ARC-008", version: 1 });
+  });
+});

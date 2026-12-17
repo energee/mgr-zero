@@ -1,0 +1,138 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { rules } from "./catalog.mjs";
+
+function requireValue(condition, message) {
+  if (!condition) throw new Error(`Dreaming gate: ${message}`);
+}
+
+function object(value, keys, label) {
+  requireValue(value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.getPrototypeOf(value) === Object.prototype, `${label} must be a JSON object`);
+  requireValue(Object.keys(value).length === keys.length
+    && keys.every((key) => Object.hasOwn(value, key)), `${label} has missing or unknown fields`);
+}
+
+function text(value, label) {
+  requireValue(typeof value === "string" && value.trim().length > 0 && value.length <= 8000, `${label} must be nonempty text of at most 8000 characters`);
+}
+
+function list(value, label) {
+  requireValue(Array.isArray(value), `${label} must be an array`);
+}
+
+function paths(value, allowed, label) {
+  list(value, label);
+  requireValue(new Set(value).size === value.length, `${label} contains duplicates`);
+  for (const path of value) {
+    requireValue(typeof path === "string" && allowed.has(path), `${label} contains an unpinned path`);
+  }
+}
+
+const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
+
+/** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
+export function assess(plan, investigation, verification, { cwd = process.cwd() } = {}) {
+  requireValue(plan && typeof plan === "object", "plan must be an object");
+  requireValue(typeof plan.head === "string" && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(plan.head), "plan.head must be a full commit hash");
+  const git = (...args) => execFileSync("git", ["--no-replace-objects", ...args], {
+    cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  requireValue(git("rev-parse", "--verify", `${plan.head}^{commit}`).trim() === plan.head, "plan.head is not a commit");
+  const tracked = new Set(git("ls-tree", "-rz", plan.head).split("\0")
+    .filter((entry) => /^100(?:644|755) blob /.test(entry)).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+  paths(plan.inventory, tracked, "plan.inventory");
+  const inventory = new Set(plan.inventory);
+  paths(plan.targets, inventory, "plan.targets");
+  requireValue(plan.rule === undefined || (typeof plan.rule === "string" && (plan.rule === "" || Object.hasOwn(rules, plan.rule))), "plan.rule is unknown");
+  const blobs = new Map();
+  function evidence(value, label) {
+    list(value, label);
+    const seen = new Set();
+    for (const item of value) {
+      object(item, ["path", "line", "quote"], label);
+      requireValue(tracked.has(item.path), `${label} contains an unpinned path`);
+      requireValue(Number.isSafeInteger(item.line) && item.line > 0, `${label} has an invalid line`);
+      text(item.quote, `${label}.quote`);
+      requireValue(!item.quote.includes("\n") && !item.quote.includes("\r"), `${label}.quote must be one exact source line`);
+      if (!blobs.has(item.path)) blobs.set(item.path, git("show", `${plan.head}:${item.path}`).split(/\r?\n/));
+      requireValue(blobs.get(item.path)[item.line - 1] === item.quote, `${label} does not match pinned source`);
+      const key = `${item.path}\0${item.line}`;
+      requireValue(!seen.has(key), `${label} contains duplicate evidence`);
+      seen.add(key);
+    }
+  }
+  for (const [artifact, label, field] of [[investigation, "investigation", "findings"], [verification, "verification", "verdicts"]]) {
+    object(artifact, ["version", "head", "inspected", field], label);
+    requireValue(artifact.version === 1 && artifact.head === plan.head, `${label} version or head mismatch`);
+    paths(artifact.inspected, tracked, `${label}.inspected`);
+    const inspected = new Set(artifact.inspected);
+    requireValue(plan.targets.every((path) => inspected.has(path)), `${label} did not inspect every target`);
+    list(artifact[field], `${label}.${field}`);
+  }
+  const ids = new Set();
+  const candidates = investigation.findings.map((finding) => {
+    object(finding, ["rule", "concept", "paths", "title", "impact", "expected", "evidence", "fix", "risk", "acceptance", "sensitive"], "finding");
+    requireValue(typeof finding.rule === "string" && Object.hasOwn(rules, finding.rule) && (!plan.rule || finding.rule === plan.rule), "finding rule is unknown or outside the requested rule");
+    requireValue(typeof finding.concept === "string" && finding.concept.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(finding.concept), "finding.concept must be kebab-case of at most 160 characters");
+    for (const key of ["title", "impact", "expected", "fix", "risk", "acceptance"]) text(finding[key], `finding.${key}`);
+    requireValue(typeof finding.sensitive === "boolean", "finding.sensitive must be boolean");
+    paths(finding.paths, tracked, "finding.paths");
+    requireValue(finding.paths.length > 0, "finding needs affected paths");
+    evidence(finding.evidence, "finding.evidence");
+    requireValue(finding.evidence.length >= rules[finding.rule].minimumEvidence, "finding needs sufficient source evidence for its rule");
+    const evidenced = new Set(finding.evidence.map((item) => item.path));
+    requireValue(finding.paths.every((path) => evidenced.has(path)), "finding paths lack evidence");
+    requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
+    const sortedPaths = [...finding.paths].sort();
+    const id = createHash("sha256").update(JSON.stringify([finding.rule, finding.concept, sortedPaths])).digest("hex");
+    requireValue(!ids.has(id), "duplicate finding identity");
+    ids.add(id);
+    return { ...finding, id, paths: sortedPaths };
+  });
+  requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
+  const verdicts = new Map();
+  for (const verdict of verification.verdicts) {
+    object(verdict, ["finding", "verdict", "severity", "confidence", "sensitive", "evidence", "refutation"], "verdict");
+    requireValue(Number.isSafeInteger(verdict.finding) && verdict.finding >= 0 && verdict.finding < candidates.length, "verdict has an unknown finding index");
+    requireValue(!verdicts.has(verdict.finding), "duplicate verification");
+    requireValue(["confirmed", "refuted", "uncertain"].includes(verdict.verdict), "unknown verdict");
+    requireValue(typeof verdict.severity === "string" && /^P[0-4]$/.test(verdict.severity), "invalid severity");
+    requireValue(typeof verdict.confidence === "string" && /^C[0-4]$/.test(verdict.confidence), "invalid confidence");
+    requireValue(typeof verdict.sensitive === "boolean", "verdict.sensitive must be boolean");
+    evidence(verdict.evidence, "verdict.evidence");
+    object(verdict.refutation, ["attempt", "outcome", "reason", "evidence"], "refutation");
+    text(verdict.refutation.attempt, "refutation.attempt");
+    text(verdict.refutation.reason, "refutation.reason");
+    requireValue(["survives", "refuted", "inconclusive"].includes(verdict.refutation.outcome), "invalid refutation outcome");
+    evidence(verdict.refutation.evidence, "refutation.evidence");
+    const expectedOutcome = { confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" }[verdict.verdict];
+    requireValue(verdict.refutation.outcome === expectedOutcome, "verdict conflicts with refutation");
+    if (verdict.verdict !== "uncertain") {
+      requireValue(verdict.evidence.length > 0 && verdict.refutation.evidence.length > 0, "decisive verdict needs independent and refutation evidence");
+      const confirmedPaths = new Set(verdict.evidence.map((item) => item.path));
+      requireValue(candidates[verdict.finding].paths.every((path) => confirmedPaths.has(path)), "verification did not independently check every finding path");
+    }
+    verdicts.set(verdict.finding, verdict);
+  }
+  return candidates.map((finding, index) => {
+    const verdict = verdicts.get(index);
+    let confidence = Math.min(Number(verdict.confidence[1]), 3);
+    const primaryLocations = new Set(finding.evidence.map(({ path, line }) => `${path}\0${line}`));
+    const independentEvidence = [...verdict.evidence, ...verdict.refutation.evidence]
+      .some(({ path, line }) => !primaryLocations.has(`${path}\0${line}`));
+    if (!independentEvidence || verdict.verdict === "uncertain") confidence = Math.min(confidence, 2);
+    if (verdict.verdict === "refuted") confidence = 0;
+    const allEvidence = [...finding.evidence, ...verdict.evidence, ...verdict.refutation.evidence];
+    const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
+    return {
+      ...finding,
+      severity: verdict.severity,
+      confidence: `C${confidence}`,
+      verdict: verdict.verdict,
+      sensitive: finding.sensitive || verdict.sensitive || finding.rule === "CON-006"
+        || sensitivePattern.test(JSON.stringify([finding, verdict])),
+      evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
+    };
+  });
+}
