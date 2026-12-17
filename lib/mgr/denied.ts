@@ -3,6 +3,8 @@
 // bookmarked URL still lands on the page, so an admin-only page checks the
 // role and sends the visitor to deniedHref() with what was refused and the
 // roles that would satisfy it. deniedCopy() is what that page then prints.
+import { permissionDeniedWorkflow } from "./administration-workflow";
+
 export type Denied = { resource: string; roles: readonly string[]; needs: readonly string[] };
 
 /** The three lines the Permission denied screen prints. */
@@ -12,7 +14,7 @@ export function deniedCopy({ resource, roles, needs }: Denied) {
     note: `You do not have access to ${resource}.`,
     signedInAs: roles.join(", "),
     needs: list,
-    hint: needs.includes("admin") && needs.length === 1 ? "Ask an admin at your brewery." : "An admin can change your role in Settings, then Team.",
+    hint: permissionDeniedWorkflow(needs).recovery,
   };
 }
 

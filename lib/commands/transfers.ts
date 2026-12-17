@@ -4,7 +4,7 @@
 // command-request claim; a move inside one location is move_stock_bin
 // (inventory.ts), and create_stock_transfer refuses same-location pairs.
 import { z } from "zod";
-import { isoDate, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap } from "./registry";
 import { stockLine } from "./stock-line";
 
 const roles = ["admin", "warehouse"] as const;
@@ -68,13 +68,22 @@ defineQuery({
   roles: [...readRoles],
   input: z.object({ transferId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [transfer, lines, bins] = await Promise.all([
+    const [transfer, lines] = await Promise.all([
       unwrap(ctx.db.from("stock_transfers")
-        .select("*, from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)")
+        .select("*, deliveries(delivered_at), from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)")
         .eq("id", i.transferId).single()),
-      unwrap(ctx.db.from("stock_transfer_lines").select("*, skus(name), materials(name, base_uom), keg_pools(name)").eq("transfer_id", i.transferId)),
-      unwrap(ctx.db.from("bins").select("id, name").eq("brewery_id", ctx.breweryId)),
+      completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
+        .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("seq").range(start, start + PAGE_SIZE - 1)),
     ]);
+    // Submitted transfers still offer to pick the request. After picking, an omitted line moves nothing.
+    const { status } = transfer!;
+    if (status === "picked" || status === "in_transit") {
+      for (const line of lines) line.qty_picked ??= 0;
+    }
+    const binIds = [...new Set(lines.flatMap(line => [line.from_bin_id, line.to_bin_id]))];
+    const bins = await inChunks(binIds, async chunk => (await unwrap(ctx.db.from("bins").select("id, name")
+      .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []);
     return { transfer, lines, bins };
   },
 });

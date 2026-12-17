@@ -8,7 +8,7 @@ import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { ProposalDecision } from "./[id]/proposal-actions";
-import { proposalModel } from "./proposal-model";
+import { proposalModels } from "./proposal-model";
 
 export const metadata = { title: navTitle("/proposals") };
 
@@ -23,14 +23,11 @@ export default async function ProposalsPage() {
     agentGrants(),
   ]);
   const nameOf = agentNames(grants);
-  // ponytail: each card reads its own names and record, a few queries per waiting change; batch them if the list grows long.
-  const rows = await Promise.all(proposals.map(async ({ id, client_id, command, input, created_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name }) => ({
-    id, href: `/proposals/${id}`,
-    model: await proposalModel(ctx, {
-      command, input, clientId: client_id, status: "pending", failure: null, createdAt: created_at,
-      slackChannel: slack_channel, slackThreadTs: slack_thread_ts, slackRequesterName: slack_requester_name, slackAgentName: slack_agent_name,
-    }, nameOf, brewery.timeZone),
-  })));
+  const models = await proposalModels(ctx, proposals.map(({ client_id, command, input, created_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name }) => ({
+    command, input, clientId: client_id, status: "pending", failure: null, createdAt: created_at,
+    slackChannel: slack_channel, slackThreadTs: slack_thread_ts, slackRequesterName: slack_requester_name, slackAgentName: slack_agent_name,
+  })), nameOf, brewery.timeZone);
+  const rows = proposals.map(({ id }, index) => ({ id, href: `/proposals/${id}`, model: models[index] }));
   return <ProposalsView backHref="/" agentAccessOff={grants === null} rows={rows}
     decide={(id, model, title) => <ProposalDecision proposalId={id} model={model} title={title} />} />;
 }

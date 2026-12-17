@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { admin, channelId, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedPour, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -227,6 +227,28 @@ describe("Square explicit mapping", () => {
     await expect(runCommand("list_pos_variations", {}, await makeStaffCtx(brewery.id, "sales"))).rejects.toMatchObject({ status: 403 });
     expect(JSON.stringify(await runCommand("get_pos_integration_health", {}, adminCtx)))
       .not.toMatch(/"accessToken"|"refreshToken"|access-secret|refresh-secret/i);
+  });
+
+  it("pages selling variations without reading sales once per variation or counting duplicate sales as items", async () => {
+    const brewery = await makeBrewery();
+    const connectionId = await connected(brewery.id);
+    const ctx = await makeStaffCtx(brewery.id, "warehouse");
+    sql(`insert into public.pos_catalog_variations
+      (brewery_id,connection_id,external_item_id,external_variation_id,external_item_name,source_version)
+      select '${brewery.id}','${connectionId}','ITEM', 'V-'||lpad(n::text,4,'0'),'Item '||n,1
+      from generate_series(0,1001) n;
+      insert into public.pos_sales
+      (brewery_id,connection_id,external_order_id,external_line_id,external_item_id,external_variation_id,sold_at,qty,fact_status,fact_kind)
+      select '${brewery.id}','${connectionId}','ORDER-'||n||'-'||copy,'1','ITEM','V-'||lpad(n::text,4,'0'),now(),1,'accepted','sale'
+      from generate_series(0,1000) n cross join generate_series(1,2) copy`);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const rows = await runCommand("list_pos_variations", { selling: true }, ctx) as { externalVariationId: string }[];
+      expect(rows.map(row => row.externalVariationId)).toEqual(Array.from({ length: 1001 }, (_, n) => `V-${String(n).padStart(4, "0")}`));
+      expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes("/rest/v1/pos_sales"))).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("lists only the Square items MGR did not publish that have an accepted sale, with their current decision", async () => {

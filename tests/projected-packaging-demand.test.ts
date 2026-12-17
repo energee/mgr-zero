@@ -82,8 +82,7 @@ async function brew(f: Fixture, batchId: string, brewedOn = "2026-11-03") {
 
 const execution = () => ({ requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() });
 
-// SQL's current_date is the contract, not the test runner's local timezone.
-const day = (offset = 0) => sql(`select (current_date + ${offset})::text`, true)[0];
+const day = (offset: number) => sql(`select (current_date + ${offset})::text`, true)[0];
 
 describe("order packaging projections", () => {
   it("projects only a confirmed order's units beyond stock, at the earliest requested date, with numeric command output", async () => {
@@ -99,10 +98,11 @@ describe("order packaging projections", () => {
     expect(rows[0].projected).toBeTypeOf("number");
   });
 
-  it("falls back to the database's today when no open order has a requested date", async () => {
+  it("falls back to the brewery's today when no open order has a requested date", async () => {
     const f = await fixture();
     await order(f, 7);
-    expect(await requirements(f)).toEqual([{ material_id: f.labelId, required: 7, projected: 7, needed_by: day() }]);
+    const today = sql(`select (now() at time zone timezone)::date from breweries where id = '${f.brewery.id}'`, true)[0];
+    expect(await requirements(f)).toEqual([{ material_id: f.labelId, required: 7, projected: 7, needed_by: today }]);
   });
 
   it("replaces projected order units with run units instead of adding both, preserving a partial projected balance", async () => {

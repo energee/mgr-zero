@@ -73,6 +73,26 @@ it("lets an explicit new request id replace the saved attempt for its key: a del
   expect(beginRecovery(disk, context, "/settings/pos", "sync_square_catalog", { retryConflict: true }).attempt.requestId).toBe("new");
 });
 
+it("retains chat provenance and refuses a different preview or manual write over its uncertain result", () => {
+  const disk = storage();
+  const previewToken = "11111111-1111-4111-8111-111111111111";
+  const provenance = { origin: "chat" as const, conversationId: "conversation", previewToken };
+  const saved = beginRecovery(disk, context, "/inventory", "record_movement", { qty: 2 }, { requestId: previewToken, provenance }).attempt;
+  expect(readRecoveries(disk, context)[0].provenance).toEqual(provenance);
+  expect(beginRecovery(disk, context, "/inventory", saved.name, saved.input, { requestId: previewToken, provenance }).resumed).toBe(true);
+  expect(() => beginRecovery(disk, context, "/inventory", saved.name, saved.input)).toThrow("Retry saved request");
+  expect(() => beginRecovery(disk, context, "/inventory", saved.name, saved.input, { requestId: "another-preview", provenance })).toThrow("Retry saved request");
+  expect(readRecoveries(disk, context)).toEqual([saved]);
+});
+
+it("rejects reusing an unresolved request identity for another row or operation", () => {
+  const disk = storage();
+  const first = beginRecovery(disk, context, "/orders", "record_pick", { orderId: "a" }, { requestId: "request", target: "a" }).attempt;
+  expect(() => beginRecovery(disk, context, "/orders", "record_pick", { orderId: "b" }, { requestId: first.requestId, target: "b" })).toThrow("another saved action");
+  expect(() => beginRecovery(disk, context, "/orders", "ship_order", { orderId: "a" }, { requestId: first.requestId, target: "a" })).toThrow("another saved action");
+  expect(readRecoveries(disk, context)).toEqual([first]);
+});
+
 it("blocks competing packaging writes by run identity until explicit discard, without locking other runs", () => {
   const disk = storage();
   const saved = beginRecovery(disk, context, "/packaging/run-a", "close_packaging_run", { runId: "run-a", lotCode: "Exact lot" }, { target: "run-a", exclusiveTarget: true }).attempt;

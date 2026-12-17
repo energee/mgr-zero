@@ -222,7 +222,9 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
   // the wall time spent since just before the lease call onto that clock.
   const startedAt = Date.now();
   const leased = (await unwrap(db.rpc("lease_chat_deliveries", { p_limit: limit, p_lease_seconds: 60, p_now: now.toISOString() }))) as Lease[];
-  const leaseSpent = (lease: Lease) => Date.parse(lease.lease_expires_at) - (now.getTime() + Date.now() - startedAt) < LEASE_SAFETY_MS;
+  const currentTime = () => now.getTime() + Date.now() - startedAt;
+  const leaseSpent = (lease: Lease) => Date.parse(lease.lease_expires_at) - currentTime() < LEASE_SAFETY_MS;
+  const leaseExpired = new Error("chat delivery lease expired");
   const counts = { sent: 0, updated: 0, suppressed: 0, retried: 0, terminal: 0, expired: 0 };
   for (const [i, lease] of leased.entries()) {
     // Not failed: lease expiry returns these rows to `retrying` for the next batch.
@@ -280,19 +282,24 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       }
       // Checked again: the destination check and the action intents take time.
       if (leaseSpent(lease)) { counts.expired += leased.length - i; break; }
+      // Credential reads can wait on the lifecycle lock. Check after that
+      // wait too, immediately before the provider write.
+      const beforeRequest = () => { if (leaseSpent(lease)) throw leaseExpired; };
       const paceKey = `${installationId}:${ctx.destination.external_destination_id}`;
       if (existing) {
-        await paced(paceKey, () => transport.update({ installationId, ref: existing, notification, intentId: lease.id, resolved }));
+        await paced(paceKey, () => transport.update({ installationId, ref: existing, notification, intentId: lease.id, resolved, beforeRequest }));
         delivered = { ref: existing, kind: "updated" };
       } else {
-        const ref = await paced(paceKey, () => transport.send({ installationId, destinationId: ctx.destination.external_destination_id, notification, intentId: lease.id }));
+        const ref = await paced(paceKey, () => transport.send({ installationId, destinationId: ctx.destination.external_destination_id, notification, intentId: lease.id, beforeRequest }));
         delivered = { ref, kind: "sent" };
       }
     } catch (e) {
+      if (e === leaseExpired) { counts.expired += leased.length - i; break; }
+      const failedAt = currentTime();
       const cls = classifySlackError(e);
       try {
         if (cls.retryable) {
-          const next = new Date(now.getTime() + (cls.retryAfterMs ?? backoffMs(lease.attempt_count)));
+          const next = new Date(failedAt + (cls.retryAfterMs ?? backoffMs(lease.attempt_count)));
           await unwrap(db.rpc("retry_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_next_attempt_at: next.toISOString(), p_error_code: cls.code }));
           counts.retried++;
         } else {

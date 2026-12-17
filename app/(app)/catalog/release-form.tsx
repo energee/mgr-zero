@@ -1,6 +1,6 @@
 // app/(app)/catalog/release-form.tsx — live portal release sheets (admin and
-// sales). ReleaseForm is Release for ordering (release_sku) on a Planning
-// batch row or Release on a Brand page SKU row; EditReleaseForm
+// sales). ReleaseForm is Release for ordering (release_sku) on a Planning or
+// Batches batch row, or Release on a Brand page SKU row; EditReleaseForm
 // (update_release) and WithdrawRelease (withdraw_release) act on an open
 // release's row under its SKU on the Brand page.
 // The drawings are components/mgr/views/release.tsx.
@@ -16,7 +16,7 @@ import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-for
 import { bbl, releaseCommand, updateReleaseCommand, type ReleaseForm as Form, type ReleaseRow } from "@/lib/mgr/release-view";
 
 /** `forms` are the sources to choose from (batchReleaseForms gives one, skuReleaseForms several); the first is the default.
- *  The trigger reads `triggerLabel`: Release on a Brand page SKU row, Release for ordering on Planning. */
+ *  The trigger reads `triggerLabel`: Release on a Brand page SKU row, Release for ordering on Planning and Batches. */
 export function ReleaseForm({ title, forms, triggerLabel = "Release for ordering" }: { title: string; forms: Form[]; triggerLabel?: string }) {
   const [form, setForm] = useState(forms[0]);
   const reset = () => setForm(forms[0]);

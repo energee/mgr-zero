@@ -124,13 +124,18 @@ describe("delivery worker over the production Slack client", () => {
     behave = throttledOnce;
     hits = 0;
 
+    const started = Date.now();
     const result = await runChatDeliveryBatch({ now, db, transport: new SlackTransport(() => client, { mgrBaseUrl: "https://mgr.test" }) });
+    const elapsed = Date.now() - started;
 
     expect(hits).toBe(1);
     expect(result).toMatchObject({ sent: 0, retried: 1 });
     expect(rpcs.find((r) => r.fn === "complete_chat_delivery")).toBeUndefined();
     expect(rpcs.find((r) => r.fn === "retry_chat_delivery")?.args).toMatchObject({
-      p_delivery: "d1", p_error_code: "ratelimited", p_next_attempt_at: new Date(now.getTime() + 2_000).toISOString(),
+      p_delivery: "d1", p_error_code: "ratelimited",
     });
+    const next = Date.parse(rpcs.find((r) => r.fn === "retry_chat_delivery")!.args.p_next_attempt_at as string);
+    expect(next - now.getTime()).toBeGreaterThanOrEqual(2_000);
+    expect(next - now.getTime()).toBeLessThanOrEqual(2_000 + elapsed);
   });
 });

@@ -58,7 +58,7 @@ export function RepackView({ model, footer, messages, onParent, onLocation, onBi
       {/* The lot the cases come out of; empty is lot-less stock, which the RPC refuses when the bin holds lotted cases. */}
       {E.pick("Lot", model.lotId ?? "", [{ value: "", label: "Untracked stock" }, ...(model.lots ?? []).map((o) => ({ value: o.id, label: o.name }))], { onChange: onLot, disabled: !model.binId, "aria-label": "Lot", "aria-describedby": untrackedHelp, description: <FieldDescription id={untrackedHelp}>Untracked stock is stock recorded without a lot. If this bin holds lotted packages, pick their lot.</FieldDescription> })}
       {E.edit("Packages to repack", model.qty, "number", undefined, { id: `${id}-qty`, onChange: onQuantity, min: 0, step: "any", required: true, error: touched.shown(0) ? repackQuantityError(model.qty) : undefined, onBlur: () => touched.touch(0), "aria-describedby": `${id}-qty-help` })}
-      <FieldDescription id={`${id}-qty-help`}>{model.unit ? `Quantity in ${model.unit}. ` : ""}Fractional quantities are allowed; stored to two decimal places.</FieldDescription>
+      <FieldDescription id={`${id}-qty-help`}>{model.unit ? `Quantity in ${model.unit}. ` : ""}Fractional quantities are allowed, with at most two decimal places. The derived component quantity must also fit two decimal places.</FieldDescription>
       {E.tape(model.tape)}
       {E.info(model.preview)}
       <FieldDescription>Repack doesn’t record damage. The count it adds comes from the package’s composition.</FieldDescription>

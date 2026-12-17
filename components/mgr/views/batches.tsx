@@ -1,11 +1,14 @@
 // components/mgr/views/batches.tsx — the Batches register. Each lifecycle group
-// and the vessel setup list are drawn by the shared RecordTable: a table from
+// is drawn by the shared RecordTable: a table from
 // md up and an unboxed list on the phone. Adapters supply the rows and every
 // destination; a fixture row has no href, so its name is an inert tap.
+// A group with a batch a portal release can draw on adds Ordering: Release for
+// ordering (live passes releaseAction, the form), or Released.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";
-import type { BatchesRowView, BatchesViewModel, BatchOccupancyView, BatchVesselView } from "@/lib/mgr/batches-view";
+import type { BatchesRowView, BatchesViewModel, BatchOccupancyView } from "@/lib/mgr/batches-view";
+import type { BatchReleaseForm } from "@/lib/mgr/release-view";
 import { WorkKindTabs } from "@/components/mgr/views/work-kind-tabs";
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 
@@ -30,6 +33,22 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
   ) : <span className="text-muted-foreground">Not in a tank</span>;
 }
 
+/** The live Release for ordering form for one batch's release. */
+type ReleaseAction = (release: BatchReleaseForm) => ReactNode;
+
+/** A batch's Ordering cell: Released as text once every package is open to buyers,
+ *  else the release form. Without `releaseAction` the button is inert, as fixtures draw it. */
+function Ordering({ release, releaseAction }: { release: BatchReleaseForm; releaseAction?: ReleaseAction }) {
+  if (release.released) return <span className="text-muted-foreground">Released</span>;
+  return releaseAction?.(release) ?? E.btn("Release for ordering", "g");
+}
+
+/** The Ordering cell's sort value; a batch with nothing to release sorts last. */
+function orderingSort(release: BatchReleaseForm | undefined) {
+  if (!release) return null;
+  return release.released ? "Released" : "Not released";
+}
+
 /** One lifecycle group. A batch with readings lists its open occupancies in
  *  the vessel cell; any other batch shows the vessel names it has. A group
  *  where no batch has either draws no vessel column at all. A group with
@@ -37,15 +56,18 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
  *  completed batch's final one. `date` is the day the group is dated by: Planned and
  *  Cancelled by their planned day, Active by its brew day, Completed by its completion
  *  day. The row itself is the link that opens the batch; an overdue plan's date is
- *  badged, the date last so it never breaks (as on Invoices). */
-function GroupTable({ rows, date = "plannedOn" }: { rows: BatchesRowView[]; date?: keyof typeof DATE_HEADS }) {
+ *  badged, the date last so it never breaks (as on Invoices). A group with a batch
+ *  that can be released for portal ordering adds Ordering: the release form, or
+ *  Released once every package of the batch is open to buyers. */
+function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: BatchesRowView[]; date?: keyof typeof DATE_HEADS; releaseAction?: ReleaseAction }) {
   const brewed = rows.some(row => row.readings || row.abv !== undefined);
+  const ordering = rows.some(row => row.release);
   const vesselHead = rows.some(row => row.readings) ? "Vessel and latest reading" : rows.some(row => row.vessel) ? "Vessel" : null;
   /** A completed batch's final figure, or one figure of a batch's tanks, in tank order; a tank without it is left out. */
   const figure = (row: BatchesRowView, key: "abv" | "attenuation") => row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ") ?? "";
   return <RecordTable
-    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : [])]}
-    align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : [])]}
+    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
+    align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : []), ...(ordering ? ["l" as const] : [])]}
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
@@ -57,6 +79,7 @@ function GroupTable({ rows, date = "plannedOn" }: { rows: BatchesRowView[]; date
         row.plannedBbl,
         ...(brewed ? [figure(row, "abv"), figure(row, "attenuation")] : []),
         ...(vesselHead ? [row.readings ? <Occupancies key="vessel" readings={row.readings} /> : row.vessel] : []),
+        ...(ordering ? [row.release && <Ordering key="ordering" release={row.release} releaseAction={releaseAction} />] : []),
       ],
       // A missing brand or recipe sorts last rather than by its muted words;
       // readings sort by their vessels.
@@ -69,22 +92,8 @@ function GroupTable({ rows, date = "plannedOn" }: { rows: BatchesRowView[]; date
         // Percents sort as numbers; a batch with no figure yet sorts last.
         ...(brewed ? [parseFloat(figure(row, "abv")) || null, parseFloat(figure(row, "attenuation")) || null] : []),
         ...(vesselHead ? [row.readings ? row.readings.map(occupancy => occupancy.vessel).join(", ") || null : row.vessel] : []),
+        ...(ordering ? [orderingSort(row.release)] : []),
       ],
-    }))}
-  />;
-}
-
-/** Vessel setup: the name opens its edit page, and inactive is said in words. Names sort with their numbers
- *  counted (FV2 before FV10) until a header is chosen. */
-function VesselTable({ vessels }: { vessels: BatchVesselView[] }) {
-  return <RecordTable
-    defaultSort={{ column: 0, desc: false }}
-    headers={["Vessel", "Kind", "Capacity (bbl)", "Status"]}
-    align={["l", "l", "r", "l"]}
-    rows={vessels.map(vessel => ({
-      key: vessel.key,
-      href: vessel.href,
-      cells: [vessel.name, vessel.kind, vessel.capacityBbl, vessel.active ? "Active" : "Inactive"],
     }))}
   />;
 }
@@ -95,11 +104,11 @@ function HistoryRows({ rows = [], pagination, date }: { rows?: BatchesRowView[];
   return rows.length ? <GroupTable rows={rows} date={date} /> : E.blank("No batches on this page", undefined, first && E.btn("Go to page 1", "ghost", first));
 }
 
-export function BatchesView({ model, createAction, workHrefs, newVesselHref, completedPagination, cancelledPagination, cancelledOpen }: {
+export function BatchesView({ model, createAction, workHrefs, releaseAction, completedPagination, cancelledPagination, cancelledOpen }: {
   model: BatchesViewModel; createAction?: ReactNode; workHrefs?: Record<string, string>;
+  /** Absent draws an inert Release for ordering, as fixtures do. */
+  releaseAction?: ReleaseAction;
   completedPagination?: HistoryNavigationProps; cancelledPagination?: HistoryNavigationProps; cancelledOpen?: boolean;
-  /** null hides New vessel: vessels are admin-managed. */
-  newVesselHref?: string | null;
 }) {
   return <>
     {E.hd(model.title, createAction !== undefined ? createAction : E.btn("New batch"))}
@@ -107,7 +116,7 @@ export function BatchesView({ model, createAction, workHrefs, newVesselHref, com
     {model.empty && (completedPagination?.currentPage ?? 1) === 1 && (cancelledPagination?.currentPage ?? 1) === 1 ? E.blank(model.empty) : <>
       {([["Planned", model.planned, "plannedOn"], ["Active", model.active, "brewedOn"]] as const).map(([title, rows, date]) => rows.length ? <Fragment key={title}>
         {E.ttl(title)}
-        <GroupTable rows={rows} date={date} />
+        <GroupTable rows={rows} date={date} releaseAction={releaseAction} />
       </Fragment> : null)}
     </>}
     {(!!model.completed?.length || (completedPagination?.currentPage ?? 1) > 1) && <section id="completed" aria-label="Completed batches" className="grid scroll-m-20 gap-3">
@@ -122,11 +131,5 @@ export function BatchesView({ model, createAction, workHrefs, newVesselHref, com
         <HistoryNavigation {...cancelledPagination} />
       </div>
     </details>}
-    {model.vessels !== undefined && <section aria-label="Vessel setup" className="flex min-w-0 flex-col gap-3">
-      {E.ttl("Vessels")}
-      <p className="text-sm text-muted-foreground">Set up the tanks and other vessels used for brewing and cellar work.</p>
-      {newVesselHref !== null && <div className="self-start">{E.btn("New vessel", "g", newVesselHref)}</div>}
-      {!model.vessels.length ? <p className="text-sm text-muted-foreground">No vessels yet</p> : <VesselTable vessels={model.vessels} />}
-    </section>}
   </>;
 }

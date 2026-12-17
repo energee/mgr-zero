@@ -37,11 +37,11 @@ export async function GET(request: Request, context: { params: Promise<{ publicI
   return Response.json({ ...(data as Record<string, unknown>), version }, { headers });
 }
 
-export function OPTIONS(_request: Request) {
+export const OPTIONS: (request: Request) => Response = () => {
   return new Response(null, { status: 204, headers: {
     ...corsHeaders,
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Access-Control-Allow-Headers": "If-None-Match",
     "Access-Control-Max-Age": "86400",
   } });
-}
+};

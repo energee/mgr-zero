@@ -142,6 +142,21 @@ describe("recipes and immutable versions", () => {
     expect(await names(".")).toEqual([]);
   });
 
+  it("keeps the latest copy of a rarely edited recipe beside a long version history", async () => {
+    const frequent = await runCommand("create_recipe", { name: "Many copies A" }, ctx) as { id: string };
+    const rare = await runCommand("create_recipe", { name: "Many copies B" }, ctx) as { id: string };
+    sql(`insert into public.recipe_versions (brewery_id, recipe_id, version, created_by)
+      select '${b.id}', '${frequent.id}', n, '${ctx.userId}' from generate_series(1,1001) n;
+      insert into public.recipe_versions (brewery_id, recipe_id, version, created_by)
+      values ('${b.id}', '${rare.id}', 1, '${ctx.userId}')`);
+    for (const input of [{}, { q: "Many copies" }]) {
+      expect(await runCommand("list_recipes", input, ctx)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: frequent.id, latest_version: 1001 }),
+        expect.objectContaining({ id: rare.id, latest_version: 1, latest_version_id: expect.any(String) }),
+      ]));
+    }
+  });
+
   it("get_recipe returns the requested older version and lists all versions", async () => {
     const recipe = await runCommand("create_recipe", { name: "History IPA" }, ctx) as { id: string };
     const historyMalt = await seedMaterial(b.id, { name: "History malt", category: "malt", extractPotential: 1.037 });

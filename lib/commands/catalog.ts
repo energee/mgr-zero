@@ -380,22 +380,22 @@ defineQuery({
     uncategorized: z.boolean().optional().describe("Only brands with no category; category is not applied with it"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
-    let brands = ctx.db.from("brands").select("*, styles(name), price_groups(name), skus(id, name, format_id, active, upc, keg_pool_id, container_source, batch_share, portal_from_stock), colas:brand_approvals(id, ttb_id, approved_on, image_url)")
-      .eq("brewery_id", ctx.breweryId).eq("colas.kind", "cola");
-    if (i.q) {
-      const pattern = quotedSearchPattern(i.q);
-      brands = brands.or(`name.imatch.${pattern},alias.imatch.${pattern}`);
-    }
-    if (i.uncategorized) brands = brands.is("category", null);
-    else if (i.category) brands = brands.eq("category", i.category);
-    if (i.sort === "abv") brands = brands.order("abv", { ascending: false, nullsFirst: false });
-    if (i.sort === "newest") brands = brands.order("created_at", { ascending: false });
+    const pattern = i.q && quotedSearchPattern(i.q);
     const [rows, pours] = await Promise.all([
-      unwrap(brands.order("name")), // name orders the list, or breaks ties in the sort above
+      completeRows("Brand list", start => {
+        let brands = ctx.db.from("brands").select("*, styles(name), price_groups(name), skus(id, name, format_id, active, upc, keg_pool_id, container_source, batch_share, portal_from_stock), colas:brand_approvals(id, ttb_id, approved_on, image_url)", { count: "exact" })
+          .eq("brewery_id", ctx.breweryId).eq("colas.kind", "cola");
+        if (pattern) brands = brands.or(`name.imatch.${pattern},alias.imatch.${pattern}`);
+        if (i.uncategorized) brands = brands.is("category", null);
+        else if (i.category) brands = brands.eq("category", i.category);
+        if (i.sort === "abv") brands = brands.order("abv", { ascending: false, nullsFirst: false });
+        if (i.sort === "newest") brands = brands.order("created_at", { ascending: false });
+        return brands.order("name").order("id").range(start, start + PAGE_SIZE - 1);
+      }),
       completeRows("Pour list", start => ctx.db.from("formats").select("id, name, ounces, price_group_id", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("basis", "poured").order("name").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
-    const byGroup = Map.groupBy(pours as { price_group_id: string }[], (pour) => pour.price_group_id);
-    return (rows as { price_group_id: string | null }[]).map((b) => ({ ...b, pours: b.price_group_id ? byGroup.get(b.price_group_id) ?? [] : [] }));
+    const byGroup = Map.groupBy(pours, pour => pour.price_group_id);
+    return rows.map(b => ({ ...b, pours: b.price_group_id ? byGroup.get(b.price_group_id) ?? [] : [] }));
   },
 });
 

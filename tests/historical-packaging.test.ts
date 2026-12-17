@@ -55,6 +55,11 @@ describe("record_historical_packaging_run", () => {
     expect((await admin.from("inventory_movements").select("id").eq("brewery_id", breweryId).throwOnError()).data).toEqual([]);
     const runs = await runCommand("list_packaging_history", {}, brewer) as { rows: { id: string; closed_at: string | null }[] };
     expect(runs.rows.find((r) => r.id === result.run.id)!.closed_at).not.toBeNull();
+    expect(await runCommand("list_batch_packaging_runs", { batchId }, brewer)).toMatchObject([
+      { id: result.run.id, packaged_on: "2025-06-15", formats: [{ qty_actual: 4.5, bbl: expect.closeTo(4.5 * 0.0645) }] },
+    ]);
+    await pack({ batchId, packagedOn: "2025-06-16", outputs: [{ skuId, qty: 2 }] });
+    expect(await runCommand("get_brew_day", { batchId }, brewer)).toMatchObject({ packagedBbl: expect.closeTo(6.5 * 0.0645) });
   });
 
   it("refuses dates outside history, another brand's SKU, a bad quantity, a duplicate lot, and a non-admin", async () => {

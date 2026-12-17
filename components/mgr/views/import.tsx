@@ -12,6 +12,7 @@ import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL,
 import { downloadCsv } from "@/lib/download-csv";
 import { importKindLabel, paymentTermLabel, sentenceCase } from "@/lib/mgr/labels";
 import { ConfirmDiscard } from "@/components/mgr/views/command-recovery";
+import { importOutcomeWorkflow } from "@/lib/mgr/administration-workflow";
 
 export type ImportViewModel = {
   kind: ImportKind; step: number; fileName?: string | null; headers?: string[]; csvRowCount?: number;
@@ -59,6 +60,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
   onCommit?: () => void; onCorrectBlocked?: () => void; onDiscard?: () => void; onNextFile?: () => void;
 }) {
   const { kind, step, mapping, lookups, result, busy } = model;
+  const outcome = importOutcomeWorkflow(result);
   const [draft, setDraft] = useState<Pick<ImportViewModel, "rows" | "validation"> | null>(null);
   const { rows, validation } = onEdit ? model : draft ?? model;
   const edit = (index: number, field: string, value: string) => {
@@ -136,15 +138,15 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     {step === 3 && <>
       <p>{busy ? "Importing rows…" : result ? `${result.committed} imported · ${result.blocked} blocked` : "Results have not come back yet"}</p>
       <details><summary>Batch request</summary><p className="break-all text-sm">{model.batchId}</p></details>
-      {!result && E.info("Retry same batch sends the same rows again and shows their first results, so no row is imported twice. Keep this tab open until the results show. If you reload the tab, this batch comes back. To fix blocked rows, import only those rows in a new batch.")}
+      {outcome.recovery && E.info(outcome.recovery)}
       {kind === "opening_balances" && E.info("Never import opening balances that already went in again, or the stock is counted twice.")}
       {result && E.tbl(["Row", "Record", "Result"], result.outcomes.map(row => {
         const previewRow = model.previewRows?.[row.row - 1] ?? row.row;
         const name = recordName(rows[previewRow - 1]), href = recordHref(kind, row.result);
         return [String(previewRow), name && href ? E.link(name, href) : name, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
       }), ["r", "l", "l"])}
-      {!result && <Button variant="outline" disabled={busy} onClick={onCommit}>Retry same batch</Button>}
-      {!!result?.blocked && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}
+      {outcome.state === "import_outcome_unknown" && <Button variant="outline" disabled={busy} onClick={onCommit}>Retry same batch</Button>}
+      {outcome.attention?.includes("import_rows_blocked") && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}
       {result && !busy && <Button variant="outline" onClick={onNextFile}>Import another file</Button>}
       {!result && !busy && onDiscard && <ConfirmDiscard onDiscard={onDiscard}
         note="MGR will stop offering this retry and will not send the batch. Check the result first: open the imported records and confirm which rows were saved." />}

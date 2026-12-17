@@ -93,7 +93,7 @@ describe("per-form reasons", () => {
     expect(newPoReason({ vendor: "", lines: [{ materialId: "", qty: "", cost: "" }] }))
       .toBe("Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
     expect(newPoReason({ vendor: "v", lines: [{ materialId: "m", qty: "0.5", cost: "" }] })).toBeNull();
-    expect(newPoReason({ vendor: "v", lines: [{ materialId: "m", qty: "4", cost: "-3" }] })).toBe("Still needed: a unit cost from $0 to $21,474,836.47.");
+    expect(newPoReason({ vendor: "v", lines: [{ materialId: "m", qty: "4", cost: "-3" }] })).toBe("Still needed: a unit cost from $0 to $21,474,836.47, with at most six decimal places.");
   });
 
   it("New PO marks a bad quantity or cost on its own field, never a blank one", () => {
@@ -246,7 +246,7 @@ describe("per-form reasons", () => {
     expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
     const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
-    expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals for every planned material.");
+    expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals within source stock for every planned material.");
   });
 
   it("Record keg event withholds submit for missing choices or invalid counts (#1122)", () => {

@@ -6,11 +6,12 @@ import type { InventoryValue } from "@/lib/commands/inventory";
 import { plural } from "./plural";
 import { bblExact } from "@/lib/volume";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
+import { inventoryAvailability, hasUncostedStock } from "./supply-workflow";
 /** One SKU in the register. Counts are display text in package units; `atp`
  *  (shown as Available) uses a true minus sign when negative, and `short` says so. */
 export type FinishedGoodsRowView = {
   key: string;
-  /** The SKU's name without its leading brand or alias, which the heading above it names. */
+  /** What the row is called: the SKU's format under a brand heading, or the SKU's own name without a brand. */
   name: string;
   /** That brand, which the view reads before `name` for a screen reader, so the link is not just "Case". */
   brand?: string;
@@ -57,6 +58,8 @@ export type FinishedGoodsSku = {
   id: string;
   name: string;
   brands?: { name: string; alias?: string | null } | null;
+  /** list_skus' format, which names the row under its brand heading. */
+  formats?: { name: string } | null;
   /** list_skus' flag; false withholds the row's Record movement. */
   active?: boolean;
   /** list_skus' barrels per unit, for the brand's barrels on hand. */
@@ -122,31 +125,29 @@ function brandBbl(skus: FinishedGoodsSku[]) {
   return movementBbl(total);
 }
 
-/** A SKU's name without what its heading already says: a leading brand, then a leading alias. */
-function nameUnderHeading(sku: FinishedGoodsSku) {
-  let name = sku.name;
-  for (const lead of [sku.brands?.name, sku.brands?.alias]) {
-    if (lead && name.startsWith(`${lead} · `)) name = name.slice(lead.length + 3);
-  }
-  return name;
-}
+/** What a row is called. Under a brand heading it is the format ("Case"): the skus table allows a
+ *  brand one SKU per format, and a SKU keeps the name it was created with, so a renamed brand's SKUs
+ *  still carry the old name. A SKU with no brand, or no format read, keeps its own name. */
+const rowName = (sku: FinishedGoodsSku) => (sku.brands && sku.formats ? sku.formats.name : sku.name);
 
 export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGoodsSnapshot): FinishedGoodsViewModel {
-  const sorted = [...skus].sort((a, b) => brandOf(a).localeCompare(brandOf(b)) || a.name.localeCompare(b.name));
+  const sorted = [...skus].sort((a, b) => brandOf(a).localeCompare(brandOf(b)) || rowName(a).localeCompare(rowName(b)));
   const byBrand = Map.groupBy(sorted, sku => sku.brands?.name);
   return {
     backHref: backHref ?? "/beer",
-    // A zero total means no unit carries a cost (#1518): the line would only
-    // read $0.00, so it shows once some stock is costed.
-    valueLine: value?.cents ? `${money(value.cents)}${value.uncostedUnits ? ` · ${plural(value.uncostedUnits, "unit")} without cost` : ""}` : undefined,
+    // Uncosted stock still needs an explicit count when there is no dollar value to show.
+    valueLine: value ? [
+      value.cents ? money(value.cents) : undefined,
+      hasUncostedStock(value.uncostedUnits) ? `${plural(value.uncostedUnits, "unit")} without cost` : undefined,
+    ].filter(Boolean).join(" · ") || undefined : undefined,
     empty: skus.length === 0 ? { title: "No finished goods yet" } : undefined,
     rows: sorted.map((s, i) => {
-      const short = s.atp < 0;
+      const short = inventoryAvailability(s.atp) === "stock_shortfall";
       // The brand to head this row with: set on the first SKU of each brand.
       const heading = s.brands && s.brands.name !== sorted[i - 1]?.brands?.name ? s.brands : undefined;
       return {
         key: s.id,
-        name: nameUnderHeading(s),
+        name: rowName(s),
         brand: s.brands?.name,
         group: heading && { brand: nameWithAlias(heading), onHand: brandBbl(byBrand.get(heading.name)!) },
         onHand: String(s.on_hand),

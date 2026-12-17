@@ -20,9 +20,9 @@ let adapter: SlackAdapter | undefined;
 let instance: Chat<{ slack: SlackAdapter }> | undefined;
 
 // Web API options for the shared adapter, whose calls run inside a chat
-// delivery lease (#1247). The worker starts a call only with 5 s of its 60 s
-// lease left (LEASE_SAFETY_MS, lib/chat/jobs.ts), and pacing may spend 1 s of
-// that. A 3 s timeout ends every call about 1 s before the lease can lapse, so
+// delivery lease (#1247). After pacing and credential lookup, the worker's
+// beforeRequest guard requires 5 s of its 60 s lease to remain
+// (LEASE_SAFETY_MS, lib/chat/jobs.ts). A 3 s timeout ends the call before expiry, so
 // no other worker re-leases a row mid-send and posts it twice. The worker owns
 // retries: it reschedules a failed row with backoff, or at Slack's Retry-After
 // for a 429 (classifySlackError). So the client must not retry or wait out a
@@ -91,13 +91,16 @@ export function chatReady(): Promise<Chat<{ slack: SlackAdapter }>> {
 // Token-scoped Slack Web API client for one installation, in the minimal shape
 // SlackTransport consumes. The bot token comes from the SDK's encrypted state
 // and never leaves this closure.
-export function slackClientFor(installationId: string): SlackClientLike {
+export function slackClientFor(installationId: string, beforeRequest?: () => void): SlackClientLike {
   const slack = slackAdapter();
   const withToken = async <T>(fn: (token: string) => Promise<T>): Promise<T> => {
     await chatReady();
     const installation = await outgoingInstallation(installationId);
     if (!installation) throw Object.assign(new Error("installation_not_found"), { data: { error: "invalid_auth" } });
-    return slack.withBotToken(installation.botToken, () => fn(installation.botToken));
+    return slack.withBotToken(installation.botToken, () => {
+      beforeRequest?.();
+      return fn(installation.botToken);
+    });
   };
   return {
     conversationsInfo: (channel) => withToken(async (token) => {

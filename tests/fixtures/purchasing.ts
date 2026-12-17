@@ -158,9 +158,9 @@ export const materialCitra: MaterialViewModel = {
 
 export const vendorsList: VendorsSnapshot = {
   rows: [
-    { key: "hop-supply", name: "Fictional Hop Supply", active: true, lead_time_days: 7, observed: [{ sent_via: "mailto", n: 4, avg_lead_days: 6.5 }], contracts: [{ id: "hop-supply-citra" }] },
-    { key: "cm", name: "Fictional Malt Supply", active: true, lead_time_days: 10, observed: [], contracts: [{ id: "cm-2row" }] },
-    { key: "can", name: "CanSource", active: false, lead_time_days: null, observed: [], contracts: [] },
+    { key: "hop-supply", name: "Fictional Hop Supply", active: true, lead_time_days: 7, receipt_date_discrepancy: false, observed: [{ sent_via: "mailto", n: 4, avg_lead_days: 6.5 }], contracts: [{ id: "hop-supply-citra" }] },
+    { key: "cm", name: "Fictional Malt Supply", active: true, lead_time_days: 10, receipt_date_discrepancy: false, observed: [], contracts: [{ id: "cm-2row" }] },
+    { key: "can", name: "CanSource", active: false, lead_time_days: null, receipt_date_discrepancy: false, observed: [], contracts: [] },
   ],
   materials: "12 materials",
   contracts: "2 active commitments",

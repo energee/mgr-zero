@@ -29,11 +29,6 @@ export const cellarMapBrewer: CellarMapViewModel = {
 
 export const batchesBrewer: BatchesSnapshot = {
   title: "Batches",
-  vessels: [
-    { key: "fv1", name: "FV1", kind: "Fermenter", capacityBbl: 15, active: true },
-    { key: "fv3", name: "FV3", kind: "Fermenter", capacityBbl: 15, active: true },
-    { key: "fv4", name: "FV4", kind: "Fermenter", capacityBbl: 10, active: false },
-  ],
   planned: [
     { key: "b0416", batchNo: "B-0416", brand: "Hazy IPA", recipe: "Hazy IPA", plannedOn: "Sep 4, 2026", plannedBbl: 15, vessel: null, overdue: true },
     { key: "b0417", batchNo: "B-0417", brand: null, recipe: null, plannedOn: "Sep 8, 2026", plannedBbl: 10, vessel: null },

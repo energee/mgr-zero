@@ -4,6 +4,7 @@ import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-in
 import { submitReason } from "./submit-reason";
 import { poLineErrors } from "./new-po-view";
 import type { DraftEmail } from "./po-email";
+import { PRICE_DECIMALS } from "./money";
 
 export type ReceivePoLineView = {
   key: string;
@@ -122,8 +123,8 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
     } else if (requirement) missing.push(`${requirement} for ${line.title}`);
     else if (line.lot !== undefined && Number(qty) > 0 && !line.lot.trim()) missing.push(`a lot code for ${line.title}`);
     if (line.cropYear?.trim() && !isCropYear(line.cropYear)) missing.push(`a crop year from 1900 to 2100 for ${line.title}`);
-    if ((mode === "correct" || !requirement) && line.cost && (numberNotationError(line.cost) || poLineErrors({ qty: 1, cost: line.cost }).cost)) {
-      missing.push(`a unit cost from $0 to $21,474,836.47 for ${line.title}`);
+    if ((mode === "correct" || !requirement) && line.cost && (numberNotationError(line.cost) || poLineErrors({ qty: 1, cost: line.cost }, PRICE_DECIMALS).cost)) {
+      missing.push(`a unit cost from $0 to $21,474,836.47, with at most six decimal places, for ${line.title}`);
     }
   }
   // A 0 records a short line beside a received one; a receipt of only zeros records nothing (#1485).

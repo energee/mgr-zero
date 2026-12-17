@@ -23,17 +23,19 @@ export function CommandRecovery() {
     let attempt: RecoveryAttempt | undefined;
     try { attempt = readRecoveries(sessionStorage, context).find(row => row.requestId === requestId); }
     catch (cause) { return setError(cause instanceof Error ? cause.message : "Saved requests could not be read."); }
-    if (!attempt) return setError("This request is no longer pending in this account.");
+    if (!attempt || attempt.owner) return setError("This request is no longer pending in this account.");
     // run resumes the saved attempt (same key and request id) and clears it on
     // success. The original form's callback may be gone, so reload to drop its
     // stale field state too.
-    await run(attempt.name, attempt.input, () => location.reload(), { requestId: attempt.requestId, target: attempt.target, refresh: false });
+    await run(attempt.name, attempt.input, () => location.reload(), { requestId: attempt.requestId, target: attempt.target, provenance: attempt.provenance, refresh: false });
   }
   // Discard only after the user has checked the result: nothing is sent, and
   // the same record accepts a new submit again.
   function discard(requestId: string) {
     setError(null);
     try {
+      const attempt = readRecoveries(sessionStorage, context).find(row => row.requestId === requestId);
+      if (!attempt || attempt.owner) return setError("This request is no longer pending in this account.");
       if (!discardRecovery(sessionStorage, context, requestId)) setError("This request is no longer pending in this account.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The saved request could not be discarded."); }
   }

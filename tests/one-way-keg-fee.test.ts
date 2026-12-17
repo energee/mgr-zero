@@ -6,7 +6,7 @@
 // included, so the staff order page and either invoice writer (ship_order now,
 // confirm_delivery on delivery) show and bill the fee the line was added with.
 import { describe, expect, it } from "vitest";
-import { admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers";
+import { orderLineBaseline, admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers"
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -211,7 +211,7 @@ describe("one-way keg fee", () => {
     }, f.adminCtx) as { order_id: string };
     await runCommand("submit_order", { orderId }, f.adminCtx);
     await setChannelFee(f.adminCtx, f.customer.saleChannelId, 1500);
-    await runCommand("adjust_order_lines", { orderId, reason: "Buyer requested another keg", lines: [{ skuId: f.oneWaySku, qty: 2 }] }, f.adminCtx);
+    await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reason: "Buyer requested another keg", lines: [{ skuId: f.oneWaySku, qty: 2 }] }, f.adminCtx);
     const line = (await admin.from("order_lines").select("id, one_way_fee_cents").eq("order_id", orderId).single()).data!;
     expect(line.one_way_fee_cents).toBeNull();
     await runCommand("confirm_order", { orderId }, f.adminCtx);

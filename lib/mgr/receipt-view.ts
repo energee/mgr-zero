@@ -3,6 +3,7 @@ import { formatDate } from "@/lib/date-format";
 import { poNo } from "./doc-no";
 import { fromPacks } from "./pack-qty";
 import type { RecoveryAttempt } from "@/lib/commands/recovery";
+import { receiptCorrectionIssue } from "./supply-workflow";
 
 export type ReceiptBillViewModel = {
   receiptId: string;
@@ -112,7 +113,7 @@ export function toPostedReceiptViewProps(po: PostedReceiptSnapshot, receiptId: s
       ];
     }),
     info: `Received ${formatDate(receipt.received_on)}.${receipt.corrected_by_receipt_id ? " This receipt is superseded; its original facts are retained." : " Only counted quantities posted."}${receipt.correction_reason ? ` Correction reason: ${receipt.correction_reason}.` : ""} Still owed reflects effective receipts on this purchase order.`,
-    correction: !receipt.corrected_by_receipt_id && po.status !== "cancelled" ? { href: backHref && correctReceiptHref(backHref, receipt.id) } : undefined,
+    correction: receiptCorrectionIssue(po.status, receipt) ? undefined : { href: backHref && correctReceiptHref(backHref, receipt.id) },
     revisions: [
       ...(receipt.corrects_receipt_id ? [{ label: "Original receipt", href: backHref && receiptHref(backHref, receipt.corrects_receipt_id) }] : []),
       ...(receipt.corrected_by_receipt_id ? [{ label: "Corrected receipt", href: backHref && receiptHref(backHref, receipt.corrected_by_receipt_id) }] : []),

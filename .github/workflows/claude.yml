@@ -32,6 +32,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+          # Checkout would leave the workflow's GITHUB_TOKEN in git. The action
+          # misses that credential, so Claude's push went out as
+          # github-actions[bot], and GitHub starts no workflow for such a push:
+          # the PR head had no CI run. Without it the push uses the Claude App
+          # token the action sets on the remote, and CI runs.
+          persist-credentials: false
 
       - name: Run Claude Code
         id: claude
@@ -50,5 +56,13 @@ jobs:
           # arbitrary JS on this write-capable job. Git add/commit/push stay
           # on the action's default allowlist; this list is additive.
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          claude_args: '--allowedTools "Bash(bunx tsc:*),Bash(bunx vitest:*),Bash(bun run lint:*),Bash(bun run test:*)"'
+          #
+          # The action's own prompt asks for a Co-authored-by trailer naming
+          # whoever wrote the @claude comment, and has no input to turn that
+          # off, so the system prompt forbids it.
+          claude_args: '--allowedTools "Bash(bunx tsc:*),Bash(bunx vitest:*),Bash(bun run lint:*),Bash(bun run test:*)" --append-system-prompt "Never add a Co-authored-by trailer to a commit message."'
+
+          # No "Co-Authored-By: Claude" trailer on commits, and no Claude line in PR text.
+          settings: |
+            {"attribution": {"commit": "", "pr": ""}}
 

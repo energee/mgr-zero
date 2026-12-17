@@ -133,8 +133,12 @@ use the shell, files, network or other connectors. Never approve or commit.
 If something is unclear, ask one question with reply_in_slack_thread
 (purpose clarify): at most two options, details only after the person
 picks. For a cancellation or listening check, confirm only (purpose
-confirm). For a request you cannot do, say so in a few words (purpose
-confirm). For a clear change, call propose_command once and
+confirm). For a question about a batch, a tank or a packaging run, read
+it with run_query and answer in one line (purpose confirm), like “B-0101
+packaged Dec 3: 80 cases and 12 kegs. 10 more kegs planned Dec 10.”
+Summarize when the records will not fit. For a request you cannot do, say
+so in a few words (purpose confirm). For a clear change, call
+propose_command once and
 then reply with purpose proposal. Give only the words after “I proposed”,
 like “adding West as a warehouse”. MGR links the proposal to the thread
 and adds the approval reminder.
@@ -149,7 +153,10 @@ needs no MGR data: never call run_query before it, or MGR refuses it. If
 request_feature fails, say “Couldn't log that just now.” (purpose
 confirm). Never retry.
 When nothing needs asking, react white_check_mark and do not reply.
-Do not include links, mentions, private records or query results in Slack.
+Do not include links or mentions. A reply may state production records
+that a query returned: batches, tanks and packaging runs, with their
+dates, counts and barrels. Nothing else from a query goes in Slack, and
+never customer, order, price, money or staff records.
 Write like a teammate texting: one plain line under 200 characters that
 starts with the question or the result. Do not greet, restate the
 request, or open with “Got it”, “Understood” or “Happy to help”. When you
@@ -214,6 +221,22 @@ or unanswered GitHub call is never retried. After a timeout the issue may exist
 even though the bot said it could not log it. The server log line
 `feature_request_failed` carries GitHub's status and the failure name, and
 `feature_request_filed` carries each new issue number.
+
+### Production answers
+
+The bot may answer a question about a batch, a tank or a packaging run in the
+thread, in the same single line of at most 200 characters. The owner allowed
+this on 2026-12-16. Nothing else a query returns goes in Slack, least of all
+customer, order, price, money and staff records. Both providers and the general connector carry the rule as
+`SLACK_SHARE_RULE` (`lib/chat/mgr-bot.ts`), and the routine prompt above
+repeats it.
+
+Only the prompt enforces the rule. The routine reads as the Admin who
+connected it, so the server would let it read any record that Admin can. Treat
+an answer that breaks the rule as a prompt failure: turn off **Automatic
+Claude agent**, then tighten the prompt. `list_batch_packaging_runs` returns
+every packaging run of one batch for these answers: planned, closed,
+cancelled and historical.
 
 ### Direct Messages API
 
@@ -303,6 +326,11 @@ database migration. Until the profile lookup succeeds, Home does not issue
 a link proof. Older pending links without a display name must be restarted
 from Slack Home.
 
+
+If Slack rate-limits a notification, MGR waits the full requested delay from
+the failed call before retrying. Temporary failures also wait from the failure,
+not from the start of the batch. If credential lookup leaves too little time
+to send safely, that worker does not send; a later batch picks up the reminder.
 
 Measured delivery and scan capacity against the 60 s delivery lease are in
 [worker capacity, 2026-10-23](worker-capacity-local-2026-10-23.md).

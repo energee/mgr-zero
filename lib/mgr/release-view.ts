@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/date-format";
 import { batchLabel, batNo } from "./doc-no";
 import { plural } from "./plural";
 import { submitReason } from "./submit-reason";
+import { releaseState, type ReleaseState } from "./commerce-workflow";
 
 /** One list_release_batches row: one SKU a planned batch can be released as, with the batch's planned barrels and its pool once it has one. */
 export type ReleaseBatchRow = {
@@ -65,10 +66,14 @@ export type ReleaseForm = {
 const batchSource = (row: ReleaseBatchRow) => `${batNo(row.batch_no)} · ready ${formatDate(row.needed_by)}`;
 const skuName = (row: ReleaseBatchRow) => row.skus?.name ?? row.sku_id;
 
+/** One batch's release form with how its row reads: `title` names the batch, `detail` is its Planning line,
+ *  and `released` says every package of it already has an open release. */
+export type BatchReleaseForm = ReleaseForm & { title: string; detail: string; released: boolean };
+
 /** One form per planned batch, every package not yet released ticked, with the
  *  batch's pool; `released` once every one of them has an open release.
  *  title and detail are the batch's Planning row. */
-export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): (ReleaseForm & { title: string; detail: string; released: boolean })[] {
+export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): BatchReleaseForm[] {
   const released = new Set(releases.map((r) => releasedKey(r.batch_id, r.sku_id)));
   return [...Map.groupBy(rows, (row) => row.batch_id).values()].map((batch) => {
     const unreleased = batch.filter((row) => !released.has(releasedKey(row.batch_id, row.sku_id)));
@@ -140,19 +145,29 @@ export function releaseCommand(form: ReleaseForm) {
 export function updateReleaseCommand(row: ReleaseRow, qty: string, ordersCloseOn: string, wholesaleBbl?: string) {
   const pooled = row.pool_bbl != null;
   const noLimit = pooled && qty.trim() === "";
+  const validQty = wholeUnits(qty);
   const poolChanged = pooled && wholesaleBbl !== undefined && Number(wholesaleBbl) !== row.pool_bbl;
   return {
     name: "update_release" as const,
     input: { releaseId: row.id, qty: noLimit ? null : Number(qty), ordersCloseOn: ordersCloseOn || null, ...(poolChanged ? { wholesaleBbl: Number(wholesaleBbl) } : {}) },
-    reason: submitReason([...(noLimit || wholeUnits(qty) ? [] : [WHOLE]), ...(poolChanged ? poolProblems(wholesaleBbl, row.planned_bbl) : [])]),
+    reason: submitReason([
+      ...(noLimit || validQty ? [] : [WHOLE]),
+      ...(!noLimit && validQty && Number(qty) < row.confirmed ? [`a quantity of at least ${row.confirmed} already confirmed`] : []),
+      ...(poolChanged ? poolProblems(wholesaleBbl, row.planned_bbl) : []),
+    ]),
   };
 }
 
-/** An open release's row: "12 of 40 left · 20 confirmed · 8 pre-ordered ·
+const RELEASE_STATUS: Partial<Record<ReleaseState, string>> = { withdrawn: "Withdrawn", batch_cancelled: "Batch cancelled", closed: "Ordering closed" };
+
+/** A release's row: "12 of 40 left · 20 confirmed · 8 pre-ordered ·
  *  ships Dec 4, 2026 · order by Nov 27, 2026". With a pool it leads with the
- *  batch: "4 of 6 bbl left in the batch · 8 more of this package". */
+ *  batch: "4 of 6 bbl left in the batch · 8 more of this package". A withdrawn,
+ *  cancelled or closed release leads with that status (RELEASE_STATUS). */
 export function releaseDetail(row: ReleaseRow): string {
+  const status = RELEASE_STATUS[releaseState(row)];
   return [
+    status,
     ...(row.pool_bbl != null
       ? [`${bbl(Math.max(row.pool_left_bbl ?? 0, 0))} of ${bbl(row.pool_bbl)} bbl left in the batch`, `${row.remaining} more of this package${row.qty != null ? ` (limit ${row.qty})` : ""}`]
       : [`${row.remaining} of ${row.qty} left`]),

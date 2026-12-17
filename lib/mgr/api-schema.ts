@@ -121,7 +121,10 @@ export function sampleValue(node: $ZodType): unknown {
     case "enum": return Object.keys(def.entries ?? {})[0];
     case "array": return [sampleValue(def.element)];
     case "object": return sampleInput(inner);
-    case "record": return { field: sampleValue(def.valueType) };
+    case "record": {
+      const key = core.safeParse(def.keyType, "field").success ? "field" : String(sampleValue(def.keyType));
+      return { [key]: sampleValue(def.valueType) };
+    }
     // An unhandled node type would otherwise become `null` in the example —
     // valid-looking JSON that fails the field's own schema. Fail at
     // generation time instead, where it is a one-line stack trace, not a
