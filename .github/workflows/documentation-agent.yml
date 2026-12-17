@@ -354,20 +354,21 @@ jobs:
             including deletions, in context. Check only changed claims, not style or unrelated gaps.
             A "missing" list means this is a targeted retry. Recheck ONLY the listed changes from scratch
             using their original numeric ids, not their positions. Resolve every listed evidence gap.
-            On retry, start by calling Read on every distinct readFirst path. The 1-based lines are leads
-            from the current source, not proof. Read surrounding lines. For an empty lines list, locate
-            the control and Read the relevant section. If a lead is unrelated, find and Read the actual
-            implementation instead. Use only evidence you obtained in this pass.
+            On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
+            Cite a relevant excerpt directly with its path and a verbatim substring of its decoded text
+            (not JSON escapes). No separate file read is needed for those lines. Excerpts are local to
+            that change. Empty, truncated, unrelated or insufficient evidence requires a direct Read.
             Trace each task through current code. Follow route imports into the components rendering the
             actual controls, parent headings, dialogs and states. Check navigation from the starting screen,
             not just the destination. Check access, result and recovery against the behavior that enforces them.
             Never infer a label or parent from another guide, test name, import or link target.
-            Return exactly one review per numeric id. For each claim use Read on the relevant implementation
-            and cite evidence with the exact repo-relative path and a short verbatim single-line quote
-            (at least 8 characters, no line number) from that read. For staff and portal guides always cite
+            Return exactly one review per numeric id. For each claim use the supplied source excerpt or
+            Read the relevant implementation. Cite its exact repo-relative path and a short verbatim
+            single-line quote (at least 8 characters, no line number). For staff and portal guides always cite
             rendering code in app/ or components/ (.tsx); for navigation cite both parent and control.
             For other documents verify against the actual linked target, configuration or implementation.
-            Before returning, check every citation against a successful Read in this pass, not Grep output.
+            Before returning, check every citation against the supplied excerpt or a successful source Read
+            in this pass, not Grep output. Omit redundant citations. Never submit an unread source.
             Copy a short, distinctive, contiguous substring of one source line exactly as written. Do not
             reformat whitespace, insert ellipses or combine lines. Never cite the checklist or the file being reviewed.
             Use accurate with empty correction only when all claims are supported. For incorrect, give the

@@ -67,6 +67,23 @@ describe("guide accuracy review", () => {
     expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
   });
 
+  it("confines supplied evidence to the exact retry read, change and source path", () => {
+    const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ line: 97, text: quote }] }] }, changes[1]];
+    const input = JSON.stringify(retry, null, 2);
+    function verify(text: string, path = renderer, citation = quote) {
+      return accuracyFindings(retry, auditTranscript([
+        ...read(".docs-guide-review.json", text),
+        { ...result(), structured_output: { reviews: [{ ...row, evidence: [{ path, quote: citation }] }, other] } },
+      ]), true).outstanding;
+    }
+    expect([...verify(input).keys()]).toEqual([2]);
+    expect([...verify(input.slice(0, -20)).keys()]).toEqual([1, 2]);
+    expect([...verify(`<system-reminder>${input}`).keys()]).toEqual([1, 2]);
+    expect([...verify(input.replace("fulfillment", "places")).keys()]).toEqual([1, 2]);
+    expect(verify(input, "components/mgr/other.tsx").has(1)).toBe(true);
+    expect(verify(input, renderer, "People and places").has(1)).toBe(true);
+  });
+
   it("retains supported corrections but never combines partial evidence across changes", () => {
     const correction = "Change the Settings heading.";
     const verified = { ...row, verdict: "incorrect", correction, evidence: [{ path: `${resolve(renderer)}:97`, quote }] };
