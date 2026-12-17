@@ -10,7 +10,7 @@ Severity measures consequence, not confidence or repair effort. Trace one valid 
 
 - P0: Immediate catastrophic harm. Do not infer this from a sensitive topic alone.
 - P1: Major data loss, security breach, or failure of a core guarantee. This includes accepting a binding commitment the system cannot honor under normal use, even if an operator could later unwind it.
-- P2: A wrong business fact reaches a reader, a valid operation produces an incorrect result, or an accepted value cannot be represented faithfully downstream. A small amount, read-only display, or rare but supported input does not make a wrong result cosmetic.
+- P2: A wrong business fact reaches a reader, or a supported operation gives the wrong result or cannot complete. A rollback protects stored data but does not make rejection of a valid request correct. A small amount, read-only display, or rare but supported input does not make a wrong result cosmetic.
 - P3: The consequence is contained. Examples: an unusable action or invalid edit that a later guard rejects before any incorrect business result, avoidable work, or conflicting documentation. Prove the guard before relying on it.
 - P4: Minor improvement with no demonstrated defect or operational cost.
 

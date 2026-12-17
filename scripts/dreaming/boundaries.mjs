@@ -8,6 +8,18 @@ export function boundaries(kind) {
         reference: requested + reserved <= onHand,
         probe: requested <= onHand + reserved,
       }));
+    case 'correction':
+      // One line in the latest uncorrected count. A shortage can be raised.
+      // A matching line can only be lowered, consuming current stock.
+      return [[7, 7, 7], [7, 7, 0], [7, 5, 0], [0, 0, 0]].map(([before, counted, onHand]) => {
+        const matched = before === counted;
+        const line = { qty_before: before, qty_counted: counted, movement_id: matched ? null : 1, movement_type: matched ? null : 'depletion' };
+        return {
+          input: { latest: true, corrected_at: null, currentBucketStock: onHand, lines: [line] },
+          reference: counted < before || (counted > 0 && onHand > 0),
+          probe: before > 0,
+        };
+      });
     case 'line-cents':
       // [hundredths shipped, unit cents] for distinct SKUs, no returns.
       return [[[200, 50]], [[115, 50]], [[50, 1], [50, 1]], [[49, 1], [49, 1]]].map(rows => ({

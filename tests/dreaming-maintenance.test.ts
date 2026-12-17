@@ -51,6 +51,12 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("Scored precision **—**");
 });
 
+it("distinguishes a depleted matching count from a shortage that can still be raised", () => {
+  expect(boundaries("correction").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [false, true], [true, true], [false, false],
+  ]);
+});
+
 it("checks exact reservation, half-cent and ledger boundaries independently of model conclusions", () => {
   expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
