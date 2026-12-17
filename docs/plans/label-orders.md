@@ -1211,6 +1211,15 @@ unknown.
 
 ---
 
+### Added during Phase 3's review
+
+The review of the whole branch added four behaviors that no task above names.
+
+- **Track labels waits for a Settings save.** `track_brand_labels` takes the brewery's workflow lock before it makes the item. A label price saved at the same moment cannot leave the new item at the old price.
+- **A vendor change moves label items.** Changing the label vendor moves each label item whose default vendor is still the old vendor. An item pointed at another vendor by hand stays.
+- **A label is never short on the material plan.** `get_packaging_material_plan` keeps a label row's on-hand and on-order figures and leaves its shortage empty. The schedule sheet, the close form and chat no longer call a label short, because labels are ordered per run.
+- **A draft is matched, not linked.** A draft label order belongs to a packaging date by vendor and expected date. Moving the run or changing the vendor leaves the old draft; the guide says to cancel or edit it.
+
 ## Phase 4: keep or discard at run close
 
 Branch `feat/label-leftovers`.
