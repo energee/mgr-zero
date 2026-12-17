@@ -651,7 +651,7 @@ defineQuery({
 // a beer never on the packaging schedule; the database refuses without a label vendor.
 defineCommand({
   name: "track_brand_labels",
-  description: "Make a beer's label item (\"Label · <beer>\", from the label vendor at the label price) so it can be ordered and counted without a packaging run; returns the existing one when the beer has it; refused with no label vendor",
+  description: "Make a beer's label item (\"Label · \" and the beer's name, from the label vendor at the label price) so it can be ordered and counted without a packaging run; returns the existing one when the beer has it; refused with no label vendor",
   compensation: "None: a label item cannot be deleted, only set inactive with upsert_material.",
   input: z.object({ brandId: z.string().uuid() }),
   roles: [...PO_ROLES],
