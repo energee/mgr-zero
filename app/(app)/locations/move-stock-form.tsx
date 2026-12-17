@@ -12,7 +12,8 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { MoveStockFields } from "@/components/mgr/views/location-bins";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { BinMoveStock } from "@/lib/commands/inventory";
-import { binStockIdentity, type MoveStockValue } from "@/lib/mgr/location-bins-view";
+import { E } from "@/components/mgr/e";
+import { binStockIdentity, moveStockReason, type MoveStockValue } from "@/lib/mgr/location-bins-view";
 
 const EMPTY: MoveStockValue = { source: "", toBinId: "", qty: "", note: "" };
 
@@ -20,9 +21,8 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
   const [value, setValue] = useState(EMPTY);
   const selected = selectedBinStock(stock, value.source);
   const amount = Number(value.qty);
-  // The database refuses a move larger than the source bin holds (#451); the
-  // form stops it first with the same bound.
-  const valid = selected && value.toBinId && value.toBinId !== selected.bin_id && amount > 0 && Number.isFinite(amount) && amount <= Number(selected.qty) && (selected.kind !== "keg" || Number.isInteger(amount));
+  const needs = moveStockReason(selected, value);
+  const valid = selected && !needs;
   const binNames = new Map(bins.map(b => [b.id, b.name]));
   const binName = (id: string) => binNames.get(id) ?? "Unknown bin";
   const form = useCommandForm("move_stock_bin", {
@@ -50,7 +50,7 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
       }} />
       {valid && <p className="text-sm text-muted-foreground" aria-live="polite">Move {amount} {selected.unit} from {binName(selected.bin_id)} to {binName(value.toBinId)}. The selected lot stays with the stock; location totals stay unchanged.</p>}
       <CommandFormMessage error={form.error} />
-      <CommandFormFooter><Button type="submit" disabled={!valid || form.submitting}>{form.submitting ? "Moving…" : "Move stock"}</Button></CommandFormFooter>
+      <CommandFormFooter>{E.submit("Move stock", { reason: needs, submitting: form.submitting, busy: "Moving…" })}</CommandFormFooter>
     </form>
   </CommandForm>;
 }
