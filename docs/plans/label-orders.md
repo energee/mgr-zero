@@ -149,12 +149,16 @@ labels are materials, and leaves them out of its own draft.
 - A beer gets a label material the first time it has a can package on an open
   packaging run. Nobody creates it by hand. It stays after the run, so a core
   beer's labels can be ordered and held between runs.
-- When the label vendor is first set, every beer with an active can SKU gets
-  its label material, scheduled or not (owner, 2026-12-16). MGR proposes an
-  order only for scheduled runs. A core beer that is not scheduled is added by
-  hand: its label is already in the material pick of a purchase order, listed
-  first for the label vendor (`vendorMaterialsFirst`). Its shelf stock can be
-  entered with the existing material count on the day label orders start.
+- MGR proposes a label order only for scheduled runs. A beer that is not
+  scheduled can still have its labels ordered or counted (owner, 2026-12-16):
+  **Track labels** on the beer's page creates its label material on request
+  (Task 17). From then on it is in the material pick of a purchase order,
+  listed first for the label vendor (`vendorMaterialsFirst`), and it can be
+  counted on Materials.
+- Label materials are not created for every beer up front. Production has at
+  least 128 beers with an active can SKU and none inactive (read 2026-12-16),
+  so that would fill Materials and the purchase order pick with labels nobody
+  orders.
 - The material is a `packaging` material, base and purchase unit `each`, factor
   1, default vendor the label vendor.
 - Settings also holds one label price, typed per 1,000 labels as the vendor
@@ -422,7 +426,7 @@ Each line has a test in the task that owns the code.
 | --- | --- | --- |
 | 1 | 1, 2, 3 | 1 then 2. Task 3 runs beside them. |
 | 2 | 4, 5 | 4 then 5. Phase 2 can be built beside Phase 1. Land them one at a time. |
-| 3 | 6 to 12 | 6, then 7 and 8 together, then 9, 10, 11. Task 12 runs beside 9 to 11. Needs Phases 1 and 2 on `main`. |
+| 3 | 6 to 12, 17 | 6, then 7 and 8 together, then 9, 10, 11. Tasks 12 and 17 run beside 9 to 11. Needs Phases 1 and 2 on `main`. |
 | 4 | 13, 14 | 13 then 14. Needs Phase 3. Can be built beside Phase 5. |
 | 5 | 15 | Needs Phase 3. |
 
@@ -686,8 +690,7 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   both keep their stored values, so today's callers are unchanged. The existing
   `coalesce` keep rule cannot do this, because null has to mean "None".
 - When the label vendor goes from null to set, it calls `ensure_brand_label`
-  for every brand with an active SKU on a can format, which includes every
-  brand on an open can run.
+  for every brand on an open can run.
 - It refuses a label vendor with no label price: "type the label price per
   1,000 to set a label vendor". Clearing the vendor is never refused, with or
   without a price. Label items already made stay.
@@ -702,8 +705,6 @@ create function private.ensure_brand_label(p_brewery uuid, p_brand uuid) returns
   - scheduling the same brand again creates no second material;
   - a keg-only run creates none;
   - setting the label vendor afterwards backfills brands on open can runs;
-  - it also backfills a brand with an active can SKU and no run, and skips a
-    brand whose only can SKU is inactive and a keg-only brand;
   - a label vendor with no label price is refused;
   - a call that leaves `p_set_label` false keeps both stored values;
   - setting the vendor, then clearing it with `p_set_label` true and a null
@@ -855,6 +856,57 @@ Planning does not draft labels:
 | Save and feedback | the form's own `E.submit` and `CommandFormMessage` | `components/mgr/views/brewery-settings-form.tsx:60` |
 
 **Depends on:** Task 6.
+
+### Task 17: labels for a beer that is not scheduled
+
+**Files**
+- Modify: the Task 6 migration
+- Modify: `lib/commands/catalog.ts` or the file that owns `get_brand` (the
+  read and the new command), `lib/mgr/brand-view.ts`,
+  `components/mgr/views/brand.tsx`, the brand page under
+  `app/(app)/catalog/brands/[id]/`, `lib/mgr/api-operations.ts`
+- Test: `tests/label-materials.test.ts`, `tests/brand-view.test.ts` or the
+  file that tests `brand-view.ts`
+- Docs: `content/docs/staff-guide.mdx`, the beer's page; `bun run docs:api`
+
+**Interfaces**
+- `public.track_brand_labels(p_brewery uuid, p_brand uuid, p_request_id uuid)
+  returns uuid`: calls `private.ensure_brand_label` and returns the label
+  material's id. It refuses with "pick a label vendor in Settings first" when
+  the brewery has none. A second call returns the same id and writes nothing.
+- Command `track_brand_labels`, input `{ brandId }`, roles `PO_ROLES`.
+- The brand read gains `label: { materialId: string; onHand: number;
+  onOrder: number } | null` and `canTrackLabels: boolean`. `canTrackLabels` is
+  true when the brewery has a label vendor, the brand has an active SKU on a
+  can format, and it has no label material. The query works this out, not the
+  page.
+
+- [ ] Add database tests: tracking creates the material with the label
+  vendor and price, linked to the brand; a second call returns the same id; no
+  label vendor is refused; another brewery's brand is refused; a sales member
+  is refused; after tracking, scheduling the beer in cans creates no second
+  material. Run; they fail.
+- [ ] Add view tests for the row's three states below. Run; they fail.
+- [ ] Add the function, the command with its `API_AREAS` rule, the two read
+  fields and the row.
+
+**The row** on the beer's page, one `E.row` titled "Labels":
+
+| State | Detail | Right side |
+| --- | --- | --- |
+| No label vendor, or no active can SKU and no label material | no row | |
+| Can track | "Not tracked. A scheduled can run starts it." | `E.act("Track labels")` for a member who can order; nothing for others |
+| Tracked | "4,000 on hand · 3,264 on order" | a link to the material's page |
+
+**Components**
+
+| Element | Use | Copy from |
+| --- | --- | --- |
+| The row | `E.row(title, detail, action)` | `components/mgr/views/brand.tsx:202` |
+| Track labels | `E.act` with `onClick`, off while the command runs, and `CommandFormMessage` for a refusal | `app/(app)/planning/draft-button.tsx` |
+| Link to the material | the row's `href`, as other rows that open a record | `components/mgr/e.tsx:222` |
+
+**Depends on:** Task 6. Runs beside Tasks 9 to 12.
 
 ### Task 9: what each packaging date needs
 
@@ -1352,9 +1404,8 @@ and types the number used, or picks any bin and types zero when no labels are
 in stock (seen on the test stack, 2026-12-16).
 
 1. Settings: pick the label vendor and type the label price per 1,000.
-2. For each core beer, enter the labels already on the shelf with the existing
-   material count. Every beer with an active can SKU has its label item as
-   soon as the label vendor is set, so this can be done the same day. A beer
-   that will not be canned again keeps an unused label item until its can SKU
-   is made inactive.
+2. For each core beer with labels on the shelf: open the beer in Catalog,
+   press **Track labels**, then enter the count with the existing material
+   count. A beer already on the packaging schedule has its label item and
+   needs no press.
 3. Vendors: confirm each vendor's lead time still reads right as business days.
