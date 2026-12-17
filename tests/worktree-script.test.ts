@@ -71,6 +71,27 @@ describe("scripts/worktree.sh", () => {
     expect(result.stdout).toContain(`ready: ${realpathSync(worktreeDir)} (feature/x)`);
   });
 
+  it("run from inside a worktree, still creates the new one under the main checkout", () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), "worktree-script-"));
+    createdRoots.push(projectRoot);
+    initRepo(projectRoot);
+    writeFileSync(join(projectRoot, ".env.local"), "A=1");
+    const { binDir } = fakeBun(projectRoot);
+    expect(runWorktreeScript(projectRoot, binDir, "first").status).toBe(0);
+    const firstDir = join(projectRoot, ".agents", "worktrees", "first");
+    writeFileSync(join(firstDir, "file.txt"), "changed on first");
+    git(firstDir, ["commit", "-qam", "advance first"]);
+
+    const result = runWorktreeScript(firstDir, binDir, "second");
+
+    expect(result.status).toBe(0);
+    const secondDir = join(projectRoot, ".agents", "worktrees", "second");
+    expect(existsSync(secondDir)).toBe(true);
+    expect(realpathSync(join(secondDir, ".env.local"))).toBe(realpathSync(join(projectRoot, ".env.local")));
+    // With no base given, the new branch starts at the caller's HEAD, not the main checkout's.
+    expect(readFileSync(join(secondDir, "file.txt"), "utf8")).toBe("changed on first");
+  });
+
   it("skips env files that do not exist in the main checkout instead of failing", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "worktree-script-"));
     createdRoots.push(projectRoot);
