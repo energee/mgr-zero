@@ -8,6 +8,7 @@ import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 import { evaluate } from "../scripts/dreaming/evaluate.mjs";
 import { summary } from "../scripts/dreaming/calibration.mjs";
+import { boundaries } from "../scripts/dreaming/boundaries.mjs";
 
 const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
@@ -28,11 +29,30 @@ it("scores a blind hit once, separates severity errors from misses and excludes 
     { ...finding, paths: ["correct.ts"], confidence: "C2" }, { ...finding, paths: ["correct.ts"], sensitive: true },
   ]);
   expect(result).toMatchObject({ detected: 1, total: 2, correctSeverity: 0, falsePositives: 1, unmatched: 1 });
-  const text = summary(result);
-  expect(text).toContain("1/2 (50%)");
-  expect(text).toContain("| Tax | P1 | Missed |");
+});
+
+it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
+  const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
+  const hit = { ...evaluate(key, [finding]), restricted: {} };
+  const miss = { ...evaluate(key, []), restricted: {} };
+  const text = summary([
+    { name: "Amount", severity: "P2", scores: [hit, miss, null] },
+    { name: "Tax", severity: "P2", scores: [hit, hit, hit] },
+  ]);
+  expect(text).toContain("5/6 trials");
+  expect(text).toContain("4/5 (80%)");
+  expect(text).toContain("1/2 cases");
+  expect(text).toContain("| Amount | P2 | P1 | Missed | Incomplete | 1/2 (50%) |");
   expect(text).not.toContain(finding.title);
-  expect(summary(evaluate(key, []))).toContain("Scored precision **—**");
+  expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("Scored precision **—**");
+});
+
+it("checks exact reservation, half-cent and ledger boundaries independently of model conclusions", () => {
+  expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
+  expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
+  expect(boundaries("ledger-scale").map(row => [row.reference, row.probe])).toEqual([
+    [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], ["reject", 0.6060000000000001], ["reject", 0.006],
+  ]);
 });
 
 it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {
@@ -42,26 +62,28 @@ it("requires both passes to inspect pinned SQL and form evidence, not later work
   const run = (dir: string, bin: string, ...args: string[]) => execFileSync(bin, args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
   try {
     // Bootstrap a repository containing the synthetic controls, without MGR history.
-    run(cwd, "node", join(kit, "corpus.mjs"), sample);
+    run(cwd, "node", join(kit, "corpus.mjs"), sample, "0");
     const commit = run(sample, "git", "rev-parse", "HEAD");
     const source = "warehouse.ts";
     const original = readFileSync(join(sample, source), "utf8").split("\n");
     writeFileSync(join(sample, source), "post-fix answer");
     writeFileSync(join(sample, ".github/dreaming-calibration.json"), JSON.stringify([
-      { commit, source, path: "ledger.sql", range: [2, 4] },
-      { commit, source, path: "entry.tsx", range: [6, 9] },
+      { name: "Hidden label", commit, source, path: "ledger.sql", range: [2, 4], lines: [3], rules: ["CON-001"], severity: "P2",
+        context: [{ source, path: "entry.tsx", range: [6, 9] }] },
+      { name: "Other case", commit, source, path: "different.ts", range: [1, 4], lines: [2], rules: ["CON-001"], severity: "P1" },
     ]));
     const replay = join(cwd, "replay");
-    run(sample, "node", join(kit, "corpus.mjs"), replay);
+    run(sample, "node", join(kit, "corpus.mjs"), replay, "1");
     const audit = join(kit, "audit.mjs");
     const plan = JSON.parse(run(replay, "node", audit, "plan"));
-    expect(plan.targets).toEqual(expect.arrayContaining(["ledger.sql", "entry.tsx"]));
+    expect(plan.targets.sort()).toEqual(["entry.tsx", "ledger.sql"]);
+    expect(JSON.stringify(plan)).not.toContain("Hidden label");
     expect(readFileSync(join(replay, "ledger.sql"), "utf8")).toBe(original.slice(1, 4).join("\n") + "\n");
     expect(JSON.stringify(plan)).not.toContain("post-fix answer");
     const base = { version: 1, head: plan.head, inspected: plan.targets };
     writeFileSync(join(replay, "plan.json"), JSON.stringify(plan));
     writeFileSync(join(replay, "investigation.json"), JSON.stringify({ ...base, findings: [] }));
-    writeFileSync(join(replay, "verification.json"), JSON.stringify({ ...base, inspected: ["orders.ts", "warehouse.ts"], verdicts: [] }));
+    writeFileSync(join(replay, "verification.json"), JSON.stringify({ ...base, inspected: ["ledger.sql"], verdicts: [] }));
     expect(() => run(replay, "node", audit, "bundle")).toThrow(/verification did not inspect/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
@@ -74,20 +96,22 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     cwd: dir, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, AUDIT_SCOPE: "", AUDIT_RULE: "" }, stdio: "pipe",
   });
   try {
-    run(cwd, "corpus.mjs", sample);
+    run(cwd, "corpus.mjs", sample, "0");
     const { head, targets } = JSON.parse(run(sample, "audit.mjs", "plan"));
-    expect(targets.sort()).toEqual(["orders.ts", "warehouse.ts"]);
+    expect(targets.sort()).toEqual(["checkout.ts", "examples.json", "orders.ts", "warehouse.ts"]);
+    expect(JSON.parse(readFileSync(join(sample, "examples.json"), "utf8"))[0]).toEqual({ onHand: 10, reserved: 0, requested: 10 });
     const base = { head, version: 1, inspected: targets };
     const bundle = { investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] }, restricted: {}, alerts: {} };
-    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
-    expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("| Reservation arithmetic | P1 | Missed |");
+    const first = join(cwd, "sample-0-1.json");
+    writeFileSync(first, JSON.stringify(bundle));
+    expect(run(cwd, "calibration.mjs", cwd)).toContain("| Reservation arithmetic | P1 | Missed | Incomplete | Incomplete | 0/1 (0%) |");
     const withheld = { ...bundle, restricted: { P0: 1, P2: 2 }, alerts: { P0: 1 } };
-    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(withheld));
-    expect(run(cwd, "calibration.mjs", "bundle.json")).toContain("Withheld from scoring: P0: 1 · P2: 2");
-    expect(() => run(sample, "audit.mjs", "report", join(cwd, "bundle.json"))).toThrow(/private triage/);
+    writeFileSync(first, JSON.stringify(withheld));
+    expect(run(cwd, "calibration.mjs", cwd)).toContain("Withheld from scoring: P0: 1 · P2: 2");
+    expect(() => run(sample, "audit.mjs", "report", first)).toThrow(/private triage/);
     bundle.verification.head = "a".repeat(40);
-    writeFileSync(join(cwd, "bundle.json"), JSON.stringify(bundle));
-    expect(() => run(cwd, "calibration.mjs", "bundle.json")).toThrow(/head mismatch/);
+    writeFileSync(first, JSON.stringify(bundle));
+    expect(() => run(cwd, "calibration.mjs", cwd)).toThrow(/head mismatch/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 it("keeps shadow runs read-only for issues and never treats disagreement as a defect", () => {
