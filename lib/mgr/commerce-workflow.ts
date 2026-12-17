@@ -8,12 +8,14 @@ import type { PortalQuote } from "./review-order-view";
 type BuyerInvoice = Parameters<typeof invoiceCurrentState>[0] & {
   kind: "invoice" | "credit_memo";
   qbo_accountant_drift?: boolean;
+  settled_without_payment?: boolean;
 };
 
 export type BuyerInvoiceState = InvoiceCurrentState | "credit_memo" | "review" | "settled" | "credit_balance";
 
 export function buyerInvoiceState(invoice: BuyerInvoice): BuyerInvoiceState {
   const state = invoiceDocumentState(invoice);
+  if (state === "paid" && invoice.settled_without_payment) return "settled";
   if (state !== "unpaid") return state;
   if (invoice.qbo_balance_cents != null && invoice.qbo_balance_cents < 0) return "credit_balance";
   return invoice.qbo_accountant_drift ? "review" : "unpaid";

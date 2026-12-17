@@ -144,7 +144,7 @@ describe("complete finished-goods reads", () => {
       .toEqual({ binRows: 1_502, atpRows: 1_001, assembled: 1_001 });
     expect(binRows.every((row) => row.brewery_id === brewery.id && row.sku_id !== foreignSku.skuId)).toBe(true);
     expect(atpRows.every((row) => row.brewery_id === brewery.id && row.sku_id !== foreignSku.skuId)).toBe(true);
-    expect(model.rows.find((row) => row.name.endsWith("Cap target")))
+    expect(model.rows.find((row) => row.key === target.id))
       .toMatchObject({ onHand: "508", allocated: "3", atp: "505" });
 
     const customer = await seedCustomer(brewery.id);

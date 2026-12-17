@@ -239,6 +239,7 @@ create table stock_transfer_lines (
   from_bin_id uuid not null,
   to_bin_id uuid not null,
   note text,
+  seq bigint generated always as identity, -- entry order; readers order lines by it
   unique (id, brewery_id),
   foreign key (transfer_id, brewery_id) references stock_transfers (id, brewery_id),
   foreign key (sku_id, brewery_id) references skus (id, brewery_id),
