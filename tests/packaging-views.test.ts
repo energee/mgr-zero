@@ -267,9 +267,10 @@ describe("packaging views", () => {
       expect(html).toMatch(/<button[^>]*data-variant="ghost"[^>]*>Add material source<\/button>/);
     });
 
-    it("gives a blank row the Material pick as its title and calls it an extra source", () => {
+    it("titles a blank row Extra source and puts its Material pick first in the foot, outside the clamped title", () => {
       const blank = htmlOf(createElement(PackagingMaterialActuals, { plan, locations, bins, rows: [{ ...draft, key: "new", materialId: "", locationId: "", binId: "", used: "0" }] }));
-      expect(blank).toMatch(/data-slot="item-title"[^>]*>[\s\S]*?aria-label="Material 1"[\s\S]*?data-slot="item-description"[^>]*>Extra source</);
+      expect(blank).toMatch(/data-slot="item-title"[^>]*>Extra source<[\s\S]*?data-slot="item-description"[^>]*>Choose a material</);
+      expect(blank).toMatch(/data-slot="item-footer"[^>]*>(?:(?!aria-label="Used)[\s\S])*?aria-label="Material 1"/);
     });
 
     it("marks a short row and an overdrawn row with the warning dot", () => {

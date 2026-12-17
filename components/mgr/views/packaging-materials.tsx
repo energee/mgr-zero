@@ -12,7 +12,8 @@ import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord 
 const ACTUAL_FIELDS = [["used", "Used", "Used"], ["loss", "Lost", "Damaged / lost"], ["unused", "Unused", "Unused returned"]] as const;
 
 /** Materials on Close packaging run and Correct material actuals: one row per source, then one row per planned
- *  material that has no source yet. A row's Source pick is "Location · Bin", so one choice sets both ids. Remove sits
+ *  material that has no source yet. A row with no material yet is titled "Extra source" and its Material pick
+ *  comes first under the title. A row's Source pick is "Location · Bin", so one choice sets both ids. Remove sits
  *  on the row's right; the numbers and picks sit under its title, where they have the row's whole width.
  *  `restoring` is the correction, whose stock is counted after the earlier record is reversed. */
 export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled, restoring, onChange, onAdd, onRemove }: {
@@ -37,10 +38,13 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
       const name = material?.name ?? `source ${index + 1}`;
       const overdrawn = toTicks(Number(row.used)) + toTicks(Number(row.loss)) > toTicks(source?.qty ?? 0);
       const patch = (value: Partial<PackagingActualDraft>) => onChange?.(row.key, value);
-      const title = material ? material.name : E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { hideLabel: true, placeholder: "Choose material", disabled, onChange: value => patch({ materialId: value, lotId: null }) });
+      // A row with no material is titled "Extra source" and its Material pick leads the foot: inside the clamped
+      // title (overflow hidden) the pick's focus ring was cut off.
+      const materialPick = material ? null : E.pick(`Material ${index + 1}`, row.materialId, plan.materials.map(item => ({ value: item.id, label: item.name })), { hideLabel: true, placeholder: "Choose material", disabled, onChange: value => patch({ materialId: value, lotId: null }) });
       // One grid: the three numbers share a line on a phone with the picks under them; from md up the numbers and
       // picks share one line (five cells for a lot-tracked material, four otherwise).
       const foot = <>
+        {materialPick ? <div className="md:max-w-xs">{materialPick}</div> : null}
         <div className="grid grid-cols-3 items-end gap-2 md:grid-cols-[repeat(3,minmax(0,7rem))_minmax(0,16rem)_minmax(0,12rem)]">
           {ACTUAL_FIELDS.map(([field, label, spoken]) => <div key={field}>
             {E.edit(label, row[field], "number", undefined, { compact: true, "aria-label": `${spoken}${nth} · ${name} (${material?.unit ?? "base units"})`, min: 0, step: material?.unit === "each" ? 1 : 0.0001, disabled, required: true, onChange: value => patch({ [field]: value }) })}
@@ -53,7 +57,7 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
       </>;
       const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source${nth} · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
       const short = first && (requirement?.short ?? 0) > 0;
-      return <div key={row.key}>{E.row(title, materialRowDetail(requirement, first), remove, short || overdrawn ? "w" : "", undefined, foot)}</div>;
+      return <div key={row.key}>{E.row(material ? material.name : "Extra source", material ? materialRowDetail(requirement, first) : "Choose a material", remove, short || overdrawn ? "w" : "", undefined, foot)}</div>;
     })}
     {unsourced.map(requirement => <div key={requirement.materialId}>{E.row(requirement.name, `Planned ${materialQty(requirement.qty)} ${requirement.unit} · no source recorded`,
       <Button type="button" variant="ghost" size="sm" aria-label={`Add source · ${requirement.name}`} disabled={disabled} onClick={() => onAdd?.(requirement.materialId)}>Add source</Button>, "w")}</div>)}
