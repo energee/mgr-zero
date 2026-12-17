@@ -51,4 +51,5 @@ export const trackedAlerts = new Map([
   ["Doc agent failing: http api agent", "HTTP API reference"],
   ["Doc agent failing: Dreaming", "Agent documentation"],
   ["Dreaming stale: no dream on main for 3+ days", "Agent documentation"],
+  ["Dreaming stale: no dream on dev for 3+ days", "Agent documentation"],
 ]);

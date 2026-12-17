@@ -1,19 +1,19 @@
 ---
 name: land
-description: Land an MGR pull request with scripts/land-pr.sh — sync it with its base, prove it, push, wait for CI, and optionally merge. Use when asked to land, merge, or sync a PR, or to read a land-pr exit code. Merging to main deploys production and requires approval.
+description: Land an MGR work PR into dev with scripts/land-pr.sh. Use when asked to land, merge, or sync a PR, or to read a land-pr exit code. Never automate a release to main.
 ---
 
 # land
 
 `scripts/land-pr.sh <pr> [--merge|--sync-only]` lands one PR from its worktree.
-No flag stops after CI is green; `--merge` also merges. Landings share one
+No flag stops after CI is green; `--merge` also squashes into `dev`. Landings share one
 test-database lock, so land one at a time. For a queue, go in
 migration-timestamp order and stop at the first failure:
 `for n in 562 570; do scripts/land-pr.sh $n --merge || break; done`.
 
 Merging into `dev` runs no automatic deployment. Merging into `main` deploys
 Production and runs `supabase db push` against hosted (`scripts/vercel-build.sh`).
-Ask the owner before a production merge.
+Never automate a release. A human administrator merges the `dev` → `main` PR manually.
 
 Never merge the base into a PR by hand or with "Update branch": two appends to
 `supabase/migrations.lock.json` merge cleanly, with no conflict, into invalid JSON. The script
