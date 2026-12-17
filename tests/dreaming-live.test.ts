@@ -153,6 +153,8 @@ it('remembers only an exact privately reviewed maintenance decision and keeps en
     expect(bundle({}, { severity: 'P0' }).alerts).toEqual({ P0: 1 });
     expect(bundle({}, { refutation: { ...review.refutation, evidence: [{ ...review.refutation.evidence[0], path: '1.ts' }] } }).alerts).toEqual({ P3: 1 });
     expect(bundle({ rule: 'DUP-002' }).alerts).toEqual({ P3: 1 });
+    expect(bundle({ impact: 'Missing authorization exposes customer records.' }).alerts).toEqual({ P3: 1 });
+    expect(bundle({}, { refutation: { ...review.refutation, reason: 'One caller bypasses RLS.' } }).alerts).toEqual({ P3: 1 });
     expect(bundle({ sensitive: true }).alerts).toEqual({ P3: 1 });
     expect(bundle({}, { sensitive: true }).alerts).toEqual({ P3: 1 });
     for (const input of [decrypt(), 'PRIVATE INVALID JSON']) {

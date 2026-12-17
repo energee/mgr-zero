@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { riskClaims } from './gates.mjs';
 
 // Only heuristic privacy matches on confirmed, low-severity duplication can
 // be acknowledged. Never override either reviewer's explicit sensitivity flag.
@@ -11,7 +12,7 @@ export function maintenanceKey(finding, candidate, review) {
       !finding.sensitive || !finding.rule.startsWith('DUP-') ||
       candidate.sensitive !== false || review.sensitive !== false) return;
   const lines = evidence => evidence.map(({ path, line, quote }) => JSON.stringify([path, line, quote])).sort();
-  const proof = ['maintenance-v1', finding.rule, finding.severity, finding.paths,
+  const proof = ['maintenance-v1', finding.rule, finding.severity, finding.paths, riskClaims(candidate, review),
     lines(candidate.evidence), lines(review.evidence), lines(review.refutation.evidence)];
   return createHash('sha256').update(JSON.stringify(proof)).digest('hex');
 }
