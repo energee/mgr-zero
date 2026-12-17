@@ -47,6 +47,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
   const source = "components/mgr/views/settings.tsx";
   const execution = join(root, "execution.json");
   const input = readFileSync(join(repo, file), "utf8");
+  const supported = excerptOnly ? [{ ref: 1 }, { ref: 3 }] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
     id, verdict: correction ? "incorrect" : "accurate", correction,
     evidence: id === badId ? [
@@ -54,8 +55,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
       { path: source, quote: 'E.nav("Sale channels")' },
       { path: "lib/channels.ts", quote: "channelName" },
       { path: "../private.ts", quote: "private data" },
-    ] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" },
-      ...(excerptOnly ? [{ path: "lib/channels.ts", quote: "channelName" }] : [])],
+    ] : supported,
   }));
   const messages = (excerptOnly ? [file] : [file, source]).flatMap(path => {
     const content = readFileSync(join(repo, path), "utf8").split("\n").map((line, index) => `${index + 1}→${line}`).join("\n");
@@ -301,9 +301,9 @@ describe("targeted accuracy evidence retry", () => {
             id: 2, path: guides[1], missing: ["quote mismatch", "missing source read", "invalid source path"],
             readFirst: [
               { path: "components/mgr/views/settings.tsx", lines: [
-                { line: 1, text: "<h2>Sales and fulfillment</h2>" }, { line: 2, text: '{E.nav("Sale channels")}' },
+                { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
               ] },
-              { path: "lib/channels.ts", lines: [{ line: 1, text: "export const channelName = 'Sale channels';" }] },
+              { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
             ],
           }),
         ]);

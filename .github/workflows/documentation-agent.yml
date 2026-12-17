@@ -355,28 +355,28 @@ jobs:
             A "missing" list means this is a targeted retry. Recheck ONLY the listed changes from scratch
             using their original numeric ids, not their positions. Resolve every listed evidence gap.
             On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
-            Cite a relevant excerpt directly with its path and a verbatim substring of its decoded text
-            (not JSON escapes). No separate file read is needed for those lines. Excerpts are local to
-            that change. Empty, truncated, unrelated or insufficient evidence requires a direct Read.
+            For a supplied line, return just {"ref": 7} using its actual ref number, NOT its line number.
+            Do not retype its path or quote. Only select refs provided for this change. If missing or
+            insufficient, use Glob to locate files and Read the relevant lines before citing them.
             Trace each task through current code. Follow route imports into the components rendering the
             actual controls, parent headings, dialogs and states. Check navigation from the starting screen,
             not just the destination. Check access, result and recovery against the behavior that enforces them.
             Never infer a label or parent from another guide, test name, import or link target.
-            Return exactly one review per numeric id. For each claim use the supplied source excerpt or
-            Read the relevant implementation. Cite its exact repo-relative path and a short verbatim
-            single-line quote (at least 8 characters, no line number). For staff and portal guides always cite
+            Return exactly one review per numeric id. Unless selecting a supplied ref, use Read on the
+            implementation. Return {"path": "repo-relative file", "quote": "exact text from that Read"}.
+            Use at least 8 characters without line numbers. For staff and portal guides always cite
             rendering code in app/ or components/ (.tsx); for navigation cite both parent and control.
             For other documents verify against the actual linked target, configuration or implementation.
             Before returning, check every citation against the supplied excerpt or a successful source Read
-            in this pass, not Grep output. Omit redundant citations. Never submit an unread source.
+            in this pass. Glob results are paths, not evidence. Never submit an unread source.
             Copy a short, distinctive, contiguous substring of one source line exactly as written. Do not
             reformat whitespace, insert ellipses or combine lines. Never cite the checklist or the file being reviewed.
             Use accurate with empty correction only when all claims are supported. For incorrect, give the
             precise correction and evidence; keep it under 800 characters, no secrets or personal data.
             If you cannot establish the facts, use incomplete. Search hits and other guide prose are not proof.
           claude_args: >-
-            --model sonnet --effort high --setting-sources user --permission-mode dontAsk --tools "Read,Grep,Glob"
-            --allowedTools "Read,Grep,Glob,StructuredOutput"
+            --model sonnet --effort high --setting-sources user --permission-mode dontAsk --tools "Read,Glob"
+            --allowedTools "Read,Glob,StructuredOutput"
             ${{ steps.validate.outputs.review_args || steps.recheck.outputs.review_args || steps.final_validation.outputs.review_args }}
       - name: Verify guide accuracy evidence
         id: accuracy_check_0
