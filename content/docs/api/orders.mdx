@@ -45,11 +45,11 @@ On success the line, its allocation, and its frozen order-deposit quantity shrin
 to the count, without changing the per-keg deposit price. The missing quantity is
 cancelled, not carried as an owed remainder.
 
-Shipping is one transaction: inventory movements, allocation fulfilment and
-(unless deferred) the invoice, returning `{ order_id, invoice_id }`.
-`invoiceTiming: "on_delivery"` ships without invoicing yet — `invoice_id`
-comes back null, and `confirm_delivery` invoices later at the shipped
-quantities and order prices. A credit memo reverses
+Shipping records inventory movements and settles allocations in one
+transaction. It returns `{ order_id, invoice_id, warnings }`. A shortage of
+returnable keg shells raises a warning but does not block shipment.
+See the [wholesale walkthrough](#wholesale-walkthrough) for invoice timing.
+A credit memo reverses
 part of an invoice as negative lines at the original prices plus return-in
 movements. Invoices are never edited.
 
@@ -90,15 +90,16 @@ spacing. Completed historical requests replay before this new-write validation.
 
 ### Place and ship a wholesale order [#wholesale-walkthrough]
 
-Run these steps in order. Each call is a `POST /api/command` with the same
-`breweryId`. Generate a `requestId` once per write, and reuse it only when
-you retry that same write. A new `requestId` for an unchanged `create_order`
-makes a second order.
+Use the [request envelope](/docs/api#endpoint) with the same `breweryId`
+throughout. Generate a UUID for each write's `requestId`. Retrying
+`create_order` with a new ID can create a second order.
 
 1. **Create the draft.** `create_order` (Admin or Sales). Send `kind`
-   `"wholesale"`, `fromLocationId`, `customerId`, and `lines` as
-   `{ skuId, qty }` objects. Add `requestedShipDate` as `YYYY-MM-DD` when the
-   customer needs a date. The result is `{ order_id }`.
+   `"wholesale"`, `fromLocationId`, `customerId` and a `shipToId` belonging
+   to that customer. Both customer and destination are required for wholesale.
+   Send `lines` as a nonempty array of `{ skuId, qty }` objects with positive
+   quantities. Add `requestedShipDate` as `YYYY-MM-DD` if needed.
+   Use the returned `order_id` as `orderId` in the following calls.
 2. **Read the line IDs.** `get_order` (Admin, Sales or Warehouse) with
    `orderId`. Keep each line's `id`. `record_pick` and `ship_order` name lines
    by that ID.
@@ -106,27 +107,38 @@ makes a second order.
    `submitted` and holds no stock yet.
 4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. It creates
    the allocations and returns `{ order_id, warnings }`. A warning means a
-   SKU's available-to-promise went below zero. The order still confirms, so
-   check the warnings before you pick.
+   SKU on this order has negative available-to-promise stock. The order
+   still confirms, so check the warnings before you pick.
 5. **Pick.** `record_pick` (Admin or Warehouse) with `orderId` and `picks` as
    `{ lineId, qty }` objects. Send a count for every line. The order becomes
    `picked` when every line has a count. A line ID that belongs to another
    order, or to a deleted line, returns `409 conflict`, and no count is saved.
-6. **Ship.** `ship_order` (Admin or Warehouse) with `orderId` and `ship` as
-   `{ lineId, qty }` objects. Every line needs a picked count, or the call is
-   refused. A wholesale line shipped below its picked count needs
-   `shortReason`. Add `carrier` and `tracking` when you have them. The default
-   `invoiceTiming` is `"now"`, which invoices in the same transaction. The
-   result is `{ order_id, invoice_id }`. With `invoiceTiming` set to
-   `"on_delivery"`, `invoice_id` is `null` until `confirm_delivery` invoices
-   the shipped quantities.
+6. **Choose stock.** Call `get_order_ship_sources` (Admin or Warehouse)
+   with `orderId`. For each SKU, choose the bins and lots you used. Omitting
+   `sources` draws only from untracked stock in the location's first bin.
+7. **Ship.** Call `ship_order` (Admin or Warehouse) with `orderId` and a
+   `ship` array. Include every line exactly once, even if its `qty` is zero.
+   Each entry has `lineId`, `qty` and, for selected stock, `sources` as an
+   array of `{ binId, lotId, qty }`. Use `lotId: null` for untracked stock.
+   Distinct bin and lot quantities must sum to the line's shipped quantity.
+   Never exceed the picked count. If shipping less, include `shortReason`
+   on that line. Add `carrier` and `tracking` to the order request if known.
+
+By default, `invoiceTiming: "now"` invoices the shipped quantities in the
+same transaction. Pickups require this timing. An all-zero shipment creates
+no invoice.
+
+For a route delivery, choose `"on_delivery"` to receive `invoice_id: null`
+at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery)
+invoices only the quantities the customer accepts, at the order prices.
+With this timing, a fully refused delivery creates no invoice.
 
 To cancel before shipping, call `cancel_order` (Admin or Sales) with
-`orderId` and a `reason` that has text other than spaces. It releases the
+`orderId` and a `reason` containing non-whitespace text. It releases the
 allocations. A shipped order cannot be cancelled.
 
-If a step times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
-send the identical input with the same `requestId`. The
+If a write times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
+retry as the original user with identical input and the same `requestId`. The
 [retry rules](/docs/api#idempotency) explain the other cases.
 
 {/* ops:orders */}
