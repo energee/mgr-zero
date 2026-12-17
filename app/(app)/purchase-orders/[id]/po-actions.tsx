@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
-import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineQty, poLineTitle, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineQty, poLineTitle, receiptLabelUse, receiveMode, receiveReason, type LabelUseBeforeReceipt, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { receiptBillRequest, receiptHref, type ReceiptViewModel } from "@/lib/mgr/receipt-view";
 import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -17,6 +17,7 @@ import type { LabelBrand } from "@/lib/mgr/labels";
 export type PoLine = {
   id: string; material_id: string; qty_ordered: number; qty_received: number; qty_open: number; expected_lot_code: string | null;
   qty_counted?: number; recorded_best_by?: string | null;
+  usedBeforeReceipt?: LabelUseBeforeReceipt[];
   unit_cost_cents?: number | null;
   /** `label_for`: the brand whose label this material is, as get_purchase_order reads it now; null for any other material. */
   material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null; lot_tracked: boolean; pack_name?: PackName | null; label_for?: LabelBrand | null } | null;
@@ -54,6 +55,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
     lines: open.map(line => ({
       key: line.id, title: poLineTitle(line), label: Boolean(line.material?.label_for),
+      usedBeforeReceipt: line.usedBeforeReceipt,
       detail: correcting ? `originally counted ${line.qty_counted} ${line.material?.purchase_uom ?? "purchase units"}` : poLineDetail(line),
       qty: receiving ? counts[line.id] ?? "" : poLineQty(line.qty_ordered, line.material),
       ordered: line.qty_ordered, received: line.qty_received, due: line.qty_open, unit: line.material?.purchase_uom ?? "purchase units",
@@ -66,9 +68,10 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     })),
     tape: counted.map(line => {
       const count = Number(counts[line.id]), difference = count - line.qty_open;
-      const quantity = line.material?.purchase_uom_factor != null ? fromPacks(count, 0, Number(line.material.purchase_uom_factor)) : count;
+      const used = correcting ? 0 : receiptLabelUse(counts[line.id], line.usedBeforeReceipt ?? []).reduce((sum, run) => sum + run.used, 0);
+      const quantity = fromPacks(count, -used, Number(line.material?.purchase_uom_factor ?? 1));
       return [`+${quantity} ${line.material?.base_uom ?? line.material?.purchase_uom ?? "purchase units"} ${line.material?.name ?? `Line ${line.id}`} · preview`,
-        [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined, difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
+        [used ? `${used.toLocaleString("en-US")} labels recorded as used` : undefined, line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined, difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
     }),
     info: correcting ? CORRECTION_INFO : "Only what you count posts. Over and short are both recorded; the order becomes partially received until every line is met.",
   };

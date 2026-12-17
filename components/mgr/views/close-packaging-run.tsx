@@ -6,9 +6,9 @@ import type { ReactNode } from "react";
 import { PlanCancelled } from "./plan-actions";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
-import { PackagingMaterialActuals } from "./packaging-materials";
+import { PackagingLabelActuals, PackagingMaterialActuals } from "./packaging-materials";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
-import type { PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
+import { labelCansPackaged, type PackagingActualDraft, type PackagingLabelDecision } from "@/lib/mgr/packaging-actuals";
 import { packagingCloseReason, type PackagingCloseFieldsModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
 
 export function ClosePackagingRunView({
@@ -51,10 +51,11 @@ export function ClosePackagingRunView({
  *  The live form re-reads the material plan when the verb is pressed, so there is no separate review button (#1508).
  *  Each output is one row with its actual on the right; the run's other fields share a two-column grid when the
  *  form is wide enough, and the materials follow as one row per source (PackagingMaterialActuals). */
-export function PackagingCloseFields({ model, disabled, retry, onField, onOutput, onActual, onAdd, onRemove, onSubmit, messages }: {
+export function PackagingCloseFields({ model, disabled, retry, onField, onOutput, onActual, onLabel, onAdd, onRemove, onSubmit, messages }: {
   model: PackagingCloseFieldsModel; disabled?: boolean; retry?: boolean;
   onField?: (field: "bblDrawn" | "lotCode" | "packagedOn" | "bestBy" | "locationId" | "binId", value: string) => void;
   onOutput?: (id: string, value: string) => void; onActual?: (key: string, patch: Partial<PackagingActualDraft>) => void;
+  onLabel?: (patch: Partial<PackagingLabelDecision>) => void;
   onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: ReactNode;
 }) {
   const reason = retry ? null : packagingCloseReason(model);
@@ -71,6 +72,10 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
       {E.pick("Finished goods bin", model.binId, model.bins.filter(row => row.location_id === model.locationId).map(row => ({ value: row.id, label: row.name })), { disabled, required: true, onChange: value => onField?.("binId", value) })}
     </div>
     <PackagingMaterialActuals plan={model.plan} rows={model.actuals} locations={model.locations} bins={model.bins} disabled={disabled} onChange={onActual} onAdd={onAdd} onRemove={onRemove} />
+    {model.plan.label ? <>
+      {model.plan.label.onHand > 0 ? E.info("Labels have no quantity to type: pick Keep or Discard.") : null}
+      <PackagingLabelActuals label={model.plan.label} cansPackaged={labelCansPackaged(model.plan.label.bom, model.outputs)} decision={model.label ?? {}} canReceive={model.canReceiveLabels} disabled={disabled} onDecision={onLabel} />
+    </> : null}
     {messages}
     <IrreversibleSubmit label={retry ? "Retry unchanged close" : "Close packaging run"} type="button" reason={reason} disabled={disabled && !retry} onClick={onSubmit} />
   </div>;

@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PackagingCloseFields } from "@/components/mgr/views/close-packaging-run";
-import { emptyPackagingActual, packagingActualPayload, patchActual, removeActual, suggestedPackagingActuals, type PackagingClosePlan } from "@/lib/mgr/packaging-actuals";
+import { emptyPackagingActual, packagingActualPayload, patchActual, removeActual, suggestedPackagingActuals, type PackagingClosePlan, type PackagingLabelDecision } from "@/lib/mgr/packaging-actuals";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { command } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -40,7 +40,7 @@ export function StartRunButton({ runId }: { runId: string }) {
 }
 
 /** Recheck the material plan before submitting the close. */
-export function CloseRunForm({ runId, outputs, locations, bins, today, initialPlan }: { runId: string; outputs: Output[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan }) {
+export function CloseRunForm({ runId, outputs, locations, bins, today, initialPlan, canReceiveLabels }: { runId: string; outputs: Output[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan; canReceiveLabels?: boolean }) {
   const breweryId = useBrewery();
   const context = useCommandContext();
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: row.qty_planned, bblPerUnit: row.bbl_per_unit ?? undefined })));
@@ -49,11 +49,12 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
   const [quantities, setQuantities] = useState(Object.fromEntries(outputs.map(row => [row.sku_id, String(row.qty_planned)])));
   const [plan, setPlan] = useState(initialPlan);
   const [actuals, setActuals] = useState(() => suggestedPackagingActuals(initialPlan));
+  const [label, setLabel] = useState<PackagingLabelDecision>({});
   const { busy, blocked, pending, error, setError, run } = useCommandAction(runId);
   const [reviewing, setReviewing] = useState(false);
   const inFlight = useRef(false);
   const retry = pending?.name === "close_packaging_run" && !busy;
-  const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id], planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
+  const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id], planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins, label, canReceiveLabels };
   /** Re-read the material plan, then close against it. A plan that changed since the page loaded is shown instead of
    *  sent, so the actuals are reviewed against it first; close_packaging_run would refuse the old revision anyway. */
   async function reviewAndClose() {
@@ -64,7 +65,8 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       setPlan(current);
       if (current.revision !== plan.revision) {
-        setError("The material plan changed. Check the material actuals against it, then close again.");
+        setLabel({});
+        setError("The material plan changed. Check the material actuals and label choices against it, then close again.");
         return;
       }
       if (packagingCloseReason({ ...model, plan: current })) {
@@ -75,6 +77,7 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
         runId, ...fields, bblDrawn: Number(fields.bblDrawn), bestBy: fields.bestBy || undefined,
         outputs: outputs.map(row => ({ skuId: row.sku_id, qtyActual: Number(quantities[row.sku_id]) })),
         planRevision: current.revision, actuals: packagingActualPayload(actuals),
+        label: current.label ? label : undefined,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not review material plan");
@@ -86,7 +89,11 @@ export function CloseRunForm({ runId, outputs, locations, bins, today, initialPl
   return <PackagingCloseFields model={model}
     disabled={busy || blocked || reviewing} retry={retry}
     onField={(field, value) => setFields(previous => ({ ...previous, [field]: value, ...(field === "locationId" ? { binId: onlyBinIn(bins, value) } : {}) }))}
-    onOutput={(id, value) => setQuantities(previous => ({ ...previous, [id]: value }))}
+    onOutput={(id, value) => {
+      setQuantities(previous => ({ ...previous, [id]: value }));
+      setLabel(previous => ({ ...previous, confirmDiscard: false, defer: false }));
+    }}
+    onLabel={patch => setLabel(previous => ({ ...previous, ...patch }))}
     onActual={(key, patch) => setActuals(previous => patchActual(previous, key, patch))}
     onAdd={materialId => setActuals(previous => [...previous, emptyPackagingActual(materialId)])}
     onRemove={key => setActuals(previous => removeActual(previous, key))}

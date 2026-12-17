@@ -27,7 +27,7 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty, poLineTitle, receiptLineBalance } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineQty, poLineTitle, receiptLabelUse, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
@@ -41,6 +41,42 @@ import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const src = (file: string) => readFileSync(file, "utf8");
+
+describe("Labels received after packaging", () => {
+  const runs = [
+    { runId: "older", runNumber: "RUN-0042", qty: 3240 },
+    { runId: "newer", runNumber: "RUN-0043", qty: 240 },
+  ];
+
+  it("allocates only the received quantity, oldest first, leaving surplus stock", () => {
+    expect(receiptLabelUse("3264", runs)).toEqual([
+      { ...runs[0], used: 3240 }, { ...runs[1], used: 24 },
+    ]);
+    expect(receiptLabelUse("3000", runs)).toEqual([{ ...runs[0], used: 3000 }]);
+    expect(receiptLabelUse("4000", runs).reduce((sum, run) => sum + run.used, 0)).toBe(3480);
+  });
+
+  it("does not preview use for skipped, zero or invalid receipt counts", () => {
+    for (const count of ["", " ", "0", "-1", "1.00001", "NaN"]) {
+      expect(receiptLabelUse(count, runs)).toEqual([]);
+    }
+    expect(receiptLabelUse("0.0001", runs)).toEqual([{ ...runs[0], used: 0.0001 }]);
+  });
+
+  it("names and links the closed run and caps its use for a short receipt", () => {
+    const line = { key: "label", title: "Bird label", detail: "", label: true, qty: "3000", usedBeforeReceipt: [runs[0]] };
+    const markup = htmlOf(createElement(ReceivePoView, {
+      controls: receiptControls(), model: { ...receivePoSent, lines: [line] },
+    }));
+    expect(markup).toContain('href="/packaging/older"');
+    expect(markup).toContain("RUN-0042");
+    expect(markup).toContain("closed with 3,240 labels still to record. Receiving records 3,000 as used on that run.");
+    const skipped = htmlOf(createElement(ReceivePoView, {
+      controls: receiptControls(), model: { ...receivePoSent, lines: [{ ...line, qty: "" }] },
+    }));
+    expect(skipped).not.toContain("Receiving records");
+  });
+});
 
 describe("Purchase orders", () => {
   it("uses material IDs rather than row keys and never manufactures selectable materials", () => {

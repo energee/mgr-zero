@@ -11,7 +11,7 @@ import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@
 import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
-import { poNo } from "@/lib/mgr/doc-no";
+import { poNo, runNo } from "@/lib/mgr/doc-no";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
 import type { Database } from "@/lib/supabase/database";
 
@@ -448,10 +448,10 @@ defineQuery({
 // A label line's material carries `label_for`, the brand's current name and alias,
 // which its title and the email print instead of the label item's stored name.
 defineQuery({
-  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, each material's pack word, and for a beer's label the beer's name and alias), and its receipts",
+  name: "get_purchase_order", description: "One purchase order with vendor, lines (ordered, received so far, still open, each material's pack word, and for a beer's label the beer's name, alias and outstanding use by closed run in usedBeforeReceipt), and its receipts",
   input: z.object({ poId: z.string().uuid(), correctionReceiptId: z.string().uuid().optional() }), roles: [...PO_ROLES],
   handler: async (ctx, i) => {
-    const [po, lines, balances, receipts] = await Promise.all([
+    const [po, lines, balances, receipts, deferredLabelUse] = await Promise.all([
       unwrap(ctx.db.from("purchase_orders").select(`${PO_COLUMNS}, vendors(name, email, qbo_vendor_id, qbo_realm_id)`).eq("brewery_id", ctx.breweryId).eq("id", i.poId).maybeSingle()),
       completeRows("Purchase order lines", start => ctx.db.from("purchase_order_lines").select(`id, material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code, materials(name, purchase_uom, purchase_uom_factor, base_uom, lot_tracked, pack_name, ${LABEL_BRAND}(name, alias))`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("seq").range(start, start + PAGE_SIZE - 1)),
@@ -459,12 +459,16 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("received_on").order("id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Labels used before receipt", start => ctx.db.rpc("get_label_use_before_receipt", {
+        p_brewery: ctx.breweryId, p_po: i.poId,
+      }, { count: "exact" }).range(start, start + PAGE_SIZE - 1)),
     ]);
     if (!po) throw new CommandError("purchase order not found", 404, "not_found");
     // Embedded arrays have their own PostgREST cap. Read every line of every revision explicitly.
     const receiptLines = await inChunks(receipts.map(receipt => receipt.id), ids => completeRows("Receipt lines", start =>
       ctx.db.from("receipt_lines").select("id, receipt_id, po_line_id, qty_expected, qty_counted, variance, lot_id, material_id, material_name, base_uom, purchase_uom, purchase_uom_factor, purchase_unit_cost_cents, lot_code, lot_received_on, lot_best_by", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("receipt_id", ids).order("seq").range(start, start + PAGE_SIZE - 1)));
+    const labelUseByLine = Map.groupBy(deferredLabelUse, use => use.po_line_id);
     const linesByReceipt = Map.groupBy(receiptLines, line => line.receipt_id);
     const receiptSnapshots = receipts.map(receipt => ({ ...receipt, receipt_lines: linesByReceipt.get(receipt.id) ?? [] }));
     const balance = new Map((balances ?? []).map((b) => [b.po_line_id as string, b]));
@@ -503,6 +507,9 @@ defineQuery({
         return {
           ...l, qty_ordered: Number(l.qty_ordered), material: withLabel(materials),
           qty_received: Number(amounts.qty_received), qty_open: Number(amounts.qty_open),
+          usedBeforeReceipt: (labelUseByLine.get(l.id) ?? []).map(use => ({
+            runId: use.run_id, runNumber: runNo(Number(use.run_no)), qty: Number(use.qty),
+          })),
         };
       }),
       correction_receipt: correction ?? null,

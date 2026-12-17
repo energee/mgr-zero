@@ -131,8 +131,13 @@ defineCommand({
     bestBy: isoDate.optional(),
     locationId: z.string().uuid(),
     binId: z.string().uuid(),
-    actuals: z.array(packagingActual).optional(),
+    actuals: z.array(packagingActual).optional().describe("Confirmed non-label material sources. Label use is calculated from the actual outputs."),
     planRevision: z.string().min(1).optional(),
+    label: z.object({
+      choice: z.enum(["keep", "discard"]).optional().describe("Required when the run has labels on hand. Discard records all leftovers as loss."),
+      confirmDiscard: z.boolean().optional().describe("Confirm discarding leftovers needed by other scheduled runs."),
+      defer: z.boolean().optional().describe("Close short of labels against an outstanding PO and record the missing use when received."),
+    }).optional(),
   }),
   roles: ["admin", "brewer", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("close_packaging_run", {
@@ -141,6 +146,7 @@ defineCommand({
     p_lot_code: i.lotCode, p_packaged_on: i.packagedOn, p_best_by: i.bestBy ?? null,
     p_location: i.locationId, p_bin: i.binId, p_request_id: execution.requestId,
     p_actuals: i.actuals === undefined ? undefined : actualRows(i.actuals), p_plan_revision: i.planRevision,
+    p_label: i.label,
   })),
 });
 
@@ -150,7 +156,7 @@ defineQuery({
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_packaging_material_plan", { p_brewery: ctx.breweryId, p_outputs: rpcOutputs(i.outputs) })),
 });
 defineQuery({
-  name: "get_packaging_close_plan", description: "Reviewed BOM revision, material requirements and exact source balances for a packaging run",
+  name: "get_packaging_close_plan", description: "Reviewed BOM revision, material requirements and exact source balances for a packaging run. For a canned beer with stock or an outstanding label delivery, label gives the cans per SKU, stock, other runs' demand and the first outstanding PO due by this run.",
   input: z.object({ runId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_packaging_close_plan", { p_brewery: ctx.breweryId, p_run: i.runId })),
 });

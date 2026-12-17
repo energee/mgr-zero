@@ -1,12 +1,14 @@
 "use client";
 
-import { binSourceOptions, hasPackagingMaterials, materialQty, materialRowDetail, packagingCorrectionReady, sourceOfBin, unsourcedRequirements } from "@/lib/mgr/packaging-actuals";
+import { useId } from "react";
+import { binSourceOptions, hasPackagingMaterials, labelActual, materialQty, materialRowDetail, packagingCorrectionReady, sourceOfBin, unsourcedRequirements } from "@/lib/mgr/packaging-actuals";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { formatDate } from "@/lib/date-format";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import type { PackagingActualDraft, PackagingClosePlan, PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
+import { FieldDescription, FieldGroup } from "@/components/ui/field";
+import type { PackagingActualDraft, PackagingClosePlan, PackagingLabelDecision, PackagingLabelPlan, PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 
 /** The three numbers on a material row: the visible label is short, the accessible name keeps the material. */
 const ACTUAL_FIELDS = [["used", "Used", "Used"], ["loss", "Lost", "Damaged / lost"], ["unused", "Unused", "Unused returned"]] as const;
@@ -26,7 +28,7 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
   return <>
     {E.ttl("Materials")}
     {E.info(`Prefilled quantities are suggestions. Nothing is recorded until you ${restoring ? "correct material actuals" : "close the run"}. Used plus lost comes off the source. Unused is an observation and adds no stock. Confirm zero for a planned material that was not used.`)}
-    {!plan.planned.length && !rows.length ? E.info("No materials on this plan’s BOM.") : null}
+    {!plan.planned.length && !rows.length ? E.info(plan.label ? "No other materials on this plan’s BOM." : "No materials on this plan’s BOM.") : null}
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
       const requirement = plan.planned.find(item => item.materialId === row.materialId);
@@ -63,6 +65,44 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
       <Button type="button" variant="ghost" size="sm" aria-label={`Add source · ${requirement.name}`} disabled={disabled} onClick={() => onAdd?.(requirement.materialId)}>Add source</Button>, "w")}</div>)}
     <Button type="button" variant="ghost" className="self-start" disabled={disabled} onClick={() => onAdd?.()}>Add material source</Button>
   </>;
+}
+
+/** A run's one label item is allocated by the server, never by a typed source or count. */
+export function PackagingLabelActuals({ label, cansPackaged, decision, canReceive, disabled, onDecision }: {
+  label: PackagingLabelPlan; cansPackaged: number; decision: PackagingLabelDecision; canReceive?: boolean; disabled?: boolean;
+  onDecision?: (patch: Partial<PackagingLabelDecision>) => void;
+}) {
+  const id = useId();
+  const { used, unused: left } = labelActual({ qty: label.onHand }, cansPackaged, "keep");
+  const unrecorded = cansPackaged - used;
+  const needsDefer = unrecorded > 0 && label.openLabelPo !== null;
+  const otherRunsNeedLabels = left > 0 && (label.otherRunQty === null || label.otherRunQty > 0);
+  const po = label.openLabelPo;
+  return <FieldGroup>
+    {E.ttl(`${label.name} labels`)}
+    <FieldDescription id={`${id}-working`}>{`${materialQty(label.onHand)} on hand · ${materialQty(used)} used · about ${materialQty(left)} left`}</FieldDescription>
+    {unrecorded > 0 ? <FieldDescription>{`Used ${materialQty(used)}, every label on hand. ${materialQty(unrecorded)} cans have no label recorded.`}</FieldDescription> : null}
+    {label.onHand > 0 ? <>
+      {E.chips(["Keep the rest", "Discard the rest"], decision.choice === undefined ? -1 : Number(decision.choice === "discard"), {
+        label: `Leftover ${label.name} labels`, disabled, "aria-describedby": `${id}-working ${id}-help`,
+        onChange: index => onDecision?.({ choice: index === 0 ? "keep" : "discard", confirmDiscard: false }),
+      })}
+      <FieldDescription id={`${id}-help`}>Keep if this beer will be canned again with the same label. Discard if it will not.</FieldDescription>
+    </> : null}
+    {otherRunsNeedLabels ? <>
+      {E.info(label.otherRunQty === null
+        ? `Label needs for other open runs are unknown. Discarding about ${materialQty(left)} left may leave those runs short.`
+        : `Other open runs need ${materialQty(label.otherRunQty)} ${label.name} labels. Discarding about ${materialQty(left)} left may leave those runs short.`)}
+      {decision.choice === "discard" ? E.row("Discard anyway", "Discard the remaining labels even though other open runs may need them.",
+        E.sw(decision.confirmDiscard === true, "Discard anyway", checked => onDecision?.({ confirmDiscard: checked }), disabled)) : null}
+    </> : null}
+    {po ? E.info(<>{po.number} is not received.{canReceive ? <> {E.link(`Receive ${po.number}`, `/purchase-orders/${po.id}`)}</> : null}</>) : null}
+    {needsDefer && po ? <>
+      {E.row("Close without recording labels", "Record available stock now; defer only the labels still missing.",
+        E.sw(decision.defer === true, "Close without recording labels", checked => onDecision?.({ defer: checked }), disabled, { "aria-describedby": `${id}-receipt-help` }))}
+      <FieldDescription id={`${id}-receipt-help`}>{`Receiving ${po.number} later records these labels as used on this run.`}</FieldDescription>
+    </> : null}
+  </FieldGroup>;
 }
 
 /** `timeZone` is breweries.timezone: an original close's created_at prints as its day there. */

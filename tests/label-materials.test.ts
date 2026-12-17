@@ -237,13 +237,13 @@ describe("a can lot's cost with labels", () => {
     const labelled = await labelledCases(f, batch.catalog.brandId, 2, "2026-10-03");
     await runCommand("update_packaging_run", { runId: labelled.run.id, occupancyId: batch.brewed.occupancy.id }, f.owner);
     await runCommand("update_packaging_run", { runId: labelled.run.id, startedAt: "2026-10-03T12:00:00Z" }, f.owner);
-    /** Closes the two Cases, confirming `used` labels from the batch's bin. */
-    async function close(used: number) {
-      const plan = await runCommand("get_packaging_close_plan", { runId: labelled.run.id }, f.owner) as { revision: string };
+    /** Closes the two Cases; the server records the labels automatically. */
+    async function close() {
+      const plan = await runCommand("get_packaging_close_plan", { runId: labelled.run.id }, f.owner) as { revision: string; label?: { onHand: number } };
       await runCommand("close_packaging_run", {
         runId: labelled.run.id, planRevision: plan.revision, bblDrawn: 0.192, outputs: [{ skuId: labelled.caseSkuId, qtyActual: 2 }],
         lotCode: "LANTERN-CANS", packagedOn: "2026-10-03", locationId: batch.location.id, binId: batch.location.binId,
-        actuals: [{ materialId: labelled.labelId, locationId: batch.location.id, binId: batch.location.binId, lotId: null, used, loss: 0, unused: 0 }],
+        actuals: [], ...(plan.label && { label: { choice: "keep" } }),
       }, f.owner);
       const outputs = await admin.from("packaging_run_outputs").select("unit_cost_cents").eq("run_id", labelled.run.id);
       expect(outputs.error).toBeNull();
@@ -258,7 +258,7 @@ describe("a can lot's cost with labels", () => {
   it("adds the received label price, not the typed one", async () => {
     const t = await labelledBatch();
     await t.stock({ qty: 100, type: "receipt", unitCostCents: 9.5 });
-    expect(await t.close(48)).toBeCloseTo(LIQUID + 228, 6);
+    expect(await t.close()).toBeCloseTo(LIQUID + 228, 6);
   });
 
   it("adds the typed label price for labels counted onto the shelf, never received", async () => {
@@ -267,24 +267,24 @@ describe("a can lot's cost with labels", () => {
     const where = { locationId: t.batch.location.id, binId: t.batch.location.binId };
     const preview = await runCommand("get_material_count_preview", { ...where, lines }, t.f.owner) as { revision: string };
     await runCommand("record_material_count", { ...where, lines, revision: preview.revision }, t.f.owner);
-    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+    expect(await t.close()).toBeCloseTo(LIQUID + LABELS, 6);
   });
 
   it("adds the typed label price for labels received with no price", async () => {
     const t = await labelledBatch();
     await t.stock({ qty: 100, type: "receipt" });
-    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+    expect(await t.close()).toBeCloseTo(LIQUID + LABELS, 6);
   });
 
   it("costs the liquid alone when no labels were on hand to use", async () => {
     const t = await labelledBatch();
-    expect(await t.close(0)).toBeCloseTo(LIQUID, 6);
+    expect(await t.close()).toBeCloseTo(LIQUID, 6);
   });
 
   it("keeps the typed label price when the closed run's outputs are corrected", async () => {
     const t = await labelledBatch();
     await t.stock({ qty: 100, type: "receipt" });
-    expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
+    expect(await t.close()).toBeCloseTo(LIQUID + LABELS, 6);
     await runCommand("correct_packaging_run_outputs", {
       runId: t.labelled.run.id, previousCorrectionId: null, reason: "One Case was miscounted", bblDrawn: 0.096,
       outputs: [{ skuId: t.labelled.caseSkuId, qtyActual: 1 }], locationId: t.batch.location.id, binId: t.batch.location.binId,

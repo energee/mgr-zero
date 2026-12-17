@@ -30,10 +30,36 @@ export function packagingActualsReady(rows: PackagingActualDraft[], materials: P
 
 export type PackagingRequirement = { materialId: string; name: string; unit: string; lotTracked: boolean; qty: number; onHand?: number; onOrder?: number; short?: number };
 export type PackagingSource = { materialId: string; locationId: string; binId: string; lotId: string | null; qty: number };
+export type LabelLeftover = "keep" | "discard";
+export type PackagingLabelDecision = { choice?: LabelLeftover; confirmDiscard?: boolean; defer?: boolean };
+export type PackagingLabelPlan = {
+  materialId: string; name: string; onHand: number;
+  bom: { skuId: string; qtyPerUnit: number }[];
+  otherRunQty: number | null; openLabelPo: { id: string; number: string } | null;
+};
 export type PackagingClosePlan = {
   revision: string; planned: PackagingRequirement[]; sources: PackagingSource[]; materials: PackagingMaterial[];
   lots: { id: string; materialId: string; code: string }[];
+  label?: PackagingLabelPlan;
 };
+
+/** Labels are used up to stock; only the remaining stock can be kept or discarded. */
+export function labelActual(source: { qty: number }, cansPackaged: number, choice: LabelLeftover): { used: number; loss: number; unused: number } {
+  const used = Math.min(source.qty, cansPackaged);
+  const rest = source.qty - used;
+  return { used, loss: choice === "discard" ? rest : 0, unused: choice === "keep" ? rest : 0 };
+}
+
+/** Match close's two-decimal output storage and ceiling per SKU, not across the run. */
+export function labelCansPackaged(bom: PackagingLabelPlan["bom"], outputs: { id: string; qty: string }[]): number {
+  return bom.reduce((total, item) => {
+    const output = outputs.find(row => row.id === item.skuId);
+    if (!output || !isNumber(output.qty) || Number(output.qty) < 0) return total;
+    // Shift the decimal in the text before rounding, avoiding float multiplication at half a hundredth.
+    const hundredths = Math.round(Number(`${output.qty.trim()}e2`));
+    return total + Math.ceil(hundredths * item.qtyPerUnit / 100);
+  }, 0);
+}
 export type PackagingMaterialRecord = {
   id: string; created_at: string; corrects_id: string | null; correction_reason: string | null; planned: PackagingRequirement[];
   actuals: { material_id: string; location_id: string; bin_id: string; lot_id: string | null; material_name: string; unit: string; location_name: string; bin_name: string; lot_code: string | null; qty_used: number; qty_loss: number; qty_unused: number }[];

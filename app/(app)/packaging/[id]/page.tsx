@@ -85,7 +85,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   let action: ReactNode = null;
   if (picking) action = <PickAndStartForm runId={run.id} occupancies={occupancies} />;
   else if (phase === "planned") action = <StartRunButton runId={run.id} />;
-  else if (closing) action = <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />;
+  else if (closing) action = <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} canReceiveLabels={canRun(ctx, "receive_purchase_order")} />;
   return (
     <ClosePackagingRunView
       model={{

@@ -69,6 +69,7 @@ Close a started run: record the barrels drawn and the units actually filled, whi
 | `bestBy` | date (YYYY-MM-DD) | no |
 | `actuals` | array of object | no |
 | `planRevision` | string | no |
+| `label` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -176,7 +177,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-Reviewed BOM revision, material requirements and exact source balances for a packaging run
+Reviewed BOM revision, material requirements and exact source balances for a packaging run. For a canned beer with stock or an outstanding label delivery, label gives the cans per SKU, stock, other runs' demand and the first outstanding PO due by this run.
 
 | Field | Type | Required |
 | --- | --- | --- |

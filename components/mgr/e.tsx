@@ -313,8 +313,8 @@ export const E = {
   arrow: (label: string | null = "to") => <DirectionIcon label={label} />,
   /** One choice of a few, drawn borderless (the owner rejects bordered controls); the chosen chip
    *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page. */
-  chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string }) => (
-    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
+  chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string } & Pick<React.AriaAttributes, "aria-describedby">) => (
+    <ToggleGroup type="single" {...(controls ? { value: arr[on] ?? "", onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label, "aria-describedby": controls["aria-describedby"] } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
       {arr.map((c) => (
         <ToggleGroupItem key={c} value={c} className={BRIGHT_ON}>{c}</ToggleGroupItem>
       ))}

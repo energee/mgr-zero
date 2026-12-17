@@ -6,7 +6,7 @@ import { FieldDescription } from "@/components/ui/field";
 import { per1000Hint } from "@/lib/mgr/money";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { CLOSURE_FORM_ID, countRequirement, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, countRequirement, receiptLabelUse, receiptLineBalance, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
@@ -83,6 +83,9 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
                 {hint && <FieldDescription id={`${costId}-per1000`}>{hint}</FieldDescription>}
               </fieldset>
             </div>
+            {!correcting && receiptLabelUse(count, line.usedBeforeReceipt ?? []).map(run => <Fragment key={run.runId}>
+              {E.info(<>{E.link(run.runNumber, `/packaging/${run.runId}`)} closed with {run.qty.toLocaleString("en-US")} labels still to record. Receiving records {run.used.toLocaleString("en-US")} as used on that run.</>)}
+            </Fragment>)}
             {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
             {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
             {line.lot !== undefined && <fieldset className="contents" disabled={skipped}>

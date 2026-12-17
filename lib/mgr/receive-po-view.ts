@@ -7,6 +7,9 @@ import type { DraftEmail } from "./po-email";
 import { per1000, PRICE_DECIMALS } from "./money";
 import { labelLineName, type LabelBrand } from "./labels";
 
+/** Outstanding labels for an explicitly deferred closed run, oldest first. */
+export type LabelUseBeforeReceipt = { runId: string; runNumber: string; qty: number };
+
 export type ReceivePoLineView = {
   key: string;
   title: string;
@@ -20,6 +23,7 @@ export type ReceivePoLineView = {
   cost?: string;
   /** The line's material is a beer's label: its cost box shows the price per 1,000 under it (per1000Hint). */
   label?: boolean;
+  usedBeforeReceipt?: LabelUseBeforeReceipt[];
   warning?: boolean;
   lot?: string;
   bestBy?: string;
@@ -81,6 +85,21 @@ export function receiptLineBalance(due: number, count: string): { remaining: num
   if (!isCount(count)) return null;
   const balance = toTicks(due) - toTicks(Number(count));
   return { remaining: fromTicks(Math.max(0, balance)), excess: fromTicks(Math.max(0, -balance)) };
+}
+
+/** Only the counted receipt can settle deferred use, oldest first. Skipped or
+ * invalid counts allocate nothing; the server applies the same stock limit. */
+export function receiptLabelUse(count: string, runs: readonly LabelUseBeforeReceipt[]): (LabelUseBeforeReceipt & { used: number })[] {
+  if (!count.trim() || !isCount(count)) return [];
+  let remaining = toTicks(Number(count));
+  const uses: (LabelUseBeforeReceipt & { used: number })[] = [];
+  for (const run of runs) {
+    if (remaining <= 0) break;
+    const used = Math.min(remaining, toTicks(run.qty));
+    uses.push({ ...run, used: fromTicks(used) });
+    remaining -= used;
+  }
+  return uses;
 }
 
 /** What a receipt correction does. */

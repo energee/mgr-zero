@@ -276,19 +276,16 @@ with the vendor's address, a subject and the body.
 - There is no default. The person picks one each time. A default of Discard
   would throw away a bulk purchase, and MGR has no reliable mark for a core
   beer: `brands.category` is free text.
-- Discard writes the remainder as a loss. Keep leaves it on hand.
+- Discard writes the remainder as a loss. Keep leaves it on hand. Confirm
+  before discarding stock needed by other open runs, including same-day
+  runs and runs with unknown counts.
 - Kept labels lower that beer's next order, because the order subtracts what is
   on hand.
-- Receiving a label order is expected before its run closes. Close refuses a
-  material whose stock is short (`20260928100000_packaging_actuals.sql:118`).
-- When a sent label order for the beer is not yet received, the label line
-  names that order and links to receiving it. The run can still close, with
-  an explicit "Close without recording labels" (owner, 2026-12-16). Receiving
-  the order later records the labels as used on that run (Task 16).
-- When nothing was ordered through MGR, the label line records none used. Close
-  wants a location and bin on every material row
-  (`lib/mgr/packaging-actuals.ts:16`), so the builder settles how a row with no
-  stock gets one.
+- If the actual can count exceeds stock and a sent order is outstanding
+  by this run's date, receive it or explicitly defer the shortfall. A
+  later or undated delivery does not block close. Without stock, omit the
+  source row but keep the unreceived PO warning. Only an explicit deferral
+  lets a subsequent receipt consume labels for the run (Task 16).
 
 ## Assumptions to confirm at approval
 
@@ -325,7 +322,7 @@ Each phase is its own pull request, based on `main`.
 | 1 | Business-day lead time, and the Email button on any draft PO | One migration: the business-day function and the view |
 | 2 | Prices in fractions of a cent on PO lines and materials | One migration: the two columns and the functions that cast them |
 | 3 | Label vendor and label price settings, label item per beer, shared needs view, label line and Create label order on the packaging schedule | One migration |
-| 4 | Keep or discard at run close, and labels received after their run closed | One migration |
+| 4 | Keep or discard at run close, and labels received after their run closed | Two migrations: close review and receipt allocation |
 | 5 | Today reminder when a label order is due | One migration |
 
 Phase 1 is useful alone: a PO made by hand gets the right dates and the email.
@@ -428,7 +425,7 @@ Each line has a test in the task that owns the code.
 | 1 | 1, 2, 3 | 1 then 2. Task 3 runs beside them. |
 | 2 | 4, 5 | 4 then 5. Phase 2 can be built beside Phase 1. Land them one at a time. |
 | 3 | 6 to 12, 17, 18 | 6, then 7 and 8 together, then 9, 10, 11. Tasks 12, 17 and 18 run beside 9 to 11. Needs Phases 1 and 2 on `main`. |
-| 4 | 13, 14 | 13 then 14. Needs Phase 3. Can be built beside Phase 5. |
+| 4 | 13, 14, 16 | 13 then 14 and 16. Needs Phase 3. Can be built beside Phase 5. |
 | 5 | 15 | Needs Phase 3. |
 
 ---
@@ -1240,17 +1237,13 @@ Branch `feat/label-leftovers`.
 - Test: `tests/packaging-actuals.test.ts`, `tests/packaging-actuals-view.test.ts`
 
 **Interfaces**
-- `get_packaging_close_plan` marks each material `label: boolean`, and for a
-  label adds `openLabelPo: { id: string; number: string } | null`.
-- A label material with no stock at all is left out of the close plan, in
-  `get_packaging_close_plan` and in `close_packaging_run` alike. One SQL
-  function owns that rule and both call it. Planning still counts it.
-- Produces:
-```ts
-export type LabelLeftover = "keep" | "discard";
-export function labelActual(source: { qty: number }, cansPackaged: number, choice: LabelLeftover): { used: number; loss: number; unused: number };
-```
-- `packagingActualsReady` is false while a label row has no choice.
+- `get_packaging_close_plan` separates the run's optional `label` from
+  manually entered materials. It includes per-SKU counts, stock, other
+  runs' demand and the first outstanding PO due by the run date.
+- `close_packaging_run` accepts a label choice, explicit discard confirmation
+  and deferral, not typed label quantities. It rechecks the revision and
+  calculates the actuals under lock. With no stock it records no label source.
+  With stock it requires a choice. The same rules gate the form.
 - `packagingCloseReason` names the missing choice: "a Keep or Discard choice
   for Bird #3 labels".
 - Label stock in more than one bin is drawn from the fullest bin first. The
@@ -1342,13 +1335,10 @@ received, and a core beer's next order would come to zero.
 - Docs: `content/docs/staff-guide.mdx`, receiving and closing a run
 
 **Interfaces**
-- One SQL function owns the rule,
-  `private.label_use_before_receipt(p_brewery uuid, p_material uuid)`, giving
-  `run_id` and `qty` rows. It covers the can runs of the beer whose label is
-  `p_material` that closed on or after the `ordered_on` of the oldest sent or
-  partly received PO holding that material. A run's `qty` is its cans
-  packaged minus the label consumption already linked to it. Rows with zero
-  are left out.
+- Only explicitly deferred runs qualify. Freeze `deferred_label_cans`
+  at close. Subtract net label consumption already linked to the run,
+  never loss. The receive preview and the write share that calculation.
+  Do not apply a later order to a run closed before that order went out.
 - `receive_purchase_order`, after it writes a label line's receipt, takes
   those runs oldest first. For each it writes a `consumption` movement from
   the receiving location and bin, linked to the run through
@@ -1357,7 +1347,7 @@ received, and a core beer's next order would come to zero.
 - The closed run's lot cost does not change. A label recorded this way is
   stock only.
 - The receive page's read gives each label line
-  `usedBeforeReceipt: { runNumber: string; qty: number }[]`, from the same
+  `usedBeforeReceipt: { runId: string; runNumber: string; qty: number }[]`, from the same
   function.
 
 - [ ] Add tests:
@@ -1370,8 +1360,8 @@ received, and a core beer's next order would come to zero.
     24 on hand;
   - a run that closed before the order was sent is not touched;
   - a beer with no closed run receives as it does today;
-  - the receive line reads "R-0042 packaged 3,240 cans before these labels
-    were received. Receiving records 3,240 as used on that run."
+  - the receive line reads "RUN-0042 closed with 3,240 labels still to
+    record. Receiving records 3,240 as used on that run."
   Run; they fail.
 - [ ] Write the migration and the read. Run `bun run migrations:lock` and
   `bun run docs:api`.
