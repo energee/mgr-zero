@@ -12,6 +12,8 @@ Confidence: C0 disproven/no support; C1 plausible hypothesis; C2 incomplete or m
 
 C3 also requires at least one independently checked evidence location (in verification evidence or refutation evidence) distinct from all primary investigation evidence locations. Repeating only the primary quotes cannot establish C3, regardless of the model rating.
  
+If `examples.json` is a target, independently trace its inputs through the actual caller and storage contract. Check whether a guard, rounding step or rollback prevents the claimed effect. Use the reachable consequence, not the mere presence of a numerical discrepancy, to assign severity.
+
 Exact output schema (all keys required, no other keys; prose strings nonempty and at most 8000 characters):
 
 ```ts
