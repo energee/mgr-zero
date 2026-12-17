@@ -35,6 +35,7 @@ describe('blind audit agreement', () => {
   });
 
   it.each([
+    { rule: 'DUP-004' },
     { verdict: 'refuted', confidence: 'C0' },
     { verdict: 'uncertain', confidence: 'C2' },
     { severity: 'P1' },

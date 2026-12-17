@@ -36,7 +36,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     if (restricted(f)) continue;
     const { id, rule, concept, severity, confidence, paths } = f;
     // Upgrade earlier concept keys without losing a decision or issue link.
-    const prior = records.get(id) ?? records.get(f.conceptId);
+    const prior = records.get(id) ?? records.get(f.priorId) ?? records.get(f.conceptId);
     if (prior && prior.id !== id) records.delete(prior.id);
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';

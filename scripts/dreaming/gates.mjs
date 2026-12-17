@@ -53,9 +53,11 @@ function duplicateAnchor(finding, duplicates) {
   for (const group of duplicates) {
     const hits = finding.evidence.filter(e => group.functions.some(site =>
       e.path === site.path && e.line === site.line));
-    if (hits.length >= 2 && finding.paths.every(path => hits.some(e => e.path === path))) matches.push(group.hash);
+    if (hits.length >= 2 && finding.paths.every(path => hits.some(e => e.path === path))) {
+      matches.push({ hash: group.hash, paths: [...new Set(hits.map(hit => hit.path))].sort() });
+    }
   }
-  if (matches.length === 1) return ["structure", matches[0]];
+  if (matches.length === 1) return matches[0];
   const quotes = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12)
     .map(e => JSON.stringify([e.path, e.quote.trim()]));
   // A single shared caller line is not enough to identify two implementations.
@@ -119,11 +121,15 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(finding.paths.some((path) => plan.targets.includes(path)), "finding is unrelated to selected targets");
     const sortedPaths = [...finding.paths].sort();
     const anchor = finding.rule.startsWith("DUP-") ? duplicateAnchor(finding, plan.evidence?.duplicates ?? []) : finding.concept;
-    const identity = key => createHash("sha256").update(JSON.stringify([finding.rule, key, sortedPaths])).digest("hex");
-    const id = identity(anchor);
+    const identity = (key, rule = finding.rule, sites = sortedPaths) =>
+      createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
+    // Classifications can disagree even when both investigators cite the same copies.
+    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
     requireValue(!ids.has(id), "duplicate finding identity");
     ids.add(id);
-    return { ...finding, id, ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }), paths: sortedPaths };
+    return { ...finding, id, paths: sortedPaths,
+      ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
+      ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });
   requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
   const verdicts = new Map();

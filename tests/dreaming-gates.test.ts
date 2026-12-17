@@ -193,6 +193,7 @@ describe("dreaming evidence gates", () => {
     const plan = { ...input.plan, evidence: { duplicates: [group] } };
     const id = () => assess(plan, input.investigation, input.verification, { cwd })[0].id;
     const first = id();
+    candidate.rule = "DUP-004";
     candidate.concept = "alternate-name";
     candidate.evidence.reverse();
     candidate.evidence.push({ path: "caller.js", line: 1, quote: guard });

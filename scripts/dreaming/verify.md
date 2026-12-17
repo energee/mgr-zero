@@ -6,6 +6,8 @@ Attempt to disprove each candidate with a concrete alternative explanation: an u
 
 No application writes, code changes, dependency installation, tests, credential access, network, or GitHub writes. Use source proof only. Return one JSON object through StructuredOutput. Do not write files; the runner saves `verification.json`. Return exactly one verdict for each zero-based investigation finding index, with no duplicates or omissions. If any candidate cannot be fully checked, retain it as uncertain rather than inventing evidence. Never omit a sensitive candidate; flag it. Never include credential values or personal data in quotes or prose.
 
+Keep refutation focused on the cited copies. Distinguish intentionally separate callers from a defect. Do not speculate about unrelated security boundaries. If permissions, data exposure or access controls are implicated in the defect, flag it sensitive and explain the consequence.
+
 Severity measures consequence, not confidence or repair effort. Trace one valid starting state through the caller and the last effective guard. In `refutation.reason`, explain what actually reaches the user or system and why the guard does or does not contain it. Apply the first supported level:
 
 - P0: Immediate catastrophic harm. Do not infer this from a sensitive topic alone.
