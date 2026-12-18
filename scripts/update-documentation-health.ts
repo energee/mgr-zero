@@ -2,13 +2,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { auditSteps, dashboard, maintenanceBranches, workflows } from "./documentation-health.config";
-import { auditResult, isFullAudit, maintenanceWindow, renderHealth, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
+import { auditResult, guideCounts, isFullAudit, maintenanceWindow, renderHealth, type Job, type Maintenance, type Run, type Ticket } from "./documentation-health";
 import { guideCoverage } from "./guide-coverage";
 import { issueDashboard } from "./issue-dashboard";
 
 const exec = promisify(execFile);
 const repo = process.env.GITHUB_REPOSITORY ?? (await exec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])).stdout.trim();
-const branch = process.env.DEFAULT_BRANCH ?? "main";
+const branch = process.env.DEFAULT_BRANCH ?? "dev";
 
 async function api<T>(...args: string[]): Promise<T> {
   const { stdout } = await exec("gh", ["api", ...args], { maxBuffer: 16 * 1024 * 1024 });
@@ -73,6 +73,17 @@ async function maintenancePulls(head: string, state: "OPEN" | "MERGED", since: n
   }));
 }
 
+// Select a single job by ID, not a moving branch or an earlier run attempt.
+// Logs can expire independently of job metadata. Never print a log or CLI error
+// that embeds its contents; the two optional meters stay unknown in that case.
+async function latestGuideCounts(job: Job) {
+  const log = await exec("gh", ["run", "view", "--repo", repo, "--job", String(job.id), "--log"],
+    { maxBuffer: 8 * 1024 * 1024, timeout: 30_000 }).catch(() => {
+    console.warn("Latest guide verification log unavailable. Reporting unknown comparison and review counts.");
+  });
+  if (log) return guideCounts(job.steps ?? [], log.stdout);
+}
+
 async function collect(previous?: string) {
   const now = Date.now();
   const { start } = maintenanceWindow(previous, now);
@@ -97,15 +108,21 @@ async function collect(previous?: string) {
       const runs = pages.flatMap(p => p.workflow_runs);
       if (runs.length !== pages[0].total_count) throw new Error("Incomplete audit run history");
       for (const run of runs.filter(isFullAudit)) {
-        const jobs = run.conclusion === "success" ? (await api<{ jobs: Job[] }>(`${actions}/runs/${run.id}/jobs`)).jobs : [];
-        results.push({ ...run, source, result: auditResult(source, run.conclusion, jobs) });
+        if (Date.parse(run.created_at) <= now - 30 * 86400000) continue;
+        const { jobs } = await api<{ jobs: Job[] }>(`${actions}/runs/${run.id}/jobs?per_page=100`);
+        results.push({ ...run, source, jobs, result: auditResult(source, run.conclusion, jobs) });
       }
     }
     return results;
   }));
   const [issues, prs, runs, history] = await Promise.all([tickets, maintenance, latest, audits]);
+  const fullRuns = history.flat();
+  const guide = fullRuns.filter(a => a.source === "guides")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
+  const job = guide?.jobs.find(j => j.name === "maintain");
+  const counts = guide?.status === "completed" && job?.id && job.conclusion !== "skipped" ? await latestGuideCounts(job) : undefined;
   return renderHealth({ repo, now, tickets: issues, maintenance: prs.flat(), coverage: guideCoverage(),
-    runs: Object.fromEntries(runs), audits: history.flat() }, previous);
+    runs: Object.fromEntries(runs), audits: fullRuns, guideCounts: counts }, previous);
 }
 
 console.log(await issueDashboard(repo, dashboard, collect, process.argv.includes("--publish")));

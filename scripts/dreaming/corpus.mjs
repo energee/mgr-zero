@@ -45,18 +45,23 @@ export function prepare(dir, index) {
   const scenario = scenarios[index];
   const { commit, name, path, lines, rules, severity, context = [], boundary } = scenario;
   const files = index === 0 ? { ...stock } : {};
-  let offset = 0;
+  const requires = [];
+  let primaryLines = lines;
   if (index !== 0) {
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid replay commit');
-    for (const { source, range: [start, end], path: file } of [scenario, ...context]) {
+    for (const { source, range: [start, end], path: file, lines: keyed } of [scenario, ...context]) {
       if (!/^[\w-]+\.(?:tsx?|sql)$/.test(file) || Object.hasOwn(files, file)) throw new Error('Invalid replay source');
       const blob = execFileSync('git', ['show', `${commit}:${source}`], { encoding: 'utf8' }).split('\n');
       if (!(start >= 1 && end >= start && end <= blob.length)) throw new Error('Invalid replay range');
       files[file] = blob.slice(start - 1, end).join('\n') + '\n';
+      if (keyed) {
+        if (!keyed.length || !keyed.every(line => Number.isInteger(line) && line >= start && line <= end)) throw new Error('Answer outside replay range');
+        const relative = keyed.map(line => line - start + 1);
+        if (file === path) primaryLines = relative;
+        else requires.push({ path: file, lines: relative });
+      }
     }
-    const [start, end] = scenario.range;
-    if (!lines.length || !lines.every(line => line >= start && line <= end)) throw new Error('Answer outside replay range');
-    offset = start - 1;
+    if (!scenario.control && !lines) throw new Error('Missing replay answer');
   }
   if (boundary) files['examples.json'] = JSON.stringify(boundaries(boundary).map(row => row.input), null, 2) + '\n';
   mkdirSync(dir);
@@ -70,7 +75,8 @@ export function prepare(dir, index) {
   git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-m', 'Source snapshot'));
   mkdirSync(join(dir, '.github'));
   writeFileSync(join(dir, '.github/dreaming.json'), JSON.stringify({ limit: Object.keys(files).length }));
-  return { cases: [{ name, path, lines: lines.map(line => line - offset), rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
+  if (scenario.control) return { cases: [], controls: Object.keys(files) };
+  return { cases: [{ name, path, lines: primaryLines, requires, rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
 }
 
 if (import.meta.main) {

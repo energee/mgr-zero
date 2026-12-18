@@ -6,6 +6,10 @@
 // Today. An account with a customer membership is sent
 // home instead, so a customer-only login never sees this page.
 import { getServerEnv } from "@/lib/env/server";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { MasqueradeBanner } from "@/components/mgr/masquerade-controls";
+import { endMasquerade } from "../masquerade/actions";
 import { redirect } from "next/navigation";
 import { E } from "@/components/mgr/e";
 import { EntrySurface } from "@/components/mgr/entry-surface";
@@ -21,16 +25,25 @@ export async function generateMetadata() {
 }
 
 export default async function NoMembershipPage() {
-  if (!(await getRequestIdentity())) redirect("/login");
-  const createBreweryHref = getServerEnv().dedicated ? null : "/create-brewery";
-  const staff = (await getStaffMemberships()).length > 0;
+  const identity = await getRequestIdentity();
+  if (!identity) redirect("/login");
+  const createBreweryHref = getServerEnv().dedicated || identity.masquerade ? null : "/create-brewery";
+  const memberships = await getStaffMemberships();
+  const staff = memberships.length > 0;
   if ((await getCustomerMemberships()).length) redirect(staff ? "/" : "/portal");
-  return <EntrySurface>
-    {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
-    <EntryView
-      model={staff ? portalStaffOnlyModel : noMembershipModel}
-      primaryHref={staff ? "/" : createBreweryHref}
-      extraAction={logout}
-    />
-  </EntrySurface>;
+  const model = staff ? portalStaffOnlyModel : noMembershipModel;
+  return <>
+    {identity.masquerade && <div className="sticky top-0 z-40">
+      <MasqueradeBanner email={identity.email ?? identity.userId} scope={staff ? memberships.map(m => m.breweryName).join(", ") : "No brewery or customer account"} expiresAt={identity.masquerade.expiresAt} />
+    </div>}
+    <EntrySurface>
+      {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
+      <EntryView
+        model={identity.masquerade ? { ...model, extraPrimary: "Exit switch user" } : model}
+        primaryHref={staff ? "/" : createBreweryHref}
+        extraAction={identity.masquerade ? endMasquerade : logout}
+      />
+      {identity.canMasquerade && !identity.masquerade && <Button variant="outline" asChild><Link prefetch={false} href="/masquerade">Switch user</Link></Button>}
+    </EntrySurface>
+  </>;
 }

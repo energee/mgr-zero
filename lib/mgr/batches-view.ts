@@ -84,7 +84,7 @@ export function toBatchesViewProps(s: BatchesSnapshot): BatchesViewModel {
 type GravityReading = { id: string; gravity_plato: number };
 /** One of a tank's last two gravity readings, newest first (list_batches readings). */
 export type RecentGravity = GravityReading & { at: string };
-export type BatchListRow = { id: string; batch_no: number | null; planned_on: string; planned_bbl: number; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null; brand_name: string | null; recipe_name: string | null; vessel_name: string | null; og_reading?: GravityReading | null; fg_reading?: GravityReading | null; active_occupancies: { id: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[] }[] };
+export type BatchListRow = { id: string; batch_no: number | null; planned_on: string; planned_bbl: number; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null; brand_name: string | null; recipe_name: string | null; vessel_name: string | null; og_reading?: GravityReading | null; fg_reading?: GravityReading | null; active_occupancies: { id: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[]; current_gravity?: GravityReading | null }[] };
 
 export type FermentationState = "Fermenting" | "Finished";
 /** Whether a tank's beer still looks to be fermenting, from its last two gravity readings (newest first).
@@ -98,9 +98,9 @@ export function fermentationState(recent: RecentGravity[] = []): FermentationSta
   return steady && dayApart ? "Finished" : "Fermenting";
 }
 
-/** ABV and apparent attenuation from the batch's first gravity reading, the OG, to `latest`: a tank's newest gravity
- *  reading for the figures so far, or a completed batch's last gravity reading for the final ones. Nothing when
- *  `latest` is the OG itself or has no gravity. */
+/** ABV and apparent attenuation from the batch's first gravity reading, the OG, to `latest`: a tank's
+ *  current_gravity (list_batches) for the figures so far, or a completed batch's last gravity reading for the final
+ *  ones. Nothing when `latest` is the OG itself or has no gravity. */
 export function currentFigures(og: BatchListRow["og_reading"], latest: { id: string; gravity_plato: number | null } | null | undefined): { abv?: string; attenuation?: string } {
   if (!og || !latest || latest.gravity_plato === null || latest.id === og.id) return {};
   const { abv, apparentAttenuation } = measuredGravity({ ogPlato: og.gravity_plato, fgPlato: latest.gravity_plato, potentialPointsPerBbl: null, kettlePointsPerBbl: 0, plannedBbl: 0, knockoutBbl: null });
@@ -128,7 +128,7 @@ export function batchesFromQuery(batches: BatchListRow[], hrefs?: { batch: (id: 
       row.readings = batch.active_occupancies.map(occupancy => ({
         key: occupancy.id, vessel: occupancy.vessel_name,
         reading: formatLatestReading(occupancy.latest_reading, display.unit),
-        ...currentFigures(batch.og_reading, occupancy.recent_gravity?.[0]),
+        ...currentFigures(batch.og_reading, occupancy.current_gravity),
         state: fermentationState(occupancy.recent_gravity),
         href: hrefs?.reading?.(occupancy.id),
       }));

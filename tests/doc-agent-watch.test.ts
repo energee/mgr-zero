@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parse as load } from "yaml";
 
 const read = (path: string) => readFileSync(path, "utf8");
-type Workflow = { on: Record<string, { workflows?: string[]; types?: string[] } | null>; jobs: Record<string, { if?: string; permissions?: Record<string, string>; steps?: { run?: string }[] }> };
+type Workflow = { on: Record<string, { workflows?: string[]; types?: string[] } | null>; jobs: Record<string, { if?: string; permissions?: Record<string, string>; steps?: { name?: string; run?: string; with?: Record<string, unknown> }[] }> };
 
 describe("doc agent watch", () => {
   const source = read(".github/workflows/doc-agent-watch.yml");
@@ -27,6 +27,44 @@ describe("doc agent watch", () => {
     expect(source).toContain("--grep='^dream:'");
     expect(watch.jobs["failed-run"].permissions).toEqual({ issues: "write", actions: "read" });
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
+  });
+
+  function watches(job: string, name: string, event: string, headBranch: string): boolean {
+    const conclusion = job === "recovered" ? "success" : "failure";
+    const github = { event_name: "workflow_run", event: { workflow_run: { name, event, head_branch: headBranch, conclusion } } };
+    return new Function("github", "contains", "fromJSON", `return ${watch.jobs[job].if}`)(
+      github, (values: string[], value: string) => values.includes(value), JSON.parse,
+    );
+  }
+
+  it("reports dev audits and post-merge writer failures on the PR's topic branch", () => {
+    for (const name of ["Dreaming", "documentation agent", "http api agent"]) {
+      expect(watches("failed-run", name, "schedule", "dev")).toBe(true);
+      expect(watches("failed-run", name, "workflow_dispatch", "main")).toBe(false);
+      expect(watches("failed-run", name, "workflow_dispatch", "feature")).toBe(false);
+    }
+    for (const name of ["documentation agent", "http api agent"]) {
+      expect(watches("failed-run", name, "pull_request", "feature")).toBe(true);
+    }
+  });
+
+  it.each(["failed-run", "recovered"])("tracks hosted %s on dev schedules and main dispatches", (job) => {
+    expect(watches(job, "hosted jobs", "schedule", "dev")).toBe(true);
+    expect(watches(job, "hosted jobs", "workflow_dispatch", "main")).toBe(true);
+    expect(watches(job, "hosted jobs", "workflow_dispatch", "feature")).toBe(false);
+  });
+
+  it("checks stale dreams on dev without renaming the dreaming/main head", () => {
+    const job = watch.jobs["stale-dream"];
+    const checkout = job.steps!.find((step) => step.with?.["fetch-depth"] === 0)!;
+    expect(checkout.with?.ref).toBe("dev");
+    const script = job.steps!.find((step) => step.name === "Open an issue when no dream has landed for 3 days")!.run!;
+    expect(script).toContain("git log origin/dev");
+    expect(script).toContain('$dream..origin/dev');
+    expect(script).toContain("PR targeting dev");
+    expect(script).toContain("dreaming/main");
+    expect(script).not.toContain("origin/main");
+    expect(source).toContain("Dreaming stale: no dream on dev for 3+ days");
   });
 
   // Runs a job's step under bash with a fake gh and curl. The job lookup builds the run's

@@ -21,7 +21,7 @@ if (mode === "check") {
   const progress = readFileSync(".agents/PROGRESS.md", "utf8");
   // One listing, filtered to merge commits inside the window; no commit-subject parsing.
   const inWindow = new Set(sh("git", ["rev-list", `${base}..${head}`]).split("\n"));
-  const merged = JSON.parse(sh("gh", ["pr", "list", "--state", "merged", "--base", "main", "--limit", "100", "--json", "number,body,mergeCommit"])) as { number: number; body: string; mergeCommit: { oid: string } | null }[];
+  const merged = JSON.parse(sh("gh", ["pr", "list", "--state", "merged", "--base", "dev", "--limit", "100", "--json", "number,body,mergeCommit"])) as { number: number; body: string; mergeCommit: { oid: string } | null }[];
   const today = new Date().toISOString().slice(0, 10);
   let next = { todo, progress };
   for (const pr of merged) {

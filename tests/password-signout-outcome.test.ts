@@ -7,7 +7,11 @@ const boundary = vi.hoisted(() => ({ db: undefined as SupabaseClient | undefined
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => boundary.db, verifyCurrentPassword: vi.fn() }));
 const savedCookies = vi.hoisted(() => new Set<string>());
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ set: (name: string) => savedCookies.add(name), has: (name: string) => savedCookies.has(name) }),
+  cookies: async () => ({
+    set: (name: string) => savedCookies.add(name),
+    has: (name: string) => savedCookies.has(name),
+    get: (name: string) => savedCookies.has(name) ? { name, value: "1" } : undefined,
+  }),
 }));
 vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); } }));
 

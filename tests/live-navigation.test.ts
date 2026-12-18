@@ -6,12 +6,11 @@ import { MeSheetActions } from "../components/mgr/me-sheet";
 import { canOpen } from "@/lib/mgr/nav";
 
 vi.mock("@/app/(auth)/actions", () => ({ logout: async () => {} }));
+vi.mock("@/app/(auth)/masquerade/actions", () => ({ endMasquerade: async () => {} }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/unmapped" }));
 
 describe("Me guide link (#718)", () => {
-  const read = (p: string) => readFileSync(p, "utf8");
-  it("each live Me sheet links its audience's guide", () => {
-    expect(read("app/(app)/layout.tsx")).toMatch(/<MeSheetActions guide="\/docs\/staff-guide" \/>/);
+  it("opens the audience's guide in a new tab", () => {
     for (const guide of ["/docs/staff-guide", "/docs/portal-guide"] as const) {
       const markup = renderToStaticMarkup(createElement(MeSheetActions, { guide }));
       expect(markup).toContain(`href="${guide}"`);

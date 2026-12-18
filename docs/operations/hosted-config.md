@@ -7,20 +7,22 @@ In Vercel **Settings → Environments → Production → Branch Tracking**, conf
 `dev`. Vercel sees any push to `main` as a release, including a direct push.
 Do not require a Vercel preview check to merge.
 
-1. **Integrate.** Once `main` contains the [branch rules](../../vercel.json),
-   create `dev` from it. Update older branches to pick up the rules too.
-   Start work branches from `origin/dev`. No branch prefix is required.
-   Target `dev` explicitly with
-   `gh pr create --base dev`. GitHub defaults to `main`. Merges into `dev`
-   leave the last preview in place. `scripts/land-pr.sh` syncs and checks
-   migration order against the PR base.
+Keep GitHub's **Restrict updates** rule on `main` separate from the required
+PR and CI rules. Only repository administrators may bypass the update
+restriction, and only through a PR. Never give automation an administrator
+token: GitHub cannot distinguish its requests from the administrator's.
+
+1. **Integrate.** Start work branches from `origin/dev` and open PRs with
+   `gh pr create --base dev`. Bots, Actions and `scripts/land-pr.sh` target
+   `dev` only. `--merge` squashes the tested commit into `dev`. The
+   [deployment rules](../../vercel.json) leave the last preview in place.
 2. **Preview on demand.** The former Preview Supabase project was removed
    (#1616). First confirm separate Preview credentials and a non-production
    database at the intended schema. Preview builds skip migrations. With
    [deployment approval](release-checklist.md), open Vercel **Deployments →
    Create Deployment**, enter `dev`, and confirm **Preview**. Record the SHA
    and URL so reviewers know which changes they tested.
-3. **Release.** Open `gh pr create --base main --head dev`. Check the final
+3. **Release manually as a human administrator.** Open `gh pr create --base main --head dev`. Check the final
    SHA against any preview and follow the [release checklist](release-checklist.md).
    Merge with a merge commit and keep `dev` for the next batch. The production
    build runs migrations. Do not promote the preview in its place.

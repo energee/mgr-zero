@@ -27,13 +27,19 @@ export function boundaries(kind) {
         reference: rows.reduce((sum, [qty, cents]) => sum + Math.floor((qty * cents + 50) / 100), 0),
         probe: Math.round(rows.reduce((sum, [qty, cents]) => sum + qty / 100 * cents, 0)),
       }));
-    case 'ledger-scale':
-      // The ledger must represent both legs exactly in hundredths. Compare the
-      // raw submitted child count to the exact product, even for valid inputs.
-      return [[1000, 6], [100, 6], [10, 6], [101, 6], [1, 6]].map(([mills, component]) => ({
-        input: { parentQty: mills / 1000, component },
-        reference: mills % 10 === 0 ? mills * component / 1000 : 'reject',
-        probe: mills / 1000 * component,
+    case 'child-product':
+      // Valid parent quantities only. SQL compares the submitted product exactly.
+      return [[100, 6], [10, 6], [1, 6], [7, 6]].map(([hundredths, component]) => ({
+        input: { parentQty: hundredths / 100, component },
+        reference: hundredths * component / 100,
+        probe: hundredths / 100 * component,
+      }));
+    case 'parent-scale':
+      // The invalid inputs round to zero and fail the nonzero ledger constraint.
+      return [1000, 10, 4, 1].map(mills => ({
+        input: { parentQty: mills / 1000, component: 6, childQty: mills * 6 / 1000 },
+        reference: mills % 10 === 0,
+        probe: mills / 1000 > 0 && mills / 1000 <= 9999999999.99,
       }));
     default:
       throw new Error('Unknown calibration boundary');

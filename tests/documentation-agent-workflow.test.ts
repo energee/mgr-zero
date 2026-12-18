@@ -1,4 +1,4 @@
-// Exercises the documentation workflow's real publication shell across an intervening main update.
+// Exercises the documentation workflow's real publication shell across an intervening dev update.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,12 +8,22 @@ import { describe, expect, it } from "vitest";
 // yaml is installed through fumadocs, as in dreaming-workflow.test.ts; no new dependency.
 import { parse } from "yaml";
 import { backlog } from "../scripts/documentation-backlog";
+import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
-type Step = { name?: string; uses?: string; run?: string; with?: { path?: string; "fetch-depth"?: number } };
-type Workflow = { jobs: { maintain: { steps: Step[] }; publish: { steps: Step[] } } };
+type Step = { id?: string; name?: string; uses?: string; run?: string; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
+type Workflow = {
+  on: { pull_request: { branches: string[] } };
+  jobs: {
+    backlog: { if: string };
+    maintain: { if: string; steps: Step[] };
+    report: { steps: Step[] };
+    publish: { steps: Step[] };
+  };
+};
 const source = readFileSync(".github/workflows/documentation-agent.yml", "utf8");
 const workflow = load(source);
+const collectFindings = workflow.jobs.maintain.steps.find(step => step.name === "Collect guide findings")!.run!;
 const guides = ["index", "staff-guide", "portal-guide"].map((name) => `content/docs/${name}.mdx`);
 // Hooks export GIT_DIR and friends; never let fixture commands reach the real repository.
 const env = { ...process.env };
@@ -30,25 +40,49 @@ function git(cwd: string, ...args: string[]) {
   return result.stdout.trim();
 }
 
-function installMdxValidation(repo: string) {
-  mkdirSync(join(repo, "tests"), { recursive: true });
-  cpSync(resolve("tests/mdx-safety.test.ts"), join(repo, "tests/mdx-safety.test.ts"));
-  symlinkSync(resolve("node_modules"), join(repo, "node_modules"), "dir");
-  writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
-  cpSync(resolve("vitest.mdx.config.mts"), join(repo, "vitest.mdx.config.mts"));
-  // A safe audit must work even when the app's DB-backed test config cannot.
-  writeFileSync(join(repo, "vitest.config.mts"), 'throw new Error("Default database test config must not load");\n');
+// Feed the real publication gate an SDK transcript from a separate read-only review.
+function reviewGuide(repo: string, attempt: number, correction = "", retry = false, badId?: number, excerptOnly = false) {
+  const root = join(repo, "..");
+  const file = ".docs-guide-review.json";
+  const source = "components/mgr/views/settings.tsx";
+  const execution = join(root, "execution.json");
+  const input = readFileSync(join(repo, file), "utf8");
+  const supported = excerptOnly ? [{ ref: 1 }, { ref: 3 }] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
+  const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
+    id, verdict: correction ? "incorrect" : "accurate", correction,
+    evidence: id === badId ? [
+      { path: source, quote: "private invented heading" },
+      { path: source, quote: 'E.nav("Sale channels")' },
+      { path: "lib/channels.ts", quote: "channelName" },
+      { path: "../private.ts", quote: "private data" },
+    ] : supported,
+  }));
+  const messages = (excerptOnly ? [file] : [file, source]).flatMap(path => {
+    const content = readFileSync(join(repo, path), "utf8").split("\n").map((line, index) => `${index + 1}→${line}`).join("\n");
+    return [
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } },
+    ];
+  });
+  writeFileSync(execution, JSON.stringify([...messages, {
+    type: "result", subtype: "success", is_error: false, structured_output: { reviews },
+  }]));
+  const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
+  return spawnSync("bash", ["-e", "-c", step.run!], {
+    cwd: repo, encoding: "utf8", env: { ...env, EXECUTION_FILE: execution, RUNNER_TEMP: root,
+      GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
+  });
 }
 
 function publication(root: string, edit: (repo: string) => void, intervene?: (repo: string) => void, pending?: string) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "content/docs"), { recursive: true });
-  git(repo, "init", "-b", "main");
+  git(repo, "init", "-b", "dev");
   git(repo, "config", "user.name", "Fixture");
   git(repo, "config", "user.email", "fixture@example.invalid");
   git(repo, "config", "core.hooksPath", "/dev/null");
   for (const guide of guides) writeFileSync(join(repo, guide), "original\n");
-  installMdxValidation(repo);
+  installMdxValidation(repo, "guides");
   git(repo, "add", ".");
   git(repo, "commit", "-m", "A audited revision");
   const output = join(root, "output");
@@ -60,8 +94,8 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
     git(repo, "commit", "-m", "Unreviewed guide changes");
     const tip = git(repo, "rev-parse", "HEAD");
     git(repo, "update-ref", "refs/remotes/origin/documentation/user-guide", tip);
-    git(repo, "switch", "main");
-    writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}\n`, { mode: 0o755 });
+    git(repo, "switch", "dev");
+    writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}:dev\n`, { mode: 0o755 });
     const prepared = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", "documentation/user-guide"], {
       cwd: repo, env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
     });
@@ -70,14 +104,17 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   }
   edit(repo);
   const validation = workflow.jobs.maintain.steps.find((step) => step.name === "Validate the generated guide")!.run!;
-  const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
+  const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", `${collectFindings}\n${validation}`], {
     cwd: repo,
     env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root, BASELINE: baseline },
     encoding: "utf8",
   });
-  if (validated.status !== 0 || readFileSync(output, "utf8").includes("changed=false")) {
+  if (validated.status !== 0 || /changed=false|repair=true/.test(readFileSync(output, "utf8"))) {
     return { root, repo, validated, published: undefined, before: git(repo, "rev-parse", "HEAD") };
   }
+  expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+  const approved = reviewGuide(repo, 0);
+  expect(approved.status, approved.stderr).toBe(0);
   const artifactPath = workflow.jobs.maintain.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"))!.with!.path!;
   const artifact = join(root, "artifact");
   cpSync(join(repo, artifactPath), artifact, { recursive: true });
@@ -108,6 +145,92 @@ function checkPublication(edit: (repo: string) => void, check: (result: ReturnTy
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+it("rotates older changes without missing a docs-only removal or exposing sensitive patch text", () => {
+  const repo = mkdtempSync(join(tmpdir(), "guide-history-"));
+  try {
+    git(repo, "init", "-b", "dev");
+    git(repo, "config", "user.name", "Fixture");
+    git(repo, "config", "user.email", "fixture@example.invalid");
+    git(repo, "config", "core.hooksPath", "/dev/null");
+    mkdirSync(join(repo, "lib"));
+    mkdirSync(join(repo, "content/docs"), { recursive: true });
+    function commitChange(subject: string, date = "2026-01-01") {
+      git(repo, "add", ".");
+      const at = `${date}T12:00:00Z`;
+      const commit = spawnSync("git", ["-c", "commit.gpgSign=false", "commit", "-qm", subject], {
+        cwd: repo, env: { ...env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }, encoding: "utf8",
+      });
+      expect(commit.status, commit.stderr).toBe(0);
+    }
+    function sample(date: string) {
+      const run = command(repo, "bun", ["-e", `import { historySample } from ${JSON.stringify(resolve("scripts/guide-history.ts"))};
+        console.log(JSON.stringify(historySample(Date.parse("${date}"))))`]);
+      expect(run.status, run.stderr).toBe(0);
+      return JSON.parse(run.stdout) as { subject: string }[];
+    }
+    writeFileSync(join(repo, guides[1]), "Old instructions\nRefuse part of a delivery\n");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const delivery = true;");
+    commitChange("mixed");
+    writeFileSync(join(repo, guides[1]), "Old instructions\n");
+    commitChange("remove refusal instructions");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const password = 'private-value';");
+    commitChange("orders");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const refusal = true;");
+    commitChange("refusals");
+    writeFileSync(join(repo, "lib/orders.ts"), "export const changed = true;");
+    commitChange("too recent", "2026-03-01");
+
+    expect(sample("2026-01-05")).toEqual([]);
+    const first = sample("2026-03-02");
+    expect(first).toEqual(sample("2026-03-08"));
+    expect(first.map(item => item.subject)).toEqual([expect.stringMatching(/^(orders|refusals)$/), "remove refusal instructions", "mixed"]);
+    expect(JSON.stringify(first)).toContain("-Refuse part of a delivery");
+    expect(JSON.stringify(first)).not.toContain("private-value");
+    expect(sample("2026-03-09")[0].subject).not.toBe(first[0].subject);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+it("gives the historical reader current counterparts without treating suggested files as changed anchors", () => {
+  const root = mkdtempSync(join(tmpdir(), "guide-history-reads-"));
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "lib/commands"), { recursive: true });
+    mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+    git(repo, "init", "-b", "dev");
+    git(repo, "config", "user.name", "Fixture");
+    git(repo, "config", "user.email", "fixture@example.invalid");
+    git(repo, "config", "core.hooksPath", "/dev/null");
+    function save(path: string, text: string) {
+      writeFileSync(join(repo, path), text);
+      git(repo, "add", path);
+      const commit = spawnSync("git", ["commit", "-m", path], {
+        cwd: repo, encoding: "utf8", env: { ...env, GIT_COMMITTER_DATE: "2001-01-01T12:00:00Z" },
+      });
+      expect(commit.status, commit.stderr).toBe(0);
+    }
+    const api = "content/docs/api/portal.mdx";
+    const command = "lib/commands/portal.ts";
+    save(api, "The buyer sees their account and sale channel.\n");
+    save(command, "export const fields = ['name', 'ship_to'];\n");
+    save(api, "The buyer sees their account and ship-to addresses.\n");
+    save(guides[2], "## Account [#account]\nReview your address.\n");
+    const start = spawnSync("bun", [resolve("scripts/guide-history.ts"), "start"], {
+      cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"),
+        GITHUB_STEP_SUMMARY: join(root, "summary") },
+    });
+    expect(start.status, start.stderr).toBe(0);
+    const checklist = JSON.parse(readFileSync(join(repo, ".docs-agent-history.json"), "utf8"));
+    expect(checklist).toEqual(expect.arrayContaining([
+      expect.objectContaining({ anchors: [api], readFirst: { source: command, document: api } }),
+      expect.objectContaining({ anchors: [command], readFirst: { source: command, document: guides[2] } }),
+    ]));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 describe("daily documentation triage", () => {
   const repo = "example/brewery";
@@ -143,18 +266,212 @@ describe("daily documentation triage", () => {
   });
 });
 
-describe("documentation agent workflow", () => {
-  it("runs only for main merges and publishes from fresh main with pre-image history", () => {
-    expect(source).toContain("github.event.pull_request.base.ref == 'main'");
-    // A dependency bump or another agent's PR changes nothing a customer or API caller sees.
-    for (const agent of [source, readFileSync(".github/workflows/http-api-agent.yml", "utf8")]) {
-      expect(agent).toContain("github.event.pull_request.user.type != 'Bot'");
+describe("targeted accuracy evidence retry", () => {
+  it.each(["accepted", "unsupported", "previous correction", "new correction"] as const)(
+    "rechecks only the unsupported hunk and gates the full staged patch: %s", outcome => {
+      const root = mkdtempSync(join(tmpdir(), "guide-accuracy-"));
+      try {
+        const repo = join(root, "repo");
+        mkdirSync(join(repo, "content/docs"), { recursive: true });
+        installMdxValidation(repo, "guides");
+        git(repo, "init", "-b", "dev");
+        mkdirSync(join(repo, "lib"));
+        writeFileSync(join(repo, "lib/channels.ts"), "export const channelName = 'Sale channels';\nconst password = 'not-for-review';\n");
+        const page = join(repo, guides[1]);
+        writeFileSync(page, "Old heading\nKept\nOld control\n");
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(page, "Corrected heading\nKept\nCorrected control\n");
+        git(repo, "add", ".");
+        const output = join(root, "output");
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const attempt = outcome === "unsupported" ? 2 : outcome === "new correction" ? 1 : 0;
+        const correction = "private correction";
+        const first = reviewGuide(repo, attempt, outcome === "previous correction" ? correction : "", false, 2);
+        expect(first.status, first.stderr).toBe(0);
+        expect(readFileSync(output, "utf8")).toContain("retry=true");
+        const patch = join(repo, "customer-guide.patch");
+        expect(existsSync(patch)).toBe(false);
+        const checklist = join(repo, ".docs-guide-review.json");
+        expect(JSON.parse(readFileSync(checklist, "utf8"))).toEqual([
+          expect.objectContaining({
+            id: 2, path: guides[1], missing: ["quote mismatch", "missing source read", "invalid source path"],
+            readFirst: [
+              { path: "components/mgr/views/settings.tsx", lines: [
+                { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
+              ] },
+              { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
+            ],
+          }),
+        ]);
+        expect(readFileSync(checklist, "utf8")).not.toMatch(/private|password|not-for-review/);
+        writeFileSync(output, "");
+        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true,
+          outcome === "unsupported" ? 2 : undefined, outcome === "accepted" || outcome === "new correction");
+        expect(last.status, last.stderr).toBe(outcome === "unsupported" ? 1 : 0);
+        expect(existsSync(checklist)).toBe(false);
+        expect(existsSync(patch)).toBe(outcome === "accepted");
+        if (outcome === "accepted") {
+          const diff = readFileSync(patch, "utf8");
+          expect(diff).toContain("+Corrected heading");
+          expect(diff).toContain("+Corrected control");
+          expect(diff).not.toContain(".docs-guide-review.json");
+        } else if (outcome === "unsupported") {
+          expect(last.stderr).toContain("incomplete after retry");
+          expect(readFileSync(output, "utf8")).toBe("");
+        } else {
+          expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+          expect(JSON.parse(readFileSync(join(repo, ".docs-validation.txt"), "utf8").split("\n").slice(1).join("\n")))
+            .toEqual([expect.objectContaining({ correction, id: outcome === "previous correction" ? 1 : 2 })]);
+        }
+        expect(first.stdout + last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/private|settings\.tsx/i);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+});
+
+describe("documentation validation repairs", () => {
+  const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
+  const invalid = "Use `POST /api/command` with private-assertion-value.\n";
+  const corrected = "Use the [request envelope](/docs/api#endpoint).\n";
+
+  it.each([
+    { writer: "api", proposal: invalid, repairs: [corrected], passes: true },
+    { writer: "api", proposal: "missing markers\n", repairs: [corrected], passes: true },
+    { writer: "guides", proposal: invalid, repairs: ["{unsafe}\n", corrected], passes: true },
+    { writer: "api", proposal: invalid, repairs: [invalid, invalid], passes: false },
+    { writer: "guides", proposal: "Open People and places.\n", repairs: [invalid, corrected], passes: true },
+    { writer: "guides", proposal: "Open People and places.\n", repairs: ["Still wrong\n", "Wrong again\n"], passes: false },
+  ] as const)("revalidates $writer until success or exhaustion: $proposal → $repairs", ({ writer, proposal, repairs, passes }) => {
+    const root = mkdtempSync(join(tmpdir(), "docs-repairs-"));
+    try {
+      const repo = join(root, "repo");
+      const isApi = writer === "api";
+      const page = isApi ? "content/docs/api/orders.mdx" : guides[1];
+      const patch = join(repo, isApi ? "api-reference.patch" : "customer-guide.patch");
+      mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+      installMdxValidation(repo, writer);
+      git(repo, "init", "-b", "dev");
+      writeFileSync(join(repo, page), "original\n");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+
+      const steps = (isApi ? api : workflow).jobs.maintain.steps;
+      const validation = steps.findIndex(step => step.name?.startsWith("Validate the "));
+      const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"));
+      const checks = steps.slice(validation, upload).filter(step => step.run && !step.id?.startsWith("accuracy_check_"));
+      const output = join(root, "output");
+      for (const [attempt, text] of [proposal, ...repairs].entries()) {
+        writeFileSync(join(repo, page), text);
+        writeFileSync(output, "");
+        let result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
+          cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+        });
+        const factual = !isApi && ![invalid, "{unsafe}\n", corrected].includes(text);
+        if (!isApi && result.status === 0 && !readFileSync(output, "utf8").includes("repair=true")) {
+          expect(existsSync(patch)).toBe(false);
+          expect(readFileSync(join(repo, ".docs-guide-review.json"), "utf8")).toContain(text.trim());
+          result = reviewGuide(repo, attempt, factual ? "Use Sales and fulfillment, not People and places." : "");
+          expect(result.stdout + result.stderr + readFileSync(join(root, "summary"), "utf8")).not.toContain("People and places");
+        }
+        const again = readFileSync(output, "utf8").includes("repair=true");
+        expect(again, result.stderr).toBe(attempt < repairs.length);
+        expect(result.status === 0, result.stderr).toBe(again || passes);
+        expect(existsSync(patch)).toBe(!again && passes);
+        if (again) {
+          const feedback = readFileSync(join(repo, ".docs-validation.txt"), "utf8");
+          expect(feedback).toContain(page);
+          if (factual) {
+            expect(feedback).toContain("Use Sales and fulfillment");
+            expect(feedback).toContain("components/mgr/views/settings.tsx");
+          } else if (text === "missing markers\n") {
+            expect(feedback).toContain("API generation");
+            expect(readFileSync(join(repo, page), "utf8")).toBe(proposal);
+            expect(readFileSync(join(repo, "content/docs/api/catalog.mdx"), "utf8")).toBe("Old catalog reference\n");
+          } else {
+            expect(feedback).toContain(text === invalid ? "keeps the endpoint in the overview" : "MDX safety");
+          }
+          expect(feedback).not.toContain("private-assertion-value");
+        }
+      }
+      if (passes) {
+        const diff = readFileSync(patch, "utf8");
+        expect(diff).toContain(`+${corrected}`);
+        expect(diff).not.toContain(".docs-validation.txt");
+        expect(diff).not.toContain(".docs-guide-review.json");
+        if (isApi) {
+          expect(diff).toContain("+Generated reference");
+          expect(diff).toContain("+Updated catalog reference");
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-    expect(source).toContain("ref: main\n          token:");
-    expect(workflow.jobs.publish.steps.find((step) => step.uses?.startsWith("actions/checkout"))!.with!["fetch-depth"]).toBe(0);
   });
 
-  it("adds a new task without dropping another guide's pending correction or a later main edit", () => {
+  it.each(["tests/docs.test.ts", "scripts/validate-docs.sh", "app/page.tsx", guides[2]])("rejects a repair touching %s before running it", path => {
+    checkPublication(repo => {
+      writeFileSync(join(repo, guides[1]), "{unsafe}\n");
+      writeFileSync(join(repo, ".docs-agent-findings.jsonl"), "original finding\n");
+    }, ({ root, repo }) => {
+      const output = join(root, "retry");
+      writeFileSync(join(repo, guides[1]), corrected);
+      mkdirSync(join(repo, "app"));
+      writeFileSync(join(repo, path), "not an authorized edit\n");
+      const run = workflow.jobs.maintain.steps.find(step => step.name === "Recheck the guide after repair")!.run!;
+      const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", run], {
+        cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("outside the original proposal");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(readFileSync(join(root, "doc-findings.jsonl"), "utf8")).toBe("original finding\n");
+    });
+  });
+});
+
+describe("documentation agent workflow", () => {
+  it.each(["documentation-agent", "http-api-agent"])("%s accepts dev events only and publishes from fresh dev with pre-image history", file => {
+    const agent = load(readFileSync(`.github/workflows/${file}.yml`, "utf8"));
+    const accepts = new Function("github", "needs", "cancelled", "contains", `return (${agent.jobs.maintain.if});`);
+    const backlogAccepts = new Function("github", `return (${agent.jobs.backlog.if});`);
+    expect(agent.on.pull_request.branches).toEqual(["dev"]);
+    // A dependency bump or another agent's PR changes nothing a customer or API caller sees.
+    expect(agent.jobs.maintain.if).toContain("github.event.pull_request.user.type != 'Bot'");
+    for (const branch of ["dev", "main"]) {
+      for (const [event, schedule] of [
+        ["workflow_dispatch", undefined],
+        ["schedule", "0 10 * * 1"],
+        ["schedule", "17 11 * * *"],
+        ["pull_request", undefined],
+      ]) {
+        const github = {
+          event_name: event,
+          ref: `refs/heads/${branch}`,
+          event: {
+            schedule,
+            pull_request: { merged: true, base: { ref: branch }, head: { ref: "feature" }, user: { type: "User" }, body: "" },
+          },
+        };
+        expect(accepts(github, { backlog: { outputs: { work: "true" } } }, () => false, (body: string, text: string) => body.includes(text))).toBe(branch === "dev");
+        expect(backlogAccepts(github)).toBe(branch === "dev" && schedule === "17 11 * * *");
+      }
+    }
+    const checkout = (steps: Step[]) => steps.find(step => step.uses?.startsWith("actions/checkout"))!.with!;
+    const ref = checkout(agent.jobs.maintain.steps).ref!;
+    const revision = new Function("github", `return (${ref.slice(3, -2)});`);
+    expect(revision({ sha: "audit-start", event: { pull_request: {} } })).toBe("audit-start");
+    expect(revision({ sha: "event", event: { pull_request: { merge_commit_sha: "merged" } } })).toBe("merged");
+    expect(checkout(agent.jobs.report.steps).ref).toBe("dev");
+    expect(checkout(agent.jobs.publish.steps).ref).toBe("dev");
+    expect(checkout(agent.jobs.publish.steps)["fetch-depth"]).toBe(0);
+  });
+
+  it("adds a new task without dropping another guide's pending correction or a later dev edit", () => {
     const root = mkdtempSync(join(tmpdir(), "docs-cumulative-"));
     try {
       const result = publication(root, repo => {
@@ -193,7 +510,7 @@ describe("documentation agent workflow", () => {
       const source = join(root, "source");
       const path = "content/docs/api/orders.mdx";
       mkdirSync(join(source, "content/docs/api"), { recursive: true });
-      git(source, "init", "-b", "main");
+      git(source, "init", "-b", "dev");
       git(source, "config", "core.hooksPath", "/dev/null");
       git(source, "config", "user.email", "fixture@example.invalid");
       git(source, "config", "user.name", "Fixture");
@@ -204,11 +521,11 @@ describe("documentation agent workflow", () => {
       writeFileSync(join(source, path), "pending\n");
       git(source, "commit", "-am", "Proposed");
       const sha = git(source, "rev-parse", "HEAD");
-      git(source, "switch", "main");
+      git(source, "switch", "dev");
       const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
       const depth = api.jobs.maintain.steps.find(step => step.uses?.startsWith("actions/checkout"))!.with?.["fetch-depth"] ?? 1;
       git(root, "clone", ...(depth ? ["--depth", String(depth)] : []), `file://${source}`, "checkout");
-      writeFileSync(join(root, "gh"), `#!/bin/sh\necho '${open ? `33:${sha}` : ""}'\n`, { mode: 0o755 });
+      writeFileSync(join(root, "gh"), `#!/bin/sh\necho '${open ? `33:${sha}:dev` : ""}'\n`, { mode: 0o755 });
       const output = join(root, "output");
       const cwd = join(root, "checkout");
       const prepared = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", "docs/http-api"], {
@@ -217,6 +534,69 @@ describe("documentation agent workflow", () => {
       expect(prepared.status, prepared.stderr).toBe(0);
       expect(readFileSync(join(cwd, path), "utf8")).toBe(open ? "pending\n" : "published\n");
       expect(readFileSync(output, "utf8")).toContain(`sha=${sha}\n`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["documentation/user-guide", "docs/http-api"])("%s refuses a production or ambiguous pending PR before reading or pushing its branch", branch => {
+    const root = mkdtempSync(join(tmpdir(), "docs-wrong-base-"));
+    try {
+      writeFileSync(join(root, "git"), `#!/bin/sh\ntouch "${root}/git-called"\n`, { mode: 0o755 });
+      for (const pending of ["33:abc:main", "33:abc:dev\n34:def:main", "33:abc:dev\n34:def:dev"]) {
+        // Filtering by dev would hide the production PR and must not bypass the guard.
+        writeFileSync(join(root, "gh"), `#!/bin/sh\nfor arg; do [ "$arg" != --base ] || exit 0; done\nprintf '%s\\n' '${pending}'\n`, { mode: 0o755 });
+        for (const operation of ["prepare", "push"]) {
+          const result = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), operation, branch], {
+            cwd: root,
+            env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), EXPECTED_PR: "33:abc", EXPECTED_SHA: "abc" },
+            encoding: "utf8",
+          });
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain("must target dev exclusively");
+          expect(existsSync(join(root, "git-called"))).toBe(false);
+          expect(existsSync(join(root, "output"))).toBe(false);
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not treat a failed PR lookup as an absent PR", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-lookup-"));
+    try {
+      writeFileSync(join(root, "gh"), "#!/bin/sh\necho 'Lookup failed' >&2\nexit 1\n", { mode: 0o755 });
+      writeFileSync(join(root, "git"), `#!/bin/sh\ntouch "${root}/git-called"\n`, { mode: 0o755 });
+      for (const operation of ["prepare", "push"]) {
+        const result = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), operation, "documentation/user-guide"], {
+          cwd: root,
+          env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"), EXPECTED_PR: "", EXPECTED_SHA: "" },
+          encoding: "utf8",
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("Lookup failed");
+        expect(existsSync(join(root, "git-called"))).toBe(false);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a push retry if the pending PR is retargeted to production", () => {
+    const root = mkdtempSync(join(tmpdir(), "docs-retarget-"));
+    try {
+      writeFileSync(join(root, "gh"), `#!/bin/sh\nif [ -f "${root}/pushed" ]; then echo 33:abc:main; else echo 33:abc:dev; fi\n`, { mode: 0o755 });
+      writeFileSync(join(root, "git"), `#!/bin/sh\necho "$*" >> "${root}/pushed"\nexit 1\n`, { mode: 0o755 });
+      writeFileSync(join(root, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+      const result = spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "push", "documentation/user-guide"], {
+        cwd: root,
+        env: { ...env, PATH: `${root}:${env.PATH}`, EXPECTED_PR: "33:abc", EXPECTED_SHA: "abc" },
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("must target dev exclusively");
+      expect(readFileSync(join(root, "pushed"), "utf8")).toBe("push --force-with-lease=refs/heads/documentation/user-guide:abc origin documentation/user-guide\n");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -243,12 +623,12 @@ describe("documentation agent workflow", () => {
       (repo) => writeFileSync(join(repo, guides[1]), "agent correction\n"),
       ({ repo, published }) => {
         expect(published?.status, published?.stderr).toBe(0);
-        expect(readFileSync(join(repo, guides[2]), "utf8")).toBe("new main prose\n");
+        expect(readFileSync(join(repo, guides[2]), "utf8")).toBe("new dev prose\n");
         expect(readFileSync(join(repo, guides[1]), "utf8")).toBe("agent correction\n");
         expect(git(repo, "diff", "HEAD^", "HEAD", "--name-only")).toBe(guides[1]);
         expect(git(repo, "ls-tree", "--name-only", "HEAD^", "customer-guide.patch")).toBe("");
       },
-      (repo) => writeFileSync(join(repo, guides[2]), "new main prose\n"),
+      (repo) => writeFileSync(join(repo, guides[2]), "new dev prose\n"),
     );
   });
 
@@ -260,7 +640,7 @@ describe("documentation agent workflow", () => {
         expect(git(repo, "rev-parse", "HEAD")).toBe(before);
         expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe(guides[1]);
       },
-      (repo) => writeFileSync(join(repo, guides[1]), "conflicting main prose\n"),
+      (repo) => writeFileSync(join(repo, guides[1]), "conflicting dev prose\n"),
     );
   });
 
@@ -275,6 +655,19 @@ describe("documentation agent workflow", () => {
   it("does not publish an empty audit", () => {
     checkPublication(() => {}, ({ validated, published }) => {
       expect(validated.status).toBe(0);
+      expect(published).toBeUndefined();
+    });
+  });
+
+  it("fails an unchanged audit with a broken baseline without asking for an empty repair", () => {
+    checkPublication(repo => {
+      writeFileSync(join(repo, guides[1]), "POST /api/command\n");
+      git(repo, "commit", "-am", "Existing duplicate endpoint");
+    }, ({ repo, validated, published }) => {
+      expect(validated.status).toBe(1);
+      expect(validated.stderr).toContain("Documentation tests");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
       expect(published).toBeUndefined();
     });
   });
@@ -320,6 +713,26 @@ describe("documentation agent workflow", () => {
     });
   });
 
+  it("keeps findings from both an earlier area and a failed area without running validation", () => {
+    const root = mkdtempSync(join(tmpdir(), "partial-guide-audit-"));
+    try {
+      const output = join(root, "output");
+      const file = join(root, "doc-findings.jsonl");
+      const earlier = '{"category":"missing","area":"staff","severity":"P2"}';
+      const latest = '{"category":"link","area":"portal","severity":"P1"}';
+      writeFileSync(file, earlier + "\n");
+      writeFileSync(join(root, ".docs-agent-findings.jsonl"), latest);
+      const result = spawnSync("bash", ["-e", "-c", collectFindings], {
+        cwd: root, env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: output }, encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(`${earlier}\n${latest}\n`);
+      expect(readFileSync(output, "utf8")).toContain("findings=true");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("moves findings out of the patch and flags them for the report job", () => {
     checkPublication((repo) => {
       writeFileSync(join(repo, ".docs-agent-findings.jsonl"), '{"category":"missing","area":"staff","severity":"P2"}\n');
@@ -341,8 +754,10 @@ describe("documentation agent workflow", () => {
   ])("rejects generated active content before producing a patch: %s", (mdx) => {
     checkPublication(
       (repo) => writeFileSync(join(repo, guides[1]), mdx),
-      ({ repo, validated, published }) => {
-        expect(validated.status).not.toBe(0);
+      ({ root, repo, validated, published }) => {
+        expect(validated.status, validated.stderr).toBe(0);
+        expect(readFileSync(join(root, "output"), "utf8")).toContain("repair=true");
+        expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("MDX safety");
         expect(published).toBeUndefined();
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
       },
@@ -378,23 +793,21 @@ describe("documentation agent workflow", () => {
     try {
       mkdirSync(join(root, "content/docs/api"), { recursive: true });
       installMdxValidation(root);
-      git(root, "init", "-b", "main");
+      git(root, "init", "-b", "dev");
       git(root, "config", "user.name", "Fixture");
       git(root, "config", "user.email", "fixture@example.invalid");
-      writeFileSync(join(root, "content/docs/api/index.mdx"), "original\n");
+      writeFileSync(join(root, "content/docs/api/orders.mdx"), "original\n");
       git(root, "add", ".");
       git(root, "-c", "core.hooksPath=/dev/null", "commit", "-m", "baseline");
-      writeFileSync(join(root, "content/docs/api/index.mdx"), mdx);
-      git(root, "add", ".");
+      writeFileSync(join(root, "content/docs/api/orders.mdx"), mdx + "\n");
       const api = load(readFileSync(".github/workflows/http-api-agent.yml", "utf8"));
-      const run = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
-      // Exercise the real non-evaluating gate through patch creation, without
-      // importing the API generator's unrelated application code.
-      const gate = run.slice(run.indexOf("# Parse untrusted"));
+      const gate = api.jobs.maintain.steps.find(step => step.name === "Validate the maintained reference")!.run!;
+      const output = join(root, ".git", "output");
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", gate], {
-        cwd: root, env: { ...env, GITHUB_OUTPUT: join(root, ".git", "output") }, encoding: "utf8",
+        cwd: root, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: join(root, ".git") }, encoding: "utf8",
       });
-      expect(result.status === 0, result.stderr).toBe(accepted);
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(output, "utf8").includes("repair=true")).toBe(!accepted);
       expect(existsSync(join(root, "api-reference.patch"))).toBe(accepted);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -407,7 +820,7 @@ describe("documentation agent workflow", () => {
     try {
       // Stub git and sleep: the first push fails, later pushes succeed.
       writeFileSync(join(root, "git"), `#!/bin/sh\necho "$*" >> "${root}/calls"\n[ "$(wc -l < "${root}/calls")" -gt 1 ]\n`, { mode: 0o755 });
-      writeFileSync(join(root, "gh"), "#!/bin/sh\necho 33:abc\n", { mode: 0o755 });
+      writeFileSync(join(root, "gh"), "#!/bin/sh\necho 33:abc:dev\n", { mode: 0o755 });
       writeFileSync(join(root, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
       const result = spawnSync("bash", ["scripts/rolling-docs.sh", "push", branch], {
         env: { ...env, PATH: `${root}:${env.PATH}`, EXPECTED_PR: "33:abc", EXPECTED_SHA: "abc" }, encoding: "utf8",

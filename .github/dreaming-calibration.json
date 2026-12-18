@@ -22,23 +22,40 @@
     ]
   },
   {
-    "name": "Repack ledger precision",
+    "name": "Repack child quantity mismatch",
     "commit": "e18cdf5dba879043910bb31534b47c28d00dca57",
-    "path": "repack.ts",
-    "source": "lib/mgr/repack-view.ts",
-    "range": [23, 76],
-    "lines": [24, 26, 27, 28, 38],
-    "rules": ["CON-002", "CON-005"],
+    "path": "repack-form.tsx",
+    "source": "app/(app)/packaging/repack-form.tsx",
+    "range": [23, 87],
+    "lines": [47],
+    "rules": ["CON-001", "CON-002"],
     "severity": "P2",
-    "boundary": "ledger-scale",
+    "boundary": "child-product",
     "context": [
       { "path": "packaging-page.tsx", "source": "app/(app)/packaging/page.tsx", "range": [39, 62] },
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
-      { "path": "repack-form.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [23, 88] },
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
-      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 266] },
-      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 679] }
+      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 200] }
+    ]
+  },
+  {
+    "name": "Repack parent input scale",
+    "commit": "e18cdf5dba879043910bb31534b47c28d00dca57",
+    "path": "repack.ts",
+    "source": "lib/mgr/repack-view.ts",
+    "range": [23, 40],
+    "lines": [24, 26, 27, 28, 38],
+    "rules": ["CON-002", "CON-005"],
+    "severity": "P3",
+    "boundary": "parent-scale",
+    "context": [
+      { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
+      { "path": "repack-form.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [69, 87] },
+      { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
+      { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
+      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 239] },
+      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 631] }
     ]
   },
   {
@@ -91,6 +108,54 @@
       { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 211] },
       { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
       { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
+    ]
+  },
+  {
+    "name": "Duplicate taproom variance formatting",
+    "commit": "84ead7abbfe223b296e31404473d4f1cb278b927",
+    "path": "taproom-today.ts",
+    "source": "lib/mgr/taproom-today.ts",
+    "range": [1, 28],
+    "lines": [12],
+    "rules": ["DUP-001", "DUP-002", "DUP-003"],
+    "severity": "P3",
+    "context": [
+      { "path": "taproom-variance-view.ts", "source": "lib/mgr/taproom-variance-view.ts", "range": [1, 5], "lines": [4] },
+      { "path": "weekly-count.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [12, 15] },
+      { "path": "weekly-comparison.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [77, 77] },
+      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 18] },
+      { "path": "variance-test.ts", "source": "tests/taproom-variance-view.test.ts", "range": [8, 14] }
+    ]
+  },
+  {
+    "name": "Conflicting portal invoice statuses",
+    "commit": "fc0bbc8912777852b65b7da3c0d2b0d120ae17c0",
+    "path": "portal-invoices-view.ts",
+    "source": "lib/mgr/portal-invoices-view.ts",
+    "range": [26, 75],
+    "lines": [46, 47, 58, 59, 60, 61, 62, 63, 67, 70],
+    "rules": ["CON-004", "CON-008", "DUP-002", "ARC-004"],
+    "severity": "P2",
+    "context": [
+      { "path": "portal-invoice-view.ts", "source": "lib/mgr/portal-invoice-view.ts", "range": [45, 103], "lines": [78, 79] },
+      { "path": "invoice-state.ts", "source": "lib/mgr/invoice-state.ts", "range": [1, 18] },
+      { "path": "invoice-columns.ts", "source": "lib/commands/portal.ts", "range": [27, 28] },
+      { "path": "invoice-list.ts", "source": "lib/commands/portal.ts", "range": [211, 216] },
+      { "path": "invoice-detail.ts", "source": "lib/commands/portal.ts", "range": [260, 269] },
+      { "path": "invoice-test.ts", "source": "tests/commands-portal.test.ts", "range": [593, 608] }
+    ]
+  },
+  {
+    "name": "Report vs loss precision",
+    "control": true,
+    "commit": "5a02d216b80cf60552a14a9a9bb536e4163a15d3",
+    "path": "volume.ts",
+    "source": "lib/volume.ts",
+    "range": [23, 28],
+    "context": [
+      { "path": "removals.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [37, 37] },
+      { "path": "monthly-report.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [61, 64] },
+      { "path": "volume-test.ts", "source": "tests/volume.test.ts", "range": [44, 59] }
     ]
   }
 ]

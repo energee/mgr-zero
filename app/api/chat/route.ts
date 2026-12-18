@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const context = await buildRouteContext(body.breweryId, body.expectedContext);
     if (context.breweryId === null) throw new CommandError("brewery context required", 403, "permission_denied");
     // Ask MGR is limited to platform super admins for now; the layout hides its button for everyone else.
-    if (!(await createRequestAuthContext().getIdentity())?.superadmin) throw new CommandError("Ask MGR is limited to super admins", 403, "permission_denied");
+    if (!(await createRequestAuthContext(undefined, "api").getIdentity())?.superadmin) throw new CommandError("Ask MGR is limited to super admins", 403, "permission_denied");
     if (!isChatConfigured()) {
       return new Response(encodeChatFailure("not_configured"), { status: 503 });
     }

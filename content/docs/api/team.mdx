@@ -130,6 +130,54 @@ type, fails with `400 invalid_input`, and the proposal stays `pending`. Empty
 written over it. A value the command itself refuses when it runs fails the
 proposal, as any refusal does.
 
+### Publish a Square menu [#square-publication]
+
+`publish_pos_menu` and `publish_pos_item` allow Admin or Warehouse. The first
+publishes a configured Square location's derived menu; the second publishes one
+brand at that location. Review the current menu before starting a publication.
+
+Both commands return this shape inside the command response's `data`:
+
+```json
+{
+  "publication": {
+    "attemptId": "22222222-2222-4222-8222-222222222222",
+    "status": "succeeded",
+    "errorCode": null
+  },
+  "result": { "published": true }
+}
+```
+
+`result` contains the saved operation-specific result and may be null.
+`publication.attemptId` identifies the durable attempt, not the `requestId`.
+An HTTP `200` with `ok: true` means the terminal outcome was retrieved, not
+necessarily that the menu was published. Always inspect `data.publication`:
+
+| `publication.status` | Meaning and next step |
+| --- | --- |
+| `succeeded` | Publication completed. Use the saved `result` for its details. |
+| `rejected` | A definitive provider or catalog refusal ended the attempt. Inspect `errorCode`, correct the cause, and use a new `requestId` for the reviewed publication. Replaying the old request returns its rejection. |
+| `superseded` | Changed connection, credentials, catalog or permissions made the frozen attempt obsolete. Restore access if needed, reload and review the current menu, and use a new `requestId`. Do not report the old attempt as published. |
+
+A menu attempt can have published some items before another item is rejected;
+the rejection does not undo those earlier provider writes. Review the current
+menu before starting its corrected publication.
+
+For `errorCode: "version_mismatch"`, review the current Square item and MGR menu,
+then send a new request with `retryConflict: true`. The new attempt reads
+Square's current versions before writing. Reusing the old `requestId`, or
+starting another request without `retryConflict: true`, does not resolve the
+version conflict. This recovery applies to both commands.
+
+Transient failures, such as a timeout, Square `429` or `5xx`, remain API errors
+rather than terminal publication outcomes while the attempt is still
+recoverable. Retry the identical command input with the same `requestId`; this
+resumes the frozen attempt instead of starting another publication. If a
+terminal outcome was saved despite an interrupted response, that retry returns
+it. Do not change input or generate a new ID until the original attempt's
+outcome is known.
+
 {/* ops:team */}
 
 ## accept_account_invitation [#accept_account_invitation]

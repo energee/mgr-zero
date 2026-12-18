@@ -308,12 +308,89 @@ describe("production-readiness workflow contract", () => {
     expect(review).toContain("github.event.pull_request.user.type != 'Bot'");
   });
 
-  it("waits for this commit's CI run before reading the checks", () => {
-    const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
-    const wait = landPr.indexOf("--workflow ci.yml --branch");
-    expect(wait).toBeGreaterThan(landPr.indexOf('echo "pushed $head"'));
-    expect(wait).toBeLessThan(landPr.indexOf('gh pr checks "$n" --watch'));
-    expect(landPr).toContain('{ echo "no CI run for $head"; exit 8; }');
+  it.each([
+    ["main", "topic", "OPEN", false],
+    ["dev", "main", "OPEN", false],
+    ["dev", "topic", "MERGED", false],
+    ["dev", "topic", "OPEN", true],
+    ["other", "topic", "OPEN", false],
+  ] as const)("refuses %s <- %s (%s, fork=%s) before touching a worktree", (baseRefName, headRefName, state, isCrossRepository) => {
+    const result = spawnSync("bash", ["-c", `
+      gh() { jq -r "\${@: -1}" <<< "$PR"; }
+      git() { echo "unexpected git $*" >&2; exit 2; }
+      source scripts/land-pr.sh 42 --merge
+    `], { encoding: "utf8", env: { ...process.env, PR: JSON.stringify({ baseRefName, headRefName, state, isCrossRepository }) } });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("Only open, same-repository work PRs into dev");
+    expect(result.stderr).toBe("");
+  });
+
+  it.each(["dev", "main"])("rechecks the base after CI and only squashes the tested head (now %s)", (baseRefName) => {
+    const script = readFileSync("scripts/land-pr.sh", "utf8");
+    const result = spawnSync("bash", ["-c", `
+      git() { return 0; }
+      gh() {
+        case "$1 $2" in
+          "pr view") jq -r "\${@: -1}" <<< "$PR" ;;
+          "pr merge") echo "$*" ;;
+        esac
+      }
+      ${script.slice(script.indexOf("dev_head()"), script.indexOf("b=$(dev_head)"))}
+      ${script.slice(script.indexOf('if [ "$do_merge" = --merge ]'))}
+    `], { encoding: "utf8", env: {
+      ...process.env, n: "42", b: "topic", target: "origin/dev", head: "abc123", do_merge: "--merge",
+      PR: JSON.stringify({ state: "OPEN", isCrossRepository: false, headRefName: "topic", baseRefName }),
+    } });
+    expect(result.status, result.stderr).toBe(baseRefName === "dev" ? 0 : 6);
+    const merges = result.stdout.split("\n").filter(line => line.startsWith("pr merge "));
+    expect(merges).toEqual(baseRefName === "dev" ? ["pr merge 42 --squash --match-head-commit abc123"] : []);
+  });
+
+  it.each([
+    ["passed", 0], ["not registered", 8], ["lookup failed", 1], ["watch failed", 4],
+    ["wrong head", 4], ["pending", 4], ["cancelled", 4], ["missing test", 4], ["skipped test", 4],
+    ["other check failed", 4], ["infra retry", 0],
+  ] as const)("gates the actual merge on the pushed head's CI: %s", (scenario, exit) => {
+    const script = readFileSync("scripts/land-pr.sh", "utf8");
+    const result = spawnSync("bash", ["-c", `
+      set -uo pipefail
+      git() { return 0; }
+      sleep() { :; }
+      gh() {
+        case "$1 $2" in
+          "run list")
+            [ "$scenario" != "lookup failed" ] || return 1
+            [ "$scenario" = "not registered" ] || echo 123 ;;
+          "run watch")
+            [ "$3" = 123 ] && [ "$scenario" != "watch failed" ] && [ "$scenario" != "infra retry" ] ;;
+          "run view")
+            if [ "$4" = "--log-failed" ]; then
+              if [ "$scenario" = "infra retry" ]; then echo "port is already allocated"; fi
+            else
+              jq -r "\${@: -1}" <<< "$RUN"
+            fi ;;
+          "run rerun") scenario=passed ;;
+          "pr view") jq -r "\${@: -1}" <<< "$PR" ;;
+          "pr merge") echo "merged $*" ;;
+          *) return 1 ;;
+        esac
+      }
+      ${script.slice(script.indexOf("dev_head()"), script.indexOf("b=$(dev_head)"))}
+      ${script.slice(script.indexOf('echo "pushed $head"'))}
+    `], { encoding: "utf8", env: {
+      ...process.env, scenario, n: "42", b: "topic", target: "origin/dev", head: "abc123", do_merge: "--merge",
+      RUN: JSON.stringify({
+        headSha: scenario === "wrong head" ? "old" : "abc123",
+        conclusion: scenario === "pending" ? null : scenario === "cancelled" ? "cancelled" : "success",
+        jobs: scenario === "missing test" ? [] : [{ name: "test", conclusion: scenario === "skipped test" ? "skipped" : "success" }],
+      }),
+      PR: JSON.stringify({
+        state: "OPEN", isCrossRepository: false, headRefName: "topic", baseRefName: "dev",
+        statusCheckRollup: [{ name: scenario === "other check failed" ? "other" : "Vercel", conclusion: "FAILURE" }],
+      }),
+    } });
+    expect(result.status, result.stderr).toBe(exit);
+    expect(result.stdout.includes("merged pr merge 42 --squash --match-head-commit abc123")).toBe(exit === 0);
   });
 
   // CI ran /simplify too until it pushed nothing for 28 PRs; developers run it locally.

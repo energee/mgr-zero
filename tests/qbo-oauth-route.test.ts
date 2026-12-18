@@ -6,7 +6,7 @@ const lifecycle = vi.hoisted(() => ({
 const session = vi.hoisted(() => ({ breweryCookie: "brewery-1" as string | undefined, roles: ["admin"] }));
 
 vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => ({ get: vi.fn(() => session.breweryCookie ? { value: session.breweryCookie } : undefined) })),
+  cookies: vi.fn(async () => ({ get: vi.fn((name: string) => name === "brewery" && session.breweryCookie ? { value: session.breweryCookie } : undefined) })),
 }));
 
 vi.mock("@/lib/brewery", () => ({

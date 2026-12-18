@@ -14,6 +14,7 @@ type Workflow = {
 const workflow = load(read(".github/workflows/dreaming.yml")) as Workflow;
 const validation = workflow.jobs.maintain.steps.find((step) => step.name === "Validate dream changes")!.run!;
 const publication = workflow.jobs.publish.steps.find((step) => step.name === "Publish dream pull request")!.run!;
+const preparation = workflow.jobs.maintain.steps.find((step) => step.name === "Prepare cumulative dream documents")!;
 // Exercise the real trust boundary, stopping before authenticated remote publication.
 const publishShell = publication.slice(publication.indexOf("git fetch"), publication.indexOf('body="'));
 const env = { ...process.env };
@@ -30,22 +31,22 @@ function git(cwd: string, ...args: string[]) {
 function checkBundle(
   edit: (repo: string) => void,
   check: (result: { published: SpawnSyncReturns<string>; publisher: string; base: string }) => void,
-  advanceMain = false,
+  advanceDev = false,
 ) {
   const root = mkdtempSync(join(tmpdir(), "dream-bundle-"));
   const producer = join(root, "producer");
   const publisher = join(root, "publisher");
   try {
     mkdirSync(join(producer, ".agents/agents"), { recursive: true });
-    git(producer, "init", "-b", "main");
+    git(producer, "init", "-b", "dev");
     git(producer, "config", "user.name", "Fixture");
     git(producer, "config", "user.email", "fixture@example.invalid");
     git(producer, "config", "core.hooksPath", "/dev/null");
     writeFileSync(join(producer, "AGENTS.md"), "original\n");
     git(producer, "add", ".");
-    git(producer, "commit", "-m", "trusted main");
+    git(producer, "commit", "-m", "trusted dev");
     const base = git(producer, "rev-parse", "HEAD");
-    git(producer, "update-ref", "refs/remotes/origin/main", base);
+    git(producer, "update-ref", "refs/remotes/origin/dev", base);
     git(root, "clone", producer, publisher);
     edit(producer);
     const validated = spawnSync("bash", ["-e", "-o", "pipefail", "-c", validation], {
@@ -55,11 +56,11 @@ function checkBundle(
     });
     expect(validated.status, validated.stderr).toBe(0);
     expect(read(join(root, "output"))).toContain("changed=true");
-    if (advanceMain) {
-      writeFileSync(join(publisher, "application.ts"), "new main code\n");
+    if (advanceDev) {
+      writeFileSync(join(publisher, "application.ts"), "new dev code\n");
       git(publisher, "add", ".");
-      git(publisher, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "intervening main");
-      git(publisher, "update-ref", "refs/remotes/origin/main", "HEAD");
+      git(publisher, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "intervening dev");
+      git(publisher, "update-ref", "refs/remotes/origin/dev", "HEAD");
     }
     const published = spawnSync("bash", ["-e", "-o", "pipefail", "-c", publishShell], {
       cwd: publisher,
@@ -72,6 +73,60 @@ function checkBundle(
   }
 }
 
+function runPublication(overrides: Record<string, string | undefined> = {}, script?: string) {
+  const root = mkdtempSync(join(tmpdir(), "dream-publication-"));
+  try {
+    writeFileSync(join(root, "dream-paths"), `${overrides.PATH_CHANGED ?? ".agents/PROGRESS.md"}\0`);
+    const stubs = `
+      sleep() { :; }
+      timeout() { shift; "$@"; }
+      git() {
+        if [ "$1" = rev-parse ]; then echo published-sha
+        elif [ "$1" = push ]; then echo "PUSH $*" >&2
+        fi
+      }
+      gh() {
+        case "$1 $2" in
+          "pr list")
+            printf '[{"number":42,"baseRefName":"%s"}]' "$LIST_BASE" | jq -r "\${@: -1}" ;;
+          "pr view")
+            if [[ "$*" == *autoMergeRequest* ]]; then echo "$AUTO_MERGE"; return; fi
+            n=$(( $(cat "$RUNNER_TEMP/views" 2>/dev/null || echo 0) + 1 ))
+            echo "$n" > "$RUNNER_TEMP/views"
+            base="$VIEW_BASE"
+            [ "$n" -lt "\${RETARGET_ON:-99}" ] || base=main
+            printf '{"state":"%s","baseRefName":"%s","headRefName":"dreaming/main","headRefOid":"%s"}' "$PR_STATE" "$base" "$PR_SHA" | jq -r "\${@: -1}" ;;
+          "api "*)
+            echo "CI_LOOKUP $*" >&2
+            n=$(( $(cat "$RUNNER_TEMP/lookups" 2>/dev/null || echo 0) + 1 ))
+            echo "$n" > "$RUNNER_TEMP/lookups"
+            [ "$n" -lt "\${CI_READY_ON:-1}" ] || echo 123 ;;
+          "run watch")
+            echo "WATCH $*" >&2
+            return "$CHECK_EXIT" ;;
+          "run view")
+            printf '{"headSha":"%s","workflowName":"%s","event":"pull_request","jobs":[{"name":"test","conclusion":"%s"}]}' "$CI_SHA" "$CHECK_WORKFLOW" "$CHECK_STATE" | jq -r "\${@: -1}" ;;
+          "pr edit"|"pr create"|"pr merge") echo "WRITE $*" >&2 ;;
+          *) return 2 ;;
+        esac
+      }
+    `;
+    const helpers = publication.slice(0, publication.indexOf("current_pr="));
+    return spawnSync("bash", ["-e", "-o", "pipefail", "-c", stubs + (script ?? helpers + publication.slice(publication.indexOf('body="')))], {
+      env: {
+        ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output"),
+        EXPECTED_PR: "42", EXPECTED_SHA: "old-sha", REBUILT: "false",
+        LIST_BASE: "dev", VIEW_BASE: "dev", PR_STATE: "OPEN", PR_SHA: "published-sha",
+        AUTO_MERGE: "false", GITHUB_REPOSITORY: "test/repo", CI_SHA: "published-sha",
+        CHECK_EXIT: "0", CHECK_WORKFLOW: "ci", CHECK_STATE: "success", ...overrides,
+      },
+      encoding: "utf8",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe("dreaming workflow", () => {
   it("is valid YAML (a column-0 line inside a `run: |` block once broke the file)", () => {
     for (const file of [".github/workflows/dreaming.yml", ".github/workflows/documentation-agent.yml"]) {
@@ -79,11 +134,14 @@ describe("dreaming workflow", () => {
     }
   });
 
-  it("runs only from main and leaves publication to the deterministic job", () => {
+  it("runs only from dev and leaves publication to the deterministic job", () => {
     const source = read(".github/workflows/dreaming.yml");
 
     expect(source).not.toMatch(/^  push:/m);
-    expect(source).toContain("if: github.ref == 'refs/heads/main'");
+    expect(source).toContain("if: github.ref == 'refs/heads/dev'");
+    expect(source).not.toContain("origin/main");
+    expect(source).not.toContain("ref: main");
+    expect(publication).toContain("gh pr create --base dev --head dreaming/main");
     const modelArgs = source.match(/claude_args: '([^']+)'/)?.[1] ?? "";
     expect(modelArgs).not.toMatch(/git (add|commit|checkout|push)|gh pr (create|edit)/);
     expect(modelArgs).toContain('--disallowedTools "Bash(git:*)"');
@@ -91,12 +149,11 @@ describe("dreaming workflow", () => {
     expect(read(".agents/agents/dreaming.md")).not.toContain("## Publish");
   });
 
-  it("dreams on the recorded main head when no dream PR is open", () => {
-    // Checkout pins github.sha, which lags origin/main when main moves while the run queues;
+  it("dreams on the recorded dev head when no dream PR is open", () => {
+    // Checkout pins github.sha, which lags origin/dev when dev moves while the run queues;
     // the publish ancestry check against the recorded head would then reject the bundle.
-    const prepare = workflow.jobs.maintain.steps.find((step) => step.name === "Prepare cumulative dream documents")!;
-    expect(prepare.env?.MAIN_HEAD).toBe("${{ steps.window.outputs.head }}");
-    expect(prepare.run).toMatch(/else\n(\s+#.*\n)*\s+git checkout -B dreaming\/main "\$MAIN_HEAD"\nfi/);
+    expect(preparation.env?.DEV_HEAD).toBe("${{ steps.window.outputs.head }}");
+    expect(preparation.run).toMatch(/else\n(\s+#.*\n)*\s+git checkout -B dreaming\/main "\$DEV_HEAD"\nfi/);
   });
 
   it("lets the validate step accept every file the mechanical TODO step writes", () => {
@@ -136,9 +193,59 @@ describe("dreaming workflow", () => {
     const logs = publication.match(/logs_only=true\n\s*while[\s\S]*?case "\$path" in\n\s+(\S+)\) ;;/)?.[1].split("|");
 
     expect(logs?.sort()).toEqual([".agents/DRIFT.md", ".agents/MEMORY.md", ".agents/PROGRESS.md", "TODO.md"]);
-    expect(publication).toContain('gh pr merge "$pr" --auto --merge');
+    expect(publication).toContain('gh pr merge "$pr" --squash --match-head-commit "$published_sha"');
+    expect(publication).not.toContain(" --auto ");
     // A PR armed by an earlier log-only run must be disarmed when a later run adds a rule change.
     expect(publication).toContain('gh pr merge "$pr" --disable-auto');
+  });
+
+  it("refuses old main PRs before preparing or publishing their shared head", () => {
+    const prepareGuard = preparation.run!.slice(0, preparation.run!.indexOf("dream_sha="));
+    for (const script of [prepareGuard, undefined]) {
+      const result = runPublication({ LIST_BASE: "main" }, script);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("targeting a branch other than dev");
+      expect(result.stderr).not.toMatch(/PUSH|WRITE/);
+    }
+  });
+
+  it.each([
+    { VIEW_BASE: "main" },
+    { PR_STATE: "CLOSED" },
+  ])("refuses stale PR metadata before pushing: %j", (overrides) => {
+    const result = runPublication(overrides);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).not.toMatch(/PUSH|WRITE/);
+  });
+
+  it.each([
+    { CHECK_EXIT: "1" },
+    { CHECK_STATE: "failure" },
+    { CHECK_WORKFLOW: "untrusted" },
+    { CI_SHA: "different-sha" },
+    { CI_READY_ON: "31" },
+    { RETARGET_ON: "2" },
+    { PR_SHA: "different-sha" },
+  ])("does not merge without successful CI and a fresh matching dev PR: %j", (overrides) => {
+    const result = runPublication(overrides);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).not.toContain("WRITE pr merge");
+  });
+
+  it("waits for CI registration and success then squashes a log-only dev PR at its published head", () => {
+    const result = runPublication({ CI_READY_ON: "3" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr.match(/CI_LOOKUP/g)).toHaveLength(3);
+    expect(result.stderr).toContain("WATCH run watch 123 --exit-status --interval 10");
+    expect(result.stderr).toContain("WRITE pr merge 42 --squash --match-head-commit published-sha");
+  });
+
+  it("disarms rule-changing dreams instead of merging them", () => {
+    const result = runPublication({ PATH_CHANGED: "AGENTS.md", AUTO_MERGE: "true" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("WRITE pr merge 42 --disable-auto");
+    expect(result.stderr).not.toContain("--squash");
+    expect(result.stderr).not.toContain("CI_LOOKUP");
   });
 
   it("hardens the model job like the documentation agent", () => {
@@ -149,8 +256,8 @@ describe("dreaming workflow", () => {
     };
 
     expect(docsAgent).toContain("settings: .github/claude-ci-settings.json");
-    // The dream runs on a checked-out dreaming/main, so its deny list must come from main.
-    expect(workflow).toContain('git show origin/main:.github/claude-ci-settings.json > "$RUNNER_TEMP/claude-ci-settings.json"');
+    // The dream runs on a checked-out dreaming/main, so its deny list must come from dev.
+    expect(workflow).toContain('git show origin/dev:.github/claude-ci-settings.json > "$RUNNER_TEMP/claude-ci-settings.json"');
     expect(workflow).toContain("settings: ${{ runner.temp }}/claude-ci-settings.json");
     for (const file of [workflow, docsAgent]) {
       expect(file).not.toContain('"deny"');
@@ -241,7 +348,7 @@ describe("dreaming workflow", () => {
       const head = git(repo, "rev-parse", "HEAD");
       const capture = workflow.jobs.maintain.steps.find((step) => step.name === "Capture trusted Git evidence")!.run!;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", capture], {
-        cwd: repo, env: { ...env, ACCEPTED_BASE: base, MAIN_HEAD: head }, encoding: "utf8",
+        cwd: repo, env: { ...env, ACCEPTED_BASE: base, DEV_HEAD: head }, encoding: "utf8",
       });
       expect(result.status, result.stderr).toBe(0);
       const evidence = read(join(repo, ".git/dream-evidence.log"));
@@ -284,7 +391,7 @@ describe("dreaming workflow", () => {
     });
   });
 
-  it.each([false, true])("accepts the exact allowed tree with intervening main=%s", (advanceMain) => {
+  it.each([false, true])("accepts the exact allowed tree with intervening dev=%s", (advanceDev) => {
     checkBundle((repo) => {
       writeFileSync(join(repo, ".agents/agents/example.md"), "allowed agent instructions\n");
       writeFileSync(join(repo, "AGENTS.md"), "curated\n");
@@ -292,7 +399,7 @@ describe("dreaming workflow", () => {
       expect(published.status, published.stderr?.toString()).toBe(0);
       expect(read(join(publisher, "AGENTS.md"))).toBe("curated\n");
       expect(git(publisher, "diff", "--name-only", base, "HEAD")).toBe(".agents/agents/example.md\nAGENTS.md");
-    }, advanceMain);
+    }, advanceDev);
   });
 
   it("rejects a bundle without the recorded trusted ancestor", () => {
@@ -302,7 +409,7 @@ describe("dreaming workflow", () => {
       writeFileSync(join(repo, "AGENTS.md"), "allowed staged doc\n");
     }, ({ published, publisher, base }) => {
       expect(published.status).toBe(1);
-      expect(published.stdout?.toString()).toContain("does not descend from the recorded main head");
+      expect(published.stdout?.toString()).toContain("does not descend from the recorded dev head");
       expect(git(publisher, "rev-parse", "HEAD")).toBe(base);
     });
   });
@@ -343,7 +450,7 @@ describe("dreaming workflow", () => {
     const source = read(".github/workflows/dreaming.yml");
     const jobs = (load(source) as { jobs: Record<string, { permissions: Record<string, string> }> }).jobs;
 
-    expect(source).toContain("--diff-filter=A \"$ACCEPTED_BASE\" \"$MAIN_HEAD\" -- '*.md' '*.mdx' > .git/dream-new-docs.txt");
+    expect(source).toContain("--diff-filter=A \"$ACCEPTED_BASE\" \"$DEV_HEAD\" -- '*.md' '*.mdx' > .git/dream-new-docs.txt");
     expect(prompt).toContain("## Integrate new and missed documentation");
     expect(prompt).toContain(".dream-findings.jsonl");
     expect(jobs.maintain.permissions.issues).toBe("read");

@@ -61,6 +61,17 @@ describe("label items on can runs", () => {
     expect(await materials(f)).toHaveLength(1);
   });
 
+  it("locks a linked label's base unit before its first PO but still allows a purchase pack", async () => {
+    const f = await fixture();
+    const beer = await seedCatalog(f.brewery.id, { product: "Lantern", sku: "Lantern keg", packageType: "keg" });
+    const { labelId } = await labelledCases(f, beer.brandId, 1);
+    const label = { id: labelId, name: "Label · Lantern", category: "packaging", purchaseUom: "each" };
+    await expect(runCommand("upsert_material", { ...label, baseUom: "kg" }, f.owner))
+      .rejects.toThrow("material is in use by a brand's label: its base unit cannot change");
+    await runCommand("upsert_material", { ...label, baseUom: "each", purchaseUomFactor: 1000, packName: "box" }, f.owner);
+    expect(await materials(f)).toMatchObject([{ base_uom: "each", purchase_uom_factor: 1000, pack_name: "box" }]);
+  });
+
   it("still schedules when the label name is taken, giving the brand its own label item", async () => {
     const f = await fixture();
     await saveLabel(f, f.vendorId, 8250);

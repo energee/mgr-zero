@@ -4,9 +4,12 @@
 // can still be decided.
 import type { OAuthGrant } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
-/** The person's OAuth grants, or null when this Supabase project has its OAuth server turned off. */
+/** The person's OAuth grants, omitted during masquerade; null when the OAuth server is off. */
 export async function agentGrants(): Promise<OAuthGrant[] | null> {
+  // Auth still belongs to the operator; target proposals must never use their grants.
+  if (await hasMasquerade()) return [];
   const db = await createServerClient();
   const { data, error } = await db.auth.oauth.listGrants();
   // Auth answers 404 feature_disabled while the OAuth server is off. Then no agent can

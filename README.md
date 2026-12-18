@@ -27,10 +27,17 @@ Requires Node.js 24.x and Bun 1.3.x. The repository pins Node in `.node-version`
 and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
-`bunx tsc --noEmit` uses TypeScript 7 through the `@typescript/native` alias.
-ESLint and Next.js tooling still need the TypeScript
-6 compiler API, supplied by Microsoft's `@typescript/typescript6` compatibility
-package under the `typescript` name. It uses the official npm tarball because
+`bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
+`next build` uses `tsconfig.build.json` to check the app and generated route
+types without the test suites or development scripts. Both use native
+TypeScript 7 through the `@typescript/native` alias. Next resolves its CLI
+from the `typescript` package rather than the `tsc` on `PATH`, so Bun patches
+that lookup. When upgrading Next, carry the patch forward until Next resolves
+the native alias itself.
+
+ESLint and tools that parse TypeScript still need the TypeScript 6 compiler
+API, supplied by Microsoft's `@typescript/typescript6` compatibility package
+under the `typescript` name. It uses the official npm tarball because
 Bun 1.3.10 resolves the nested npm alias back to the compatibility package
 when the compatibility package itself is installed through an npm alias.
 See [Microsoft's side-by-side guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
@@ -122,8 +129,12 @@ again does not rewind a walkthrough. The seed does not connect external provider
 On a trusted Mac only, pause writes in all worktrees and run `bun run db:sync`.
 This **replaces local business data** for the matching brewery on native dev
 (`127.0.0.1:54342`), not the separate walkthrough brewery or test database.
-It requires `pg_dump`, Supabase CLI login, the main checkout linked to production,
-matching migrations and an existing `dev@mgr.local` admin for that brewery.
+It requires `pg_dump`, Supabase CLI login, the main checkout linked to production
+and an existing `dev@mgr.local` admin for that brewery.
+Migration histories can differ. Sync compares the copied columns on each business
+table, including types, identity columns and references to Auth users. If those
+differ, it names the incompatible table and stops before replacing local data.
+Align that table and retry. Sync never applies migrations.
 A private pre-refresh database backup is saved under `~/.supabase/mgr-local/`.
 Treat both the backup and local customer records as confidential.
 
@@ -201,7 +212,7 @@ seed or sync a database. To disable it, run `git config --local --remove-section
 
 To repair a PR conflict before its review workflow can run, use
 `scripts/land-pr.sh <pr> --sync-only` from its clean worktree. It synchronizes
-the PR base (`origin/dev` or `origin/main`) and regenerates the migration lock and API reference. Non-lock
+`origin/dev` and regenerates the migration lock and API reference. Non-lock
 conflicts remain in progress for manual resolution. This mode does not run
 proof, push, or merge the PR; normal landing still requires review and CI.
 
@@ -213,6 +224,24 @@ locked npm tarball; do not trust or manually run its postinstall download hook.
 ```bash
 bun run dev   # main checkout: http://localhost:3000; a worktree: its fixed port (scripts/dev.sh)
 ```
+
+### Platform operator
+
+**Switch user** requires a confirmed `ted@lolev.beer` Auth account with
+server-managed `app_metadata.superadmin: true`. The migration grants this to
+the existing confirmed account only. If it is absent, provision and confirm
+that account through Auth before setting the flag in the Admin API. Neither
+signing up with the address nor editing user metadata grants access. Sign out
+and back in after granting access. Remove the flag and revoke the operator's
+Auth sessions to withdraw access.
+
+The PostgREST pre-request hook must be `mgr_gateway.apply_masquerade`.
+The migration refuses to replace a different hook. Verify switching with
+a non-admin staff member and a buyer after deployment. The server checks for
+the hook on every switched request. A missing or expired session cannot fall
+back to the operator. For an audit, join `private.masquerade_sessions.id`
+to `private.masquerade_commands.session_id`. Commands are attempts, not proof
+of completion. Match `request_id` to the operation's own record for the outcome.
 
 ## Tests
 
@@ -332,8 +361,10 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
-Batch changes with **any work branch → `dev` → `main`**. Only `main` triggers automatic
-Vercel deployments. PRs still run CI. See [branch setup, manual previews and
+Bots, Actions and `scripts/land-pr.sh <pr> --merge` target `dev` only. Work PRs
+squash into `dev`. A human administrator releases `dev` to `main` by manually
+merging a PR. Only `main` triggers automatic Vercel deployments. PRs still run CI.
+See [branch setup, manual previews and
 releases](docs/operations/hosted-config.md#git-deployments).
 
 Hosted deployments exist; this does not establish release readiness. See the

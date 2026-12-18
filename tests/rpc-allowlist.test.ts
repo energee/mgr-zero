@@ -7,6 +7,10 @@ import { sql } from "./helpers";
 const AUTHENTICATED_RPCS = [
   "add_business_days(date,integer)",
   "agent_session_is_live()",
+  "audit_masquerade_command(text,uuid,uuid)",
+  "current_masquerade()",
+  "end_masquerade(text)",
+  "search_masquerade_users(text)",
   "consume_command_admission()",
   "get_beer_overview_aggregates(uuid)",
   "get_keg_report_aging(uuid)",
