@@ -208,7 +208,11 @@ passages keep their results. A failed model call or a malformed review
 does not qualify for this retry. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
-around matching lines. The reviewer selects a line by its reference number.
+around matching lines. When a behavior claim has only screen evidence, the
+retry also looks for matching fields and states in TypeScript files imported
+by that screen. These are leads. The reviewer must still cite the rule that
+enforces the behavior as well as the screen. The reviewer selects a supplied
+line by its reference number or reads the source directly.
 The verifier checks the returned checklist against its private copy and
 looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the accuracy reviewer can
