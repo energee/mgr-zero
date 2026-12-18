@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { health } from '../scripts/dreaming/health.mjs';
-import { pendingTriage } from '../scripts/dreaming/ledger.mjs';
+import { coverageSummary, pendingTriage } from '../scripts/dreaming/ledger.mjs';
+import { compare } from '../scripts/dreaming/agreement.mjs';
 import { reconcilePin } from '../scripts/dreaming/pinned.mjs';
 
 const repo = 'example/demo';
@@ -14,7 +15,7 @@ const latest = { run, state: { records: [finding, { ...finding, severity: 'P1', 
 it('orders by severity, counts verified shadow findings and distinguishes missing history from zero', () => {
   const text = health({ ...base, latest, week: { state: { records: [{ ...finding, status: 'resolved', issue: 9 }] } }, month: undefined });
   expect(text).toContain('Needs attention');
-  expect(text).toContain('| P2 | 1 | 0 | — | 0 |');
+  expect(text).toContain('P2 | 1 | ↑ 1 | — | 0 |');
   expect(text.indexOf('#13')).toBeLessThan(text.indexOf('not filed'));
   expect(text).not.toContain('#9');
 });
@@ -28,14 +29,48 @@ it('does not call a missing, failed, scoped or stale snapshot healthy', () => {
   expect(health({ ...options, attempt: '24-1' })).toContain('Unknown');
   expect(health({ ...options, attempt: '23-2' })).toContain('Healthy');
   expect(health({ ...options, latest: { ...clean, run: { ...run, rule: 'REG-001' } } })).not.toContain('Healthy');
-  expect(health({ ...options, latest: { ...clean, run: { ...run, restricted: { P0: 1 } } } })).not.toContain('Critical');
+  expect(health({ ...options, latest: { ...clean, run: { ...run, restricted: { P0: 1 } } } })).not.toContain('Critical — private triage required');
   const triage = pendingTriage(undefined, { P0: 1 }, '23-1', undefined);
   const restricted = health({ ...options, complete: false, latest: { state: { ...clean.state, triage }, run: { ...run, restricted: { P0: 1 } } } });
   expect(pendingTriage(triage, {}, '24-1', '22-1')).toEqual(triage);
   expect(pendingTriage(triage, {}, '24-1', '23-1')).toBeUndefined();
   expect(pendingTriage(triage, { P1: 1 }, '24-1', '23-1')).toEqual({ run: '24-1', severity: 'P1' });
-  expect(restricted).toContain('Critical');
-  expect(restricted).toContain('| P0 | 0 | — | — | 1 |');
+  expect(restricted).toContain('Critical — private triage required');
+  expect(restricted).toContain('P0 | 0 | — | — | 1 |');
+});
+
+it('separates current-blob coverage, paired confirmations, linked issues and scoped history', () => {
+  const plan = { inventory: ['a', 'b', 'c'], highRisk: ['a', 'b'], targets: ['a'], blobs: { a: '1', b: '2', c: '3' } };
+  const coverage = coverageSummary(plan, { a: { blob: '1', receipts: true }, b: { blob: 'old', receipts: true }, c: { blob: '3' } });
+  const row = { ...finding, id: 'price', confidence: 'C3', verdict: 'confirmed', evidence: [], issue: 42, status: 'reported' };
+  const shadow = { ...row, id: 'fee', concept: 'order-fee', rule: 'CON-001', issue: undefined, status: 'verified' };
+  const result = compare([[[row, shadow], [row]]], { ...plan, runNumber: 1 });
+  const snapshot = { ...run, findings: [row, shadow], scoped: true, approved: ['CON-002'], stats: result.stats, coverage };
+  const options = { ...base, latest: { run: snapshot, state: { records: snapshot.findings, comparison: result.comparison } },
+    recent: [snapshot], previous: { records: [{ ...row, status: 'closed' }] },
+    botIssues: [{ number: 42, body: '<!-- dreaming:finding:abc -->' }], week: undefined, month: undefined };
+  const text = health(options);
+  expect(text).toContain('**67%** · 2/3');
+  expect(text).toContain('**33%** · 1/3');
+  expect(text).toMatch(/High risk in scope.*50%.*1\/2/);
+  expect(text).toContain('●○○ 1/3 | #42');
+  expect(text).toContain('○○○ 0/3 | Shadow');
+  expect(text).toContain('1 bot-created');
+  expect(text).toContain('1 reopened');
+  expect(text).toContain('/actions/runs/23/attempts/1');
+  expect(text).not.toContain('NaN');
+});
+
+it('warns about returned findings without treating a closed issue as resolved or a missing sample as zero', () => {
+  const row = { ...finding, issue: 31, status: 'resolved', confidence: 'C3' };
+  const state = { records: [row, { ...row, status: 'regressed', issue: 32 }, { ...row, status: 'closed', issue: 33 }] };
+  const text = health({ ...base, latest: { state, run: { ...run, findings: [row] } }, week: undefined,
+    month: { state: { records: [finding, finding] } } });
+  expect(text).toContain('Recheck resolved findings seen again: #31');
+  expect(text).toContain('Marked regressed: #32');
+  expect(text).toContain('1 marked resolved');
+  expect(text).toContain('P2 | 1 | — | ↓ 1');
+  expect(() => health({ ...base, latest: { state, run: { ...run, approved: ['@everyone'] } }, week: undefined, month: undefined })).toThrow();
 });
 
 const section = '<!-- dreaming:health:begin -->\nold\n<!-- dreaming:health:end -->';

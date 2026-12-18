@@ -87,13 +87,26 @@ export function outstanding(state) {
   return state.records.filter(r => !inactive.has(r.status) && (r.issue || r.status === 'verified'));
 }
 
-export function dashboard(plan, result, totals) {
-  const { records, coverage } = result.state;
-  const covered = paths => `${paths.filter(path => coverage[path]?.blob === plan.blobs[path]).length}/${paths.length}`;
+export function coverageSummary(plan, coverage) {
+  function count(paths) {
+    let reviewed = 0, receipts = 0;
+    for (const path of paths) {
+      if (coverage[path]?.blob !== plan.blobs[path]) continue;
+      reviewed++;
+      if (coverage[path].receipts) receipts++;
+    }
+    return { total: paths.length, reviewed, receipts };
+  }
+  return { inventory: count(plan.inventory), highRisk: count(plan.highRisk) };
+}
+
+export function dashboard(plan, result, totals, coverage = coverageSummary(plan, result.state.coverage)) {
+  const { records } = result.state;
+  const { inventory, highRisk } = coverage;
   const accepted = records.filter(r => ['confirmed', 'resolved', 'regressed'].includes(r.status)).length;
   const rejected = records.filter(r => r.status === 'false-positive').length;
   const lines = ['# Dreaming maintenance', '', `${plan.date} · \`${plan.head}\` · ${plan.rule || 'all rules'}`,
-    '', `Inspected ${plan.targets.length} targets. Last full audit: ${covered(plan.inventory)} files, ${covered(plan.highRisk)} high risk.`,
+    '', `Inspected ${plan.targets.length} targets. Last full audit: ${inventory.reviewed}/${inventory.total} files, ${highRisk.reviewed}/${highRisk.total} high risk.`,
     `Confirmed / adjudicated: ${accepted}/${accepted + rejected}. Rules suspended: ${result.suspended.join(', ') || 'none'}.`,
     '', '| Severity | This run | First seen | Verified | Restricted | Newly resolved | Outstanding issues |', '|---|---:|---:|---:|---:|---:|---:|'];
   const pending = outstanding(result.state);
@@ -105,8 +118,7 @@ export function dashboard(plan, result, totals) {
     lines.push(`| ${level} | ${current.length + (totals[level] ?? 0)} | ${added} | ${current.filter(r => ['C3', 'C4'].includes(r.confidence)).length} | ${totals[level] ?? 0} | ${resolved} | ${open.length} |`);
   }
   if (result.state.comparison) {
-    const proven = plan.inventory.filter(path => coverage[path]?.receipts && coverage[path].blob === plan.blobs[path]).length;
-    lines.push('', `Full reviews with read receipts: ${proven}/${plan.inventory.length} current files. Older inspection counts include self-reports.`);
+    lines.push('', `Full reviews with read receipts: ${inventory.receipts}/${inventory.total} current files. Older inspection counts include self-reports.`);
   }
   if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.');
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
