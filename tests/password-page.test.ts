@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/request-context", () => ({
   createRequestAuthContext: () => ({}),
   homePath: auth.homePath,
 }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ has: () => false }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ has: () => false, get: () => undefined }) }));
 vi.mock("@/app/(auth)/actions", () => ({ savePassword: vi.fn(), endPasswordSessions: vi.fn() }));
 
 import PasswordPage from "@/app/(auth)/password/page";

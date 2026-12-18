@@ -1,7 +1,10 @@
 import type { Database } from "@/lib/supabase/database";
 // lib/auth/request-context.ts — request-scoped Supabase identity and membership lookups shared by layouts and commands.
-import { unwrap, type StaffRole } from "@/lib/commands/registry";
+import { masqueradeEnded, unwrap, type StaffRole } from "@/lib/commands/registry";
 import { cache } from "react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { MASQUERADE_COOKIE, OPERATOR_EMAIL, masqueradeProof } from "@/lib/auth/masquerade-cookie";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
@@ -13,6 +16,8 @@ export interface RequestIdentity {
   email: string | null;
   /** Platform-wide MGR operator, set only through auth app_metadata (service role); gates Ask MGR. */
   superadmin: boolean;
+  canMasquerade?: boolean;
+  masquerade?: { operatorId: string; expiresAt: string };
 }
 
 export interface StaffMembership {
@@ -87,15 +92,19 @@ export async function homePath(auth: RequestAuthContext) {
  * Composes auth work for one non-RSC request, including route handlers.
  * Each resolver shares one client and one promise per lookup within this context.
  */
-export function createRequestAuthContext(createClient: RequestClientFactory = createServerClient): RequestAuthContext {
+export function createRequestAuthContext(
+  createClient: RequestClientFactory = createServerClient,
+  surface: "page" | "api" = "page",
+): RequestAuthContext {
   let client: Promise<SupabaseClient<Database>> | undefined;
   let identity: Promise<RequestIdentity | null> | undefined;
   let staffMemberships: Promise<StaffMembership[]> | undefined;
   let customerMemberships: Promise<CustomerMembership[]> | undefined;
 
-  const getSupabaseClient = () => (client ??= createClient());
+  let proof: string | undefined;
   const getIdentity = () => (identity ??= (async () => {
-    const db = await getSupabaseClient();
+    client = createClient();
+    const db = await client;
     const { data, error } = await db.auth.getClaims();
     const userId = data?.claims.sub;
     // An agent token in a cookie is refused: only the bearer path applies agent limits.
@@ -103,8 +112,31 @@ export function createRequestAuthContext(createClient: RequestClientFactory = cr
     const email = data?.claims.email;
     // app_metadata, never user_metadata: a user can write their own user_metadata.
     const superadmin = data?.claims.app_metadata?.superadmin === true;
-    return { userId, email: typeof email === "string" ? email : null, superadmin };
+    const operator = { userId, email: typeof email === "string" ? email : null, superadmin };
+    if (operator.email?.toLowerCase() !== OPERATOR_EMAIL) return operator;
+    const marker = (await cookies()).get(MASQUERADE_COOKIE);
+    if (!marker) return { ...operator, canMasquerade: superadmin };
+
+    // Require positive acknowledgement from the pre-request hook before any
+    // membership lookup. Never continue as the operator if the switch fails.
+    proof = masqueradeProof(marker.value);
+    client = createClient({ "x-mgr-masquerade": proof });
+    const switched = await client;
+    const current = await switched.rpc("current_masquerade").maybeSingle();
+    if (current.error && current.error.code !== "42501") throw current.error;
+    if (!current.data || current.data.operator_id !== userId) {
+      if (surface === "api") throw masqueradeEnded();
+      redirect("/masquerade");
+    }
+    return {
+      userId: current.data.user_id, email: current.data.email, superadmin: false,
+      masquerade: { operatorId: userId, expiresAt: current.data.expires_at },
+    };
   })());
+  async function getSupabaseClient(): Promise<SupabaseClient<Database>> {
+    await getIdentity();
+    return client!;
+  }
   const getStaffMemberships = () => (staffMemberships ??= (async () => {
     const requestIdentity = await getIdentity();
     if (!requestIdentity) return [];
@@ -155,7 +187,10 @@ export function createRequestAuthContext(createClient: RequestClientFactory = cr
 
   return {
     getSupabaseClient,
-    getScopedSupabaseClient: (headers) => createClient(headers),
+    async getScopedSupabaseClient(headers) {
+      await getIdentity();
+      return createClient(proof ? { ...headers, "x-mgr-masquerade": proof } : headers);
+    },
     getIdentity,
     getStaffMemberships,
     getCustomerMemberships,

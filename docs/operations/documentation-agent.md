@@ -182,10 +182,13 @@ Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An unsupported citation gets one read-only retry
 for just the affected changes. The summary identifies each by number and
 lists the missing evidence, not the source or reviewer text. The private
-retry checklist points to tracked implementation files and line numbers
-where the quoted text was found. An unmatched quote gets no line number.
-These hints never count as reads. The retry must read the sources again
-and verify every citation for those changes.
+retry checklist includes short excerpts from tracked implementation files
+around matching lines. The reviewer selects a line by its reference number.
+The verifier checks the returned checklist against its private copy and
+looks up the original path and quote for that change. A reference from
+another change is invalid. For other evidence the reviewer can locate
+files by name but must read the source before quoting it.
+Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
 Verified corrections from the first pass carry forward. A second evidence
 failure blocks publication. This retry does not spend a writer repair.
 

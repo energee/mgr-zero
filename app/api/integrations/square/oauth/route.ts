@@ -1,4 +1,5 @@
 import { integrationFailureCause } from "@/lib/integration-failure";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getActiveBrewery } from "@/lib/brewery";
@@ -7,6 +8,9 @@ import { createServerClient } from "@/lib/supabase/server";
 import { claimSquareOAuth, completeSquareOAuthStore, failSquareOAuth } from "@/lib/supabase/integration-tokens";
 
 export async function GET(request: Request) {
+  if (await hasMasquerade()) {
+    return new Response("Exit Switch user before connecting an integration.", { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   const destination = new URL("/settings/pos", request.url);
   let stage = "oauth_config";
   try {

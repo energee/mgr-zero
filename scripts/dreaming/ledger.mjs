@@ -1,9 +1,13 @@
+import { maintenanceKey } from './triage.mjs';
+
 const levels = ['P0', 'P1', 'P2', 'P3', 'P4'];
 const restricted = f => f.sensitive || f.severity === 'P0';
 const verified = f => f.verdict === 'confirmed' && ['C3', 'C4'].includes(f.confidence);
 
 // No raw restricted evidence, even in the artifact passed to the separate publisher.
-export function redact(findings, investigation, verification) {
+export function redact(findings, investigation, verification, decisions = '') {
+  const reviewed = new Set(decisions.split(/\s+/).filter(Boolean));
+  if ([...reviewed].some(key => !/^[a-f0-9]{64}$/.test(key))) throw new Error('Invalid private maintenance decisions');
   const totals = {};
   const alerts = {};
   const kept = [];
@@ -12,7 +16,9 @@ export function redact(findings, investigation, verification) {
   findings.forEach((f, i) => {
     if (restricted(f)) {
       totals[f.severity] = (totals[f.severity] ?? 0) + 1;
-      if (verified(f)) alerts[f.severity] = (alerts[f.severity] ?? 0) + 1;
+      if (!verified(f)) return;
+      if (reviewed.size && reviewed.has(maintenanceKey(f, investigation.findings[i], byIndex.get(i)))) return;
+      alerts[f.severity] = (alerts[f.severity] ?? 0) + 1;
       return;
     }
     verdicts.push({ ...byIndex.get(i), finding: kept.length });
