@@ -51,17 +51,63 @@ it('keeps the original assignment after metrics rotate, including an initially e
   } finally { clean(); }
 });
 
-it('discards incomplete review data and publishes Git-checked citations from the replacement pair', () => {
-  const { cwd, run, audit, env, save, clean } = fixture(1);
+function liveReview({ cwd, env, run }: ReturnType<typeof fixture>) {
+  symlinkSync(join(process.cwd(), 'scripts'), join(cwd, 'scripts'), 'dir');
+  const runner = mkdtempSync(join(cwd, 'runner-'));
+  const outputs = join(runner, 'outputs');
+  Object.assign(env, { CALIBRATION: 'false', RUNNER_TEMP: runner, GITHUB_OUTPUT: outputs, EXECUTION_FILE: 'transcript.json' });
+  const action = parse(readFileSync('scripts/dreaming/review/action.yml', 'utf8'));
+  const step = (name: string) => run('bash', '-eo', 'pipefail', '-c',
+    action.runs.steps.find((s: { name: string }) => s.name === name).run);
+  return { step, outputs };
+}
+
+it('retries unread and out-of-range citations privately, without sharing proof across passes', () => {
+  const repo = fixture(3);
+  const { cwd, audit, save, clean } = repo;
   try {
-    symlinkSync(join(process.cwd(), 'scripts'), join(cwd, 'scripts'), 'dir');
+    const { step, outputs } = liveReview(repo);
+    save('plan.json', { ...JSON.parse(audit('plan', '0')), targets: ['0.ts'] });
+    const hints = () => JSON.parse(readFileSync(join(cwd, 'plan.json'), 'utf8')).readAgain;
+    const read = (path: string, limit = 2) => [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', id: path, input: { file_path: path, limit } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: path,
+        content: readFileSync(join(cwd, path), 'utf8').split('\n').slice(0, limit).join('\n') }] } },
+    ];
+    const result = (structured_output: object) => ({ type: 'result', subtype: 'success', is_error: false, structured_output });
+    step('Start a fresh review');
+    save('transcript.json', [...read('0.ts'), ...read('1.ts', 1), result({ findings: [
+      { evidence: ['0.ts:1', '1.ts:2', '2.ts:1', 'untracked.ts:1'], title: 'Private candidate' },
+    ] })]);
+    expect(() => step('Save investigation result')).toThrow(/CITE_OUTSIDE_READ/);
+    step('Start a fresh review');
+    expect(hints()).toEqual([{ path: '1.ts', line: 2 }, { path: '2.ts', line: 1 }]);
+    const finding = result({ findings: [{ evidence: ['0.ts:1', '1.ts:2', '2.ts:1'] }] });
+    save('transcript.json', [...read('0.ts'), finding]);
+    expect(() => step('Save investigation result')).toThrow(/CITE_UNREAD/);
+    step('Start a fresh review');
+    save('transcript.json', [...read('0.ts'), ...read('1.ts'), ...read('2.ts'), finding]);
+    step('Save investigation result');
+    expect(hints()).toEqual([]);
+    save('transcript.json', [...read('0.ts'), result({ verdicts: [{ verdict: 'confirmed', evidence: ['0.ts:2'],
+      refutation: { evidence: ['2.ts:2'] } }] })]);
+    expect(() => step('Save verification result')).toThrow(/CITE_UNREAD/);
+    step('Start a fresh review');
+    expect(hints()).not.toContainEqual({ path: '2.ts', line: 2 });
+    save('transcript.json', [...read('0.ts'), ...read('1.ts'), ...read('2.ts'), finding]);
+    step('Save investigation result');
+    expect(hints()).toEqual([{ path: '2.ts', line: 2 }]);
+    expect(readFileSync(outputs, 'utf8')).not.toContain('2.ts');
+  } finally { clean(); }
+});
+
+it('discards incomplete review data and publishes Git-checked citations from the replacement pair', () => {
+  const repo = fixture(1);
+  const { cwd, audit, save, clean } = repo;
+  try {
+    const { step } = liveReview(repo);
     const plan = JSON.parse(audit('plan', '0'));
     save('plan.json', plan);
-    const runner = mkdtempSync(join(cwd, 'runner-'));
-    const action = parse(readFileSync('scripts/dreaming/review/action.yml', 'utf8'));
-    const step = (name: string) => run('bash', '-eo', 'pipefail', '-c',
-      action.runs.steps.find((s: {name: string}) => s.name === name).run);
-    Object.assign(env, { CALIBRATION: 'false', RUNNER_TEMP: runner, GITHUB_OUTPUT: join(runner, 'outputs'), EXECUTION_FILE: 'transcript.json' });
     const response = (payload: object, content = readFileSync(join(cwd, '0.ts'), 'utf8')) => save('transcript.json', [
       { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r', name: 'Read', input: { file_path: '0.ts' } }] } },
       { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r', content }] } },
