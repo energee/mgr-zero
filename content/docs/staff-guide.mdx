@@ -1636,10 +1636,10 @@ For an eligible live invoice with a current positive QuickBooks balance, the cus
 - **Push defaults**: **Bank transfer (ACH)** (lowest fee) and **Card** (percentage fee applies). Connect QuickBooks to change them. Each switch saves at once and shows **Push defaults saved**. MGR copies these options when you push an invoice. Turning both off also stops customers opening payment links through the portal for invoices you pushed earlier.
 - **Portal logins**: **Customers missing a portal login email** says how many customers have none. **Review** opens that Customers list.
 
-**Map records to QuickBooks.** Select **Mappings**. Use **Show** to switch between **All** and **Unmapped (N)**. Sections are **Customers**, **SKUs**, **Vendors**, **Receipt Bills** (one purchase account), **Returnable-keg deposits** and **One-way kegs**. Each mapped row shows the QuickBooks ID it uses. An unmapped customer, SKU or vendor row says **Not mapped**. An unmapped **Receipt Bills**, **Returnable-keg deposits** or **One-way kegs** row shows a short explanation instead.
+**Map records to QuickBooks.** Select **Mappings**. Use **Show** to switch between **All** and **Unmapped (N)**. With **All**, the sections are **Beer sales** (one **Beer Sales** item for all beer), **Receipt Bills** (one purchase account), **Returnable-keg deposits**, **One-way kegs**, then **Customers** and **Vendors**. Each mapped row shows the QuickBooks ID it uses. There is no per-SKU mapping. An unmapped customer or vendor row says **Not mapped**. An unmapped **Beer Sales**, **Receipt Bills**, **Returnable-keg deposits** or **One-way kegs** row shows a short explanation instead.
 1. Select **Map** (or **Change** on a mapped row).
-2. For a customer, SKU or keg item, choose the record from your QuickBooks company's list. For a vendor or the purchase account, type its exact QuickBooks ID. MGR never picks by matching a name.
-3. Select **Save mapping**.
+2. For a customer, **Beer Sales** or a keg item, choose the record from your QuickBooks company's list. For a vendor or the purchase account, type its exact QuickBooks ID. MGR never picks by matching a name.
+3. For every row except **Beer Sales**, select **Save mapping**. For **Beer Sales**, select **Review Beer Sales mapping**, check the company and item, then select **Confirm Beer Sales mapping**. **Back** appears only on that confirmation step and returns you to choosing the item.
 
 Without a connection the page says **Connect QuickBooks before saving mappings.** An empty section reads **No customers yet**, or **Every customer is mapped** under **Unmapped**. A company already connected to another MGR brewery must be disconnected there first.
 
@@ -1696,6 +1696,8 @@ If Square is still revoking access, finish disconnecting before reconnecting. If
 4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. Leave it empty to follow the **Format price**. **Reset to format price** clears the override.
 5. On the same item, tick **Publish on website** to show that row on the public taproom feed. The box is unavailable when the row is off register.
 6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
+
+If no Square location is mapped yet, Menu shows a message instead of the menu: **Square isn’t connected**, **No Square locations yet**, or **No Square location mapped**. Admin gets a button to fix it (**Set up Square**, or **Map Square locations**). Anyone else sees only the message, so ask an Admin. If Square isn't available on this deployment, the message says so and nobody gets a button. Once a location is mapped, the first mapped location opens by default.
 
 Below **Publish changes**, **Also in Square** lists Square items you did not publish from MGR, once they have sold at any location. Pick a SKU or pour, or **Ignore this variation**; the pick saves at once. Items you already mapped or ignored are listed under **Mapped or ignored**, where picking again corrects them. The mapping rules are under [Settings](#settings), and the retry and conflict rules for publishing are there too.
 
