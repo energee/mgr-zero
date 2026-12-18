@@ -20,11 +20,16 @@ the extra issue before retrying. Closing it alone does not remove its identity.
 
 ### Reading the report
 
-- **Critical** means an open P0. **Needs Attention** means an actionable
-  finding, a failed workflow or an overdue full audit. **Unknown** means
-  evidence is missing, skipped or incomplete. **Healthy** requires recent
-  successful full audits with no known actionable finding or current failure.
-  It describes the automation and tracked issues, not proof of correct prose.
+- **Documentation** tracks open content issues and broken route links.
+  **Critical** means an open P0. Other actionable gaps need attention.
+  Healthy requires recent verified guide and API audits. A failed, skipped,
+  missing or incomplete audit leaves documentation health unknown unless
+  there is already a known gap.
+- **Automation** separately flags open workflow alerts, current failures,
+  overdue audits and any full run that did not pass in the last seven days.
+  A successful audit does not erase earlier failures or close an alert.
+  The pipeline shows the latest check results. The linked history reads
+  left to right, oldest first. A publication check is not a merge.
 - The full audits are the weekly and manual guide and API runs on the
   default branch in the last 30 days. Daily triage never counts as a full
   audit. A pass requires a successful workflow, maintenance job, model step
@@ -38,12 +43,23 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   links to a real guide heading. A detail page can inherit a parent link.
   The two not-found handlers are not tasks. A missing link needs attention.
   Even 100% cannot tell you whether the instructions are complete.
+  The guide audit meters count historical comparisons and changed passages
+  with verified evidence, not the accuracy of every page. They use numeric
+  verifier summaries from the latest full guide job. Only the last review
+  round counts. A retry adds only its outstanding items. Missing, expired
+  or inconsistent evidence displays **Unknown**.
 - Historical coverage counts streams with at least one verified audit.
-  Reliability is verified full runs divided by attempts. The rolling
+  Reliability is verified full runs divided by finished full runs. Queued
+  and running audits show as pending and do not affect rates. The rolling
   windows use UTC. New counts issue creation; resolved counts explicit
   **Completed** events, not **Not planned** or disappearance. Reopens measure
   recurrence. Missing event history is unknown. Totals cover tracked tickets
   at their current severity, including documentation watchdog incidents (P2).
+  Severity bars show shares of all open tickets. New and resolved counts
+  share a scale across both windows. Recovery meters count full runs that
+  passed after a targeted retry or writer repair, divided by runs that
+  attempted that action. A run can use both. Multiple rounds count once.
+  Each GitHub run uses its latest attempt; manual reruns are not repairs.
 - **Pending documentation** links to drafts and open PRs. Review the
   affected documents and their diffs before merging. **Recent maintenance**
   shows merged guide, API and Dreaming PRs for at least seven days. **New**
