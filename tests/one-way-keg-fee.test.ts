@@ -157,9 +157,8 @@ describe("one-way keg fee", () => {
     expect(await runCommand("list_refused_returns", { deliveryId: stop.data!.id }, f.adminCtx)).toEqual([]);
     const totals = await admin.from("invoice_totals").select("local_credit_cents").eq("invoice_id", s.invoiceId!).single();
     expect(totals.data).toEqual({ local_credit_cents: 28000 });
-    expect((await admin.from("qbo_connections").insert({ brewery_id: f.brewery.id, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Books", state: "connected" })).error).toBeNull();
+    expect((await admin.from("qbo_connections").insert({ brewery_id: f.brewery.id, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Books", state: "connected", qbo_beer_sales_item_id: "item-1" })).error).toBeNull();
     await runCommand("set_qbo_customer_mapping", { customerId: f.customer.customerId, qboCustomerId: "customer-1" }, f.adminCtx);
-    await runCommand("set_qbo_item_mapping", { skuId: f.oneWaySku, qboItemId: "item-1" }, f.adminCtx);
     await runCommand("set_qbo_one_way_fee_mapping", { qboItemId: "fee-item" }, f.adminCtx);
     const pushed = await f.adminCtx.db.rpc("start_qbo_push", { p_brewery: f.brewery.id, p_invoice: memo, p_new_attempt_reason: null as never, p_request_id: crypto.randomUUID() });
     expect(pushed.error).toBeNull();
@@ -241,9 +240,8 @@ describe("one-way keg fee", () => {
   it("refuses a QuickBooks push with a fee line until the fee item is mapped", async () => {
     const f = await setup(1000);
     const s = await ship(f, [{ skuId: f.oneWaySku, qty: 3 }]);
-    expect((await admin.from("qbo_connections").insert({ brewery_id: f.brewery.id, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Books", state: "connected" })).error).toBeNull();
+    expect((await admin.from("qbo_connections").insert({ brewery_id: f.brewery.id, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Books", state: "connected", qbo_beer_sales_item_id: "item-1" })).error).toBeNull();
     await runCommand("set_qbo_customer_mapping", { customerId: f.customer.customerId, qboCustomerId: "customer-1" }, f.adminCtx);
-    await runCommand("set_qbo_item_mapping", { skuId: f.oneWaySku, qboItemId: "item-1" }, f.adminCtx);
     const push = () => f.adminCtx.db.rpc("start_qbo_push", { p_brewery: f.brewery.id, p_invoice: s.invoiceId!, p_new_attempt_reason: null, p_request_id: crypto.randomUUID() });
     expect((await push()).error?.message).toBe("map the one-way keg fee item");
     await runCommand("set_qbo_one_way_fee_mapping", { qboItemId: "fee-item" }, f.adminCtx);

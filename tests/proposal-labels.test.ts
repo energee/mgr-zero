@@ -176,7 +176,7 @@ describe("labelProposal", () => {
   });
 
   it("flags an id with no way to look it up, and does not throw", async () => {
-    expect(await row("set_qbo_item_mapping", { skuId, qboItemId: "42" }, "qboItemId")).toMatchObject({ value: "Unrecognised record 42", warning: true });
+    expect(await row("set_qbo_deposit_mapping", { qboItemId: "42" }, "qboItemId")).toMatchObject({ value: "Unrecognised record 42", warning: true });
   });
 
   it("flags every id of a kind whose read fails, and does not throw", async () => {
@@ -273,9 +273,11 @@ describe("every command id field", () => {
     "approve_agent_proposal.proposalId", // Hidden from agents, so it never appears on a card.
     "decline_agent_proposal.proposalId", // Hidden from agents, so it never appears on a card.
     "portal_submit_quote.quoteId", // The quote sits in a private table with no read.
+    "push_invoice_to_qbo.realmId", // External company identifier returned with the live tax choices.
     "set_notification_destination.externalDestinationId", // Slack holds the channel's name.
+    "set_qbo_beer_sales_mapping.connectionId", // Admin-only confirmation is hidden from agents.
+    "set_qbo_beer_sales_mapping.qboItemId", // QuickBooks holds the item's name.
     "set_qbo_deposit_mapping.qboItemId", // QuickBooks holds the item's name.
-    "set_qbo_item_mapping.qboItemId",
     "set_qbo_one_way_fee_mapping.qboItemId",
     "set_qbo_purchase_account.qboAccountId", // QuickBooks holds the account's name.
     "set_qbo_vendor_mapping.qboVendorId", // QuickBooks holds the vendor's name.

@@ -287,7 +287,7 @@ should have refused still reads nothing from those records. Other records
 admit admin, sales, warehouse and brewer. A member whose only role is taproom reads the catalog and, beyond
 it, only records of taproom locations.
 
-`unmapped` is a filter, not a role. `list_customers`, `list_skus` and
+`unmapped` is a filter, not a role. `list_customers` and
 `list_vendors` accept `unmapped: true` to keep only rows with no QuickBooks id
 in the connected company. Only admin and sales may send `true`. Any other role
 that sends `true` gets `403 permission_denied`, even where the operation admits
@@ -434,6 +434,7 @@ The matrix shows which roles may call each operation.
 | `get_proposal_status` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `get_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
 | `get_qbo_connection` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
+| `get_qbo_invoice_tax` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
 | `get_qbo_sync_status` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
 | `get_recipe` | Production | ✓ |  |  | ✓ |  |  |
 | `get_recipe_outcomes` | Production | ✓ |  |  | ✓ |  |  |
@@ -610,9 +611,9 @@ The matrix shows which roles may call each operation.
 | `set_pos_price_override` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
 | `set_pos_website_publication` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
 | `set_price_group_barcode` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
+| `set_qbo_beer_sales_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
 | `set_qbo_customer_mapping` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
 | `set_qbo_deposit_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_qbo_item_mapping` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
 | `set_qbo_one_way_fee_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
 | `set_qbo_purchase_account` | Purchasing & materials | ✓ |  |  |  |  |  |
 | `set_qbo_push_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |

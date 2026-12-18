@@ -135,7 +135,7 @@ it("reads connection statuses, online payments and portal logins as sentences (#
 it("names every mapping kind, and keeps portal logins out of Push defaults", () => {
   const model = toAccountingViewProps({ connected: true, state: "connected", connectionId: "c1", realmLabel: "Test Company", realmId: "9341", lastError: null, accessExpiresAt: null }, 2);
   const html = renderToStaticMarkup(createElement(AccountingView, { model, connection: null, defaults: null, sync: null }));
-  expect(html).toContain("Customers, SKUs, vendors, receipt Bills and keg items");
+  expect(html).toContain("Customers, Beer Sales, vendors, receipt Bills and keg items");
   expect(html.indexOf(">Portal logins<")).toBeGreaterThan(html.indexOf(">Push defaults<"));
   expect(html.indexOf(">Portal logins<")).toBeLessThan(html.indexOf("Customers missing a portal login email"));
 });

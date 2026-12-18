@@ -90,7 +90,7 @@ describe("agent proposals", () => {
     expect((await tool(warehouse.token, "propose_command", { name: "proposal_probe", input: { note: "x" } })).body.code).toBe("permission_denied");
   });
 
-  it.each(["proposal_hidden_probe", "set_brewery_agents_enabled", "approve_agent_proposal", "update_staff_role", "connect_qbo"])("refuses to propose %s", async (name) => {
+  it.each(["proposal_hidden_probe", "set_brewery_agents_enabled", "approve_agent_proposal", "update_staff_role", "connect_qbo", "set_qbo_beer_sales_mapping"])("refuses to propose %s", async (name) => {
     expect((await tool(agent.token, "propose_command", { name, input: {} })).body.code).toBe("agent_not_allowed");
   });
 
@@ -115,6 +115,16 @@ describe("agent proposals", () => {
     const result = await approve((data as { id: string }).id) as { status: string };
     expect(result.status).toBe("failed");
     expect(hidden).not.toHaveBeenCalled();
+  });
+
+  it("fails an old SKU mapping proposal instead of redirecting all beer revenue", async () => {
+    const { data, error } = await client(agent.token).rpc("create_agent_proposal", {
+      p_brewery: breweryId, p_command: "set_qbo_item_mapping",
+      p_input: { skuId: randomUUID(), qboItemId: "19" },
+    });
+    expect(error).toBeNull();
+    const proposal = z.object({ id: z.uuid() }).parse(data);
+    expect(await approve(proposal.id)).toMatchObject({ status: "failed" });
   });
 
   it("will not run in a different brewery from the one it was proposed for", async () => {

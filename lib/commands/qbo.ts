@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CommandError, defineCommand, defineQuery, unwrap, type Ctx } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 
-/** The `unmapped` input of list_customers, list_skus and list_vendors (#1515). */
+/** The `unmapped` input of list_customers and list_vendors. */
 export const unmappedInput = z.boolean().optional().describe("Admin/Sales only: keep only rows with no QuickBooks id in the connected company");
 
 /** A PostgREST or() filter keeping rows whose `idColumn` holds no id in the
@@ -62,11 +62,11 @@ defineQuery({
 });
 
 defineQuery({
-  name: "list_qbo_items", agentHidden: true, description: "Read the connected QuickBooks company's active items live, by name, for a person to pick an item mapping; nothing is preselected",
-  input: z.object({}), roles: ["admin", "sales"],
-  handler: async (ctx) => {
+  name: "list_qbo_items", agentHidden: true, description: "Read the connected QuickBooks company's active items live; Beer Sales offers only non-inventory items",
+  input: z.object({ beerSales: z.boolean().optional().describe("Offer only active non-inventory items eligible for Beer Sales") }), roles: ["admin", "sales"],
+  handler: async (ctx, input) => {
     const { listQboRecords, qboConfig, QboOAuthClient } = await import("@/lib/qbo");
-    return listQboRecords(ctx, "item", new QboOAuthClient(qboConfig()));
+    return listQboRecords(ctx, "item", new QboOAuthClient(qboConfig()), input);
   },
 });
 
@@ -80,12 +80,17 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_qbo_item_mapping", description: "Bind a SKU to a QuickBooks item in the current company",
-  compensation: "Reverse with set_qbo_item_mapping and the previous QuickBooks ID; a first mapping cannot be cleared.",
-  input: z.object({ skuId: z.string().uuid(), qboItemId: z.string().trim().min(1) }), roles: ["admin", "sales"],
-  handler: (ctx, input, execution) => unwrap(ctx.db.rpc("set_qbo_item_mapping", {
-    p_brewery: ctx.breweryId, p_sku: input.skuId, p_qbo_item_id: input.qboItemId, p_request_id: execution.requestId,
-  })),
+  name: "set_qbo_beer_sales_mapping", agentHidden: true, description: "Set the current company's Beer Sales item after verifying it is active and non-inventory in QuickBooks",
+  compensation: "Reverse with set_qbo_beer_sales_mapping and the previous QuickBooks ID; a first mapping cannot be cleared.",
+  input: z.object({
+    connectionId: z.string().uuid().describe("The connected QuickBooks company whose Beer Sales setting is being changed"),
+    qboItemId: z.string().trim().min(1),
+  }), roles: ["admin"],
+  handler: async (ctx, input, execution) => {
+    // Keep server-only provider code out of the provider-free registry/docs loader.
+    const { setQboBeerSalesMapping, qboConfig, QboOAuthClient } = await import("@/lib/qbo");
+    return setQboBeerSalesMapping(ctx, input.connectionId, input.qboItemId, execution.requestId, new QboOAuthClient(qboConfig()));
+  },
 });
 
 defineCommand({
@@ -145,17 +150,35 @@ defineCommand({
   },
 });
 
+const invoicePushInput = z.object({
+  invoiceId: z.string().uuid(),
+  newAttemptReason: z.enum(["corrected", "remote_deleted"]).optional(),
+});
+
+defineQuery({
+  name: "get_qbo_invoice_tax", agentHidden: true, description: "Check QuickBooks tax treatment before a new push. Returns a message and, for taxable sales, the available sales tax choices. Does not start a push.",
+  input: invoicePushInput, roles: ["admin", "sales"],
+  handler: async (ctx, input) => {
+    // The docs registry runs without the server-only QuickBooks client.
+    const { getQboInvoiceTax, qboConfig, QboOAuthClient } = await import("@/lib/qbo");
+    return getQboInvoiceTax(ctx, input.invoiceId, new QboOAuthClient(qboConfig()), input.newAttemptReason);
+  },
+});
+
 defineCommand({
   name: "push_invoice_to_qbo", description: "Push a frozen local invoice or credit memo to the current QuickBooks company with a durable request ID",
   compensation: "Reverse in QuickBooks by voiding or deleting the document, then run sync_qbo_payments.",
-  input: z.object({
-    invoiceId: z.string().uuid(),
-    newAttemptReason: z.enum(["corrected", "remote_deleted"]).optional(),
+  input: invoicePushInput.extend({
+    salesTax: z.object({
+      realmId: z.string().min(1).describe("The QuickBooks company id returned by get_qbo_invoice_tax"),
+      customerRef: z.string().min(1).describe("The QuickBooks customer id returned by get_qbo_invoice_tax"),
+      code: z.string().trim().min(1).describe("Selected sales tax option value from get_qbo_invoice_tax, including automatic when offered"),
+    }).optional().describe("Use the company and customer returned with the options. Omit for exemptions, saved credit tax and exact retries."),
   }),
   roles: ["admin", "sales"], requiresConfirmation: true,
   handler: async (ctx, input, execution) => {
     const { pushInvoiceToQbo, qboConfig, QboOAuthClient } = await import("@/lib/qbo");
-    return pushInvoiceToQbo(ctx, input.invoiceId, execution.requestId, new QboOAuthClient(qboConfig()), input.newAttemptReason);
+    return pushInvoiceToQbo(ctx, input.invoiceId, execution.requestId, new QboOAuthClient(qboConfig()), input.newAttemptReason, input.salesTax);
   },
 });
 

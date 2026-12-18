@@ -45,7 +45,7 @@ export const invoiceFailedAls: InvoiceSnapshot = {
   ],
   // Only the rows that need action: a mapped customer is not listed.
   mappings: [
-    { key: "pils", title: "Pils · case", detail: "QuickBooks item is missing", tone: "w" },
+    { key: "beer_sales", title: "Beer Sales mapping", detail: "Ask an Admin to map Beer Sales in Accounting.", tone: "w", unavailable: true },
   ],
   // A rejected push created no QuickBooks document, so MGR's ledger owns the balance.
   payments: [],

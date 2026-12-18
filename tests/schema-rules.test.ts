@@ -157,7 +157,7 @@ describe("schema rules", () => {
   });
 
   it("pins buyer reads of orders, order lines and skus to portal projections (#788)", () => {
-    // Same reason as #754: buyers never read orders.created_by or skus.qbo_item_id.
+    // Same reason as #754: buyers never read orders.created_by or order_lines.qty_picked.
     expect(sql(`
       select c.relname || ':' || p.polname from pg_policy p join pg_class c on c.oid = p.polrelid
       where c.oid in ('public.orders'::regclass, 'public.order_lines'::regclass,

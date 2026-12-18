@@ -153,14 +153,13 @@ describe("portal order quote", () => {
     const connection = await admin.from("qbo_connections").insert({
       brewery_id: fixture.brewery.id, realm_id: realm, state: "connected",
       granted_scopes: ["com.intuit.quickbooks.accounting", "indirect-tax.tax-calculation.quickbooks"],
-      qbo_deposit_item_id: "deposit-item",
+      qbo_deposit_item_id: "deposit-item", qbo_beer_sales_item_id: "beer-item",
     }).select("id").single();
     expect(connection.error).toBeNull();
     sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token)
       values('${fixture.brewery.id}','qbo','${connection.data!.id}','tax-access','tax-refresh')`);
     expect((await admin.from("locations").update({ address: "10 Brewery Rd, Town, PA 19000" }).eq("id", fixture.source.id)).error).toBeNull();
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-item", qbo_realm_id: realm }).eq("id", fixture.customer.customerId)).error).toBeNull();
-    expect((await admin.from("skus").update({ qbo_item_id: "beer-item", qbo_realm_id: realm }).eq("id", fixture.catalog.skuId)).error).toBeNull();
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify({
       data: { indirectTaxCalculateSaleTransactionTax: { taxCalculation: {
         taxTotals: { totalTaxAmountExcludingShipping: { value: "7.25", currency: "USD" } },
@@ -179,6 +178,163 @@ describe("portal order quote", () => {
       expect.objectContaining({ productVariantTaxability: { productVariantId: "beer-item" } }),
       expect.objectContaining({ productVariantTaxability: { productVariantId: "deposit-item" } }),
     ]));
+  });
+
+  it("quotes two never-mapped beers through the shared item without exposing accounting identity", async () => {
+    const f = await setup();
+    const { config } = await enableTax(f);
+    const second = await seedCatalog(f.brewery.id, { product: "New pale ale", sku: "New pale ale cans", packageType: "can", bblPerUnit: 0.0625 });
+    await priceSku(f.brewery.id, { saleChannelId: f.customer.saleChannelId, brandId: second.brandId, formatId: second.formatId, cents: 4800 });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => calculatedTax());
+    const quote = await quotePortalOrder(f.ctx, {
+      ...quoteInput(f), lines: [{ skuId: f.catalog.skuId, qty: 2 }, { skuId: second.skuId, qty: 3 }],
+    }, crypto.randomUUID(), new QboOAuthClient(config, fetch));
+    expect(quote).toMatchObject({ taxStatus: "calculated", subtotalCents: 21600, depositCents: 5000, taxCents: 100 });
+    expect(quote.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ skuId: f.catalog.skuId, name: "Quoted IPA keg", qty: 2, unitPriceCents: 3600 }),
+      expect.objectContaining({ skuId: second.skuId, name: "New pale ale cans", qty: 3, unitPriceCents: 4800 }),
+    ]));
+    const input = JSON.parse(String(fetch.mock.calls[0][1]?.body)).variables.input;
+    expect(input.subject).toEqual({ qbCustomerId: "customer-item" });
+    expect(input.lineItems).toHaveLength(3);
+    expect(input.lineItems).toEqual(expect.arrayContaining([
+      { numberOfUnits: 2, productVariantTaxability: { productVariantId: "beer-item" }, pricePerUnitExcludingTaxes: { value: "36.00", currency: "USD" } },
+      { numberOfUnits: 3, productVariantTaxability: { productVariantId: "beer-item" }, pricePerUnitExcludingTaxes: { value: "48.00", currency: "USD" } },
+      { numberOfUnits: 1, productVariantTaxability: { productVariantId: "deposit-item" }, pricePerUnitExcludingTaxes: { value: "50.00", currency: "USD" } },
+    ]));
+    expect(JSON.stringify(quote)).not.toMatch(/beer-item|deposit-item|customer-item|qbo|realm|connectionId|taxInput/i);
+    const submitted = await runCommand("portal_submit_quote", { quoteId: quote.quoteId }, f.ctx) as { order_id: string };
+    expect((await admin.from("order_lines").select("sku_id,qty_ordered,unit_price_cents").eq("order_id", submitted.order_id)).data)
+      .toEqual(expect.arrayContaining([
+        { sku_id: f.catalog.skuId, qty_ordered: 2, unit_price_cents: 3600 },
+        { sku_id: second.skuId, qty_ordered: 3, unit_price_cents: 4800 },
+      ]));
+  });
+
+  it.each(["beer", "deposit", "customer", "address", "scope", "tokens"] as const)(
+    "keeps tax pending and permits ordering when %s setup is unavailable",
+    async (missing) => {
+      const f = await setup();
+      const { connectionId, config } = await enableTax(f);
+      const changes = {
+        beer: `update qbo_connections set qbo_beer_sales_item_id=null where id='${connectionId}'`,
+        deposit: `update qbo_connections set qbo_deposit_item_id=null where id='${connectionId}'`,
+        customer: `update customers set qbo_realm_id=null where id='${f.customer.customerId}'`,
+        address: `update locations set address=null where id='${f.source.id}'`,
+        scope: `update qbo_connections set granted_scopes=array['com.intuit.quickbooks.accounting'] where id='${connectionId}'`,
+        tokens: `delete from private.integration_tokens where connection_id='${connectionId}'`,
+      };
+      sql(changes[missing]);
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const quote = await quotePortalOrder(f.ctx, quoteInput(f), crypto.randomUUID(), new QboOAuthClient(config, fetch));
+      expect(quote).toMatchObject({ taxStatus: "pending", amountBeforeTaxCents: 12200 });
+      expect(quote).not.toHaveProperty("taxCents");
+      expect(quote).not.toHaveProperty("totalCents");
+      expect(fetch).not.toHaveBeenCalled();
+      await expect(runCommand("portal_submit_quote", { quoteId: quote.quoteId }, f.ctx)).resolves.toMatchObject({ order_id: expect.any(String) });
+    },
+  );
+
+  it.each(["beer", "setup", "realm", "connection", "deposit", "fee", "legacy"] as const)(
+    "requires fresh review for %s mapping drift and rolls back the rejected submit",
+    async (drift) => {
+      const f = await setup();
+      const { connectionId } = await enableTax(f);
+      if (drift === "setup") sql(`update qbo_connections set qbo_beer_sales_item_id=null where id='${connectionId}'`);
+      if (drift === "fee") sql(`update skus set container_source=null,keg_pool_id=null where id='${f.catalog.skuId}';
+        update sale_channels set one_way_keg_fee_cents=900 where id='${f.customer.saleChannelId}';
+        update qbo_connections set qbo_one_way_fee_item_id='fee-item' where id='${connectionId}'`);
+      const quote = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+      const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+      const changes = {
+        beer: `update qbo_connections set qbo_beer_sales_item_id='changed-beer' where id='${connectionId}'`,
+        setup: `update qbo_connections set qbo_beer_sales_item_id='beer-item' where id='${connectionId}'`,
+        // realm_id is unique across breweries, and the shared test database keeps rows between runs.
+        realm: `update qbo_connections set realm_id='changed-realm-${crypto.randomUUID()}' where id='${connectionId}'`,
+        connection: `update qbo_connections set id='${crypto.randomUUID()}' where id='${connectionId}'`,
+        deposit: `update qbo_connections set qbo_deposit_item_id='changed-deposit' where id='${connectionId}'`,
+        fee: `update qbo_connections set qbo_one_way_fee_item_id='changed-fee' where id='${connectionId}'`,
+        legacy: `update private.portal_order_quotes set snapshot=(snapshot-'qboMapping')||
+          jsonb_build_object('lines',(select jsonb_agg(x||jsonb_build_object('qboItemId','old-sku-item','qboRealmId','old-realm'))
+          from jsonb_array_elements(snapshot->'lines') x)) where id='${quote.quoteId}'`,
+      };
+      const before = await orderCount(f.brewery.id);
+      sql(changes[drift]);
+      await expect(runCommand("portal_submit_quote", { quoteId: quote.quoteId }, f.ctx, execution)).rejects.toThrow(/review the current quote/);
+      expect(await orderCount(f.brewery.id)).toBe(before);
+      expect(sql(`select submitted_order_id is null from private.portal_order_quotes where id='${quote.quoteId}'`)).toEqual(["t"]);
+      const reviewed = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+      const submitted = await runCommand("portal_submit_quote", { quoteId: reviewed.quoteId }, f.ctx, execution) as { order_id: string };
+      sql(`update qbo_connections set qbo_beer_sales_item_id='another-beer' where brewery_id='${f.brewery.id}';
+        update private.portal_order_quotes set expires_at=now()-interval '1 second',snapshot=snapshot-'qboMapping' where id='${reviewed.quoteId}'`);
+      expect(await runCommand("portal_submit_quote", { quoteId: reviewed.quoteId }, f.ctx, execution)).toEqual(submitted);
+      expect(await orderCount(f.brewery.id)).toBe(before + 1);
+    },
+  );
+
+  it("requires only the fee mapping for one-way kegs and ignores unused deposit mapping changes", async () => {
+    const f = await setup();
+    const { connectionId, config } = await enableTax(f);
+    sql(`update skus set container_source=null,keg_pool_id=null where id='${f.catalog.skuId}';
+      update sale_channels set one_way_keg_fee_cents=900 where id='${f.customer.saleChannelId}';
+      update qbo_connections set qbo_deposit_item_id=null where id='${connectionId}'`);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => calculatedTax());
+    const client = new QboOAuthClient(config, fetch);
+    const pending = await quotePortalOrder(f.ctx, quoteInput(f), crypto.randomUUID(), client);
+    expect(pending).toMatchObject({ taxStatus: "pending", depositCents: 0, oneWayFeeCents: 1800 });
+    expect(fetch).not.toHaveBeenCalled();
+    sql(`update qbo_connections set qbo_one_way_fee_item_id='fee-item' where id='${connectionId}'`);
+    const quote = await quotePortalOrder(f.ctx, quoteInput(f), crypto.randomUUID(), client);
+    expect(quote).toMatchObject({ taxStatus: "calculated", taxCents: 100, totalCents: 9100 });
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).variables.input.lineItems).toEqual([
+      { numberOfUnits: 2, productVariantTaxability: { productVariantId: "beer-item" }, pricePerUnitExcludingTaxes: { value: "36.00", currency: "USD" } },
+      { numberOfUnits: 1, productVariantTaxability: { productVariantId: "fee-item" }, pricePerUnitExcludingTaxes: { value: "18.00", currency: "USD" } },
+    ]);
+    sql(`update qbo_connections set qbo_deposit_item_id='unused-deposit' where id='${connectionId}'`);
+    await expect(runCommand("portal_submit_quote", { quoteId: quote.quoteId }, f.ctx)).resolves.toMatchObject({ order_id: expect.any(String) });
+  });
+
+  it.each(["commit", "rollback"] as const)("serializes a shared mapping %s before submit validation", async (outcome) => {
+    const f = await setup();
+    const { connectionId } = await enableTax(f);
+    const quote = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+    const requestId = crypto.randomUUID();
+    const before = await orderCount(f.brewery.id);
+    const writer = new Client({ connectionString: DB });
+    const applicationName = `qbo-quote-${crypto.randomUUID()}`;
+    const submitter = new Client({ connectionString: DB, application_name: applicationName });
+    await writer.connect(); await submitter.connect();
+    try {
+      await writer.query("begin");
+      await writer.query("update qbo_connections set qbo_beer_sales_item_id='changed-beer' where id=$1", [connectionId]);
+      await submitter.query("begin");
+      await submitter.query("set local role authenticated");
+      await submitter.query("select set_config('request.jwt.claim.sub',$1,true)", [f.ctx.userId]);
+      const submitted = submitter.query("select portal_submit_quote($1,$2,$3,$4,$5)", [
+        f.brewery.id, f.customer.customerId, quote.quoteId, null, requestId,
+      ]).then(value => ({ value, error: null }), error => ({ value: null, error }));
+      await vi.waitFor(() => expect(sql(`select count(*) from pg_stat_activity where application_name='${applicationName}' and wait_event_type='Lock'`)).toEqual(["1"]));
+      await writer.query(outcome);
+      const result = await submitted;
+      if (outcome === "commit") {
+        expect(String(result.error)).toMatch(/review the current quote/);
+        await submitter.query("rollback");
+        expect(await orderCount(f.brewery.id)).toBe(before);
+        const reviewed = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
+        await expect(runCommand("portal_submit_quote", { quoteId: reviewed.quoteId }, f.ctx, { requestId, correlationId: crypto.randomUUID() }))
+          .resolves.toMatchObject({ order_id: expect.any(String) });
+      } else {
+        expect(result.error).toBeNull();
+        await submitter.query("commit");
+        const first = result.value!.rows[0].portal_submit_quote;
+        sql(`update qbo_connections set qbo_beer_sales_item_id='changed-after-submit' where id='${connectionId}'`);
+        expect(await runCommand("portal_submit_quote", { quoteId: quote.quoteId }, f.ctx, { requestId, correlationId: crypto.randomUUID() })).toEqual(first);
+      }
+      expect(await orderCount(f.brewery.id)).toBe(before + 1);
+    } finally {
+      await writer.query("rollback").catch(() => {}); await submitter.query("rollback").catch(() => {});
+      await writer.end(); await submitter.end();
+    }
   });
 
   it.each([
@@ -432,14 +588,14 @@ async function setup() {
 
 async function enableTax(f: {
   brewery: { id: string }; source: { id: string };
-  customer: { customerId: string }; catalog: { skuId: string };
+  customer: { customerId: string };
 }) {
   const realm = `realm-${crypto.randomUUID()}`;
   const connection = await admin.from("qbo_connections").insert({
     brewery_id: f.brewery.id, realm_id: realm, state: "connected", credential_version: 1,
     access_expires_at: new Date(Date.now() - 3600_000).toISOString(),
     granted_scopes: ["com.intuit.quickbooks.accounting", "indirect-tax.tax-calculation.quickbooks"],
-    qbo_deposit_item_id: "deposit-item",
+    qbo_deposit_item_id: "deposit-item", qbo_beer_sales_item_id: "beer-item",
   }).select("id").single();
   expect(connection.error).toBeNull();
   const connectionId = connection.data!.id;
@@ -447,7 +603,6 @@ async function enableTax(f: {
     values('${f.brewery.id}','qbo','${connectionId}','tax-access','tax-refresh',1)`);
   expect((await admin.from("locations").update({ address: "10 Brewery Rd, Town, PA 19000" }).eq("id", f.source.id)).error).toBeNull();
   expect((await admin.from("customers").update({ qbo_customer_id: "customer-item", qbo_realm_id: realm }).eq("id", f.customer.customerId)).error).toBeNull();
-  expect((await admin.from("skus").update({ qbo_item_id: "beer-item", qbo_realm_id: realm }).eq("id", f.catalog.skuId)).error).toBeNull();
   return { connectionId, config: {
     clientId: "client", clientSecret: "secret", redirectUri: "https://mgr.test/qbo",
     apiBaseUrl: "https://sandbox-quickbooks.api.intuit.com", taxApiBaseUrl: "https://qb-sandbox.api.intuit.com/graphql",

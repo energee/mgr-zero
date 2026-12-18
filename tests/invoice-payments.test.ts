@@ -465,17 +465,13 @@ describe("record_invoice_payment and void_invoice_payment", () => {
   });
 });
 
-/** Connects a QuickBooks company and maps the invoice's customer and SKU, so start_qbo_push passes every other check. */
+/** Connects a QuickBooks company with Beer Sales and maps the invoice's customer, so start_qbo_push passes every other check. */
 async function connectBooks(f: Fixture) {
-  await admin.from("qbo_connections").insert({ brewery_id: f.breweryId, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Fixture books", state: "connected" })
+  await admin.from("qbo_connections").insert({ brewery_id: f.breweryId, realm_id: `realm-${crypto.randomUUID()}`, realm_label: "Fixture books", state: "connected", qbo_beer_sales_item_id: "item-24" })
     .throwOnError();
   const { customer_id } = (await admin.from("invoices").select("customer_id").eq("id", f.invoiceId).single().throwOnError()).data!;
-  const { sku_id } = (await admin.from("invoice_lines").select("sku_id").eq("invoice_id", f.invoiceId).single().throwOnError()).data!;
   expect((await f.sales.db.rpc("set_qbo_customer_mapping", {
     p_brewery: f.breweryId, p_customer: customer_id, p_qbo_customer_id: "customer-42", p_request_id: crypto.randomUUID(),
-  })).error).toBeNull();
-  expect((await f.sales.db.rpc("set_qbo_item_mapping", {
-    p_brewery: f.breweryId, p_sku: sku_id!, p_qbo_item_id: "item-24", p_request_id: crypto.randomUUID(),
   })).error).toBeNull();
 }
 
@@ -621,7 +617,7 @@ describe("list_invoices and get_invoice carry the ledger", () => {
   const listRow = async (f: Fixture, ctx: Ctx = f.sales) =>
     ((await runCommand("list_invoices", {}, ctx)) as { rows: ListRow[] }).rows.find(row => row.id === f.invoiceId)!;
   const detail = async (f: Fixture, ctx: Ctx = f.sales) => (await runCommand("get_invoice", { invoiceId: f.invoiceId }, ctx)) as
-    { payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
+    { invoice: Record<string, unknown>; lines: { skus: Record<string, unknown> }[]; payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
 
   it("returns the unvoided sum and every payment, a voided one with its reason, newest received first", async () => {
     const f = await localInvoice();
@@ -634,6 +630,11 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     expect(await listRow(f)).toMatchObject({ local_paid_cents: 2500, has_pending_qbo_push: false, was_pushed_to_qbo: false });
     const read = await detail(f);
     expect(read.localPaidCents).toBe(2500);
+    expect(read.invoice).toMatchObject({ id: f.invoiceId, qbo_invoice_id: null,
+      customers: { id: f.customerId, qbo_customer_id: null, qbo_realm_id: null } });
+    expect(read.lines[0].skus).toMatchObject({ name: "IPA case" });
+    expect(read.lines[0].skus).not.toHaveProperty("qbo_item_id");
+    expect(read.lines[0].skus).not.toHaveProperty("qbo_realm_id");
     expect(read.payments).toEqual([
       { id: mistaken.paymentId, amount_cents: 4000, received_on: "2026-10-20", method: "check", reference: "Check 1001", void: { reason: "Entered twice" } },
       { id: kept.paymentId, amount_cents: 2500, received_on: "2026-10-19", method: "cash", reference: null, void: null },
