@@ -278,6 +278,8 @@ describe("targeted accuracy evidence retry", () => {
       writeFileSync(join(repo, guides[1]), [
         "The page shows your last sync.", "", "Open **Settings → Accounting**.",
         "1. Only the original operator can", "   resume this sync.", "2. Retry after reconnecting.",
+        "3. Saved retries belong to their operator.", "4. A retried sync keeps its invoices.",
+        "5. Retrying does not start another batch.",
       ].join("\n"));
       git(repo, "add", guides[1]);
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -292,6 +294,9 @@ describe("targeted accuracy evidence retry", () => {
         expect.objectContaining({ id: 2, missing: ["missing navigation origin or control"] }),
         expect.objectContaining({ id: 3, missing: ["missing behavior implementation"], diff: expect.arrayContaining(["+   resume this sync."]) }),
         expect.objectContaining({ id: 4, missing: ["missing behavior implementation"] }),
+        expect.objectContaining({ id: 5, missing: ["missing behavior implementation"] }),
+        expect.objectContaining({ id: 6, missing: ["missing behavior implementation"] }),
+        expect.objectContaining({ id: 7, missing: ["missing behavior implementation"] }),
       ]);
       const retry = reviewGuide(repo, 0, "", true);
       expect(retry.stderr).toContain("incomplete after retry");

@@ -57,7 +57,7 @@ function reviewPassages(path: string, hunk: string) {
     const checks: Check[] = [];
     const text = diff.slice(1).join("\n");
     if (text.includes("→")) checks.push("navigation");
-    if (/\b(?:always|never|only|cannot|can['’]t|must|retry)\b/i.test(text)) checks.push("behavior");
+    if (/\b(?:always|never|only|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
     return { diff, checks };
   });
 }
