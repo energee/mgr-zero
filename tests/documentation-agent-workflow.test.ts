@@ -49,7 +49,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
   const input = readFileSync(join(repo, file), "utf8");
   const supported = excerptOnly ? [{ ref: 1 }, { ref: 3 }] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
-    id, verdict: correction ? "incorrect" : "accurate", correction,
+    id, verdict: correction ? "incorrect" : "accurate", correction, checks: [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
@@ -267,8 +267,42 @@ describe("daily documentation triage", () => {
 });
 
 describe("targeted accuracy evidence retry", () => {
+  it("blocks a blanket display approval of a new task and retries only unsupported claims", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-claims-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), [
+        "The page shows your last sync.", "", "Open **Settings → Accounting**.",
+        "1. Only the original operator can", "   resume this sync.", "2. Retry after reconnecting.",
+      ].join("\n"));
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const first = reviewGuide(repo, 0);
+      expect(first.status, first.stderr).toBe(0);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      const remaining = JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"));
+      expect(remaining).toEqual([
+        expect.objectContaining({ id: 2, missing: ["missing navigation origin or control"] }),
+        expect.objectContaining({ id: 3, missing: ["missing behavior implementation"], diff: expect.arrayContaining(["+   resume this sync."]) }),
+        expect.objectContaining({ id: 4, missing: ["missing behavior implementation"] }),
+      ]);
+      const retry = reviewGuide(repo, 0, "", true);
+      expect(retry.stderr).toContain("incomplete after retry");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["accepted", "unsupported", "previous correction", "new correction"] as const)(
-    "rechecks only the unsupported hunk and gates the full staged patch: %s", outcome => {
+    "rechecks only the unsupported passage and gates the full staged patch: %s", outcome => {
       const root = mkdtempSync(join(tmpdir(), "guide-accuracy-"));
       try {
         const repo = join(root, "repo");
@@ -278,10 +312,10 @@ describe("targeted accuracy evidence retry", () => {
         mkdirSync(join(repo, "lib"));
         writeFileSync(join(repo, "lib/channels.ts"), "export const channelName = 'Sale channels';\nconst password = 'not-for-review';\n");
         const page = join(repo, guides[1]);
-        writeFileSync(page, "Old heading\nKept\nOld control\n");
+        writeFileSync(page, "Old heading\nOld control\n");
         git(repo, "add", ".");
         const baseline = git(repo, "write-tree");
-        writeFileSync(page, "Corrected heading\nKept\nCorrected control\n");
+        writeFileSync(page, "- Corrected heading\n- Corrected control\n");
         git(repo, "add", ".");
         const output = join(root, "output");
         const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -316,8 +350,8 @@ describe("targeted accuracy evidence retry", () => {
         expect(existsSync(patch)).toBe(outcome === "accepted");
         if (outcome === "accepted") {
           const diff = readFileSync(patch, "utf8");
-          expect(diff).toContain("+Corrected heading");
-          expect(diff).toContain("+Corrected control");
+          expect(diff).toContain("+- Corrected heading");
+          expect(diff).toContain("+- Corrected control");
           expect(diff).not.toContain(".docs-guide-review.json");
         } else if (outcome === "unsupported") {
           expect(last.stderr).toContain("incomplete after retry");
