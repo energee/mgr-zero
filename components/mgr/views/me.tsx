@@ -9,7 +9,7 @@ import { ThemeToggle } from "@/components/mgr/theme-toggle";
 import { navAbout } from "@/lib/mgr/nav";
 import type { MeViewModel } from "@/lib/mgr/me-view";
 
-export function MeView({ model, footer, switchAction, chatHref, agentsHref, units }: {
+export function MeView({ model, footer, switchAction, chatHref, agentsHref, hideAgents = false, units }: {
   model: MeViewModel;
   footer?: ReactNode;
   switchAction?: (formData: FormData) => void | Promise<void>;
@@ -17,6 +17,7 @@ export function MeView({ model, footer, switchAction, chatHref, agentsHref, unit
   chatHref?: string;
   /** Agent settings destination. */
   agentsHref?: string;
+  hideAgents?: boolean;
   /** Live: GravityUnitForm part="mine", or null when its read failed. */
   units?: ReactNode;
 }) {
@@ -37,7 +38,7 @@ export function MeView({ model, footer, switchAction, chatHref, agentsHref, unit
         brewery.current ? "ok" : "",
       )}</Fragment>)}
       {E.nav("Chat", navAbout("Chat"), "", SlackMark, chatHref)}
-      {E.nav("Agents", navAbout("Agents"), "", BotIcon, agentsHref)}
+      {!hideAgents && E.nav("Agents", navAbout("Agents"), "", BotIcon, agentsHref)}
       {units !== undefined ? units : model.units && <GravityUnitControls model={model.units} part="mine" />}
       <ThemeToggle />
       {E.sp()}

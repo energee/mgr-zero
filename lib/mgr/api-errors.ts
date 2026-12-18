@@ -40,7 +40,7 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Choose a different channel name, or edit the existing channel. Send the corrected input with a new requestId." },
   { code: "stale_plan", status: 409, meaning: "The packaging material plan changed after `get_packaging_close_plan`; `close_packaging_run` wrote nothing.",
     remedy: "Call `get_packaging_close_plan` again, review the actuals, and close with the new `planRevision` and a new requestId." },
-  { code: "context_changed", status: 409, meaning: "The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation.",
+  { code: "context_changed", status: 409, meaning: "The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation, or the Switch user session ended or changed.",
     remedy: "Return to the original signed-in context to retry the unchanged action; otherwise review the current state before starting a new request." },
   { code: "request_too_large", status: 413, meaning: "The JSON request body exceeded the 8 MiB transport limit.",
     remedy: "Send a smaller batch. CSV imports still allow up to 5,000 rows, but unusually large string cells may require splitting the file." },

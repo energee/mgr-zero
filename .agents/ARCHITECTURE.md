@@ -239,7 +239,7 @@ a gap to close, not a convention to trust.
    reviewed list of volatile functions with no ledger claim.
 4. **`createAdminClient()` is restricted to `lib/supabase/integration-tokens.ts`,
    `lib/supabase/invites.ts`, `lib/supabase/provision.ts`, `lib/supabase/public-menu.ts`,
-   `lib/supabase/cola-label-images.ts`,
+   `lib/supabase/cola-label-images.ts`, `lib/auth/masquerade.ts`,
    `lib/chat/jobs.ts`, `lib/email/jobs.ts`, and `lib/retention/jobs.ts`.**
    The token boundary is the sole credential path: each operation admits only its named roles,
    proves the concrete connection is visible through `ctx.db`, then passes the
@@ -275,6 +275,10 @@ a gap to close, not a convention to trust.
    never `from("chat_installations")`, never ordinary domain commands, and
    never mints a user token. Those activate/find RPCs are not granted to
    `authenticated` and must not trust a caller `token_store_key`.
+   `lib/auth/masquerade.ts` may use the service client only for `start_masquerade`.
+   The database rechecks the operator and live Auth session. The PostgREST
+   pre-request hook applies the target identity to the authenticated role
+   for one transaction. No target Auth token is issued.
    `lib/supabase/provision.ts` may call only `provision_brewery`, which is
    `service_role` only (#467): the pre-tenant command refuses a dedicated
    deployment (`MGR_DEDICATED=1`, which the database cannot read), then passes

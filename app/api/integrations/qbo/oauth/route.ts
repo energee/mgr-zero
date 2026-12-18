@@ -5,8 +5,12 @@ import { completeQboOAuth, qboConfig, QboOAuthClient } from "@/lib/qbo";
 import { claimQboOAuth, completeQboOAuthStore, failQboOAuth, holdQboOAuthTokens, qboOAuthExchangeState, qboRealmInUse } from "@/lib/supabase/integration-tokens";
 import { getActiveBrewery } from "@/lib/brewery";
 import { integrationFailureCause } from "@/lib/integration-failure";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
 export async function GET(request: Request) {
+  if (await hasMasquerade()) {
+    return new Response("Exit Switch user before connecting an integration.", { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   const destination = new URL("/settings/accounting", request.url);
   let stage = "oauth_config";
   try {

@@ -19,6 +19,9 @@ import {
   type SlackOAuthPort,
 } from "@/lib/chat/oauth";
 
+// The callback configuration test calls its handler outside a Next request.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+
 const sdkRole = "chat_oauth_test";
 beforeAll(() => {
   expect(new URL(DB).port).toBe("54352");

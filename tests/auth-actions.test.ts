@@ -5,7 +5,7 @@ const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.
 const redirect = vi.hoisted(() => vi.fn((path: string): never => { throw new Error(`redirect:${path}`); }));
 const verifyCurrentPassword = vi.hoisted(() => vi.fn());
 const memberships = vi.hoisted(() => ({ staff: [{}] as unknown[], customer: [] as unknown[] }));
-const cookieStore = vi.hoisted(() => ({ set: vi.fn() }));
+const cookieStore = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn(() => undefined) }));
 const pendingInvitations = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 vi.mock("@/lib/commands/registry", async (original) => ({
   ...await original<typeof Registry>(),

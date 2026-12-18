@@ -14,6 +14,7 @@ import { sidebarOpenFromCookie } from "@/lib/mgr/sidebar-state";
 import { BreweryProvider } from "@/lib/brewery-provider";
 import { AppShell } from "@/components/mgr/app-shell";
 import { MeSheet, MeSheetActions } from "@/components/mgr/me-sheet";
+import { MasqueradeBanner } from "@/components/mgr/masquerade-controls";
 import { MeView } from "@/components/mgr/views/me";
 import { navFor, shippedNav, STAFF_NAV } from "@/lib/mgr/nav";
 import { SearchCacheProvider, SearchSheet } from "@/components/mgr/search-palette";
@@ -38,6 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           brand={brewery.name}
           items={navFor(shippedNav(STAFF_NAV), brewery.roles)}
           sidebarOpen={sidebarOpen}
+          banner={identity?.masquerade && <MasqueradeBanner email={identity.email ?? identity.userId} scope={brewery.name} expiresAt={identity.masquerade.expiresAt} />}
           composer={<Composer key={`${identity!.userId}:${brewery.id}:${roleScope}`} roles={brewery.roles} chatConfigured={isChatConfigured()} askMgr={identity!.superadmin} />}
           headerRight={
             <>
@@ -52,8 +54,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   switchAction={switchBrewery}
                   chatHref="/settings/chat"
                   agentsHref="/settings/agents"
+                  hideAgents={Boolean(identity?.masquerade)}
                   units={<GravityUnitForm part="mine" brewery={brewery.gravityUnit} mine={brewery.myGravityUnit} />}
-                  footer={<MeSheetActions guide="/docs/staff-guide" />}
+                  footer={<MeSheetActions guide="/docs/staff-guide" canMasquerade={identity?.canMasquerade} masquerading={Boolean(identity?.masquerade)} />}
                 />
               </MeSheet>
             </>

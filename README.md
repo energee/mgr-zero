@@ -225,6 +225,24 @@ locked npm tarball; do not trust or manually run its postinstall download hook.
 bun run dev   # main checkout: http://localhost:3000; a worktree: its fixed port (scripts/dev.sh)
 ```
 
+### Platform operator
+
+**Switch user** requires a confirmed `ted@lolev.beer` Auth account with
+server-managed `app_metadata.superadmin: true`. The migration grants this to
+the existing confirmed account only. If it is absent, provision and confirm
+that account through Auth before setting the flag in the Admin API. Neither
+signing up with the address nor editing user metadata grants access. Sign out
+and back in after granting access. Remove the flag and revoke the operator's
+Auth sessions to withdraw access.
+
+The PostgREST pre-request hook must be `mgr_gateway.apply_masquerade`.
+The migration refuses to replace a different hook. Verify switching with
+a non-admin staff member and a buyer after deployment. The server checks for
+the hook on every switched request. A missing or expired session cannot fall
+back to the operator. For an audit, join `private.masquerade_sessions.id`
+to `private.masquerade_commands.session_id`. Commands are attempts, not proof
+of completion. Match `request_id` to the operation's own record for the outcome.
+
 ## Tests
 
 ```bash

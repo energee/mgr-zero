@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const callbacks = vi.hoisted(() => ({ origin: vi.fn(), complete: vi.fn(), server: vi.fn(), port: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/chat/oauth", () => ({
   slackAppOrigin: callbacks.origin,
   slackRedirectUri: () => "https://mgr.test/api/chat/slack/oauth",
