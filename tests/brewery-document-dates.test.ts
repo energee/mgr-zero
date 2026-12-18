@@ -65,13 +65,11 @@ it("dates shipment dollars, due date and QuickBooks on the same local day as rem
   expect(sql(`select count(*) from private.destination_state_facts('${f.brewery.id}', '${f.utcDay}', '${f.utcDay}')`, true)).toEqual(["0"]);
 
   const connection = await ins("qbo_connections", { brewery_id: f.brewery.id,
-    realm_id: `realm-${crypto.randomUUID()}`, state: "connected" });
+    realm_id: `realm-${crypto.randomUUID()}`, state: "connected", qbo_beer_sales_item_id: "item-local" });
   sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token)
     values('${f.brewery.id}','qbo','${connection.id}','local-test-access','local-test-refresh')`);
   expect((await f.ctx.db.rpc("set_qbo_customer_mapping", { p_brewery: f.brewery.id,
     p_customer: shipped.customerId, p_qbo_customer_id: "customer-local", p_request_id: crypto.randomUUID() })).error).toBeNull();
-  expect((await f.ctx.db.rpc("set_qbo_item_mapping", { p_brewery: f.brewery.id,
-    p_sku: shipped.skuId, p_qbo_item_id: "item-local", p_request_id: crypto.randomUUID() })).error).toBeNull();
   expect((await f.ctx.db.rpc("start_qbo_push", { p_brewery: f.brewery.id, p_invoice: shipped.invoiceId!,
     p_new_attempt_reason: null, p_request_id: crypto.randomUUID() })).error).toBeNull();
   expect(sql(`select (request_body::jsonb->>'TxnDate') || '|' || (request_body::jsonb->>'DueDate')

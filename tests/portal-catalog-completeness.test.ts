@@ -48,7 +48,7 @@ describe("complete buyer catalog", () => {
     const rows = await runCommand("portal_catalog", {}, buyer) as CatalogRow[];
     expect(rows.map(row => row.skuId)).toEqual([releaseSkuId, ...stockSkuIds]);
     expect(rows.filter(row => row.skuId !== releaseSkuId).every(row => row.badge === "out" && row.releases.length === 0)).toBe(true);
-    expect(rows.every(row => row.unitPriceCents === 3600 && !("qty" in row) && !("qbo_item_id" in row))).toBe(true);
+    expect(rows.every(row => row.unitPriceCents === 3600 && !("qty" in row))).toBe(true);
     const releases = rows.find(row => row.skuId === releaseSkuId)!;
     expect(releases.badge).toBeNull();
     expect(releases.releases.map(row => row.releaseId)).toEqual(releaseIds);

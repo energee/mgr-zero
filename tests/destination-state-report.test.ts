@@ -68,17 +68,22 @@ it("counts invoice money once across shipment sources and keeps credits separate
   const physicalBeforeSync = sql(`select id || ':' || qty from public.inventory_movements where brewery_id='${brewery.id}' order by id`);
   // Push the real $36 credit; only the provider's HTTP transport is simulated.
   const realm = `realm-${crypto.randomUUID()}`;
-  const connection = await ins("qbo_connections", { brewery_id: brewery.id, realm_id: realm, state: "connected" });
+  const connection = await ins("qbo_connections", { brewery_id: brewery.id, realm_id: realm, state: "connected", qbo_beer_sales_item_id: "beer" });
   sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token)
     values('${brewery.id}','qbo','${connection.id}','access-secret','refresh-secret')`);
   expect((await ctx.db.rpc("set_qbo_customer_mapping", { p_brewery: brewery.id, p_customer: customer.customerId, p_qbo_customer_id: "customer", p_request_id: crypto.randomUUID() })).error).toBeNull();
-  expect((await ctx.db.rpc("set_qbo_item_mapping", { p_brewery: brewery.id, p_sku: skuId, p_qbo_item_id: "beer", p_request_id: crypto.randomUUID() })).error).toBeNull();
-  const transport = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify({ CreditMemo: { Id: "credit-36", SyncToken: "0", TotalAmt: 36, RemainingCredit: 36 } })));
+  const transport = vi.fn<typeof globalThis.fetch>().mockImplementation(async url => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/preferences")) return new Response(JSON.stringify({ Preferences: { TaxPrefs: { UsingSalesTax: false } } }));
+    if (path.endsWith("/item/beer")) return new Response(JSON.stringify({ Item: { Id: "beer", Type: "NonInventory", Taxable: true, Active: true } }));
+    if (path.endsWith("/customer/customer")) return new Response(JSON.stringify({ Customer: { Id: "customer", Taxable: false, Active: true } }));
+    return new Response(JSON.stringify({ CreditMemo: { Id: "credit-36", SyncToken: "0", TotalAmt: 36, RemainingCredit: 36 } }));
+  });
   const client = new QboOAuthClient({ clientId: "client", clientSecret: "secret", redirectUri: "https://mgr.test/oauth", apiBaseUrl: "https://sandbox-quickbooks.api.intuit.com" }, transport);
   await expect(pushInvoiceToQbo(ctx, credit.id, crypto.randomUUID(), client)).resolves.toMatchObject({ status: "pushed" });
   transport.mockResolvedValue(new Response(null, { status: 404 }));
   expect(await syncQboInvoices(ctx, crypto.randomUUID(), client)).toMatchObject({ synced: 1, deleted: 1 });
-  expect(String(transport.mock.calls[1][0])).toContain("/creditmemo/credit-36?");
+  expect(String(transport.mock.calls.at(-1)![0])).toContain("/creditmemo/credit-36?");
   expect(sql(`select amount_cents from public.invoice_lines where invoice_id='${credit.id}'`)).toEqual(["-3600"]);
   const afterDeletion = await runCommand("generate_compliance_report", period, ctx) as import("../lib/commands/compliance").Report;
   expect(destinationStateTotals(afterDeletion.figures.stateTransactions!)[0]).toMatchObject({ invoicedCents: 28800, creditedCents: 0, salesCents: 28800, volumeBbl: 4.5, returnedBbl: 0.5 });

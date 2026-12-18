@@ -81,6 +81,25 @@ quantities match.
 
 `sync_qbo_payments` freezes each pushed document's Invoice or CreditMemo type and current-company identity. It reads the matching QuickBooks endpoint and applies the entire observed batch atomically. A confirmed missing credit memo becomes deleted; current state-report facts and exports then exclude its money without changing original local amounts, physical return movements, or filed snapshots. Deleted deposit refunds also stop reducing current keg-deposit balances without changing physical keg-return events. An explicit successful recreation makes the original credit money count again; filed snapshots remain immutable. Optional provider RemainingCredit is validated but is not stored as an invoice balance. Credit balances never count as invoice cash or prove payment or voiding. Uncertain or malformed provider responses leave the request unresolved for exact retry. Legacy invoice-only batches retain their exact target set on replay.
 
+`push_invoice_to_qbo` uses the company's Beer Sales item for every beer line
+without combining descriptions or prices. Deposits and one-way fees use their
+own items. Before a new push, call `get_qbo_invoice_tax` with `invoiceId`
+and the same `newAttemptReason`, if applicable. This does not start an attempt.
+If `rates` is absent, display `message` and omit `salesTax`. Customer
+exemptions come from QuickBooks. A credit uses the original sale's saved
+treatment when available.
+
+When `rates` is present, pass its `realmId` and `customerRef` and the chosen
+`options` entry's `value` as `salesTax.code` inside `salesTax`. Do not send
+a percentage or amount. Use `automatic` only when offered; it requires a
+complete ship-to address. Automatic-tax companies require an explicit choice
+for taxable sales. On manual tax, omitting the choice uses the taxable
+customer's default QuickBooks code if configured. A successful push with
+`taxWarning` has already created the document. Review it before sending.
+After a setup rejection, correct the problem and use
+`newAttemptReason: "corrected"` with a new request ID. An uncertain push must instead reuse the
+original request; MGR checks the saved document before sending it again.
+
 `get_order_cogs` reads one order's cost and margin. Amounts are in cents.
 `cost_cents` is the frozen packaging-close cost of the lots shipped, less units
 returned. `revenue_cents` is the order-line price times units shipped less
@@ -393,6 +412,24 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_order_ship_sources", "input": { "orderId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## get_qbo_invoice_tax [#get_qbo_invoice_tax]
+
+`query` · admin, sales
+
+Check QuickBooks tax treatment before a new push. Returns a message and, for taxable sales, the available sales tax choices. Does not start a push.
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `invoiceId` | uuid | yes |
+| `newAttemptReason` | corrected or remote_deleted | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_qbo_invoice_tax", "input": { "invoiceId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_invoice_questions [#list_invoice_questions]
 
 `query` · admin, sales
@@ -500,6 +537,7 @@ Push a frozen local invoice or credit memo to the current QuickBooks company wit
 | --- | --- | --- |
 | `invoiceId` | uuid | yes |
 | `newAttemptReason` | corrected or remote_deleted | no |
+| `salesTax` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

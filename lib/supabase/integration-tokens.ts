@@ -6,7 +6,7 @@ import { isUuid } from "@/lib/uuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { MATERIAL_CATEGORIES } from "@/lib/mgr/enums";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
-import type { QboTokens, QboTaxInput } from "@/lib/qbo";
+import type { QboTokens, QboTaxInput, QboTaxDecision } from "@/lib/qbo";
 import type { SuggestionOutcomes, TypeSafeKeyStatus } from "@/lib/mgr/settings-view";
 
 export type IntegrationProvider = "qbo" | "square";
@@ -646,19 +646,34 @@ export async function releaseQboTokenRefresh(ctx: Ctx, connectionId: string, lea
   if (error) throw new Error("QuickBooks refresh lease could not be released");
 }
 
+/** Only the server may attest that a live QuickBooks read verified this item, so the
+ *  RPC is service-role only; it checks the actor's Admin role again itself. */
+export async function saveQboBeerSalesMapping(ctx: Ctx, connectionId: string, qboItemId: string, requestId: string, verified: boolean) {
+  if (!hasAnyRole(ctx.roles, ["admin"])) throw new CommandError("permission denied: brewery admin required", 403);
+  const { data, error } = await createAdminClient().rpc("set_qbo_beer_sales_mapping", {
+    p_brewery: ctx.breweryId, p_connection: connectionId, p_actor: ctx.userId,
+    p_qbo_item_id: qboItemId, p_request_id: requestId, p_verified: verified,
+  });
+  if (error?.code === "MG409") throw new CommandError(error.message, 409, "conflict");
+  if (error?.code === "42501") throw new CommandError("permission denied: brewery admin required", 403);
+  if (error) throw new Error("QuickBooks Beer Sales mapping could not be saved");
+  return data as { connectionId: string; qboItemId: string } | null;
+}
+
 export async function getQboHealth(ctx: Ctx) {
   requireIntegrationRole(ctx);
   const { data, error } = await ctx.db.from("qbo_connections")
-    .select("id,realm_id,realm_label,state,remote_revocation_state,last_error,access_expires_at,refresh_expires_at,refresh_hard_expires_at,qbo_deposit_item_id,qbo_one_way_fee_item_id,qbo_purchase_account_id,allow_online_ach_payment,allow_online_credit_card_payment")
+    .select("id,realm_id,realm_label,state,remote_revocation_state,last_error,access_expires_at,refresh_expires_at,refresh_hard_expires_at,qbo_beer_sales_item_id,qbo_deposit_item_id,qbo_one_way_fee_item_id,qbo_purchase_account_id,allow_online_ach_payment,allow_online_credit_card_payment")
     .eq("brewery_id", ctx.breweryId).maybeSingle();
   if (error) throw new Error("QuickBooks health is unavailable");
-  if (!data) return { connected: false, state: "disconnected" as const, realmLabel: null, lastError: null };
+  if (!data) return { connected: false, connectionId: null, beerSalesItemId: null, state: "disconnected" as const, realmLabel: null, lastError: null };
   return {
     connected: data.state === "connected", connectionId: data.id as string,
     state: data.state as "connected" | "disconnected" | "recovery_required", realmId: data.realm_id as string,
     realmLabel: data.realm_label as string | null, remoteRevocationState: data.remote_revocation_state as string,
     lastError: data.last_error as string | null, accessExpiresAt: data.access_expires_at as string | null,
     refreshExpiresAt: data.refresh_expires_at as string | null, refreshHardExpiresAt: data.refresh_hard_expires_at as string | null,
+    beerSalesItemId: data.qbo_beer_sales_item_id as string | null,
     depositItemId: data.qbo_deposit_item_id as string | null,
     oneWayFeeItemId: data.qbo_one_way_fee_item_id as string | null,
     purchaseAccountId: data.qbo_purchase_account_id as string | null,
@@ -690,6 +705,20 @@ export async function disconnectQbo(ctx: Ctx, connectionId: string, revoke: (tok
   });
   if (finishError || !finished || typeof finished !== "object") throw new Error("QuickBooks disconnect reconciliation failed");
   return finished as { disconnected: true; remoteRevocationState: "confirmed" | "unresolved" };
+}
+
+export async function freezeQboPushTax(ctx: Ctx, pushId: string, decision: QboTaxDecision | string) {
+  const tax = typeof decision === "string" ? null : decision;
+  const { data, error } = await createAdminClient().rpc("freeze_qbo_push_tax", {
+    p_brewery: ctx.breweryId, p_push: pushId, p_actor: ctx.userId,
+    p_tax_code: tax?.code ?? null, p_beer_taxable: tax?.beer ?? false, p_fee_taxable: tax?.fee ?? false,
+    p_error: typeof decision === "string" ? decision : null,
+  });
+  if (error?.code === "MG409") throw new CommandError(error.message, 409, "conflict");
+  if (error) throw new Error("QuickBooks tax confirmation failed");
+  if (typeof decision === "string") throw new CommandError(decision, 400);
+  if (!data) throw new Error("QuickBooks tax confirmation failed");
+  return data as { requestBody: string; providerRequestId: string };
 }
 
 export async function finishQboPush(ctx: Ctx, input: {

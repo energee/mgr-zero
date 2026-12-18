@@ -22,15 +22,22 @@ describe("Invoice accounting actions", () => {
     expect(html).not.toContain("Confirm write-off");
   });
 
+  it("names credit memo recovery actions as credit memos", () => {
+    const html = htmlOf(createElement(InvoiceAccountingActionsView, { invoiceLabel: "CM-42", kind: "credit_memo", actions: ["corrected_push", "repush"] }));
+    expect(html).toContain("Push corrected credit memo");
+    expect(html).toContain("Re-push deleted credit memo");
+    expect(html).not.toContain("deleted invoice");
+  });
+
   it("offers no accounting writes for read-only roles", () => {
     const { actions } = qboInvoicePresentation({ kind: "invoice", roles: ["warehouse"], connected: true, syncStatus: "pending", localPaidCents: 0 });
     expect(htmlOf(createElement(InvoiceAccountingActionsView, { invoiceLabel: "INV-42", actions }))).not.toMatch(/<button|<a\b/);
   });
 
   it.each([
-    ["push", "frozen invoice details", "Confirm push"],
+    ["push", "frozen document details", "Confirm push"],
     ["retry", "exact saved request", "Confirm exact retry"],
-    ["corrected_push", "rejected mapping was fixed", "Confirm corrected push"],
+    ["corrected_push", "Check the mapping and sales tax", "Confirm corrected push"],
     ["repush", "prior QuickBooks document was deleted", "Confirm re-push"],
   ] satisfies [QboRemoteCreateAction, string, string][])("explains and confirms %s without sending when opened", (action, detail, label) => {
     const confirm = vi.fn();
@@ -42,6 +49,23 @@ describe("Invoice accounting actions", () => {
     expect(confirm).not.toHaveBeenCalled();
     view.props.children[2].props.children.props.onClick();
     expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it("blocks an unreviewed tax choice but never asks an exempt customer to choose a rate", () => {
+    const tax = { loading: false, code: "", onChange: vi.fn() };
+    const props = { action: "push" as const, invoiceLabel: "INV-42" };
+    const preview = { message: "Choose sales tax.", rates: { realmId: "books", customerRef: "42",
+      options: [{ value: "1", label: "County" }, { value: "automatic", label: "Automatic calculation" }] } };
+    const render = (field: NonNullable<Parameters<typeof PushInvoiceView>[0]["tax"]>) =>
+      htmlOf(createElement(PushInvoiceView, { ...props, tax: field }));
+    expect(render({ ...tax, preview: null, loading: true })).toMatch(/disabled=""[^>]*>Confirm push/);
+    expect(render({ ...tax, preview })).toMatch(/disabled=""[^>]*>Confirm push/);
+    const selected = render({ ...tax, preview, code: "1" });
+    expect(selected).toContain("County");
+    expect(selected).not.toMatch(/disabled=""[^>]*>Confirm push/);
+    const exempt = render({ ...tax, preview: { message: "Tax-exempt in QuickBooks." } });
+    expect(exempt).toContain("Tax-exempt in QuickBooks.");
+    expect(exempt).not.toMatch(/combobox|disabled=""/);
   });
 
   it("keeps failed push feedback visible and disables confirmation while sending", () => {

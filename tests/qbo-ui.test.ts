@@ -7,6 +7,39 @@ describe("QuickBooks invoice presentation", () => {
       .toEqual({ detail: "push result unknown · retry uses the same request", actions: ["retry"] });
   });
 
+  it.each(["invoice", "credit_memo"] as const)("keeps exact retry ahead of changed mappings for a %s", kind => {
+    for (const syncStatus of ["pending", "push_failed"] as const) {
+      expect(qboInvoicePresentation({ kind, roles: ["sales"], connected: true, syncStatus, localPaidCents: 0, hasPendingPush: true, missingMappings: true, canFixMappings: false }))
+        .toEqual({ detail: "push result unknown · retry uses the same request", actions: ["retry"] });
+    }
+  });
+
+  it.each(["invoice", "credit_memo"] as const)("offers one mapping action before a new or corrected %s", kind => {
+    for (const syncStatus of ["pending", "push_failed"] as const) {
+      expect(qboInvoicePresentation({ kind, roles: ["sales"], connected: true, syncStatus, localPaidCents: 0, missingMappings: true }).actions)
+        .toEqual(["fix_mapping"]);
+    }
+  });
+
+  it("shows Sales guidance rather than a repair action when only Admin can fix the missing items", () => {
+    expect(qboInvoicePresentation({ kind: "credit_memo", roles: ["sales"], connected: true, syncStatus: "pending", localPaidCents: 0, missingMappings: true, canFixMappings: false }))
+      .toEqual({ detail: "mapping required before push", actions: [], showMappings: true });
+    expect(qboInvoicePresentation({ kind: "invoice", roles: ["sales"], connected: true, syncStatus: "pending", localPaidCents: 0, missingMappings: true, canFixMappings: true }).actions)
+      .toEqual(["fix_mapping"]);
+  });
+
+  it("does not offer recreation until today's mappings are complete", () => {
+    expect(qboInvoicePresentation({ kind: "invoice", roles: ["admin"], connected: true, syncStatus: "pushed", localPaidCents: 0, remoteState: "deleted", missingMappings: true }).actions)
+      .toEqual(["fix_mapping", "write_off"]);
+  });
+
+  it("keeps a deleted document's unfinished recreation on exact retry, never a second recreation", () => {
+    expect(qboInvoicePresentation({ kind: "invoice", roles: ["admin"], connected: true, syncStatus: "pending", remoteState: "deleted", localPaidCents: 0, hasPendingPush: true, missingMappings: true }))
+      .toEqual({ detail: "push result unknown · retry uses the same request", actions: ["retry"] });
+    expect(qboInvoicePresentation({ kind: "credit_memo", roles: ["sales"], connected: false, syncStatus: "push_failed", localPaidCents: 0, hasPendingPush: true, missingMappings: true }))
+      .toEqual({ detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] });
+  });
+
   it("requires a corrected attempt after a definitive mapping failure", () => {
     expect(qboInvoicePresentation({ kind: "invoice", roles: ["sales"], connected: true, syncStatus: "push_failed", localPaidCents: 0, syncError: "QuickBooks item mapping required" }))
       .toEqual({ detail: "push failed · QuickBooks item mapping required", actions: ["fix_mapping", "corrected_push"] });

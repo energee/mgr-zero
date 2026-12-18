@@ -1,4 +1,4 @@
-// tests/qbo-unmapped-lists.test.ts — list_customers, list_skus and list_vendors
+// tests/qbo-unmapped-lists.test.ts — list_customers and list_vendors
 // take `unmapped`: only rows with no QuickBooks id in the connected company
 // (#1515). Database-backed: the predicate runs in the query, not the page.
 import { beforeAll, describe, expect, it } from "vitest";
@@ -21,9 +21,8 @@ beforeAll(async () => {
   await seedCustomer(breweryId, { name: "New bar" });
   sql(`update public.customers set qbo_customer_id = '1', qbo_realm_id = '${realm}' where id = '${mapped.customerId}'`);
   sql(`update public.customers set qbo_customer_id = '2', qbo_realm_id = 'old-realm' where id = '${stale.customerId}'`);
-  const sku = await seedCatalog(breweryId, { product: "Pils", sku: "Pils case" });
+  await seedCatalog(breweryId, { product: "Pils", sku: "Pils case" });
   await seedCatalog(breweryId, { product: "Stout", sku: "Stout case" });
-  sql(`update public.skus set qbo_item_id = '7', qbo_realm_id = '${realm}' where id = '${sku.skuId}'`);
   await admin.from("vendors").insert([
     { brewery_id: breweryId, name: "Fieldstone Malt", qbo_vendor_id: "5", qbo_realm_id: realm },
     { brewery_id: breweryId, name: "Hop Farm" },
@@ -33,7 +32,6 @@ beforeAll(async () => {
 describe("unmapped QuickBooks lists (#1515)", () => {
   it("keeps only rows with no id in the connected company", async () => {
     expect(names(await runCommand("list_customers", { unmapped: true }, owner))).toEqual(["New bar", "Old company bar"]);
-    expect(names(await runCommand("list_skus", { unmapped: true }, owner))).toEqual(["Stout case"]);
     expect(names(await runCommand("list_vendors", { unmapped: true }, owner))).toEqual(["Hop Farm"]);
     expect(names(await runCommand("list_customers", {}, owner))).toHaveLength(3);
   });
@@ -45,7 +43,18 @@ describe("unmapped QuickBooks lists (#1515)", () => {
 
   it("is refused to a role that cannot read the QuickBooks connection", async () => {
     const warehouse = await makeStaffCtx(breweryId, "warehouse");
-    await expect(runCommand("list_skus", { unmapped: true }, warehouse)).rejects.toThrow(/permission denied/);
+    await expect(runCommand("list_customers", { unmapped: true }, warehouse)).rejects.toThrow(/permission denied/);
+    await expect(runCommand("list_vendors", { unmapped: true }, warehouse)).rejects.toThrow(/permission denied/);
+  });
+
+  it("lists every SKU without accounting fields for warehouse staff", async () => {
+    const warehouse = await makeStaffCtx(breweryId, "warehouse");
+    const skus = await runCommand("list_skus", {}, warehouse) as Record<string, unknown>[];
+    expect(names(skus)).toEqual(["Pils case", "Stout case"]);
+    for (const sku of skus) {
+      expect(sku).not.toHaveProperty("qbo_item_id");
+      expect(sku).not.toHaveProperty("qbo_realm_id");
+    }
   });
 
   it("treats every row as unmapped when no company is connected", async () => {
