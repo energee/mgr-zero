@@ -36,7 +36,7 @@ describe("guide accuracy review", () => {
   const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
   const checklist = read(".docs-guide-review.json", "private changes");
   const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
-  const row = { id: 1, verdict: "accurate", evidence: [{ path: renderer, quote }], correction: "" };
+  const row = { id: 1, verdict: "accurate", checks: [], evidence: [{ path: renderer, quote }], correction: "" };
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
   function check(reviews: unknown[], messages = reads, is_error = false) {
@@ -67,6 +67,32 @@ describe("guide accuracy review", () => {
       .toEqual(["quote mismatch"]);
     expect(check([{ ...row, evidence: [] }, other]).outstanding.get(1)?.missing).toContain("missing evidence");
     expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+
+  it("requires separate forward navigation and implementation evidence for an action", () => {
+    const action = { ...row, checks: ["navigation", "behavior"] };
+    const control = { path: renderer, quote: 'E.nav("Sale channels")' };
+    const owner = { path: "lib/commands/catalog.ts", quote: 'roles: ["admin"]' };
+    const messages = [...reads, ...read(renderer, control.quote), ...read(owner.path, owner.quote)];
+    const duplicate = { ...row.evidence[0], path: `./${renderer}:97` };
+    const onlyHeading = check([{ ...action, evidence: [...row.evidence, duplicate] }, other], messages);
+    expect(onlyHeading.outstanding.get(1)?.missing).toEqual(["missing navigation origin or control", "missing behavior implementation"]);
+    const evidence = [...row.evidence, control];
+    for (const path of ["tests/catalog.test.ts", "docs/guide.md", "components/mgr/views/another.tsx"]) {
+      const review = { ...action, evidence: [...evidence, { ...owner, path }] };
+      expect(check([review, other], [...messages, ...read(path, owner.quote)]).outstanding.get(1)?.missing)
+        .toEqual(["missing behavior implementation"]);
+    }
+    for (const path of [owner.path, "supabase/migrations/20260910120847_deploy_current_schema.sql"]) {
+      const review = { ...action, evidence: [...evidence, { ...owner, path }] };
+      expect(check([review, other], [...messages, ...read(path, owner.quote)]).outstanding.size).toBe(0);
+    }
+  });
+
+  it("does not allow a retry to drop an earlier behavior check", () => {
+    const retry = [{ ...changes[0], checks: ["behavior" as const] }];
+    const transcript = auditTranscript([...reads, { ...result(), structured_output: { reviews: [row] } }]);
+    expect(accuracyFindings(retry, transcript, true).outstanding.get(1)?.missing).toEqual(["missing behavior implementation"]);
   });
 
   it("confines supplied evidence to the exact retry read, change and source path", () => {

@@ -188,11 +188,17 @@ on the proposed merge.
 After those tests pass, a separate read-only Sonnet review at high effort
 checks only new guide changes against current implementation. The writer
 stays at medium effort. No changes means no extra review call. The reviewer
-must cover each changed passage, including deletions. For staff and portal
-instructions it must cite a rendering component. For navigation it checks
-both the parent heading and the control. The verifier matches quoted
-evidence to successful source reads. Missing, incomplete or unsupported
-reviews block publication; a successful review is not a guarantee of accuracy.
+must cover each changed passage, including deletions. Staff and portal
+paragraphs, list steps and table rows get separate verdicts even when
+added together. Each guide verdict needs rendering evidence. Explicit arrow
+paths trigger a navigation check. Absolute wording such as "only" or "never"
+and retry instructions trigger a behavior check. The reviewer adds checks
+for other claims. Navigation needs distinct quotes for
+the starting screen and control. Behavior needs the enforcing logic as well
+as the screen. A retry keeps those requirements. The verifier checks source
+types and matches quotes to successful reads. A missing or unsupported
+review blocks publication. The reviewer still judges which checks apply and
+whether the evidence proves the claim, so read the proposed diff before merging.
 
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An unsupported citation gets one read-only retry

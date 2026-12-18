@@ -6,14 +6,61 @@ import { excerpt } from "./dreaming/collect.mjs";
 import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
 
 const checklist = ".docs-guide-review.json";
+const guidePath = /^content\/docs\/(staff|portal)-guide\.mdx$/;
+const renderer = /^(app|components)\/.+\.tsx$/;
+const logic = /^(?:(?:app|components|lib)\/.+\.ts|supabase\/migrations\/[^/]+\.sql)$/;
+const check = z.enum(["navigation", "behavior"]);
+type Check = z.infer<typeof check>;
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
+  checks: z.array(check),
   evidence: z.array(z.union([z.strictObject({ ref: z.number().int() }), z.strictObject({ path: z.string(), quote: z.string() })])),
   correction: z.string(),
 })) });
 
 type SourceExcerpt = { path: string; lines: { ref: number; line: number; text: string }[] };
-type Change = { id: number; path: string; readFirst?: SourceExcerpt[] };
+type Change = { id: number; path: string; checks?: Check[]; readFirst?: SourceExcerpt[] };
+
+// A single insertion can cover several unrelated screens. Keep wrapped prose
+// together, but give each paragraph, list step and table row its own verdict.
+function passages(lines: string[], sign: "+" | "-") {
+  const blocks: string[][] = [];
+  let block: string[] | undefined;
+  for (const line of lines) {
+    if (!line.startsWith(sign)) continue;
+    const text = line.slice(1).trim();
+    if (!text) {
+      block = undefined;
+      continue;
+    }
+    if (!block || /^(?:#{1,6} |[-*+] |\d+\. |\|)/.test(text)) {
+      block = [];
+      blocks.push(block);
+    }
+    block.push(line);
+  }
+  return blocks;
+}
+
+function reviewPassages(path: string, hunk: string) {
+  const lines = hunk.split("\n");
+  if (!guidePath.test(path)) return [{ diff: lines, checks: [] }];
+  const removed = passages(lines, "-");
+  const added = passages(lines, "+");
+  const count = Math.max(removed.length, added.length, 1);
+  return Array.from({ length: count }, (_, i) => {
+    const before = removed[i] ?? [];
+    const after = added[i] ?? [];
+    const diff = count === 1 ? lines : [lines[0], ...before, ...after];
+    // Minimum checks for explicit paths and absolute or retry claims. The
+    // reviewer adds implied routes and effects, but cannot waive these.
+    const checks: Check[] = [];
+    const text = diff.slice(1).join("\n");
+    if (text.includes("→")) checks.push("navigation");
+    if (/\b(?:always|never|only|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
+    return { diff, checks };
+  });
+}
 
 // Compare to the prepared tree, not HEAD: earlier contributions to the rolling PR
 // are not new instructions. A deletion needs review just as much as an addition.
@@ -24,7 +71,11 @@ function prepare(baseline: string) {
   for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
     const hunks = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m).slice(1);
     if (!hunks.length) throw new Error("Expected a textual documentation change");
-    for (const hunk of hunks) changes.push({ id: changes.length + 1, path, diff: hunk.split("\n") });
+    for (const hunk of hunks) {
+      for (const passage of reviewPassages(path, hunk)) {
+        changes.push({ id: changes.length + 1, path, ...passage });
+      }
+    }
   }
   writeFileSync(checklist, JSON.stringify(changes, null, 2), { flag: "wx" });
   const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
@@ -46,8 +97,8 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
   let selected = 0;
-  const outstanding = new Map<number, { missing: string[]; evidence: { path: string; quote: string }[] }>();
-  for (const { id, path, readFirst } of changes) {
+  const outstanding = new Map<number, { missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[] }>();
+  for (const { id, path, checks = [], readFirst } of changes) {
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
@@ -69,9 +120,13 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     });
     const sources = evidence.map(item => citationPath(item.path));
     if (!sources.length) missing.add("missing evidence");
-    const guide = /^content\/docs\/(staff|portal)-guide\.mdx$/.test(path);
-    if (guide && !sources.some(source => /^(app|components)\/.+\.tsx$/.test(source))) {
-      missing.add("missing rendering component");
+    // An evidence retry cannot downgrade an instruction to display text.
+    const required = new Set([...checks, ...row.checks]);
+    if (guidePath.test(path)) {
+      const rendered = new Set(evidence.filter((_, i) => renderer.test(sources[i])).map(item => item.quote.trim()));
+      if (!rendered.size) missing.add("missing rendering component");
+      if (required.has("navigation") && rendered.size < 2) missing.add("missing navigation origin or control");
+      if (required.has("behavior") && !sources.some(source => logic.test(source))) missing.add("missing behavior implementation");
     }
     for (const [index, source] of sources.entries()) {
       const quote = evidence[index].quote.trim();
@@ -89,7 +144,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       }
     }
     if (missing.size) {
-      outstanding.set(id, { missing: [...missing], evidence });
+      outstanding.set(id, { missing: [...missing], checks: [...required], evidence });
     } else if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
@@ -167,7 +222,7 @@ function verify(attempt: string, retry: boolean) {
     const locate = retryTargets();
     const remaining = changes.flatMap(change => {
       const gap = outstanding.get(change.id);
-      return gap ? [{ ...change, missing: gap.missing, readFirst: locate(gap.evidence) }] : [];
+      return gap ? [{ ...change, checks: gap.checks, missing: gap.missing, readFirst: locate(gap.evidence) }] : [];
     });
     writeFileSync(state, JSON.stringify({ findings, changes: remaining }), { flag: "wx" });
     writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
