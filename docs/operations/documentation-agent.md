@@ -201,8 +201,11 @@ review blocks publication. The reviewer still judges which checks apply and
 whether the evidence proves the claim, so read the proposed diff before merging.
 
 Check **Guide accuracy** in the run summary for verified changes and
-corrections per attempt. An unsupported citation gets one read-only retry
-for just the affected changes. The summary identifies each by number and
+corrections per attempt. An incomplete verdict or unsupported citation gets
+one read-only retry for just the affected passages. Even with matching
+citations, an incomplete passage needs a fresh verdict. Other verified
+passages keep their results. A failed model call or a malformed review
+does not qualify for this retry. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
 around matching lines. The reviewer selects a line by its reference number.
@@ -211,8 +214,8 @@ looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the reviewer can locate
 files by name but must read the source before quoting it.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-Verified corrections from the first pass carry forward. A second evidence
-failure blocks publication. This retry does not spend a writer repair.
+A second incomplete verdict or evidence failure blocks publication. This
+retry does not spend a writer repair.
 
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
