@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { excerpt } from "./dreaming/collect.mjs";
 import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
@@ -155,6 +155,40 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   return { findings, outstanding, received, selected };
 }
 
+// A screen-only citation often names the field or state but not the rule
+// that produces it. Follow that name into the screen's direct TS imports.
+function behaviorTargets(view: string, lines: string[], context: Set<number>, load: (path: string) => string[] | undefined) {
+  const binding = /\b[a-z]\w*[A-Z_]\w+\b/g;
+  const names = new Set<string>();
+  for (const n of context) {
+    const line = lines[n - 1].trim();
+    if (/^import\b/.test(line) || excerpt(line) !== line) continue;
+    // Prefer distinctive bindings (canRetrySync, retry_pending) over prose.
+    for (const name of line.match(binding) ?? []) names.add(name);
+  }
+  const matches = new Map<string, Set<number>>();
+  if (!names.size) return matches;
+  for (const line of lines) {
+    const specifier = line.match(/\bfrom\s+["']((?:@\/|\.\.?\/)[^"']+)["']/)?.[1];
+    if (!specifier) continue;
+    const base = specifier.startsWith("@/") ? specifier.slice(2) : join(dirname(view), specifier);
+    const path = `${base}.ts`;
+    const source = load(path);
+    if (!source) continue;
+    const locations = new Set<number>();
+    for (const [i, text] of source.entries()) {
+      if (/^\s*(?:import\b|(?:export )?(?:type|interface)\b|\/\/|\*)/.test(text)) continue;
+      if (!text.match(binding)?.some(name => names.has(name))) continue;
+      const candidate = text.trim();
+      if (candidate.length >= 8 && excerpt(candidate) === candidate) locations.add(i + 1);
+      if (locations.size === 2) break;
+    }
+    if (locations.size) matches.set(path, locations);
+    if (matches.size === 2) break;
+  }
+  return matches;
+}
+
 // Treat first-pass citations only as leads. Never forward model text or
 // resolve a model path on disk. Read regular source blobs from the index.
 function retryTargets() {
@@ -162,35 +196,48 @@ function retryTargets() {
   const blobs = new Map<string, string>();
   for (const entry of index.split("\0")) {
     const match = entry.match(/^100644 ([a-f0-9]+) 0\t((?:app|components|lib)\/.+\.tsx?)$/);
-    if (match && !/token|secret|credential/i.test(match[2])) blobs.set(match[2], match[1]);
+    if (match && !/token|secret|credential|\/\.env|\.d\.ts$/i.test(match[2])) blobs.set(match[2], match[1]);
   }
   const files = new Map<string, string[]>();
+  function load(path: string) {
+    const blob = blobs.get(path);
+    if (!blob) return;
+    let lines = files.get(path);
+    if (!lines) {
+      lines = execFileSync("git", ["cat-file", "blob", blob], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
+      files.set(path, lines);
+    }
+    return lines;
+  }
   // Bound the extra lines across the entire mandatory checklist read.
   let ref = 0;
-  return (evidence: { path: string; quote: string }[]) => {
+  return (evidence: { path: string; quote: string }[], missing: string[]) => {
     const targets = new Map<string, Set<number>>();
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
-      const blob = blobs.get(source);
-      if (!blob) continue;
-      let lines = files.get(source);
-      if (!lines) {
-        lines = execFileSync("git", ["cat-file", "blob", blob], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
-        files.set(source, lines);
-      }
-      const locations = targets.get(source) ?? new Set<number>();
-      targets.set(source, locations);
+      const lines = load(source);
+      if (!lines) continue;
+      const context = targets.get(source) ?? new Set<number>();
+      targets.set(source, context);
       const text = quote.trim();
       if (text.length < 8) continue;
-      const line = lines.findIndex(value => value.includes(text));
-      if (line >= 0) locations.add(line + 1);
+      const line = lines.findIndex(value => value.includes(text)) + 1;
+      if (!line) continue;
+      for (let n = Math.max(1, line - 2); n <= Math.min(lines.length, line + 2); n++) context.add(n);
     }
-    return Array.from(targets, ([path, locations]) => {
-      const lines = files.get(path)!;
-      const context = new Set<number>();
-      for (const line of locations) {
-        for (let n = Math.max(1, line - 2); n <= Math.min(lines.length, line + 2); n++) context.add(n);
+    if (missing.includes("missing behavior implementation")) {
+      // Only TSX renderers seed the search; added .ts targets are never followed.
+      for (const [path, context] of targets) {
+        if (!renderer.test(path)) continue;
+        for (const [owner, matches] of behaviorTargets(path, files.get(path)!, context, load)) {
+          const prior = targets.get(owner);
+          if (prior) for (const n of matches) prior.add(n);
+          else targets.set(owner, matches);
+        }
       }
+    }
+    return Array.from(targets, ([path, context]) => {
+      const lines = files.get(path)!;
       const selected: SourceExcerpt["lines"] = [];
       for (const line of context) {
         if (ref >= 120) break;
@@ -222,7 +269,7 @@ function verify(attempt: string, retry: boolean) {
     const locate = retryTargets();
     const remaining = changes.flatMap(change => {
       const gap = outstanding.get(change.id);
-      return gap ? [{ ...change, checks: gap.checks, missing: gap.missing, readFirst: locate(gap.evidence) }] : [];
+      return gap ? [{ ...change, checks: gap.checks, missing: gap.missing, readFirst: locate(gap.evidence, gap.missing) }] : [];
     });
     writeFileSync(state, JSON.stringify({ findings, changes: remaining }), { flag: "wx" });
     writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });

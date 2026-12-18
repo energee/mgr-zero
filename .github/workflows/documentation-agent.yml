@@ -361,6 +361,10 @@ jobs:
             For "missing source read", use Read on the exact file, with a small line range if needed.
             Use Glob for file names. Only Read supplies source text outside the provided excerpts.
             On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
+            For "missing behavior implementation", inspect the .ts matches for fields or states used
+            near the cited screen. These are leads, not proof. Cite the actual condition or effect as
+            well as the screen. If the value is just forwarded or typed, Read the file that sets it.
+            If you cannot verify the rule, return incomplete rather than citing unrelated lines.
             For a supplied line, return just {"ref": 7} using its actual ref number, NOT its line number.
             Do not retype its path or quote. Only select refs provided for this change. If missing or
             insufficient, use Glob to locate files and Read the relevant lines before citing them.
