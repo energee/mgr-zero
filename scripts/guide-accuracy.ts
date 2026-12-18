@@ -264,8 +264,7 @@ function verify(attempt: string, retry: boolean) {
 
   // Reassess whole changes with fresh reads. Carry forward only verified
   // corrections, never partial evidence or the previous reviewer's verdict.
-  if (outstanding.size) {
-    if (retry) throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
+  if (outstanding.size && !retry) {
     const locate = retryTargets();
     const remaining = changes.flatMap(change => {
       const gap = outstanding.get(change.id);
@@ -279,6 +278,11 @@ function verify(attempt: string, retry: boolean) {
   if (retry) {
     findings.unshift(...prior.findings);
     rmSync(state);
+    // An evidence gap can't authorize an edit or a patch. Independently
+    // verified corrections can still go to the writer for a new proposal.
+    if (outstanding.size && (!findings.length || attempt === "2")) {
+      throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
+    }
   }
   if (findings.length) {
     if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
