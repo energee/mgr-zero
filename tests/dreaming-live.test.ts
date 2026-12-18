@@ -77,7 +77,7 @@ it('retries unread and out-of-range citations privately, without sharing proof a
     const result = (structured_output: object) => ({ type: 'result', subtype: 'success', is_error: false, structured_output });
     step('Start a fresh review');
     save('transcript.json', [...read('0.ts'), ...read('1.ts', 1), result({ findings: [
-      { evidence: ['0.ts:1', '1.ts:2', '2.ts:1', 'untracked.ts:1'], title: 'Private candidate' },
+      { evidence: ['0.ts:1', '1.ts:2', '2.ts:1', 'untracked.ts:1', '0.ts:99'], title: 'Private candidate' },
     ] })]);
     expect(() => step('Save investigation result')).toThrow(/CITE_OUTSIDE_READ/);
     step('Start a fresh review');
@@ -93,7 +93,7 @@ it('retries unread and out-of-range citations privately, without sharing proof a
       refutation: { evidence: ['2.ts:2'] } }] })]);
     expect(() => step('Save verification result')).toThrow(/CITE_UNREAD/);
     step('Start a fresh review');
-    expect(hints()).not.toContainEqual({ path: '2.ts', line: 2 });
+    expect(hints()).toEqual([]);
     save('transcript.json', [...read('0.ts'), ...read('1.ts'), ...read('2.ts'), finding]);
     step('Save investigation result');
     expect(hints()).toEqual([{ path: '2.ts', line: 2 }]);

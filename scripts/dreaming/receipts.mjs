@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { expand } from './citations.mjs';
 import { trackedFiles } from './gates.mjs';
@@ -161,20 +161,21 @@ export function receipts(plan, execution, root = process.cwd(), response) {
     // The gate independently compares the resolved lines with Git before export.
     const index = new Map();
     const missed = [];
+    let failure;
     for (const [id, { path, line }] of cited) {
-      if (ranges.has(path) && line > sources.get(path).count) throw new ReceiptError('CITE_PAST_EOF');
-      if (!ranges.get(path)?.some(([start, end]) => line > start && line <= end)) {
+      const chunks = ranges.get(path);
+      if (chunks && line > sources.get(path).count) {
+        failure ??= 'CITE_PAST_EOF';
+      } else if (!chunks?.some(([start, end]) => line > start && line <= end)) {
+        failure ??= chunks ? 'CITE_OUTSIDE_READ' : 'CITE_UNREAD';
         missed.push({ path, line });
-        continue;
+      } else {
+        const quote = sources.get(path).lines[line - 1];
+        if (!quote.trim()) failure ??= 'CITE_BLANK';
+        else index.set(id, { path, line, quote });
       }
-      const quote = sources.get(path).lines[line - 1];
-      if (!quote.trim()) throw new ReceiptError('CITE_BLANK');
-      index.set(id, { path, line, quote });
     }
-    if (missed.length) {
-      const code = ranges.has(missed[0].path) ? 'CITE_OUTSIDE_READ' : 'CITE_UNREAD';
-      throw new ReceiptError(code, { cause: missed });
-    }
+    if (failure) throw new ReceiptError(failure, { cause: missed });
     expand(index, { findings: response.findings ?? [] }, { verdicts: response.verdicts ?? [] });
     response.inspected = read;
   }
@@ -199,7 +200,7 @@ function review(plan, execution, stage) {
     if (stage && read.length === plan.targets.length) writeFileSync(stage, JSON.stringify(response));
     return read;
   } catch (error) {
-    if (error instanceof ReceiptError && error.cause && process.env.CALIBRATION === 'false' && process.env.RUNNER_TEMP) {
+    if (error instanceof ReceiptError && error.cause?.length && process.env.CALIBRATION === 'false' && process.env.RUNNER_TEMP) {
       const tracked = trackedFiles(plan.head, process.cwd());
       const hints = error.cause.filter(({ path, line }) => tracked.has(path) && Number.isSafeInteger(line));
       writeFileSync(retryFile(stage), JSON.stringify(hints), { mode: 0o600 });
@@ -215,7 +216,11 @@ if (import.meta.main) {
     const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
     if (process.argv[2] === '--prepare' && result) {
       const file = retryFile(result);
-      plan.readAgain = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+      plan.readAgain = [];
+      if (existsSync(file)) {
+        plan.readAgain = JSON.parse(readFileSync(file, 'utf8'));
+        unlinkSync(file);
+      }
       writeFileSync('plan.json', JSON.stringify(plan, null, 2));
       process.exit(0);
     }
