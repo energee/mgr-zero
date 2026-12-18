@@ -50,9 +50,20 @@ describe("guide accuracy review", () => {
     expect(() => check([row])).toThrow(/missing/i);
     expect(() => check([row, row])).toThrow(/duplicate/i);
     expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
-    expect(() => check([row, { ...other, verdict: "incomplete" }])).toThrow(/incomplete/i);
     expect(() => check([row, other], reads, true)).toThrow(/unsuccessful/i);
     expect(() => check([row, other], read(renderer, quote))).toThrow(/checklist/i);
+  });
+
+  it("keeps incomplete verdicts outstanding even with matching evidence, without accepting tentative corrections", () => {
+    const incomplete = { ...other, verdict: "incomplete", correction: "unverified advice" };
+    const result = check([row, incomplete]);
+    expect(result.findings).toEqual([]);
+    expect([...result.outstanding.keys()]).toEqual([2]);
+    expect(result.outstanding.get(2)?.missing).toEqual(["incomplete review"]);
+    const partial = check([row, { ...incomplete, checks: ["behavior"], evidence: [] }]);
+    expect(partial.outstanding.get(2)).toMatchObject({
+      checks: ["behavior"], missing: expect.arrayContaining(["incomplete review", "missing behavior implementation"]),
+    });
   });
 
   it("rejects a stale guide, a route without the cited rendering code and denied or invented evidence", () => {

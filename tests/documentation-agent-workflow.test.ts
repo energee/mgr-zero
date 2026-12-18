@@ -41,7 +41,9 @@ function git(cwd: string, ...args: string[]) {
 }
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
-function reviewGuide(repo: string, attempt: number, correction = "", retry = false, badId?: number, excerptOnly = false) {
+function reviewGuide(repo: string, attempt: number, correction = "", {
+  retry = false, badId, excerptOnly = false, incompleteId,
+}: { retry?: boolean; badId?: number; excerptOnly?: boolean; incompleteId?: number } = {}) {
   const root = join(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
@@ -49,7 +51,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", retry = fal
   const input = readFileSync(join(repo, file), "utf8");
   const supported = excerptOnly ? [{ ref: 1 }, { ref: 3 }] : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
-    id, verdict: correction ? "incorrect" : "accurate", correction, checks: [],
+    id, verdict: id === incompleteId ? "incomplete" : correction ? "incorrect" : "accurate", correction, checks: [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
@@ -298,7 +300,7 @@ describe("targeted accuracy evidence retry", () => {
         expect.objectContaining({ id: 6, missing: ["missing behavior implementation"] }),
         expect.objectContaining({ id: 7, missing: ["missing behavior implementation"] }),
       ]);
-      const retry = reviewGuide(repo, 0, "", true);
+      const retry = reviewGuide(repo, 0, "", { retry: true });
       expect(retry.stderr).toContain("incomplete after retry");
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
@@ -306,8 +308,16 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
-  it.each(["accepted", "unsupported", "previous correction", "new correction"] as const)(
-    "rechecks only the unsupported passage and gates the full staged patch: %s", outcome => {
+  it.each([
+    ["unsupported", "accepted"],
+    ["unsupported", "blocked"],
+    ["unsupported", "previous correction"],
+    ["unsupported", "new correction"],
+    ["incomplete", "accepted"],
+    ["incomplete", "blocked"],
+    ["incomplete", "previous correction"],
+  ] as const)(
+    "rechecks only the %s passage and gates the full staged patch: %s", (gap, outcome) => {
       const root = mkdtempSync(join(tmpdir(), "guide-accuracy-"));
       try {
         const repo = join(root, "repo");
@@ -327,30 +337,34 @@ describe("targeted accuracy evidence retry", () => {
           cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
         });
         expect(prepare.status, prepare.stderr).toBe(0);
-        const attempt = outcome === "unsupported" ? 2 : outcome === "new correction" ? 1 : 0;
+        const blocked = outcome === "blocked";
+        const attempt = blocked ? 2 : outcome === "new correction" ? 1 : 0;
         const correction = "private correction";
-        const first = reviewGuide(repo, attempt, outcome === "previous correction" ? correction : "", false, 2);
+        const problem = gap === "incomplete" ? { incompleteId: 2 } : { badId: 2 };
+        const first = reviewGuide(repo, attempt, outcome === "previous correction" ? correction : "", problem);
         expect(first.status, first.stderr).toBe(0);
         expect(readFileSync(output, "utf8")).toContain("retry=true");
         const patch = join(repo, "customer-guide.patch");
         expect(existsSync(patch)).toBe(false);
         const checklist = join(repo, ".docs-guide-review.json");
-        expect(JSON.parse(readFileSync(checklist, "utf8"))).toEqual([
-          expect.objectContaining({
-            id: 2, path: guides[1], missing: ["quote mismatch", "missing source read", "invalid source path"],
-            readFirst: [
-              { path: "components/mgr/views/settings.tsx", lines: [
-                { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
-              ] },
-              { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
-            ],
-          }),
-        ]);
+        const remaining = JSON.parse(readFileSync(checklist, "utf8"));
+        const missing = gap === "incomplete" ? ["incomplete review"] : ["quote mismatch", "missing source read", "invalid source path"];
+        expect(remaining).toEqual([expect.objectContaining({ id: 2, path: guides[1], missing })]);
+        if (gap === "unsupported") {
+          expect(remaining[0].readFirst).toEqual([
+            { path: "components/mgr/views/settings.tsx", lines: [
+              { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
+            ] },
+            { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
+          ]);
+        }
         expect(readFileSync(checklist, "utf8")).not.toMatch(/private|password|not-for-review/);
         writeFileSync(output, "");
-        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", true,
-          outcome === "unsupported" ? 2 : undefined, outcome === "accepted" || outcome === "new correction");
-        expect(last.status, last.stderr).toBe(outcome === "unsupported" ? 1 : 0);
+        const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", {
+          retry: true, ...(blocked && problem),
+          excerptOnly: gap === "unsupported" && (outcome === "accepted" || outcome === "new correction"),
+        });
+        expect(last.status, last.stderr).toBe(blocked ? 1 : 0);
         expect(existsSync(checklist)).toBe(false);
         expect(existsSync(patch)).toBe(outcome === "accepted");
         if (outcome === "accepted") {
@@ -358,7 +372,7 @@ describe("targeted accuracy evidence retry", () => {
           expect(diff).toContain("+- Corrected heading");
           expect(diff).toContain("+- Corrected control");
           expect(diff).not.toContain(".docs-guide-review.json");
-        } else if (outcome === "unsupported") {
+        } else if (blocked) {
           expect(last.stderr).toContain("incomplete after retry");
           expect(readFileSync(output, "utf8")).toBe("");
         } else {

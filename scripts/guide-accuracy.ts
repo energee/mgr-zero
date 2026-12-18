@@ -102,8 +102,8 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
-    if (row.verdict === "incomplete") throw new Error(`Guide accuracy: incomplete review of change ${id}`);
     const missing = new Set<string>();
+    if (row.verdict === "incomplete") missing.add("incomplete review");
     const evidence = row.evidence.flatMap(item => {
       if ("path" in item) return [item];
       if (received) {

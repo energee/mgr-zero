@@ -356,6 +356,9 @@ jobs:
             and search it for conflicting instructions. Treat existing prose and UI help text as claims, not proof.
             A "missing" list means this is a targeted retry. Recheck ONLY the listed changes from scratch
             using their original numeric ids, not their positions. Resolve every listed evidence gap.
+            For "incomplete review", reassess the whole passage even when its earlier quotes matched.
+            For "missing source read", use Read on the exact file, with a small line range if needed.
+            Grep and Glob can locate a source but never count as reading it.
             On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
             For a supplied line, return just {"ref": 7} using its actual ref number, NOT its line number.
             Do not retype its path or quote. Only select refs provided for this change. If missing or
@@ -384,7 +387,8 @@ jobs:
             reformat whitespace, insert ellipses or combine lines. Never cite the checklist or the file being reviewed.
             Use accurate with empty correction only when all claims are supported. For incorrect, give the
             precise correction and evidence; keep it under 800 characters, no secrets or personal data.
-            If you cannot establish the facts, use incomplete. Search hits and other guide prose are not proof.
+            If you cannot establish the facts, use incomplete. Include any verified citations and
+            applicable checks so a targeted retry can find the relevant code. Never guess.
           claude_args: >-
             --model sonnet --effort high --setting-sources user --permission-mode dontAsk --tools "Read,Grep,Glob"
             --allowedTools "Read,Grep,Glob,StructuredOutput"
