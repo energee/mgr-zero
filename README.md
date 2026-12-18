@@ -1,8 +1,8 @@
 # Dreaming maintenance
 
-2026-12-18 · `0995a4e1e655615ff8399b7e0b59837fd7e9669b` · all rules
+2026-12-18 · `83e4a65fc272399da4219038596d09b50d16095b` · all rules
 
-Inspected 20 targets. Last full audit: 165/899 files, 153/153 high risk.
+Inspected 20 targets. Last full audit: 185/899 files, 153/153 high risk.
 Confirmed / adjudicated: 0/0. Rules suspended: none.
 
 | Severity | This run | First seen | Verified | Restricted | Newly resolved | Outstanding issues |
@@ -13,9 +13,7 @@ Confirmed / adjudicated: 0/0. Rules suspended: none.
 | P3 | 0 | 0 | 0 | 0 | 0 | 3 |
 | P4 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Full reviews with read receipts: 156/899 current files. Older inspection counts include self-reports.
-
-Private triage pending: P3 · run 50387496101-1.
+Full reviews with read receipts: 176/899 current files. Older inspection counts include self-reports.
 
 ## Findings by severity
 
