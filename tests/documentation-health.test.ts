@@ -134,6 +134,7 @@ describe("documentation health", () => {
     data.audits.push({ ...run, id: 90, source: "guides", result: "failed", head_sha: "b".repeat(40), created_at: "2026-12-17T04:00:00Z" });
     const report = renderHealth(data);
     expect(report).toContain("**Needs Attention**");
+    expect(report).toContain("**Documentation** · **Unknown** · The latest full audit failed");
     expect(report).toContain("/actions/runs/90");
     expect(report).toContain(`/commit/${run.head_sha}`);
     expect(report).not.toContain("/commit/bbbbb");
@@ -206,6 +207,20 @@ describe("documentation health", () => {
     expect(historical).toContain("**Automation** · **Needs Attention**");
     expect(historical).toContain("**67%** · 2/3");
     expect(historical.indexOf("[failed](")).toBeLessThan(historical.indexOf("[verified]("));
+  });
+
+  it("retains open PR workflow alerts after a later success without exposing arbitrary titles", () => {
+    const data = evidence();
+    data.tickets = [
+      issue(81, "Doc agent failing: Document changes from PR #123"),
+      issue(82, "Doc agent failing: Document API changes from PR #124"),
+      issue(83, "Doc agent failing: Document changes from PR #125 @other"),
+    ];
+    const report = renderHealth(data);
+    expect(report).toContain("**Automation** · **Needs Attention**");
+    expect(report).toContain("/issues/81) | Investigate failed workflow | Customer guides");
+    expect(report).toContain("/issues/82) | Investigate failed workflow | HTTP API reference");
+    expect(report).not.toMatch(/issues\/83|@other/);
   });
 
   it("counts runs that recovered, not individual retry steps, and includes failed repairs", () => {

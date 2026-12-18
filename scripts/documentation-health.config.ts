@@ -74,7 +74,7 @@ export const areas = new Map([
   ["integrations", "Integrations guide"], ["api", "HTTP API reference"], ["operations", "Runbooks"],
   ["readme", "README"], ["agents", "Agent documentation"],
 ]);
-export const trackedAlerts = new Map([
+const trackedAlerts = new Map([
   ["Doc agent failing: documentation agent", "Customer guides"],
   ["Doc agent failing: Full guide audit", "Customer guides"],
   ["Doc agent failing: Full API audit", "HTTP API reference"],
@@ -84,3 +84,9 @@ export const trackedAlerts = new Map([
   ["Dreaming stale: no dream on main for 3+ days", "Agent documentation"],
   ["Dreaming stale: no dream on dev for 3+ days", "Agent documentation"],
 ]);
+
+export function trackedAlertArea(title: string) {
+  if (/^Doc agent failing: Document changes from PR #\d+$/.test(title)) return "Customer guides";
+  if (/^Doc agent failing: Document API changes from PR #\d+$/.test(title)) return "HTTP API reference";
+  return trackedAlerts.get(title);
+}

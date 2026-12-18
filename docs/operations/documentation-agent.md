@@ -22,8 +22,9 @@ the extra issue before retrying. Closing it alone does not remove its identity.
 
 - **Documentation** tracks open content issues and broken route links.
   **Critical** means an open P0. Other actionable gaps need attention.
-  Healthy requires recent verified guide and API audits. Missing, skipped
-  or incomplete evidence is unknown, not proof of accurate instructions.
+  Healthy requires recent verified guide and API audits. A failed, skipped,
+  missing or incomplete audit leaves documentation health unknown unless
+  there is already a known gap.
 - **Automation** separately flags open workflow alerts, current failures,
   overdue audits and any full run that did not pass in the last seven days.
   A successful audit does not erase earlier failures or close an alert.

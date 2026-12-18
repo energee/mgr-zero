@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { meter } from "./dreaming/pinned.mjs";
 import {
   accuracyChecks, accuracySteps, areas, auditStages, auditSteps, categories, dailyTriageTitle,
-  documentNames, historyChecks, maintenanceBranches, schedule, severity, targetedRetries, trackedAlerts, workflows,
+  documentNames, historyChecks, maintenanceBranches, schedule, severity, targetedRetries, trackedAlertArea, workflows,
 } from "./documentation-health.config";
 
 const day = 86_400_000;
@@ -132,7 +132,7 @@ function pipeline(audit: Audit) {
 
 // No model prose, issue titles, PR text, branch names or external links flow into Markdown.
 function classify(title: string) {
-  const alert = trackedAlerts.get(title);
+  const alert = trackedAlertArea(title);
   if (alert) return { level: 2, type: "workflow", area: alert, description: title.startsWith("Dreaming stale") ? "Dreaming is stale" : "Investigate failed workflow" };
   const gap = title.match(/^Docs gap: ([a-z]+) \/ ([a-z]+) \[P([0-4])\]$/);
   if (!gap) return;
@@ -161,6 +161,7 @@ function documentationHealth(levels: number[], latest: Audit[], { now, coverage 
   if (levels.some(level => level < 4)) return "**Needs Attention** · Actionable documentation issues remain open.";
   if (coverage.some(route => !route.covered)) return "**Needs Attention** · Structural guide coverage has gaps.";
   if (!coverage.length) return "**Unknown** · Structural guide coverage evidence is missing.";
+  if (latest.some(a => a.result === "failed")) return "**Unknown** · The latest full audit failed for at least one guide or API stream.";
   if (latest.some(a => age(now, a.created_at) >= schedule.staleDays)) return "**Needs Attention** · A full audit is overdue.";
   if (latest.length < Object.keys(auditSteps).length || latest.some(a => a.result !== "verified")) {
     return "**Unknown** · A full audit is missing, skipped or incomplete. No clean result inferred.";
