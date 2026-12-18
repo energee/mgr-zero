@@ -37,6 +37,8 @@ Live runs split the selected paths into groups of at most five. Each group gets 
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
 
+If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
+
 `READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
 
 `DUP_COMBINED` rejects a single verdict covering distinct repeated lists. Each needs its own investigation and verification. `DUP_QUERY` rejects generic helper labels for marked repeated projections in unrestricted audits. A proven obligation to update two active copies is P3; style alone is P4. A fingerprint alone proves neither.
@@ -65,7 +67,7 @@ The comparison cases require one finding to cite both implementations. Taproom v
 
 The pin shows the severity in each trial, misses and incomplete jobs. A consistent detection requires three hits. Missing artifacts fail the batch but are not counted as misses. Use **Re-run all jobs** for a new batch; results from earlier attempts are never mixed in. Model passes see sample inputs only. The Actions summary separately checks stock limits, half-cent lines, repack child multiplication, repack parent precision and whether any count correction is possible. These checks neither execute historical code nor award detection credit.
 
-Calibration reviewers select `path:line` IDs from a temporary index. Each response must name the pinned commit. The runner rebuilds that commit's index from Git, rejects unknown IDs and restores full citations before validation. The verifier gives one verdict plus the attempted refutation and supporting evidence. The ordinary audit still requires direct quotes.
+Calibration reviewers select `path:line` IDs from a temporary index. Each response must name the pinned commit. The runner rebuilds that commit's index from Git, rejects unknown IDs and restores full citations before validation. The verifier gives one verdict plus the attempted refutation and supporting evidence. Live audits instead resolve IDs from each reviewer's own reads.
 
 A hit requires a confirmed C3 finding in an accepted rule family with evidence on a keyed line in the affected file. Each finding counts at most once. Severity agreement uses detected cases only. A verified claim solely against a correct control counts as a false positive. Other unmatched claims need manual review, not an automatic false-positive label. Precision here is hits divided by hits plus control false positives, not an estimate for the whole repository. Review the sanitized one-day artifact for details.
 
