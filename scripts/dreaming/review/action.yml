@@ -14,6 +14,7 @@ runs:
         # The caller reserved these paths before the first pass. Do not show a
         # retried investigator the previous candidate list or verdicts.
         rm -f investigation.json verification.json "$RUNNER_TEMP/discovery.json" "$RUNNER_TEMP/verification.json"
+        if [[ "$CALIBRATION" == false ]]; then node scripts/dreaming/receipts.mjs --prepare investigation.json; fi
         node scripts/dreaming/model-output.mjs >> "$GITHUB_OUTPUT"
     - name: Investigate sibling defects and conflicting implementations
       id: investigate
@@ -38,7 +39,10 @@ runs:
       run: |
         jq -e 'last(.[] | select(.type == "result")) | select(.subtype == "success" and .is_error == false)
           | .structured_output | select(.findings | type == "array")' "$EXECUTION_FILE" > investigation.json
-        if [[ "$CALIBRATION" == false ]]; then node scripts/dreaming/receipts.mjs "$EXECUTION_FILE" investigation.json > "$RUNNER_TEMP/discovery.json"; fi
+        if [[ "$CALIBRATION" == false ]]; then
+          node scripts/dreaming/receipts.mjs "$EXECUTION_FILE" investigation.json > "$RUNNER_TEMP/discovery.json"
+          node scripts/dreaming/receipts.mjs --prepare verification.json
+        fi
     - name: Independently challenge every candidate in a fresh context
       id: verify
       uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1

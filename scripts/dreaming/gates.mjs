@@ -93,6 +93,14 @@ function duplicateAnchor(finding, plan) {
 
 export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
 
+export function trackedFiles(head, cwd) {
+  const tree = execFileSync("git", ["--no-replace-objects", "ls-tree", "-rz", head], {
+    cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  return new Set(tree.split("\0").filter((entry) => /^100(?:644|755) blob /.test(entry))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+}
+
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
 export function assess(plan, investigation, verification, { cwd = process.cwd() } = {}) {
   requireValue(plan && typeof plan === "object", "plan must be an object");
@@ -101,8 +109,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
   });
   requireValue(git("rev-parse", "--verify", `${plan.head}^{commit}`).trim() === plan.head, "plan.head is not a commit");
-  const tracked = new Set(git("ls-tree", "-rz", plan.head).split("\0")
-    .filter((entry) => /^100(?:644|755) blob /.test(entry)).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+  const tracked = trackedFiles(plan.head, cwd);
   paths(plan.inventory, tracked, "plan.inventory");
   const inventory = new Set(plan.inventory);
   paths(plan.targets, inventory, "plan.targets");

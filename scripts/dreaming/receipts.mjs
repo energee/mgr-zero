@@ -1,6 +1,7 @@
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { expand } from './citations.mjs';
+import { trackedFiles } from './gates.mjs';
 
 function inside(root, path) {
   const name = relative(root, path);
@@ -159,14 +160,22 @@ export function receipts(plan, execution, root = process.cwd(), response) {
   if (response && read.length === targets.length) {
     // The gate independently compares the resolved lines with Git before export.
     const index = new Map();
+    const missed = [];
+    let failure;
     for (const [id, { path, line }] of cited) {
-      if (!ranges.has(path)) throw new ReceiptError('CITE_UNREAD');
-      if (line > sources.get(path).count) throw new ReceiptError('CITE_PAST_EOF');
-      if (!ranges.get(path).some(([start, end]) => line > start && line <= end)) throw new ReceiptError('CITE_OUTSIDE_READ');
-      const quote = sources.get(path).lines[line - 1];
-      if (!quote.trim()) throw new ReceiptError('CITE_BLANK');
-      index.set(id, { path, line, quote });
+      const chunks = ranges.get(path);
+      if (chunks && line > sources.get(path).count) {
+        failure ??= 'CITE_PAST_EOF';
+      } else if (!chunks?.some(([start, end]) => line > start && line <= end)) {
+        failure ??= chunks ? 'CITE_OUTSIDE_READ' : 'CITE_UNREAD';
+        missed.push({ path, line });
+      } else {
+        const quote = sources.get(path).lines[line - 1];
+        if (!quote.trim()) failure ??= 'CITE_BLANK';
+        else index.set(id, { path, line, quote });
+      }
     }
+    if (failure) throw new ReceiptError(failure, { cause: missed });
     expand(index, { findings: response.findings ?? [] }, { verdicts: response.verdicts ?? [] });
     response.inspected = read;
   }
@@ -178,22 +187,51 @@ function safePath(path) {
     `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
+// Each blind job has its own runner. Never show the other stage's retry hints,
+// carry forward a receipt, or put supporting paths into action outputs.
+function retryFile(stage) {
+  return join(process.env.RUNNER_TEMP, `read-again-${stage}`);
+}
+
+function review(plan, execution, stage) {
+  const response = stage && JSON.parse(readFileSync(stage, 'utf8'));
+  try {
+    const read = receipts(plan, execution, process.cwd(), response);
+    if (stage && read.length === plan.targets.length) writeFileSync(stage, JSON.stringify(response));
+    return read;
+  } catch (error) {
+    if (error instanceof ReceiptError && error.cause?.length && process.env.CALIBRATION === 'false' && process.env.RUNNER_TEMP) {
+      const tracked = trackedFiles(plan.head, process.cwd());
+      const hints = error.cause.filter(({ path, line }) => tracked.has(path) && Number.isSafeInteger(line));
+      writeFileSync(retryFile(stage), JSON.stringify(hints), { mode: 0o600 });
+    }
+    throw error;
+  }
+}
+
 if (import.meta.main) {
   try {
     const result = process.argv[3];
     if (result && !['investigation.json', 'verification.json'].includes(result)) throw new Error('Invalid receipt stage');
     const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
+    if (process.argv[2] === '--prepare' && result) {
+      const file = retryFile(result);
+      plan.readAgain = [];
+      if (existsSync(file)) {
+        plan.readAgain = JSON.parse(readFileSync(file, 'utf8'));
+        unlinkSync(file);
+      }
+      writeFileSync('plan.json', JSON.stringify(plan, null, 2));
+      process.exit(0);
+    }
     const execution = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-    const response = result && JSON.parse(readFileSync(result, 'utf8'));
-    const read = receipts(plan, execution, process.cwd(), response);
+    const read = review(plan, execution, result);
     process.stdout.write(`${JSON.stringify(read)}\n`);
     const observed = new Set(read);
     const missing = plan.targets.filter(path => !observed.has(path));
     if (missing.length) {
       process.stderr.write(`READ_INCOMPLETE: Missing Read coverage: ${missing.map(safePath).join(', ')}\n`);
       process.exitCode = 1;
-    } else if (result) {
-      writeFileSync(result, JSON.stringify(response));
     }
   } catch (error) {
     // Parser errors and filesystem exceptions can contain model or secret data.
