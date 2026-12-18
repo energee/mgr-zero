@@ -211,8 +211,9 @@ retry checklist includes short excerpts from tracked implementation files
 around matching lines. The reviewer selects a line by its reference number.
 The verifier checks the returned checklist against its private copy and
 looks up the original path and quote for that change. A reference from
-another change is invalid. For other evidence the reviewer can locate
-files by name but must read the source before quoting it.
+another change is invalid. For other evidence the accuracy reviewer can
+locate files by name with Glob and read them with Read. It cannot use
+Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
 A second incomplete verdict or evidence failure blocks publication. This
 retry does not spend a writer repair.

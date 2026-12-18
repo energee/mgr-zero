@@ -39,7 +39,7 @@ describe("guide accuracy review", () => {
   const row = { id: 1, verdict: "accurate", checks: [], evidence: [{ path: renderer, quote }], correction: "" };
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
-  function check(reviews: unknown[], messages = reads, is_error = false) {
+  function check(reviews: unknown[], messages: Parameters<typeof auditTranscript>[0] = reads, is_error = false) {
     return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]));
   }
 
@@ -71,7 +71,11 @@ describe("guide accuracy review", () => {
       expect(check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)]).outstanding.get(1)?.missing)
         .toEqual(["missing rendering component"]);
     }
-    for (const messages of [source, read(renderer, quote, true)]) {
+    const search = [
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Grep", id: "search" }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "search", content: `${renderer}:97:${quote}` }] } },
+    ];
+    for (const messages of [source, read(renderer, quote, true), search]) {
       expect(check([row, other], [...checklist, ...messages]).outstanding.get(1)?.missing).toEqual(["missing source read"]);
     }
     expect(check([row, other], [...checklist, ...read(renderer, "<h2>People and places</h2>")]).outstanding.get(1)?.missing)
