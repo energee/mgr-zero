@@ -51,8 +51,9 @@ it("counts a false alarm on intentional differences without treating controls as
     { name: "Wrong total", severity: "P1", scores: [hit, null, null] },
   ]);
   expect(text).toContain("4/6 trials");
-  expect(text).toContain("Detected **1/1 (100%)** · Missed **0**");
-  expect(text).toContain("False positives on controls **1** · Scored precision **1/2 (50%)**");
+  expect(text).toContain("**100%** · 1/1");
+  expect(text).toContain("False positives on controls **1**");
+  expect(text).toContain("**50%** · 1/2");
   expect(text).toContain("| Difference | Clean | Clean | False positive | Withheld | — |");
 });
 
@@ -67,13 +68,13 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
     { name: "Tax", severity: "P2", scores: [low, low, exact] },
   ]);
   expect(text).toContain("5/6 trials");
-  expect(text).toContain("4/5 (80%)");
-  expect(text).toContain("Correct severity among hits **1/4 (25%)**");
+  expect(text).toContain("**80%** · 4/5");
+  expect(text).toContain("**25%** · 1/4");
   expect(text).toContain("Underrated **2** · Overrated **1**");
   expect(text).toContain("1/2 cases");
   expect(text).toContain("| Amount | P2 | P1 | Missed | Incomplete | 1/2 (50%) |");
   expect(text).not.toContain(finding.title);
-  expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("Scored precision **—**");
+  expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("| Scored precision | — |");
 });
 
 it("distinguishes a depleted matching count from a shortage that can still be raised", () => {

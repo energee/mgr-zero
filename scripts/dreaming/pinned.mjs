@@ -1,3 +1,10 @@
+export function meter(count, total) {
+  if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total) || count < 0 || count > total) throw new Error('Invalid dashboard ratio');
+  if (!total) return '—';
+  const filled = count > 0 && count < total ? Math.max(1, Math.min(9, Math.round(10 * count / total))) : count ? 10 : 0;
+  return `\`${'█'.repeat(filled)}${'░'.repeat(10 - filled)}\` **${Math.round(100 * count / total)}%** · ${count}/${total}`;
+}
+
 function bounds(body, start, end) {
   const begin = body.indexOf(start);
   const finish = body.indexOf(end);
@@ -12,7 +19,6 @@ export function reconcilePin({ gh, repo, key, title, markdown, sectionKey = key 
   const identity = `<!-- ${key}:begin -->`;
   const start = `<!-- ${sectionKey}:begin -->`;
   const end = `<!-- ${sectionKey}:end -->`;
-  const section = `${start}\n${markdown}\n${end}`;
   const [owner, name] = repo.split('/');
   const pins = JSON.parse(gh('api', 'graphql', '-F', `owner=${owner}`, '-F', `name=${name}`, '-f',
     'query=query($owner:String!, $name:String!){repository(owner:$owner,name:$name){pinnedIssues(first:3){nodes{issue{number}}}}}'));
@@ -21,6 +27,8 @@ export function reconcilePin({ gh, repo, key, title, markdown, sectionKey = key 
   // Search can lag immediately after creation. Enumerate the bot's issues, including renamed and closed ones.
   const pages = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100`));
   const botIssues = pages.flat().filter(i => !i.pull_request && i.user.login === 'github-actions[bot]');
+  const content = typeof markdown === 'function' ? markdown(botIssues) : markdown;
+  const section = `${start}\n${content}\n${end}`;
   const owned = botIssues.filter(i => i.body?.includes(identity));
   if (owned.length > 1) throw new Error('Ambiguous dashboard identity; reconcile duplicate markers manually');
   let number = owned[0]?.number;

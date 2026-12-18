@@ -151,6 +151,14 @@ export function compare(pairs, plan, previous) {
   return { findings, stats: { ...stats, repeatability: repeat, historyLimited, persistence }, comparison: { version: 1, history: kept } };
 }
 
+// The first cohort belongs to the snapshot that wrote it. Older rows have no streak.
+export function confirmationCounts(comparison, findings) {
+  const rows = comparison?.history[0]?.rows;
+  if (!rows) return new Map();
+  const counts = new Map(rows.map(([digest, , streak]) => [digest, streak]));
+  return new Map(findings.map(({ id }) => [id, counts.get(hash(id))]));
+}
+
 /** Numeric, public-only summary; never interpolate finding or repository prose. */
 export function describe(stats) {
   if (stats === undefined) return 'Blind agreement: unavailable.';

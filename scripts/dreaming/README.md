@@ -14,7 +14,9 @@ A read-only audit of a Git snapshot. Start with **sibling defects after a fix**,
 
 Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/metrics`. Set the Actions variable `DREAMING_DASHBOARD=true` to create and pin **Dreaming — Repository Health** on the next default-branch run. This is independent of `DREAMING_ISSUE_RULES`: the single dashboard can run in shadow mode without opening defect issues. No pins are removed automatically. If pinning is denied, a maintainer can pin the created issue manually.
 
-The dashboard refreshes after each scheduled or manual run, including failures. A failed attempt is not a clean audit. Trends use the most recent snapshot at or before each cutoff, not an assumed zero. Verified but unfiled findings stay outstanding until adjudicated. The dashboard shows at most 40 rows and links to the full metrics branch.
+The dashboard refreshes after each scheduled or manual run, including failures. A failed attempt is not a clean audit. The severity table shows changes from the last snapshot at or before each cutoff. A dash means no sample. Coverage counts matching file versions, with full read receipts shown separately. High-risk coverage follows the selected scope. Benchmark scores are separate from live reviewer agreement.
+
+The latest findings show confirmation streaks and issue links. Verified but unfiled findings stay outstanding until adjudicated. Expand the outstanding list for older findings or follow the last five saved audits. Both finding tables show at most 40 rows. A resolved finding seen again prompts review without reopening the issue. Reopened counts compare closed and reported statuses across the last two snapshots. Bot-created counts include only linked issues with a Dreaming marker.
 
 Use comments for maintainer notes. The bot owns the issue body. It preserves existing text outside the markers and checks for concurrent changes, but GitHub issue edits are not atomic. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
 
