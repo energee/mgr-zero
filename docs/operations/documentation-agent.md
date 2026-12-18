@@ -219,13 +219,18 @@ another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-A second incomplete verdict or evidence failure blocks publication. This
-retry does not spend a writer repair.
+A second incomplete verdict or evidence failure blocks that proposal.
+The retry does not spend a writer repair. If the review also confirmed a
+factual error, the writer can still correct it within the existing repair
+limit. The writer never receives tentative corrections for unresolved
+passages. Without a confirmed error the run stops.
 
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
-checks that advice against the code. After each repair, tests run again and
-a fresh reviewer checks the revised diff before a patch can be created.
+checks that advice against the code. A guide repair that changes nothing
+stops the run. After a repair, tests run again and a fresh reviewer checks
+the entire revised diff, including previously unresolved passages, before
+a patch can be created.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names
