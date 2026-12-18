@@ -261,6 +261,29 @@ describe("documentation health", () => {
     expect(guideCounts(steps, "").history).toBeUndefined();
   });
 
+  it("matches unlabeled GitHub CLI records only to the verifier's execution window", () => {
+    const steps = [
+      ["Verify historical comparisons", "23:44:37"],
+      ["Verify historical retry", "23:45:12"],
+      ["Verify guide accuracy evidence", "23:51:07"],
+      ["Require final guide accuracy evidence", "23:57:20"],
+    ].map(([name, time]) => ({
+      name, conclusion: "success", started_at: `2026-12-17T${time}Z`, completed_at: `2026-12-17T${time}Z`,
+    }));
+    const log = [
+      "23:44:25Z Historical audit: reviewed 66/66 · findings 0",
+      "23:44:37.1032653Z Historical audit: reviewed 2/3 · findings 0",
+      "23:45:12Z Historical audit: reviewed 1/1 · findings 0",
+      "23:51:07Z Guide accuracy: 9/10 changes verified, 1 corrections (attempt 1 of 3)",
+      "23:57:20.1850725Z Guide accuracy: 10/10 changes verified, 0 corrections (attempt 3 of 3)",
+    ].map(line => `maintain\tUNKNOWN STEP\t2026-12-17T${line}`).join("\n");
+    expect(guideCounts(steps, log)).toEqual({ history: [3, 3], accuracy: [10, 10] });
+    expect(guideCounts(steps, log.replace("23:57:20", "23:57:21")).accuracy).toBeUndefined();
+    expect(guideCounts(steps, log.replace("attempt 3", "attempt 2")).accuracy).toBeUndefined();
+    steps[0].completed_at = steps[1].started_at;
+    expect(guideCounts(steps, log).history).toBeUndefined();
+  });
+
   it("leaves partial timelines unknown instead of drawing a zero or guessed closure count", () => {
     const ticket = issue(81, "Docs gap: missing / staff [P1]");
     ticket.timelineItems = { nodes: [{ __typename: "ReopenedEvent", createdAt: yesterday }], pageInfo: { hasPreviousPage: true } };

@@ -20,7 +20,7 @@ export interface Run {
   event: string;
   display_title: string;
 }
-type Step = { name: string; conclusion: string | null };
+type Step = { name: string; conclusion: string | null; started_at?: string | null; completed_at?: string | null };
 export type Job = Step & { id?: number; steps?: Step[] };
 export interface Ticket {
   number: number;
@@ -74,9 +74,21 @@ type Audit = Evidence["audits"][number];
 // numeric records, never model output, a previous round or an ambiguous total.
 export function guideCounts(steps: Step[], log: string) {
   const records = new Map<string, [number, number] | undefined>();
-  const summary = /^maintain\t([^\t]+)\t[\dT:.-]+Z (Historical audit: reviewed|Guide accuracy(?: retry)?:) (\d+)\/(\d+) (?:· findings \d+|changes verified, \d+ corrections \(attempt \d of 3\))/gm;
-  for (const [, step, label, numerator, denominator] of log.matchAll(summary)) {
-    if (historyChecks.includes(step) !== label.startsWith("Historical")) continue;
+  const summary = /^maintain\t([^\t\n]+)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z (Historical audit: reviewed|Guide accuracy(?: retry)?:) (\d+)\/(\d+) (?:· findings \d+|changes verified, \d+ corrections \(attempt ([123]) of 3\))/gm;
+  for (const [, printed, time, label, numerator, denominator, round] of log.matchAll(summary)) {
+    const historical = label === "Historical audit: reviewed";
+    if (historical === Boolean(round)) continue;
+    const candidates = historical ? historyChecks : [accuracyChecks[Number(round) - 1][label.includes("retry") ? 1 : 0]];
+    let step = printed;
+    // gh may report UNKNOWN STEP for an entire job. The jobs API timestamps
+    // have second precision, so the verifier can start and end in one second.
+    if (printed === "UNKNOWN STEP") {
+      const second = `${time}Z`;
+      const matches = steps.filter(s => candidates.includes(s.name) && s.conclusion !== "skipped" &&
+        s.started_at && s.completed_at && s.started_at <= second && second <= s.completed_at);
+      if (matches.length !== 1) continue;
+      step = matches[0].name;
+    } else if (!candidates.includes(printed)) continue;
     const count = Number(numerator);
     const total = Number(denominator);
     const valid = !records.has(step) && Number.isSafeInteger(total) && total > 0 && count <= total;
