@@ -242,6 +242,22 @@ describe("documentation health", () => {
     expect(renderHealth(evidence())).toContain("| 7 days | Insufficient Data | Insufficient Data |");
   });
 
+  it.each(["queued", "in_progress"])("leaves a %s audit out of reliability and recovery until it finishes", status => {
+    const data = evidence();
+    data.audits.push({ ...run, source: "guides", id: 92, created_at: "2026-12-17T09:30:00Z",
+      status, conclusion: null, result: "incomplete", jobs: [{ name: "maintain", conclusion: null, steps: [
+        { name: "Retry outstanding sales routes", conclusion: "success" },
+        { name: "Repair guide validation failures", conclusion: null },
+      ] }] });
+    const report = renderHealth(data);
+    expect(report).toContain("[pending](https://github.com/org/project/actions/runs/92");
+    expect(report).toContain("09:30 UTC · pending]");
+    for (const days of [7, 30]) {
+      expect(report).toContain(`| ${days} days | 2/2 | \`██████████\` **100%** · 2/2 |`);
+      expect(report).toContain(`| ${days} days | Insufficient Data | Insufficient Data |`);
+    }
+  });
+
   it("does not show a failed retry as a passing audit after earlier coverage checks succeeded", () => {
     const data = evidence();
     data.audits[0].result = "failed";

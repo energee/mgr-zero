@@ -204,7 +204,9 @@ export function renderHealth(data: Evidence, previous?: string): string {
   const open = findings.filter(f => f.state === "OPEN").sort((a, b) => a.level - b.level || a.number - b.number);
   const audits = data.audits.filter(isFullAudit).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
   const latest: Audit[] = [];
-  const week = audits.filter(a => age(now, a.created_at) < 7);
+  const month = audits.filter(a => a.status === "completed" && age(now, a.created_at) < 30);
+  const week = month.filter(a => age(now, a.created_at) < 7);
+  const outcome = (audit: Audit) => audit.status === "completed" ? audit.result : "pending";
   const alerts = open.filter(f => f.type === "workflow");
   const rows = [];
   for (const source of Object.keys(auditSteps) as (keyof typeof auditSteps)[]) {
@@ -212,7 +214,7 @@ export function renderHealth(data: Evidence, previous?: string): string {
     const success = audits.find(a => a.source === source && a.result === "verified");
     if (attempt) latest.push(attempt);
     const last = success ? `[${date(Date.parse(success.updated_at))}](${runUrl(success)})` : "Unknown";
-    const tried = attempt ? `[${date(Date.parse(attempt.created_at))} · ${attempt.result}](${runUrl(attempt)})` : "Unknown";
+    const tried = attempt ? `[${date(Date.parse(attempt.created_at))} · ${outcome(attempt)}](${runUrl(attempt)})` : "Unknown";
     rows.push(`| ${workflows[source].name} | ${last} | ${tried} | ${success ? commit(success.head_sha) : "Unknown"} |`);
   }
   const { history, accuracy } = data.guideCounts ?? {};
@@ -220,7 +222,6 @@ export function renderHealth(data: Evidence, previous?: string): string {
   const guide = pipelines.get("guides");
   const api = pipelines.get("api");
   const ratio = (runs: Audit[]) => runs.length ? meter(runs.filter(a => a.result === "verified").length, runs.length) : "Insufficient Data";
-  const month = audits.filter(a => age(now, a.created_at) < 30);
   const windows = [{ days: 7, attempts: week }, { days: 30, attempts: month }];
   const lines = [
     `**Documentation** · ${documentationHealth(open.filter(f => f.type !== "workflow").map(f => f.level), latest, data)}`, "",
@@ -252,7 +253,7 @@ export function renderHealth(data: Evidence, previous?: string): string {
     "A dash means the stage did not run or was not recorded. PR publication is not a merge.", "",
     ...Object.entries(auditStages).map(([source, { label }]) => {
       const history = audits.filter(a => a.source === source).slice(0, 8).reverse();
-      const links = history.map(a => `[${a.result}](${runUrl(a)} "${date(Date.parse(a.created_at))}")`);
+      const links = history.map(a => `[${outcome(a)}](${runUrl(a)} "${date(Date.parse(a.created_at))}")`);
       return `- **${label}** · ${links.join(" → ") || "Insufficient Data"}`;
     }), "",
     "Up to eight recent runs per stream, oldest first. Weekly and manual runs only; daily triage and merge runs are excluded.", "",
@@ -312,7 +313,7 @@ export function renderHealth(data: Evidence, previous?: string): string {
     lines.push(`| ${days} days | ${ratio(retries)} | ${ratio(repairs)} |`);
   }
   lines.push("",
-    "Each full run counts once per action used, even after multiple rounds. Skipped and incomplete runs are not passes. Manual reruns are not automatic retries.", "",
+    "Only finished runs count toward pass rates. Each run counts once per action used, even after multiple rounds. Manual reruns are not automatic retries.", "",
     "## Pending documentation", "", "Pending changes are not published documentation. Line counts describe the diff, not the quality or completeness of the writing.", "");
   const maintenance = data.maintenance.filter(p => p.headRepository?.nameWithOwner.toLowerCase() === repo.toLowerCase() && maintenanceBranches.has(p.headRefName));
   const pending = maintenance.filter(p => p.state === "OPEN").sort((a, b) => a.number - b.number);

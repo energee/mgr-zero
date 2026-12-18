@@ -49,7 +49,8 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   round counts. A retry adds only its outstanding items. Missing, expired
   or inconsistent evidence displays **Unknown**.
 - Historical coverage counts streams with at least one verified audit.
-  Reliability is verified full runs divided by attempts. The rolling
+  Reliability is verified full runs divided by finished full runs. Queued
+  and running audits show as pending and do not affect rates. The rolling
   windows use UTC. New counts issue creation; resolved counts explicit
   **Completed** events, not **Not planned** or disappearance. Reopens measure
   recurrence. Missing event history is unknown. Totals cover tracked tickets
