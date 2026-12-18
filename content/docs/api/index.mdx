@@ -904,10 +904,18 @@ cancelled runs together. These history queries default to 50 rows and accept
 `list_batches` and `list_packaging_runs` return arrays containing every unfinished
 record, not history envelopes. For `list_batches`, `open: true` selects brewed,
 unclosed batches, `open: false` selects unstarted plans, and omitting `open`
-returns both. All three exclude cancelled batches. `readings: true` adds the
-latest reading only for each active batch's open occupancies. It also adds
-`og_reading` to each active batch: its first gravity reading (`id`,
-`gravity_plato`), or `null` when the batch has none.
+returns both. All three exclude cancelled batches. `readings: true` adds, for each open occupancy of an active batch, the latest
+reading, its last two gravity readings (`recent_gravity`, newest first), and
+`current_gravity`. It also adds `og_reading` to each active batch: its first
+gravity reading (`id`, `gravity_plato`), or `null` when the batch has none.
+
+`current_gravity` is the gravity that the beer's ABV so far is measured to, as
+`id` and `gravity_plato`, or `null`. When the occupancy has a gravity reading of
+its own, it is the newest one. When it has none, it is the batch's newest
+gravity reading taken at or before the moment beer last came into that
+occupancy. A reading taken after that moment is not used. That fallback prefers
+a reading taken in the occupancy the beer came from, or with no occupancy. Its
+last resort can be a reading from another occupancy of the same batch.
 
 ### Fields the server computes [#computed]
 
