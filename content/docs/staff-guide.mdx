@@ -1697,7 +1697,13 @@ If Square is still revoking access, finish disconnecting before reconnecting. If
 5. On the same item, tick **Publish on website** to show that row on the public taproom feed. The box is unavailable when the row is off register.
 6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
 
-If no Square location is mapped yet, Menu shows a message instead of the menu: **Square isn’t connected**, **No Square locations yet**, or **No Square location mapped**. Admin gets a button to fix it (**Set up Square**, or **Map Square locations**). Anyone else sees only the message, so ask an Admin. If Square isn't available on this deployment, the message says so and nobody gets a button. Once a location is mapped, the first mapped location opens by default.
+If no Square location is mapped, check the message in **Menu**. Only an Admin sees the setup buttons. If you're not an Admin, ask one to finish setup.
+
+- **Square isn’t connected** or **No Square locations yet**: select **Set up Square**.
+- **No Square location mapped**: select **Map Square locations**.
+- **Square isn’t turned on in MGR yet.** Square is disconnected and unavailable. There’s no setup button, even for an Admin.
+
+Once locations are mapped, **Menu** opens the first mapped location by default.
 
 Below **Publish changes**, **Also in Square** lists Square items you did not publish from MGR, once they have sold at any location. Pick a SKU or pour, or **Ignore this variation**; the pick saves at once. Items you already mapped or ignored are listed under **Mapped or ignored**, where picking again corrects them. The mapping rules are under [Settings](#settings), and the retry and conflict rules for publishing are there too.
 
