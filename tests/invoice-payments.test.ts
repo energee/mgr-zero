@@ -490,6 +490,7 @@ async function sessionAs(userId: string) {
 }
 
 const refused = /payments for this invoice are recorded in MGR, so it is not sent to QuickBooks/;
+const creditRefused = /payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks/;
 
 describe("start_qbo_push and local payments", () => {
   it.each(["deleted", "added"])("rechecks a credit %s during a definitively rejected invoice push", async change => {
@@ -554,23 +555,62 @@ describe("start_qbo_push and local payments", () => {
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
     const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
-    expect((await startPush(memo)).error?.message)
-      .toMatch(/payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks/);
+    expect((await startPush(memo)).error?.message).toMatch(creditRefused);
     expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
     expect((await voidRpc(f, paymentId)).error).toBeNull();
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 
-  it("resumes a credit memo's pending push after its sale takes a payment", async () => {
+  it("resumes a credit memo's pending push when its sale already holds a payment", async () => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
     const started = (await startPush(memo).throwOnError()).data!;
-    expect((await record(f, { p_amount_cents: 5000 })).error).toBeNull();
+    // record_invoice_payment refuses this payment now; a row from before that rule is inserted directly.
+    pay(f, 5000);
     // QuickBooks may already hold this credit, so the saved request must stay retryable.
     const resumed = await startPush(memo);
     expect(resumed.error).toBeNull();
     expect(resumed.data).toMatchObject({ pushId: started.pushId, status: "pending" });
+  });
+
+  it("makes a credit memo push wait on a payment of its sale, then refuses it", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memoId = (await credit(f, 1)).invoice_id;
+    const payer = await sessionAs(f.staffId);
+    const pusher = await sessionAs(f.staffId);
+    let pushing: Promise<unknown> | undefined;
+    try {
+      await payer.client.query("begin");
+      await payer.client.query("select public.record_invoice_payment($1,$2,4000,'2026-10-20','check',null,$3)",
+        [f.breweryId, f.invoiceId, crypto.randomUUID()]);
+      pushing = pusher.client.query("select public.start_qbo_push($1,$2,null,$3)", [f.breweryId, memoId, crypto.randomUUID()]);
+      const settled = pushing.then(() => "started", (e: Error) => e.message);
+      await expect.poll(() => sql(`select wait_event_type from pg_stat_activity where pid=${pusher.pid}`, true)[0], { timeout: 3000 })
+        .toBe("Lock");
+      await payer.client.query("commit");
+      expect(await settled).toMatch(creditRefused);
+    } finally {
+      await payer.client.query("rollback").catch(() => undefined);
+      if (pushing) await Promise.allSettled([pushing]);
+      await Promise.all([payer.client.end(), pusher.client.end()]);
+    }
+  });
+
+  it("refuses a payment on a sale while its credit memo is in QuickBooks or on its way", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const push = (await startPush(memo).throwOnError()).data!;
+    expect((await record(f)).error?.message)
+      .toMatch(/a credit memo for this invoice is in QuickBooks or on its way; push the invoice and record its payment there/);
+    await admin.rpc("finish_qbo_push", {
+      p_brewery: f.breweryId, p_push: push.pushId!, p_actor: f.staffId,
+      p_status: "push_failed", p_qbo_entity_id: null, p_error: "QuickBooks rejected the credit memo",
+      p_response: { httpStatus: 400 }, p_request_id: push.finishRequestId!,
+    }).throwOnError();
+    expect((await record(f)).error).toBeNull();
   });
 
   it("makes a push wait on a payment's row lock, then refuses it", async () => {

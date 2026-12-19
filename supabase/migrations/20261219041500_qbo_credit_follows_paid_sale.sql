@@ -1,5 +1,6 @@
--- A credit memo follows its sale: one whose sale has payments recorded in MGR is not sent to QuickBooks.
--- Copied from: 20261218171730_qbo_shared_invoices.sql; only the credited-sale refusal is new.
+-- A credit memo follows its sale. One whose sale has payments recorded in MGR is not sent to
+-- QuickBooks, and a sale whose credit memo was sent takes no payment in MGR.
+-- start_qbo_push is copied from 20261218171730_qbo_shared_invoices.sql; only the credited-sale lock and refusal are new.
 create or replace function public.start_qbo_push(p_brewery uuid, p_invoice uuid, p_new_attempt_reason text, p_request_id uuid,
   p_sales_tax jsonb default null, p_preview boolean default false)
  RETURNS jsonb
@@ -79,13 +80,22 @@ begin
   -- QuickBooks never receives a sale with payments recorded in MGR. Its credit
   -- stays in MGR too, or QuickBooks would credit the customer for a sale it never billed.
   -- Checked only for a new attempt: a pending one may already be in QuickBooks and must stay retryable.
-  if v_inv.kind='credit_memo' and exists (
-      select 1 from public.invoice_lines credit
-      join public.invoice_lines original on original.id=credit.credited_invoice_line_id and original.brewery_id=credit.brewery_id
-      join public.invoice_payments p on p.invoice_id=original.invoice_id and p.brewery_id=original.brewery_id
-      where credit.invoice_id=p_invoice and credit.brewery_id=p_brewery
-        and not exists (select 1 from public.invoice_payment_voids v where v.payment_id=p.id and v.brewery_id=p.brewery_id))
-    then raise exception 'payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks'; end if;
+  if v_inv.kind='credit_memo' then
+    -- Lock before checking: record_invoice_payment holds the sale's row for update, so this waits
+    -- for a payment in flight and the check below then sees it.
+    perform 1 from public.invoices sale where sale.brewery_id=p_brewery and sale.id in (
+        select original.invoice_id from public.invoice_lines credit
+        join public.invoice_lines original on original.id=credit.credited_invoice_line_id and original.brewery_id=credit.brewery_id
+        where credit.invoice_id=p_invoice and credit.brewery_id=p_brewery)
+      for share;
+    if exists (
+        select 1 from public.invoice_lines credit
+        join public.invoice_lines original on original.id=credit.credited_invoice_line_id and original.brewery_id=credit.brewery_id
+        join public.invoice_payments p on p.invoice_id=original.invoice_id and p.brewery_id=original.brewery_id
+        where credit.invoice_id=p_invoice and credit.brewery_id=p_brewery
+          and not exists (select 1 from public.invoice_payment_voids v where v.payment_id=p.id and v.brewery_id=p.brewery_id))
+      then raise exception 'payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks'; end if;
+  end if;
   select * into v_customer from public.customers where id=v_inv.customer_id and brewery_id=p_brewery;
   if nullif(v_customer.qbo_customer_id,'') is null or v_customer.qbo_realm_id is distinct from v_conn.realm_id then
     raise exception 'QuickBooks customer mapping required';
@@ -194,3 +204,68 @@ begin
     'realmId',v_push.realm_id,'connectionId',v_push.connection_id,'status',v_push.status,'taxInput',v_tax_input);
   return private.complete_command_request(p_request_id,v_result) || jsonb_build_object('mayPost',true);
 end $function$;
+
+-- record_invoice_payment is copied from 20261030032000_invoice_credit_balances.sql; only the sent-credit refusal is new.
+create or replace function public.record_invoice_payment(
+  p_brewery uuid, p_invoice uuid, p_amount_cents int, p_received_on date,
+  p_method text, p_reference text, p_request_id uuid
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_actor uuid; v_replay jsonb; v_inv public.invoices; v_tz text;
+  v_total int; v_paid_before int; v_payment uuid; v_reference text := nullif(btrim(p_reference), '');
+begin
+  v_actor := private.assert_staff(p_brewery, array['admin','sales']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'record_invoice_payment', p_request_id,
+    jsonb_build_object('invoiceId', p_invoice, 'amountCents', p_amount_cents, 'receivedOn', p_received_on,
+      'method', p_method, 'reference', v_reference));
+  if v_replay is not null then return v_replay; end if;
+
+  -- for update: start_qbo_push locks the same row, so a push and a payment serialize.
+  select * into v_inv from public.invoices where id = p_invoice and brewery_id = p_brewery for update;
+  if not found then raise exception 'invoice not found'; end if;
+  if v_inv.kind <> 'invoice' then raise exception 'only an invoice takes a payment'; end if;
+  if v_inv.qbo_invoice_id is not null then raise exception 'this invoice is in QuickBooks; record its payment there'; end if;
+  if v_inv.written_off_at is not null then raise exception 'a written-off invoice takes no payment'; end if;
+  -- Covers a historical invoice and one marked paid before a company change.
+  if v_inv.paid_at is not null then raise exception 'this invoice is already paid'; end if;
+  -- Any connection: a push frozen by a company or connection change also refuses.
+  if exists (select 1 from public.qbo_pushes where invoice_id = p_invoice and brewery_id = p_brewery and status = 'pending')
+    then raise exception 'a QuickBooks push of this invoice is unresolved; retry it first'; end if;
+  -- Only an invoice whose identity a company change purged reaches this.
+  if exists (select 1 from public.qbo_pushes where invoice_id = p_invoice and brewery_id = p_brewery and status = 'pushed')
+    then raise exception 'this invoice was in a previous QuickBooks company; push it to the current one'; end if;
+  -- Its credit memo is in QuickBooks, or a push of it is unresolved: QuickBooks must get the sale too.
+  if exists (select 1 from public.invoice_lines original
+      join public.invoice_lines credit on credit.credited_invoice_line_id = original.id and credit.brewery_id = original.brewery_id
+      join public.qbo_pushes cp on cp.invoice_id = credit.invoice_id and cp.brewery_id = credit.brewery_id and cp.status in ('pending','pushed')
+      where original.invoice_id = p_invoice and original.brewery_id = p_brewery)
+    then raise exception 'a credit memo for this invoice is in QuickBooks or on its way; push the invoice and record its payment there'; end if;
+  if p_amount_cents is null or p_amount_cents <= 0 then raise exception 'a payment must be more than $0.00'; end if;
+  if p_received_on is null or p_method is null then raise exception 'a payment needs a received date and a method'; end if;
+  if length(v_reference) > 200 then raise exception 'a payment reference is at most 200 characters'; end if;
+  select timezone into v_tz from public.breweries where id = p_brewery;
+  -- A date before issued_on is allowed: a prepayment.
+  if p_received_on > (now() at time zone v_tz)::date then
+    raise exception 'a payment cannot be received in the future'; end if;
+
+  select subtotal_cents - local_credit_cents, local_paid_cents into v_total, v_paid_before
+    from public.invoice_totals where invoice_id = p_invoice and brewery_id = p_brewery;
+  -- Also refuses every payment on a $0.00 invoice: nothing is due.
+  if p_amount_cents > v_total - v_paid_before then
+    raise exception 'a payment cannot be more than the balance due'; end if;
+
+  insert into public.invoice_payments (brewery_id, invoice_id, amount_cents, received_on, method, reference, recorded_by)
+  values (p_brewery, p_invoice, p_amount_cents, p_received_on, p_method, v_reference, v_actor)
+  returning id into v_payment;
+  -- Paid in full: the brewery-local start of the latest received day among the
+  -- unvoided payments, as record_historical_order dates paid_at. A backdated
+  -- payment can complete the total, so this payment's day is not always the last.
+  if v_paid_before + p_amount_cents = v_total then
+    update public.invoices set paid_at = (select max(p.received_on) from public.invoice_payments p
+        where p.invoice_id = p_invoice and p.brewery_id = p_brewery
+          and not exists (select 1 from public.invoice_payment_voids v where v.payment_id = p.id and v.brewery_id = p.brewery_id)
+      )::timestamp at time zone v_tz
+      where id = p_invoice and brewery_id = p_brewery;
+  end if;
+  return private.complete_command_request(p_request_id, jsonb_build_object(
+    'paymentId', v_payment, 'invoiceId', p_invoice, 'balanceCents', v_total - v_paid_before - p_amount_cents));
+end $$;
