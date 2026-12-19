@@ -11,7 +11,7 @@ import { backlog } from "../scripts/documentation-backlog";
 import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
-type Step = { id?: string; name?: string; uses?: string; run?: string; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
+type Step = { id?: string; name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
 type Workflow = {
   on: { pull_request: { branches: string[] } };
   jobs: {
@@ -40,19 +40,21 @@ function git(cwd: string, ...args: string[]) {
   return result.stdout.trim();
 }
 
+function pendingClaims(root: string) {
+  return JSON.parse(readFileSync(join(root, "guide-review.json"), "utf8")).changes;
+}
+
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, assertion,
-}: { retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number; assertion?: { path: string; quote: string } } = {}) {
-  const root = join(repo, "..");
+  retry = false, badId, refs, incompleteId, assertion, correctionId, failId,
+}: { retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number; assertion?: { path: string; quote: string }; correctionId?: number; failId?: number } = {}) {
+  const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
-  const execution = join(root, "execution.json");
-  const input = readFileSync(join(repo, file), "utf8");
   const supported = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const evidence = assertion ? [...supported, assertion] : supported;
-  const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
-    id, verdict: id === incompleteId ? "incomplete" : correction ? "incorrect" : "accurate", correction, checks: [],
+  const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
+    id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
     counterexamples: assertion ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
@@ -63,19 +65,27 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   }));
   const files = refs ? [file] : [file, source];
   if (assertion) files.push(assertion.path);
-  const messages = files.flatMap(path => {
-    const content = readFileSync(join(repo, path), "utf8").split("\n").map((line, index) => `${index + 1}→${line}`).join("\n");
-    return [
-      { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
-      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } },
-    ];
-  });
-  writeFileSync(execution, JSON.stringify([...messages, {
-    type: "result", subtype: "success", is_error: false, structured_output: { reviews },
-  }]));
+  // The subprocess sees only its batch. Record exactly which claims the gate
+  // asked it to check, including calls made after a writer repair.
+  mkdirSync(join(root, ".local/bin"), { recursive: true });
+  writeFileSync(join(root, ".local/bin/claude"), `#!${process.execPath}
+const { appendFileSync, readFileSync } = require("node:fs");
+const batch = JSON.parse(readFileSync("${file}", "utf8"));
+const ids = batch.map(change => change.id);
+appendFileSync("../calls", JSON.stringify(ids) + "\\n");
+if (ids.includes(${failId})) process.exit(1);
+const emit = message => console.log(JSON.stringify(message));
+for (const path of ${JSON.stringify(files)}) {
+  const content = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line).join("\\n");
+  emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } });
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
+}
+const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
+emit({ type: "result", subtype: "success", is_error: false, structured_output: { reviews } });
+`, { mode: 0o700 });
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
-    cwd: repo, encoding: "utf8", env: { ...env, EXECUTION_FILE: execution, RUNNER_TEMP: root,
+    cwd: repo, encoding: "utf8", env: { ...env, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
 }
@@ -273,6 +283,102 @@ describe("daily documentation triage", () => {
 });
 
 describe("targeted accuracy evidence retry", () => {
+  it.each(["passes", "fails", "retry"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
+    const root = mkdtempSync(join(tmpdir(), "guide-batches-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      const lines = Array.from({ length: 25 }, (_, i) => `- Display label ${i + 1}.`);
+      writeFileSync(join(repo, guides[1]), lines.join("\n") + "\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const patch = join(repo, "customer-guide.patch");
+      const first = reviewGuide(repo, 0, "", {
+        failId: outcome === "fails" ? 14 : undefined, incompleteId: outcome === "retry" ? 14 : undefined,
+      });
+      expect(existsSync(patch)).toBe(outcome === "passes");
+      const calls = () => readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+      if (outcome === "fails") {
+        expect(first.status).not.toBe(0);
+        expect(calls().flat()).not.toContain(25);
+        return;
+      }
+      expect(first.status, first.stderr).toBe(0);
+      expect(calls().every(ids => ids.length <= 12)).toBe(true);
+      expect(calls().flat()).toEqual(lines.map((_, i) => i + 1));
+      if (outcome === "retry") {
+        expect(first.stdout).toContain("24/25 changes verified");
+        const last = reviewGuide(repo, 0, "", { retry: true });
+        expect(last.status, last.stderr).toBe(0);
+        expect(calls().at(-1)).toEqual([14]);
+        expect(last.stdout).toContain("1/1 changes verified");
+      }
+      expect(readFileSync(patch, "utf8")).toContain("+- Display label 25.");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["renumbered", "heading", "condition", "source", "test"] as const)("reuses only still-valid approvals across a repair: %s", change => {
+    const root = mkdtempSync(join(tmpdir(), "guide-reuse-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      const prepare = (text: string) => {
+        writeFileSync(join(repo, guides[1]), text);
+        git(repo, "add", guides[1]);
+        const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(result.status, result.stderr).toBe(0);
+      };
+      const stable = "## Settings [#settings]\n\nOn desktop. Open the panel.\n";
+      prepare(`Wrong title.\n\n${stable}`);
+      const initial = reviewGuide(repo, 0, "Fix title", { correctionId: 1, incompleteId: 4 });
+      expect(initial.status, initial.stderr).toBe(0);
+      const retry = reviewGuide(repo, 0, "", { retry: true });
+      expect(retry.status, retry.stderr).toBe(0);
+      expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix title");
+      rmSync(join(repo, ".docs-validation.txt"));
+      if (change === "source" || change === "test") {
+        const file = change === "test" ? "tests/settings.test.ts" : "components/mgr/views/settings.tsx";
+        writeFileSync(join(repo, file), "changed implementation or assertion\n");
+        git(repo, "add", file);
+      }
+      const revised = change === "condition" ? stable.replace("desktop", "mobile")
+        : change === "heading" ? stable.replace("Settings", "Orders") : stable;
+      prepare(`Correct title. Added instruction.\n\n${revised}`);
+      const pending = pendingClaims(root).filter((row: { path: string }) => row.path === guides[1]);
+      expect(pending[0].diff).toContain("+Correct title.");
+      expect(pending[1].diff).toContain("+Added instruction.");
+      // The last sentence was approved on the targeted retry. Its numeric ID
+      // moved, and must be ignored as an approval key.
+      expect(pending.some((row: { diff: string[] }) => row.diff.includes("+Open the panel."))).toBe(change !== "renumbered");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      if (change === "renumbered") {
+        expect(pending).toHaveLength(2);
+        const last = reviewGuide(repo, 1);
+        expect(last.status, last.stderr).toBe(0);
+        expect(last.stdout).toContain("5/5 changes verified");
+        expect(last.stdout).toContain("Unchanged approvals retained: 3");
+        expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+On desktop. Open the panel.");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("isolates the Square configuration and international address claims from adjacent correct sentences", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-counterexamples-"));
     try {
@@ -290,12 +396,12 @@ describe("targeted accuracy evidence retry", () => {
       writeFileSync(join(repo, guides[2]), "Open Account. Each address shows its city and state; your login reads **You · buyer**.\n");
       git(repo, "add", "content/docs");
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
-        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(root, "output") },
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
       });
       expect(prepare.status, prepare.stderr).toBe(0);
       const first = reviewGuide(repo, 0);
       expect(first.status, first.stderr).toBe(0);
-      const remaining = JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"));
+      const remaining = pendingClaims(root);
       expect(remaining).toMatchObject([
         { id: 2, path: guides[2], missing: expect.arrayContaining(["counterexample required: missing_data"]), diff: expect.arrayContaining(["+Each address shows its city and state;"]) },
         { id: 5, path: guides[1], missing: expect.arrayContaining(["counterexample required: configuration"]), diff: expect.arrayContaining(["+If Square isn't available on this deployment, nobody gets a button."]) },
@@ -320,6 +426,9 @@ describe("targeted accuracy evidence retry", () => {
       mkdirSync(join(repo, "lib"));
       const owner = "lib/permissions.ts";
       const rule = 'const canRetrySync = role === "admin";';
+      mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
+      writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";\n');
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\n");
       const assertion = { path: "tests/permissions.test.ts", quote: 'expect(canRetrySync("warehouse")).toBe(false)' };
       writeFileSync(join(repo, assertion.path), `import { canRetrySync } from "@/lib/permissions";\n${assertion.quote};\n`);
       writeFileSync(join(repo, "tests/settings.test.ts"), 'import { Settings } from "../components/mgr/views/settings";\n');
@@ -338,15 +447,18 @@ describe("targeted accuracy evidence retry", () => {
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
       writeFileSync(join(repo, owner), "const canRetrySync = false;");
-      writeFileSync(join(repo, guides[1]), "Only admins can retry sync.\n");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\nOnly admins can retry sync.\n");
       git(repo, "add", guides[1]);
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
-        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(root, "output") },
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
       });
       expect(prepare.status, prepare.stderr).toBe(0);
+      const [initial] = pendingClaims(root);
+      expect(initial.testHints).toContainEqual({ source: owner, tests: [assertion.path] });
+      expect(JSON.stringify(initial)).not.toContain(assertion.quote);
       const first = reviewGuide(repo, 0);
       expect(first.status, first.stderr).toBe(0);
-      const checklist = readFileSync(join(repo, ".docs-guide-review.json"), "utf8");
+      const checklist = JSON.stringify(pendingClaims(root));
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
       expect(change.relatedTests).toEqual(["tests/settings.test.ts"]);
@@ -382,13 +494,13 @@ describe("targeted accuracy evidence retry", () => {
       ].join("\n"));
       git(repo, "add", guides[1]);
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
-        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(root, "output") },
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
       });
       expect(prepare.status, prepare.stderr).toBe(0);
       const first = reviewGuide(repo, 0);
       expect(first.status, first.stderr).toBe(0);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
-      const remaining = JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"));
+      const remaining = pendingClaims(root);
       expect(remaining).toEqual([
         expect.objectContaining({ id: 2, missing: ["missing navigation origin or control"] }),
         expect.objectContaining({ id: 3, missing: expect.arrayContaining(["missing behavior implementation"]), diff: expect.arrayContaining(["+   resume this sync."]) }),
@@ -446,7 +558,7 @@ describe("targeted accuracy evidence retry", () => {
         const patch = join(repo, "customer-guide.patch");
         expect(existsSync(patch)).toBe(false);
         const checklist = join(repo, ".docs-guide-review.json");
-        const remaining = JSON.parse(readFileSync(checklist, "utf8"));
+        const remaining = pendingClaims(root);
         const missing = gap === "incomplete" ? ["incomplete review"] : ["quote mismatch", "missing source read", "invalid source path"];
         expect(remaining).toEqual([expect.objectContaining({ id: 2, path: guides[1], missing })]);
         if (gap === "unsupported") {
@@ -457,7 +569,7 @@ describe("targeted accuracy evidence retry", () => {
             { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
           ]);
         }
-        expect(readFileSync(checklist, "utf8")).not.toMatch(/private|password|not-for-review/);
+        expect(JSON.stringify(remaining)).not.toMatch(/private|password|not-for-review/);
         writeFileSync(output, "");
         const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", {
           retry: true, ...((blocked || mixed) && problem),
@@ -526,7 +638,7 @@ describe("documentation validation repairs", () => {
         const factual = !isApi && ![invalid, "{unsafe}\n", corrected].includes(text);
         if (!isApi && result.status === 0 && !readFileSync(output, "utf8").includes("repair=true")) {
           expect(existsSync(patch)).toBe(false);
-          expect(readFileSync(join(repo, ".docs-guide-review.json"), "utf8")).toContain(text.trim());
+          expect(JSON.stringify(pendingClaims(root))).toContain(text.trim());
           result = reviewGuide(repo, attempt, factual ? "Use Sales and fulfillment, not People and places." : "");
           expect(result.stdout + result.stderr + readFileSync(join(root, "summary"), "utf8")).not.toContain("People and places");
         }
@@ -584,7 +696,7 @@ describe("documentation validation repairs", () => {
       git(repo, "add", guides[1]);
       const first = validate(0);
       expect(first.status, first.stderr).toBe(0);
-      expect(readFileSync(output, "utf8"), first.stderr).toContain("review_args=");
+      expect(readFileSync(output, "utf8"), first.stderr).toContain("review=true");
       expect(reviewGuide(repo, 0, "Fix title", { incompleteId: 2 }).status).toBe(0);
       expect(reviewGuide(repo, 0, "", { retry: true, incompleteId: 2 }).status).toBe(0);
       expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix title");
@@ -592,7 +704,7 @@ describe("documentation validation repairs", () => {
       writeFileSync(page, "- Sales and fulfillment\n- Check the fulfillment section.\n");
       const revised = validate(1);
       expect(revised.status, revised.stderr).toBe(0);
-      expect(JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"))).toMatchObject([
+      expect(pendingClaims(root)).toMatchObject([
         { id: 1, diff: expect.arrayContaining(["+- Sales and fulfillment"]) },
         { id: 2, diff: expect.arrayContaining(["+- Check the fulfillment section."]) },
       ]);
