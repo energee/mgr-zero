@@ -68,7 +68,15 @@ export function summary(rows) {
   for (const score of completed) {
     for (const [level, count] of Object.entries(score.restricted)) withheld[level] = (withheld[level] ?? 0) + count;
   }
-  if (Object.keys(withheld).length) lines.push('', `Withheld from scoring: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`);
+  if (Object.keys(withheld).length) {
+    const total = Object.values(withheld).reduce((sum, n) => sum + n, 0);
+    const flagged = completed.reduce((sum, score) => sum + (score.flagged ?? 0), 0);
+    lines.push('', `Restricted reports: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`,
+      `Extra verified hits from private scoring: **${completed.filter(s => s.privateHit).length}**`);
+    if (completed.every(s => s.flagged !== undefined)) {
+      lines.push(`Flagged by reviewers: **${flagged}** · Restricted by policy alone: **${total - flagged}**`);
+    }
+  }
   lines.push('', 'Only verified C3 findings count. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
   return lines.join('\n');
 }

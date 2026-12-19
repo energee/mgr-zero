@@ -64,9 +64,9 @@ export function prepare(dir, index) {
     if (!scenario.control && !lines) throw new Error('Missing replay answer');
   }
   if (boundary) files['examples.json'] = JSON.stringify(boundaries(boundary).map(row => row.input), null, 2) + '\n';
-  snapshot(dir, files);
-  if (scenario.control) return { cases: [], controls: Object.keys(files) };
-  return { cases: [{ name, path, lines: primaryLines, requires, rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
+  const head = snapshot(dir, files);
+  if (scenario.control) return { head, cases: [], controls: Object.keys(files) };
+  return { head, cases: [{ name, path, lines: primaryLines, requires, rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
 }
 
 export function snapshot(dir, files) {
@@ -88,5 +88,8 @@ export function snapshot(dir, files) {
 if (import.meta.main) {
   if (process.argv[2] === 'matrix') {
     console.log(JSON.stringify({ scenario: scenarios.map((_, i) => i), trial: trials }));
+  } else if (process.argv[2] === 'answers') {
+    mkdirSync(process.argv[3]);
+    console.log(JSON.stringify(scenarios.map((_, i) => prepare(join(process.argv[3], `case-${i}`), i))));
   } else prepare(process.argv[2], Number(process.argv[3]));
 }
