@@ -25,6 +25,7 @@ export const invoiceFailedAls: InvoiceSnapshot = {
     due_on: "2026-10-03",
     paid_at: null,
     qbo_invoice_id: null,
+    has_qbo_credit_push: false,
     customers: { name: ALS.name },
   },
   lines: [

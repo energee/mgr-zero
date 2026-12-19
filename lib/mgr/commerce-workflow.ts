@@ -114,13 +114,13 @@ type StaffInvoiceSnapshot = InvoiceMoney & { invoice: { shipment_id: string | nu
 
 function staffInvoiceWorkflow(snapshot: StaffInvoiceSnapshot): WorkflowDecision {
   const { invoice } = snapshot;
-  const { state, current, ledgerOwned, paymentBalanceCents: paymentBalance } = invoiceDetailSettlement(snapshot);
+  const { state, current, ledgerOwned, hasLocalBalanceDue, paymentBalanceCents } = invoiceDetailSettlement(snapshot);
   let paymentBlock: string | undefined;
   if (invoice.kind !== "invoice") paymentBlock = "credit_memo";
   else if (current !== "unpaid") paymentBlock = current;
   else if (snapshot.hasPendingPush) paymentBlock = "accounting_push_pending";
   else if (!ledgerOwned) paymentBlock = "external_balance_owner";
-  else if (paymentBalance == null) paymentBlock = "no_outstanding_balance";
+  else if (paymentBalanceCents == null) paymentBlock = hasLocalBalanceDue ? "credit_memo_push" : "no_outstanding_balance";
   const creditable = invoiceIsCreditable(invoice);
   const actions: NonNullable<WorkflowDecision["actions"]> = [
     { command: "record_invoice_payment", label: "Record payment", ...(paymentBlock ? { blockedBy: paymentBlock } : {}) },
@@ -128,7 +128,7 @@ function staffInvoiceWorkflow(snapshot: StaffInvoiceSnapshot): WorkflowDecision 
     { command: "list_invoice_questions", label: "Review buyer questions" },
   ];
   if (creditable && invoice.shipment_id) actions.push({ command: "get_invoice_return_sources", label: "Review return sources" });
-  if (invoice.kind === "invoice" && (paymentBalance != null || current === "voided" || current === "deleted")) actions.push({ command: "write_off_invoice", label: "Write off invoice" });
+  if (invoice.kind === "invoice" && (hasLocalBalanceDue || current === "voided" || current === "deleted")) actions.push({ command: "write_off_invoice", label: "Write off invoice" });
   // The append-only correction remains legal after write-off or a change of balance owner.
   if (snapshot.payments.some(payment => payment.void == null)) actions.push({ command: "void_invoice_payment", label: "Correct a recorded payment" });
   return {
@@ -136,6 +136,7 @@ function staffInvoiceWorkflow(snapshot: StaffInvoiceSnapshot): WorkflowDecision 
     ...(invoice.qbo_accountant_drift && (current === "unpaid" || current === "paid") ? { attention: ["accounting_review_required"] } : {}),
     actions,
     ...(paymentBlock === "accounting_push_pending" ? { recovery: "Review the unresolved accounting push and retry its exact request before recording a payment." } : {}),
+    ...(paymentBlock === "credit_memo_push" ? { recovery: "A credit memo is in QuickBooks or on its way. Push the invoice and record its payment in QuickBooks." } : {}),
     ...(paymentBlock === "external_balance_owner" ? { recovery: "Review the invoice in the system that owns its balance before recording payment." } : {}),
   };
 }

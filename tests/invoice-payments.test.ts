@@ -602,7 +602,17 @@ describe("start_qbo_push and local payments", () => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const checkCreditPush = async (blocked: boolean) => {
+      expect(await runCommand("get_invoice", { invoiceId: f.invoiceId }, f.sales)).toMatchObject({
+        invoice: { has_qbo_credit_push: blocked }, localCreditCents: 5000, hasPendingPush: false, wasPushedToQbo: false,
+      });
+      expect(await runCommand("list_invoices", { status: "unpaid" }, f.sales)).toMatchObject({
+        rows: [{ id: f.invoiceId, has_qbo_credit_push: blocked, local_credit_cents: 5000, has_pending_qbo_push: false, was_pushed_to_qbo: false }],
+      });
+    };
+    await checkCreditPush(false);
     const push = (await startPush(memo).throwOnError()).data!;
+    await checkCreditPush(true);
     expect((await record(f)).error?.message)
       .toMatch(/a credit memo for this invoice is in QuickBooks or on its way; push the invoice and record its payment there/);
     await admin.rpc("finish_qbo_push", {
@@ -610,6 +620,7 @@ describe("start_qbo_push and local payments", () => {
       p_status: "push_failed", p_qbo_entity_id: null, p_error: "QuickBooks rejected the credit memo",
       p_response: { httpStatus: 400 }, p_request_id: push.finishRequestId!,
     }).throwOnError();
+    await checkCreditPush(false);
     expect((await record(f)).error).toBeNull();
   });
 
@@ -682,6 +693,22 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     ((await runCommand("list_invoices", {}, ctx)) as { rows: ListRow[] }).rows.find(row => row.id === f.invoiceId)!;
   const detail = async (f: Fixture, ctx: Ctx = f.sales) => (await runCommand("get_invoice", { invoiceId: f.invoiceId }, ctx)) as
     { invoice: Record<string, unknown>; lines: { skus: Record<string, unknown> }[]; payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
+
+  it("keeps a pushed credit distinct from a push of the sale, even after changing companies", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = await credit(f, 1);
+    const push = (await startPush({ ...f, invoiceId: memo.invoice_id }).throwOnError()).data!;
+    await admin.rpc("finish_qbo_push", {
+      p_brewery: f.breweryId, p_push: push.pushId!, p_actor: f.staffId, p_status: "pushed",
+      p_qbo_entity_id: "remote-credit", p_error: null, p_response: {}, p_request_id: push.finishRequestId!,
+    }).throwOnError();
+    const warehouse = await makeStaffCtx(f.breweryId, "warehouse");
+    expect(await listRow(f, warehouse)).toMatchObject({ has_qbo_credit_push: true, was_pushed_to_qbo: false });
+    await changeRealm(f);
+    expect(await detail(f, warehouse)).toMatchObject({ invoice: { has_qbo_credit_push: true }, wasPushedToQbo: false });
+    expect((await record(f)).error?.message).toMatch(/a credit memo for this invoice is in QuickBooks/);
+  });
 
   it("returns the unvoided sum and every payment, a voided one with its reason, newest received first", async () => {
     const f = await localInvoice();

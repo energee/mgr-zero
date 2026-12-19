@@ -832,7 +832,7 @@ describe("QuickBooks current invoice state", () => {
       qbo_accountant_drift: false, written_off_at: null, customers: { name: "Buyer" },
     };
     expect(toInvoiceViewProps({
-      invoice: { ...invoice, qbo_invoice_id: "qbo-1" }, lines: [], questions: [], timeZone: "America/New_York",
+      invoice: { ...invoice, qbo_invoice_id: "qbo-1", has_qbo_credit_push: false }, lines: [], questions: [], timeZone: "America/New_York",
       payments: [], hasPendingPush: false, wasPushedToQbo: true, localPaidCents: 0, localCreditCents: 0,
     })).toMatchObject({ state: { label: "Voided", tone: "w" } });
     expect(toPortalInvoiceViewProps({
