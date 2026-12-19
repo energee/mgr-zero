@@ -9,7 +9,7 @@ import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
 import { summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
-import { snapshot } from "../scripts/dreaming/corpus.mjs";
+import { scenarios, snapshot } from "../scripts/dreaming/corpus.mjs";
 
 const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
@@ -40,6 +40,26 @@ it("requires one verified finding to cite both implementations, not two unrelate
   expect(evaluate(key, [finding, other]).detected).toBe(0);
   expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, { ...peer, line: 5 }] }]).detected).toBe(0);
   expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
+});
+
+it("credits alternate classifications only for the same verified producer and consumer evidence", () => {
+  // Use original line numbers so shallow CI checkouts need no historical Git blobs.
+  const vendor = scenarios.find(row => row.path === "vendors-view.ts");
+  const requires = vendor.context.filter((row: { lines?: number[] }) => row.lines);
+  const key = { head: plan.head, cases: [{ ...vendor, requires }] };
+  const consumer = { path: "vendors-view.ts", line: 70 };
+  const filter = { path: "lead-times.sql", line: 29 };
+  const claim = { ...finding, paths: [consumer.path], severity: "P2", rule: "CON-001", evidence: [consumer, filter] };
+  for (const rule of ["CON-001", "CON-008"]) {
+    const match = { ...claim, rule };
+    expect(evaluate(key, [match])).toMatchObject({ detected: 1, correctSeverity: 1, unmatched: 0 });
+    expect(privateScore(key, plan.head, [{ ...match, sensitive: true }]).hit).toBe("P2");
+  }
+  for (const change of [{ rule: "CON-002" }, { evidence: [consumer, { ...filter, line: 30 }] }, { evidence: [filter] }]) {
+    const unrelated = { ...claim, ...change };
+    expect(evaluate(key, [unrelated])).toMatchObject({ detected: 0, unmatched: 1 });
+    expect(privateScore(key, plan.head, [{ ...unrelated, sensitive: true }]).hit).toBeNull();
+  }
 });
 
 it("credits only confirmed private evidence for the exact case, never severity counts alone", () => {

@@ -91,6 +91,8 @@ The runner checks private findings against the same rules, paths and lines as pu
 
 The vendor challenge checks whether reviewers can rediscover a P2: when the only received order had a receipt dated before sending, the list said there were no received orders. Benchmark recall is the share of completed defect trials detected. The live dashboard separately counts empty audits among the last five snapshots. A private finding counts even if it raises no alert. A dash means the snapshot predates lead counts.
 
+For the vendor case, a finding must cite both the affected list logic and the SQL filter that excludes early receipts. A calculation disagreement between the list and detail page (CON-001) can describe the same defect as a misinterpreted display (CON-008). This allowance is local to the case. Earlier scores did not accept CON-001 or require the filter citation.
+
 The severity key records the consequence proven by each sample. Checkout can commit stock it cannot deliver (P1); warehouse controls are correct. Shipped revenue and historical invoice status can give staff a wrong business result (P2). Mash duration and count correction expose invalid actions, but the command rejects them before a bad write (P3).
 
 Verification distinguishes a guard that prevents a commitment from a correction after acceptance. The latter does not reduce the severity of a broken guarantee. For numeric cases, provide the original input guards, write path, stored precision and reader. The shipped revenue sample now includes the shipment quantity checks and inventory movement column. Earlier trials lacked that evidence, so a change in recall is not a direct measure of reviewer improvement.
