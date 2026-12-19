@@ -36,7 +36,7 @@ describe("guide accuracy review", () => {
   const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
   const checklist = read(".docs-guide-review.json", "private changes");
   const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
-  const row = { id: 1, verdict: "accurate", checks: [], counterexamples: [], testReview: [], evidence: [{ path: renderer, quote }], correction: "" };
+  const row = { id: 1, verdict: "accurate", checks: [], counterexamples: [], testReview: [], rendering: [], evidence: [{ path: renderer, quote }], correction: "" };
   const permission = { kind: "permissions", scenario: "Warehouse instead of admin", observed: "No settings link", outcome: "consistent" };
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
@@ -161,7 +161,7 @@ describe("guide accuracy review", () => {
     ] }] }));
     const input = JSON.stringify(retry, null, 2);
     function reviewRefs(ref: string, content = input) {
-      const reviews = [{ ...row, verdict: "incorrect", correction: "Use Sales and fulfillment", evidence: [{ ref }] },
+      const reviews = [{ ...row, verdict: "incorrect", correction: "Use Sales and fulfillment", rendering: [{ ref }], evidence: [] },
         { ...other, evidence: [{ ref: "C2-ui1" }] }];
       return accuracyFindings(retry, auditTranscript([
         ...read(".docs-guide-review.json", content), { ...result(), structured_output: { reviews } },

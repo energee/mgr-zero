@@ -22,20 +22,21 @@ const counterexample = z.object({
   kind: risk, scenario: z.string(), observed: z.string(),
   outcome: z.enum(["consistent", "contradiction", "inconclusive"]),
 });
+const citation = z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })]);
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
   checks: z.array(check), counterexamples: z.array(counterexample),
   testReview: z.array(z.object({
     path: z.string(), relevance: z.enum(["covers", "different"]), reason: z.string(),
   })),
-  evidence: z.array(z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })])),
+  rendering: z.array(citation), evidence: z.array(citation),
   correction: z.string(),
 })) });
 
-type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string }[]; testHints?: string[] };
+type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string; caseLine?: number }[]; testHints?: string[] };
 type Change = {
   id: number; path: string; checks?: Check[]; risks?: Risk[];
-  readFirst?: SourceExcerpt[]; relatedTests?: string[];
+  readFirst?: SourceExcerpt[]; relatedTests?: string[]; rendererHints?: string[];
 };
 
 type Claim = Change & { diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[] };
@@ -275,7 +276,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     rows.delete(id);
     const missing = new Set<string>();
     if (row.verdict === "incomplete") missing.add("incomplete review");
-    const evidence = row.evidence.flatMap(item => {
+    const evidence = [...row.rendering, ...row.evidence].flatMap(item => {
       if ("path" in item) return [item];
       if (received) {
         for (const file of readFirst ?? []) {
@@ -353,17 +354,22 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   return { findings, outstanding, received, selected, tested, uncovered, noDirectTest, reusable };
 }
 
-// A screen-only citation often names the field or state but not the rule
-// that produces it. Follow that name into the screen's direct TS imports.
-function behaviorTargets(view: string, lines: string[], context: Set<number>, load: (path: string) => string[] | undefined) {
-  const binding = /\b[a-z]\w*[A-Z_]\w+\b/g;
-  const names = new Set<string>();
+const binding = /\b[a-z]\w*[A-Z_]\w+\b/g;
+
+function collectBindings(lines: string[], context: Set<number>, names: Set<string>) {
   for (const n of context) {
     const line = lines[n - 1].trim();
     if (/^import\b/.test(line) || excerpt(line) !== line) continue;
     // Prefer distinctive bindings (canRetrySync, retry_pending) over prose.
     for (const name of line.match(binding) ?? []) names.add(name);
   }
+}
+
+// A screen-only citation often names the field or state but not the rule
+// that produces it. Follow that name into the screen's direct TS imports.
+function behaviorTargets(view: string, lines: string[], context: Set<number>, load: (path: string) => string[] | undefined) {
+  const names = new Set<string>();
+  collectBindings(lines, context, names);
   const matches = new Map<string, Set<number>>();
   if (!names.size) return matches;
   for (const line of lines) {
@@ -412,6 +418,8 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     }
     return lines;
   }
+  type Candidate = { words: Set<string>; caseLine?: number; caseWords?: Set<string> };
+  const candidatesByPath = new Map<string, Map<number, Candidate>>();
   function select(id: number, targets: Map<string, Set<number>>): SourceExcerpt[] {
     const counts = { ui: 0, rule: 0, test: 0 };
     const selected: SourceExcerpt[] = [];
@@ -424,41 +432,67 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
         if (!remaining) break;
         const text = source[line - 1].trim();
         if (text.length < 8 || excerpt(text) !== text) continue;
-        lines.push({ ref: `C${id}-${kind}${++counts[kind]}`, line, text });
+        const caseLine = candidatesByPath.get(path)?.get(line)?.caseLine;
+        lines.push({ ref: `C${id}-${kind}${++counts[kind]}`, line, text, caseLine });
         remaining--;
       }
-      if (lines.length) selected.push({ path, lines });
+      if (!lines.length) continue;
+      const direct = tests.get(path.replace(/\.tsx?$/, ""));
+      selected.push({ path, lines, testHints: direct ? [...direct] : undefined });
     }
     return selected;
   }
 
-  const candidatesByPath = new Map<string, { line: number; words: Set<string> }[]>();
   function candidates(path: string) {
     const cached = candidatesByPath.get(path);
     if (cached) return cached;
-    const lines = [];
+    const lines = new Map<number, Candidate>();
+    const test = path.startsWith("tests/");
+    let caseLine: number | undefined;
+    let caseWords: Set<string> | undefined;
     for (const [i, raw] of (load(path) ?? []).entries()) {
       const text = raw.trim();
+      if (test && /^(?:it|test|describe)\b/.test(text)) {
+        caseLine = /^(?:it|test)(?:\.\w+)*\s*\(/.test(text) && excerpt(text) === text ? i + 1 : undefined;
+        caseWords = caseLine ? terms(text) : undefined;
+      }
       if (/^(?:import\b|(?:export )?(?:type|interface)\b|\/\/|\/\*|\*)/.test(text)) continue;
       if (text.length < 8 || excerpt(text) !== text) continue;
-      if (path.startsWith("tests/")) {
+      if (test) {
         if (!assertion.test(text)) continue;
       } else if (renderer.test(path)) {
         if (!/<[A-Za-z]|\bE\.|\b(?:label|title|children|href|disabled|placeholder)\s*[:=]/.test(text)) continue;
       } else if (!/\b(?:if|return|throw)\b|[=?!]|&&|\|\|/.test(text)) continue;
-      lines.push({ line: i + 1, words: terms(text) });
+      lines.set(i + 1, { words: terms(text), caseLine, caseWords });
+      // A matching title should point to the case once, not nominate every
+      // assertion in it. Later assertions still compete on their own merits.
+      caseWords = undefined;
     }
     candidatesByPath.set(path, lines);
     return lines;
   }
 
-  function bestMatches(paths: Iterable<string>, words: Set<string>, limit: number) {
+  // Follow exact staged bindings in either direction. Never turn model prose
+  // or a guessed path into a new source of excerpts.
+  function bindings(targets: Map<string, Set<number>>) {
+    const names = new Set<string>();
+    for (const [path, lines] of targets) {
+      collectBindings(files.get(path)!, lines, names);
+    }
+    return names;
+  }
+
+  function bestMatches(paths: Iterable<string>, words: Set<string>, limit: number, names?: Set<string>) {
     const matches: { path: string; line: number; score: number }[] = [];
     for (const path of paths) {
-      for (const candidate of candidates(path)) {
+      for (const [line, candidate] of candidates(path)) {
         let score = 0;
         for (const word of candidate.words) if (words.has(word)) score++;
-        if (score >= 2) matches.push({ path, line: candidate.line, score });
+        if (names?.size && files.get(path)![line - 1].match(binding)?.some(name => names.has(name))) score += 2;
+        if (candidate.caseWords && score < 2) {
+          for (const word of candidate.caseWords) if (words.has(word) && !candidate.words.has(word)) score++;
+        }
+        if (score >= 2 || (score === 1 && renderer.test(path))) matches.push({ path, line, score });
       }
     }
     const targets = new Map<string, Set<number>>();
@@ -473,21 +507,24 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     return targets;
   }
 
-  function relatedAssertions(paths: Iterable<string>, words: Set<string>) {
+  function relatedAssertions(sources: Map<string, Set<number>>, words: Set<string>) {
     const related = new Set<string>();
-    for (const path of paths) {
+    for (const path of sources.keys()) {
       for (const test of tests.get(path.replace(/\.tsx?$/, "")) ?? []) related.add(test);
     }
-    return bestMatches(related, words, 2);
+    return bestMatches(related, words, 2, bindings(sources));
   }
 
   function initial(paths: string[], claim: Claim) {
     const words = terms(claim.diff.slice(1).join(" "));
-    if (words.size < 2) return [];
     const rules = bestMatches(paths.filter(path => logic.test(path)), words, 4);
-    const screens = bestMatches(paths.filter(path => renderer.test(path)), words, 2);
+    const renderers = paths.filter(path => renderer.test(path));
+    const screens = bestMatches(renderers, words, 2, bindings(rules));
+    // A short label or indirect prop may have no lexical match. Keep the
+    // mapped pages and views available for a manual read and the next pass.
+    if (renderers.length) claim.rendererHints = [...new Set([...screens.keys(), ...renderers])].slice(0, 8);
     const sources = new Map([...rules, ...screens]);
-    const assertions = relatedAssertions(sources.keys(), words);
+    const assertions = relatedAssertions(sources, words);
     return select(claim.id, new Map([...sources, ...assertions]));
   }
 
@@ -522,8 +559,17 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
         }
       }
     }
-    const assertions = relatedAssertions(targets.keys(), terms(claim.diff.slice(1).join(" ")));
-    return select(claim.id, new Map([...assertions, ...targets]));
+    const words = terms(claim.diff.slice(1).join(" "));
+    const screens = new Map<string, Set<number>>();
+    if (missing.includes("missing rendering component") || missing.includes("missing navigation origin or control")) {
+      for (const [path, lines] of bestMatches(claim.rendererHints ?? [], words, 2, bindings(targets))) {
+        screens.set(path, new Set([...lines, ...(targets.get(path) ?? [])]));
+        targets.delete(path);
+      }
+    }
+    const sources = new Map([...screens, ...targets]);
+    const assertions = relatedAssertions(sources, words);
+    return select(claim.id, new Map([...assertions, ...sources]));
   }
   return { initial, retry, load };
 }
@@ -610,11 +656,6 @@ function verify(attempt: string, retry: boolean) {
         if (!final) {
           targets ??= sourceTargets(tests);
           next.readFirst = targets.retry(change, gap.evidence, gap.missing);
-          for (const file of next.readFirst) {
-            if (!logic.test(file.path)) continue;
-            const matches = tests.get(file.path.slice(0, -3));
-            if (matches) file.testHints = [...matches];
-          }
         }
         remaining.push(next);
       }
