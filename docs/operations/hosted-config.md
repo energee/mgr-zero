@@ -7,6 +7,17 @@ In Vercel **Settings → Environments → Production → Branch Tracking**, conf
 `dev`. Vercel sees any push to `main` as a release, including a direct push.
 Do not require a Vercel preview check to merge.
 
+Select `test` from **GitHub Actions**, not an individual shard or another
+publisher. The [CI workflow](../../.github/workflows/ci.yml) aggregates
+quality, pure tests and all database shards into this one check.
+
+To verify enforcement, run `gh api repos/{owner}/{repo}/rules/branches/dev`
+and repeat for `main`. Both must include `pull_request` and a
+`required_status_checks` rule for `test` from GitHub Actions (app `15368`).
+On an open, non-draft PR targeting `dev`, run `gh pr checks <number> --required`
+and `gh pr view <number> --json mergeStateStatus`. A failing required `test`
+must block merging. A green run alone does not show that the check is required.
+
 Keep GitHub's **Restrict updates** rule on `main` separate from the required
 PR and CI rules. Only repository administrators may bypass the update
 restriction, and only through a PR. Never give automation an administrator

@@ -55,7 +55,8 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
-  const supported = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
+  const supported: ({ ref: number } | { path: string; quote: string })[] = (refs ?? []).map(ref => ({ ref }));
+  if (!refs || !retry) supported.push({ path: source, quote: refs ? 'E.btn("Retry sync")' : "<h2>Sales and fulfillment</h2>" });
   const evidence = assertion ? [...supported, assertion] : supported;
   const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
@@ -67,7 +68,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
       { path: "../private.ts", quote: "private data" },
     ] : evidence,
   }));
-  const files = refs ? [file] : [file, source];
+  const files = refs && retry ? [file] : [file, source];
   if (assertion) files.push(assertion.path);
   // The subprocess sees only its batch. Record exactly which claims the gate
   // asked it to check, including calls made after a writer repair.
@@ -461,7 +462,7 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
-  it("recovers a UI-only citation from the rule behind the control, not untracked or unrelated code", () => {
+  it.each(["initial", "retry"] as const)("supports a staged rule behind the control on the %s pass, not untracked or unrelated code", pass => {
     const root = mkdtempSync(join(tmpdir(), "guide-behavior-"));
     try {
       const repo = join(root, "repo");
@@ -478,12 +479,14 @@ describe("targeted accuracy evidence retry", () => {
       writeFileSync(join(repo, assertion.path), `import { canRetrySync } from "@/lib/permissions";\n${assertion.quote};\n`);
       writeFileSync(join(repo, "tests/settings.test.ts"), 'import { Settings } from "../components/mgr/views/settings";\n');
       writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\n');
-      writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst password = "secret";\n`);
+      writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst retrySyncPassword = "secret";\n`);
+      writeFileSync(join(repo, "lib/limits.ts"), "if (retry_sync && throttled) return false;\nif (pendingOrder) return true;\n");
       writeFileSync(join(repo, "lib/unrelated.ts"), "const canRetrySync = true;");
       writeFileSync(join(repo, "lib/tokens.ts"), "const canRetrySync = true;");
       symlinkSync("unrelated.ts", join(repo, "lib/linked.ts"));
       writeFileSync(join(repo, "components/mgr/views/settings.tsx"), [
         'import type { Permissions } from "@/lib/permissions";',
+        'import { throttled } from "@/lib/limits";',
         'import { other } from "@/lib/tokens";',
         'import { alternate } from "@/lib/linked";',
         "<h2>Sales and fulfillment</h2>",
@@ -500,7 +503,21 @@ describe("targeted accuracy evidence retry", () => {
       expect(prepare.status, prepare.stderr).toBe(0);
       const [initial] = pendingClaims(root);
       expect(initial.testHints).toContainEqual({ source: owner, tests: [assertion.path] });
+      expect(JSON.stringify(initial)).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false|pendingOrder|export type/i);
       expect(JSON.stringify(initial)).not.toContain(assertion.quote);
+      expect(initial.readFirst).toEqual([
+        { path: owner, lines: [{ ref: expect.any(Number), line: 2, text: rule }] },
+        { path: "lib/limits.ts", lines: [{ ref: expect.any(Number), line: 1, text: "if (retry_sync && throttled) return false;" }] },
+      ]);
+      if (pass === "initial") {
+        const first = reviewGuide(repo, 0, "", { refs: [initial.readFirst[0].lines[0].ref], assertion });
+        expect(first.status, first.stderr).toBe(0);
+        expect(first.stdout).toContain("1/1 changes verified, 0 corrections");
+        expect(first.stdout).toContain("1 with test assertions");
+        expect(first.stdout + readFileSync(join(root, "summary"), "utf8")).not.toContain(rule);
+        expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
+        return;
+      }
       const first = reviewGuide(repo, 0);
       expect(first.status, first.stderr).toBe(0);
       const checklist = JSON.stringify(pendingClaims(root));
@@ -509,12 +526,20 @@ describe("targeted accuracy evidence retry", () => {
       expect(change.relatedTests).toEqual(["tests/settings.test.ts"]);
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
       expect(change.missing).toContain("missing related test assertion");
+      expect(change.missing).toContain("missing behavior implementation");
       expect(checklist).not.toContain(assertion.quote);
       const files: { path: string; lines: { text: string; ref: number }[] }[] = change.readFirst;
       const control = files.find(file => file.path.endsWith(".tsx"))!.lines.find(line => line.text.includes("E.btn"));
-      const condition = files.find(file => file.path === owner)?.lines.find(line => line.text === rule);
-      expect(condition).toBeDefined();
-      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition!.ref], assertion });
+      const conditions = files.filter(file => file.path === owner).flatMap(file => file.lines.filter(line => line.text === rule));
+      expect(conditions).toHaveLength(1);
+      const [condition] = conditions;
+      // The screen only mentions canRetrySync, not this separate snake_case rule.
+      expect(files.find(file => file.path === "lib/limits.ts")?.lines.map(line => line.text))
+        .toEqual(["if (retry_sync && throttled) return false;"]);
+      const refs = files.flatMap(file => file.lines.map(line => line.ref));
+      expect(new Set(refs).size).toBe(refs.length);
+      expect(refs.length).toBeLessThanOrEqual(10);
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition.ref], assertion });
       expect(last.status, last.stderr).toBe(0);
       expect(last.stdout).toContain("1 with test assertions");
       expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");

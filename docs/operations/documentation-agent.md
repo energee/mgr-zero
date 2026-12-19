@@ -231,21 +231,26 @@ The reviewer also reads relevant application tests. When a tracked test
 imports the cited screen or logic directly, the reviewer must quote a
 matching test assertion as well as the implementation. Before the first
 review, the checklist suggests tests linked to the guide section through
-its pages and their imports. Hints are not evidence. The retry also lists
-tests for the sources the reviewer cited. The summary separates newly
-verified behavior claims with test
-assertions from those without a direct test match. A match does not mean
+its pages and their imports. The reviewer also gets up to four short
+implementation lines from those imports, matched to the individual claim.
+These can include rules with no direct test. A match is a lead, not an
+approval. The reviewer must cite the actual rule or read further.
+The retry also lists tests for the sources the reviewer cited. The summary
+separates newly verified behavior claims with test assertions from those
+without a direct test match. A match does not mean
 every edge case is tested. The reviewer still judges relevance.
 
 Check **Guide accuracy** in the run summary for verified changes and
-corrections per attempt. An incomplete verdict or unsupported citation gets
+corrections per attempt. A verified change can still be incorrect. Publication
+requires every change to be verified and no corrections outstanding across
+the pass and its retry. An incomplete verdict or unsupported citation gets
 one read-only retry for just the affected claims. Even with matching
 citations, an incomplete claim needs a fresh verdict. Other verified
 claims keep their results. Retrying a failed batch does not spend this
 citation retry or a writer repair. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
-retry checklist includes short excerpts from tracked implementation files
-around matching lines. When a behavior claim has only screen evidence, the
+retry checklist keeps the initial implementation leads and adds excerpts
+around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
 retry also looks for matching fields and states in TypeScript files imported
 by that screen. These are leads. The reviewer must still cite the rule that
 enforces the behavior as well as the screen. The reviewer selects a supplied

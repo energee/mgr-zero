@@ -4,6 +4,7 @@ import { guideHrefFor } from "../lib/mgr/guide-anchors";
 import { importPath } from "./guide-coverage";
 
 type Hint = { source: string; tests: string[] };
+type Section = { testHints: Hint[]; implementations: string[] };
 
 function* trackedImports(paths: string[]) {
   const result = spawnSync("git", [
@@ -43,14 +44,13 @@ function safePath(path: string): boolean {
     && !/token|secret|credential|(?:^|\/)env(?:\/|\.)|\.d\.ts$/i.test(path);
 }
 
-/** Suggest a small set of tracked tests behind pages mapped to this heading.
- * Read only the staged tree; never expose source text or follow a symlink. */
-export function guideTestHints(tests: Map<string, Set<string>>): (path: string, anchor: string) => Hint[] {
+/** Find staged tests and implementation paths behind the pages mapped to a heading. */
+export function guideSectionHints(tests: Map<string, Set<string>>): (path: string, anchor: string) => Section {
   let files: Set<string> | undefined;
   const pages = new Map<string, string[]>();
   const subpages = new Map<string, string[]>();
   const imports = new Map<string, string[]>();
-  const hints = new Map<string, Hint[]>();
+  const hints = new Map<string, Section>();
 
   function index(): Set<string> {
     if (files) return files;
@@ -114,7 +114,7 @@ export function guideTestHints(tests: Map<string, Set<string>>): (path: string, 
   }
 
   return (path, anchor) => {
-    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return [];
+    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return { testHints: [], implementations: [] };
     const href = `${path.slice("content".length, -4)}#${anchor}`;
     const cached = hints.get(href);
     if (cached) return cached;
@@ -149,7 +149,14 @@ export function guideTestHints(tests: Map<string, Set<string>>): (path: string, 
         if (selected.size === 8) break;
       }
     }
-    const result = [...selected.values()];
+    // A rule can govern a screen without having its own direct test.
+    const implementations = new Set<string>();
+    for (const sources of reachable) {
+      for (const source of sources.keys()) {
+        if (/^(app|components|lib)\/.+\.ts$/.test(source)) implementations.add(source);
+      }
+    }
+    const result = { testHints: [...selected.values()], implementations: [...implementations] };
     hints.set(href, result);
     return result;
   };
