@@ -3,7 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { guideHrefFor } from "../lib/mgr/guide-anchors";
 import { guidePages, headingIds } from "./guide-coverage";
-import { guideAreas } from "./documentation-health.config";
+import { areas, categories, guideAreas, severity } from "./documentation-health.config";
 
 type Area = typeof guideAreas[number];
 
@@ -34,8 +34,15 @@ export function auditPlan(root = "."): Batch[] {
   return [...batches.values()];
 }
 
+export const finding = z.object({
+  category: z.enum([...categories.keys()].filter(key => key !== "workflow")), area: z.enum([...areas.keys()]),
+  severity: z.enum(severity.map((_, index) => `P${index}`)), detail: z.string(),
+});
+type Finding = z.infer<typeof finding>;
+
 const review = z.object({ routes: z.array(z.object({
-  route: z.string(), task: z.string(), verdict: z.enum(["checked", "corrected", "reported", "incomplete"]),
+  route: z.string(), task: z.string(), verdict: z.enum(["checked", "reported", "incomplete"]),
+  findings: z.array(finding),
 })) });
 
 // The SDK records a request and its result in different messages. A denied
@@ -96,7 +103,7 @@ export function auditTranscript(messages: Message[]) {
   return { successful, failed, tools, result, modelSucceeded };
 }
 
-export function auditEvidence(batch: Batch, messages: Message[], outstanding: Batch["routes"] = []) {
+export function auditEvidence(batch: Batch, messages: Message[], outstanding: Batch["routes"] = [], findings: Finding[] = []) {
   const { successful, failed, tools, result, modelSucceeded } = auditTranscript(messages);
   const guidePath = batch.area === "portal" ? "content/docs/portal-guide.mdx" : "content/docs/staff-guide.mdx";
   const assigned = new Set(batch.routes.flatMap(row => row.pages));
@@ -135,13 +142,16 @@ export function auditEvidence(batch: Batch, messages: Message[], outstanding: Ba
     reviewed.delete(route);
     const source = pages.every(page => pagesRead.has(page));
     const guide = href ? sections.has(href.split("#")[1]) : sections.size > 0;
-    const assessment = !!row?.task.trim() && row.verdict !== "incomplete" && (!!href || row.verdict === "reported");
+    const assessment = row !== undefined && !!row.task.trim() && row.verdict !== "incomplete" && (!!href || row.verdict === "reported")
+      && (row.verdict === "reported") === (row.findings.length > 0) && row.findings.every(item => item.detail.trim());
     if (row?.verdict === "incomplete") incomplete++;
     if (!source) missing.source++;
     if (!guide) missing.guide++;
     if (!assessment) missing.assessment++;
-    if (source && guide && assessment) covered++;
-    else outstanding.push(assignedRoute);
+    if (source && guide && assessment) {
+      covered++;
+      findings.push(...row.findings);
+    } else outstanding.push(assignedRoute);
   }
   const expected = batch.routes.length;
   const complete = modelSucceeded && expected > 0 && covered === expected && rows.length === expected;
@@ -155,7 +165,40 @@ export function auditEvidence(batch: Batch, messages: Message[], outstanding: Ba
   return { area: batch.area, covered, expected, complete, missing, assessments, reads, tools, denials, modelSucceeded };
 }
 
-if (import.meta.main) {
+// Select one complete task, not a prefix of a model-written diff. All other
+// observations stay in the original findings artifact or the issue backlog.
+function propose() {
+  const file = join(process.env.RUNNER_TEMP!, "doc-findings.jsonl");
+  const backlog = "docs-backlog.json";
+  const tasks: Finding[] = [];
+  const daily = existsSync(backlog);
+  if (daily) {
+    const ticket = finding.omit({ detail: true }).extend({ details: z.array(z.string()) });
+    const tickets = z.array(ticket).parse(JSON.parse(readFileSync(backlog, "utf8")));
+    for (const { details, ...item } of tickets) {
+      for (const detail of details.length ? details : [""]) tasks.push({ ...item, detail });
+    }
+  } else if (existsSync(file)) {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (line.trim()) tasks.push(finding.parse(JSON.parse(line)));
+    }
+  }
+  const eligible = tasks.filter(item => item.area !== "api" && item.severity !== "P4");
+  eligible.sort((a, b) => a.severity.localeCompare(b.severity));
+  // Full audits lead with urgent work. Daily runs rotate through the whole
+  // backlog so a single unresolved ticket can't block every other proposal.
+  const pool = daily ? eligible : eligible.filter(item => item.severity === eligible[0].severity);
+  const run = z.coerce.number().int().positive().parse(process.env.GITHUB_RUN_NUMBER);
+  const selected = pool.length ? [pool[(run - 1) % pool.length]] : [];
+  writeFileSync(backlog, JSON.stringify(selected));
+  const summary = `Guide proposal: ${selected.length} task selected from ${eligible.length} actionable observations.`;
+  console.log(summary);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
+}
+
+if (import.meta.main && process.argv[2] === "propose") {
+  propose();
+} else if (import.meta.main) {
   const action = process.argv[2];
   const state = join(process.env.RUNNER_TEMP!, "guide-batches.json");
   const plan: Batch[] = action === "start" ? auditPlan() : JSON.parse(readFileSync(state, "utf8"));
@@ -169,7 +212,8 @@ if (import.meta.main) {
     const mode = process.argv[3];
     if (!!batch.retry !== (mode === "--retry")) throw new Error("Unexpected guide audit retry");
     const outstanding: Batch["routes"] = [];
-    const evidence = auditEvidence(batch, takeExecution(), outstanding);
+    const findings: Finding[] = [];
+    const evidence = auditEvidence(batch, takeExecution(), outstanding, findings);
     const { tools, denials, covered, expected, missing, reads, assessments, modelSucceeded } = evidence;
     console.log("Guide audit evidence:", JSON.stringify(evidence));
     const summary = [
@@ -180,21 +224,15 @@ if (import.meta.main) {
       Object.entries(tools).map(([name, count]) => `${name}: ${count}`).join(", "),
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, summary.join("  \n") + "\n\n");
+    // Keep independently evidenced gaps even when the batch cannot advance.
+    for (const item of findings) appendFileSync(join(process.env.RUNNER_TEMP!, "doc-findings.jsonl"), JSON.stringify(item) + "\n");
     if (!modelSucceeded) throw new Error(`Incomplete ${batch.area} audit: no successful model result`);
     if (!evidence.complete) {
-      // Retain only whole, independently evidenced routes. Never splice reads across writers.
       if (mode !== "--allow-retry" || !outstanding.length || assessments.duplicates || assessments.unexpected) {
         throw new Error(`Incomplete ${batch.area} audit: ${covered}/${expected} routes evidenced`);
       }
       plan.unshift({ ...batch, routes: outstanding, retry: true });
       appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
-    }
-    // A later writer cannot overwrite findings from an earlier area.
-    const findings = ".docs-agent-findings.jsonl";
-    if (existsSync(findings)) {
-      const lines = readFileSync(findings, "utf8").trim();
-      if (lines) appendFileSync(join(process.env.RUNNER_TEMP!, "doc-findings.jsonl"), lines + "\n");
-      rmSync(findings);
     }
   }
   writeFileSync(state, JSON.stringify(plan));

@@ -25,6 +25,9 @@ const counterexample = z.object({
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
   checks: z.array(check), counterexamples: z.array(counterexample),
+  testReview: z.array(z.object({
+    path: z.string(), relevance: z.enum(["covers", "different"]), reason: z.string(),
+  })),
   evidence: z.array(z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })])),
   correction: z.string(),
 })) });
@@ -179,6 +182,10 @@ function prepare(baseline: string) {
     }
   }
   if (!changes.length) throw new Error("Expected a guide proposal to review");
+  // Never cut a paragraph or publish only the supported part of a task.
+  if (changes.length > 30 && ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "")) {
+    throw new Error(`Guide task exceeds the 30-claim limit (${changes.length}). No patch published; split the task before review.`);
+  }
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
   const pending: Claim[] = [];
@@ -206,6 +213,31 @@ function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Ri
   if (cases.some(item => item.outcome === "inconclusive")) missing.add("inconclusive counterexample");
 }
 
+// Importing a screen is a lead, not proof of what a test asserts. A positive
+// assessment needs its own assertion. A negative one needs every candidate.
+function testCoverage(
+  reviews: z.infer<typeof review>["reviews"][number]["testReview"],
+  candidates: Set<string>, assertions: Set<string>, fullyRead: (path: string) => boolean,
+) {
+  if (!candidates.size) return "no match";
+  const assessed = new Map<string, string>();
+  for (const review of reviews) {
+    const path = citationPath(review.path);
+    if (!candidates.has(path)) continue;
+    if (!review.reason.trim() || assessed.has(path)) return "unknown";
+    assessed.set(path, review.relevance);
+  }
+  let covered = false;
+  for (const [path, relevance] of assessed) {
+    if (relevance !== "covers") continue;
+    if (!assertions.has(path)) return "missing citation";
+    covered = true;
+  }
+  if (covered) return "covered";
+  if (assessed.size !== candidates.size || ![...candidates].every(fullyRead)) return "unknown";
+  return "uncovered";
+}
+
 export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, tests: Map<string, Set<string>>) {
   const { successful, result, modelSucceeded } = transcript;
   if (!modelSucceeded) throw new ReviewFailure("unsuccessful model result");
@@ -222,7 +254,18 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   const findings = [];
   const reusable = [];
   let selected = 0;
-  let tested = 0, noDirectTest = 0;
+  let tested = 0, noDirectTest = 0, uncovered = 0;
+  let staged: ReturnType<typeof sourceTargets> | undefined;
+  const complete = new Map<string, boolean>();
+  function fullyRead(path: string) {
+    if (complete.has(path)) return complete.get(path)!;
+    staged ??= sourceTargets(tests);
+    const file = staged.load(path)?.join("\n").trim();
+    const matched = !!file && successful.some(read => read.path === path && !read.partial &&
+      read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === file);
+    complete.set(path, matched);
+    return matched;
+  }
   const outstanding = new Map<number, {
     missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: string[];
   }>();
@@ -252,6 +295,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     const required = new Set([...checks, ...row.checks]);
     if (row.counterexamples.length) required.add("behavior");
     const candidates = new Set<string>();
+    let coverage: ReturnType<typeof testCoverage> | undefined;
     if (guidePath.test(path)) {
       const rendered = new Set(evidence.filter((_, i) => renderer.test(sources[i])).map(item => item.quote.trim()));
       if (!rendered.size) missing.add("missing rendering component");
@@ -266,9 +310,10 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
         // A retry can't bypass the test check by dropping a source, or
         // substitute an old test when the new evidence has its own tests.
         if (!candidates.size) for (const test of relatedTests) candidates.add(test);
-        if (candidates.size && !sources.some((source, i) => candidates.has(source) && assertion.test(evidence[i].quote.trim()))) {
-          missing.add("missing related test assertion");
-        }
+        const assertions = new Set(sources.filter((source, i) => candidates.has(source) && assertion.test(evidence[i].quote.trim())));
+        coverage = testCoverage(row.testReview, candidates, assertions, fullyRead);
+        if (coverage === "missing citation") missing.add("missing related test assertion");
+        if (coverage === "unknown") missing.add("test relevance not established");
         if (row.counterexamples.some(item => item.outcome === "contradiction") && row.verdict !== "incorrect") {
           missing.add("counterexample contradicts verdict");
         }
@@ -293,10 +338,9 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       outstanding.set(id, { missing: [...missing], checks: [...required], evidence, relatedTests: [...candidates] });
       continue;
     }
-    if (guidePath.test(path) && required.has("behavior")) {
-      if (candidates.size) tested++;
-      else noDirectTest++;
-    }
+    if (coverage === "covered") tested++;
+    if (coverage === "uncovered") uncovered++;
+    if (coverage === "no match") noDirectTest++;
     if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new ReviewFailure("missing correction");
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
@@ -306,7 +350,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   }
   if (rows.size) throw new ReviewFailure("unexpected review");
   if (!changes.length || output.data.reviews.length !== changes.length) throw new ReviewFailure("missing review");
-  return { findings, outstanding, received, selected, tested, noDirectTest, reusable };
+  return { findings, outstanding, received, selected, tested, uncovered, noDirectTest, reusable };
 }
 
 // A screen-only citation often names the field or state but not the rule
@@ -481,7 +525,7 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     const assertions = relatedAssertions(targets.keys(), terms(claim.diff.slice(1).join(" ")));
     return select(claim.id, new Map([...assertions, ...targets]));
   }
-  return { initial, retry };
+  return { initial, retry, load };
 }
 
 // Stay below a single Read's line and size limits even on excerpt-heavy retries.
@@ -537,7 +581,7 @@ function verify(attempt: string, retry: boolean) {
   const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
   const tests = testImports();
   let targets: ReturnType<typeof sourceTargets> | undefined;
-  let tested = 0, noDirectTest = 0, batchNumber = 0;
+  let tested = 0, uncovered = 0, noDirectTest = 0, batchNumber = 0;
   const priorFindings = findings.length;
 
   function assess(pending: Claim[], pass: "initial pass" | "citation retry" | "final citation retry") {
@@ -553,6 +597,7 @@ function verify(attempt: string, retry: boolean) {
       if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
       findings.push(...result.findings);
       tested += result.tested;
+      uncovered += result.uncovered;
       noDirectTest += result.noDirectTest;
       for (const id of result.reusable) {
         const key = keys[id - 1];
@@ -591,7 +636,7 @@ function verify(attempt: string, retry: boolean) {
   const gaps = remaining.map(change => `Change ${change.id}: ${change.missing.join(", ")}`);
   const corrections = findings.length - priorFindings;
   const report = `Guide accuracy${retry ? " retry" : ""}: ${total - gaps.length}/${total} changes verified, ${corrections} corrections (attempt ${Number(attempt) + 1} of 3)`;
-  const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
+  const coverage = `Verified behavior claims: ${tested} with test assertions, ${uncovered} not exercised by reviewed direct tests, ${noDirectTest} without a direct test match.`;
   const reuse = `Review batches: ${batchNumber}. Unchanged approvals retained: ${retained}.`;
   console.log(report, ...gaps);
   console.log(coverage, reuse);

@@ -103,9 +103,9 @@ stable to retain this bookmark across title changes.
   and recovery. The API writer documents caller workflows. Human PRs into
   `dev` trigger both unless the body contains `DOCS: none` or `API: none`
   respectively. Bot merges do not start another writing cycle.
-- **Daily at 11:17 UTC:** each writer works through open P0–P3 `Docs gap`
-  tickets in priority order. The API writer handles API issues. The guide
-  writer handles the others. Empty queues do not spend a model run.
+- **Daily at 11:17 UTC:** the backlog reads open P0–P3 `Docs gap` tickets
+  in priority order. The API writer handles API issues. The guide writer
+  takes one task from the remaining queue. Empty queues skip the writer.
   The read-only backlog job needs Issues, Actions and Contents read access.
   It passes only ticket identifiers, categories, areas, severity and matching
   observations from the latest linked findings artifact. If the artifact
@@ -114,14 +114,26 @@ stable to retain this bookmark across title changes.
   `doc-findings` or `api-findings` artifact. Daily triage does not refile
   findings or close tickets.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
-  even on unchanged `dev`. The guide writer splits the dashboard inventory
+  even on unchanged `dev`. The read-only guide audit splits the inventory
   into six passes. Sales checks customers, pricing and orders. Fulfillment
   checks picking, deliveries and invoices in a separate pass. Stock,
-  production, administration and the portal follow. They share one proposal.
-  Only the last pass integrates new documents.
+  production, administration and the portal follow. Each area reports
+  findings without editing the guides. A separate writer handles one task
+  and checks the chooser and newly added documents.
   Run either full pass now with **Actions → documentation agent** or
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
+
+**Guide proposal** in the run summary shows how many actionable observations
+were available. A full audit picks one task at the highest active severity.
+Ties rotate by workflow run number. Daily runs rotate across the entire
+severity-ordered queue so one unresolved task doesn't block lower-priority
+work. The complete findings stay in the
+private artifact for issue reporting and daily triage, even if the draft
+fails. No issue closes automatically. Manual and scheduled drafts stop
+before accuracy review if they exceed 30 changed claims. The workflow
+never publishes a truncated task. Merge-triggered drafts stay scoped to
+their originating PR. The rolling guide PR keeps previous verified edits.
 
 Each manual or weekly guide audit also checks older changes. The sample
 rotates on Monday UTC. It skips the most recent eight days as of Monday,
@@ -227,18 +239,27 @@ flags missing data, permission differences and configuration combinations.
 A contradictory result requires a correction. An inconclusive result can't
 approve a claim.
 
-The reviewer also reads relevant application tests. When a tracked test
-imports the cited screen or logic directly, the reviewer must quote a
-matching test assertion as well as the implementation. Before the first
-review, the checklist suggests tests linked to the guide section through
+A test that imports a screen or rule may exercise a different behavior.
+The reviewer compares the scenario, action and assertion to each claim.
+A matching test needs an explanation and an actual assertion from that
+file. **Missing related test assertion** means the reviewer identified a
+covering test but did not cite its assertion. **Test relevance not
+established** means the evidence is insufficient to decide.
+
+The summary distinguishes verified behavior with test assertions, behavior
+not exercised by the reviewed direct tests, and behavior with no direct
+test match. The second category requires a full read of every candidate
+matching its staged contents and a reason for each mismatch. A partial,
+failed or stale read cannot establish absence. Neither of the latter two
+categories proves the absence of indirect coverage. All three still need
+rendering, implementation and counterexample evidence.
+
+Before the first review, the checklist suggests tests linked to the guide section through
 its pages and their imports. For each claim the reviewer can see up to
 four implementation lines, two rendering lines and two assertions from
 tests that import the suggested sources. A match is a lead, not an
 approval. The reviewer must check the rule, screen and test context.
-The retry also lists tests for the sources the reviewer cited. The summary
-separates newly verified behavior claims with test assertions from those
-without a direct test match. A match does not mean
-every edge case is tested. The reviewer still judges relevance.
+The retry also lists tests for the sources the reviewer cited.
 
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. A verified change can still be incorrect. Publication
