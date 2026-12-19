@@ -32,6 +32,7 @@
     "rules": ["CON-001", "CON-002"],
     "severity": "P2",
     "boundary": "child-product",
+    "dependencies": ["lib/mgr/repack-view.ts", "lib/mgr/submit-reason.ts"],
     "context": [
       { "path": "packaging-page.tsx", "source": "app/(app)/packaging/page.tsx", "range": [39, 62] },
       { "path": "command-form.ts", "source": "lib/commands/use-command-form.ts", "range": [159, 198] },
@@ -59,6 +60,7 @@
     "rules": ["CON-002", "CON-005"],
     "severity": "P3",
     "boundary": "parent-scale",
+    "dependencies": ["lib/mgr/submit-reason.ts"],
     "context": [
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
       { "path": "repack-form.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [69, 87] },
@@ -80,6 +82,13 @@
     "lines": [44, 45, 46, 49],
     "rules": ["CON-004", "CON-008", "ARC-004"],
     "severity": "P2",
+    "dependencies": [
+      "app/(app)/orders/order-data.ts",
+      "lib/mgr/not-found.ts",
+      "lib/mgr/page-query.ts",
+      "lib/mgr/shipment-done-view.ts",
+      "components/mgr/views/shipment-done.tsx"
+    ],
     "context": [
       { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494] },
       { "path": "ship-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [184, 195] },
@@ -87,10 +96,7 @@
       { "path": "document-number.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [219, 227] },
       { "path": "order-update.sql", "source": "supabase/migrations/20260928050000_buyer_confirmation_email.sql", "range": [57, 58] },
       { "path": "historical-orders-test.ts", "source": "tests/historical-orders.test.ts", "range": [36, 66] },
-      { "path": "order-data.ts", "source": "app/(app)/orders/order-data.ts", "range": [10, 22] },
-      { "path": "page-query.ts", "source": "lib/mgr/page-query.ts", "range": [16, 29] },
-      { "path": "orders.ts", "source": "lib/commands/orders.ts", "range": [360, 388] },
-      { "path": "shipment-done.ts", "source": "lib/mgr/shipment-done-view.ts", "range": [46, 74] }
+      { "path": "orders.ts", "source": "lib/commands/orders.ts", "range": [360, 388] }
     ]
   },
   {

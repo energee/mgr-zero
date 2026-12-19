@@ -30,7 +30,7 @@ Confidence: C0 disproven/no support; C1 plausible hypothesis; C2 incomplete or m
 
 C3 also requires at least one independently checked evidence location (in verification evidence or refutation evidence) distinct from all primary investigation evidence locations. Repeating only the primary quotes cannot establish C3, regardless of the model rating.
  
-If `examples.json` is a target, independently trace its inputs through the actual caller and storage contract. Check whether a guard, rounding step or rollback prevents the claimed effect. Use the reachable consequence, not the mere presence of a numerical discrepancy, to assign severity.
+If `examples.json` is a target, independently trace its inputs through the actual caller and storage contract. `jsNumber` is a JavaScript probe result, not the expected answer. The disposable PostgreSQL check in `numeric.sql`, when present, establishes only the values seen by a BEFORE INSERT trigger for that column type. Check that the type and operation match. Do not execute sample files. Check whether a guard, rounding step or rollback prevents the claimed effect. Rate the reachable consequence, not the discrepancy alone.
 
 For duplicates, independently inspect both implementation sites. If they support the claim, cite both directly in verdict evidence, not just in refutation. Include the separate independent evidence required for C3.
 
