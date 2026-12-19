@@ -822,7 +822,7 @@ A payment is never edited or deleted. To correct one, select **Void** beside it,
 
 At a brewery connected to QuickBooks, **Record payment** warns that the invoice will not be sent to QuickBooks while it has payments recorded in MGR. While it has a payment that is not voided, the invoice offers no push and lists no mappings. A push of it, from MGR or the API, is refused with the reason "payments for this invoice are recorded in MGR, so it is not sent to QuickBooks". Once every payment on it is voided, it can be pushed again.
 
-A credit memo follows the invoice it credits. While that invoice has a payment recorded in MGR that is not voided, a push of the credit memo is refused with the reason "payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks". Once every payment on that invoice is voided, the credit memo can be pushed.
+A credit memo follows the invoice it credits. While that invoice has a payment recorded in MGR that is not voided, a new push of the credit memo is refused with the reason "payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks". A push of the credit memo that is still pending can be retried. Once every payment on that invoice is voided, the credit memo can be pushed.
 
 Some invoices with no QuickBooks number still cannot take a payment, and keep an unknown balance:
 

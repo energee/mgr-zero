@@ -561,6 +561,18 @@ describe("start_qbo_push and local payments", () => {
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 
+  it("resumes a credit memo's pending push after its sale takes a payment", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const started = (await startPush(memo).throwOnError()).data!;
+    expect((await record(f, { p_amount_cents: 5000 })).error).toBeNull();
+    // QuickBooks may already hold this credit, so the saved request must stay retryable.
+    const resumed = await startPush(memo);
+    expect(resumed.error).toBeNull();
+    expect(resumed.data).toMatchObject({ pushId: started.pushId, status: "pending" });
+  });
+
   it("makes a push wait on a payment's row lock, then refuses it", async () => {
     const f = await localInvoice();
     await connectBooks(f);

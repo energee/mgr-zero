@@ -43,15 +43,6 @@ begin
   if exists (select 1 from public.invoice_payments p where p.invoice_id=p_invoice and p.brewery_id=p_brewery
       and not exists (select 1 from public.invoice_payment_voids v where v.payment_id=p.id and v.brewery_id=p.brewery_id))
     then raise exception 'payments for this invoice are recorded in MGR, so it is not sent to QuickBooks'; end if;  -- voided payments do not block
-  -- QuickBooks never receives a sale with payments recorded in MGR. Its credit
-  -- stays in MGR too, or QuickBooks would credit the customer for a sale it never billed.
-  if v_inv.kind='credit_memo' and exists (
-      select 1 from public.invoice_lines credit
-      join public.invoice_lines original on original.id=credit.credited_invoice_line_id and original.brewery_id=credit.brewery_id
-      join public.invoice_payments p on p.invoice_id=original.invoice_id and p.brewery_id=original.brewery_id
-      where credit.invoice_id=p_invoice and credit.brewery_id=p_brewery
-        and not exists (select 1 from public.invoice_payment_voids v where v.payment_id=p.id and v.brewery_id=p.brewery_id))
-    then raise exception 'payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks'; end if;
   -- The command result may predate the tax read. Only the push row knows the final bytes.
   if v_replay is not null then
     if v_push.id is null then return v_replay; end if;
@@ -85,6 +76,16 @@ begin
     return private.complete_command_request(p_request_id,v_result);
   end if;
 
+  -- QuickBooks never receives a sale with payments recorded in MGR. Its credit
+  -- stays in MGR too, or QuickBooks would credit the customer for a sale it never billed.
+  -- Checked only for a new attempt: a pending one may already be in QuickBooks and must stay retryable.
+  if v_inv.kind='credit_memo' and exists (
+      select 1 from public.invoice_lines credit
+      join public.invoice_lines original on original.id=credit.credited_invoice_line_id and original.brewery_id=credit.brewery_id
+      join public.invoice_payments p on p.invoice_id=original.invoice_id and p.brewery_id=original.brewery_id
+      where credit.invoice_id=p_invoice and credit.brewery_id=p_brewery
+        and not exists (select 1 from public.invoice_payment_voids v where v.payment_id=p.id and v.brewery_id=p.brewery_id))
+    then raise exception 'payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks'; end if;
   select * into v_customer from public.customers where id=v_inv.customer_id and brewery_id=p_brewery;
   if nullif(v_customer.qbo_customer_id,'') is null or v_customer.qbo_realm_id is distinct from v_conn.realm_id then
     raise exception 'QuickBooks customer mapping required';
