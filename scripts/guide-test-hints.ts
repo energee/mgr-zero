@@ -4,7 +4,7 @@ import { guideHrefFor } from "../lib/mgr/guide-anchors";
 import { importPath } from "./guide-coverage";
 
 type Hint = { source: string; tests: string[] };
-type Section = { testHints: Hint[]; implementations: string[] };
+type Section = { testHints: Hint[]; sources: string[] };
 
 function* trackedImports(paths: string[]) {
   const result = spawnSync("git", [
@@ -114,7 +114,7 @@ export function guideSectionHints(tests: Map<string, Set<string>>): (path: strin
   }
 
   return (path, anchor) => {
-    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return { testHints: [], implementations: [] };
+    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return { testHints: [], sources: [] };
     const href = `${path.slice("content".length, -4)}#${anchor}`;
     const cached = hints.get(href);
     if (cached) return cached;
@@ -150,13 +150,13 @@ export function guideSectionHints(tests: Map<string, Set<string>>): (path: strin
       }
     }
     // A rule can govern a screen without having its own direct test.
-    const implementations = new Set<string>();
-    for (const sources of reachable) {
-      for (const source of sources.keys()) {
-        if (/^(app|components|lib)\/.+\.ts$/.test(source)) implementations.add(source);
+    const sources = new Set<string>();
+    for (const pageImports of reachable) {
+      for (const source of pageImports.keys()) {
+        if (/^(?:(?:app|components)\/.+\.tsx?|lib\/.+\.ts)$/.test(source)) sources.add(source);
       }
     }
-    const result = { testHints: [...selected.values()], implementations: [...implementations] };
+    const result = { testHints: [...selected.values()], sources: [...sources] };
     hints.set(href, result);
     return result;
   };

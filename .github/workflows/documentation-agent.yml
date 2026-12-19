@@ -382,17 +382,19 @@ jobs:
             The only tools are Read, Glob and StructuredOutput. Use Glob to locate files, then Read
             small ranges for evidence. Do not request Grep, Bash, ToolSearch or other tools.
             If a tool is unavailable, continue using Glob and Read. Errors are never evidence.
-            On every pass inspect this claim's readFirst entries, when provided. Initial .ts excerpts
-            match words in the claim to rules imported by pages in its guide section. Check the
-            surrounding implementation with Read if the match alone does not establish the outcome.
-            On retry, excerpts also follow earlier citations. A suggested line may be unrelated.
+            On every pass inspect this claim's readFirst entries. They can include rendering code
+            (ui), implementation (rule), and assertions from directly related tests (test). A word
+            match may be unrelated. Check the surrounding code and test inputs with Read before
+            deciding what a line proves. On retry, excerpts also follow earlier citations.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
             near the cited screen. These are leads, not proof. Cite the actual condition or effect as
             well as the screen. If the value is just forwarded or typed, Read the file that sets it.
             If you cannot verify the rule, return incomplete rather than citing unrelated lines.
-            For a supplied line, return just {"ref": 7} using its actual ref number, NOT its line number.
-            Do not retype its path or quote. Only select refs provided for this change. If missing or
-            insufficient, use Glob to locate files and Read the relevant lines before citing them.
+            For a supplied line copy its exact ref string into {"ref": "C7-ui1"}. The C prefix must
+            match the current claim ID. Never use line numbers, batch positions, or another claim's
+            refs, even for identical code. Use only refs present in this claim's current readFirst.
+            For an unverified reference, copy a valid ref or use a direct Read and path/quote.
+            If the excerpts are insufficient, use Glob to locate files and Read the relevant lines.
             For each staff or portal claim the checks array lists minimum requirements. Keep them
             and add ALL other applicable checks. Use [] only for display-only changes or non-guide documents.
             - navigation: follow the forward path for that role. Cite TWO distinct TSX snippets showing
@@ -413,7 +415,8 @@ jobs:
             Read the relevant inputs and assertions. Hints are not proof or an exhaustive list.
             Use Glob in tests/ to find other cases. On retry check relatedTests and readFirst too.
             For EVERY behavior claim with directly related tests, include a separate assertion in
-            that claim's evidence, even when shared across claims. Start the quoted substring with
+            that claim's evidence, even when shared across claims. Select the matching test ref
+            after checking its setup, or use a direct Read. Start a quoted assertion with
             `expect(`, `assert` or a `.toMatcher`. Cite the matching screen and implementation too.
             Not a test title, import or invented expectation. If tests cover only a nearby case,
             say which boundary is untested in observed and follow it in production code. If no
