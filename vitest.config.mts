@@ -164,6 +164,7 @@ const pureTests = [
   "tests/invoice-accounting-view.test.ts",
   "tests/qbo-controls.test.ts",
   "tests/invoice-view.test.ts",
+  "tests/invoice-credit-totals.test.ts",
   "tests/api-docs.test.ts",
   "tests/pos-ui.test.ts",
   "tests/e-hint-roles.test.ts",
