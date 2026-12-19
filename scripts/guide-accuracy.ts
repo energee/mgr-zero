@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -11,18 +11,27 @@ const renderer = /^(app|components)\/.+\.tsx$/;
 const logic = /^(?:(?:app|components|lib)\/.+\.ts|supabase\/migrations\/[^/]+\.sql)$/;
 const check = z.enum(["navigation", "behavior"]);
 type Check = z.infer<typeof check>;
+const risk = z.enum(["missing_data", "permissions", "configuration", "exception"]);
+type Risk = z.infer<typeof risk>;
+const counterexample = z.object({
+  kind: risk, scenario: z.string(), observed: z.string(),
+  outcome: z.enum(["consistent", "contradiction", "inconclusive"]),
+});
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
-  checks: z.array(check),
+  checks: z.array(check), counterexamples: z.array(counterexample),
   evidence: z.array(z.union([z.strictObject({ ref: z.number().int() }), z.strictObject({ path: z.string(), quote: z.string() })])),
   correction: z.string(),
 })) });
 
-type SourceExcerpt = { path: string; lines: { ref: number; line: number; text: string }[] };
-type Change = { id: number; path: string; checks?: Check[]; readFirst?: SourceExcerpt[] };
+type SourceExcerpt = { path: string; lines: { ref: number; line: number; text: string }[]; testHints?: string[] };
+type Change = {
+  id: number; path: string; checks?: Check[]; risks?: Risk[];
+  readFirst?: SourceExcerpt[]; relatedTests?: string[];
+};
 
-// A single insertion can cover several unrelated screens. Keep wrapped prose
-// together, but give each paragraph, list step and table row its own verdict.
+// Keep wrapped lines together, then isolate claims within each paragraph,
+// list step or table row. Preserve the diff signs for the reviewer.
 function passages(lines: string[], sign: "+" | "-") {
   const blocks: string[][] = [];
   let block: string[] | undefined;
@@ -39,7 +48,20 @@ function passages(lines: string[], sign: "+" | "-") {
     }
     block.push(line);
   }
-  return blocks;
+  // Keep a numbered step's marker with its text. Separate sentences and
+  // independent clauses, not commas inside a condition or a list of fields.
+  return blocks.flatMap(block => {
+    const text = block.map(line => line.slice(1)).join("\n");
+    // The last table cell describes the action. Its label and conditions
+    // in the preceding cells apply to every claim, not just the first.
+    const table = text.match(/^(\s*\|.+\|)\s*([^|]+?)\s*\|\s*$/);
+    if (/^\s*\|/.test(text) && (!table || text.includes("\\|"))) return [block];
+    const marker = text.match(/^\s*\d+\.\s+/)?.[0] ?? "";
+    const body = table ? table[2] : text.slice(marker.length);
+    const claims = body.split(/(?<=[.!?;])\s+(?=\S)|,\s+(?=(?:but|whereas|otherwise)\b)|\s+and\s+(?=(?:you|it|they|anyone|nobody|admins?|buyers?|warehouse staff)\b)/i);
+    claims[0] = marker + claims[0];
+    return claims.map(claim => table ? [`${sign}${table[1]} ${claim} |`] : claim.split("\n").map(line => sign + line));
+  });
 }
 
 function reviewPassages(path: string, hunk: string) {
@@ -52,13 +74,16 @@ function reviewPassages(path: string, hunk: string) {
     const before = removed[i] ?? [];
     const after = added[i] ?? [];
     const diff = count === 1 ? lines : [lines[0], ...before, ...after];
-    // Minimum checks for explicit paths and absolute or retry claims. The
-    // reviewer adds implied routes and effects, but cannot waive these.
     const checks: Check[] = [];
+    const risks: Risk[] = [];
     const text = diff.slice(1).join("\n");
     if (text.includes("→")) checks.push("navigation");
-    if (/\b(?:always|never|only|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
-    return { diff, checks };
+    if (/\b(?:missing|empty|blank|optional|ship-to|address|city|state|unset)\b/i.test(text)) risks.push("missing_data");
+    const roleRow = /^[+-]\s*\|\s*(?:\*\*)?(?:Sales|Warehouse|Taproom|Brewer)(?:\*\*)?\s*\|/im.test(text);
+    if (roleRow || /\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
+    if (/\b(?:configur\w*|deployment|available|unavailable|connected|disconnected|mapped|unmapped|enabled|disabled)\b/i.test(text)) risks.push("configuration");
+    if (risks.length || /\b(?:if|when|unless|except|each|every|all|always|never|only|nobody|can|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
+    return { diff, checks, risks };
   });
 }
 
@@ -82,7 +107,41 @@ function prepare(baseline: string) {
   appendFileSync(process.env.GITHUB_OUTPUT!, `review_args=--json-schema '${schema}'\n`);
 }
 
-export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, retry = false) {
+function importPath(file: string, specifier: string) {
+  return specifier.startsWith("@/") ? specifier.slice(2) : join(dirname(file), specifier);
+}
+
+// Index tracked application tests once per review. Do not expose test bodies
+// in the checklist or trust the reviewer to declare that no test exists.
+function testImports() {
+  const result = spawnSync("git", [
+    "grep", "--cached", "--no-textconv", "-zIoE", `from[[:space:]]+["'](@/|\\.\\.?/)[^"']+["']`,
+    "--", "tests/*.test.ts", "tests/*.test.tsx",
+  ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (result.status !== 0 && result.status !== 1) throw new Error("Cannot inspect tracked guide test coverage");
+  const index = new Map<string, Set<string>>();
+  for (const line of result.stdout.split("\n")) {
+    const [file, match] = line.split("\0");
+    if (!match || /token|secret|credential|\/\.env/i.test(file)) continue;
+    const path = importPath(file, match.split(/["']/)[1]).replace(/\.tsx?$/, "");
+    const tests = index.get(path) ?? new Set<string>();
+    tests.add(file);
+    index.set(path, tests);
+  }
+  return index;
+}
+
+function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Risk[], missing: Set<string>) {
+  const complete = cases.filter(item => item.scenario.trim() && item.observed.trim());
+  if (!complete.length || complete.length !== cases.length) missing.add("missing counterexample");
+  for (const kind of risks) {
+    if (!complete.some(item => item.kind === kind)) missing.add(`counterexample required: ${kind}`);
+  }
+  if (cases.some(item => item.outcome === "inconclusive")) missing.add("inconclusive counterexample");
+}
+
+export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, retry: boolean, tests: Map<string, Set<string>>) {
   const { successful, result, modelSucceeded } = transcript;
   if (!modelSucceeded) throw new Error("Guide accuracy: unsuccessful model result");
   const checklists = successful.filter(read => read.path === checklist && !read.partial);
@@ -97,8 +156,11 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
   let selected = 0;
-  const outstanding = new Map<number, { missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[] }>();
-  for (const { id, path, checks = [], readFirst } of changes) {
+  let tested = 0, noDirectTest = 0;
+  const outstanding = new Map<number, {
+    missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: string[];
+  }>();
+  for (const { id, path, checks = [], readFirst, risks = [], relatedTests = [] } of changes) {
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
@@ -122,11 +184,30 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     if (!sources.length) missing.add("missing evidence");
     // An evidence retry cannot downgrade an instruction to display text.
     const required = new Set([...checks, ...row.checks]);
+    if (row.counterexamples.length) required.add("behavior");
+    const candidates = new Set<string>();
     if (guidePath.test(path)) {
       const rendered = new Set(evidence.filter((_, i) => renderer.test(sources[i])).map(item => item.quote.trim()));
       if (!rendered.size) missing.add("missing rendering component");
       if (required.has("navigation") && rendered.size < 2) missing.add("missing navigation origin or control");
-      if (required.has("behavior") && !sources.some(source => logic.test(source))) missing.add("missing behavior implementation");
+      if (required.has("behavior")) {
+        if (!sources.some(source => logic.test(source))) missing.add("missing behavior implementation");
+        checkCounterexamples(row.counterexamples, risks, missing);
+        for (const source of sources) {
+          if (!renderer.test(source) && !logic.test(source)) continue;
+          for (const test of tests.get(source.replace(/\.tsx?$/, "")) ?? []) candidates.add(test);
+        }
+        // A retry can't bypass the test check by dropping a source, or
+        // substitute an old test when the new evidence has its own tests.
+        if (!candidates.size) for (const test of relatedTests) candidates.add(test);
+        if (candidates.size && !sources.some((source, i) => candidates.has(source)
+          && /^(?:(?:await |return )?(?:expect|assert)\s*[.(]|\.to[A-Z])/.test(evidence[i].quote.trim()))) {
+          missing.add("missing related test assertion");
+        }
+        if (row.counterexamples.some(item => item.outcome === "contradiction") && row.verdict !== "incorrect") {
+          missing.add("counterexample contradicts verdict");
+        }
+      }
     }
     for (const [index, source] of sources.entries()) {
       const quote = evidence[index].quote.trim();
@@ -144,15 +225,21 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       }
     }
     if (missing.size) {
-      outstanding.set(id, { missing: [...missing], checks: [...required], evidence });
-    } else if (row.verdict === "incorrect") {
+      outstanding.set(id, { missing: [...missing], checks: [...required], evidence, relatedTests: [...candidates] });
+      continue;
+    }
+    if (guidePath.test(path) && required.has("behavior")) {
+      if (candidates.size) tested++;
+      else noDirectTest++;
+    }
+    if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
     }
   }
   if (rows.size) throw new Error("Guide accuracy: unexpected review");
   if (!changes.length || output.data.reviews.length !== changes.length) throw new Error("Guide accuracy: missing review");
-  return { findings, outstanding, received, selected };
+  return { findings, outstanding, received, selected, tested, noDirectTest };
 }
 
 // A screen-only citation often names the field or state but not the rule
@@ -171,8 +258,7 @@ function behaviorTargets(view: string, lines: string[], context: Set<number>, lo
   for (const line of lines) {
     const specifier = line.match(/\bfrom\s+["']((?:@\/|\.\.?\/)[^"']+)["']/)?.[1];
     if (!specifier) continue;
-    const base = specifier.startsWith("@/") ? specifier.slice(2) : join(dirname(view), specifier);
-    const path = `${base}.ts`;
+    const path = `${importPath(view, specifier)}.ts`;
     const source = load(path);
     if (!source) continue;
     const locations = new Set<number>();
@@ -211,7 +297,7 @@ function retryTargets() {
   }
   // Bound the extra lines across the entire mandatory checklist read.
   let ref = 0;
-  return (evidence: { path: string; quote: string }[], missing: string[]) => {
+  return (evidence: { path: string; quote: string }[], missing: string[]): SourceExcerpt[] => {
     const targets = new Map<string, Set<number>>();
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
@@ -255,12 +341,16 @@ function verify(attempt: string, retry: boolean) {
   const prior = retry ? JSON.parse(readFileSync(state, "utf8")) : null;
   const changes: Change[] = retry ? prior.changes : JSON.parse(readFileSync(checklist, "utf8"));
   rmSync(checklist);
-  const { findings, outstanding, received, selected } = accuracyFindings(changes, auditTranscript(takeExecution()), retry);
+  const tests = testImports();
+  const { findings, outstanding, received, selected, tested, noDirectTest } =
+    accuracyFindings(changes, auditTranscript(takeExecution()), retry, tests);
   if (retry) console.log(`Guide evidence: checklist matched=${received}, source references selected=${selected}`);
   const report = `Guide accuracy${retry ? " retry" : ""}: ${changes.length - outstanding.size}/${changes.length} changes verified, ${findings.length} corrections (attempt ${Number(attempt) + 1} of 3)`;
   const gaps = [...outstanding].map(([id, { missing }]) => `Change ${id}: ${missing.join(", ")}`);
   console.log(report, ...gaps);
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [`**${report}**`, ...gaps].join("  \n") + "\n\n");
+  const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
+  console.log(coverage);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [`**${report}**`, coverage, ...gaps].join("  \n") + "\n\n");
 
   // Reassess whole changes with fresh reads. Carry forward only verified
   // corrections, never partial evidence or the previous reviewer's verdict.
@@ -268,7 +358,17 @@ function verify(attempt: string, retry: boolean) {
     const locate = retryTargets();
     const remaining = changes.flatMap(change => {
       const gap = outstanding.get(change.id);
-      return gap ? [{ ...change, checks: gap.checks, missing: gap.missing, readFirst: locate(gap.evidence, gap.missing) }] : [];
+      if (!gap) return [];
+      const readFirst = locate(gap.evidence, gap.missing);
+      // A newly suggested owner is only a lead until the reviewer cites it.
+      if (gap.missing.includes("missing behavior implementation")) {
+        for (const file of readFirst) {
+          if (!logic.test(file.path)) continue;
+          const matches = tests.get(file.path.slice(0, -3));
+          if (matches) file.testHints = [...matches];
+        }
+      }
+      return [{ ...change, checks: gap.checks, missing: gap.missing, readFirst, relatedTests: gap.relatedTests }];
     });
     writeFileSync(state, JSON.stringify({ findings, changes: remaining }), { flag: "wx" });
     writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
