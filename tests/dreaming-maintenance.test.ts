@@ -161,6 +161,30 @@ it("replays only reachable pinned dependencies and exposes arithmetic without th
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
+it("gives the reviewer the same signed numeric measurements as the preflight and rejects a shadowing excerpt", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-numeric-"));
+  const repo = join(cwd, "source");
+  const run = (...args: string[]) => execFileSync("node", [join(process.cwd(), "scripts/dreaming/corpus.mjs"), ...args], {
+    cwd: repo, encoding: "utf8", stdio: "pipe",
+  });
+  try {
+    const commit = snapshot(repo, { "entry.ts": "export const quantity = 1;\n" });
+    expect(run("probe")).toBe("");
+    const scenario = { commit, source: "entry.ts", path: "form.ts", range: [1, 1], lines: [1], boundary: "parent-scale" };
+    writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([scenario, { ...scenario, path: "numeric.sql" }]));
+    const preflight = run("probe");
+    const measurements = Array.from(preflight.matchAll(/\((-?\d+(?:\.\d+)?), (-?\d+\.\d+)\)/g),
+      ([, input, expected]) => [Number(input), Number(expected)]);
+    expect(measurements).toEqual(expect.arrayContaining([
+      [-0.004, 0], [0.006, 0.01], [0.024, 0.02], [-0.015, -0.02], [0.015, 0.02],
+    ]));
+    const replay = join(cwd, "replay");
+    run(replay, "1");
+    expect(readFileSync(join(replay, "numeric.sql"), "utf8")).toBe(preflight);
+    expect(() => run(join(cwd, "collision"), "2")).toThrow(/Reserved probe path/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
 it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {
   const cwd = mkdtempSync(join(tmpdir(), "portable-evidence-"));
   const kit = join(process.cwd(), "scripts/dreaming");
