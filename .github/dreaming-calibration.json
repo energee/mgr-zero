@@ -34,6 +34,15 @@
     "boundary": "child-product",
     "context": [
       { "path": "packaging-page.tsx", "source": "app/(app)/packaging/page.tsx", "range": [39, 62] },
+      { "path": "command-form.ts", "source": "lib/commands/use-command-form.ts", "range": [159, 198] },
+      { "path": "command-action.ts", "source": "lib/commands/use-command-form.ts", "range": [34, 138] },
+      { "path": "attempt.ts", "source": "lib/commands/recovery.ts", "range": [4, 17] },
+      { "path": "recovery.ts", "source": "lib/commands/recovery.ts", "range": [66, 89] },
+      { "path": "client.ts", "source": "lib/commands/client.ts", "range": [39, 47] },
+      { "path": "request-json.ts", "source": "lib/request-json.ts", "range": [24, 54] },
+      { "path": "command-route.ts", "source": "app/api/command/route.ts", "range": [70, 134] },
+      { "path": "registry.ts", "source": "lib/commands/registry.ts", "range": [445, 473] },
+      { "path": "command-handler.ts", "source": "lib/commands/registry.ts", "range": [326, 338] },
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
@@ -56,7 +65,10 @@
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
       { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 239] },
-      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 631] }
+      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642] },
+      { "path": "movement-trigger.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [755, 756] },
+      { "path": "movement-volume.sql", "source": "supabase/migrations/20261030032501_preserve_bidirectional_count_correction.sql", "range": [3, 79] },
+      { "path": "format-volumes.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [374, 424] }
     ]
   },
   {
@@ -70,6 +82,14 @@
     "severity": "P2",
     "context": [
       { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494] },
+      { "path": "ship-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [184, 195] },
+      { "path": "order-insert.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1631, 1633] },
+      { "path": "document-number.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [219, 227] },
+      { "path": "order-update.sql", "source": "supabase/migrations/20260928050000_buyer_confirmation_email.sql", "range": [57, 58] },
+      { "path": "historical-orders-test.ts", "source": "tests/historical-orders.test.ts", "range": [36, 66] },
+      { "path": "order-data.ts", "source": "app/(app)/orders/order-data.ts", "range": [10, 22] },
+      { "path": "page-query.ts", "source": "lib/mgr/page-query.ts", "range": [16, 29] },
+      { "path": "orders.ts", "source": "lib/commands/orders.ts", "range": [360, 388] },
       { "path": "shipment-done.ts", "source": "lib/mgr/shipment-done-view.ts", "range": [46, 74] }
     ]
   },

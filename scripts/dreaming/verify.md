@@ -8,7 +8,11 @@ No application writes, code changes, dependency installation, tests, credential 
 
 Keep refutation focused on the cited copies. Distinguish intentionally separate callers from a defect. Do not speculate about unrelated security boundaries. If permissions, data exposure or access controls are implicated in the defect, flag it sensitive and explain the consequence.
 
-Establish the evidence before assigning ratings. In `refutation.reason`, trace one supported input through the caller, the last effective guard and the observable result. For numeric claims, check the accepted input scale, the write, the stored type and the read. Cite the decisive lines. If a missing link could change the conclusion, name it and stay at C2 or below. A fixture alone cannot prove reachability.
+Establish the evidence before assigning ratings. In `refutation.reason`, trace one reachable input through the caller, the last effective guard and the observable result. For numeric claims, check the accepted input scale, the write, the stored type and the read where relevant. Cite the decisive lines. A fixture alone cannot prove reachability.
+
+If a missing link could change the demonstrated result, name it and stay at C2 or below. A gap about a different input or an additional effect does not invalidate an independently proven failure. Do not confirm a broader claim by substituting a weaker one.
+
+For a rejection, first establish the allowed domain from source. Rejecting a supported operation is different from letting an invalid edit reach a later constraint. Trace the actual stored value and the transaction outcome before claiming bad data persisted.
 
 Severity measures the proven consequence, not confidence or repair effort. Apply the first supported level:
 

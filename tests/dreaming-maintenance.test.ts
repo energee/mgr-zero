@@ -114,12 +114,21 @@ it("checks exact reservation and half-cent boundaries independently of model con
 });
 
 it("separates rejected valid products from invalid parent inputs that pass the form", () => {
-  expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
+  // The saved request and HTTP body both carry JSON numbers, not rounded display strings.
+  const products = boundaries("child-product").map(({ reference, probe }) => {
+    const request = JSON.parse(JSON.stringify({ childQty: probe }));
+    return [reference, request.childQty];
+  });
+  expect(products).toEqual([
     [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],
   ]);
-  expect(boundaries("parent-scale").map(row => [row.reference, row.probe])).toEqual([
+  const parents = boundaries("parent-scale");
+  expect(parents.map(row => [row.reference, row.probe])).toEqual([
     [true, true], [true, true], [false, true], [false, true],
   ]);
+  // These accepted inputs fail the nonzero movement constraint regardless of volume.
+  const rejected = parents.filter(row => row.probe && !row.reference);
+  expect(rejected.map(({ input }) => "parentQty" in input && Math.round(input.parentQty * 100))).toEqual([0, 0]);
 });
 
 it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {
