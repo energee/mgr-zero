@@ -42,7 +42,7 @@ export function summary(rows) {
   const lines = [
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
     '', '| Benchmark | Score |', '|---|---|',
-    `| Detection | ${meter(hits, attempts)} |`,
+    `| Benchmark recall | ${meter(hits, attempts)} |`,
     `| Correct severity among hits | ${meter(sum('correctSeverity'), hits)} |`,
     `| Scored precision | ${meter(hits, hits + alarms)} |`,
     '', '<details><summary>Trial results and scoring details</summary>', '',
@@ -68,7 +68,15 @@ export function summary(rows) {
   for (const score of completed) {
     for (const [level, count] of Object.entries(score.restricted)) withheld[level] = (withheld[level] ?? 0) + count;
   }
-  if (Object.keys(withheld).length) lines.push('', `Withheld from scoring: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`);
+  if (Object.keys(withheld).length) {
+    const total = Object.values(withheld).reduce((sum, n) => sum + n, 0);
+    const flagged = completed.reduce((sum, score) => sum + (score.flagged ?? 0), 0);
+    lines.push('', `Restricted reports: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`,
+      `Extra verified hits from private scoring: **${completed.filter(s => s.privateHit).length}**`);
+    if (completed.every(s => s.flagged !== undefined)) {
+      lines.push(`Flagged by reviewers: **${flagged}** · Restricted by policy alone: **${total - flagged}**`);
+    }
+  }
   lines.push('', 'Only verified C3 findings count. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
   return lines.join('\n');
 }
@@ -105,18 +113,20 @@ function agreementReport(cwd) {
     ['Closed keg with actor context', keg, review('DUP-003', 'closed-keg-message', [board, sheet, actor]), true],
     ['Days to package with helper context', days, review('DUP-005', 'days-to-package-validation', [valid, reason]), true],
     ['One common implementation', days, review('DUP-005', 'different-limit', [valid, hours, helper]), false],
-    ['Different rule', days, review('DUP-003', 'helper', [valid, reason]), false],
+    ['Same copies, different rule', days, review('DUP-003', 'helper', [valid, reason]), true, true],
     ['Verifier only cited one copy', days, review('DUP-005', 'partial', [valid, reason], [valid]), false],
     ['No second discovery', keg, [], false],
   ];
   const lines = ['### Blind agreement checks', '', 'Pinned source fixtures, excluded from model scores.', '',
     '| Case | Expected | Observed |', '|---|---|---|'];
-  for (const [name, left, right, expected] of cases) {
-    const { stats } = compare([[left, right]], plan);
-    if (stats.both !== Number(expected) || stats.total !== left.length + right.length - Number(expected)) {
+  const label = (match, conflict) => conflict ? 'Match, filing blocked' : match ? 'Match' : 'No match';
+  for (const [name, left, right, expected, conflict = false] of cases) {
+    const { stats } = compare([[left, right]], { ...plan, runNumber: 1 });
+    if (stats.both !== Number(expected) || stats.total !== left.length + right.length - Number(expected)
+        || stats.contradictory !== Number(conflict) || (conflict && stats.persistence.some(Boolean))) {
       throw new Error(`Unexpected agreement: ${name}`);
     }
-    lines.push(`| ${name} | ${expected ? 'Match' : 'No match'} | ${stats.both ? 'Match' : 'No match'} |`);
+    lines.push(`| ${name} | ${label(expected, conflict)} | ${label(stats.both, stats.contradictory)} |`);
   }
   return lines.join('\n');
 }

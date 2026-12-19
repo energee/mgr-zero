@@ -29,7 +29,7 @@ function repository() {
     { cwd, env: { ...env, GIT_AUTHOR_DATE: `${committed}T12:00:00Z`, GIT_COMMITTER_DATE: `${committed}T12:00:00Z` }, encoding: 'utf8' });
     return git('rev-parse', 'HEAD');
   };
-  return { cwd, git, put, commit };
+  return { cwd, git, put, commit, env };
 }
 
 afterEach(() => {
@@ -68,6 +68,65 @@ describe('dreaming collection', () => {
     expect(plan.scores['core/owner.ts']).toEqual({ critical: 30, defect: 25, churn: 15, age: 15, reach: 10, observations: 5, total: 100 });
     expect(plan.scores['other/quiet.ts']).toEqual({ critical: 0, defect: 0, churn: 7.5, age: 0, reach: 0, observations: 0, total: 7.5 });
     expect(plan.highRisk).toEqual(['core/owner.ts', 'consumers/use.ts']);
+  });
+
+  it('keeps an in-window fix behind 200 newer commits and excludes older fixes', () => {
+    const repo = repository();
+    repo.put('old/a.ts', 'export const old = 1;');
+    repo.commit('fix: outside window', '2026-09-01');
+    repo.put('billing/b.ts', 'export const cost = 1;');
+    const fix = repo.commit('fix: correct cost');
+    const commits = Array.from({ length: 201 }, (_, i) =>
+      `commit refs/heads/noise\ncommitter Bot <bot@example.invalid> 1796169600 +0000\ndata 5\nnoise\n${i ? '' : `from ${fix}\n`}\n`).join('');
+    execFileSync('git', ['fast-import', '--quiet'], { cwd: repo.cwd, env: repo.env, input: commits });
+    const plan = collect({ profile, date, head: 'noise', cwd: repo.cwd });
+    expect(plan.scores['old/a.ts'].defect).toBe(0);
+    expect(plan.scores['billing/b.ts'].defect).toBe(25);
+    expect(plan.evidence.recentFixes[0].commit).toBe(fix);
+  });
+
+  it('spreads equally ranked targets across modules without demoting higher scores', () => {
+    const repo = repository();
+    for (const file of ['a/critical', 'a/first', 'a/second', 'b/first', 'c/first']) repo.put(`${file}.ts`, 'export const n = 1;');
+    const head = repo.commit('Initial implementation');
+    const options = { profile: { ...profile, limit: 4, critical: ['a/critical.ts'] }, head, date, cwd: repo.cwd };
+    const plan = collect(options);
+    expect(plan.targets).toEqual(['a/critical.ts', 'a/first.ts', 'b/first.ts', 'c/first.ts']);
+    expect(collect(options).targets).toEqual(plan.targets);
+  });
+
+  it('spends risk slots on eligible callers and supplies the corresponding fix', () => {
+    const repo = repository();
+    repo.put('core/rule.ts', 'export const minimum = 1;');
+    repo.put('legacy/use.ts', "import { minimum } from '../core/rule'; export const ok = x => x >= minimum;");
+    repo.put('other/a.ts', 'export const a = 1;');
+    repo.commit('Initial implementation');
+    repo.put('core/rule.ts', 'export const minimum = 2;');
+    const head = repo.commit('fix: raise minimum', date);
+    const options = { profile: { ...profile, critical: ['core'], limit: 1 }, date, head, cwd: repo.cwd };
+    const plan = collect(options);
+    expect(plan.targets).toEqual(['legacy/use.ts']);
+    expect(plan.evidence.recentFixes[0].changes).toContain('+export const minimum = 2;');
+    const coverage = { 'legacy/use.ts': { date, blob: plan.blobs['legacy/use.ts'] } };
+    expect(collect({ ...options, coverage }).targets).toEqual(['core/rule.ts']);
+    expect(collect({ ...options, scope: 'other' }).targets).toEqual(['other/a.ts']);
+  });
+
+  it('keeps risk membership stable when the first eight callers are on cooldown', () => {
+    const repo = repository();
+    repo.put('core.ts', 'export const net = 1;');
+    const callers = Array.from({ length: 9 }, (_, i) => `use-${i}.ts`);
+    for (const path of callers) repo.put(path, "import { net } from './core'; export const cost = net;");
+    repo.commit('Initial implementation');
+    repo.put('core.ts', 'export const net = 2;');
+    const head = repo.commit('fix: correct net', date);
+    const options = { profile: { ...profile, limit: 1 }, date, head, cwd: repo.cwd };
+    const first = collect(options);
+    const coverage = Object.fromEntries(callers.slice(0, 8).map(path => [path, { date, blob: first.blobs[path] }]));
+    const next = collect({ ...options, coverage });
+    expect(next.targets).toEqual(['use-8.ts']);
+    expect(next.evidence.recentFixes[0].regression).toContain('use-8.ts');
+    expect(new Set(next.highRisk)).toEqual(new Set(first.highRisk));
   });
 
   it('reserves 50/30/20 risk, unreviewed and oldest slots without repeats', () => {
@@ -185,6 +244,74 @@ return number;
     repo.put('core/a.ts', 'export function amount(x) { return x + 2; }');
     const updated = repo.commit('Update calculation', date);
     expect(collect({ profile: settings, date, head: updated, cwd: repo.cwd, coverage }).targets).toEqual(['core/a.ts']);
+  });
+
+  it('prioritizes at most two fresh production routes within the normal target budget', () => {
+    const repo = repository();
+    for (const path of ['app/(staff)/cellar/vessels/[id]/page.tsx', 'app/api/command/route.ts', 'app/reports/page.tsx', 'core/critical.ts']) {
+      repo.put(path, 'export const value = 1;');
+    }
+    const head = repo.commit('Initial implementation');
+    const settings = { ...profile, extensions: ['.ts', '.tsx'], critical: ['core'], limit: 3 };
+    const production = { date: '2026-12-15', alerts: [
+      { kind: 'route', severity: 'P3', route: '/reports', count: 2 },
+      { kind: 'route', severity: 'P2', route: '/cellar/vessels/[id]', count: 6 },
+      { kind: 'command', severity: 'P2', route: '/api/command', count: 8 },
+      { kind: 'route', severity: 'P2', route: '/api/command', count: 8 },
+    ] };
+    const options = { profile: settings, date, head, cwd: repo.cwd };
+    const baseline = collect(options);
+    const plan = collect({ ...options, production });
+    expect(plan.targets).toEqual(['app/(staff)/cellar/vessels/[id]/page.tsx', 'app/api/command/route.ts', 'core/critical.ts']);
+    expect(plan.rotation.production).toEqual(plan.targets.slice(0, 2));
+    expect(plan.scores).toEqual(baseline.scores);
+    expect(plan.highRisk).toEqual(baseline.highRisk);
+    expect(new Set(plan.targets).size).toBe(settings.limit);
+    expect(collect({ ...options, profile: { ...settings, limit: 1 }, production }).targets).toEqual([plan.targets[0]]);
+    for (const snapshotDate of ['2026-12-14', date, '2026-12-17']) {
+      expect(collect({ ...options, production: { ...production, date: snapshotDate } }).targets).toEqual(baseline.targets);
+    }
+  });
+
+  it('does not bypass production target scope, profile exclusions, or unchanged-blob cooldown', () => {
+    const repo = repository();
+    repo.put('app/(staff)/cellar/vessels/[id]/page.tsx', 'export const value = 1;');
+    repo.put('app/api/command/route.ts', 'export const value = 2;');
+    repo.put('app/api/excluded/route.ts', 'export const value = 3;');
+    repo.put('app/cellar-old/page.tsx', 'export const value = 4;');
+    repo.put('core/a.ts', 'export const value = 5;');
+    const head = repo.commit('Initial implementation');
+    const settings = { ...profile, extensions: ['.ts', '.tsx'], limit: 1, critical: ['core'], exclude: ['app/api/excluded'] };
+    const production = { date: '2026-12-15', alerts: [
+      { kind: 'route', severity: 'P2', route: '/api/excluded', count: 8 },
+      { kind: 'route', severity: 'P2', route: '/cellar/vessels/[id]', count: 6 },
+      { kind: 'command', severity: 'P2', route: '/api/command', count: 8 },
+    ] };
+    const options = { profile: settings, date, head, cwd: repo.cwd, production };
+    const path = 'app/(staff)/cellar/vessels/[id]/page.tsx';
+    const coverage = { [path]: { date, blob: repo.git('rev-parse', `HEAD:${path}`) } };
+    expect(collect({ ...options, coverage }).targets).toEqual(['app/api/command/route.ts']);
+    expect(collect({ ...options, scope: 'core' }).targets).toEqual(['core/a.ts']);
+    expect(collect({ ...options, scope: 'app/cellar' }).targets).toEqual([]);
+    expect(collect({ ...options, profile: { ...settings, include: ['core'] } }).rotation.production).toEqual([]);
+    expect(collect({ ...options, date: '2026-12-23', production: { ...production, date: '2026-12-22' }, coverage }).targets).toEqual([path]);
+    repo.put(path, 'export const value = 6;');
+    const changed = repo.commit('Update vessel view', date);
+    expect(collect({ ...options, head: changed, coverage }).targets).toEqual([path]);
+  });
+
+  it('maps the root page but does not infer files from concrete or arbitrary production paths', () => {
+    const repo = repository();
+    repo.put('app/(staff)/page.tsx', 'export const value = 1;');
+    repo.put('app/(staff)/orders/[id]/page.tsx', 'export const value = 2;');
+    repo.put('core/a.ts', 'export const value = 3;');
+    const head = repo.commit('Initial implementation');
+    const options = { profile: { ...profile, extensions: ['.ts', '.tsx'], limit: 1, critical: ['core'] }, date, head, cwd: repo.cwd };
+    const production = { date: '2026-12-15', alerts: [{ kind: 'route', severity: 'P2', route: '/', count: 2 }] };
+    expect(collect({ ...options, production }).targets).toEqual(['app/(staff)/page.tsx']);
+    for (const route of ['/orders/123', '/orders/[id]?secret=value', '/../../core/a.ts', null]) {
+      expect(collect({ ...options, production: { ...production, alerts: [{ ...production.alerts[0], route }] } }).targets).toEqual(['core/a.ts']);
+    }
   });
 
   it('retains changed regression test paths outside the profile and redacts sensitive fix excerpts', () => {

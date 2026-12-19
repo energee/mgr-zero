@@ -82,6 +82,14 @@ describe("dreaming issue publishing", () => {
     expect(writes(gh)).toEqual([]);
   });
 
+  it("reuses an old rule-specific copy marker after duplicate reclassification", () => {
+    const prior = "4".repeat(64);
+    const gh = client({ issues: [{ number: 37, title: "Previous rule", body: marker(prior), author: bot }] });
+    const candidate = { ...finding(), rule: "DUP-005", sourceIds: ["3".repeat(64), prior] };
+    expect(run(gh, [candidate])).toEqual({ [candidate.id]: 37 });
+    expect(writes(gh)).toEqual([]);
+  });
+
   it("reuses a historical two-site marker after a third copy is found", () => {
     const pair = "7".repeat(64);
     const gh = client({ issues: [{ number: 27, title: "Old report", body: marker(pair), author: bot }] });

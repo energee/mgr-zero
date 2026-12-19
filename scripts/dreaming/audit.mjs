@@ -3,10 +3,10 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe } from './agreement.mjs';
 import { checked, combined, groups } from './live.mjs';
-import { seal } from './triage.mjs';
+import { privateTags, seal } from './triage.mjs';
 import { catalogVersion, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
-import { evaluate } from './evaluate.mjs';
+import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
@@ -28,6 +28,7 @@ const profile = existsSync('.github/dreaming.json') ? read('.github/dreaming.jso
 // the latest ledger, so a retried review cannot undo newer decisions or coverage.
 const review = command === 'bundle' || command === 'validate';
 const rotation = command === 'evaluate' || review ? { coverage: {}, records: [] } : loadMetrics(cwd, env.AUDIT_METRICS);
+if (env.AUDIT_PRODUCTION) rotation.production = JSON.parse(env.AUDIT_PRODUCTION);
 const date = env.AUDIT_DATE || new Date().toISOString().slice(0, 10);
 const rule = env.AUDIT_RULE || '';
 if (rule && !Object.hasOwn(rules, rule)) throw new Error('Unknown rule');
@@ -57,11 +58,22 @@ if (command === 'matrix') {
   const findings = assess(plan, investigation, verification);
   if (command === 'validate') process.exit(0);
   const bundle = redact(findings, investigation, verification, input ? env.DREAMING_PRIVATE_DECISIONS : '');
+  if (env.CALIBRATION === 'true' && !input) {
+    const answer = JSON.parse(env.CALIBRATION_ANSWER);
+    const flagged = new Set(verification.verdicts.filter(v => v.sensitive).map(v => v.finding));
+    bundle.calibration = { ...privateScore(answer, plan.head, findings),
+      flagged: investigation.findings.filter((f, i) => f.sensitive || flagged.has(i)).length };
+  }
   if (input || env.DREAMING_TRIAGE_PUBLIC_KEY) {
     const restricted = findings.flatMap((f, index) => f.sensitive || f.severity === 'P0'
       ? [{ ...f, candidate: investigation.findings[index], review: verification.verdicts.find(v => v.finding === index) }] : []);
     if (restricted.length) seal({ head: plan.head, date: plan.date, targets: plan.targets, restricted },
       env.DREAMING_TRIAGE_PUBLIC_KEY, join(env.RUNNER_TEMP, 'triage.gpg'));
+    if (input && env.DREAMING_PRIVATE_MATCH_KEY) {
+      if (!env.GITHUB_RUN_ID) throw new Error('Private matching requires a run ID');
+      bundle.privateTags = privateTags(restricted, env.DREAMING_PRIVATE_MATCH_KEY,
+        [env.GITHUB_RUN_ID, plan.head, plan.targets]);
+    }
   }
   if (input) {
     bundle.receipts = { name: input, date: plan.date, rule: plan.rule,
@@ -72,7 +84,11 @@ if (command === 'matrix') {
   // The answer key stays outside the model checkout until both reviews are complete.
   const findings = assess(plan, read('investigation.json'), read('verification.json'));
   console.log(JSON.stringify(evaluate(read(input), findings)));
-} else if (['report', 'publish', 'calibrate'].includes(command)) {
+} else if (command === 'calibrate') {
+  const bundle = read(input);
+  const { findings, restricted } = checked(plan, bundle);
+  console.log(JSON.stringify(calibrationScore(read(process.argv[4]), findings, restricted, bundle.calibration)));
+} else if (['report', 'publish'].includes(command)) {
   const write = command === 'publish';
   const previous = env.AUDIT_METRICS === undefined ? rotation : loadMetrics(cwd);
   const repo = env.GITHUB_REPOSITORY;
@@ -83,7 +99,7 @@ if (command === 'matrix') {
     throw new Error('A newer audit already published. Start a new run instead of retrying this one.');
   }
   if (write) plan.runNumber = runNumber;
-  const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
+  const { findings, restricted: totals, observations, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const labels = write ? feedback({ repo, records: previous.records, gh }) : {};
@@ -91,6 +107,7 @@ if (command === 'matrix') {
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
   if (write) result.state.runNumber = runNumber;
+  if (rotation.production) result.state.production = rotation.production;
   if (stats) {
     result.state.comparison = comparison;
     if (!rule) for (const path of plan.targets) result.state.coverage[path].receipts = true;
@@ -107,20 +124,17 @@ if (command === 'matrix') {
   }
   const mode = write && approved.length ? `Issue rules: ${approved.join(', ')}` : 'Shadow mode — no issue creation';
   const coverage = coverageSummary(plan, result.state.coverage);
-  const report = [dashboard(plan, result, totals, coverage), stats && describe(stats), mode].filter(Boolean).join('\n\n');
-  if (command === 'calibrate') {
-    // The sample has no operational triage queue. Score only the redacted
-    // evidence; an over-rated sample must not erase all other results.
-    console.log(JSON.stringify({ ...evaluate(read(process.argv[4]), findings), restricted: totals }));
-  } else {
-    console.log(report);
-    printDetails(findings, repo);
-  }
+  const report = [dashboard(plan, result, totals, coverage), observations?.P3 > totals.P3 &&
+    `P3: ${observations.P3} private reports grouped into ${totals.P3} findings. Alerts are counted separately.`,
+    stats && describe(stats), mode].filter(Boolean).join('\n\n');
+  console.log(report);
+  printDetails(findings, repo);
   if (write) saveMetrics(cwd, result.state, report, {
     run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
+    leads: { duplicates: plan.evidence.duplicates.length, conflicts: plan.evidence.conflicts.length, recentFixes: plan.evidence.recentFixes.length },
+    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
   });
-  if (command !== 'calibrate' && Object.values(alerts).some(Boolean)) {
+  if (Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Check the encrypted triage artifacts or investigate locally.');
     process.exitCode = 1;
   }

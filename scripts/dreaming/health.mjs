@@ -43,7 +43,7 @@ function quality(run) {
   }
   if (!stats && !coverage) return [];
   if (stats) {
-    lines.push('', `Blind agreement requires both reviewers to find the same issue in the same group. Conflicts: **${count(stats.contradictory)}**.`);
+    lines.push('', `Blind agreement measures shared discovery, not matching classifications. Conflicts: **${count(stats.contradictory)}**. Conflicting reviews cannot earn filing credit.`);
     const repeat = stats.repeatability;
     if (repeat?.comparable) lines.push(`Compared with the last matching scope: **${count(repeat.added)} new**, **${count(repeat.missing)} missing**, **${count(repeat.changed)} changed assessments**.`);
     if (stats.historyLimited) lines.push('Comparison history limit exceeded. Confirmation streaks are unavailable.');
@@ -67,7 +67,7 @@ function findings(run, state, active) {
     if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > 3)) throw new Error('Invalid confirmation count');
     if (!/^C[0-4]$/.test(row.confidence)) throw new Error('Invalid confidence');
     const streak = n === undefined ? '—' : `${'●'.repeat(n)}${'○'.repeat(3 - n)} ${n}/3`;
-    const tracking = row.issue ? `#${row.issue}` : !run.approved.includes(row.rule) ? 'Shadow' :
+    const tracking = row.issue ? `#${row.issue}` : row.conflict ? 'Conflict · filing blocked' : !run.approved.includes(row.rule) ? 'Shadow' :
       run.suspended?.includes(row.rule) ? 'Suspended' : n === 3 ? 'Not filed' : 'Observing';
     lines.push(`| ${row.concept.replaceAll('-', ' ')} · ${row.rule} | ${row.severity} | ${row.confidence} | ${streak} | ${tracking} |`);
   }
@@ -82,9 +82,63 @@ function findings(run, state, active) {
   return [...lines, '', '</details>', ''];
 }
 
+function productionHealth(snapshot, auditDate) {
+  if (!snapshot) return { lines: [], attention: false };
+  const time = Date.parse(`${snapshot.date}T00:00:00Z`);
+  if (!validDate(snapshot.date) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== snapshot.date) {
+    throw new Error('Invalid production snapshot date');
+  }
+  const latency = value => {
+    if (value === null) return '—';
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error('Invalid production latency');
+    return `${value} ms`;
+  };
+  const kinds = { route: 'Route errors', command: 'Command errors', latency: 'Latency', cold: 'Cold starts', recurring: 'Recurring errors', deployment: 'Deployment change' };
+  const routePattern = /^\/(?:[A-Za-z0-9_.-]+|\[(?:\.\.\.)?[A-Za-z0-9_]+\]|\[\[\.\.\.[A-Za-z0-9_]+\]\])(?:\/(?:[A-Za-z0-9_.-]+|\[(?:\.\.\.)?[A-Za-z0-9_]+\]|\[\[\.\.\.[A-Za-z0-9_]+\]\]))*$/;
+  const alerts = snapshot.alerts.toSorted((a, b) => a.severity.localeCompare(b.severity) || a.kind.localeCompare(b.kind) || (a.route ?? '').localeCompare(b.route ?? ''));
+  for (const alert of alerts) {
+    if (!Object.hasOwn(kinds, alert.kind) || !['P2', 'P3'].includes(alert.severity)
+        || (alert.route !== null && (typeof alert.route !== 'string' || (alert.route !== '/' && !routePattern.test(alert.route))
+          || alert.route.split('/').some(part => part === '.' || part === '..')))) throw new Error('Invalid production alert');
+    count(alert.count);
+  }
+  const expected = new Date(Date.parse(`${auditDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const fresh = snapshot.date === expected;
+  const lines = ['### Production health', '',
+    `${snapshot.date} UTC · ${fresh ? 'last complete day' : `**Stale snapshot** — expected ${expected} UTC`}`, '',
+    '| Measure | Result |', '|---|---:|',
+    `| Requests | ${count(snapshot.requests)} requests |`,
+    `| Request errors | ${count(snapshot.errors)} errors |`,
+    `| Commands | ${count(snapshot.commands)} commands |`,
+    `| Command errors | ${count(snapshot.commandErrors)} errors |`,
+    `| Function TTFB p95 | ${latency(snapshot.p95)} |`,
+    `| Prior six days TTFB p95 | ${latency(snapshot.baselineP95)} |`,
+    `| Cold starts | ${count(snapshot.cold)} starts |`, ''];
+  if (alerts.length) {
+    lines.push('| Severity | Signal | Route | Measure |', '|---|---|---|---|');
+    for (const alert of alerts.slice(0, 10)) {
+      let measure;
+      switch (alert.kind) {
+        case 'route':
+        case 'command': measure = `${alert.count} occurrences`; break;
+        case 'recurring': measure = `${alert.count} affected days`; break;
+        case 'latency': measure = `p95 ${latency(snapshot.p95)}`; break;
+        case 'cold': measure = `${snapshot.cold} cold starts`; break;
+        case 'deployment': measure = '5xx rate or p95 rose on a new deployment'; break;
+      }
+      lines.push(`| ${alert.severity} | ${kinds[alert.kind]} | ${alert.route === null ? '—' : `\`${alert.route}\``} | ${measure} |`);
+    }
+    if (alerts.length > 10) lines.push('', `Showing 10 of ${alerts.length} signals by severity.`);
+  } else lines.push(fresh ? 'No production alerts for this day.' : 'No alerts in this stale snapshot.');
+  lines.push('', 'Production signals guide investigation; they are not verified defects and give no confirmation or filing credit.', '');
+  return { lines, attention: !fresh || alerts.length > 0 };
+}
+
 function recentAudits(base, recent, recalculated = []) {
   if (!recent.length) return [];
-  const lines = ['### Recent audits', '', '| Snapshot | Files | Public | Both reviewers | Private alerts |', '|---|---:|---:|---:|---:|'];
+  const empty = recent.filter(run => !run.findings.length && !Object.values(run.restricted).some(Boolean)).length;
+  const lines = ['### Recent audits', '', `No public or private findings: **${empty}/${recent.length}**. Leads are possible duplicates / name conflicts / recent fixes, not verified defects.`, '',
+    '| Snapshot | Files | Public | Both reviewers | Private alerts | Leads |', '|---|---:|---:|---:|---:|---:|'];
   for (const run of recent) {
     if (!validDate(run.date)) throw new Error('Invalid snapshot date');
     const alerts = run.alerts ? Object.values(run.alerts).reduce((sum, n) => sum + count(n), 0) : '—';
@@ -92,14 +146,16 @@ function recentAudits(base, recent, recalculated = []) {
     const correction = recalculated.find(row => row.run === run.run);
     const total = correction ? count(correction.total) : run.findings.length;
     const stats = correction ?? run.stats;
-    lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} |`);
+    const leads = run.leads ? [run.leads.duplicates, run.leads.conflicts, run.leads.recentFixes].map(count).join(' / ') : '—';
+    lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} | ${leads} |`);
   }
   if (recalculated.length) {
     lines.push('', '<details><summary>Recalculated blind agreement</summary>', '',
       'Rechecked against archived reviews. No retroactive confirmations or issue filing.', '',
       '| Audit | Original | Recalculated |', '|---|---:|---:|');
     for (const row of recalculated) {
-      lines.push(`| ${runLink(base, row.run, row.run)} | ${count(row.originalBoth)}/${count(row.originalTotal)} | ${count(row.both)}/${count(row.total)} |`);
+      const conflicts = row.contradictory ? ` · conflicts: ${count(row.contradictory)}` : '';
+      lines.push(`| ${runLink(base, row.run, row.run)} | ${count(row.originalBoth)}/${count(row.originalTotal)} | ${count(row.both)}/${count(row.total)}${conflicts} |`);
     }
     lines.push('', '</details>');
   }
@@ -113,9 +169,11 @@ export function health(options) {
   const current = complete && run?.run.split('-')[0] === attempt.split('-')[0];
   const active = state ? outstanding(state) : [];
   const returned = run?.findings.filter(row => row.issue && row.status === 'resolved' && row.confidence === 'C3') ?? [];
+  const production = productionHealth(state?.production, run?.date);
   let status = ':green_circle: Healthy';
   if (state?.triage?.severity === 'P0') status = ':red_circle: Critical — private triage required';
   else if (state?.triage) status = ':warning: Needs attention — private triage required';
+  else if (production.attention) status = ':yellow_circle: Needs attention — production signals';
   else if (!current) status = ':white_circle: Unknown — audit incomplete';
   else if (active.length || returned.length) status = ':yellow_circle: Needs attention';
   else if (run.rule || run.scoped) status = ':large_blue_circle: Scoped review only';
@@ -140,15 +198,18 @@ export function health(options) {
   const weekly = week && outstanding(week.state), monthly = month && outstanding(month.state);
   for (const [i, level] of levels.entries()) {
     const total = active.filter(row => row.severity === level).length;
-    lines.push(`| ${labels[i]} · ${level} | ${total} | ${trend(total, weekly, level)} | ${trend(total, monthly, level)} | ${count(run.restricted[level] ?? 0)} |`);
+    const grouped = count(run.restricted[level] ?? 0);
+    const reports = count(run.observations?.[level] ?? grouped);
+    const privateCount = reports > grouped ? `${grouped} (${reports} reports)` : grouped;
+    lines.push(`| ${labels[i]} · ${level} | ${total} | ${trend(total, weekly, level)} | ${trend(total, monthly, level)} | ${privateCount} |`);
   }
   const decisions = [...issues.values()];
   const resolved = decisions.filter(status => status === 'resolved').length;
   const rejected = decisions.filter(status => status === 'false-positive').length;
   const created = botIssues?.filter(i => issues.has(i.number) && i.body?.startsWith('<!-- dreaming:finding:')).length;
-  lines.push('', 'Outstanding includes verified, unfiled findings. Private counts are observations, not unique defects. — means no sample.', '',
+  lines.push('', 'Outstanding includes verified, unfiled findings. Matched private P3 duplicates count once. Alerts count individual reports. — means no sample.', '',
     `**${issues.size} linked issues** · ${created ?? '—'} bot-created · ${resolved} marked resolved · ${rejected} false positives · ${previous ? reopened.size : '—'} reopened since last audit`, '',
-    ...quality(run), ...findings(run, state, active), ...recentAudits(base, recent, state.recalculated),
+    ...production.lines, ...quality(run), ...findings(run, state, active), ...recentAudits(base, recent, state.recalculated),
     '### Automation', '', `**Issue filing:** ${run.approved.join(', ') || 'shadow mode'}${run.suspended?.length ? ` · Suspended: ${run.suspended.join(', ')}` : ''}  `,
     `**Private triage:** ${state.triage ? 'pending' : 'clear'} · **Code changes:** disabled · [Daily audit & weekly calibration](${base}/actions/workflows/dreaming-maintenance.yml)`);
   return lines.join('\n');

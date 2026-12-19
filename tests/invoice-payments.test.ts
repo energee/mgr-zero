@@ -490,6 +490,7 @@ async function sessionAs(userId: string) {
 }
 
 const refused = /payments for this invoice are recorded in MGR, so it is not sent to QuickBooks/;
+const creditRefused = /payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks/;
 
 describe("start_qbo_push and local payments", () => {
   it.each(["deleted", "added"])("rechecks a credit %s during a definitively rejected invoice push", async change => {
@@ -547,6 +548,80 @@ describe("start_qbo_push and local payments", () => {
     const push = await startPush(f);
     expect(push.error).toBeNull();
     expect(push.data).toMatchObject({ status: "pending" });
+  });
+
+  it("refuses a credit memo while the sale it credits has an unvoided payment", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
+    expect((await startPush(memo)).error?.message).toMatch(creditRefused);
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
+    expect((await voidRpc(f, paymentId)).error).toBeNull();
+    expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
+  });
+
+  it("resumes a credit memo's pending push when its sale already holds a payment", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const started = (await startPush(memo).throwOnError()).data!;
+    // record_invoice_payment refuses this payment now; a row from before that rule is inserted directly.
+    pay(f, 5000);
+    // QuickBooks may already hold this credit, so the saved request must stay retryable.
+    const resumed = await startPush(memo);
+    expect(resumed.error).toBeNull();
+    expect(resumed.data).toMatchObject({ pushId: started.pushId, status: "pending" });
+  });
+
+  it("makes a credit memo push wait on a payment of its sale, then refuses it", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memoId = (await credit(f, 1)).invoice_id;
+    const payer = await sessionAs(f.staffId);
+    const pusher = await sessionAs(f.staffId);
+    let pushing: Promise<unknown> | undefined;
+    try {
+      await payer.client.query("begin");
+      await payer.client.query("select public.record_invoice_payment($1,$2,4000,'2026-10-20','check',null,$3)",
+        [f.breweryId, f.invoiceId, crypto.randomUUID()]);
+      pushing = pusher.client.query("select public.start_qbo_push($1,$2,null,$3)", [f.breweryId, memoId, crypto.randomUUID()]);
+      const settled = pushing.then(() => "started", (e: Error) => e.message);
+      await expect.poll(() => sql(`select wait_event_type from pg_stat_activity where pid=${pusher.pid}`, true)[0], { timeout: 3000 })
+        .toBe("Lock");
+      await payer.client.query("commit");
+      expect(await settled).toMatch(creditRefused);
+    } finally {
+      await payer.client.query("rollback").catch(() => undefined);
+      if (pushing) await Promise.allSettled([pushing]);
+      await Promise.all([payer.client.end(), pusher.client.end()]);
+    }
+  });
+
+  it("refuses a payment on a sale while its credit memo is in QuickBooks or on its way", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const checkCreditPush = async (blocked: boolean) => {
+      expect(await runCommand("get_invoice", { invoiceId: f.invoiceId }, f.sales)).toMatchObject({
+        invoice: { has_qbo_credit_push: blocked }, localCreditCents: 5000, hasPendingPush: false, wasPushedToQbo: false,
+      });
+      expect(await runCommand("list_invoices", { status: "unpaid" }, f.sales)).toMatchObject({
+        rows: [{ id: f.invoiceId, has_qbo_credit_push: blocked, local_credit_cents: 5000, has_pending_qbo_push: false, was_pushed_to_qbo: false }],
+      });
+    };
+    await checkCreditPush(false);
+    const push = (await startPush(memo).throwOnError()).data!;
+    await checkCreditPush(true);
+    expect((await record(f)).error?.message)
+      .toMatch(/a credit memo for this invoice is in QuickBooks or on its way; push the invoice and record its payment there/);
+    await admin.rpc("finish_qbo_push", {
+      p_brewery: f.breweryId, p_push: push.pushId!, p_actor: f.staffId,
+      p_status: "push_failed", p_qbo_entity_id: null, p_error: "QuickBooks rejected the credit memo",
+      p_response: { httpStatus: 400 }, p_request_id: push.finishRequestId!,
+    }).throwOnError();
+    await checkCreditPush(false);
+    expect((await record(f)).error).toBeNull();
   });
 
   it("makes a push wait on a payment's row lock, then refuses it", async () => {
@@ -618,6 +693,22 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     ((await runCommand("list_invoices", {}, ctx)) as { rows: ListRow[] }).rows.find(row => row.id === f.invoiceId)!;
   const detail = async (f: Fixture, ctx: Ctx = f.sales) => (await runCommand("get_invoice", { invoiceId: f.invoiceId }, ctx)) as
     { invoice: Record<string, unknown>; lines: { skus: Record<string, unknown> }[]; payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
+
+  it("keeps a pushed credit distinct from a push of the sale, even after changing companies", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = await credit(f, 1);
+    const push = (await startPush({ ...f, invoiceId: memo.invoice_id }).throwOnError()).data!;
+    await admin.rpc("finish_qbo_push", {
+      p_brewery: f.breweryId, p_push: push.pushId!, p_actor: f.staffId, p_status: "pushed",
+      p_qbo_entity_id: "remote-credit", p_error: null, p_response: {}, p_request_id: push.finishRequestId!,
+    }).throwOnError();
+    const warehouse = await makeStaffCtx(f.breweryId, "warehouse");
+    expect(await listRow(f, warehouse)).toMatchObject({ has_qbo_credit_push: true, was_pushed_to_qbo: false });
+    await changeRealm(f);
+    expect(await detail(f, warehouse)).toMatchObject({ invoice: { has_qbo_credit_push: true }, wasPushedToQbo: false });
+    expect((await record(f)).error?.message).toMatch(/a credit memo for this invoice is in QuickBooks/);
+  });
 
   it("returns the unvoided sum and every payment, a voided one with its reason, newest received first", async () => {
     const f = await localInvoice();

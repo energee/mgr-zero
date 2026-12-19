@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
-import { evaluate } from "../scripts/dreaming/evaluate.mjs";
+import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
 import { summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
 
@@ -41,6 +41,27 @@ it("requires one verified finding to cite both implementations, not two unrelate
   expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
 });
 
+it("credits only confirmed private evidence for the exact case, never severity counts alone", () => {
+  const key = { head: plan.head, cases: [{ path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2",
+    requires: [{ path: "b.ts", lines: [7] }] }], controls: ["correct.ts"] };
+  const match = { ...finding, sensitive: true, evidence: [...finding.evidence, { path: "b.ts", line: 7 }] };
+  const restricted = { P1: 1 };
+  expect(() => privateScore(key, "b".repeat(40), [match])).toThrow(/answer mismatch/);
+  for (const change of [{ confidence: "C2" }, { verdict: "refuted" }, { severity: "P0" }, { rule: "CON-001" },
+    { paths: ["b.ts"] }, { evidence: finding.evidence }, { sensitive: false }]) {
+    expect(privateScore(key, plan.head, [{ ...match, ...change }]).hit).toBeNull();
+  }
+  const receipt = { ...privateScore(key, plan.head, [match]), flagged: 1 };
+  expect(receipt).toEqual({ hit: "P1", falsePositives: 0, unmatched: 0, flagged: 1 });
+  expect(calibrationScore(key, [], restricted, receipt)).toMatchObject({ detected: 1, correctSeverity: 0, privateHit: true });
+  expect(calibrationScore(key, [], restricted)).toMatchObject({ detected: 0 });
+  expect(() => calibrationScore(key, [], { P2: 1 }, receipt)).toThrow(/Invalid private/);
+  const alsoPublic = { ...match, sensitive: false, severity: "P2" };
+  expect(calibrationScore(key, [alsoPublic], restricted, receipt)).toMatchObject({ detected: 1, correctSeverity: 1, privateHit: false });
+  const alarm = privateScore(key, plan.head, [{ ...match, paths: ["correct.ts"] }]);
+  expect(calibrationScore(key, [], restricted, { ...alarm, flagged: 0 })).toMatchObject({ detected: 0, falsePositives: 1 });
+});
+
 it("counts a false alarm on intentional differences without treating controls as defects", () => {
   const control = { cases: [], controls: ["a.ts", "b.ts"] };
   const clean = { ...evaluate(control, []), restricted: {} };
@@ -68,6 +89,7 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
     { name: "Tax", severity: "P2", scores: [low, low, exact] },
   ]);
   expect(text).toContain("5/6 trials");
+  expect(text).toContain("| Benchmark recall |");
   expect(text).toContain("**80%** · 4/5");
   expect(text).toContain("**25%** · 1/4");
   expect(text).toContain("Underrated **2** · Overrated **1**");
@@ -149,11 +171,32 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     expect(run(cwd, "calibration.mjs", cwd)).toContain("| Reservation arithmetic | P1 | Missed | Incomplete | Incomplete | 0/1 (0%) |");
     const withheld = { ...bundle, restricted: { P0: 1, P2: 2 }, alerts: { P0: 1 } };
     writeFileSync(first, JSON.stringify(withheld));
-    expect(run(cwd, "calibration.mjs", cwd)).toContain("Withheld from scoring: P0: 1 · P2: 2");
+    expect(run(cwd, "calibration.mjs", cwd)).toContain("Restricted reports: P0: 1 · P2: 2");
     expect(() => run(sample, "audit.mjs", "report", first)).toThrow(/private triage/);
     bundle.verification.head = "a".repeat(40);
     writeFileSync(first, JSON.stringify(bundle));
     expect(() => run(cwd, "calibration.mjs", cwd)).toThrow(/head mismatch/);
+    const [answer] = JSON.parse(run(cwd, "corpus.mjs", "answers", join(cwd, "answers")));
+    const evidence = { path: "orders.ts", line: 3, quote: "  const available = onHand + reserved;" };
+    const claim = { rule: "CON-005", concept: "reservation", paths: ["orders.ts"], title: "Private example",
+      impact: "Wrong total", expected: "Subtract", evidence: [evidence], fix: "Subtract", risk: "Check permissions", acceptance: "No overselling", sensitive: false };
+    const verdict = { finding: 0, verdict: "confirmed", severity: "P1", confidence: "C3", sensitive: false, evidence: [evidence],
+      refutation: { attempt: "Check stock", outcome: "survives", reason: "Reservation consumes stock",
+        evidence: [{ path: "warehouse.ts", line: 3, quote: "  return onHand - reserved;" }] } };
+    for (const [file, data] of Object.entries({ plan: JSON.parse(run(sample, "audit.mjs", "plan")),
+      investigation: { ...base, findings: [claim] }, verification: { ...base, verdicts: [verdict] } })) {
+      writeFileSync(join(sample, `${file}.json`), JSON.stringify(data));
+    }
+    const sealed = execFileSync("node", [join(kit, "audit.mjs"), "bundle"], { cwd: sample, encoding: "utf8",
+      env: { ...process.env, CALIBRATION: "true", CALIBRATION_ANSWER: JSON.stringify(answer) } });
+    expect(JSON.parse(sealed)).toEqual({ investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] },
+      restricted: { P1: 1 }, alerts: { P1: 1 }, calibration: { hit: "P1", falsePositives: 0, unmatched: 0, flagged: 0 } });
+    writeFileSync(first, sealed);
+    const report = run(cwd, "calibration.mjs", cwd);
+    expect(report).toContain("| Reservation arithmetic | P1 | P1 | Incomplete | Incomplete | 1/1 (100%) |");
+    expect(report).toContain("Extra verified hits from private scoring: **1**");
+    expect(report).toContain("Restricted by policy alone: **1**");
+    expect(() => run(sample, "audit.mjs", "report", first)).toThrow(/private triage/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 it("keeps shadow runs read-only for issues and never treats disagreement as a defect", () => {

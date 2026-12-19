@@ -60,9 +60,10 @@ export function advance(plan, findings, previous, feedback, approved) {
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
     if (prior && prior.id !== id) records.delete(prior.id);
     if (!prior) added.add(id);
-    const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
+    const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
       ...(f.pairIds && { pairIds: f.pairIds }),
+      ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     records.set(id, record);
     current.push(record);
@@ -121,7 +122,7 @@ export function dashboard(plan, result, totals, coverage = coverageSummary(plan,
   if (result.state.comparison) {
     lines.push('', `Full reviews with read receipts: ${inventory.receipts}/${inventory.total} current files. Older inspection counts include self-reports.`);
   }
-  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.');
+  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts include unconfirmed reports. Only unambiguous, independently verified P3 duplicate pairs count once. Details are withheld.');
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {

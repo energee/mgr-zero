@@ -189,8 +189,27 @@ on the proposed merge.
 
 After those tests pass, a separate read-only Sonnet review at high effort
 checks only new guide changes against current implementation. The writer
-stays at medium effort. No changes means no extra review call. The reviewer
-must cover changes and deletions. Staff and portal guide sentences and
+stays at medium effort. No changes means no extra review call. Each batch
+of up to 12 claims starts a separate conversation using the Claude Code
+CLI installed by the writer action. Each batch must pass its own evidence
+checks. If a call times out, fails or returns a malformed review, the
+verifier discards that response and tries the same batch once more in a
+fresh session. Completed batches do not repeat. This also applies during
+a citation retry or after a repair. A second failure blocks publication.
+Startup, authentication, billing, rate-limit and signal failures stop immediately.
+
+A request for a tool outside the reviewer's permissions is not evidence
+that the tool ran. The reviewer ignores the request only when a matching
+error confirms the CLI denied it or the tool was unavailable. A successful
+call, missing result or ambiguous rejection blocks publication immediately.
+The summary names common built-in tools and groups other names as MCP or
+unknown. Only successful reads can supply source evidence.
+
+Check the run summary or the verification log for **Guide review round**.
+It identifies the pass, batch, call, failure category and whether the batch
+will retry. It never includes model text, raw errors or file contents.
+
+The reviewer must cover changes and deletions. Staff and portal guide sentences and
 separable clauses get their own review IDs, even in one paragraph, list step
 or table row. Each guide verdict needs rendering evidence. Explicit arrow
 paths trigger a navigation check. Conditions, absolute wording and retry
@@ -210,8 +229,11 @@ approve a claim.
 
 The reviewer also reads relevant application tests. When a tracked test
 imports the cited screen or logic directly, the reviewer must quote a
-matching test assertion as well as the implementation. The retry lists
-candidate tests. The summary separates verified behavior claims with test
+matching test assertion as well as the implementation. Before the first
+review, the checklist suggests tests linked to the guide section through
+its pages and their imports. Hints are not evidence. The retry also lists
+tests for the sources the reviewer cited. The summary separates newly
+verified behavior claims with test
 assertions from those without a direct test match. A match does not mean
 every edge case is tested. The reviewer still judges relevance.
 
@@ -219,8 +241,8 @@ Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An incomplete verdict or unsupported citation gets
 one read-only retry for just the affected claims. Even with matching
 citations, an incomplete claim needs a fresh verdict. Other verified
-claims keep their results. A failed model call or a malformed review
-does not qualify for this retry. The summary identifies each gap by number and
+claims keep their results. Retrying a failed batch does not spend this
+citation retry or a writer repair. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
 around matching lines. When a behavior claim has only screen evidence, the
@@ -243,9 +265,13 @@ passages. Without a confirmed error the run stops.
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
 checks that advice against the code. A guide repair that changes nothing
-stops the run. After a repair, tests run again and a fresh reviewer checks
-the entire revised diff, including previously unresolved passages, before
-a patch can be created.
+stops the run. After a repair, tests run again. The reviewer checks changed,
+new and previously unresolved claims. Within the same run, a verified
+approval can carry over if the claim, its heading and surrounding block,
+and the application and test sources are unchanged. A renumbered claim
+does not inherit another claim's approval. Deletions and ambiguous matches
+get a fresh review. The summary counts retained approvals separately.
+No patch is published until the entire proposal passes.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names

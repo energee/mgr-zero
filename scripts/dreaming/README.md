@@ -10,6 +10,20 @@ A read-only audit of a Git snapshot. Start with **sibling defects after a fix**,
 4. Choose a maintainer's OpenPGP encryption key. From their trusted machine run `gpg --armor --export "$FINGERPRINT" | gh variable set DREAMING_TRIAGE_PUBLIC_KEY`. Verify the recipient fingerprint. Only the public key belongs in GitHub. Keep the private key and its backup outside the checkout. Live assignments require the variable; the runner needs GnuPG (included on Ubuntu).
 5. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
 
+## Production health (optional)
+
+Set repository variables `DREAMING_VERCEL_PROJECT` and `DREAMING_VERCEL_SCOPE` to the project and team slugs. Add a dedicated, least-privilege Vercel token as the Actions secret `DREAMING_VERCEL_TOKEN`. Only the read-only planning job uses it. The [Vercel metrics CLI](https://vercel.com/docs/cli/metrics) must have access to function observability. No Speed Insights subscription is needed. Preview locally with `VERCEL_PROJECT=project VERCEL_SCOPE=team node scripts/dreaming/production.mjs` using a logged-in Vercel CLI.
+
+Each live rotation pins the last complete UTC day. Failed or missing credentials leave the previous sample in place. Stale data cannot influence selection. Production metrics are function invocations, HTTP 5xx responses and time to first byte, not browser timings. Only aggregate numbers and matching tracked route templates reach the dashboard. No logs, concrete request paths, error messages or deployment IDs are published.
+
+- P2: two or more 5xx responses on one route, or three on `/api/command`.
+- P3: the same route, status and platform error code failed today and on another day in the seven-day window.
+- P3: daily p95 rises at least 50% over the preceding six days (50 invocations today, 200 prior).
+- P3: cold-start share doubles and rises by five percentage points for two consecutive days (50 invocations each, 200 in the preceding five days).
+- P3: a deployment first seen in the window's final day has at least 50 invocations and the same latency increase, or at least three errors with a doubled error rate up one percentage point (200 prior invocations).
+
+At most two eligible route files get priority within the normal scope and cooldown. These signals never count as defect evidence, confirmations or permission to file an issue.
+
 ## Follow the pinned dashboard
 
 Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/metrics`. Set the Actions variable `DREAMING_DASHBOARD=true` to create and pin **Dreaming — Repository Health** on the next default-branch run. This is independent of `DREAMING_ISSUE_RULES`: the single dashboard can run in shadow mode without opening defect issues. No pins are removed automatically. If pinning is denied, a maintainer can pin the created issue manually.
@@ -47,7 +61,13 @@ A run pins its UTC planning date and the metrics commit used for target selectio
 
 Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct.
 
-Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same rule, affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
+Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
+
+Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+
+When upgrading from rule-specific copy IDs, existing issue links and decisions carry over. Those pairs start a fresh confirmation streak because the old comparison history did not record the rule separately. A new consensus earns 1/3, not automatic filing.
+
+If one pass groups several files and the other splits them, the audit compares the individual findings only when the split covers the whole group exactly once. Each affected file needs matching cited sites and a directly verified primary location. Both passes must also independently verify the same location in a shared owner outside those files. Reconciled reports count toward discovery agreement, never the filing streak.
 
 Calibration checks closed-keg messages and days-to-package validation with different supporting citations. Negative controls guard against false agreement. These deterministic checks do not affect model scores. Recalculated historical counts on the dashboard do not award confirmations or trigger filing. Other rules keep concept-based identity.
 
@@ -55,13 +75,21 @@ Automatic filing requires three consecutive comparable audits with the same find
 
 The scanner proposes matching JS/TS functions, adjacent declarations and lists of four or more strings. These are leads, not defects. The verifier may describe equivalent authorization or RLS behavior without automatically making a duplicate private. Sensitive claims, flagged findings and sensitive evidence remain restricted.
 
-Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
+Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score.
+
+To group private P3 duplicates, run `openssl rand -hex 32 | gh secret set DREAMING_PRIVATE_MATCH_KEY` once per repository. Without this secret, private reports count separately. The sealing step adds keyed comparison tags to the one-day review artifacts. Tags are scoped to the run, commit, target group and affected file pair. They never enter the metrics history or dashboard.
+
+Both investigators and both verifiers must cite the same substantive location in each of two affected files. Confirmed C3 P3 duplicate reports can match across duplicate categories, but ambiguous matches stay separate. The dashboard shows grouped counts with the original number of reports in parentheses. Every report remains encrypted separately. Grouping never reduces alerts, acknowledges triage or grants public filing credit.
 
 ## Calibrate detection without filing issues
 
 Run **Dreaming maintenance** with **calibration** checked. The same benchmark runs Mondays at 06:47 UTC. It ignores scope and rule. With the dashboard enabled, run a regular audit first to create the pin. Calibration updates a separate section there, never changes coverage or health, and cannot open defect issues. Compare weekly scores in the Actions summaries named **Dreaming calibration**.
 
-Each case runs three times in fresh jobs, with a separate investigation and verification per trial. MGR runs nine defect cases and one clean comparison in 30 trials (60 model calls), up to three jobs at once. Each job removes all other cases, answers and later history before review. The reporting job rebuilds each sample and rechecks the quotes through the normal reporting gates without filing issues. Restricted claims are counted by severity without opening a live triage alert.
+Each case runs three times in fresh jobs, with a separate investigation and verification per trial. MGR runs ten defect cases and one clean comparison in 33 trials (66 model calls), up to three jobs at once. Each job removes all other cases, answers and later history before review. Only after both passes finish does the scoring step receive the answer for its pinned sample.
+
+The runner checks private findings against the same rules, paths and lines as public findings. Only confirmed C3 matches below P0 count. It exports a matched severity or no match, plus counts of false alarms, unmatched claims and reviewer flags. No private prose or citations leave the runner. The reporting job rebuilds the sample, rechecks public quotes and counts a private hit only when no public hit matched. A severity count alone never earns credit. Older runs cannot recover discarded evidence. These scores do not affect live triage or issue filing.
+
+The vendor challenge checks whether reviewers can rediscover a P2: when the only received order had a receipt dated before sending, the list said there were no received orders. Benchmark recall is the share of completed defect trials detected. The live dashboard separately counts empty audits among the last five snapshots. A private finding counts even if it raises no alert. A dash means the snapshot predates lead counts.
 
 The severity key records the consequence proven by each sample. Checkout can commit stock it cannot deliver (P1); warehouse controls are correct. Shipped revenue and historical invoice status can give staff a wrong business result (P2). Mash duration and count correction expose invalid actions, but the command rejects them before a bad write (P3).
 
@@ -83,7 +111,8 @@ For comparisons, add `lines` to each required `context` excerpt. A hit must cite
 
 Start with two weeks of shadow results and enough human-adjudicated examples to judge accuracy. In the Actions summary, check impact and follow the commit-pinned evidence. Compare multiple runs on `dreaming/metrics`: `README.md` is the latest dashboard, `run.json` records the audited head, target list, rule version, model alias and results, `state.json` holds coverage and decisions. Each successful snapshot is a separate commit with its run ID and attempt. There is no force push and no change to default-branch history. The workflow does write these metrics in shadow mode. Model prose is not kept on the metrics branch. Treat the run summary and one-day sanitized review artifact as visible to repository readers.
 
-- The planner scores criticality (30), fix history (25), churn (15), time since review (15), import reach (10) and unresolved observations (5). It reserves slots for risk, unreviewed and oldest files in a 50/30/20 split. Scores are relative to the repository. Recent Git history is bounded, and JS/TS lexical matching is a lead, not a compiler or dead-code proof. Other languages still receive history, ownership, rotation and model review.
+- The planner scores criticality (30), fix history (25), churn (15), time since review (15), import reach (10) and unresolved observations (5). It reads the full 90-day history without a commit cap, excluding merge commits. Scores are relative to the repository. It reserves slots for risk, unreviewed and oldest files in a 50/30/20 split. Ties rotate across directories before taking another file from the same directory.
+- Up to two risk slots go to eligible siblings of the latest 20 fixes, one per fix. These include shared owners, matching implementations and direct callers. The reviewer gets the associated patch context and must prove the defect still reaches a caller. Lexical matches are leads, not proof. Neither selection nor a challenge awards filing credit.
 - Both passes must cover every target. Missing verdicts, unknown paths and mismatched source quotes fail the review; a single-rule review never advances whole-file coverage. Coverage tracks Git blob IDs, so even a same-day edit invalidates it. It measures reviewed content, not freedom from defects. Paths matching the model's `.env*` and `*token*` exclusions are not targets.
 - P0 and sensitive material is withheld and counted by severity. Only verified restricted findings fail the report for private triage; only verified P0 triggers Critical. Use the audited commit and target list to investigate privately. Do not paste sensitive details into normal issues. Automatic classification cannot guarantee secret detection; do not audit repositories containing secrets.
 - The verifier tries to disprove the claim without seeing an initial rating. C0 is unsupported/refuted, C1 a lead, C2 incomplete, C3 independently supported with new source evidence. No source-only audit can claim C4 reproduction. Model conclusions remain judgments, even with exact source quotes.

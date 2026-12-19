@@ -65,6 +65,87 @@ function repeatability(rows, prior, old) {
     added: rows.length - repeated, missing: old.size - repeated, unchanged, changed: repeated - unchanged };
 }
 
+function locationKey({ path, line }) {
+  return JSON.stringify([path, line]);
+}
+
+// Compare investigator sites, not the union of source and refutation evidence.
+// The first citation in each affected file must also be in the direct verifier proof.
+function partitionMember(group, member) {
+  if (member.rule !== group.rule || member.paths.length >= group.paths.length
+      || !member.paths.length || !member.paths.every(path => group.paths.includes(path))
+      || !member.duplicateProof) return false;
+  const groupChecked = new Set(group.duplicateProof.checked.map(locationKey));
+  const memberChecked = new Set(member.duplicateProof.checked.map(locationKey));
+  for (const path of member.paths) {
+    const groupSites = group.duplicateProof.sites.filter(site => site.path === path);
+    const memberSites = member.duplicateProof.sites.filter(site => site.path === path);
+    if (!groupSites.length || !memberSites.length
+        || locationKey(groupSites[0]) !== locationKey(memberSites[0])
+        || !groupChecked.has(locationKey(groupSites[0])) || !memberChecked.has(locationKey(memberSites[0]))) return false;
+    const expected = new Set(groupSites.map(locationKey));
+    if (expected.size !== memberSites.length || !memberSites.every(site => expected.has(locationKey(site)))) return false;
+  }
+  return true;
+}
+
+function checkedOwners(finding, affected) {
+  const checked = new Set(finding.duplicateProof.checked.map(locationKey));
+  return new Set(finding.duplicateProof.sites
+    .filter(site => !affected.includes(site.path) && checked.has(locationKey(site))).map(locationKey));
+}
+
+// Only a unique, disjoint partition in this blind pair may replace a grouped report.
+// An exact identity always wins, and no source or verifier citation is invented.
+function reconcile(pair) {
+  if (!pair.some(findings => findings.some(f => f.rule.startsWith('DUP-') && f.paths.length > 1 && f.duplicateProof))) return pair;
+  const proposals = [];
+  for (const [side, findings] of pair.entries()) {
+    const opposite = pair[1 - side];
+    const exact = new Set(opposite.map(finding => finding.id));
+    const own = new Set(findings.map(finding => finding.id));
+    for (const group of findings) {
+      if (!group.rule.startsWith('DUP-') || group.paths.length < 2 || !group.duplicateProof || exact.has(group.id)) continue;
+      const members = opposite.filter(finding => !own.has(finding.id) && partitionMember(group, finding));
+      if (members.length < 2) continue;
+      const covered = new Set();
+      let disjoint = true;
+      let owners = checkedOwners(group, group.paths);
+      for (const finding of members) {
+        for (const path of finding.paths) {
+          if (covered.has(path)) disjoint = false;
+          covered.add(path);
+        }
+        owners = owners.intersection(checkedOwners(finding, group.paths));
+      }
+      if (!disjoint || covered.size !== group.paths.length || !owners.size) continue;
+      proposals.push({ group, members });
+    }
+  }
+  const uses = new Map();
+  for (const { group, members } of proposals) {
+    for (const row of [group, ...members]) uses.set(row, (uses.get(row) ?? 0) + 1);
+  }
+  const replacements = new Map();
+  for (const { group, members } of proposals) {
+    if (uses.get(group) !== 1 || members.some(member => uses.get(member) !== 1)) continue;
+    replacements.set(group, members.map(finding => {
+      const relevant = site => !group.paths.includes(site.path) || finding.paths.includes(site.path);
+      const normalized = { ...finding, verdict: group.verdict, severity: group.severity, confidence: group.confidence,
+        evidence: group.evidence.filter(relevant), reconciled: true,
+        duplicateProof: {
+          sites: group.duplicateProof.sites.filter(relevant),
+          checked: group.duplicateProof.checked.filter(relevant),
+        } };
+      // A member's copy check belongs to its own verifier, not this grouped review.
+      delete normalized.checkedCopies;
+      return normalized;
+    }));
+  }
+  if (!replacements.size) return pair;
+  return pair.map(findings => findings.flatMap(finding => replacements.get(finding) ?? finding));
+}
+
 /** Compare assessed public findings. Contradiction is a review outcome, not a new defect. */
 export function compare(pairs, plan, previous) {
   const key = cohort(plan);
@@ -76,9 +157,13 @@ export function compare(pairs, plan, previous) {
   if (runNumber) requireValue(runNumber >= (prior?.runNumber ?? 0), 'stale audit run');
   const grouped = new Map();
   for (const [batch, pair] of pairs.entries()) {
-    pair.forEach((findings, side) => {
+    for (const findings of pair) {
       for (const finding of findings) {
         requireValue(!finding.sensitive && finding.severity !== 'P0', 'expected assessed nonrestricted findings');
+      }
+    }
+    reconcile(pair).forEach((findings, side) => {
+      for (const finding of findings) {
         let group = grouped.get(finding.id);
         if (!group) {
           group = { observations: [], sides: [new Set(), new Set()] };
@@ -100,8 +185,7 @@ export function compare(pairs, plan, previous) {
     else if (!a.size) stats.bOnly++;
     else if (!agreedPair) stats.crossOnly++;
     else stats.both++;
-    const first = observations[0];
-    let severity = first.severity;
+    let first = observations[0];
     let confidence = Number(first.confidence[1]);
     const judgments = new Set();
     const assessments = new Set();
@@ -109,18 +193,22 @@ export function compare(pairs, plan, previous) {
     for (const observation of observations) {
       judgments.add(JSON.stringify([observation.rule, observation.verdict, observation.severity]));
       const assessment = [observation.verdict, observation.severity, observation.confidence];
-      if (observation.priorId) assessment.push(observation.rule);
+      // Structural and independently checked copy IDs identify sites, not rules.
+      if (observation.priorId || observation.id === observation.copyId) assessment.push(observation.rule);
       assessments.add(JSON.stringify(assessment));
       // Keep the more urgent severity visible, but never automatically act on a disagreement.
-      if (observation.severity < severity) severity = observation.severity;
+      if (observation.severity < first.severity ||
+          (observation.severity === first.severity && observation.rule < first.rule)) first = observation;
       confidence = Math.min(confidence, Number(observation.confidence[1]));
       for (const location of observation.evidence) evidence.set(JSON.stringify([location.path, location.line]), location);
     }
-    const finding = { ...first, severity, confidence: `C${confidence}`,
+    const { severity } = first;
+    const finding = { ...first, confidence: `C${confidence}`,
       ...(first.sourceIds && { sourceIds: [...new Set(observations.flatMap(f => f.sourceIds))] }),
       evidence: [...evidence.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line) };
     if (judgments.size > 1) {
       stats.contradictory++;
+      finding.conflict = true;
       finding.verdict = 'uncertain';
       finding.confidence = `C${Math.min(confidence, 2)}`;
     }
@@ -128,7 +216,7 @@ export function compare(pairs, plan, previous) {
     const assessment = hash([...assessments].sort());
     const last = old.get(fingerprint);
     let streak = 0;
-    const ambiguous = observations.some(f => f.copyId && f.id !== f.copyId);
+    const ambiguous = observations.some(f => f.reconciled || (f.copyId && f.id !== f.copyId));
     if (runNumber && !historyLimited && agreedPair && !ambiguous && finding.verdict === 'confirmed'
         && finding.confidence === 'C3' && severity !== 'P4') {
       const carried = last?.[1] === assessment ? last[2] : 0;

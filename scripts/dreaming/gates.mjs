@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rules } from "./catalog.mjs";
 
+// Earlier ledgers and issue markers keyed each verified pair by its duplicate rule.
+const copyRules = Object.keys(rules).filter(id => id.startsWith("DUP-") && rules[id].minimumEvidence === 2);
+
 function requireValue(condition, message) {
   if (!condition) throw new Error(`Dreaming gate: ${message}`);
 }
@@ -168,9 +171,9 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       return JSON.stringify([path, text, ordinal]);
     });
     const primary = finding.evidence.slice(0, 2);
-    const copyId = sites && rules[finding.rule].minimumEvidence === 2 &&
+    const copies = sites && rules[finding.rule].minimumEvidence === 2 &&
       primary.every(site => anchor.sites.includes(site)) && sortedPaths.every(path => primary.some(site => site.path === path))
-      ? identity(["copies", sites.slice(0, 2).sort()]) : undefined;
+      ? ["copies", sites.slice(0, 2).sort()] : undefined;
     const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths)
       : sites ? identity(["sites", sites.sort()]) : identity(anchor);
     // Recognize historical two-copy markers without inventing evidence for the third site.
@@ -182,7 +185,8 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(!ids.has(classification), "duplicate finding identity");
     ids.add(classification);
     return { ...finding, id, paths: sortedPaths, ...(pairIds.length && { pairIds }),
-      ...(sourceId && { sourceIds: [sourceId], copyId }),
+      ...(sourceId && { sourceIds: [sourceId] }),
+      ...(copies && { copyId: identity(copies, "DUP"), priorCopyIds: copyRules.map(rule => identity(copies, rule)) }),
       ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
       ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });
@@ -226,6 +230,10 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     return {
       ...finding,
       ...(finding.copyId && { checkedCopies }),
+      ...(finding.rule.startsWith("DUP-") && { duplicateProof: {
+        sites: finding.evidence.map(({ path, line }) => ({ path, line })),
+        checked: verdict.evidence.map(({ path, line }) => ({ path, line })),
+      } }),
       severity: verdict.severity,
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
@@ -246,7 +254,11 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
   }
   for (const f of assessed) {
     if (withheld.has(f.id) || withheld.has(f.copyId)) f.sensitive = true;
-    if (f.checkedCopies && counts.get(f.copyId) === 1) f.id = f.copyId;
+    if (f.checkedCopies && counts.get(f.copyId) === 1) {
+      f.id = f.copyId;
+      f.sourceIds.push(...f.priorCopyIds);
+    }
+    delete f.priorCopyIds;
   }
   return assessed;
 }

@@ -226,6 +226,7 @@ describe("documentation health", () => {
   it.each([
     ["sales and accuracy", ["Retry outstanding sales routes", "Retry unsupported guide citations"]],
     ["fulfillment", ["Retry outstanding fulfillment routes"]],
+    ["batched accuracy", ["Verify retried guide citations"]],
   ] as const)("counts recovered runs rather than retries for %s and includes failed repairs", (_, retries) => {
     const data = evidence();
     const ok = (name: string) => ({ name, conclusion: "success" });

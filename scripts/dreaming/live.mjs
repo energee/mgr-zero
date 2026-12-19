@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { assess } from './gates.mjs';
 import { compare } from './agreement.mjs';
+import { privateMatches } from './triage.mjs';
 
 export function groups(targets) {
   const batches = [];
@@ -22,20 +23,29 @@ export function checked(plan, bundle) {
 
 // Rebuild the expected grid from Git, not from whichever artifacts arrived.
 export function combined(plan, directory, read, previous) {
-  const restricted = {}, alerts = {};
-  const pairs = groups(plan.targets).map((targets, group) => [1, 2].map(trial => {
-    const name = `sample-${group}-${trial}.json`;
-    const bundle = read(join(directory, name));
-    const { receipts } = bundle;
-    if (receipts.name !== name || receipts.date !== plan.date || receipts.rule !== plan.rule ||
-        [receipts.discovery, receipts.verification].some(paths => JSON.stringify(paths) !== JSON.stringify(targets))) {
-      throw new Error(`Incomplete or mismatched read receipts for ${name}`);
-    }
-    const result = checked({ ...plan, targets }, bundle);
-    // These are observations, not unique defects. Never export restricted identities for matching.
-    for (const [severity, count] of Object.entries(result.restricted)) restricted[severity] = (restricted[severity] ?? 0) + count;
-    for (const [severity, count] of Object.entries(result.alerts)) alerts[severity] = (alerts[severity] ?? 0) + count;
-    return result.findings;
-  }));
-  return { ...compare(pairs, plan, previous), restricted, alerts };
+  const observations = {}, alerts = {};
+  let matched = 0;
+  const pairs = groups(plan.targets).map((targets, group) => {
+    const tags = [];
+    const pair = [1, 2].map(trial => {
+      const name = `sample-${group}-${trial}.json`;
+      const bundle = read(join(directory, name));
+      const { receipts, privateTags = [] } = bundle;
+      if (receipts.name !== name || receipts.date !== plan.date || receipts.rule !== plan.rule ||
+          [receipts.discovery, receipts.verification].some(paths => JSON.stringify(paths) !== JSON.stringify(targets))) {
+        throw new Error(`Incomplete or mismatched read receipts for ${name}`);
+      }
+      const result = checked({ ...plan, targets }, bundle);
+      if (privateTags?.length > (result.restricted.P3 ?? 0)) throw new Error('Excess private comparison tags');
+      tags.push(privateTags);
+      for (const [severity, n] of Object.entries(result.restricted)) observations[severity] = (observations[severity] ?? 0) + n;
+      for (const [severity, n] of Object.entries(result.alerts)) alerts[severity] = (alerts[severity] ?? 0) + n;
+      return result.findings;
+    });
+    matched += privateMatches(tags[0], tags[1]);
+    return pair;
+  });
+  const restricted = { ...observations };
+  if (matched) restricted.P3 -= matched;
+  return { ...compare(pairs, plan, previous), restricted, observations, alerts };
 }
