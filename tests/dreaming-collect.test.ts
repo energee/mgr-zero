@@ -29,7 +29,7 @@ function repository() {
     { cwd, env: { ...env, GIT_AUTHOR_DATE: `${committed}T12:00:00Z`, GIT_COMMITTER_DATE: `${committed}T12:00:00Z` }, encoding: 'utf8' });
     return git('rev-parse', 'HEAD');
   };
-  return { cwd, git, put, commit };
+  return { cwd, git, put, commit, env };
 }
 
 afterEach(() => {
@@ -68,6 +68,65 @@ describe('dreaming collection', () => {
     expect(plan.scores['core/owner.ts']).toEqual({ critical: 30, defect: 25, churn: 15, age: 15, reach: 10, observations: 5, total: 100 });
     expect(plan.scores['other/quiet.ts']).toEqual({ critical: 0, defect: 0, churn: 7.5, age: 0, reach: 0, observations: 0, total: 7.5 });
     expect(plan.highRisk).toEqual(['core/owner.ts', 'consumers/use.ts']);
+  });
+
+  it('keeps an in-window fix behind 200 newer commits and excludes older fixes', () => {
+    const repo = repository();
+    repo.put('old/a.ts', 'export const old = 1;');
+    repo.commit('fix: outside window', '2026-09-01');
+    repo.put('billing/b.ts', 'export const cost = 1;');
+    const fix = repo.commit('fix: correct cost');
+    const commits = Array.from({ length: 201 }, (_, i) =>
+      `commit refs/heads/noise\ncommitter Bot <bot@example.invalid> 1796169600 +0000\ndata 5\nnoise\n${i ? '' : `from ${fix}\n`}\n`).join('');
+    execFileSync('git', ['fast-import', '--quiet'], { cwd: repo.cwd, env: repo.env, input: commits });
+    const plan = collect({ profile, date, head: 'noise', cwd: repo.cwd });
+    expect(plan.scores['old/a.ts'].defect).toBe(0);
+    expect(plan.scores['billing/b.ts'].defect).toBe(25);
+    expect(plan.evidence.recentFixes[0].commit).toBe(fix);
+  });
+
+  it('spreads equally ranked targets across modules without demoting higher scores', () => {
+    const repo = repository();
+    for (const file of ['a/critical', 'a/first', 'a/second', 'b/first', 'c/first']) repo.put(`${file}.ts`, 'export const n = 1;');
+    const head = repo.commit('Initial implementation');
+    const options = { profile: { ...profile, limit: 4, critical: ['a/critical.ts'] }, head, date, cwd: repo.cwd };
+    const plan = collect(options);
+    expect(plan.targets).toEqual(['a/critical.ts', 'a/first.ts', 'b/first.ts', 'c/first.ts']);
+    expect(collect(options).targets).toEqual(plan.targets);
+  });
+
+  it('spends risk slots on eligible callers and supplies the corresponding fix', () => {
+    const repo = repository();
+    repo.put('core/rule.ts', 'export const minimum = 1;');
+    repo.put('legacy/use.ts', "import { minimum } from '../core/rule'; export const ok = x => x >= minimum;");
+    repo.put('other/a.ts', 'export const a = 1;');
+    repo.commit('Initial implementation');
+    repo.put('core/rule.ts', 'export const minimum = 2;');
+    const head = repo.commit('fix: raise minimum', date);
+    const options = { profile: { ...profile, critical: ['core'], limit: 1 }, date, head, cwd: repo.cwd };
+    const plan = collect(options);
+    expect(plan.targets).toEqual(['legacy/use.ts']);
+    expect(plan.evidence.recentFixes[0].changes).toContain('+export const minimum = 2;');
+    const coverage = { 'legacy/use.ts': { date, blob: plan.blobs['legacy/use.ts'] } };
+    expect(collect({ ...options, coverage }).targets).toEqual(['core/rule.ts']);
+    expect(collect({ ...options, scope: 'other' }).targets).toEqual(['other/a.ts']);
+  });
+
+  it('keeps risk membership stable when the first eight callers are on cooldown', () => {
+    const repo = repository();
+    repo.put('core.ts', 'export const net = 1;');
+    const callers = Array.from({ length: 9 }, (_, i) => `use-${i}.ts`);
+    for (const path of callers) repo.put(path, "import { net } from './core'; export const cost = net;");
+    repo.commit('Initial implementation');
+    repo.put('core.ts', 'export const net = 2;');
+    const head = repo.commit('fix: correct net', date);
+    const options = { profile: { ...profile, limit: 1 }, date, head, cwd: repo.cwd };
+    const first = collect(options);
+    const coverage = Object.fromEntries(callers.slice(0, 8).map(path => [path, { date, blob: first.blobs[path] }]));
+    const next = collect({ ...options, coverage });
+    expect(next.targets).toEqual(['use-8.ts']);
+    expect(next.evidence.recentFixes[0].regression).toContain('use-8.ts');
+    expect(new Set(next.highRisk)).toEqual(new Set(first.highRisk));
   });
 
   it('reserves 50/30/20 risk, unreviewed and oldest slots without repeats', () => {

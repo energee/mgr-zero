@@ -146,6 +146,23 @@
     ]
   },
   {
+    "name": "Vendor receipt discrepancy hidden by filtered averages",
+    "commit": "d7b092a27408096c58a3a4340a62725175111e4b",
+    "path": "vendors-view.ts",
+    "source": "lib/mgr/vendors-view.ts",
+    "range": [61, 94],
+    "lines": [69, 70, 76, 77],
+    "rules": ["CON-003", "CON-004", "CON-008", "CON-009", "REG-001"],
+    "severity": "P2",
+    "context": [
+      { "path": "lead-times.sql", "source": "supabase/migrations/20261216010300_brewery_local_cutoffs.sql", "range": [17, 35] },
+      { "path": "purchasing.ts", "source": "lib/commands/purchasing.ts", "range": [169, 220] },
+      { "path": "vendors-page.tsx", "source": "app/(app)/vendors/page.tsx", "range": [25, 58] },
+      { "path": "vendor-detail.ts", "source": "lib/mgr/vendor-detail-view.ts", "range": [64, 86] },
+      { "path": "detail-test.ts", "source": "tests/vendor-detail-view.test.ts", "range": [51, 66] }
+    ]
+  },
+  {
     "name": "Report vs loss precision",
     "control": true,
     "commit": "5a02d216b80cf60552a14a9a9bb536e4163a15d3",

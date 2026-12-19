@@ -42,7 +42,7 @@ export function summary(rows) {
   const lines = [
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
     '', '| Benchmark | Score |', '|---|---|',
-    `| Detection | ${meter(hits, attempts)} |`,
+    `| Benchmark recall | ${meter(hits, attempts)} |`,
     `| Correct severity among hits | ${meter(sum('correctSeverity'), hits)} |`,
     `| Scored precision | ${meter(hits, hits + alarms)} |`,
     '', '<details><summary>Trial results and scoring details</summary>', '',

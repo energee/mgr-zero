@@ -20,6 +20,16 @@ it('orders by severity, counts verified shadow findings and distinguishes missin
   expect(text).not.toContain('#9');
 });
 
+it('counts only genuinely empty audits and distinguishes missing lead data from zero', () => {
+  const current = { ...run, leads: { duplicates: 0, conflicts: 3, recentFixes: 2 } };
+  const text = health({ ...base, latest: { ...latest, run: current }, recent: [
+    current, { ...run, run: '22-1', restricted: { P3: 1 } }, { ...run, run: '21-1', findings: [finding] },
+  ] });
+  expect(text).toContain('No public or private findings: **1/3**');
+  expect(text).toContain('| 0 / 3 / 2 |');
+  expect(text).toContain('/runs/22/attempts/1) | 1 | 0 | — | 0 | — |');
+});
+
 it('distinguishes grouped private findings from reports and keeps both alerts visible', () => {
   const grouped = { ...run, restricted: { P3: 1 }, observations: { P3: 2 }, alerts: { P3: 2 } };
   const text = health({ ...base, latest: { ...latest, run: grouped }, recent: [grouped] });
