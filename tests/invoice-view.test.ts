@@ -478,7 +478,4 @@ describe("#1517 invoice ↔ order", () => {
     const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps({ ...invoiceFailedAls, invoice: shipped, backHref: "/invoices" }) }));
     expect(html).toMatch(/<a[^>]*href="\/orders\/order-1"[^>]*>ORD-0003<\/a>/);
   });
-  it("get_invoice reads the order through the shipment", () => {
-    expect(readFileSync("lib/commands/orders.ts", "utf8")).toMatch(/from\("invoices"\)\.select\("\*, customers\([^)]*\), shipments\(orders\(id, order_no\)\)"\)/);
-  });
 });

@@ -23,7 +23,7 @@ import { toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
 import { toCatalogViewProps } from "../lib/mgr/catalog-view";
 import type { RecordTableRow } from "../components/mgr/views/record-table";
 
-const invoice: InvoiceListRecord = { id: "invoice", invoice_no: 1042, kind: "invoice", due_on: "2026-09-12", paid_at: null, qbo_sync_status: "pushed", qbo_sync_error: null, qbo_remote_state: "live", qbo_balance_cents: 98000, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, written_off_at: null, subtotal_cents: 98000, total_cents: 98000, has_pending_qbo_push: false, qbo_invoice_id: "qbo-1042", local_paid_cents: 0, local_credit_cents: 0, was_pushed_to_qbo: true, customers: { name: "Ridgeline" } };
+const invoice: InvoiceListRecord = { id: "invoice", invoice_no: 1042, kind: "invoice", due_on: "2026-09-12", paid_at: null, qbo_sync_status: "pushed", qbo_sync_error: null, qbo_remote_state: "live", qbo_balance_cents: 98000, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, written_off_at: null, subtotal_cents: 98000, total_cents: 98000, has_pending_qbo_push: false, has_qbo_credit_push: false, qbo_invoice_id: "qbo-1042", local_paid_cents: 0, local_credit_cents: 0, was_pushed_to_qbo: true, customers: { name: "Ridgeline" } };
 
 const invoiceList = [
   { ...invoice, due_on: "2026-10-03", total_cents: 94800, subtotal_cents: 94800, qbo_balance_cents: 94800 },
