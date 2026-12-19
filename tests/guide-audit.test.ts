@@ -15,8 +15,8 @@ const batch = {
   area: "sales" as const, last: false,
   routes: [{ route: "/orders", pages: [page], href: "/docs/staff-guide#orders" }],
 };
-const claim = { route: "/orders", task: "Private review: correct an order", verdict: "checked" };
-const result = (routes = [claim]) => ({
+const claim = { route: "/orders", task: "Private review: correct an order", verdict: "checked", findings: [] };
+const result = (routes: unknown[] = [claim]) => ({
   type: "result", subtype: "success", is_error: false, structured_output: { routes },
   permission_denials: [{ tool_input: "private denied arguments" }],
 });
@@ -36,7 +36,7 @@ describe("guide accuracy review", () => {
   const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
   const checklist = read(".docs-guide-review.json", "private changes");
   const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
-  const row = { id: 1, verdict: "accurate", checks: [], counterexamples: [], evidence: [{ path: renderer, quote }], correction: "" };
+  const row = { id: 1, verdict: "accurate", checks: [], counterexamples: [], testReview: [], evidence: [{ path: renderer, quote }], correction: "" };
   const permission = { kind: "permissions", scenario: "Warehouse instead of admin", observed: "No settings link", outcome: "consistent" };
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
@@ -119,7 +119,8 @@ describe("guide accuracy review", () => {
     const test = { path: "tests/pos-ui.test.ts", quote: "expect(toPosMenuSetup(input)).toEqual(mapped)" };
     const index = new Map([["lib/mgr/pos-view", new Set([test.path])]]);
     function verify(counterexamples: typeof setup[], verdict = "accurate", citation = test, denied = false) {
-      const reviews = [{ ...row, verdict, counterexamples, evidence: [...row.evidence, owner, citation], correction: "Qualify by connection state." }];
+      const testReview = [{ path: test.path, relevance: "covers", reason: "Asserts the mapped menu for a connected account." }];
+      const reviews = [{ ...row, verdict, counterexamples, testReview, evidence: [...row.evidence, owner, citation], correction: "Qualify by connection state." }];
       return accuracyFindings(cases, auditTranscript([...reads, ...read(owner.path, owner.quote),
         ...read(citation.path, citation.quote, denied), { ...result(), structured_output: { reviews } }]), index);
     }
@@ -333,6 +334,8 @@ describe("full guide audit", () => {
     ["duplicate claims", [...source, ...instructions, result([claim, claim])]],
     ["missing route", [...source, ...instructions, result([])]],
     ["unresolved task", [...source, ...instructions, result([{ ...claim, verdict: "incomplete" }])]],
+    ["unrecorded gap", [...source, ...instructions, result([{ ...claim, verdict: "reported" }])]],
+    ["fabricated edit", [...source, ...instructions, result([{ ...claim, verdict: "corrected" }])]],
     ["failed model", [...source, ...instructions, { ...result(), is_error: true }]],
     ["missing result", [...source, ...instructions]],
   ] as const)("rejects %s", (_, messages) => {
@@ -408,7 +411,9 @@ describe("full guide audit", () => {
     const state = join(cwd, "guide-batches.json");
     const next = { area: "stock", last: false, routes: [{ route: "/inventory", pages: ["app/(app)/inventory/page.tsx"] }] };
     const invoices = { route: "/invoices", pages: ["app/(app)/invoices/page.tsx"], href: "/docs/staff-guide#invoices" };
-    const invoiceClaim = { ...claim, route: invoices.route };
+    const first = { category: "missing", area: "staff", severity: "P1", detail: "private invoice task" };
+    const second = { ...first, detail: "private picking task" };
+    const invoiceClaim = { ...claim, route: invoices.route, verdict: "reported", findings: [first] };
     const pick = { route: "/pick", pages: ["app/(app)/pick/page.tsx"], href: "/docs/staff-guide#pick-sheet" };
     const pickClaim = { ...claim, route: pick.route };
     const run = (args: string[], messages: unknown[]) => {
@@ -420,10 +425,9 @@ describe("full guide audit", () => {
     };
     const pickSource = read(join(cwd, pick.pages[0]), "pick source");
     const pickGuide = read(join(cwd, guide), "## Pick [#pick-sheet]\nPick the order.");
-    const findings = join(cwd, ".docs-agent-findings.jsonl");
+    const findings = join(cwd, "doc-findings.jsonl");
     try {
       writeFileSync(state, JSON.stringify([{ area: "fulfillment", last: false, routes: [invoices, pick] }, next]));
-      writeFileSync(findings, "first\n");
       const initial = run(["--allow-retry"], [
         ...read(join(cwd, invoices.pages[0]), "invoices source"), ...read(join(cwd, guide), "## Invoices [#invoices]\nOpen an invoice."),
         ...pickSource, ...pickGuide, result([invoiceClaim, { ...pickClaim, verdict: "incomplete" }]),
@@ -433,16 +437,16 @@ describe("full guide audit", () => {
       const retry = JSON.parse(readFileSync(join(cwd, ".docs-agent-routes.json"), "utf8"));
       expect(retry).toMatchObject({ retry: true, routes: [pick] });
       expect(retry.routes).toHaveLength(1);
-      expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\n");
-      writeFileSync(findings, "second\n");
+      expect(JSON.parse(readFileSync(findings, "utf8"))).toEqual(first);
+      expect(initial.stdout + readFileSync(join(cwd, "summary"), "utf8")).not.toContain(first.detail);
       const row = outcome === "wrong route" ? invoiceClaim : pickClaim;
       const final = run(["--retry"], [...pickSource, ...(outcome === "missing guide" ? [] : pickGuide),
-        { ...result([{ ...row, verdict: outcome === "incomplete" ? "incomplete" : "checked" }]), is_error: outcome === "model error" },
+        { ...result([{ ...row, verdict: outcome === "incomplete" ? "incomplete" : "reported", findings: [second] }]), is_error: outcome === "model error" },
       ]);
       if (outcome === "completed") {
         expect(final.status, final.stderr).toBe(0);
         expect(JSON.parse(readFileSync(state, "utf8"))).toEqual([next]);
-        expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\nsecond\n");
+        expect(readFileSync(findings, "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([first, second]);
       } else {
         expect(final.status).toBe(1);
         expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("fulfillment");
