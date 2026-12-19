@@ -68,6 +68,7 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
     { name: "Tax", severity: "P2", scores: [low, low, exact] },
   ]);
   expect(text).toContain("5/6 trials");
+  expect(text).toContain("| Benchmark recall |");
   expect(text).toContain("**80%** · 4/5");
   expect(text).toContain("**25%** · 1/4");
   expect(text).toContain("Underrated **2** · Overrated **1**");

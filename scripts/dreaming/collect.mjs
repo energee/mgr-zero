@@ -215,21 +215,26 @@ export function collect({ profile, coverage = {}, records = [], production, date
     ownerPrefixes.filter(([, paths]) => paths.some((prefix) => within(path, prefix))).map(([concept]) => concept).sort(compare)]));
   const since = new Date(today - 90 * day).toISOString();
   const until = new Date(today + day - 1).toISOString();
-  const history = git(['log', '--max-count=200', '--no-renames', '--format=%x1e%H%x00%cs%x00%s', '--name-only', '-z', `--since=${since}`, `--until=${until}`, revision]);
-  const commits = history.split('\x1e').filter(Boolean).map((entry) => {
+  // Score the entire window in one pass. Only the newest fixes need patch context.
+  const history = git(['log', '--no-merges', '--no-renames', '--format=%x1e%H%x00%cs%x00%s', '--name-only', '-z', `--since-as-filter=${since}`, `--until=${until}`, revision]);
+  const churn = Object.fromEntries(inventory.map((path) => [path, 0]));
+  const defects = { ...churn };
+  const fixesForReview = [];
+  for (const entry of history.split('\x1e')) {
+    if (!entry) continue;
     const [commit, committed, subject, ...paths] = entry.split('\0');
     if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('Invalid Git history');
     timestamp(committed);
-    const changedPaths = unique(paths.map((path) => path.replace(/^\n/, '')).filter((path) => allPaths.has(path)));
-    return { commit, date: committed, subject: excerpt(subject),
-      fix: /\b(fix(?:es|ed)?|bug|defect|regression|hotfix|security)\b|\bCVE-\d+/i.test(subject),
-      paths: changedPaths.filter((path) => known.has(path)), tests: changedPaths.filter(testPath) };
-  });
-  const churn = Object.fromEntries(inventory.map((path) => [path, 0]));
-  const defects = { ...churn };
-  for (const commit of commits) for (const path of commit.paths) {
-    churn[path]++;
-    if (commit.fix) defects[path]++;
+    const fix = /\b(fix(?:es|ed)?|bug|defect|regression|hotfix|security)\b|\bCVE-\d+/i.test(subject);
+    const changed = paths.map(path => path.replace(/^\n/, '')).filter(path => allPaths.has(path));
+    const affected = changed.filter(path => known.has(path));
+    for (const path of affected) {
+      churn[path]++;
+      if (fix) defects[path]++;
+    }
+    if (fix && affected.length && fixesForReview.length < 20) {
+      fixesForReview.push({ commit, date: committed, subject: excerpt(subject), paths: affected, tests: changed.filter(testPath) });
+    }
   }
   const sources = readBlobs(git, entries.filter(({ path }) => /\.[cm]?[jt]sx?$/.test(path)));
   const imports = [];
@@ -266,31 +271,40 @@ export function collect({ profile, coverage = {}, records = [], production, date
     .sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
   const duplicates = [...groups, ...structures].filter(([, functions]) => functions.length > 1)
     .map(([hash, functions]) => ({ hash, functions })).sort((a, b) => compare(a.hash, b.hash));
-  const recentFixes = commits.filter((commit) => commit.fix && commit.paths.length).slice(0, 20).map((commit) => {
+  const blobs = Object.fromEntries(entries.map(({ path, object }) => [path, object]));
+  const reviewed = path => coverage[path]?.blob === blobs[path];
+  const ages = Object.fromEntries(inventory.map(path => [path,
+    reviewed(path) ? Math.max(0, (today - timestamp(coverage[path].date)) / day) : 90]));
+  const eligible = path => ages[path] >= 7;
+  const recentFixes = fixesForReview.map((commit) => {
     const fixed = new Set(commit.paths);
     const concepts = new Set(commit.paths.flatMap((path) => owners[path]));
     const siblings = new Set(inventory.filter((path) => !fixed.has(path) && owners[path].some((concept) => concepts.has(concept))));
-    for (const group of [...duplicates, ...conflicts]) if (group.functions.some((fn) => fixed.has(fn.path))) {
+    for (const group of duplicates) if (group.functions.some((fn) => fixed.has(fn.path))) {
       for (const fn of group.functions) if (!fixed.has(fn.path)) siblings.add(fn.path);
     }
-    for (const link of links) {
-      if (fixed.has(link.from) && !fixed.has(link.to)) siblings.add(link.to);
-      if (fixed.has(link.to) && !fixed.has(link.from)) siblings.add(link.from);
+    for (const link of links) if (fixed.has(link.to) && !fixed.has(link.from)) siblings.add(link.from);
+    // Name collisions, dependencies and directory neighbors are context only.
+    const priority = new Set(siblings);
+    // Rotation and excerpt limits must not change the repository's risk denominator.
+    for (const path of priority) defects[path]++;
+    for (const group of conflicts) if (group.functions.some((fn) => fixed.has(fn.path))) {
+      for (const fn of group.functions) if (!fixed.has(fn.path)) siblings.add(fn.path);
     }
+    for (const link of links) if (fixed.has(link.from) && !fixed.has(link.to)) siblings.add(link.to);
     if (!siblings.size) {
       for (const path of inventory.filter((path) => !fixed.has(path)
         && commit.paths.some((fixedPath) => posix.dirname(fixedPath) === posix.dirname(path))).slice(0, 3)) siblings.add(path);
     }
-    // Preserve owner and implementation matches ahead of generic imports.
-    const boundedSiblings = [...siblings].sort((a, b) => Number(candidateSet.has(b)) - Number(candidateSet.has(a))).slice(0, 8);
-    for (const path of boundedSiblings) defects[path]++;
+    const boundedSiblings = [...siblings].sort((a, b) => Number(candidateSet.has(b)) - Number(candidateSet.has(a))
+      || Number(priority.has(b)) - Number(priority.has(a)) || Number(eligible(b)) - Number(eligible(a))).slice(0, 8);
+    const regression = boundedSiblings.filter(path => priority.has(path));
     return { commit: commit.commit, date: commit.date, subject: commit.subject, paths: commit.paths,
       tests: unique([...commit.tests, ...commit.paths, ...boundedSiblings].filter(testPath)),
-      siblings: boundedSiblings.sort(compare),
+      siblings: boundedSiblings.sort(compare), regression,
       rules: unique(['REG-001', ...records.filter(record => record.paths.some(path => fixed.has(path))).map(record => record.rule)]),
       owners: [...concepts].sort(compare) };
   });
-  const blobs = Object.fromEntries(entries.map(({ path, object }) => [path, object]));
   const reach = Object.fromEntries(inventory.map((path) => [path, 0]));
   for (const link of links) reach[link.to]++;
   const observations = Object.fromEntries(inventory.map((path) => [path, 0]));
@@ -298,9 +312,6 @@ export function collect({ profile, coverage = {}, records = [], production, date
   for (const record of active) for (const path of new Set(record.paths || [])) if (known.has(path)) observations[path]++;
   const maximum = (values) => Object.values(values).reduce((max, value) => Math.max(max, value), 1);
   const maxDefects = maximum(defects), maxChurn = maximum(churn), maxReach = maximum(reach), maxObservations = maximum(observations);
-  const reviewed = path => coverage[path]?.blob === blobs[path];
-  const ages = Object.fromEntries(inventory.map(path => [path,
-    reviewed(path) ? Math.max(0, (today - timestamp(coverage[path].date)) / day) : 90]));
   const scores = Object.fromEntries(inventory.map((path) => {
     const parts = { critical: critical.some((prefix) => within(path, prefix)) ? 30 : 0,
       defect: 25 * defects[path] / maxDefects, churn: 15 * churn[path] / maxChurn,
@@ -308,8 +319,17 @@ export function collect({ profile, coverage = {}, records = [], production, date
       observations: 5 * observations[path] / maxObservations };
     return [path, { ...parts, total: Object.values(parts).reduce((sum, value) => sum + value, 0) }];
   }));
-  const eligible = path => ages[path] >= 7;
-  const byRisk = (a, b) => Number(eligible(b)) - Number(eligible(a)) || scores[b].total - scores[a].total || compare(a, b);
+  // Inventory is path-sorted. Within a tie, take each directory's first file before its second.
+  const counts = new Map();
+  const round = new Map();
+  for (const path of candidates) {
+    const key = `${eligible(path)}:${scores[path].total}:${posix.dirname(path)}`;
+    const index = counts.get(key) ?? 0;
+    round.set(path, index);
+    counts.set(key, index + 1);
+  }
+  const byRisk = (a, b) => Number(eligible(b)) - Number(eligible(a)) || scores[b].total - scores[a].total
+    || round.get(a) - round.get(b) || compare(a, b);
   const ranked = [...candidates].sort(byRisk);
   const highRisk = ranked.filter((path) => scores[path].critical || defects[path]
     || active.some((record) => ['P0', 'P1'].includes(record.severity) && record.paths?.includes(path)));
@@ -340,14 +360,26 @@ export function collect({ profile, coverage = {}, records = [], production, date
     for (const path of paths) if (!selected.has(path) && result.length < count) { selected.add(path); result.push(path); }
     return result;
   };
-  const risk = take(ranked, allocation[0].count);
-  const unreviewed = take(candidates.filter((path) => !reviewed(path)).sort(byRisk), allocation[1].count);
+  // Reserve at most two risk slots, one per recent fix, without bypassing the cooldown.
+  const priorityFixes = new Set();
+  const risk = [];
+  for (const fix of recentFixes) {
+    if (risk.length === Math.min(2, allocation[0].count)) break;
+    const sibling = fix.regression.find(path => candidateSet.has(path) && eligible(path) && !selected.has(path));
+    if (!sibling) continue;
+    priorityFixes.add(fix);
+    selected.add(sibling);
+    risk.push(sibling);
+  }
+  risk.push(...take(ranked, allocation[0].count - risk.length));
+  const unreviewed = take(ranked.filter((path) => !reviewed(path)), allocation[1].count);
   const oldest = take([...candidates].sort((a, b) => ages[b] - ages[a] || byRisk(a, b)), allocation[2].count);
   const backfill = take(ranked, limit - selected.size);
   const targets = [...productionTargets, ...risk, ...unreviewed, ...oldest, ...backfill];
   const selectedEvidence = (group) => group.functions.some((fn) => selected.has(fn.path));
   const fixes = recentFixes.filter((fix) => [...fix.paths, ...fix.siblings].some((path) => selected.has(path)))
-    .sort((a, b) => Number(b.paths.some((path) => selected.has(path))) - Number(a.paths.some((path) => selected.has(path)))
+    .sort((a, b) => Number(priorityFixes.has(b)) - Number(priorityFixes.has(a))
+      || Number(b.paths.some((path) => selected.has(path))) - Number(a.paths.some((path) => selected.has(path)))
       || compare(b.date, a.date) || compare(a.commit, b.commit)).slice(0, 5).map((fix) => {
       const relevant = fix.paths.filter(path => selected.has(path));
       const patch = git(['--literal-pathspecs', 'show', '--format=', '--no-ext-diff', '--no-textconv', '--unified=0', fix.commit, '--', ...(relevant.length ? relevant : fix.paths).slice(0, 3)]);

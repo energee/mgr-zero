@@ -136,7 +136,9 @@ function productionHealth(snapshot, auditDate) {
 
 function recentAudits(base, recent, recalculated = []) {
   if (!recent.length) return [];
-  const lines = ['### Recent audits', '', '| Snapshot | Files | Public | Both reviewers | Private alerts |', '|---|---:|---:|---:|---:|'];
+  const empty = recent.filter(run => !run.findings.length && !Object.values(run.restricted).some(Boolean)).length;
+  const lines = ['### Recent audits', '', `No public or private findings: **${empty}/${recent.length}**. Leads are possible duplicates / name conflicts / recent fixes, not verified defects.`, '',
+    '| Snapshot | Files | Public | Both reviewers | Private alerts | Leads |', '|---|---:|---:|---:|---:|---:|'];
   for (const run of recent) {
     if (!validDate(run.date)) throw new Error('Invalid snapshot date');
     const alerts = run.alerts ? Object.values(run.alerts).reduce((sum, n) => sum + count(n), 0) : '—';
@@ -144,7 +146,8 @@ function recentAudits(base, recent, recalculated = []) {
     const correction = recalculated.find(row => row.run === run.run);
     const total = correction ? count(correction.total) : run.findings.length;
     const stats = correction ?? run.stats;
-    lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} |`);
+    const leads = run.leads ? [run.leads.duplicates, run.leads.conflicts, run.leads.recentFixes].map(count).join(' / ') : '—';
+    lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} | ${leads} |`);
   }
   if (recalculated.length) {
     lines.push('', '<details><summary>Recalculated blind agreement</summary>', '',
