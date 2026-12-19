@@ -11,6 +11,12 @@ const testPath = (path) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[^.]+$/.te
 const sensitive = /secret|token|password|credential|private.?key|authorization|bearer|api.?key|-----BEGIN|[A-Za-z0-9+/_=-]{40,}/i;
 export const excerpt = (text) => sensitive.test(text) ? '[redacted]' : text.slice(0, 240);
 
+export function appRoute(path) {
+  if (!/^app\/(?:.*\/)?(?:page|route)\.[cm]?[jt]sx?$/.test(path)) return undefined;
+  const segments = path.split('/').slice(1, -1).filter(part => !/^\([^)]*\)$/.test(part));
+  return `/${segments.join('/')}`;
+}
+
 function safePrefix(value) {
   if (typeof value !== 'string') throw new Error('Paths must be strings');
   const path = value.replace(/\/$/, '');
@@ -167,9 +173,9 @@ function readBlobs(git, entries) {
 
 /**
  * Collect immutable HEAD evidence; no application files or Git state are written.
- * @param {{profile: object, coverage?: Record<string,{date: string, blob: string}>, records?: Array<{paths: string[], rule: string, status: string, severity?: string}>, date: string, head: string, scope?: string, cwd?: string}} options
+ * @param {{profile: object, coverage?: Record<string,{date: string, blob: string}>, records?: Array<{paths: string[], rule: string, status: string, severity?: string}>, production?: object, date: string, head: string, scope?: string, cwd?: string}} options
  */
-export function collect({ profile, coverage = {}, records = [], date, head, scope = '', cwd = process.cwd() }) {
+export function collect({ profile, coverage = {}, records = [], production, date, head, scope = '', cwd = process.cwd() }) {
   const today = timestamp(date);
   const prefixes = (values = []) => values.map(safePrefix);
   const include = prefixes(profile.include);
@@ -308,13 +314,27 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
   const highRisk = ranked.filter((path) => scores[path].critical || defects[path]
     || active.some((record) => ['P0', 'P1'].includes(record.severity) && record.paths?.includes(path)));
   const limit = Math.min(profile.limit, candidates.length);
-  // Largest remainder gives 50/30/20 even for small limits; ties favor risk.
-  const allocation = [0.5, 0.3, 0.2].map((share, index) => ({ index, exact: limit * share, count: Math.floor(limit * share) }));
-  let remaining = limit - allocation.reduce((sum, item) => sum + item.count, 0);
+  const productionTargets = [];
+  if (production?.date === new Date(today - day).toISOString().slice(0, 10)) {
+    const routes = new Set(production.alerts.toSorted((a, b) => compare(a.severity, b.severity))
+      .map(alert => alert.route).filter(route => typeof route === 'string'));
+    for (const route of routes) {
+      for (const path of ranked) {
+        if (!eligible(path) || productionTargets.includes(path)) continue;
+        if (appRoute(path) === route) productionTargets.push(path);
+        if (productionTargets.length === Math.min(2, limit)) break;
+      }
+      if (productionTargets.length === Math.min(2, limit)) break;
+    }
+  }
+  // Production reserves at most two normal slots; the rest retain 50/30/20 rotation.
+  const rotationLimit = limit - productionTargets.length;
+  const allocation = [0.5, 0.3, 0.2].map((share, index) => ({ index, exact: rotationLimit * share, count: Math.floor(rotationLimit * share) }));
+  let remaining = rotationLimit - allocation.reduce((sum, item) => sum + item.count, 0);
   for (const item of [...allocation].sort((a, b) => (b.exact - b.count) - (a.exact - a.count) || a.index - b.index)) {
     if (remaining-- > 0) item.count++;
   }
-  const selected = new Set();
+  const selected = new Set(productionTargets);
   const take = (paths, count) => {
     const result = [];
     for (const path of paths) if (!selected.has(path) && result.length < count) { selected.add(path); result.push(path); }
@@ -324,7 +344,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
   const unreviewed = take(candidates.filter((path) => !reviewed(path)).sort(byRisk), allocation[1].count);
   const oldest = take([...candidates].sort((a, b) => ages[b] - ages[a] || byRisk(a, b)), allocation[2].count);
   const backfill = take(ranked, limit - selected.size);
-  const targets = [...risk, ...unreviewed, ...oldest, ...backfill];
+  const targets = [...productionTargets, ...risk, ...unreviewed, ...oldest, ...backfill];
   const selectedEvidence = (group) => group.functions.some((fn) => selected.has(fn.path));
   const fixes = recentFixes.filter((fix) => [...fix.paths, ...fix.siblings].some((path) => selected.has(path)))
     .sort((a, b) => Number(b.paths.some((path) => selected.has(path))) - Number(a.paths.some((path) => selected.has(path)))
@@ -334,7 +354,7 @@ export function collect({ profile, coverage = {}, records = [], date, head, scop
       return { ...fix, changes: patch.split('\n').filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---)/.test(line)).slice(0, 12).map(excerpt) };
     });
   return { head: revision, date, inventory, targets, highRisk, scores, blobs,
-    rotation: { risk, unreviewed, oldest, backfill }, owners,
+    rotation: { production: productionTargets, risk, unreviewed, oldest, backfill }, owners,
     evidence: { parser: 'lexical',
       imports: links.filter((link) => selected.has(link.from) || selected.has(link.to)),
       duplicates: duplicates.filter(selectedEvidence), conflicts: conflicts.filter(selectedEvidence),

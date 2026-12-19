@@ -32,8 +32,8 @@ development tools and automatic peer installs, including Vite's optional `tsx`.
 Declare any peers needed for the build or at runtime in `dependencies`.
 Local development and CI linting use the full install.
 
-With `VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD=1`, a cold build skips writing a
-Turbopack cache. A restored cache is still used.
+With `VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD=1`, Next.js skips reading and writing
+Turbopack's build cache. Vercel can still restore installed dependencies.
 
 `bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
 `next build` uses `tsconfig.build.json` to check the app and generated route

@@ -1,9 +1,45 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { riskClaims } from './gates.mjs';
+
+// The two blind jobs share no plaintext. Compare only exact sites cited by
+// both stages, using opaque tags scoped to this assignment and affected pair.
+export function privateTags(rows, key, scope) {
+  if (!/^[a-f0-9]{64}$/.test(key) || !scope) throw new Error('Invalid private matching configuration');
+  const tags = [];
+  for (const row of rows) {
+    if (row.severity !== 'P3' || row.confidence !== 'C3' || row.verdict !== 'confirmed' ||
+        !row.rule.startsWith('DUP-') || row.paths.length !== 2) continue;
+    const files = row.paths.map(path => row.candidate.evidence
+      .filter(site => site.path === path && site.quote.trim().length >= 12 &&
+        row.review.evidence.some(proof => proof.path === path && proof.line === site.line))
+      .map(site => createHmac('sha256', key).update(JSON.stringify([scope, row.paths, path, site.line])).digest('hex')));
+    if (files.every(file => file.length)) tags.push(files);
+  }
+  // Never truncate a competing claim into an apparently unique match.
+  return tags.length > 32 || tags.some(row => row.some(file => file.length > 32)) ? [] : tags;
+}
+
+export function privateMatches(left, right) {
+  const validFile = file => Array.isArray(file) && file.length > 0 && file.length <= 32 &&
+    file.every(tag => typeof tag === 'string' && /^[a-f0-9]{64}$/.test(tag));
+  for (const rows of [left, right]) {
+    if (!Array.isArray(rows) || rows.length > 32 ||
+        !rows.every(row => Array.isArray(row) && row.length === 2 && row.every(validFile))) {
+      throw new Error('Invalid private comparison tags');
+    }
+  }
+  const overlaps = (a, b) => a.every((file, i) => file.some(tag => b[i].includes(tag)));
+  let pairs = 0;
+  for (const a of left) {
+    const matches = right.filter(b => overlaps(a, b));
+    if (matches.length === 1 && left.filter(other => overlaps(other, matches[0])).length === 1) pairs++;
+  }
+  return pairs;
+}
 
 // Only heuristic privacy matches on confirmed, low-severity duplication can
 // be acknowledged. Never override either reviewer's explicit sensitivity flag.

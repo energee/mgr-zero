@@ -20,6 +20,13 @@ it('orders by severity, counts verified shadow findings and distinguishes missin
   expect(text).not.toContain('#9');
 });
 
+it('distinguishes grouped private findings from reports and keeps both alerts visible', () => {
+  const grouped = { ...run, restricted: { P3: 1 }, observations: { P3: 2 }, alerts: { P3: 2 } };
+  const text = health({ ...base, latest: { ...latest, run: grouped }, recent: [grouped] });
+  expect(text).toContain('P3 | 0 | — | — | 1 (2 reports) |');
+  expect(text).toContain('/runs/23/attempts/1) | 1 | 0 | — | 2 |');
+});
+
 it('shows replayed discovery counts without changing the live review or its confirmation history', () => {
   const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1 }];
   const old = { ...run, run: '22-1', findings: [finding, finding], stats: { both: 0 } };
@@ -81,6 +88,75 @@ it('warns about returned findings without treating a closed issue as resolved or
   expect(text).toContain('1 marked resolved');
   expect(text).toContain('P2 | 1 | — | ↓ 1');
   expect(() => health({ ...base, latest: { state, run: { ...run, approved: ['@everyone'] } }, week: undefined, month: undefined })).toThrow();
+});
+
+const production = {
+  date: '2026-12-09', requests: 1200, errors: 12, commands: 800, commandErrors: 4,
+  p95: 450, baselineP95: 200, cold: 3, alerts: [],
+};
+
+it('shows daily production metrics and severity-sorted signals without granting finding credit', () => {
+  const alerts = [
+    { kind: 'cold', severity: 'P3', route: null, count: 0 },
+    { kind: 'recurring', severity: 'P2', route: '/cellar/vessels/[id]', count: 3 },
+    { kind: 'route', severity: 'P2', route: '/api/command', count: 12 },
+    { kind: 'command', severity: 'P2', route: '/api/command', count: 4 },
+    { kind: 'latency', severity: 'P3', route: null, count: 0 },
+    { kind: 'deployment', severity: 'P3', route: null, count: 0 },
+  ];
+  const text = health({ ...base, latest: { run, state: { records: [], production: { ...production, alerts } } } });
+  expect(text).toContain('Needs attention — production signals');
+  expect(text).toContain('2026-12-09 UTC · last complete day');
+  expect(text).toContain('1200 requests');
+  expect(text).toContain('800 commands');
+  expect(text).toContain('450 ms');
+  expect(text).toContain('200 ms');
+  expect(text).toContain('3 starts');
+  expect(text).toContain('12 occurrences');
+  expect(text).toContain('4 occurrences');
+  expect(text).toContain('3 affected days');
+  expect(text).not.toContain('0 occurrences');
+  expect(text.indexOf('| P2 |')).toBeLessThan(text.indexOf('| P3 |'));
+  expect(text).toContain('not verified defects');
+  expect(text).toContain('no confirmation or filing credit');
+  expect(text).toContain('No public findings in this snapshot.');
+  expect(text).toContain('P2 | 0 | — | — | 0 |');
+});
+
+it('marks stale or future production days visibly and omits absent production data', () => {
+  const render = (snapshot: object | undefined) => health({ ...base, latest: { run, state: { records: [], production: snapshot } } });
+  expect(render(undefined)).not.toContain('### Production health');
+  expect(render(production)).toContain('Healthy');
+  expect(render(production)).toContain('No production alerts for this day.');
+  expect(render({ ...production, p95: null, baselineP95: null })).toContain('Function TTFB p95 | —');
+  for (const date of ['2026-12-08', '2026-12-10', '2026-12-11']) {
+    const text = render({ ...production, date });
+    expect(text).toContain('Needs attention');
+    expect(text).toContain('Stale snapshot');
+    expect(text).toContain('expected 2026-12-09 UTC');
+    expect(text).not.toContain('Healthy');
+  }
+});
+
+it('uses the previous complete UTC day across year boundaries', () => {
+  const text = health({ ...base, latest: {
+    run: { ...run, date: '2027-01-01' },
+    state: { records: [], production: { ...production, date: '2026-12-31' } },
+  } });
+  expect(text).toContain('2026-12-31 UTC · last complete day');
+  expect(text).toContain('Healthy');
+});
+
+it('rejects arbitrary production alert output and invalid measurements', () => {
+  const render = (snapshot: object) => health({ ...base, latest: { run, state: { records: [], production: snapshot } } });
+  for (const snapshot of [
+    { ...production, date: '2026-02-30' },
+    { ...production, p95: -1 },
+    { ...production, commands: 0.5 },
+    { ...production, alerts: [{ kind: 'raw error text', severity: 'P2', route: null, count: 0 }] },
+    { ...production, alerts: [{ kind: 'route', severity: 'P2', route: '/orders?secret=value', count: 1 }] },
+    { ...production, alerts: [{ kind: 'route', severity: 'P2', route: '/orders/../admin', count: 1 }] },
+  ]) expect(() => render(snapshot)).toThrow();
 });
 
 const section = '<!-- dreaming:health:begin -->\nold\n<!-- dreaming:health:end -->';
