@@ -24,6 +24,10 @@ else
   before=$(git write-tree)
   git add -A
   git diff --cached --no-renames --name-only "$before" > "$RUNNER_TEMP/repair-paths"
+  if [ "$writer" = guides ] && [ ! -s "$RUNNER_TEMP/repair-paths" ]; then
+    echo 'Guide repair made no changes. No patch published.' >&2
+    exit 1
+  fi
   while IFS= read -r path; do
     if ! grep -Fxq -- "$path" "$paths"; then
       echo 'Repair changed a file outside the original proposal.' >&2

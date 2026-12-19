@@ -208,20 +208,29 @@ passages keep their results. A failed model call or a malformed review
 does not qualify for this retry. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
-around matching lines. The reviewer selects a line by its reference number.
+around matching lines. When a behavior claim has only screen evidence, the
+retry also looks for matching fields and states in TypeScript files imported
+by that screen. These are leads. The reviewer must still cite the rule that
+enforces the behavior as well as the screen. The reviewer selects a supplied
+line by its reference number or reads the source directly.
 The verifier checks the returned checklist against its private copy and
 looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-A second incomplete verdict or evidence failure blocks publication. This
-retry does not spend a writer repair.
+A second incomplete verdict or evidence failure blocks that proposal.
+The retry does not spend a writer repair. If the review also confirmed a
+factual error, the writer can still correct it within the existing repair
+limit. The writer never receives tentative corrections for unresolved
+passages. Without a confirmed error the run stops.
 
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
-checks that advice against the code. After each repair, tests run again and
-a fresh reviewer checks the revised diff before a patch can be created.
+checks that advice against the code. A guide repair that changes nothing
+stops the run. After a repair, tests run again and a fresh reviewer checks
+the entire revised diff, including previously unresolved passages, before
+a patch can be created.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names
