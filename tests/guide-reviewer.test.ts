@@ -75,6 +75,46 @@ describe("native guide reviewer", () => {
     expect(transcript.modelSucceeded).toBe(true);
   });
 
+  it("ignores a CLI-disabled search and an explicitly denied request without accepting either as evidence", () => {
+    fakeCli(stream([
+      { type: "system", subtype: "init", tools: ["Read", "Glob"] },
+      { type: "assistant", message: { content: [
+        { type: "tool_use", id: "g", name: "Grep", input: { pattern: "private-secret" } },
+        { type: "tool_use", id: "b", name: "Bash", input: { command: "private-secret" } },
+        { type: "tool_use", id: "r", name: "Read", input: { file_path: "app/page.tsx" } },
+      ] } },
+      { type: "user", message: { content: [
+        { type: "tool_result", tool_use_id: "b", is_error: true, content: "private-secret" },
+        { type: "tool_result", tool_use_id: "g", is_error: true,
+          content: "<tool_use_error>Error: No such tool available: Grep. Grep is disabled for this session, in subagents as well as here.</tool_use_error>" },
+        { type: "tool_result", tool_use_id: "r", content: "Actual rendering code" },
+      ] } },
+      { ...success, permission_denials: [{ tool_name: "Bash", tool_use_id: "b", tool_input: { command: "private-secret" } }] },
+    ]));
+    const transcript = readReview("Review", schema);
+    expect(transcript.rejected).toEqual(["Bash denied", "Grep unavailable"]);
+    expect(transcript.successful).toEqual([{ path: "app/page.tsx", partial: false, text: "Actual rendering code" }]);
+  });
+
+  it.each(["executed", "unconfirmed", "other tool", "other id", "advertised", "no inventory", "duplicate result", "reused id"])(
+    "blocks a disallowed tool without unambiguous proof of rejection: %s", scenario => {
+      const tool = { type: "tool_use", id: "x", name: "Grep", input: { pattern: "private-secret" } };
+      const result = { type: "tool_result", tool_use_id: "x", is_error: scenario !== "executed",
+        content: ["advertised", "no inventory"].includes(scenario)
+          ? "<tool_use_error>Error: No such tool available: Grep</tool_use_error>" : "private-secret" };
+      const denials = ["unconfirmed", "advertised", "no inventory"].includes(scenario) ? [] : [
+        { tool_name: scenario === "other tool" ? "Bash" : "Grep", tool_use_id: scenario === "other id" ? "other" : "x" },
+      ];
+      fakeCli(stream([
+        { type: "system", subtype: "init", tools: scenario === "no inventory" ? undefined
+          : scenario === "advertised" ? ["Read", "Grep"] : ["Read"] },
+        { type: "assistant", message: { content: scenario === "reused id" ? [tool, { ...tool, name: "Read" }] : [tool] } },
+        { type: "user", message: { content: scenario === "duplicate result" ? [result, { ...result, is_error: false }] : [result] } },
+        { ...success, permission_denials: denials },
+      ]));
+      expect(() => readReview("Review", schema)).toThrow(expect.objectContaining({ retryable: false }));
+    });
+
   it("uses the installed absolute executable, private stdin and restricted tools and environment", () => {
     const home = fakeCli(stream([success]));
     for (const key of ["GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_PATH",
@@ -109,7 +149,8 @@ describe("native guide reviewer", () => {
     ["missing structured output", stream([{ ...success, structured_output: [] }]), 0],
     ["unexpected message after result", stream([success, success]), 0],
     ["malformed reviewer block", stream([{ type: "assistant", message: { content: [null] } }, success]), 0],
-    ["unexpected reviewer tool", stream([{ type: "assistant", message: { content: [{ type: "tool_use", name: "mcp__private__read", id: "bad", input: {} }] } }, success]), 0, false],
+    ["unexpected reviewer tool (MCP): missing result", stream([{ type: "assistant", message: { content: [{ type: "tool_use", name: "mcp__private__read", id: "bad", input: {} }] } }, success]), 0, false],
+    ["unexpected reviewer tool (unknown): missing result", stream([{ type: "assistant", message: { content: [{ type: "tool_use", name: "private-secret", id: "bad", input: {} }] } }, success]), 0, false],
     ["reviewer authentication failed", stream([{ type: "assistant", error: "authentication_failed", message: { content: "private-secret" } }]), 1, false],
     ["reviewer billing failure", stream([{ type: "assistant", error: "billing_error", message: { content: "private-secret" } }]), 1, false],
     ["reviewer rate limited", stream([{ type: "assistant", error: "rate_limit", message: { content: "private-secret" } }]), 1, false],

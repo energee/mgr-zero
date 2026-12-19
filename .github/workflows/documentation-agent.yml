@@ -379,7 +379,9 @@ jobs:
             using their original numeric ids, not their positions. Resolve every listed evidence gap.
             For "incomplete review", reassess the claim even when its earlier quotes matched.
             For "missing source read", use Read on the exact file, with a small line range if needed.
-            Use Glob for file names. Only Read supplies source text outside the provided excerpts.
+            The only tools are Read, Glob and StructuredOutput. Use Glob to locate files, then Read
+            small ranges for evidence. Do not request Grep, Bash, ToolSearch or other tools.
+            If a tool is unavailable, continue using Glob and Read. Errors are never evidence.
             On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
             near the cited screen. These are leads, not proof. Cite the actual condition or effect as

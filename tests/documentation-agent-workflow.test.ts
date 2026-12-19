@@ -50,7 +50,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
 }: {
   retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number;
   assertion?: { path: string; quote: string }; correctionId?: number;
-  failure?: "fails" | "recovers" | "malformed" | "auth";
+  failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
@@ -84,7 +84,12 @@ if (failing) {
   appendFileSync("../failed-call", "failed");
   console.error("private-secret stderr");
   if (failure === "auth") emit({ type: "assistant", error: "authentication_failed", message: { content: "private-secret" } });
-  if (failure !== "malformed") process.exit(1);
+  if (failure === "unavailable" || failure === "executed") {
+    emit({ type: "system", subtype: "init", tools: ["Glob", "Read"] });
+    emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Grep", id: "search", input: { pattern: "private-secret" } }] } });
+    emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "search", is_error: failure === "unavailable",
+      content: failure === "unavailable" ? "<tool_use_error>Error: No such tool available: Grep</tool_use_error>" : "private-secret" }] } });
+  } else if (failure !== "malformed") process.exit(1);
 }
 for (const path of ${JSON.stringify(files)}) {
   const content = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line).join("\\n");
@@ -92,7 +97,7 @@ for (const path of ${JSON.stringify(files)}) {
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
-if (failing) {
+if (failing && failure === "malformed") {
   reviews[0].verdict = "incorrect";
   reviews[0].correction = "private-secret correction from malformed response";
   reviews.pop();
@@ -299,7 +304,7 @@ describe("daily documentation triage", () => {
 });
 
 describe("targeted accuracy evidence retry", () => {
-  it.each(["passes", "fails", "recovers", "malformed", "auth", "retry"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
+  it.each(["passes", "fails", "recovers", "malformed", "auth", "retry", "executed", "unavailable"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
     const root = mkdtempSync(join(tmpdir(), "guide-batches-"));
     try {
       const repo = join(root, "repo");
@@ -324,13 +329,17 @@ describe("targeted accuracy evidence retry", () => {
       const summary = () => readFileSync(join(root, "summary"), "utf8");
       const ids = lines.map((_, i) => i + 1);
       const expected = [ids.slice(0, 12), ids.slice(12, 24)];
-      if (outcome !== "passes" && outcome !== "retry" && outcome !== "auth") expected.push(ids.slice(12, 24));
+      if (["fails", "recovers", "malformed"].includes(outcome)) expected.push(ids.slice(12, 24));
       expect(first.stdout + first.stderr + summary()).not.toContain("private-secret");
       expect(existsSync(join(repo, ".docs-guide-review.json"))).toBe(false);
-      if (outcome === "fails" || outcome === "auth") {
+      if (outcome === "fails" || outcome === "auth" || outcome === "executed") {
         expect(first.status).not.toBe(0);
         expect(calls()).toEqual(expected);
-        expect(summary()).toContain(outcome === "fails" ? "call 2: reviewer exited with status 1" : "call 1: reviewer authentication failed");
+        expect(summary()).toContain({
+          fails: "call 2: reviewer exited with status 1",
+          auth: "call 1: reviewer authentication failed",
+          executed: "call 1: unexpected reviewer tool (Grep): rejection not established",
+        }[outcome]);
         expect(summary()).toContain("Publication blocked");
         expect(existsSync(patch)).toBe(false);
         return;
@@ -348,7 +357,9 @@ describe("targeted accuracy evidence retry", () => {
         expect(last.stdout).toContain("1/1 changes verified");
       } else {
         expect(first.stdout).toContain("25/25 changes verified, 0 corrections");
-        if (outcome !== "passes") {
+        if (outcome === "unavailable") {
+          expect(summary()).toContain("ignored rejected requests (Grep unavailable)");
+        } else if (outcome !== "passes") {
           expect(summary()).toContain("batch 2 (12 claims), call 1");
           expect(summary()).toContain(outcome === "malformed" ? "missing review" : "reviewer exited with status 1");
           expect(summary()).toContain("Retrying this batch only");

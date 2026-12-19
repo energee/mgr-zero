@@ -10,7 +10,60 @@ export class ReviewFailure extends Error {
   }
 }
 
-export function readReview(prompt: string, schema: string): ReturnType<typeof auditTranscript> {
+type Messages = Parameters<typeof auditTranscript>[0];
+const reviewerTools = ["Read", "Glob", "StructuredOutput"];
+
+// Never publish a model-supplied tool name, including private MCP server names.
+function toolLabel(name: string) {
+  if (["Grep", "Bash", "Edit", "Write", "ToolSearch", "TodoWrite", "Agent", "WebSearch", "WebFetch"].includes(name)) return name;
+  return name.startsWith("mcp__") ? "MCP" : "unknown";
+}
+
+// tool_use records a request, not execution. The CLI reports missing tools
+// as errors without adding them to permission_denials.
+function rejectedTools(messages: Messages, tools: Set<string> | undefined) {
+  const denials = messages.at(-1)?.permission_denials;
+  const ids = new Set<string>();
+  const results = new Set<string>();
+  const pending = new Map<string, string>();
+  const rejected = new Set<string>();
+  for (const { type, message } of messages) {
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (block.type === "tool_use") {
+        const { id, name } = block;
+        if (type !== "assistant" || typeof id !== "string" || !id || ids.has(id) || results.has(id) || typeof name !== "string" || !name) {
+          throw new ReviewFailure("ambiguous reviewer tool request", false);
+        }
+        ids.add(id);
+        if (!reviewerTools.includes(name)) pending.set(id, name);
+      }
+      if (type !== "user" || block.type !== "tool_result" || !block.tool_use_id) continue;
+      const id = block.tool_use_id;
+      if (results.has(id)) throw new ReviewFailure("duplicate reviewer tool result", false);
+      results.add(id);
+      const name = pending.get(id);
+      if (!name) continue;
+      const label = toolLabel(name);
+      const denied = Array.isArray(denials) && denials.some(entry => entry && typeof entry === "object"
+        && "tool_use_id" in entry && entry.tool_use_id === id && "tool_name" in entry && entry.tool_name === name);
+      const prefix = `<tool_use_error>Error: No such tool available: ${name}`;
+      const unavailable = tools?.has(name) === false && (block.content === `${prefix}</tool_use_error>`
+        || block.content === `${prefix}. ${name} is disabled for this session, in subagents as well as here.</tool_use_error>`);
+      if (block.is_error !== true || !(denied || unavailable)) {
+        throw new ReviewFailure(`unexpected reviewer tool (${label}): rejection not established`, false);
+      }
+      pending.delete(id);
+      rejected.add(`${label} ${denied ? "denied" : "unavailable"}`);
+    }
+  }
+  for (const name of pending.values()) {
+    throw new ReviewFailure(`unexpected reviewer tool (${toolLabel(name)}): missing result`, false);
+  }
+  return [...rejected];
+}
+
+export function readReview(prompt: string, schema: string) {
   try {
     const home = process.env.HOME!;
     const env: NodeJS.ProcessEnv = { HOME: home, NODE_ENV: "production" };
@@ -32,12 +85,17 @@ export function readReview(prompt: string, schema: string): ReturnType<typeof au
       throw new ReviewFailure("reviewer startup failed", false);
     }
     if (child.signal) throw new ReviewFailure("reviewer terminated by signal", false);
-    const messages: Parameters<typeof auditTranscript>[0] = [];
+    const messages: Messages = [];
+    let tools: Set<string> | undefined;
     let resultSeen = false;
     for (const line of child.stdout.split("\n")) {
       if (!line.trim()) continue;
-      const message: typeof messages[number] & { error?: string } = JSON.parse(line);
+      const message: Messages[number] & { error?: string; tools?: unknown } = JSON.parse(line);
       if (typeof message?.type !== "string") throw new ReviewFailure("malformed reviewer message");
+      if (message.type === "system" && message.subtype === "init" && !messages.length
+        && Array.isArray(message.tools) && message.tools.every(name => typeof name === "string")) {
+        tools = new Set(message.tools);
+      }
       if (message.type !== "assistant" && message.type !== "user" && message.type !== "result") continue;
       if (resultSeen) throw new ReviewFailure("unexpected message after result");
       if (message.type === "result") {
@@ -51,14 +109,12 @@ export function readReview(prompt: string, schema: string): ReturnType<typeof au
         if (Array.isArray(blocks)) {
           for (const block of blocks) {
             if (typeof block?.type !== "string") throw new ReviewFailure("malformed reviewer block");
-            if (block.type === "tool_use" && !["Read", "Glob", "StructuredOutput"].includes(block.name ?? "")) {
-              throw new ReviewFailure("unexpected reviewer tool", false);
-            }
           }
         }
       }
       messages.push(message);
     }
+    const rejected = rejectedTools(messages, tools);
     if (!resultSeen && child.status === 0) throw new ReviewFailure("missing model result");
     const transcript = auditTranscript(messages);
     if (transcript.result?.subtype === "error_max_structured_output_retries") {
@@ -68,7 +124,7 @@ export function readReview(prompt: string, schema: string): ReturnType<typeof au
     if (!transcript.modelSucceeded) throw new ReviewFailure("unsuccessful model result");
     const output = transcript.result?.structured_output;
     if (!output || typeof output !== "object" || Array.isArray(output)) throw new ReviewFailure("missing structured output");
-    return transcript;
+    return { ...transcript, rejected };
   } catch (error) {
     if (error instanceof ReviewFailure) throw error;
     throw new ReviewFailure("invalid reviewer transcript");
