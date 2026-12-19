@@ -9,6 +9,7 @@ import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
 import { summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
+import { snapshot } from "../scripts/dreaming/corpus.mjs";
 
 const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
@@ -124,6 +125,64 @@ it("separates rejected valid products from invalid parent inputs that pass the f
   // These accepted inputs fail the nonzero movement constraint regardless of volume.
   const rejected = parents.filter(row => row.probe && !row.reference);
   expect(rejected.map(({ input }) => "parentQty" in input && Math.round(input.parentQty * 100))).toEqual([0, 0]);
+});
+
+it("replays only reachable pinned dependencies and exposes arithmetic without the scoring key", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-imports-"));
+  const repo = join(cwd, "source");
+  const replay = (index: number) => execFileSync("node", [join(process.cwd(), "scripts/dreaming/corpus.mjs"), join(cwd, `case-${index}`), String(index)], {
+    cwd: repo, encoding: "utf8", stdio: "pipe",
+  });
+  try {
+    const commit = snapshot(repo, {
+      "entry.tsx": 'import { check } from "@/guard";\nexport const submit = check;\n',
+      "guard.ts": 'import "./entry"; import "./limit"; import "./other";\n',
+      "limit.ts": "export const limit = 6;\n",
+      "other.ts": "throw new Error('unrelated');\n",
+      "unused.ts": "export const secret = 42;\n",
+    });
+    writeFileSync(join(repo, "limit.ts"), "post-fix change");
+    writeFileSync(join(repo, ".github/dreaming.json"), JSON.stringify({ alias: "@/" }));
+    const scenario = { commit, source: "entry.tsx", path: "form.tsx", range: [2, 2], lines: [2], rules: ["CON-001"], severity: "P2" };
+    writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([
+      { ...scenario, dependencies: ["limit.ts", "guard.ts"], boundary: "child-product" },
+      { ...scenario, dependencies: ["unused.ts"] },
+      { ...scenario, dependencies: ["guard.ts"], path: "guard.ts" },
+    ]));
+    replay(1);
+    const dir = join(cwd, "case-1");
+    expect(execFileSync("git", ["ls-files"], { cwd: dir, encoding: "utf8" }).trim().split("\n"))
+      .toEqual(["examples.json", "form.tsx", "guard.ts", "limit.ts"]);
+    expect(readFileSync(join(dir, "limit.ts"), "utf8")).toBe("export const limit = 6;\n");
+    expect(JSON.parse(readFileSync(join(dir, "examples.json"), "utf8"))[1])
+      .toEqual({ parentQty: 0.1, component: 6, jsNumber: 0.6000000000000001 });
+    expect(() => replay(2)).toThrow(/Unreachable replay dependencies/);
+    expect(() => replay(3)).toThrow(/Invalid replay source/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("gives the reviewer the same signed numeric measurements as the preflight and rejects a shadowing excerpt", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-numeric-"));
+  const repo = join(cwd, "source");
+  const run = (...args: string[]) => execFileSync("node", [join(process.cwd(), "scripts/dreaming/corpus.mjs"), ...args], {
+    cwd: repo, encoding: "utf8", stdio: "pipe",
+  });
+  try {
+    const commit = snapshot(repo, { "entry.ts": "export const quantity = 1;\n" });
+    expect(run("probe")).toBe("");
+    const scenario = { commit, source: "entry.ts", path: "form.ts", range: [1, 1], lines: [1], boundary: "parent-scale" };
+    writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([scenario, { ...scenario, path: "numeric.sql" }]));
+    const preflight = run("probe");
+    const measurements = Array.from(preflight.matchAll(/\((-?\d+(?:\.\d+)?), (-?\d+\.\d+)\)/g),
+      ([, input, expected]) => [Number(input), Number(expected)]);
+    expect(measurements).toEqual(expect.arrayContaining([
+      [-0.004, 0], [0.006, 0.01], [0.024, 0.02], [-0.015, -0.02], [0.015, 0.02],
+    ]));
+    const replay = join(cwd, "replay");
+    run(replay, "1");
+    expect(readFileSync(join(replay, "numeric.sql"), "utf8")).toBe(preflight);
+    expect(() => run(join(cwd, "collision"), "2")).toThrow(/Reserved probe path/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
 it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {

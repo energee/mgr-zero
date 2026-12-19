@@ -109,6 +109,10 @@ A hit requires a confirmed C3 finding in an accepted rule family with evidence o
 
 In another repository, omit `.github/dreaming-calibration.json` for the synthetic benchmark or supply one entry per historical case. Give each a name, full pre-fix commit, original source path, inclusive one-based range, original evidence lines, allowed rule IDs and expected severity. List supporting excerpts under `context`; they inherit the case commit. Use distinct flat `.ts`, `.tsx` or `.sql` filenames within a case. Both passes must inspect every excerpt. Include the caller, storage contract and relevant tests, not the correction or regression test added later. Omit `boundary` unless a built-in probe fits the case. Changing the evidence changes the benchmark.
 
+For small supporting modules, list exact repository paths under `dependencies`. Dreaming follows literal imports from the full pinned primary file, including relative paths and the profile’s root alias. It traverses only listed modules. Every listed module must be reachable and have a distinct flat `.ts` or `.tsx` filename. Use `context` instead for large files, dynamic lookup or SQL. Review the complete modules before adding them.
+
+Product and revenue examples include `jsNumber`, the result of a standalone JavaScript calculation. For `parent-scale`, the assignments job checks the generated `numeric.sql` in a disposable PostgreSQL cluster before any reviews. This optional case needs `pg_virtualenv` and `psql` on the assignments runner. Reproduce with `node scripts/dreaming/corpus.mjs probe | pg_virtualenv psql -X -v ON_ERROR_STOP=1`. Only the built-in probe runs, never historical SQL. The check demonstrates numeric conversion before a trigger, not the outcome of an application transaction.
+
 For comparisons, add `lines` to each required `context` excerpt. A hit must cite one of those original lines in each keyed excerpt as well as the primary implementation. For an all-clean sample, set `control: true` and omit `lines`, `rules` and `severity`. Only use excerpts where a verified finding would be a false alarm.
 
 ## What to review first
