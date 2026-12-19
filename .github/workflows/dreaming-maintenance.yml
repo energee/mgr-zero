@@ -46,6 +46,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Pin the UTC day before collecting metrics
+        run: echo "AUDIT_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
       - name: Restore the original rotation inputs on a full rerun
         if: env.CALIBRATION == 'false' && github.run_attempt > 1
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -80,7 +82,6 @@ jobs:
           AUDIT_RULE: ${{ inputs.rule }}
           HAS_RECIPIENT: ${{ vars.DREAMING_TRIAGE_PUBLIC_KEY != '' }}
         run: |
-          export AUDIT_DATE=$(date -u +%F)
           if [[ "$CALIBRATION" == true ]]; then
             matrix=$(node scripts/dreaming/corpus.mjs matrix)
           else
