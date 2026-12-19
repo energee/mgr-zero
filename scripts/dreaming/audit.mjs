@@ -28,6 +28,7 @@ const profile = existsSync('.github/dreaming.json') ? read('.github/dreaming.jso
 // the latest ledger, so a retried review cannot undo newer decisions or coverage.
 const review = command === 'bundle' || command === 'validate';
 const rotation = command === 'evaluate' || review ? { coverage: {}, records: [] } : loadMetrics(cwd, env.AUDIT_METRICS);
+if (env.AUDIT_PRODUCTION) rotation.production = JSON.parse(env.AUDIT_PRODUCTION);
 const date = env.AUDIT_DATE || new Date().toISOString().slice(0, 10);
 const rule = env.AUDIT_RULE || '';
 if (rule && !Object.hasOwn(rules, rule)) throw new Error('Unknown rule');
@@ -96,6 +97,7 @@ if (command === 'matrix') {
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
   if (write) result.state.runNumber = runNumber;
+  if (rotation.production) result.state.production = rotation.production;
   if (stats) {
     result.state.comparison = comparison;
     if (!rule) for (const path of plan.targets) result.state.coverage[path].receipts = true;

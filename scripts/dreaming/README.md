@@ -10,6 +10,20 @@ A read-only audit of a Git snapshot. Start with **sibling defects after a fix**,
 4. Choose a maintainer's OpenPGP encryption key. From their trusted machine run `gpg --armor --export "$FINGERPRINT" | gh variable set DREAMING_TRIAGE_PUBLIC_KEY`. Verify the recipient fingerprint. Only the public key belongs in GitHub. Keep the private key and its backup outside the checkout. Live assignments require the variable; the runner needs GnuPG (included on Ubuntu).
 5. Manually dispatch **Dreaming maintenance** from the default branch. Optional `scope` selects comma-separated files/directories within the inventory; `rule` restricts review to one ID. It also runs daily at 08:23 UTC even when HEAD is unchanged. Disable the workflow to stop model use.
 
+## Production health (optional)
+
+Set repository variables `DREAMING_VERCEL_PROJECT` and `DREAMING_VERCEL_SCOPE` to the project and team slugs. Add a dedicated, least-privilege Vercel token as the Actions secret `DREAMING_VERCEL_TOKEN`. Only the read-only planning job uses it. The [Vercel metrics CLI](https://vercel.com/docs/cli/metrics) must have access to function observability. No Speed Insights subscription is needed. Preview locally with `VERCEL_PROJECT=project VERCEL_SCOPE=team node scripts/dreaming/production.mjs` using a logged-in Vercel CLI.
+
+Each live rotation pins the last complete UTC day. Failed or missing credentials leave the previous sample in place. Stale data cannot influence selection. Production metrics are function invocations, HTTP 5xx responses and time to first byte, not browser timings. Only aggregate numbers and matching tracked route templates reach the dashboard. No logs, concrete request paths, error messages or deployment IDs are published.
+
+- P2: two or more 5xx responses on one route, or three on `/api/command`.
+- P3: the same route, status and platform error code failed today and on another day in the seven-day window.
+- P3: daily p95 rises at least 50% over the preceding six days (50 invocations today, 200 prior).
+- P3: cold-start share doubles and rises by five percentage points for two consecutive days (50 invocations each, 200 in the preceding five days).
+- P3: a deployment first seen in the window's final day has at least 50 invocations and the same latency increase, or at least three errors with a doubled error rate up one percentage point (200 prior invocations).
+
+At most two eligible route files get priority within the normal scope and cooldown. These signals never count as defect evidence, confirmations or permission to file an issue.
+
 ## Follow the pinned dashboard
 
 Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/metrics`. Set the Actions variable `DREAMING_DASHBOARD=true` to create and pin **Dreaming — Repository Health** on the next default-branch run. This is independent of `DREAMING_ISSUE_RULES`: the single dashboard can run in shadow mode without opening defect issues. No pins are removed automatically. If pinning is denied, a maintainer can pin the created issue manually.
@@ -48,6 +62,8 @@ A run pins its UTC planning date and the metrics commit used for target selectio
 Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct.
 
 Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same rule, affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
+
+If one pass groups several files and the other splits them, the audit compares the individual findings only when the split covers the whole group exactly once. Each affected file needs matching cited sites and a directly verified primary location. Both passes must also independently verify the same location in a shared owner outside those files. Reconciled reports count toward discovery agreement, never the filing streak.
 
 Calibration checks closed-keg messages and days-to-package validation with different supporting citations. Negative controls guard against false agreement. These deterministic checks do not affect model scores. Recalculated historical counts on the dashboard do not award confirmations or trigger filing. Other rules keep concept-based identity.
 

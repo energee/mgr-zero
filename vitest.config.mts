@@ -26,6 +26,7 @@ const pureTests = [
   "tests/dreaming-issues.test.ts",
   "tests/dreaming-maintenance.test.ts",
   "tests/dreaming-health.test.ts",
+  "tests/dreaming-production.test.ts",
   "tests/offline-outbox.test.ts",
   "tests/transfer-cancel-dialog.test.ts",
   "tests/unpaged-reads.test.ts",
