@@ -420,6 +420,7 @@ function reviewBatch(batch: Claim[], label: string, schema: string, retry: boole
     writeFileSync(checklist, input, { flag: "wx" });
     try {
       const transcript = readReview(process.env.REVIEW_PROMPT!, schema);
+      if (transcript.rejected.length) report(`${label}, call ${call}: ignored rejected requests (${transcript.rejected.join(", ")}).`);
       const result = accuracyFindings(batch, transcript, retry, tests);
       if (call === 2) report(`${label}, call 2: review received. ${result.outstanding.size} evidence gaps.`);
       return result;

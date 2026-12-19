@@ -196,8 +196,14 @@ checks. If a call times out, fails or returns a malformed review, the
 verifier discards that response and tries the same batch once more in a
 fresh session. Completed batches do not repeat. This also applies during
 a citation retry or after a repair. A second failure blocks publication.
-Startup, authentication, billing, rate-limit, signal and unexpected-tool
-failures stop immediately.
+Startup, authentication, billing, rate-limit and signal failures stop immediately.
+
+A request for a tool outside the reviewer's permissions is not evidence
+that the tool ran. The reviewer ignores the request only when a matching
+error confirms the CLI denied it or the tool was unavailable. A successful
+call, missing result or ambiguous rejection blocks publication immediately.
+The summary names common built-in tools and groups other names as MCP or
+unknown. Only successful reads can supply source evidence.
 
 Check the run summary or the verification log for **Guide review round**.
 It identifies the pass, batch, call, failure category and whether the batch
