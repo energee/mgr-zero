@@ -105,11 +105,12 @@ export function invoiceSettlement(invoice: StaffInvoice, total: number): Invoice
   return { current, state, ledgerOwned, balance, hasLocalBalanceDue, paymentBalanceCents };
 }
 
+/** QuickBooks totals are positive document amounts; MGR credits are signed.
+ * A known provider zero wins too. Without a provider total, keep the frozen lines. */
 export function invoiceCurrentTotalCents(
   invoice: { kind: "invoice" | "credit_memo"; qbo_total_cents?: number | null },
   localTotalCents: number,
 ) {
-  return invoice.kind === "invoice" && invoice.qbo_total_cents != null
-    ? invoice.qbo_total_cents
-    : localTotalCents;
+  if (invoice.qbo_total_cents == null) return localTotalCents;
+  return invoice.kind === "credit_memo" ? 0 - invoice.qbo_total_cents : invoice.qbo_total_cents;
 }

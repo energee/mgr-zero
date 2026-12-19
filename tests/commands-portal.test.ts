@@ -599,6 +599,44 @@ describe("one-way keg fee on the portal quote", () => {
 });
 
 describe("account and invoice reads", () => {
+  it.each([
+    { name: "local-only", qbo_total_cents: null, qbo_tax_cents: null, total: -48400 },
+    { name: "untaxed", qbo_total_cents: 48400, qbo_tax_cents: 0, total: -48400 },
+    { name: "taxed", qbo_total_cents: 51792, qbo_tax_cents: 3392, total: -51792 },
+    { name: "zero", qbo_total_cents: 0, qbo_tax_cents: 0, total: 0 },
+  ])("preserves provider facts and returns the signed $name credit total to staff and buyers", async ({ name, qbo_total_cents, qbo_tax_cents, total }) => {
+    const { customerId } = await seedCustomer(b.id, { name: `Credit buyer ${name}`, saleChannelId });
+    const user = await makeCustomerUser(customerId);
+    const buyerCtx = { ...custCtx, customerId, userId: user.id, db: await asUser(user.email) };
+    const pool = await ins("keg_pools", { brewery_id: b.id, name: `Refund ${name}`, kind: "owned" });
+    const invoice = await ins<{ id: string }>("invoices", {
+      brewery_id: b.id, customer_id: customerId, kind: "credit_memo", qbo_total_cents, qbo_tax_cents,
+    });
+    await admin.from("invoice_lines").insert([
+      { brewery_id: b.id, invoice_id: invoice.id, kind: "sku", sku_id: skuId, qty: -1, unit_price_cents: 42400, description: "Returned beer" },
+      { brewery_id: b.id, invoice_id: invoice.id, kind: "keg_deposit_refund", keg_pool_id: pool.id, keg_size: "half_bbl", qty: -2, unit_price_cents: 3000, description: "Keg deposit refund" },
+    ]).throwOnError();
+    const staff = await runCommand("list_invoices", { customerId }, adminCtx) as {
+      rows: { id: string; total_cents: number; subtotal_cents: number; qbo_total_cents: number | null }[];
+    };
+    expect(staff.rows.find(row => row.id === invoice.id)).toMatchObject({ total_cents: total, subtotal_cents: -48400, qbo_total_cents });
+    const staffDetail = await runCommand("get_invoice", { invoiceId: invoice.id }, adminCtx) as {
+      invoice: { qbo_total_cents: number | null; qbo_tax_cents: number | null }; lines: { amount_cents: number }[];
+    };
+    expect(staffDetail.invoice).toMatchObject({ qbo_total_cents, qbo_tax_cents });
+    expect(staffDetail.lines.reduce((sum, line) => sum + line.amount_cents, 0)).toBe(-48400);
+    const buyer = await runCommand("portal_invoice", { invoiceId: invoice.id }, buyerCtx) as {
+      invoice: { total_cents: number; qbo_total_cents: number | null; qbo_tax_cents: number | null }; lines: { amount_cents: number }[];
+    };
+    expect(buyer.invoice).toMatchObject({ total_cents: total, qbo_total_cents, qbo_tax_cents });
+    expect(buyer.lines.reduce((sum, line) => sum + line.amount_cents, 0)).toBe(-48400);
+    const buyerList = await runCommand("portal_invoices", {}, buyerCtx) as {
+      rows: { id: string; qbo_total_cents: number | null; qbo_tax_cents: number | null }[];
+    };
+    // The list exposes provider facts and frozen lines, not a precomputed total.
+    expect(buyerList.rows.find(row => row.id === invoice.id)).toMatchObject({ qbo_total_cents, qbo_tax_cents });
+  });
+
   it("portal_invoice carries the brewery's customer-facing phone so the buyer knows who to call", async () => {
     await runCommand("update_brewery", { name: "Demo", timezone: "America/New_York", customerPhone: "(610) 555-0142", readingDueHours: 24 }, adminCtx);
     const { data: inv } = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: customerId, kind: "invoice" }).select("id").single();

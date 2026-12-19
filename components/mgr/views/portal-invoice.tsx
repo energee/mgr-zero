@@ -32,6 +32,7 @@ export function PortalInvoiceView({
   linkRows?: boolean;
 }) {
   const kind = model.kind === "credit_memo" ? "credit" : resolveVariant(variant, model.paid, model.payable);
+  const totalLabel = kind === "credit" ? "Credit memo total" : "Invoice total";
   const questionNav = E.nav("Ask about this invoice", `sends a note to ${model.breweryName}`);
   const questionSlot = question !== undefined ? question : questionNav;
   return (
@@ -40,7 +41,7 @@ export function PortalInvoiceView({
       {E.fld("Issued", model.issued)}
       <section aria-label="Invoice payment" className="flex flex-col gap-2">
         {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
-        {E.fld(model.balanceDue ? "Balance due" : "Invoice total", <span className="font-medium tabular-nums">{model.balanceDue ?? model.total}</span>)}
+        {E.fld(model.balanceDue ? "Balance due" : totalLabel, <span className="font-medium tabular-nums">{model.balanceDue ?? model.total}</span>)}
         {model.due ? E.fld("Due", model.due) : null}
         {kind === "paid" && model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null}
         {kind === "unavailable" || (kind === "nonpayable" && model.status === "Unpaid")
@@ -64,7 +65,8 @@ export function PortalInvoiceView({
             {E.row(<BrandedName name={line.item} alias={line.alias} />, line.each ? `${line.qty} × ${line.each}` : `Quantity ${line.qty}`, <span className="shrink-0 whitespace-nowrap text-sm tabular-nums">{line.amount}</span>)}
           </li>)}
         </ul>
-        {E.fld("Invoice total", model.total)}
+        {model.creditSummary.map(row => <div key={row.label}>{E.fld(row.label, row.value)}</div>)}
+        {E.fld(totalLabel, model.total)}
       </section>
       {model.order ? E.nav(model.order.title, "The order this invoice bills", "", undefined, linkRows ? model.order.href : undefined) : null}
     </>
