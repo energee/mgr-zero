@@ -408,6 +408,12 @@ jobs:
             (ui), implementation (rule), and assertions from directly related tests (test). A word
             match may be unrelated. Check the surrounding code and test inputs with Read before
             deciding what a line proves. On retry, excerpts also follow earlier citations.
+            Fill rendering FIRST for every staff or portal claim, even a deletion or a rule enforced
+            elsewhere. Put one verified ui ref or direct TSX path/quote there (two for navigation);
+            use evidence for rules and test assertions. For non-guide documents use rendering: [].
+            For "missing rendering component" follow rendererHints from the mapped route to the
+            component displaying the value, control or outcome. Look for the field used in the
+            implementation; a label can be supplied through props. A path or an import is not proof.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
             near the cited screen. These are leads, not proof. Cite the actual condition or effect as
             well as the screen. If the value is just forwarded or typed, Read the file that sets it.
@@ -433,8 +439,10 @@ jobs:
             status without a date). Use kind exception if no other kind applies. Use [] only when
             there is no behavior claim. Mark the outcome consistent, contradiction (verdict incorrect
             with a correction), or inconclusive (incomplete). Don't infer an outcome from a label.
-            Start with testHints: candidate sources and the tests importing them for this guide section.
-            Read the relevant inputs and assertions. Hints are not proof or an exhaustive list.
+            For the TSX and rule lines you actually cite, check each readFirst file's testHints:
+            these are the direct tests for that file. The top-level testHints are broader section leads.
+            For an assertion with caseLine, Read from that line through the assertion to check its
+            setup, action and outcome. The case name is never proof. Hints are not citations.
             Use Glob in tests/ to find other cases. On retry check relatedTests and readFirst too.
             For EVERY behavior claim assess actual test relevance in testReview. An import alone
             does not exercise a behavior. Check the input, action, and asserted outcome against
@@ -446,6 +454,8 @@ jobs:
             - If the importing tests only cover different cases, Read EVERY candidate test file
               in full without offset or limit. Give a "different" entry per path explaining what
               is tested instead and which boundary is absent. On retry start with relatedTests.
+              A range used to verify a test case does NOT count as a full read. If you find no
+              covering test, re-read each file in full in this pass before declaring it different.
               If a read is partial or inconclusive, do not claim absence: return incomplete.
             - Use [] when there are no direct candidates or for non-behavior claims.
             Both uncovered and tested behavior still need the screen, enforcing rule and concrete

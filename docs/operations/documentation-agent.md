@@ -254,12 +254,17 @@ failed or stale read cannot establish absence. Neither of the latter two
 categories proves the absence of indirect coverage. All three still need
 rendering, implementation and counterexample evidence.
 
-Before the first review, the checklist suggests tests linked to the guide section through
-its pages and their imports. For each claim the reviewer can see up to
-four implementation lines, two rendering lines and two assertions from
-tests that import the suggested sources. A match is a lead, not an
-approval. The reviewer must check the rule, screen and test context.
-The retry also lists tests for the sources the reviewer cited.
+The checklist links a guide section to its pages and the components they
+import. It can find a control by a shared field name even when the label
+comes from a different file. The reviewer cites the rendering separately
+from the enforcing rule. Navigation requires both the origin and the control.
+
+For each claim the initial review suggests up to four implementation lines,
+two rendering lines and two assertions. Each suggested screen or rule lists
+its direct tests. If an assertion is generic, the case title can help locate
+it. The reviewer reads from the start of the case to check what the assertion
+actually proves. Neither a title nor a suggested path counts as evidence.
+Retries also follow fields in previously cited code back to the mapped views.
 
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. A verified change can still be incorrect. Publication

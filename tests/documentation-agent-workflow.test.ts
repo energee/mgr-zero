@@ -57,10 +57,10 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
-  const evidence = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
+  const evidence = refs ? refs.filter(ref => !ref.includes("-ui")).map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
-    testReview,
+    testReview, rendering: refs?.filter(ref => ref.includes("-ui")).map(ref => ({ ref })) ?? [],
     counterexamples: testReview.length ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
@@ -618,6 +618,73 @@ describe("targeted accuracy evidence retry", () => {
       }
     });
 
+  it("links a rule to an indirectly labelled control and locates an opaque assertion by its case", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-case-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
+      mkdirSync(join(repo, "lib"));
+      const view = "components/mgr/views/settings.tsx";
+      const rule = "lib/access.ts";
+      const test = "tests/access.test.ts";
+      const control = "{state.showAction && E.btn(state.caption)}";
+      writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";');
+      writeFileSync(join(repo, view), `import { settings } from "@/lib/access";\n${control}`);
+      writeFileSync(join(repo, rule), 'export const settings = { showAction: admin && deliveryEnabled };');
+      writeFileSync(join(repo, test), [
+        'import { settings } from "@/lib/access";',
+        'it("checks a different setting", () => {',
+        '  expect(state).toBe(true);',
+        '});',
+        'it("admin delivery access", () => {',
+        '  const result = settings.showAction;',
+        '  expect(result).toBe(false);',
+        '});',
+        'it("admin delivery defaults", () => {',
+        '  checkDefaults();',
+        '});',
+        'function checkDefaults() {',
+        '  expect(other).toBe(true);',
+        '  expect(adminDelivery).toBe(false);',
+        '}',
+      ].join("\n"));
+      const heading = "## Settings [#settings]\n\n";
+      writeFileSync(join(repo, guides[1]), heading);
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), `${heading}Only an admin can enable delivery.\n`);
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const [claim] = pendingClaims(root);
+      expect(claim.rendererHints).toContain(view);
+      expect(claim.readFirst).toContainEqual({ path: view, lines: [{ ref: "C1-ui1", line: 2, text: control }] });
+      expect(claim.readFirst).toContainEqual({ path: test, lines: [
+        { ref: "C1-test1", caseLine: 5, line: 7, text: "expect(result).toBe(false);" },
+        { ref: "C1-test2", line: 14, text: "expect(adminDelivery).toBe(false);" },
+      ] });
+      expect(JSON.stringify(claim)).not.toMatch(/admin delivery access|expect\(state\)|const result/);
+      const testReview = [{ path: test, relevance: "covers", reason: "Checks action visibility for the configured role." }];
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-rule1", "C1-test1"], testReview });
+      expect(first.status, first.stderr).toBe(0);
+      const [retry] = pendingClaims(root);
+      expect(retry.missing).toEqual(["missing rendering component"]);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(retry.readFirst).toContainEqual({ path: view, lines: [{ ref: "C1-ui1", line: 2, text: control }] });
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: ["C1-rule1", "C1-ui1", "C1-test1"], testReview });
+      expect(last.status, last.stderr).toBe(0);
+      expect(last.stdout).toContain("1/1 changes verified");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["initial", "retry"] as const)("supports a staged rule behind the control on the %s pass, not untracked or unrelated code", pass => {
     const root = mkdtempSync(join(tmpdir(), "guide-behavior-"));
     try {
@@ -670,10 +737,10 @@ describe("targeted accuracy evidence retry", () => {
       expect(initial.testHints).toContainEqual({ source: owner, tests: [assertion.path] });
       expect(JSON.stringify(initial)).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false|pendingOrder|export type/i);
       expect(initial.readFirst).toEqual([
-        { path: owner, lines: [{ ref: "C1-rule1", line: 2, text: rule }] },
+        { path: owner, testHints: [assertion.path], lines: [{ ref: "C1-rule1", line: 2, text: rule }] },
         { path: "lib/limits.ts", lines: [{ ref: "C1-rule2", line: 1, text: "if (retry_sync && throttled) return false;" }] },
-        { path: "components/mgr/views/settings.tsx", lines: [{ ref: "C1-ui1", line: 6, text: '{model.canRetrySync && E.btn("Retry sync")}' }] },
-        { path: assertion.path, lines: [{ ref: "C1-test1", line: 3, text: `${assertion.quote};` }] },
+        { path: "components/mgr/views/settings.tsx", testHints: ["tests/settings.test.ts"], lines: [{ ref: "C1-ui1", line: 6, text: '{model.canRetrySync && E.btn("Retry sync")}' }] },
+        { path: assertion.path, lines: [{ ref: "C1-test1", line: 3, caseLine: 2, text: `${assertion.quote};` }] },
       ]);
       const testReview = [{ path: assertion.path, relevance: "covers", reason: "A warehouse user cannot retry." }];
       if (pass === "initial") {
