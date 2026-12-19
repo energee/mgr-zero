@@ -5,6 +5,14 @@ import { hasAnyRole } from "./roles";
 export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "write_off";
 export type QboRemoteCreateAction = Extract<QboInvoiceAction, "push" | "retry" | "corrected_push" | "repush">;
 
+/** The durable push outcome, shared by create, recovery and replay. */
+export type QboPushResult = {
+  pushId?: string;
+  status: "pushed" | "push_failed";
+  remoteId: string | null;
+  taxWarning?: string;
+};
+
 export type QboInvoiceTax = {
   message: string;
   rates?: { realmId: string; customerRef: string; options: { value: string; label: string }[] };
