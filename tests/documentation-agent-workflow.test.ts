@@ -46,21 +46,19 @@ function pendingClaims(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, assertion, correctionId, failure,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation,
 }: {
-  retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number;
-  assertion?: { path: string; quote: string }; correctionId?: number;
+  retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
+  correctionId?: number; recoverCitation?: number;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
-  const supported: ({ ref: number } | { path: string; quote: string })[] = (refs ?? []).map(ref => ({ ref }));
-  if (!refs || !retry) supported.push({ path: source, quote: refs ? 'E.btn("Retry sync")' : "<h2>Sales and fulfillment</h2>" });
-  const evidence = assertion ? [...supported, assertion] : supported;
+  const evidence = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
-    counterexamples: assertion ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
+    counterexamples: refs?.some(ref => ref.includes("-test")) ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
@@ -68,8 +66,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
       { path: "../private.ts", quote: "private data" },
     ] : evidence,
   }));
-  const files = refs && retry ? [file] : [file, source];
-  if (assertion) files.push(assertion.path);
+  const files = refs ? [file] : [file, source];
   // The subprocess sees only its batch. Record exactly which claims the gate
   // asked it to check, including calls made after a writer repair.
   mkdirSync(join(root, ".local/bin"), { recursive: true });
@@ -98,6 +95,11 @@ for (const path of ${JSON.stringify(files)}) {
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
+const recoverCitation = ${JSON.stringify(recoverCitation)};
+if (recoverCitation && ids.includes(recoverCitation) && !require("node:fs").existsSync("../citation-gap")) {
+  appendFileSync("../citation-gap", "retry");
+  reviews.find(review => review.id === recoverCitation).evidence = [{ ref: "C999-ui1" }];
+}
 if (failing && failure === "malformed") {
   reviews[0].verdict = "incorrect";
   reviews[0].correction = "private-secret correction from malformed response";
@@ -372,6 +374,40 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
+  it.each([false, true])("uses the last citation retry only for remaining claims and keeps corrections: %s", correction => {
+    const root = mkdtempSync(join(tmpdir(), "guide-evidence-budget-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), "- Title\n- Section\n- Control\n");
+      git(repo, "add", guides[1]);
+      const output = join(root, "output");
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: output },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const attempt = correction ? 0 : 2;
+      const first = reviewGuide(repo, attempt, "", { badId: 2, incompleteId: 3 });
+      expect(first.status, first.stderr).toBe(0);
+      writeFileSync(output, "");
+      const last = reviewGuide(repo, attempt, correction ? "Fix section" : "", { retry: true, correctionId: 2, recoverCitation: 3 });
+      expect(last.status, last.stderr).toBe(0);
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+        .toEqual([[1, 2, 3], [2, 3], [3]]);
+      expect(last.stdout).toContain("Second citation retry: 1/1 additional changes verified");
+      expect(last.stdout).toContain(`Guide accuracy retry: 2/2 changes verified, ${Number(correction)} corrections`);
+      expect(readFileSync(output, "utf8").trim()).toBe(correction ? "repair=true" : "");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(!correction);
+      if (correction) expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix section");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["renumbered", "heading", "condition", "source", "test"] as const)("reuses only still-valid approvals across a repair: %s", change => {
     const root = mkdtempSync(join(tmpdir(), "guide-reuse-"));
     try {
@@ -476,9 +512,16 @@ describe("targeted accuracy evidence retry", () => {
       writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";\n');
       writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\n");
       const assertion = { path: "tests/permissions.test.ts", quote: 'expect(canRetrySync("warehouse")).toBe(false)' };
-      writeFileSync(join(repo, assertion.path), `import { canRetrySync } from "@/lib/permissions";\n${assertion.quote};\n`);
+      writeFileSync(join(repo, assertion.path), [
+        'import { canRetrySync } from "@/lib/permissions";',
+        'it("retry sync when allowed", () => {',
+        `  ${assertion.quote};`,
+        '  expect(canRetrySync("secret")).toBe(false);',
+        '  expect(pendingOrder).toBe(false);',
+        '});',
+      ].join("\n"));
       writeFileSync(join(repo, "tests/settings.test.ts"), 'import { Settings } from "../components/mgr/views/settings";\n');
-      writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\n');
+      writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\nexpect(canRetrySync("outside")).toBe(true);\n');
       writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst retrySyncPassword = "secret";\n`);
       writeFileSync(join(repo, "lib/limits.ts"), "if (retry_sync && throttled) return false;\nif (pendingOrder) return true;\n");
       writeFileSync(join(repo, "lib/unrelated.ts"), "const canRetrySync = true;");
@@ -491,10 +534,12 @@ describe("targeted accuracy evidence retry", () => {
         'import { alternate } from "@/lib/linked";',
         "<h2>Sales and fulfillment</h2>",
         '{model.canRetrySync && E.btn("Retry sync")}',
+        '{model.canRetrySync && E.btn("Retry sync password")}',
       ].join("\n"));
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
       writeFileSync(join(repo, owner), "const canRetrySync = false;");
+      writeFileSync(join(repo, assertion.path), 'expect(canRetrySync("unstaged")).toBe(true);');
       writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\nOnly admins can retry sync.\n");
       git(repo, "add", guides[1]);
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -504,13 +549,14 @@ describe("targeted accuracy evidence retry", () => {
       const [initial] = pendingClaims(root);
       expect(initial.testHints).toContainEqual({ source: owner, tests: [assertion.path] });
       expect(JSON.stringify(initial)).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false|pendingOrder|export type/i);
-      expect(JSON.stringify(initial)).not.toContain(assertion.quote);
       expect(initial.readFirst).toEqual([
-        { path: owner, lines: [{ ref: expect.any(Number), line: 2, text: rule }] },
-        { path: "lib/limits.ts", lines: [{ ref: expect.any(Number), line: 1, text: "if (retry_sync && throttled) return false;" }] },
+        { path: owner, lines: [{ ref: "C1-rule1", line: 2, text: rule }] },
+        { path: "lib/limits.ts", lines: [{ ref: "C1-rule2", line: 1, text: "if (retry_sync && throttled) return false;" }] },
+        { path: "components/mgr/views/settings.tsx", lines: [{ ref: "C1-ui1", line: 6, text: '{model.canRetrySync && E.btn("Retry sync")}' }] },
+        { path: assertion.path, lines: [{ ref: "C1-test1", line: 3, text: `${assertion.quote};` }] },
       ]);
       if (pass === "initial") {
-        const first = reviewGuide(repo, 0, "", { refs: [initial.readFirst[0].lines[0].ref], assertion });
+        const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1", "C1-rule1", "C1-test1"] });
         expect(first.status, first.stderr).toBe(0);
         expect(first.stdout).toContain("1/1 changes verified, 0 corrections");
         expect(first.stdout).toContain("1 with test assertions");
@@ -527,8 +573,9 @@ describe("targeted accuracy evidence retry", () => {
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
       expect(change.missing).toContain("missing related test assertion");
       expect(change.missing).toContain("missing behavior implementation");
-      expect(checklist).not.toContain(assertion.quote);
-      const files: { path: string; lines: { text: string; ref: number }[] }[] = change.readFirst;
+      expect(checklist).not.toMatch(/unstaged|pendingOrder|outside|retry sync when allowed/);
+      const files: { path: string; lines: { text: string; ref: string }[] }[] = change.readFirst;
+      const check = files.find(file => file.path === assertion.path)!.lines.find(line => line.text === `${assertion.quote};`)!;
       const control = files.find(file => file.path.endsWith(".tsx"))!.lines.find(line => line.text.includes("E.btn"));
       const conditions = files.filter(file => file.path === owner).flatMap(file => file.lines.filter(line => line.text === rule));
       expect(conditions).toHaveLength(1);
@@ -539,7 +586,7 @@ describe("targeted accuracy evidence retry", () => {
       const refs = files.flatMap(file => file.lines.map(line => line.ref));
       expect(new Set(refs).size).toBe(refs.length);
       expect(refs.length).toBeLessThanOrEqual(10);
-      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition.ref], assertion });
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition.ref, check.ref] });
       expect(last.status, last.stderr).toBe(0);
       expect(last.stdout).toContain("1 with test assertions");
       expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
@@ -578,6 +625,9 @@ describe("targeted accuracy evidence retry", () => {
       ]);
       const retry = reviewGuide(repo, 0, "", { retry: true });
       expect(retry.stderr).toContain("incomplete after retry");
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+        .toEqual([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6, 7], [2, 3, 4], [5, 6, 7]]);
+      expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -634,16 +684,16 @@ describe("targeted accuracy evidence retry", () => {
         if (gap === "unsupported") {
           expect(remaining[0].readFirst).toEqual([
             { path: "components/mgr/views/settings.tsx", lines: [
-              { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
+              { ref: "C2-ui1", line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: "C2-ui2", line: 2, text: '{E.nav("Sale channels")}' },
             ] },
-            { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
+            { path: "lib/channels.ts", lines: [{ ref: "C2-rule1", line: 1, text: "export const channelName = 'Sale channels';" }] },
           ]);
         }
         expect(JSON.stringify(remaining)).not.toMatch(/private|password|not-for-review/);
         writeFileSync(output, "");
         const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", {
           retry: true, ...((blocked || mixed) && problem),
-          refs: gap === "unsupported" && (outcome === "accepted" || outcome === "new correction") ? [1, 3] : undefined,
+          refs: gap === "unsupported" && (outcome === "accepted" || outcome === "new correction") ? ["C2-ui1", "C2-rule1"] : undefined,
         });
         expect(last.status, last.stderr).toBe(blocked ? 1 : 0);
         expect(existsSync(checklist)).toBe(false);

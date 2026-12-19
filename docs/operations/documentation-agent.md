@@ -231,10 +231,10 @@ The reviewer also reads relevant application tests. When a tracked test
 imports the cited screen or logic directly, the reviewer must quote a
 matching test assertion as well as the implementation. Before the first
 review, the checklist suggests tests linked to the guide section through
-its pages and their imports. The reviewer also gets up to four short
-implementation lines from those imports, matched to the individual claim.
-These can include rules with no direct test. A match is a lead, not an
-approval. The reviewer must cite the actual rule or read further.
+its pages and their imports. For each claim the reviewer can see up to
+four implementation lines, two rendering lines and two assertions from
+tests that import the suggested sources. A match is a lead, not an
+approval. The reviewer must check the rule, screen and test context.
 The retry also lists tests for the sources the reviewer cited. The summary
 separates newly verified behavior claims with test assertions from those
 without a direct test match. A match does not mean
@@ -243,26 +243,28 @@ every edge case is tested. The reviewer still judges relevance.
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. A verified change can still be incorrect. Publication
 requires every change to be verified and no corrections outstanding across
-the pass and its retry. An incomplete verdict or unsupported citation gets
-one read-only retry for just the affected claims. Even with matching
-citations, an incomplete claim needs a fresh verdict. Other verified
-claims keep their results. Retrying a failed batch does not spend this
-citation retry or a writer repair. The summary identifies each gap by number and
-lists the missing evidence, not the source or reviewer text. The private
-retry checklist keeps the initial implementation leads and adds excerpts
+the pass and its retries. An incomplete verdict or unsupported citation
+gets up to two read-only retries per proposal. Only unresolved claims
+repeat. The second retry reviews at most three claims at a time. It reports
+newly verified changes separately, then **Guide accuracy retry** reports
+the combined result. Neither retry spends a writer repair. Retrying a
+failed reviewer call is separate from both budgets.
+The summary identifies each gap by number and lists the missing evidence,
+not the source or reviewer text. The private retry checklist adds excerpts
 around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
 retry also looks for matching fields and states in TypeScript files imported
 by that screen. These are leads. The reviewer must still cite the rule that
 enforces the behavior as well as the screen. The reviewer selects a supplied
-line by its reference number or reads the source directly.
+line by its claim-specific reference or reads the source directly.
+For example, `C7-ui1`, `C7-rule1` and `C7-test1` identify the first screen,
+implementation and test excerpts for claim 7 in the current checklist.
 The verifier checks the returned checklist against its private copy and
 looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-A second incomplete verdict or evidence failure blocks that proposal.
-The retry does not spend a writer repair. If the review also confirmed a
+Unresolved evidence after both retries blocks publication. If the review also confirmed a
 factual error, the writer can still correct it within the existing repair
 limit. The writer never receives tentative corrections for unresolved
 passages. Without a confirmed error the run stops.

@@ -13,6 +13,7 @@ const checklist = ".docs-guide-review.json";
 const guidePath = /^content\/docs\/(staff|portal)-guide\.mdx$/;
 const renderer = /^(app|components)\/.+\.tsx$/;
 const logic = /^(?:(?:app|components|lib)\/.+\.ts|supabase\/migrations\/[^/]+\.sql)$/;
+const assertion = /^(?:(?:await |return )?(?:expect|assert)\s*[.(]|\.to[A-Z])/;
 const check = z.enum(["navigation", "behavior"]);
 type Check = z.infer<typeof check>;
 const risk = z.enum(["missing_data", "permissions", "configuration", "exception"]);
@@ -24,11 +25,11 @@ const counterexample = z.object({
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
   checks: z.array(check), counterexamples: z.array(counterexample),
-  evidence: z.array(z.union([z.strictObject({ ref: z.number().int() }), z.strictObject({ path: z.string(), quote: z.string() })])),
+  evidence: z.array(z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })])),
   correction: z.string(),
 })) });
 
-type SourceExcerpt = { path: string; lines: { ref: number; line: number; text: string }[]; testHints?: string[] };
+type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string }[]; testHints?: string[] };
 type Change = {
   id: number; path: string; checks?: Check[]; risks?: Risk[];
   readFirst?: SourceExcerpt[]; relatedTests?: string[];
@@ -133,8 +134,9 @@ function prepare(baseline: string) {
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const tree = stagedTree();
   const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
-  const hints = guideSectionHints(testImports());
-  const changes: (Claim & { implementations?: string[] })[] = [];
+  const tests = testImports();
+  const hints = guideSectionHints(tests);
+  const changes: (Claim & { sources?: string[] })[] = [];
   const keys: Plan["keys"] = [];
   const seen = new Map<string, number>();
   for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
@@ -151,9 +153,9 @@ function prepare(baseline: string) {
           const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
           if (!anchor) continue;
           const section = hints(path, anchor);
-          if (section.implementations.length) change.implementations ??= section.implementations;
+          if (section.sources.length) change.sources ??= section.sources;
           if (section.testHints.length) change.testHints ??= section.testHints;
-          if (change.implementations && change.testHints) break;
+          if (change.sources && change.testHints) break;
         }
         changes.push(change);
         // Never key by a model ID or new line number. A repair can renumber
@@ -181,11 +183,11 @@ function prepare(baseline: string) {
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
   const pending: Claim[] = [];
   let targets: ReturnType<typeof sourceTargets> | undefined;
-  for (const { implementations, ...claim } of changes) {
+  for (const { sources, ...claim } of changes) {
     if (previous.has(keys[claim.id - 1] ?? "")) continue;
-    if (implementations) {
-      targets ??= sourceTargets();
-      const readFirst = targets.initial(implementations, claim.diff);
+    if (sources) {
+      targets ??= sourceTargets(tests);
+      const readFirst = targets.initial(sources, claim);
       if (readFirst.length) claim.readFirst = readFirst;
     }
     pending.push(claim);
@@ -264,8 +266,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
         // A retry can't bypass the test check by dropping a source, or
         // substitute an old test when the new evidence has its own tests.
         if (!candidates.size) for (const test of relatedTests) candidates.add(test);
-        if (candidates.size && !sources.some((source, i) => candidates.has(source)
-          && /^(?:(?:await |return )?(?:expect|assert)\s*[.(]|\.to[A-Z])/.test(evidence[i].quote.trim()))) {
+        if (candidates.size && !sources.some((source, i) => candidates.has(source) && assertion.test(evidence[i].quote.trim()))) {
           missing.add("missing related test assertion");
         }
         if (row.counterexamples.some(item => item.outcome === "contradiction") && row.verdict !== "incorrect") {
@@ -325,6 +326,7 @@ function behaviorTargets(view: string, lines: string[], context: Set<number>, lo
     const specifier = line.match(/\bfrom\s+["']((?:@\/|\.\.?\/)[^"']+)["']/)?.[1];
     if (!specifier) continue;
     const path = `${importPath(view, specifier)}.ts`;
+    if (!logic.test(path)) continue;
     const source = load(path);
     if (!source) continue;
     const locations = new Set<number>();
@@ -348,12 +350,12 @@ function terms(text: string) {
 }
 
 // Never resolve a model path on disk. Both passes read regular staged source blobs.
-function sourceTargets() {
-  const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib"], { encoding: "utf8" });
+function sourceTargets(tests: ReturnType<typeof testImports>) {
+  const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib", "tests"], { encoding: "utf8" });
   const blobs = new Map<string, string>();
   for (const entry of index.split("\0")) {
-    const match = entry.match(/^100644 ([a-f0-9]+) 0\t((?:app|components|lib)\/.+\.tsx?)$/);
-    if (match && !/token|secret|credential|\/\.env|\.d\.ts$/i.test(match[2])) blobs.set(match[2], match[1]);
+    const match = entry.match(/^100644 ([a-f0-9]+) 0\t((?:(?:app|components|lib)\/.+|tests\/.+\.test)\.tsx?)$/);
+    if (match && !/token|secret|credential|\/\.|\/env[./]|\.d\.ts$/i.test(match[2])) blobs.set(match[2], match[1]);
   }
   const files = new Map<string, string[]>();
   function load(path: string) {
@@ -366,69 +368,95 @@ function sourceTargets() {
     }
     return lines;
   }
-  let ref = 0;
-  function select(targets: Map<string, Set<number>>): SourceExcerpt[] {
-    // Share the excerpt budget evenly, with unique references across batches.
-    const limit = ref + 10;
-    return Array.from(targets, ([path, context]) => {
-      const lines = files.get(path)!;
-      const selected: SourceExcerpt["lines"] = [];
+  function select(id: number, targets: Map<string, Set<number>>): SourceExcerpt[] {
+    const counts = { ui: 0, rule: 0, test: 0 };
+    const selected: SourceExcerpt[] = [];
+    let remaining = 10;
+    for (const [path, context] of targets) {
+      const source = files.get(path)!;
+      const kind = path.startsWith("tests/") ? "test" : renderer.test(path) ? "ui" : "rule";
+      const lines: SourceExcerpt["lines"] = [];
       for (const line of context) {
-        if (ref >= limit) break;
-        const text = lines[line - 1].trim();
+        if (!remaining) break;
+        const text = source[line - 1].trim();
         if (text.length < 8 || excerpt(text) !== text) continue;
-        selected.push({ ref: ++ref, line, text });
+        lines.push({ ref: `C${id}-${kind}${++counts[kind]}`, line, text });
+        remaining--;
       }
-      return { path, lines: selected };
-    });
+      if (lines.length) selected.push({ path, lines });
+    }
+    return selected;
   }
 
-  const rules = new Map<string, { line: number; words: Set<string> }[]>();
+  const candidatesByPath = new Map<string, { line: number; words: Set<string> }[]>();
   function candidates(path: string) {
-    const cached = rules.get(path);
+    const cached = candidatesByPath.get(path);
     if (cached) return cached;
     const lines = [];
     for (const [i, raw] of (load(path) ?? []).entries()) {
       const text = raw.trim();
       if (/^(?:import\b|(?:export )?(?:type|interface)\b|\/\/|\/\*|\*)/.test(text)) continue;
-      if (!/\b(?:if|return|throw)\b|[=?!]|&&|\|\|/.test(text) || text.length < 8 || excerpt(text) !== text) continue;
+      if (text.length < 8 || excerpt(text) !== text) continue;
+      if (path.startsWith("tests/")) {
+        if (!assertion.test(text)) continue;
+      } else if (renderer.test(path)) {
+        if (!/<[A-Za-z]|\bE\.|\b(?:label|title|children|href|disabled|placeholder)\s*[:=]/.test(text)) continue;
+      } else if (!/\b(?:if|return|throw)\b|[=?!]|&&|\|\|/.test(text)) continue;
       lines.push({ line: i + 1, words: terms(text) });
     }
-    rules.set(path, lines);
+    candidatesByPath.set(path, lines);
     return lines;
   }
 
-  function initial(paths: string[], diff: string[]) {
-    const words = terms(diff.slice(1).join(" "));
-    if (words.size < 2) return [];
+  function bestMatches(paths: Iterable<string>, words: Set<string>, limit: number) {
     const matches: { path: string; line: number; score: number }[] = [];
     for (const path of paths) {
-      for (const rule of candidates(path)) {
+      for (const candidate of candidates(path)) {
         let score = 0;
-        for (const word of rule.words) if (words.has(word)) score++;
-        if (score >= 2) matches.push({ path, line: rule.line, score });
+        for (const word of candidate.words) if (words.has(word)) score++;
+        if (score >= 2) matches.push({ path, line: candidate.line, score });
       }
     }
-    // Keep the checklist small and leave room for a second possible owner.
     const targets = new Map<string, Set<number>>();
     for (const { path, line } of matches.sort((a, b) => b.score - a.score)) {
       if (!targets.has(path) && targets.size === 2) continue;
       const lines = targets.get(path) ?? new Set<number>();
-      if (lines.size < 2) lines.add(line);
+      if (lines.size === 2) continue;
+      lines.add(line);
       targets.set(path, lines);
+      if (--limit === 0) break;
     }
-    return select(targets);
+    return targets;
   }
 
-  function retry(evidence: { path: string; quote: string }[], missing: string[], initial: SourceExcerpt[] = []) {
+  function relatedAssertions(paths: Iterable<string>, words: Set<string>) {
+    const related = new Set<string>();
+    for (const path of paths) {
+      for (const test of tests.get(path.replace(/\.tsx?$/, "")) ?? []) related.add(test);
+    }
+    return bestMatches(related, words, 2);
+  }
+
+  function initial(paths: string[], claim: Claim) {
+    const words = terms(claim.diff.slice(1).join(" "));
+    if (words.size < 2) return [];
+    const rules = bestMatches(paths.filter(path => logic.test(path)), words, 4);
+    const screens = bestMatches(paths.filter(path => renderer.test(path)), words, 2);
+    const sources = new Map([...rules, ...screens]);
+    const assertions = relatedAssertions(sources.keys(), words);
+    return select(claim.id, new Map([...sources, ...assertions]));
+  }
+
+  function retry(claim: Claim, evidence: { path: string; quote: string }[], missing: string[]) {
     const targets = new Map<string, Set<number>>();
-    // Keep the first pass's leads even when the reviewer cited only the UI.
-    // Re-read staged lines and assign fresh refs within the same ten-line cap.
-    for (const { path, lines } of initial) {
-      if (load(path)) targets.set(path, new Set(lines.map(item => item.line)));
+    // Restore the leads from the index. Never supply test setup or surrounding
+    // lines from a test path provided by the reviewer.
+    for (const { path, lines } of claim.readFirst ?? []) {
+      if (!path.startsWith("tests/") && load(path)) targets.set(path, new Set(lines.map(item => item.line)));
     }
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
+      if (source.startsWith("tests/")) continue;
       const lines = load(source);
       if (!lines) continue;
       const context = targets.get(source) ?? new Set<number>();
@@ -450,18 +478,19 @@ function sourceTargets() {
         }
       }
     }
-    return select(targets);
+    const assertions = relatedAssertions(targets.keys(), terms(claim.diff.slice(1).join(" ")));
+    return select(claim.id, new Map([...assertions, ...targets]));
   }
   return { initial, retry };
 }
 
 // Stay below a single Read's line and size limits even on excerpt-heavy retries.
-function* batches(changes: Claim[]) {
+function* batches(changes: Claim[], limit: number) {
   let batch: Claim[] = [];
   let bytes = 0;
   for (const change of changes) {
     const size = Buffer.byteLength(JSON.stringify([change], null, 2));
-    if (batch.length && (batch.length === 12 || bytes + size > 32_000)) {
+    if (batch.length && (batch.length === limit || bytes + size > 32_000)) {
       yield batch;
       batch = [];
       bytes = 0;
@@ -507,42 +536,60 @@ function verify(attempt: string, retry: boolean) {
   const total = retained + changes.length;
   const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
   const tests = testImports();
-  const remaining: Claim[] = [];
-  const gaps: string[] = [];
   let targets: ReturnType<typeof sourceTargets> | undefined;
-  let tested = 0, noDirectTest = 0, batchNumber = 0, corrections = 0;
-  const phase = `Guide review round ${Number(attempt) + 1}, ${retry ? "citation retry" : "initial pass"}`;
-  console.log(`${phase}: ${changes.length} pending, ${retained} retained`);
-  for (const batch of batches(changes)) {
-    const label = `${phase}, batch ${++batchNumber} (${batch.length} ${batch.length === 1 ? "claim" : "claims"})`;
-    console.log(label);
-    const result = reviewBatch(batch, label, schema, tests);
-    const supplied = batch.filter(change => change.readFirst?.length).length;
-    if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
-    findings.push(...result.findings);
-    corrections += result.findings.length;
-    tested += result.tested;
-    noDirectTest += result.noDirectTest;
-    for (const id of result.reusable) {
-      const key = keys[id - 1];
-      if (key) approved.push(key);
-    }
-    for (const change of batch) {
-      const gap = result.outstanding.get(change.id);
-      if (!gap) continue;
-      gaps.push(`Change ${change.id}: ${gap.missing.join(", ")}`);
-      if (retry) continue;
-      targets ??= sourceTargets();
-      const readFirst = targets.retry(gap.evidence, gap.missing, change.readFirst);
-      for (const file of readFirst) {
-        if (!logic.test(file.path)) continue;
-        const matches = tests.get(file.path.slice(0, -3));
-        if (matches) file.testHints = [...matches];
+  let tested = 0, noDirectTest = 0, batchNumber = 0;
+  const priorFindings = findings.length;
+
+  function assess(pending: Claim[], pass: "initial pass" | "citation retry" | "final citation retry") {
+    const final = pass === "final citation retry";
+    const remaining: (Claim & { missing: string[] })[] = [];
+    const phase = `Guide review round ${Number(attempt) + 1}, ${pass}`;
+    console.log(`${phase}: ${pending.length} pending, ${retained} retained`);
+    for (const batch of batches(pending, final ? 3 : 12)) {
+      const label = `${phase}, batch ${++batchNumber} (${batch.length} ${batch.length === 1 ? "claim" : "claims"})`;
+      console.log(label);
+      const result = reviewBatch(batch, label, schema, tests);
+      const supplied = batch.filter(change => change.readFirst?.length).length;
+      if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
+      findings.push(...result.findings);
+      tested += result.tested;
+      noDirectTest += result.noDirectTest;
+      for (const id of result.reusable) {
+        const key = keys[id - 1];
+        if (key) approved.push(key);
       }
-      remaining.push({ ...change, checks: gap.checks, missing: gap.missing, readFirst, relatedTests: gap.relatedTests });
+      for (const change of batch) {
+        const gap = result.outstanding.get(change.id);
+        if (!gap) continue;
+        const next = { ...change, checks: gap.checks, missing: gap.missing, relatedTests: gap.relatedTests };
+        if (!final) {
+          targets ??= sourceTargets(tests);
+          next.readFirst = targets.retry(change, gap.evidence, gap.missing);
+          for (const file of next.readFirst) {
+            if (!logic.test(file.path)) continue;
+            const matches = tests.get(file.path.slice(0, -3));
+            if (matches) file.testHints = [...matches];
+          }
+        }
+        remaining.push(next);
+      }
     }
+    if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
+    return remaining;
   }
-  if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
+
+  // Both read-only retries belong to the same staged proposal. Report their
+  // combined result once so the health dashboard counts each claim once.
+  let remaining = assess(changes, retry ? "citation retry" : "initial pass");
+  if (retry && remaining.length) {
+    const pending = remaining.length;
+    remaining = assess(remaining, "final citation retry");
+    const recovery = `Second citation retry: ${pending - remaining.length}/${pending} additional changes verified.`;
+    console.log(recovery);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
+  }
+  const gaps = remaining.map(change => `Change ${change.id}: ${change.missing.join(", ")}`);
+  const corrections = findings.length - priorFindings;
   const report = `Guide accuracy${retry ? " retry" : ""}: ${total - gaps.length}/${total} changes verified, ${corrections} corrections (attempt ${Number(attempt) + 1} of 3)`;
   const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
   const reuse = `Review batches: ${batchNumber}. Unchanged approvals retained: ${retained}.`;
@@ -550,7 +597,7 @@ function verify(attempt: string, retry: boolean) {
   console.log(coverage, reuse);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [report, coverage, reuse, ...gaps].join("  \n") + "\n\n");
 
-  if (remaining.length) {
+  if (!retry && remaining.length) {
     writeFileSync(planFile(), JSON.stringify({ ...plan, changes: remaining }));
     appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
     return;

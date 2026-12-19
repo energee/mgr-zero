@@ -138,7 +138,7 @@ describe("guide accuracy review", () => {
   });
 
   it("confines supplied evidence to the exact checklist read, change and source path", () => {
-    const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ ref: 1, line: 97, text: quote }] }] }, changes[1]];
+    const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ ref: "C1-ui1", line: 97, text: quote }] }] }, changes[1]];
     const input = JSON.stringify(retry, null, 2);
     function verify(text: string, path = renderer, citation = quote) {
       return accuracyFindings(retry, auditTranscript([
@@ -156,21 +156,23 @@ describe("guide accuracy review", () => {
 
   it("resolves only delivered line IDs for this change, requiring substantial rendering evidence", () => {
     const retry = changes.map((change, i) => ({ ...change, readFirst: [{ path: renderer, lines: [
-      { ref: i + 1, line: 97, text: quote }, { ref: i + 3, line: 98, text: "</div>" },
+      { ref: `C${i + 1}-ui1`, line: 97, text: quote }, { ref: `C${i + 1}-ui2`, line: 98, text: "</div>" },
     ] }] }));
     const input = JSON.stringify(retry, null, 2);
-    function reviewRefs(ref: number, content = input) {
+    function reviewRefs(ref: string, content = input) {
       const reviews = [{ ...row, verdict: "incorrect", correction: "Use Sales and fulfillment", evidence: [{ ref }] },
-        { ...other, evidence: [{ ref: 2 }] }];
+        { ...other, evidence: [{ ref: "C2-ui1" }] }];
       return accuracyFindings(retry, auditTranscript([
         ...read(".docs-guide-review.json", content), { ...result(), structured_output: { reviews } },
       ]), new Map());
     }
-    const verified = reviewRefs(1);
+    const verified = reviewRefs("C1-ui1");
     expect(verified.findings).toEqual([{ id: 1, path: guide, sources: [renderer], correction: "Use Sales and fulfillment" }]);
     expect(verified.selected).toBe(2);
-    for (const ref of [2, 3, 99]) expect(reviewRefs(ref).outstanding.has(1)).toBe(true);
-    expect(reviewRefs(1, input.slice(0, -10)).outstanding.size).toBe(2);
+    for (const ref of ["C2-ui1", "C1-ui2", "C1-rule1", "C1-test1", "97", "ui1"]) {
+      expect(reviewRefs(ref).outstanding.has(1)).toBe(true);
+    }
+    expect(reviewRefs("C1-ui1", input.slice(0, -10)).outstanding.size).toBe(2);
   });
 
   it("retains supported corrections but never combines partial evidence across changes", () => {
