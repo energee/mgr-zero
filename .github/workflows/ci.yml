@@ -57,7 +57,7 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/pr-directives.ts check
-      - run: bun install --frozen-lockfile
+      - run: bun run install:build
       # `supabase db push` refuses a migration older than the newest one hosted
       # applied; sixteen late 20260928* files blocked production deploys.
       # A pull request compares against its base (fetched by the full-depth
@@ -68,9 +68,13 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: bun scripts/check-migration-order.ts "$BASE"
+      # Build before installing local tools so missing Vercel dependencies fail here.
+      - run: bun run build
+        env:
+          VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD: "1"
+      - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bunx tsc --noEmit
-      - run: bun run build
 
   pure_tests:
     runs-on: ubuntu-latest
@@ -114,7 +118,7 @@ jobs:
         # Only ^x.y.z or x.y.z names one version; anything else (or a missing key)
         # fails here instead of letting setup-cli quietly install its default.
         run: |
-          version=$(node -p 'require("./package.json").devDependencies.supabase.replace(/^\^/, "")')
+          version=$(node -p 'require("./package.json").dependencies.supabase.replace(/^\^/, "")')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::package.json supabase must be ^x.y.z or x.y.z, got '$version'"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v1

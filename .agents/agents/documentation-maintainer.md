@@ -94,6 +94,19 @@ both labels there, not from another guide paragraph, a test name, or the
 destination page. Trace permissions, results and recovery to the code that
 enforces them. If you cannot verify a change, report the gap instead of guessing.
 
+A back link does not prove a route into a screen. Check the starting screen
+as the named role. For behavior, follow the control into the command and
+the rule that actually accepts, changes or returns the data. A help string
+or a status label can be misleading. Check whether defaults affect existing
+records, who can retry after recovery, what a date represents and whether
+a status applies to one line or a whole group. Write one behavioral claim
+per sentence. Try to disprove each one with missing data, a different role,
+independent configuration flags and recovery paths. Read related application
+tests for counterexamples. Check the inputs and actual assertions, not just
+test titles. Verify them against the current implementation before editing.
+Check the rest of the guide for the same task and reconcile conflicting
+instructions before adding a new section.
+
 Do not limit the review to the merged diff on weekly and manual audits.
 Compare the staff or portal guide against every route in your batch.
 Keep the master chooser linked to both. Remove

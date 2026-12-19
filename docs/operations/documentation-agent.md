@@ -20,11 +20,16 @@ the extra issue before retrying. Closing it alone does not remove its identity.
 
 ### Reading the report
 
-- **Critical** means an open P0. **Needs Attention** means an actionable
-  finding, a failed workflow or an overdue full audit. **Unknown** means
-  evidence is missing, skipped or incomplete. **Healthy** requires recent
-  successful full audits with no known actionable finding or current failure.
-  It describes the automation and tracked issues, not proof of correct prose.
+- **Documentation** tracks open content issues and broken route links.
+  **Critical** means an open P0. Other actionable gaps need attention.
+  Healthy requires recent verified guide and API audits. A failed, skipped,
+  missing or incomplete audit leaves documentation health unknown unless
+  there is already a known gap.
+- **Automation** separately flags open workflow alerts, current failures,
+  overdue audits and any full run that did not pass in the last seven days.
+  A successful audit does not erase earlier failures or close an alert.
+  The pipeline shows the latest check results. The linked history reads
+  left to right, oldest first. A publication check is not a merge.
 - The full audits are the weekly and manual guide and API runs on the
   default branch in the last 30 days. Daily triage never counts as a full
   audit. A pass requires a successful workflow, maintenance job, model step
@@ -38,12 +43,23 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   links to a real guide heading. A detail page can inherit a parent link.
   The two not-found handlers are not tasks. A missing link needs attention.
   Even 100% cannot tell you whether the instructions are complete.
+  The guide audit meters count historical comparisons and changed claims
+  with verified evidence, not the accuracy of every page. They use numeric
+  verifier summaries from the latest full guide job. Only the last review
+  round counts. A retry adds only its outstanding items. Missing, expired
+  or inconsistent evidence displays **Unknown**.
 - Historical coverage counts streams with at least one verified audit.
-  Reliability is verified full runs divided by attempts. The rolling
+  Reliability is verified full runs divided by finished full runs. Queued
+  and running audits show as pending and do not affect rates. The rolling
   windows use UTC. New counts issue creation; resolved counts explicit
   **Completed** events, not **Not planned** or disappearance. Reopens measure
   recurrence. Missing event history is unknown. Totals cover tracked tickets
   at their current severity, including documentation watchdog incidents (P2).
+  Severity bars show shares of all open tickets. New and resolved counts
+  share a scale across both windows. Recovery meters count full runs that
+  passed after a targeted retry or writer repair, divided by runs that
+  attempted that action. A run can use both. Multiple rounds count once.
+  Each GitHub run uses its latest attempt; manual reruns are not repairs.
 - **Pending documentation** links to drafts and open PRs. Review the
   affected documents and their diffs before merging. **Recent maintenance**
   shows merged guide, API and Dreaming PRs for at least seven days. **New**
@@ -99,8 +115,10 @@ stable to retain this bookmark across title changes.
   findings or close tickets.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
   even on unchanged `dev`. The guide writer splits the dashboard inventory
-  into sales, stock, production, administration and portal passes. They
-  share one proposal. Only the last pass integrates new documents.
+  into six passes. Sales checks customers, pricing and orders. Fulfillment
+  checks picking, deliveries and invoices in a separate pass. Stock,
+  production, administration and the portal follow. They share one proposal.
+  Only the last pass integrates new documents.
   Run either full pass now with **Actions → documentation agent** or
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
@@ -172,17 +190,62 @@ on the proposed merge.
 After those tests pass, a separate read-only Sonnet review at high effort
 checks only new guide changes against current implementation. The writer
 stays at medium effort. No changes means no extra review call. The reviewer
-must cover each changed passage, including deletions. For staff and portal
-instructions it must cite a rendering component. For navigation it checks
-both the parent heading and the control. The verifier matches quoted
-evidence to successful source reads. Missing, incomplete or unsupported
-reviews block publication; a successful review is not a guarantee of accuracy.
+must cover changes and deletions. Staff and portal guide sentences and
+separable clauses get their own review IDs, even in one paragraph, list step
+or table row. Each guide verdict needs rendering evidence. Explicit arrow
+paths trigger a navigation check. Conditions, absolute wording and retry
+instructions trigger behavior checks. The reviewer adds checks for other
+claims. Navigation needs distinct quotes for
+the starting screen and control. Behavior needs the enforcing logic as well
+as the screen. A retry keeps those requirements. The verifier checks source
+types and matches quotes to successful reads. A missing or unsupported
+review blocks publication. The reviewer still judges which checks apply and
+whether the evidence proves the claim, so read the proposed diff before merging.
 
-Check **Guide accuracy** in the run summary for reviewed changes and
-corrections per attempt. A factual discrepancy sends the writer private
+Every behavior claim needs a concrete counterexample check: what could
+make the statement false, and what happens in that case? The checklist
+flags missing data, permission differences and configuration combinations.
+A contradictory result requires a correction. An inconclusive result can't
+approve a claim.
+
+The reviewer also reads relevant application tests. When a tracked test
+imports the cited screen or logic directly, the reviewer must quote a
+matching test assertion as well as the implementation. The retry lists
+candidate tests. The summary separates verified behavior claims with test
+assertions from those without a direct test match. A match does not mean
+every edge case is tested. The reviewer still judges relevance.
+
+Check **Guide accuracy** in the run summary for verified changes and
+corrections per attempt. An incomplete verdict or unsupported citation gets
+one read-only retry for just the affected claims. Even with matching
+citations, an incomplete claim needs a fresh verdict. Other verified
+claims keep their results. A failed model call or a malformed review
+does not qualify for this retry. The summary identifies each gap by number and
+lists the missing evidence, not the source or reviewer text. The private
+retry checklist includes short excerpts from tracked implementation files
+around matching lines. When a behavior claim has only screen evidence, the
+retry also looks for matching fields and states in TypeScript files imported
+by that screen. These are leads. The reviewer must still cite the rule that
+enforces the behavior as well as the screen. The reviewer selects a supplied
+line by its reference number or reads the source directly.
+The verifier checks the returned checklist against its private copy and
+looks up the original path and quote for that change. A reference from
+another change is invalid. For other evidence the accuracy reviewer can
+locate files by name with Glob and read them with Read. It cannot use
+Grep because search snippets do not establish a verified file read.
+Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
+A second incomplete verdict or evidence failure blocks that proposal.
+The retry does not spend a writer repair. If the review also confirmed a
+factual error, the writer can still correct it within the existing repair
+limit. The writer never receives tentative corrections for unresolved
+passages. Without a confirmed error the run stops.
+
+A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
-checks that advice against the code. After each repair, tests run again and
-a fresh reviewer checks the revised diff before a patch can be created.
+checks that advice against the code. A guide repair that changes nothing
+stops the run. After a repair, tests run again and a fresh reviewer checks
+the entire revised diff, including previously unresolved passages, before
+a patch can be created.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names

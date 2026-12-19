@@ -40,6 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       "x-mgr-customer-id": membership.customerId,
     }),
     userId: identity.userId,
+    masquerade: identity.masquerade,
     breweryId: membership.breweryId,
     roles: ["customer"],
     customerId: membership.customerId,

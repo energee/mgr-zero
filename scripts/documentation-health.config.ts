@@ -10,6 +10,34 @@ export const auditSteps = {
   guides: ["Maintain customer documentation", "Verify full guide coverage", "Validate the generated guide"],
   api: ["Maintain the HTTP API reference", "Validate the maintained reference"],
 };
+export const historyChecks = ["Verify historical comparisons", "Verify historical retry"];
+export const accuracyChecks = [
+  ["Verify guide accuracy evidence", "Verify retried guide citations"],
+  ["Verify repaired guide accuracy evidence", "Verify retried repaired guide citations"],
+  ["Require final guide accuracy evidence", "Require verified final citations"],
+];
+export const guideAreas = ["sales", "fulfillment", "stock", "production", "administration", "portal"] as const;
+const coverageRetries = ["Retry outstanding historical comparisons", ...guideAreas.map(area => `Retry outstanding ${area} routes`)];
+const accuracyRetries = ["Retry unsupported guide citations", "Retry unsupported repaired guide citations", "Retry unsupported final guide citations"];
+export const targetedRetries = [...coverageRetries, ...accuracyRetries];
+export const auditStages = {
+  guides: {
+    label: "Guides",
+    coverage: [...historyChecks, ...coverageRetries, "Require historical audit success when sampled", ...auditSteps.guides.slice(0, 2),
+      ...guideAreas.map(area => `Verify ${area} retry`),
+      ...guideAreas.filter(area => area !== "portal").map(area => `Verify ${area} coverage`)],
+    validation: [auditSteps.guides[2], "Recheck the guide after repair", "Require a passing guide after the final repair"],
+    repair: ["Repair guide validation failures", "Repair guide validation failures one last time"],
+  },
+  api: {
+    label: "API",
+    coverage: [auditSteps.api[0]],
+    validation: [auditSteps.api[1], "Recheck the API reference after repair", "Require a passing reference after the final repair"],
+    repair: ["Repair API reference validation failures", "Repair API reference validation failures one last time"],
+  },
+};
+export const accuracySteps = [...accuracyChecks.flat(), ...accuracyRetries, "Independently review changed guide instructions",
+  "Review the repaired instructions from scratch", "Review the final instructions from scratch"];
 export const schedule = { dayUTC: 1, hourUTC: 10, staleDays: 9 };
 export const dailyTriageTitle = "Daily documentation triage";
 export const maintenanceBranches = new Map([
@@ -46,10 +74,19 @@ export const areas = new Map([
   ["integrations", "Integrations guide"], ["api", "HTTP API reference"], ["operations", "Runbooks"],
   ["readme", "README"], ["agents", "Agent documentation"],
 ]);
-export const trackedAlerts = new Map([
+const trackedAlerts = new Map([
   ["Doc agent failing: documentation agent", "Customer guides"],
+  ["Doc agent failing: Full guide audit", "Customer guides"],
+  ["Doc agent failing: Full API audit", "HTTP API reference"],
+  ["Doc agent failing: Daily documentation triage", "Documentation triage"],
   ["Doc agent failing: http api agent", "HTTP API reference"],
   ["Doc agent failing: Dreaming", "Agent documentation"],
   ["Dreaming stale: no dream on main for 3+ days", "Agent documentation"],
   ["Dreaming stale: no dream on dev for 3+ days", "Agent documentation"],
 ]);
+
+export function trackedAlertArea(title: string) {
+  if (/^Doc agent failing: Document changes from PR #\d+$/.test(title)) return "Customer guides";
+  if (/^Doc agent failing: Document API changes from PR #\d+$/.test(title)) return "HTTP API reference";
+  return trackedAlerts.get(title);
+}

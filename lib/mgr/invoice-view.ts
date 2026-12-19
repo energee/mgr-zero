@@ -139,26 +139,29 @@ export type InvoiceSnapshot = {
   localCreditCents: number;
 };
 
-/** The mappings an invoice still needs in `realm`. The invoice's one Fix mapping action
- *  leads to them (#1515), so a row carries no link of its own. `canMapBrewerywide`:
- *  the viewer is Admin, who alone maps the deposit and one-way fee items. */
+/** Required mappings for a new invoice or credit in the connected company.
+ * Admin maps the shared items; Sales can still repair the customer. */
 export function invoiceMappingRows(customer: { name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null,
-  lines: { id: string; kind: string; sku_id: string | null; description: string; skus: { name: string; qbo_item_id: string | null; qbo_realm_id: string | null } | null }[],
-  realm: string, depositItemId: string | null | undefined, canMapBrewerywide: boolean, oneWayFeeItemId?: string | null): InvoiceMappingView[] {
-  // Only the rows that need action: a healthy mapping is not listed.
+  lines: { kind: string }[], realm: string,
+  items: { beerSalesItemId?: string | null; depositItemId?: string | null; oneWayFeeItemId?: string | null },
+  canMapBrewerywide: boolean): InvoiceMappingView[] {
   const customerMapped = Boolean(customer?.qbo_customer_id && customer.qbo_realm_id === realm);
   const rows: InvoiceMappingView[] = customerMapped ? [] : [{ key: "customer", title: "Customer mapping", detail: "QuickBooks customer is missing", tone: "w", unavailable: !customer }];
-  const seen = new Set<string>();
-  for (const line of lines) {
-    if (line.kind !== "sku" || (line.skus?.qbo_item_id && line.skus.qbo_realm_id === realm)) continue;
-    const key = line.sku_id ?? line.id;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push({ key, title: line.skus?.name ?? line.description, detail: "QuickBooks item is missing", tone: "w", unavailable: !line.sku_id });
+  if (!items.beerSalesItemId && lines.some(line => line.kind === "sku")) {
+    rows.push({ key: "beer_sales", title: "Beer Sales mapping", detail: canMapBrewerywide
+      ? "Map Beer Sales in Accounting for all beer invoices and credits."
+      : "Ask an Admin to map Beer Sales in Accounting.", tone: "w", unavailable: !canMapBrewerywide });
   }
-  if (!depositItemId && lines.some(line => /keg_deposit/.test(line.kind))) rows.push({ key: "deposit", title: "Keg deposit mapping", detail: "QuickBooks deposit item is missing", tone: "w", unavailable: !canMapBrewerywide });
-  // The fee item is set beside the deposit item, in Accounting mappings.
-  if (!oneWayFeeItemId && lines.some(line => line.kind === "one_way_keg_fee")) rows.push({ key: "one_way_fee", title: "One-way keg fee mapping", detail: "QuickBooks one-way keg fee item is missing", tone: "w", unavailable: !canMapBrewerywide });
+  if (!items.depositItemId && lines.some(line => line.kind === "keg_deposit" || line.kind === "keg_deposit_refund")) {
+    rows.push({ key: "deposit", title: "Keg deposit mapping", detail: canMapBrewerywide
+      ? "QuickBooks deposit item is missing"
+      : "Ask an Admin to map the keg deposit item in Accounting.", tone: "w", unavailable: !canMapBrewerywide });
+  }
+  if (!items.oneWayFeeItemId && lines.some(line => line.kind === "one_way_keg_fee")) {
+    rows.push({ key: "one_way_fee", title: "One-way keg fee mapping", detail: canMapBrewerywide
+      ? "QuickBooks one-way keg fee item is missing"
+      : "Ask an Admin to map the one-way keg fee item in Accounting.", tone: "w", unavailable: !canMapBrewerywide });
+  }
   return rows;
 }
 

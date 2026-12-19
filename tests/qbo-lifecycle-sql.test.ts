@@ -21,6 +21,41 @@ import {
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 describe("QuickBooks durable lifecycle", () => {
+  it("protects provider-verified Beer Sales saves with service grants, current Admin membership, company identity and request replay", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const sales = await makeStaffCtx(brewery.id, "sales");
+    const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const connection = (await admin.from("qbo_connections").insert({
+      brewery_id: brewery.id, realm_id: `beer-${crypto.randomUUID()}`, state: "connected",
+    }).select("id").single().throwOnError()).data.id;
+    const request = crypto.randomUUID();
+    const args = { p_brewery: brewery.id, p_connection: connection, p_actor: owner.userId,
+      p_qbo_item_id: "beer", p_request_id: request, p_verified: true };
+    for (const actor of [sales, foreign]) {
+      expect((await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_actor: actor.userId })).error?.code).toBe("42501");
+    }
+    expect((await owner.db.rpc("set_qbo_beer_sales_mapping", args)).error?.code).toBe("42501");
+    expect(await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_verified: false })).toMatchObject({ data: null, error: null });
+    expect(await getQboHealth(owner)).toMatchObject({ beerSalesItemId: null });
+    expect((await rawDatabase(admin).rpc("set_qbo_beer_sales_mapping", { ...args, p_actor: null })).error?.code).toBe("42501");
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_qbo_item_id: " " })).error?.code).toBe("22023");
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_connection: crypto.randomUUID() })).error?.code).toBe("MG409");
+    const saved = await admin.rpc("set_qbo_beer_sales_mapping", args);
+    expect(saved).toMatchObject({ error: null, data: { connectionId: connection, qboItemId: "beer" } });
+    expect(await admin.rpc("set_qbo_beer_sales_mapping", args)).toMatchObject(saved);
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_qbo_item_id: "other" })).error?.code).toBe("MG409");
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_request_id: crypto.randomUUID(), p_qbo_item_id: "next" })).error).toBeNull();
+    expect(await admin.rpc("set_qbo_beer_sales_mapping", { ...args, p_verified: false })).toMatchObject(saved);
+    expect(await getQboHealth(owner)).toMatchObject({ beerSalesItemId: "next" });
+    expect((await admin.from("brewery_users").update({ roles: ["sales"] }).eq("brewery_id", brewery.id).eq("user_id", owner.userId)).error).toBeNull();
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", args)).error?.code).toBe("42501");
+    expect((await admin.from("brewery_users").update({ roles: ["admin"] }).eq("brewery_id", brewery.id).eq("user_id", owner.userId)).error).toBeNull();
+    expect((await admin.from("qbo_connections").update({ id: crypto.randomUUID(), realm_id: `replacement-${crypto.randomUUID()}`, qbo_beer_sales_item_id: null }).eq("id", connection)).error).toBeNull();
+    expect((await admin.rpc("set_qbo_beer_sales_mapping", args)).error?.code).toBe("MG409");
+    expect(await getQboHealth(owner)).toMatchObject({ beerSalesItemId: null });
+  });
+
   it("lets warehouse plus sales push and finalize, but rechecks sales membership before credential and finish writes", async () => {
     const brewery = await makeBrewery();
     const operator = await makeStaffCtx(brewery.id, ["warehouse", "sales"]);
@@ -31,13 +66,11 @@ describe("QuickBooks durable lifecycle", () => {
     const catalog = await seedCatalog(brewery.id);
     const realm = `multi-role-${crypto.randomUUID()}`;
     const connection = await admin.from("qbo_connections").insert({
-      brewery_id: brewery.id, realm_id: realm, state: "connected", credential_version: 1,
+      brewery_id: brewery.id, realm_id: realm, state: "connected", credential_version: 1, qbo_beer_sales_item_id: "item-multi",
     }).select("id").single();
     expect(connection.error).toBeNull();
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-multi", qbo_realm_id: realm })
       .eq("id", customer.customerId)).error).toBeNull();
-    expect((await admin.from("skus").update({ qbo_item_id: "item-multi", qbo_realm_id: realm })
-      .eq("id", catalog.skuId)).error).toBeNull();
     const invoice = await admin.from("invoices").insert({
       brewery_id: brewery.id, customer_id: customer.customerId, issued_on: "2026-10-16",
     }).select("id").single();
@@ -135,7 +168,6 @@ describe("QuickBooks durable lifecycle", () => {
     expect((await admin.from("breweries").update({ portal_fulfillment_location_id: source.id }).eq("id", brewery.id)).error).toBeNull();
     expect((await admin.from("locations").update({ address: "10 Brewery Rd, Town, PA 19000" }).eq("id", source.id)).error).toBeNull();
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-item", qbo_realm_id: realm }).eq("id", customer.customerId)).error).toBeNull();
-    expect((await admin.from("skus").update({ qbo_item_id: "beer-item", qbo_realm_id: realm }).eq("id", catalog.skuId)).error).toBeNull();
     const config = {
       clientId: "client-id", clientSecret: "client-secret",
       redirectUri: "https://mgr.test/api/integrations/qbo/oauth",
@@ -161,6 +193,7 @@ describe("QuickBooks durable lifecycle", () => {
     });
     expect((await admin.from("qbo_connections").select("granted_scopes").eq("brewery_id", brewery.id).single()).data?.granted_scopes)
       .toEqual(requestedScopes);
+    expect((await admin.from("qbo_connections").update({ qbo_beer_sales_item_id: "beer-item" }).eq("brewery_id", brewery.id)).error).toBeNull();
 
     const buyer = await makeCustomerUser(customer.customerId);
     const portalCtx = { db: await asUser(buyer.email), userId: buyer.id, breweryId: brewery.id,
@@ -386,7 +419,10 @@ describe("QuickBooks durable lifecycle", () => {
     const run = crypto.randomUUID();
     const oldConnection = await connect(`state-one-${run}`, `realm-one-${run}`);
     const health = await getQboHealth(ctx);
-    expect(health).toMatchObject({ connected: true, connectionId: oldConnection });
+    expect(health).toMatchObject({ connected: true, connectionId: oldConnection, beerSalesItemId: null });
+    expect((await admin.from("qbo_connections").update({ qbo_beer_sales_item_id: "beer-old" }).eq("id", oldConnection)).error).toBeNull();
+    expect(await connect(`state-same-${run}`, `realm-one-${run}`)).toBe(oldConnection);
+    expect(await getQboHealth(ctx)).toMatchObject({ beerSalesItemId: "beer-old" });
     expect(JSON.stringify(health)).not.toMatch(/access-|refresh-|token/i);
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-old" }).eq("id", customer.customerId)).error).toBeNull();
     expect((await admin.from("skus").update({ qbo_item_id: "item-old" }).eq("id", catalog.skuId)).error).toBeNull();
@@ -405,7 +441,9 @@ describe("QuickBooks durable lifecycle", () => {
     expect(sql(`select connection_id::text from private.portal_order_quotes where id='${retainedQuote}'`)).toEqual([oldConnection]);
     expect(sql(`select count(*) from public.qbo_connections where id='${oldConnection}'`)).toEqual(["0"]);
     expect((await admin.from("customers").select("qbo_customer_id").eq("id", customer.customerId).single()).data?.qbo_customer_id).toBeNull();
-    expect((await admin.from("skus").select("qbo_item_id").eq("id", catalog.skuId).single()).data?.qbo_item_id).toBeNull();
+    expect(await getQboHealth(ctx)).toMatchObject({ connectionId: newConnection, beerSalesItemId: null });
+    // Retired SKU columns are inert until separately approved data removal.
+    expect((await admin.from("skus").select("qbo_item_id").eq("id", catalog.skuId).single()).data?.qbo_item_id).toBe("item-old");
     expect((await admin.from("invoices").select("qbo_invoice_id").eq("brewery_id", brewery.id).single()).data?.qbo_invoice_id).toBeNull();
 
     const competingBrewery = await makeBrewery();
@@ -423,6 +461,7 @@ describe("QuickBooks durable lifecycle", () => {
     expect(stale).toMatchObject({ data: false, error: null });
     expect((await readVersionedIntegrationTokens(ctx, "qbo")).refreshToken).toBe(`refresh-realm-two-${run}`);
 
+    expect((await admin.from("qbo_connections").update({ qbo_beer_sales_item_id: "beer-current" }).eq("id", newConnection)).error).toBeNull();
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-current" }).eq("id", customer.customerId)).error).toBeNull();
     expect((await admin.from("skus").update({ qbo_item_id: "item-current" }).eq("id", catalog.skuId)).error).toBeNull();
     expect((await admin.from("invoices").update({
@@ -460,6 +499,7 @@ describe("QuickBooks durable lifecycle", () => {
     expect((await admin.from("qbo_connections").update({ state: "disconnected" }).eq("brewery_id", competingBrewery.id)).error).toBeNull();
     const newestConnection = await connect(`state-three-${run}`, `realm-two-${run}`);
     expect(newestConnection).toBe(newConnection);
+    expect(await getQboHealth(ctx)).toMatchObject({ beerSalesItemId: "beer-current" });
     expect((await admin.from("customers").select("qbo_customer_id").eq("id", customer.customerId).single()).data?.qbo_customer_id).toBe("customer-current");
     expect((await admin.from("skus").select("qbo_item_id").eq("id", catalog.skuId).single()).data?.qbo_item_id).toBe("item-current");
     expect((await admin.from("invoices").select("qbo_invoice_id,qbo_sync_status,qbo_tax_cents,qbo_total_cents,qbo_balance_cents").eq("brewery_id", brewery.id).single()).data)

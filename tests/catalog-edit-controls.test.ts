@@ -28,11 +28,10 @@ it("edits SKU facts with replay, conflict and duplicate UPC protection while pre
   const order = await runCommand("create_order", orderInput, ctx) as { order_id: string };
   const beforeLines = await admin.from("order_lines").select().eq("order_id", order.order_id);
   const movement = await runCommand("record_movement", { skuId: cat.skuId, locationId: loc.id, binId: loc.binId, type: "opening_balance", qty: 10 }, await makeStaffCtx(ctx.breweryId));
-  expect((await admin.from("skus").update({ qbo_item_id: "provider-identity" }).eq("id", cat.skuId)).error).toBeNull();
   const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
   const input = { skuId: cat.skuId, active: false, upc: " 012345678905 " };
   const saved = await runCommand("update_sku", input, ctx, execution);
-  expect(saved).toMatchObject({ id: cat.skuId, brand_id: cat.brandId, format_id: cat.formatId, active: false, upc: "012345678905", qbo_item_id: "provider-identity" });
+  expect(saved).toMatchObject({ id: cat.skuId, brand_id: cat.brandId, format_id: cat.formatId, active: false, upc: "012345678905" });
   expect(await runCommand("update_sku", input, ctx, execution)).toEqual(saved);
   await expect(runCommand("update_sku", { ...input, active: true }, ctx, execution)).rejects.toThrow(/different payload/);
   expect(await runCommand("portal_catalog", {}, buyer)).toEqual([]);

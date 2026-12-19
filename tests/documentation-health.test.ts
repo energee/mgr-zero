@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditResult, isFullAudit, renderHealth, type Evidence, type Maintenance, type Ticket } from "../scripts/documentation-health";
+import { auditResult, guideCounts, isFullAudit, renderHealth, type Evidence, type Maintenance, type Ticket } from "../scripts/documentation-health";
 
 const now = Date.parse("2026-12-17T10:00:00Z");
 const yesterday = "2026-12-16T00:00:00Z";
@@ -10,7 +10,7 @@ function evidence(): Evidence {
     repo: "org/project", now, tickets: [], maintenance: [],
     coverage: [{ route: "/orders", href: "/docs/staff-guide#orders", covered: true }],
     runs: { guides: run, api: run, dreaming: run, watch: run },
-    audits: ["guides", "api"].map(source => ({ ...run, source, result: "verified" as const })),
+    audits: (["guides", "api"] as const).map(source => ({ ...run, source, result: "verified" as const })),
   };
 }
 function maintenance(number: number, state: "OPEN" | "MERGED" = "MERGED"): Maintenance {
@@ -34,7 +34,7 @@ describe("documentation health", () => {
     const report = renderHealth(data);
     const audits = report.split("## Workflow status")[0];
     expect(audits).not.toContain("/actions/runs/99");
-    expect(audits).toContain("| 7 days | 0 | 0 | 0 | 2/2 | 2/2 |");
+    expect(audits).toContain("| 7 days | 2/2 | `██████████` **100%** · 2/2 |");
     expect(report.split("## Workflow status")[1]).toContain("/actions/runs/99");
     data.audits = [{ ...triage, source: "guides", result: "verified" }];
     expect(renderHealth(data)).toContain("**Unknown**");
@@ -47,8 +47,8 @@ describe("documentation health", () => {
       { route: "/new-screen", href: undefined, covered: false });
     const report = renderHealth(data);
     expect(report).toContain("**2 outstanding missing or customer-visible documentation gaps**");
-    expect(report).toContain("| Staff | 1/2 | 50% |");
-    expect(report).toContain("| Portal | 0/1 | 0% |");
+    expect(report).toContain("| Staff routes linked | `█████░░░░░` **50%** · 1/2 |");
+    expect(report).toContain("| Portal routes linked | `░░░░░░░░░░` **0%** · 0/1 |");
     expect(report).toContain("`/portal/orders/[id]` | Broken guide target");
     expect(report).toContain("`/new-screen` | Unmapped route");
     expect(report).toContain("Verified task completeness: **Unknown**");
@@ -134,6 +134,7 @@ describe("documentation health", () => {
     data.audits.push({ ...run, id: 90, source: "guides", result: "failed", head_sha: "b".repeat(40), created_at: "2026-12-17T04:00:00Z" });
     const report = renderHealth(data);
     expect(report).toContain("**Needs Attention**");
+    expect(report).toContain("**Documentation** · **Unknown** · The latest full audit failed");
     expect(report).toContain("/actions/runs/90");
     expect(report).toContain(`/commit/${run.head_sha}`);
     expect(report).not.toContain("/commit/bbbbb");
@@ -167,9 +168,10 @@ describe("documentation health", () => {
     const report = renderHealth(data);
     expect(report).toContain("**Critical**");
     expect(report).toContain("/issues/8");
-    expect(report.indexOf("/issues/8")).toBeLessThan(report.indexOf("/issues/10"));
-    expect(report.indexOf("/issues/10")).toBeLessThan(report.indexOf("/issues/7"));
-    expect(report).toMatch(/P0 .*\| 1 \| 1 \| 0 \| 1 \|/);
+    const outstanding = report.split("## Outstanding issues")[1];
+    expect(outstanding.indexOf("/issues/8")).toBeLessThan(outstanding.indexOf("/issues/10"));
+    expect(outstanding.indexOf("/issues/10")).toBeLessThan(outstanding.indexOf("/issues/7"));
+    expect(report).toMatch(/P0 .*33%.*1\/3 \| 1 \| 0 \| 1 \|/);
     expect(report).not.toContain("steal-secrets");
   });
 
@@ -185,10 +187,141 @@ describe("documentation health", () => {
     recurring.timelineItems.nodes.push({ __typename: "ReopenedEvent", createdAt: yesterday });
     data.tickets = [fixed, dismissed, recurring];
     const report = renderHealth(data);
-    expect(report).toMatch(/P2 .*\| 0 \| 2 \| 1 \| 0 \|/);
+    expect(report).toMatch(/P2 .*0\/1 \| 2 \| 1 \| 0 \|/);
+    expect(report).toContain("| 7 days | `██████████` 3 | `████` 1 | 1 |");
     expect(report).toContain("/issues/23");
     expect(report).toContain("Reopened");
     expect(report).not.toContain("/issues/22");
+  });
+
+  it("separates current documentation from open workflow alerts and recent failed runs", () => {
+    const data = evidence();
+    data.tickets = [issue(2146, "Doc agent failing: Full guide audit")];
+    const report = renderHealth(data);
+    expect(report).toContain("**Documentation** · **Healthy**");
+    expect(report).toContain("**Automation** · **Needs Attention**");
+    expect(report).toContain("P2 [#2146]");
+    data.tickets = [];
+    data.audits.push({ ...run, source: "guides", result: "failed", id: 11, created_at: "2026-12-15T09:00:00Z" });
+    const historical = renderHealth(data);
+    expect(historical).toContain("**Automation** · **Needs Attention**");
+    expect(historical).toContain("**67%** · 2/3");
+    expect(historical.indexOf("[failed](")).toBeLessThan(historical.indexOf("[verified]("));
+  });
+
+  it("retains open PR workflow alerts after a later success without exposing arbitrary titles", () => {
+    const data = evidence();
+    data.tickets = [
+      issue(81, "Doc agent failing: Document changes from PR #123"),
+      issue(82, "Doc agent failing: Document API changes from PR #124"),
+      issue(83, "Doc agent failing: Document changes from PR #125 @other"),
+    ];
+    const report = renderHealth(data);
+    expect(report).toContain("**Automation** · **Needs Attention**");
+    expect(report).toContain("/issues/81) | Investigate failed workflow | Customer guides");
+    expect(report).toContain("/issues/82) | Investigate failed workflow | HTTP API reference");
+    expect(report).not.toMatch(/issues\/83|@other/);
+  });
+
+  it.each([
+    ["sales and accuracy", ["Retry outstanding sales routes", "Retry unsupported guide citations"]],
+    ["fulfillment", ["Retry outstanding fulfillment routes"]],
+  ] as const)("counts recovered runs rather than retries for %s and includes failed repairs", (_, retries) => {
+    const data = evidence();
+    const ok = (name: string) => ({ name, conclusion: "success" });
+    const steps = ["Verify full guide coverage", "Validate the generated guide", "Verify guide accuracy evidence",
+      ...retries, "Repair guide validation failures",
+      "Repair guide validation failures one last time"].map(ok);
+    data.audits[0].jobs = [{ ...ok("maintain"), steps }, ok("publish")];
+    data.audits[1].jobs = [{ ...ok("maintain"), steps: [{ name: "Repair API reference validation failures", conclusion: "skipped" }] }];
+    data.audits.push({ ...run, source: "api", result: "failed", id: 12, created_at: "2026-12-06T00:00:00Z",
+      jobs: [{ name: "maintain", conclusion: "failure", steps: [{ name: "Repair API reference validation failures", conclusion: "failure" }] }] });
+    const report = renderHealth(data);
+    expect(report).toContain("| Writer repairs | 2 · Verified | — |");
+    expect(report).toContain("| PR publication | Passed | — |");
+    const recovery = report.split("Passed after targeted retry")[1];
+    expect(recovery).toMatch(/7 days .*1\/1 .*1\/1/);
+    expect(recovery).toMatch(/30 days .*1\/1 .*1\/2/);
+    expect(renderHealth(evidence())).toContain("| 7 days | Insufficient Data | Insufficient Data |");
+  });
+
+  it.each(["queued", "in_progress"])("leaves a %s audit out of reliability and recovery until it finishes", status => {
+    const data = evidence();
+    data.audits.push({ ...run, source: "guides", id: 92, created_at: "2026-12-17T09:30:00Z",
+      status, conclusion: null, result: "incomplete", jobs: [{ name: "maintain", conclusion: null, steps: [
+        { name: "Retry outstanding sales routes", conclusion: "success" },
+        { name: "Repair guide validation failures", conclusion: null },
+      ] }] });
+    const report = renderHealth(data);
+    expect(report).toContain("[pending](https://github.com/org/project/actions/runs/92");
+    expect(report).toContain("09:30 UTC · pending]");
+    for (const days of [7, 30]) {
+      expect(report).toContain(`| ${days} days | 2/2 | \`██████████\` **100%** · 2/2 |`);
+      expect(report).toContain(`| ${days} days | Insufficient Data | Insufficient Data |`);
+    }
+  });
+
+  it.each(["Verify fulfillment coverage", "Verify fulfillment retry", "Verify administration retry"])("reports a failure in %s after earlier coverage checks succeeded", step => {
+    const data = evidence();
+    data.audits[0].result = "failed";
+    data.audits[0].jobs = [{ name: "maintain", conclusion: "failure", steps: [
+      { name: "Verify sales coverage", conclusion: "success" },
+      { name: step, conclusion: "failure" },
+      { name: "Verify full guide coverage", conclusion: "skipped" },
+    ] }];
+    const report = renderHealth(data);
+    expect(report).toContain("| Audit | **Failed** | — |");
+    expect(report).toContain("| PR publication | — | — |");
+  });
+
+  it("adds only outstanding comparisons and uses the final accuracy round without copying log text", () => {
+    const records = [
+      ["Verify historical comparisons", "Historical audit: reviewed 2/3 · findings 0 private"],
+      ["Verify historical retry", "Historical audit: reviewed 1/1 · findings 0 private"],
+      ["Verify guide accuracy evidence", "Guide accuracy: 1/6 changes verified, 2 corrections (attempt 1 of 3)"],
+      ["Verify repaired guide accuracy evidence", "Guide accuracy: 3/5 changes verified, 0 corrections (attempt 2 of 3)"],
+      ["Verify retried repaired guide citations", "Guide accuracy retry: 1/2 changes verified, 0 corrections (attempt 2 of 3)"],
+      ["Untrusted reviewer", "Historical audit: reviewed 77/77 · findings 0"],
+    ];
+    const steps = records.map(([name]) => ({ name, conclusion: "success" }));
+    const log = records.map(([name, text]) => `maintain\t${name}\t2026-12-16T00:00:01.000Z ${text}`).join("\n");
+    const report = renderHealth({ ...evidence(), guideCounts: guideCounts(steps, log) });
+    expect(report).toContain("**100%** · 3/3");
+    expect(report).toContain("**80%** · 4/5");
+    expect(report).not.toMatch(/private|77\/77/);
+    expect(guideCounts(steps, log.replace("1/2 changes", "1/4 changes")).accuracy).toBeUndefined();
+    expect(guideCounts(steps, log.replace("2/3", "7/3")).history).toBeUndefined();
+    expect(guideCounts(steps, `${log}\n${log}`).accuracy).toBeUndefined();
+    expect(guideCounts(steps, "").history).toBeUndefined();
+  });
+
+  it("matches unlabeled GitHub CLI records only to the verifier's execution window", () => {
+    const steps = [
+      ["Verify historical comparisons", "23:44:37"],
+      ["Verify historical retry", "23:45:12"],
+      ["Verify guide accuracy evidence", "23:51:07"],
+      ["Require final guide accuracy evidence", "23:57:20"],
+    ].map(([name, time]) => ({
+      name, conclusion: "success", started_at: `2026-12-17T${time}Z`, completed_at: `2026-12-17T${time}Z`,
+    }));
+    const log = [
+      "23:44:25Z Historical audit: reviewed 66/66 · findings 0",
+      "23:44:37.1032653Z Historical audit: reviewed 2/3 · findings 0",
+      "23:45:12Z Historical audit: reviewed 1/1 · findings 0",
+      "23:51:07Z Guide accuracy: 9/10 changes verified, 1 corrections (attempt 1 of 3)",
+      "23:57:20.1850725Z Guide accuracy: 10/10 changes verified, 0 corrections (attempt 3 of 3)",
+    ].map(line => `maintain\tUNKNOWN STEP\t2026-12-17T${line}`).join("\n");
+    expect(guideCounts(steps, log)).toEqual({ history: [3, 3], accuracy: [10, 10] });
+    expect(guideCounts(steps, log.replace("23:57:20", "23:57:21")).accuracy).toBeUndefined();
+    expect(guideCounts(steps, log.replace("attempt 3", "attempt 2")).accuracy).toBeUndefined();
+    steps[0].completed_at = steps[1].started_at;
+    expect(guideCounts(steps, log).history).toBeUndefined();
+  });
+
+  it("leaves partial timelines unknown instead of drawing a zero or guessed closure count", () => {
+    const ticket = issue(81, "Docs gap: missing / staff [P1]");
+    ticket.timelineItems = { nodes: [{ __typename: "ReopenedEvent", createdAt: yesterday }], pageInfo: { hasPreviousPage: true } };
+    expect(renderHealth({ ...evidence(), tickets: [ticket] })).toContain("| 30 days | `██████████` 1 | Unknown | Unknown |");
   });
 
   it("retains a week of maintenance across refreshes but flags only newly merged work", () => {

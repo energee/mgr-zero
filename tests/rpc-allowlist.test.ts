@@ -7,6 +7,10 @@ import { sql } from "./helpers";
 const AUTHENTICATED_RPCS = [
   "add_business_days(date,integer)",
   "agent_session_is_live()",
+  "audit_masquerade_command(text,uuid,uuid)",
+  "current_masquerade()",
+  "end_masquerade(text)",
+  "search_masquerade_users(text)",
   "consume_command_admission()",
   "get_beer_overview_aggregates(uuid)",
   "get_keg_report_aging(uuid)",
@@ -87,7 +91,6 @@ const AUTHENTICATED_RPCS = [
   "begin_qbo_invoice_sync(uuid,uuid)",
   "get_qbo_sync_status(uuid)",
   "set_qbo_customer_mapping(uuid,uuid,text,uuid)",
-  "set_qbo_item_mapping(uuid,uuid,text,uuid)",
   "set_qbo_deposit_mapping(uuid,text,uuid)",
   "set_qbo_one_way_fee_mapping(uuid,text,uuid)",
   "set_qbo_push_defaults(uuid,boolean,boolean,uuid)",
@@ -96,7 +99,7 @@ const AUTHENTICATED_RPCS = [
   "void_invoice_payment(uuid,uuid,text,uuid)",
   "invoice_has_unpaid_balance(invoices)",
   "invoice_push_facts(uuid,uuid[])",
-  "start_qbo_push(uuid,uuid,text,uuid)",
+  "start_qbo_push(uuid,uuid,text,uuid,jsonb,boolean)",
   "set_qbo_vendor_mapping(uuid,uuid,text,uuid)",
   "set_qbo_purchase_account(uuid,text,uuid)",
   "start_qbo_receipt_bill(uuid,uuid,uuid,text)",
@@ -288,6 +291,14 @@ const AUTHENTICATED_RPCS = [
   "upsert_vessel(uuid,uuid,text,vessel_kind,numeric,uuid)",
   "upsert_water_profile(uuid,uuid,text,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,text,uuid)",
 ];
+
+it("allows only the service owner to save provider-verified Beer Sales mappings", () => {
+  expect(sql(`select r.role from pg_proc p
+    cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+    where p.oid='public.set_qbo_beer_sales_mapping(uuid,uuid,uuid,text,uuid,boolean)'::regprocedure
+      and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["service_role"]);
+  expect(sql(`select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='set_qbo_item_mapping'`)).toEqual(["0"]);
+});
 
 describe("authenticated RPC allowlist", () => {
   it("matches the public functions authenticated can execute", () => {

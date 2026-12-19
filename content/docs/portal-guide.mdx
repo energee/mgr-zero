@@ -77,7 +77,7 @@ These choices are kept with your unsaved cart in this browser. A draft opened fr
 
 **Fill the pallet.** On Pre-order, each ship date with something in your order and room left on its pallets has a **Fill the pallet** button. It tops up the beers already in that date's order, a unit at a time and evenly for their size, until one more of anything would need another pallet or pass your limit on a batch. A package marked **few left** is left as you entered it. It never adds a beer you did not choose, and it does not add to stock beer you shipped with that date. Check the numbers before you review; the brewery still confirms what is available.
 
-If QuickBooks needs to renew its authorization during review, MGR renews it and retries tax once automatically. If tax calculation remains unavailable, you can still place the order with **Tax pending**; the invoice supplies the final tax.
+If QuickBooks needs to renew its authorization during review, MGR renews it and retries tax once automatically. If tax calculation remains unavailable, you can still place the order with **Tax pending**; the invoice supplies the final tax. If the brewery changes its accounting setup before you submit, review the updated order again.
 
 For stock beer without a requested date, the QuickBooks tax estimate uses today in the brewery's time zone. A requested date is used as entered.
 
@@ -140,7 +140,7 @@ Order history adds the individual line amounts rounded to cents. After shipment,
 
 When the brewery confirms your order, MGR queues an email to each buyer linked to your customer account. Email delivery depends on the brewery's sending setup and may be delayed or blocked. Check the order here for its current status; an email reflects the details when it was confirmed.
 
-Order history shows up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest orders. Select a page number to jump directly there, or **Previous** and **Next** to move one page. An ellipsis marks skipped page numbers. Paging keeps the chosen page size.
+Order history shows up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest orders. Select a page number to jump directly there, or **Previous** and **Next** to move one page. An ellipsis marks skipped page numbers. Paging keeps the chosen page size. A page number past the last page says **No orders on this page**: use **Previous** or pick a lower page number.
 
 **Order history** lists your newest orders first with their status. An open order shows its date. Until the brewery confirms the order, the date is your request, such as **Placed · requested Sep 10, 2026**. After the brewery confirms, it says when the order ships, such as **Confirmed · ships Sep 10, 2026**. A placed order with a pre-order package reads **Pre-order: may change until the brewery confirms · requested Dec 4, 2026**, on both Order history and the order page. A shipped order says the day it shipped, such as **Shipped Oct 30, 2026**, in the brewery's time zone; a short shipment adds what was short, such as **Shipped Oct 30, 2026 · adjusted · 2 cases short**. A cancelled order says only **Cancelled**. Order detail shows the same status line, with the day that order's shipment left. Select an order number to see ship-to, PO, note, each line's ordered and shipped quantities and amount, and the linked invoice. Lines are grouped under each beer, with the same heading as Shop (its label picture and other name when there are, and the same beer details on tap), each line named by its package. Invoice lines are named by beer and package, with the beer's other name in small text under it.
 
@@ -150,9 +150,11 @@ If you refuse some or all of the beer at delivery, the order shows each affected
 
 ## Invoices and credits [#invoices]
 
+On a QuickBooks invoice, several beers can appear under **Beer Sales**. Use each line's description, quantity and price to check the delivery. A payment applies to the invoice as a whole.
+
 A credit balance is money in your favor, not an amount to pay. A credit memo removed during reconciliation is no longer available. Ask the brewery about a discrepancy before paying.
 
-Invoice history uses the same **Rows per page**, numbered pages, **Previous**, and **Next** controls to reach invoices and credits. It defaults to 50 records per page; changing the page size returns to page **1**, the newest invoices and credits. Orders and invoices keep their own page sizes.
+Invoice history uses the same **Rows per page**, numbered pages, **Previous**, and **Next** controls to reach invoices and credits. It defaults to 50 records per page; changing the page size returns to page **1**, the newest invoices and credits. Orders and invoices keep their own page sizes. A page number past the last page says **No invoices on this page**: use **Previous** or pick a lower page number.
 
 **Paid** is a payment status, not a settlement date. MGR does not supply an actual payment date for one or multiple payments. After a partial payment, the remaining balance is still due. When payments and credits recorded in MGR together cover the invoice, you see **Paid**. A credit-only closure is **Settled**, not **Paid**, including when the brewery records a full credit without QuickBooks. The invoice list, invoice detail, and linked order all show **Settled** for that closure. MGR does not display a settlement date.
 
@@ -175,11 +177,19 @@ To ask about a line, a total, or a payment, open the invoice or credit memo, eve
 
 ## Account [#account]
 
+If you belong to several customer accounts, open **Me**, pick one under **Customer account** and select **Switch account**. The picker only shows when your login has more than one account. Only the platform operator can act as another person. If the platform operator opens your account to help with a problem, anything they do is real, uses your permissions and is recorded against both of you. They can't change your password. Sessions last up to 30 minutes.
+
 Your portal access covers your linked customer accounts and their priced catalog.
 Internal accounting identifiers, tax classifications, licenses, payment terms,
 and the brewery's full price grid are not available to buyer logins.
 
-**Account** is titled with the customer name on this login and shows each ship-to with its city and state and a default label when designated, the line **You · buyer** for this login, and any keg deposits the brewery holds for you; a keg deposit refund credit memo lowers that amount, and a voided or written-off invoice no longer counts toward it. Other people on the account are never listed. Open **Me** to sign out. There is no portal control to add ship-tos or change the account name; contact the brewery.
+**Account** shows the customer name for this login. Each ship-to shows its label. A tag marks the default delivery address, for example **Main ship-to · default**. Below the label, you'll see the city and state when available, plus the country for addresses outside the US.
+
+Your row reads **You · buyer**, **this login**, **active**. Other people on the account are never listed. Open **Me** to sign out.
+
+**Keg deposits held** shows the amount and count for each size with kegs on deposit. For example, `4 × half_bbl` means four half-barrel kegs. You may also see `quarter_bbl` or `sixth_bbl`. A keg deposit refund credit memo lowers the amount. A voided or written-off invoice no longer counts toward it.
+
+Contact the brewery to add a ship-to or change the account name. If the note at the bottom asks you to set up shipping or add a delivery address, contact the brewery before placing an order.
 
 ## Errors and current limits [#help]
 

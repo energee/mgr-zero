@@ -16,6 +16,9 @@ const integrationCommands: Record<string, StaffRole[]> = {
   connect_qbo: ["admin"],
   disconnect_qbo: ["admin"],
   get_qbo_connection: ["admin", "sales"],
+  list_qbo_items: ["admin", "sales"],
+  get_qbo_invoice_tax: ["admin", "sales"],
+  set_qbo_beer_sales_mapping: ["admin"],
   push_invoice_to_qbo: ["admin", "sales"],
   sync_qbo_payments: ["admin", "sales"],
   connect_square: ["admin"],
@@ -52,7 +55,7 @@ describe("integration command registration", () => {
     for (const name of ["get_qbo_connection", "push_invoice_to_qbo", "sync_qbo_payments"]) {
       expect(canRun(salesWarehouse, name), name).toBe(true);
     }
-    for (const name of ["connect_qbo", "disconnect_qbo", "connect_square", "sync_square_sales"]) {
+    for (const name of ["connect_qbo", "disconnect_qbo", "set_qbo_beer_sales_mapping", "connect_square", "sync_square_sales"]) {
       expect(canRun(salesWarehouse, name), name).toBe(false);
       expect(canRun(ctxFor("warehouse", "admin"), name), name).toBe(true);
     }
@@ -65,6 +68,19 @@ describe("integration command registration", () => {
     // registered input is an object schema, so parsing must fail before any
     // handler (and any outbound provider call) runs.
     for (const garbage of ["", "nope", 7, null, []]) expect(schema.safeParse(garbage).success, `${name} accepted ${JSON.stringify(garbage)}`).toBe(false);
+  });
+
+  it("requires the selected company and a nonblank Beer Sales item", () => {
+    const schema = getCommandDefinition("set_qbo_beer_sales_mapping")!.input;
+    const connectionId = "33333333-3333-4333-8333-333333333333";
+    for (const input of [{}, { qboItemId: "1" }, { connectionId, qboItemId: " " }, { connectionId: "other", qboItemId: "1" }]) {
+      expect(schema.safeParse(input).success).toBe(false);
+    }
+    expect(schema.parse({ connectionId, qboItemId: " 19 " })).toEqual({ connectionId, qboItemId: "19" });
+    const picker = getCommandDefinition("list_qbo_items")!.input;
+    expect(picker.parse({ beerSales: true })).toEqual({ beerSales: true });
+    expect(picker.parse({})).toEqual({});
+    expect(picker.safeParse({ beerSales: "yes" }).success).toBe(false);
   });
 
   it.each(["disconnect_qbo", "disconnect_square"])("%s requires a connectionId", (name) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compare, describe as summarize } from '../scripts/dreaming/agreement.mjs';
+import { advance } from '../scripts/dreaming/ledger.mjs';
 
 const plan = { targets: ['src/total.js'], blobs: { 'src/total.js': 'a'.repeat(40) }, rule: '' };
 
@@ -15,6 +16,42 @@ function assessedPairs(a = [finding()], b = [finding()]) {
 }
 
 describe('blind audit agreement', () => {
+  it('requires three distinct comparable blind confirmations before offering an issue', () => {
+    const run = (runNumber: number, previous?: unknown, rule = '') =>
+      compare(assessedPairs(), { ...plan, runNumber, rule }, previous);
+    const eligible = (result: { findings: unknown[] }, approved = ['CON-002']) =>
+      advance({ ...plan, date: '2026-12-17' }, result.findings, { records: [], coverage: {} }, {}, approved).eligible;
+    const first = run(11);
+    const retry = run(11, first.comparison);
+    const other = run(12, retry.comparison, 'CON-002');
+    const second = run(13, other.comparison);
+    const third = run(14, second.comparison);
+    for (const result of [first, retry, other, second]) expect(eligible(result)).toEqual([]);
+    expect(eligible(third)).toMatchObject([{ id: 'a', streak: 3 }]);
+    expect(eligible(third, [])).toEqual([]);
+    expect(summarize(third.stats)).toContain('1 at 3/3');
+    expect(run(15, third.comparison).stats.persistence).toEqual([0, 0, 1]);
+    expect(() => run(12, third.comparison)).toThrow('stale audit run');
+    const legacy = { version: 1, history: third.comparison.history.map(entry =>
+      ({ key: entry.key, rows: entry.rows?.map((row: unknown[]) => row.slice(0, 2)) })) };
+    expect(run(15, legacy).stats.persistence).toEqual([1, 0, 0]);
+  });
+
+  it('breaks persistence on a miss, conflicting or weak review, changed severity or changed source', () => {
+    const first = compare(assessedPairs(), { ...plan, runNumber: 1 });
+    const second = compare(assessedPairs(), { ...plan, runNumber: 2 }, first.comparison);
+    const weak = finding('a', { confidence: 'C2' });
+    const changed = finding('a', { severity: 'P1' });
+    for (const pairs of [[], assessedPairs([finding()], []), assessedPairs([weak]), assessedPairs([changed]),
+      assessedPairs([changed], [changed]), [[[finding()], []], [[], [finding()]]]]) {
+      const interrupted = compare(pairs, { ...plan, runNumber: 3 }, second.comparison);
+      expect(interrupted.stats.persistence[2]).toBe(0);
+      expect(compare(assessedPairs(), { ...plan, runNumber: 4 }, interrupted.comparison).stats.persistence).toEqual([1, 0, 0]);
+    }
+    const changedSource = { ...plan, runNumber: 3, blobs: { 'src/total.js': 'new' } };
+    expect(compare(assessedPairs(), changedSource, second.comparison).stats.persistence).toEqual([1, 0, 0]);
+  });
+
   it('deduplicates across shards and reviewers, unions evidence and retains every distinct discovery', () => {
     const a = finding('shared');
     const another = finding('shared', { evidence: [{ path: 'src/caller.js', line: 8 }] });

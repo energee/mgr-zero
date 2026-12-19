@@ -31,14 +31,22 @@ function paths(value, allowed, label) {
 
 const sensitivePattern = /(?:\b(?:auth|authentication|authorization|permissions?|credentials?|secrets?|tokens?|passwords?|security|privacy|injection|vulnerabilit(?:y|ies)|RLS)\b|(?:^|[\/_-])(?:auth|credentials?|secrets?|tokens?|passwords?)(?=[\/_.-])|(?:private|api|service)[-_ ]?key|row[- ]level|(?:cross[- ]tenant|tenant[- ](?:isolation|escape)|personal[- ]data|privilege[- ]escalation)|BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b)/i;
 
+const harmPattern = /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i;
+
+export function riskClaims(candidate, review) {
+  const { attempt, reason } = review.refutation;
+  return [candidate.concept, candidate.title, candidate.impact, candidate.expected, candidate.fix,
+    candidate.risk, candidate.acceptance, attempt, reason].map(text =>
+    sensitivePattern.test(text) || harmPattern.test(text) ? text : null);
+}
+
 // A verifier may explain why two implementations have equivalent access rules.
 // Keep the full screen for claims, paths, source quotes and any indication of harm.
 function restrictedContent(finding, verdict) {
   if (!finding.rule.startsWith("DUP-")) return sensitivePattern.test(JSON.stringify([finding, verdict]));
   const { attempt, reason, ...proof } = verdict.refutation;
   const explanation = `${attempt} ${reason}`;
-  if (/\b(?:authorization|RLS)\b/i.test(explanation) &&
-      /\b(?:bypass\w*|leak\w*|expos\w*|unauthori[sz]\w*|escala\w*|missing|disabled?|denied|unsafe|breach\w*|broken|weaken\w*|fail\w*|vulnerab\w*|circumvent\w*)\b/i.test(explanation)) return true;
+  if (/\b(?:authorization|RLS)\b/i.test(explanation) && harmPattern.test(explanation)) return true;
   // Require a complete equivalence clause. A prefix before a qualification
   // ("RLS in A, but B ...") is not an assertion of equivalence.
   const neutral = /\b(?:(?:same|identical|equivalent) authorization|no authorization difference|RLS applies (?:equally|either way|to both)(?:, and the lookup is identical)?|(?:scoping|isolation) comes from RLS(?: rather than a per-caller filter)?)(?=\.(?:\s|$)|$)/gi;
@@ -69,17 +77,28 @@ function duplicateAnchor(finding, plan) {
         "DUP_QUERY: classify repeated projections as DUP-004");
     }
     if (finding.paths.every(path => hits.some(e => e.path === path))) {
-      matches.push({ hash: group.hash, paths: [...new Set(hits.map(hit => hit.path))].sort() });
+      // Any two pairs from three sites share a copy. Four sites can describe
+      // disjoint obligations, so keep the cited paths in that case.
+      const trio = group.functions.length === 3 && group.functions[0].name === "literal-list";
+      const sites = trio ? group.functions : hits;
+      matches.push({ hash: group.hash, paths: [...new Set(sites.map(site => site.path))].sort(), trio });
     }
   }
   if (matches.length === 1) return matches[0];
-  const quotes = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12)
-    .map(e => JSON.stringify([e.path, e.quote.trim()]));
-  // A single shared caller line is not enough to identify two implementations.
-  return quotes.length >= Math.min(2, rules[finding.rule].minimumEvidence) ? ["source", quotes.sort()] : finding.concept;
+  const sites = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12);
+  if (sites.length < Math.min(2, rules[finding.rule].minimumEvidence)) return finding.concept;
+  return { sites, legacy: ["source", sites.map(e => JSON.stringify([e.path, e.quote.trim()])).sort()] };
 }
 
 export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
+
+export function trackedFiles(head, cwd) {
+  const tree = execFileSync("git", ["--no-replace-objects", "ls-tree", "-rz", head], {
+    cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  return new Set(tree.split("\0").filter((entry) => /^100(?:644|755) blob /.test(entry))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+}
 
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
 export function assess(plan, investigation, verification, { cwd = process.cwd() } = {}) {
@@ -89,8 +108,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
   });
   requireValue(git("rev-parse", "--verify", `${plan.head}^{commit}`).trim() === plan.head, "plan.head is not a commit");
-  const tracked = new Set(git("ls-tree", "-rz", plan.head).split("\0")
-    .filter((entry) => /^100(?:644|755) blob /.test(entry)).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+  const tracked = trackedFiles(plan.head, cwd);
   paths(plan.inventory, tracked, "plan.inventory");
   const inventory = new Set(plan.inventory);
   paths(plan.targets, inventory, "plan.targets");
@@ -139,13 +157,32 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     const identity = (key, rule = finding.rule, sites = sortedPaths) =>
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.
-    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
+    const sourceId = anchor.sites && identity(anchor.legacy);
+    // The ordinal of identical lines distinguishes separate sites in a pinned
+    // file without orphaning issue links when unrelated lines move above them.
+    const sites = anchor.sites?.map(({ path, line, quote }) => {
+      const text = quote.trim();
+      const lines = blobs.get(path);
+      let ordinal = 0;
+      for (let i = 0; i < line - 1; i++) if (lines[i].trim() === text) ordinal++;
+      return JSON.stringify([path, text, ordinal]);
+    });
+    const primary = finding.evidence.slice(0, 2);
+    const copyId = sites && rules[finding.rule].minimumEvidence === 2 &&
+      primary.every(site => anchor.sites.includes(site)) && sortedPaths.every(path => primary.some(site => site.path === path))
+      ? identity(["copies", sites.slice(0, 2).sort()]) : undefined;
+    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths)
+      : sites ? identity(["sites", sites.sort()]) : identity(anchor);
+    // Recognize historical two-copy markers without inventing evidence for the third site.
+    const pairIds = anchor.trio && anchor.paths.length === 3
+      ? anchor.paths.map(omit => identity(anchor.hash, "DUP", anchor.paths.filter(path => path !== omit))) : [];
     // Keep independent verdicts for different classifications of the same copies.
     // The agreement pass compares them before allowing publication.
     const classification = `${finding.rule}:${id}`;
     requireValue(!ids.has(classification), "duplicate finding identity");
     ids.add(classification);
-    return { ...finding, id, paths: sortedPaths,
+    return { ...finding, id, paths: sortedPaths, ...(pairIds.length && { pairIds }),
+      ...(sourceId && { sourceIds: [sourceId], copyId }),
       ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
       ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });
@@ -181,10 +218,14 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       .some(({ path, line }) => !primaryLocations.has(`${path}\0${line}`));
     if (!independentEvidence || verdict.verdict === "uncertain") confidence = Math.min(confidence, 2);
     if (verdict.verdict === "refuted") confidence = 0;
+    // Context cannot stand in for a missing implementation in the verifier's proof.
+    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(site =>
+      verdict.evidence.some(e => e.path === site.path && e.line === site.line));
     const allEvidence = [...finding.evidence, ...verdict.evidence, ...verdict.refutation.evidence];
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
       ...finding,
+      ...(finding.copyId && { checkedCopies }),
       severity: verdict.severity,
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
@@ -193,7 +234,19 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     };
   });
-  const withheld = new Set(assessed.filter(f => f.sensitive || f.severity === "P0").map(f => f.id));
-  for (const finding of assessed) if (withheld.has(finding.id)) finding.sensitive = true;
+  // Never choose among competing reports of the same sites within a pass.
+  const counts = new Map();
+  const withheld = new Set();
+  for (const f of assessed) {
+    if (f.copyId) counts.set(f.copyId, (counts.get(f.copyId) ?? 0) + 1);
+    if (f.sensitive || f.severity === "P0") {
+      withheld.add(f.id);
+      if (f.copyId) withheld.add(f.copyId);
+    }
+  }
+  for (const f of assessed) {
+    if (withheld.has(f.id) || withheld.has(f.copyId)) f.sensitive = true;
+    if (f.checkedCopies && counts.get(f.copyId) === 1) f.id = f.copyId;
+  }
   return assessed;
 }

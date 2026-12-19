@@ -5,15 +5,20 @@ import { hasAnyRole } from "./roles";
 export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "write_off";
 export type QboRemoteCreateAction = Extract<QboInvoiceAction, "push" | "retry" | "corrected_push" | "repush">;
 
+export type QboInvoiceTax = {
+  message: string;
+  rates?: { realmId: string; customerRef: string; options: { value: string; label: string }[] };
+};
+
 export function qboPushConfirmation(action: QboRemoteCreateAction, invoiceLabel: string) {
   if (action === "retry") return {
     title: `Retry ${invoiceLabel} in QuickBooks?`,
-    detail: `MGR will resend the exact saved request for ${invoiceLabel}. It will not rebuild the invoice.`,
+    detail: `MGR will resend the exact saved request for ${invoiceLabel}. It will not rebuild the document.`,
     confirmLabel: "Confirm exact retry",
   };
   if (action === "corrected_push") return {
     title: `Push corrected ${invoiceLabel} to QuickBooks?`,
-    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel} after the rejected mapping was fixed.`,
+    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel}. Check the mapping and sales tax before sending.`,
     confirmLabel: "Confirm corrected push",
   };
   if (action === "repush") return {
@@ -23,7 +28,7 @@ export function qboPushConfirmation(action: QboRemoteCreateAction, invoiceLabel:
   };
   return {
     title: `Push ${invoiceLabel} to QuickBooks?`,
-    detail: `MGR will create ${invoiceLabel} in the connected QuickBooks company using its frozen invoice details.`,
+    detail: `MGR will create ${invoiceLabel} in the connected QuickBooks company using its frozen document details.`,
     confirmLabel: "Confirm push",
   };
 }
@@ -50,7 +55,9 @@ export function qboInvoicePresentation(input: {
   accountantDrift?: boolean;
   writtenOff?: boolean;
   missingMappings?: boolean;
-}): { detail: string; actions: QboInvoiceAction[]; paidStatusShown?: true } {
+  /** At least one missing mapping can be repaired by this viewer. */
+  canFixMappings?: boolean;
+}): { detail: string; actions: QboInvoiceAction[]; paidStatusShown?: true; showMappings?: true } {
   const canWriteOff = input.kind === "invoice" && hasAnyRole(input.roles, ["admin"]);
   if (input.writtenOff) return { detail: "written off in MGR", actions: [] };
   // A historical order (record_historical_order) is never sent to QuickBooks.
@@ -60,10 +67,21 @@ export function qboInvoicePresentation(input: {
   if (!hasAnyRole(input.roles, ["admin", "sales"])) {
     return { detail: input.syncStatus === "pushed" ? "QuickBooks status available to Sales" : "not pushed", actions: [] };
   }
-  if (input.remoteState === "deleted") return { detail: "deleted in QuickBooks", actions: [
-    ...(input.connected ? ["repush" as const] : []),
-    ...(canWriteOff ? ["write_off" as const] : []),
-  ] };
+  // Settle an attempt with an unknown result first: any other action would build a second request.
+  if (input.hasPendingPush) return input.connected
+    ? { detail: "push result unknown · retry uses the same request", actions: ["retry"] }
+    : { detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] };
+  if (input.remoteState === "deleted") {
+    const actions: QboInvoiceAction[] = [];
+    if (input.connected) {
+      if (!input.missingMappings) actions.push("repush");
+      else if (input.canFixMappings !== false) actions.push("fix_mapping");
+    }
+    if (canWriteOff) actions.push("write_off");
+    return { detail: "deleted in QuickBooks", actions,
+      ...(input.connected && input.missingMappings ? { showMappings: true as const } : {}),
+    };
+  }
   if (input.remoteState === "voided") return { detail: "voided in QuickBooks · not paid", actions: canWriteOff ? ["write_off"] : [] };
   if (input.accountantDrift) return { detail: "edited in QuickBooks · review there", actions: [] };
   if (input.syncStatus === "pushed") {
@@ -86,18 +104,19 @@ export function qboInvoicePresentation(input: {
   }
   if (!input.connected) {
     if (input.syncStatus === "push_failed") return { detail: `push failed${input.syncError ? ` · ${input.syncError}` : ""} · reconnect QuickBooks to continue`, actions: [] };
-    if (input.hasPendingPush) return { detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] };
     return { detail: "QuickBooks connection required", actions: [] };
   }
-  if (input.syncStatus === "push_failed") return {
-    detail: `push failed${input.syncError ? ` · ${input.syncError}` : ""}`,
-    actions: ["fix_mapping", "corrected_push"],
-  };
-  if (input.syncStatus === "pending" && input.hasPendingPush) {
-    return { detail: "push result unknown · retry uses the same request", actions: ["retry"] };
+  if (input.syncStatus === "push_failed") {
+    const actions: QboInvoiceAction[] = [];
+    if (!input.missingMappings) actions.push("fix_mapping", "corrected_push");
+    else if (input.canFixMappings !== false) actions.push("fix_mapping");
+    return {
+      detail: `push failed${input.syncError ? ` · ${input.syncError}` : ""}`, actions,
+      ...(input.missingMappings ? { showMappings: true as const } : {}),
+    };
   }
   if (input.syncStatus === "pending") return input.missingMappings
-    ? { detail: "mapping required before push", actions: ["fix_mapping"] }
+    ? { detail: "mapping required before push", actions: input.canFixMappings === false ? [] : ["fix_mapping"], showMappings: true }
     : { detail: "ready to push", actions: ["push"] };
   return { detail: "pushed to QuickBooks", actions: [] };
 }

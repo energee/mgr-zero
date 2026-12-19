@@ -33,6 +33,8 @@ export type AppShellProps = {
   items: readonly NavItem[];
   /** Header controls (Search, Me, Sign out). Owned by the layout, not the shell. */
   headerRight?: React.ReactNode;
+  /** Persistent identity notice outside the page's scroll container. */
+  banner?: React.ReactNode;
   /** Header workspace switch and its conversation overlay. */
   composer?: React.ReactNode;
   /** Initial rail state; layouts read it with lib/mgr/sidebar-state.ts. */
@@ -40,7 +42,7 @@ export type AppShellProps = {
   children: React.ReactNode;
 };
 
-export function AppShell({ brand, items, headerRight, composer, sidebarOpen, children }: AppShellProps) {
+export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
   const current = activeTab(items, pathname)?.label;
   const guideHref = guideHrefFor(pathname);
@@ -119,6 +121,7 @@ export function AppShell({ brand, items, headerRight, composer, sidebarOpen, chi
             {headerRight}
           </span>
         </header>
+        {banner}
         {/* SidebarInset is already the <main> landmark; only page content scrolls.
             --page-bleed repeats the desk gutter (md:px-8) so page tables and
             list rows can run edge to edge (app/globals.css). */}

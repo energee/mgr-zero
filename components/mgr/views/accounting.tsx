@@ -90,7 +90,7 @@ export function AccountingView({ model, connection, disconnect, defaults, messag
     {model.error && E.note(`Last connection error: ${model.error}`, "alert")}
     {!model.connected && (connection !== undefined ? connection : <QboConnectionView reconnect={model.reconnect} />)}
     <OnlinePaymentsRow model={model} />
-    {model.connected && <>{model.companyId && E.fld("Company ID", model.companyId)}{E.nav("Mappings", "Customers, SKUs, vendors, receipt Bills and keg items", "", undefined, model.mappingsHref)}</>}
+    {model.connected && <>{model.companyId && E.fld("Company ID", model.companyId)}{E.nav("Mappings", "Customers, Beer Sales, vendors, receipt Bills and keg items", "", undefined, model.mappingsHref)}</>}
     {(model.connected || model.reconnect) && (sync !== undefined ? sync : <QboSyncView status={model.syncStatus} disabled={!model.connected} />)}
     {E.ttl("Push defaults")}
     {defaults !== undefined ? defaults : model.defaults ? <QboDefaultsView {...model.defaults} disabled={!model.connected} onChange={onDefaultsChange} /> : E.gated("Bank transfer (ACH) and card", "Connect QuickBooks to read and save the company's payment options.")}
@@ -105,7 +105,7 @@ export function AccountingView({ model, connection, disconnect, defaults, messag
 export function DisconnectQuickBooksView({ status = "available", busy = false, error, onDisconnect }: { status?: DisconnectStatus; busy?: boolean; error?: string | null; onDisconnect?: () => void }) {
   return <>
     {E.note("Stops: invoice push, payment links and paid-date sync.")}
-    {E.info("Stays: MGR invoices, QuickBooks ids and customer/item mappings. Reconnecting the same company restores its mappings; a different company clears them.")}
+    {E.info("Stays: MGR invoices, QuickBooks ids and customer and shared-item mappings. Reconnecting the same company restores its mappings; a different company clears them.")}
     {status === "available" && <>
       {E.info("MGR deletes its stored QuickBooks credential first, then asks QuickBooks to revoke it. If QuickBooks does not confirm, Accounting says so.")}
       <Button type="button" variant="destructive" disabled={busy} onClick={onDisconnect}>{busy ? "Disconnecting…" : "Disconnect QuickBooks"}</Button>

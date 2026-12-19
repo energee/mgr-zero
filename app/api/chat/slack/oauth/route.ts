@@ -7,8 +7,12 @@ import { createServerClient } from "@/lib/supabase/server";
 import { completeSlackInstall, slackAppOrigin, slackRedirectUri } from "@/lib/chat/oauth";
 import { slackOAuthPort } from "@/lib/chat/slack-adapter";
 import { integrationFailureCause } from "@/lib/integration-failure";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
 export async function GET(request: Request) {
+  if (await hasMasquerade()) {
+    return new Response("Exit Switch user before connecting an integration.", { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   let base: string;
   try {
     base = slackAppOrigin();

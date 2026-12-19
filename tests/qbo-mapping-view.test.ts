@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -28,17 +27,19 @@ it("keeps unavailable connections and explicit null actions from exposing save c
   expect(offline).not.toContain(">Map<");
 });
 
-it("sends a missing deposit or one-way fee item to Accounting mappings, where both are set", () => {
-  const html = renderToStaticMarkup(createElement(QboMappingsView, { title: "Fix QuickBooks mapping", backLabel: "Invoice", sections: [], depositHref: "/settings/accounting/mappings" }));
-  expect(html).toContain("Deposit and one-way keg fee items");
-  expect(html).toContain('href="/settings/accounting/mappings"');
-  const page = readFileSync("app/(app)/invoices/[id]/mapping/page.tsx", "utf8");
-  expect(page).toMatch(/keg_deposit\|one_way_keg_fee/);
+it("shows Sales the missing Beer Sales guidance without a company-wide mapping control", () => {
+  const html = renderToStaticMarkup(createElement(QboMappingsView, {
+    title: "Fix QuickBooks mapping", backLabel: "Invoice", sections: [{ rows: [
+      { id: "beer_sales", kind: "beer_sales", label: "Beer Sales mapping", detail: "Ask an Admin to map Beer Sales in Accounting.", action: null },
+    ] }],
+  }));
+  expect(html).toContain("Ask an Admin to map Beer Sales in Accounting.");
+  expect(html).not.toContain(">Map<");
 });
 
 it("keeps fixture mapping controls safe and does not invent ambiguity", () => {
-  const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "item", defaultValue: "307", label: "Actual SKU" }));
-  expect(html).toContain("Actual SKU");
+  const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "deposit", defaultValue: "307", label: "Keg deposit" }));
+  expect(html).toContain("Keg deposit");
   expect(html).toContain("never chooses automatically");
   expect(html).not.toContain("Two QuickBooks customers");
   expect(html).not.toContain('href="/');
@@ -87,13 +88,39 @@ describe("QuickBooks picker (#1515)", () => {
   });
 
   it("names the saved record when changing an existing mapping", () => {
-    const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "item", value: "9", picker: { options, loading: false, error: null } }));
+    const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "deposit", value: "9", picker: { options, loading: false, error: null } }));
     expect(html).toContain("Oak and Barrel · ID 9");
   });
 
   it("waits while the list loads", () => {
-    const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "item", value: "", picker: { options: [], loading: true, error: null } }));
+    const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "deposit", value: "", picker: { options: [], loading: true, error: null } }));
     expect(html).toContain("Loading QuickBooks items…");
+  });
+
+  it("shows the company and saved Beer Sales item before review, without a tax toggle", () => {
+    const html = renderToStaticMarkup(createElement(QboMappingView, {
+      kind: "beer_sales", company: "Demo Brewing · Company ID 9341", currentId: "19", value: "9",
+      picker: { options, loading: false, error: null },
+    }));
+    expect(html).toContain("Demo Brewing · Company ID 9341");
+    expect(html).toContain("QuickBooks item 19");
+    expect(html).toContain("active non-inventory");
+    expect(html).toContain("QuickBooks customer settings");
+    expect(html).toContain("Review Beer Sales mapping");
+    expect(html).not.toContain('role="switch"');
+  });
+
+  it("blocks Beer Sales changes when the live list is unavailable, preserving the saved item", () => {
+    const html = renderToStaticMarkup(createElement(QboMappingView, {
+      kind: "beer_sales", company: "Demo Brewing", currentId: "19", value: "19",
+      picker: { options: [], loading: false, error: "QuickBooks is unavailable" },
+    }));
+    expect(html).toContain("QuickBooks is unavailable");
+    expect(html).toContain("QuickBooks item 19");
+    expect(html).toContain("saved mapping is unchanged");
+    expect(html).not.toContain("Enter the ID instead");
+    expect(html).not.toContain("QuickBooks item ID");
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Review Beer Sales mapping/);
   });
 
   it("keeps the typed ID when the list cannot load, and says why", () => {

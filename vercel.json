@@ -7,5 +7,6 @@
     }
   },
   "regions": ["iad1"],
+  "installCommand": "bun run install:build",
   "buildCommand": "bash scripts/vercel-build.sh"
 }

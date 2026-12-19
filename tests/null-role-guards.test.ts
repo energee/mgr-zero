@@ -12,7 +12,6 @@ import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer } from "./h
 let outsider: SupabaseClient<Database>;
 let brewery: string;
 let customer: string;
-let sku: string;
 let invoice: string;
 
 beforeAll(async () => {
@@ -20,7 +19,7 @@ beforeAll(async () => {
   outsider = (await makeStaffCtx((await makeBrewery()).id, "admin")).db;
   brewery = (await makeBrewery()).id;
   customer = (await seedCustomer(brewery)).customerId;
-  sku = (await seedCatalog(brewery)).skuId;
+  await seedCatalog(brewery);
   await admin.from("qbo_connections")
     .insert({ brewery_id: brewery, realm_id: `realm-${crypto.randomUUID()}`, state: "connected" }).throwOnError();
   invoice = (await admin.from("invoices")
@@ -39,9 +38,6 @@ describe("QuickBooks RPCs refuse a non-member (#895)", () => {
     })],
     ["set_qbo_deposit_mapping", () => outsider.rpc("set_qbo_deposit_mapping", {
       p_brewery: brewery, p_qbo_item_id: "deposit-item", p_request_id: crypto.randomUUID(),
-    })],
-    ["set_qbo_item_mapping", () => outsider.rpc("set_qbo_item_mapping", {
-      p_brewery: brewery, p_sku: sku, p_qbo_item_id: "item", p_request_id: crypto.randomUUID(),
     })],
     ["set_qbo_customer_mapping", () => outsider.rpc("set_qbo_customer_mapping", {
       p_brewery: brewery, p_customer: customer, p_qbo_customer_id: "customer", p_request_id: crypto.randomUUID(),

@@ -2931,14 +2931,14 @@ isOneToOne: false
                   ]
                 },"qbo_connections": {
                   Row: {
-                    "access_expires_at": string | null,"allow_online_ach_payment": boolean,"allow_online_credit_card_payment": boolean,"brewery_id": string,"connected_by": string | null,"credential_version": number,"granted_scopes": (string)[],"id": string,"last_error": string | null,"qbo_deposit_item_id": string | null,"qbo_one_way_fee_item_id": string | null,"qbo_purchase_account_id": string | null,"realm_id": string,"realm_label": string | null,"refresh_expires_at": string | null,"refresh_hard_expires_at": string | null,"remote_revocation_state": string,"state": string,"updated_at": string
+                    "access_expires_at": string | null,"allow_online_ach_payment": boolean,"allow_online_credit_card_payment": boolean,"brewery_id": string,"connected_by": string | null,"credential_version": number,"granted_scopes": (string)[],"id": string,"last_error": string | null,"qbo_beer_sales_item_id": string | null,"qbo_deposit_item_id": string | null,"qbo_one_way_fee_item_id": string | null,"qbo_purchase_account_id": string | null,"realm_id": string,"realm_label": string | null,"refresh_expires_at": string | null,"refresh_hard_expires_at": string | null,"remote_revocation_state": string,"state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id": string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id": string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
+                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id": string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id": string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id"?: string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id"?: string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
+                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id"?: string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id"?: string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -5313,6 +5313,9 @@ isOneToOne: false
 "assert_chat_admin":
 { Args: { "b": string }; Returns: undefined
                            },
+"audit_masquerade_command":
+{ Args: { "p_brewery": string,"p_name": string,"p_request_id": string }; Returns: boolean
+                           },
 "begin_agent_proposal":
 { Args: { "p_brewery": string,"p_edits"?: Json,"p_proposal": string }; Returns: Json
                            },
@@ -5574,6 +5577,11 @@ isOneToOne: false
 "create_stock_transfer":
 { Args: { "p_brewery": string,"p_from": string,"p_lines": Json,"p_note": string,"p_request_id": string,"p_requested": string,"p_to": string }; Returns: Json
                            },
+"current_masquerade":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "email": string,"expires_at": string,"operator_id": string,"user_id": string
+            }[]
+                           },
 "customers_missing_portal_email":
 { Args: { "p_brewery": string }; Returns: {
               "alias": string | null,
@@ -5659,6 +5667,9 @@ isOneToOne: false
 "draft_purchase_order_from_requirements":
 { Args: { "p_brewery": string,"p_materials": (string)[],"p_request_id": string }; Returns: Json
                            },
+"end_masquerade":
+{ Args: { "p_proof": string }; Returns: undefined
+                           },
 "enqueue_slack_message":
 { Args: { "p_brewery": string,"p_channel": string,"p_team"?: string,"p_text": string,"p_thread": string,"p_ts": string,"p_user": string }; Returns: boolean
                            },
@@ -5703,6 +5714,9 @@ isOneToOne: false
                            },
 "finish_square_publication":
 { Args: { "p_actor": string,"p_brewery": string,"p_error_code": string,"p_publication": string,"p_response": Json }; Returns: Json
+                           },
+"freeze_qbo_push_tax":
+{ Args: { "p_actor": string,"p_beer_taxable": boolean,"p_brewery": string,"p_error": string,"p_fee_taxable": boolean,"p_push": string,"p_tax_code": string }; Returns: Json
                            },
 "generate_compliance_report":
 { Args: { "p_brewery": string,"p_end": string,"p_jurisdiction": string,"p_start": string }; Returns: Json
@@ -6328,6 +6342,11 @@ isOneToOne: false
 "schedule_packaging_run":
 { Args: { "p_brand": string,"p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_planned_on": string,"p_request_id": string }; Returns: Json
                            },
+"search_masquerade_users":
+{ Args: { "p_query": string }; Returns: {
+              "brewery_id": string,"brewery_name": string,"customer_id": string,"customer_name": string,"email": string,"name": string,"roles": (string)[],"user_id": string
+            }[]
+                           },
 "send_purchase_order":
 { Args: { "p_brewery": string,"p_po": string,"p_request_id": string,"p_sent_via": string }; Returns: Json
                            },
@@ -6403,14 +6422,14 @@ isOneToOne: false
 "set_price_group_barcode":
 { Args: { "p_brewery": string,"p_format": string,"p_price_group": string,"p_request_id": string,"p_upc": string }; Returns: Json
                            },
+"set_qbo_beer_sales_mapping":
+{ Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_qbo_item_id": string,"p_request_id": string,"p_verified"?: boolean }; Returns: Json
+                           },
 "set_qbo_customer_mapping":
 { Args: { "p_brewery": string,"p_customer": string,"p_qbo_customer_id": string,"p_request_id": string }; Returns: Json
                            },
 "set_qbo_deposit_mapping":
 { Args: { "p_brewery": string,"p_qbo_item_id": string,"p_request_id": string }; Returns: Json
-                           },
-"set_qbo_item_mapping":
-{ Args: { "p_brewery": string,"p_qbo_item_id": string,"p_request_id": string,"p_sku": string }; Returns: Json
                            },
 "set_qbo_one_way_fee_mapping":
 { Args: { "p_brewery": string,"p_qbo_item_id": string,"p_request_id": string }; Returns: Json
@@ -6467,8 +6486,11 @@ isOneToOne: false
 "staff_roles":
 { Args: { "b": string }; Returns: (Database["public"]['Enums']["staff_role"])[]
                            },
+"start_masquerade":
+{ Args: { "p_actor": string,"p_brewery": string,"p_customer": string,"p_proof": string,"p_session": string,"p_target": string }; Returns: boolean
+                           },
 "start_qbo_push":
-{ Args: { "p_brewery": string,"p_invoice": string,"p_new_attempt_reason": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_invoice": string,"p_new_attempt_reason": string,"p_preview"?: boolean,"p_request_id": string,"p_sales_tax"?: Json }; Returns: Json
                            },
 "start_qbo_receipt_bill":
 { Args: { "p_brewery": string,"p_new_attempt_reason"?: string,"p_receipt": string,"p_request_id": string }; Returns: Json

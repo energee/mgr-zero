@@ -35,26 +35,31 @@ function history(previous) {
     size += entry.rows?.length ?? 0;
     requireValue(size <= maxRows, 'comparison state exceeds its bound');
     const ids = new Set();
+    const runNumber = entry.runNumber ?? 0;
+    requireValue(Number.isSafeInteger(runNumber) && runNumber >= 0, 'invalid comparison run');
     const rows = entry.rows?.map(row => {
-      requireValue(Array.isArray(row) && row.length === 2 && row.every(value => typeof value === 'string' && digestPattern.test(value))
-        && !ids.has(row[0]), 'invalid comparison row');
+      requireValue(Array.isArray(row) && (row.length === 2 || row.length === 3)
+        && typeof row[0] === 'string' && digestPattern.test(row[0])
+        && typeof row[1] === 'string' && digestPattern.test(row[1]) && !ids.has(row[0]), 'invalid comparison row');
+      // Older snapshots measured repeatability but did not record blind agreement per finding.
+      const streak = row.length === 2 ? 0 : row[2];
+      requireValue(Number.isInteger(streak) && streak >= 0 && streak <= 3 && (!streak || runNumber), 'invalid persistence count');
       ids.add(row[0]);
-      return [row[0], row[1]];
+      return [row[0], row[1], streak];
     }) ?? null;
     // Whitelist metadata even if an older writer attached prose to its state.
-    return { key: entry.key, rows };
+    return { key: entry.key, rows, runNumber };
   });
 }
 
-function repeatability(rows, prior) {
+function repeatability(rows, prior, old) {
   if (!prior || prior.rows === null) return { comparable: false };
-  const old = new Map(prior.rows);
   let repeated = 0;
   let unchanged = 0;
   for (const [id, assessment] of rows) {
     if (!old.has(id)) continue;
     repeated++;
-    if (old.get(id) === assessment) unchanged++;
+    if (old.get(id)[1] === assessment) unchanged++;
   }
   return { comparable: true, previous: old.size, current: rows.length, repeated,
     added: rows.length - repeated, missing: old.size - repeated, unchanged, changed: repeated - unchanged };
@@ -64,6 +69,11 @@ function repeatability(rows, prior) {
 export function compare(pairs, plan, previous) {
   const key = cohort(plan);
   const priorHistory = history(previous);
+  const prior = priorHistory.find(entry => entry.key === key);
+  const old = new Map(prior?.rows?.map(row => [row[0], row]));
+  const runNumber = plan.runNumber ?? 0;
+  requireValue(Number.isSafeInteger(runNumber) && runNumber >= 0, 'invalid audit run');
+  if (runNumber) requireValue(runNumber >= (prior?.runNumber ?? 0), 'stale audit run');
   const grouped = new Map();
   for (const [batch, pair] of pairs.entries()) {
     pair.forEach((findings, side) => {
@@ -82,10 +92,13 @@ export function compare(pairs, plan, previous) {
   const stats = { total: grouped.size, both: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
   const findings = [];
   const rows = [];
+  const historyLimited = grouped.size > maxRows;
+  const persistence = [0, 0, 0];
   for (const [id, { observations, sides: [a, b] }] of grouped) {
+    const agreedPair = !a.isDisjointFrom(b);
     if (!b.size) stats.aOnly++;
     else if (!a.size) stats.bOnly++;
-    else if (a.isDisjointFrom(b)) stats.crossOnly++;
+    else if (!agreedPair) stats.crossOnly++;
     else stats.both++;
     const first = observations[0];
     let severity = first.severity;
@@ -104,19 +117,31 @@ export function compare(pairs, plan, previous) {
       for (const location of observation.evidence) evidence.set(JSON.stringify([location.path, location.line]), location);
     }
     const finding = { ...first, severity, confidence: `C${confidence}`,
+      ...(first.sourceIds && { sourceIds: [...new Set(observations.flatMap(f => f.sourceIds))] }),
       evidence: [...evidence.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line) };
     if (judgments.size > 1) {
       stats.contradictory++;
       finding.verdict = 'uncertain';
       finding.confidence = `C${Math.min(confidence, 2)}`;
     }
-    findings.push(finding);
-    rows.push([hash(id), hash([...assessments].sort())]);
+    const fingerprint = hash(id);
+    const assessment = hash([...assessments].sort());
+    const last = old.get(fingerprint);
+    let streak = 0;
+    const ambiguous = observations.some(f => f.copyId && f.id !== f.copyId);
+    if (runNumber && !historyLimited && agreedPair && !ambiguous && finding.verdict === 'confirmed'
+        && finding.confidence === 'C3' && severity !== 'P4') {
+      const carried = last?.[1] === assessment ? last[2] : 0;
+      // A fresh attempt of the same workflow is not independent corroboration.
+      streak = runNumber === prior?.runNumber ? carried : Math.min(3, carried + 1);
+      if (streak) persistence[streak - 1]++;
+    }
+    findings.push({ ...finding, streak });
+    rows.push([fingerprint, assessment, streak]);
   }
   rows.sort((a, b) => a[0].localeCompare(b[0]));
-  const repeat = repeatability(rows, priorHistory.find(entry => entry.key === key));
-  const historyLimited = rows.length > maxRows;
-  const next = [{ key, rows: historyLimited ? null : rows }, ...priorHistory.filter(entry => entry.key !== key)];
+  const repeat = repeatability(rows, prior, old);
+  const next = [{ key, rows: historyLimited ? null : rows, runNumber }, ...priorHistory.filter(entry => entry.key !== key)];
   let retained = 0;
   const kept = [];
   for (const entry of next) {
@@ -125,7 +150,15 @@ export function compare(pairs, plan, previous) {
     retained += count;
     kept.push(entry);
   }
-  return { findings, stats: { ...stats, repeatability: repeat, historyLimited }, comparison: { version: 1, history: kept } };
+  return { findings, stats: { ...stats, repeatability: repeat, historyLimited, persistence }, comparison: { version: 1, history: kept } };
+}
+
+// The first cohort belongs to the snapshot that wrote it. Older rows have no streak.
+export function confirmationCounts(comparison, findings) {
+  const rows = comparison?.history[0]?.rows;
+  if (!rows) return new Map();
+  const counts = new Map(rows.map(([digest, , streak]) => [digest, streak]));
+  return new Map(findings.map(({ id }) => [id, counts.get(hash(id))]));
 }
 
 /** Numeric, public-only summary; never interpolate finding or repository prose. */
@@ -140,6 +173,10 @@ export function describe(stats) {
   let detail = 'Repeatability: no comparable history.';
   if (repeat?.comparable === true) {
     detail = `Repeatability vs last comparable run: ${count(repeat.repeated)} repeated, ${count(repeat.added)} added, ${count(repeat.missing)} missing; ${count(repeat.unchanged)} unchanged assessments, ${count(repeat.changed)} changed.`;
+  }
+  if (stats.persistence) {
+    const [one, two, three] = stats.persistence;
+    detail += ` Persistence (consecutive blind confirmations): ${count(one)} at 1/3, ${count(two)} at 2/3, ${count(three)} at 3/3.`;
   }
   if (stats.historyLimited) detail += ' Current run exceeds the history bound.';
   return `${agreement} ${detail}`;

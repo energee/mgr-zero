@@ -4,17 +4,27 @@ import { useState, type FormEventHandler } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
-import { qboPushConfirmation, type QboInvoiceAction, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
+import { qboPushConfirmation, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
-export function PushInvoiceView({ action, invoiceLabel, busy = false, error, onConfirm }: {
-  action: QboRemoteCreateAction; invoiceLabel: string; busy?: boolean; error?: string | null; onConfirm?: () => void;
+type TaxField = { preview: QboInvoiceTax | null; loading: boolean; code: string; onChange: (code: string) => void };
+
+export function PushInvoiceView({ action, invoiceLabel, busy = false, error, onConfirm, tax }: {
+  action: QboRemoteCreateAction; invoiceLabel: string; busy?: boolean; error?: string | null; onConfirm?: () => void; tax?: TaxField;
 }) {
   const confirmation = qboPushConfirmation(action, invoiceLabel);
+  const needsTax = tax && (!tax.preview || (tax.preview.rates && !tax.code));
   return <div className="flex flex-col gap-3">
-    <p className="text-sm text-muted-foreground">{confirmation.detail}</p>
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted-foreground">{confirmation.detail}</p>
+      {tax?.loading && <p className="text-sm" role="status">Checking sales tax in QuickBooks…</p>}
+      {tax?.preview && <p className="text-sm">{tax.preview.message}</p>}
+      {tax?.preview?.rates && E.pick("Sales tax", tax.code, tax.preview.rates.options, {
+        id: "qbo-sales-tax", placeholder: "Choose a rate or calculation", required: true, disabled: busy, onChange: tax.onChange,
+      })}
+    </div>
     <CommandFormMessage error={error} />
-    <CommandFormFooter><Button type="button" disabled={busy} onClick={onConfirm}>{busy ? "Sending…" : confirmation.confirmLabel}</Button></CommandFormFooter>
+    <CommandFormFooter><Button type="button" disabled={busy || needsTax} onClick={onConfirm}>{busy ? "Sending…" : confirmation.confirmLabel}</Button></CommandFormFooter>
   </div>;
 }
 
@@ -32,23 +42,24 @@ export function WriteOffInvoiceView({ reason: controlledReason, onReasonChange, 
 }
 
 /** Invoice accounting actions and responsive confirmations. */
-export function InvoiceAccountingActionsView({ invoiceLabel, actions, mappingHref = "#", push, writeOff }: {
-  invoiceLabel: string; actions: QboInvoiceAction[]; mappingHref?: string;
-  push?: { pending: QboRemoteCreateAction | null; onPending: (action: QboRemoteCreateAction | null) => void; busy: boolean; error: string | null; onConfirm: (action: QboRemoteCreateAction) => void };
+export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", actions, mappingHref = "#", push, writeOff }: {
+  invoiceLabel: string; kind?: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; mappingHref?: string;
+  push?: { pending: QboRemoteCreateAction | null; onPending: (action: QboRemoteCreateAction | null) => void; busy: boolean; error: string | null; onConfirm: (action: QboRemoteCreateAction) => void; tax?: TaxField };
   writeOff?: { open: boolean; onOpenChange: (open: boolean) => void; reason: string; onReasonChange: (reason: string) => void; busy: boolean; error: string | null; onSubmit: FormEventHandler<HTMLFormElement> };
 }) {
   const [pending, setPending] = useState<QboRemoteCreateAction | null>(null);
   const [open, setOpen] = useState(false);
   const pendingPush = push ? push.pending : pending;
   const onPending = push?.onPending ?? setPending;
+  const document = kind === "credit_memo" ? "credit memo" : "invoice";
   return <div className="flex flex-wrap justify-end gap-2">
     {actions.includes("fix_mapping") && <Button asChild><a href={mappingHref}>Fix mapping</a></Button>}
     {actions.includes("push") && <Button type="button" onClick={() => onPending("push")}>Push to QuickBooks</Button>}
     {actions.includes("retry") && <Button type="button" onClick={() => onPending("retry")}>Retry exact push</Button>}
-    {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>Push corrected invoice</Button>}
-    {actions.includes("repush") && <Button type="button" onClick={() => onPending("repush")}>Re-push deleted invoice</Button>}
+    {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>{`Push corrected ${document}`}</Button>}
+    {actions.includes("repush") && <Button type="button" onClick={() => onPending("repush")}>{`Re-push deleted ${document}`}</Button>}
     {pendingPush && <CommandForm open onOpenChange={next => { if (!next) onPending(null); }} title={qboPushConfirmation(pendingPush, invoiceLabel).title}>
-      <PushInvoiceView action={pendingPush} invoiceLabel={invoiceLabel} busy={push?.busy} error={push?.error} onConfirm={() => push?.onConfirm(pendingPush)} />
+      <PushInvoiceView action={pendingPush} invoiceLabel={invoiceLabel} busy={push?.busy} error={push?.error} tax={push?.tax} onConfirm={() => push?.onConfirm(pendingPush)} />
     </CommandForm>}
     {actions.includes("write_off") && <CommandForm open={writeOff?.open ?? open} onOpenChange={writeOff?.onOpenChange ?? setOpen} title="Write off invoice" trigger={<Button variant="destructive">Write off</Button>}>
       <WriteOffInvoiceView reason={writeOff?.reason} onReasonChange={writeOff?.onReasonChange} busy={writeOff?.busy} error={writeOff?.error} onSubmit={writeOff?.onSubmit} />

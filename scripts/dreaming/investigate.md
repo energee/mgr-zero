@@ -14,6 +14,8 @@ Review `plan.evidence.duplicates` before concluding the group is clean. Each gro
 
 One independently changeable list per finding. If two lists in one module each repeat elsewhere, return two findings with separate paths, citations, fixes and acceptance checks. Do not cite the other list as context. For a repeated projection marked `rule: DUP-004`, compare the source, selected fields and filters. When that read is the duplicated obligation, use DUP-004 even if one copy is inside a helper. Cite the marked first line of both copies, not only the adjacent guard. Never override a scoped rule.
 
+For a duplicate, put the two repeated implementation sites first in `evidence`, one line from each copy. Put supporting helpers, callers and guards after them. Never substitute two lines of shared context for the two implementations.
+
 Exact output schema (all listed keys required, no other keys; prose strings are nonempty and at most 8000 characters; concept at most 160):
 
 ```ts

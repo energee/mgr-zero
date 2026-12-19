@@ -7,6 +7,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { hasPendingInvitations, inviteAudience, safeNextUrl } from "@/lib/auth/invite";
 import { publicEnv } from "@/lib/env/public";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
 function authClient(req: NextRequest) {
   type Cookie = { name: string; value: string; options: Parameters<NextResponse["cookies"]["set"]>[2] };
@@ -27,6 +28,8 @@ function authClient(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  // Never replace the operator's Auth session while acting as someone else.
+  if (await hasMasquerade()) return NextResponse.redirect(new URL("/masquerade", req.url), 303);
   const code = req.nextUrl.searchParams.get("code");
   const tokenHash = req.nextUrl.searchParams.get("token_hash");
   const type = req.nextUrl.searchParams.get("type");

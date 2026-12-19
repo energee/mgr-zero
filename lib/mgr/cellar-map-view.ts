@@ -1,5 +1,5 @@
 import type { VesselReading } from "./vessel-detail-view";
-import { currentFigures, type RecentGravity } from "./batches-view";
+import { currentFigures } from "./batches-view";
 import { breweryDate } from "@/lib/date-format";
 
 /** The cookie holding the Cellar's saved Tiles / Rows choice: CellarLayout writes it, the Cellar page reads it. */
@@ -54,8 +54,8 @@ function daysInTank(startedAt: string, timeZone: string, now: Date): number {
   return Math.round((day(now) - day(new Date(startedAt))) / 86_400_000);
 }
 
-/** One tank's newest reading for the map: the line its tile shows, and when it was taken. */
-type CellarReading = { text: string; at: string };
+/** One tank's line for the map: the ABV its tile shows, and when the tank was last read, absent when it never was. */
+type CellarReading = { text: string; at?: string };
 
 /** `timeZone` is the brewery's: with it each occupied tile says its days in the tank and whether it was read today; without it no tile does. */
 export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: number })[], occupancies: { vessel_id: string; occupancy_id: string; brand_name: string | null; started_at: string; bbl: number }[], readings: Record<string, CellarReading> = {}, hrefs: Record<string, string> = {}, readingHref?: (occupancyId: string) => string, timeZone?: string, now: Date = new Date()): CellarMapViewModel {
@@ -81,7 +81,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
     return {
       ...tile, detail: occupancy.brand_name ?? "No brand yet", day: timeZone === undefined ? undefined : `Day ${daysInTank(occupancy.started_at, timeZone, now)}`, volume: `${quantity} / ${capacity} bbl`,
       // A linked tile with no reading says nothing there: its Add reading link already does.
-      reading: latest?.text ?? (link === undefined ? "No readings yet" : undefined), readToday: timeZone !== undefined && latest !== undefined && breweryDate(timeZone, new Date(latest.at)) === today,
+      reading: latest?.text ?? (link === undefined ? "No readings yet" : undefined), readToday: timeZone !== undefined && latest?.at !== undefined && breweryDate(timeZone, new Date(latest.at)) === today,
       fill: capacity > 0 ? quantity / capacity * 100 : undefined, readingHref: link,
     };
   });
@@ -93,16 +93,18 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
 // Each open occupancy's latest reading, keyed by occupancy id, from one
 // list_batches({ readings: true }) read — the batch list already embeds the
 // newest reading per open occupancy, so the cellar map never asks per tank (#700).
-// A tank with no reading has no entry: the map says "No readings yet" there, or only Add reading when it links to Reading.
+// A tank with no reading and no ABV has no entry: the map says "No readings yet" there, or only Add reading when it links to Reading.
 // A tile is narrow, so it says only the beer's ABV so far ("5.4% ABV"), from
 // the same figures Batches shows; the reading itself, its age and Fermenting or
 // Finished are on Batches and Vessel detail. A tank whose only gravity is the
-// OG says "No ABV yet".
-type CellarBatch = { og_reading?: { id: string; gravity_plato: number } | null; active_occupancies: { id: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[] }[] };
+// OG says "No ABV yet". A tank never read, a brite after a transfer, still
+// says the ABV its batch had reached when the beer arrived; it has no reading
+// time, so it is not read today.
+type CellarBatch = { og_reading?: { id: string; gravity_plato: number } | null; active_occupancies: { id: string; latest_reading?: VesselReading | null; current_gravity?: { id: string; gravity_plato: number } | null }[] };
 export function cellarReadings(batches: CellarBatch[]): Record<string, CellarReading> {
-  return Object.fromEntries(batches.flatMap(batch => batch.active_occupancies.flatMap(({ id, latest_reading, recent_gravity }) => {
-    if (!latest_reading) return [];
-    const { abv } = currentFigures(batch.og_reading, recent_gravity?.[0]);
-    return [[id, { text: abv ? `${abv} ABV` : "No ABV yet", at: latest_reading.at }]];
+  return Object.fromEntries(batches.flatMap(batch => batch.active_occupancies.flatMap(({ id, latest_reading, current_gravity }) => {
+    const { abv } = currentFigures(batch.og_reading, current_gravity);
+    if (!latest_reading && !abv) return [];
+    return [[id, { text: abv ? `${abv} ABV` : "No ABV yet", at: latest_reading?.at }]];
   })));
 }

@@ -9,7 +9,7 @@ import { collect } from './collect.mjs';
 import { evaluate } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
-import { advance, dashboard, pendingTriage, redact } from './ledger.mjs';
+import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
 import { loadMetrics, saveMetrics } from './metrics.mjs';
 
 const { env } = process;
@@ -56,7 +56,7 @@ if (command === 'matrix') {
   const verification = read('verification.json');
   const findings = assess(plan, investigation, verification);
   if (command === 'validate') process.exit(0);
-  const bundle = redact(findings, investigation, verification);
+  const bundle = redact(findings, investigation, verification, input ? env.DREAMING_PRIVATE_DECISIONS : '');
   if (input || env.DREAMING_TRIAGE_PUBLIC_KEY) {
     const restricted = findings.flatMap((f, index) => f.sensitive || f.severity === 'P0'
       ? [{ ...f, candidate: investigation.findings[index], review: verification.verdicts.find(v => v.finding === index) }] : []);
@@ -82,6 +82,7 @@ if (command === 'matrix') {
   if (write && !(runNumber >= (previous.runNumber ?? 1))) {
     throw new Error('A newer audit already published. Start a new run instead of retrying this one.');
   }
+  if (write) plan.runNumber = runNumber;
   const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -105,7 +106,8 @@ if (command === 'matrix') {
     for (const r of linked) r.status = decisions[r.id] ?? 'reported';
   }
   const mode = write && approved.length ? `Issue rules: ${approved.join(', ')}` : 'Shadow mode — no issue creation';
-  const report = [dashboard(plan, result, totals), stats && describe(stats), mode].filter(Boolean).join('\n\n');
+  const coverage = coverageSummary(plan, result.state.coverage);
+  const report = [dashboard(plan, result, totals, coverage), stats && describe(stats), mode].filter(Boolean).join('\n\n');
   if (command === 'calibrate') {
     // The sample has no operational triage queue. Score only the redacted
     // evidence; an over-rated sample must not erase all other results.
@@ -115,7 +117,7 @@ if (command === 'matrix') {
     printDetails(findings, repo);
   }
   if (write) saveMetrics(cwd, result.state, report, {
-    run, date, head: plan.head, rule, targets: plan.targets, stats,
+    run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
     scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
   });
   if (command !== 'calibrate' && Object.values(alerts).some(Boolean)) {

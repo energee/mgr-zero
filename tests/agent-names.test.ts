@@ -4,6 +4,7 @@ import { AuthApiError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const listGrants = vi.hoisted(() => vi.fn());
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ auth: { oauth: { listGrants } } }) }));
 
 import { createElement } from "react";

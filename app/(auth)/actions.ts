@@ -18,6 +18,9 @@ import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
 import { createServerClient, verifyCurrentPassword } from "@/lib/supabase/server";
 import { readAppUrl } from "@/lib/env/server-parser";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
+import { stopMasquerade } from "@/lib/auth/masquerade";
+import { integrationFailureCause } from "@/lib/integration-failure";
 
 export type LoginState = { email?: string; error?: string };
 export type ResetState = LoginState & { sent?: boolean };
@@ -26,6 +29,7 @@ export type ResetState = LoginState & { sent?: boolean };
 const SELECTION_COOKIE = { path: "/", sameSite: "lax" } as const;
 
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
+  if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const failure = { email, error: "Incorrect email or password." };
   const db = await createServerClient();
@@ -48,6 +52,7 @@ export async function login(_previous: LoginState, form: FormData): Promise<Logi
 
 /** Passwordless sign-in validates email even when browser validation is unavailable. */
 export async function emailLogin(form: FormData) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const next = form.get("next");
   const destination = passwordReturnHref(typeof next === "string" ? next : undefined);
   const returnQuery = typeof next === "string" ? `&${new URLSearchParams({ next: destination })}` : "";
@@ -63,6 +68,14 @@ export async function emailLogin(form: FormData) {
 }
 
 export async function logout() {
+  if (await hasMasquerade()) {
+    try {
+      await stopMasquerade();
+    } catch (error) {
+      // Cleanup clears the cookie even when revocation fails; still end the Auth session.
+      console.error("masquerade_logout_cleanup_failed", integrationFailureCause(error, "masquerade_revoke"));
+    }
+  }
   const db = await createServerClient();
   const { error } = await db.auth.signOut();
   // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
@@ -72,6 +85,7 @@ export async function logout() {
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */
 export async function sendReset(_previous: ResetState, form: FormData): Promise<ResetState> {
+  if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
@@ -83,6 +97,7 @@ export async function sendReset(_previous: ResetState, form: FormData): Promise<
 
 /** Changing a password requires current credentials or an Auth-verified recovery grant. */
 export async function savePassword(form: FormData) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const next = form.get("next");
   const returnQuery = typeof next === "string" ? `&${new URLSearchParams({ next: passwordReturnHref(next) })}` : "";
@@ -129,6 +144,7 @@ export async function savePassword(form: FormData) {
 
 /** Explicit recovery when password saved but session revocation failed. */
 export async function endPasswordSessions() {
+  if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const { data: { user }, error: identityError } = await db.auth.getUser();
   if (identityError || !user) redirect(savedPath(false, "revoke_failed"));
@@ -144,6 +160,7 @@ function savedPath(portal: boolean, error: string) {
 }
 
 export async function acceptInvite(form: FormData) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const audience = inviteAudience(form.get("audience"));
   const name = String(form.get("name") ?? "").trim();
   const password = String(form.get("password") ?? "");
@@ -188,6 +205,7 @@ export async function acceptAccountInvitation(form: FormData) {
 /** Records the person's decision and sends them back to the agent. A failed decision
  *  reloads the consent page, which shows the request's true state. */
 async function decideAgent(form: FormData, decide: "approveAuthorization" | "denyAuthorization") {
+  if (await hasMasquerade()) redirect("/masquerade");
   const authorizationId = String(form.get("authorizationId") ?? "");
   const consent = `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}`;
   if (decide === "approveAuthorization") {
@@ -208,6 +226,7 @@ export async function denyAgent(form: FormData) {
 }
 
 export async function revokeAgent(form: FormData) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const { error } = await db.auth.oauth.revokeGrant({ clientId: String(form.get("clientId") ?? "") });
   redirect(error ? "/settings/agents?error=1" : "/settings/agents");

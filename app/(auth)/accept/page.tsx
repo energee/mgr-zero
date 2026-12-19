@@ -7,11 +7,13 @@ import { toAcceptInviteViewProps } from "@/lib/mgr/entry-view";
 import { createRequestAuthContext } from "@/lib/auth/request-context";
 import { inviteAudience, inviteLanding } from "@/lib/auth/invite";
 import { createServerClient } from "@/lib/supabase/server";
+import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { acceptInvite } from "../actions";
 
 export const metadata = { title: "Accept invitation" };
 
 export default async function AcceptPage({ searchParams }: { searchParams: Promise<{ audience?: string; error?: string; name?: string }> }) {
+  if (await hasMasquerade()) redirect("/masquerade");
   const { audience: rawAudience, error, name } = await searchParams;
   const audience = inviteAudience(rawAudience);
   if (!audience) redirect("/invite-expired");

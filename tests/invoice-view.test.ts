@@ -24,29 +24,36 @@ describe("Invoice view", () => {
     const model = toInvoiceViewProps(invoiceLocalCreditBalance);
     expect(model.paymentBalanceCents).toBeNull();
   });
-  it("checks mappings in the current realm, deduplicates SKUs, and gates unavailable fixes", () => {
+  it("requires Beer Sales once for any number of beers and keeps customer repair available to Sales", () => {
     const customer = { name: "Actual customer", qbo_customer_id: "00227", qbo_realm_id: "current" };
-    const line = { id: "line1", kind: "sku", sku_id: "sku1", description: "Actual SKU", skus: { name: "Actual SKU", qbo_item_id: "009", qbo_realm_id: "old" } };
-    const rows = invoiceMappingRows(customer, [line, { ...line, id: "line2" }, { ...line, id: "deposit", kind: "keg_deposit", sku_id: null }], "current", null, false);
-    // A mapped customer needs no action, so it is not a row.
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ title: "Actual SKU", detail: "QuickBooks item is missing", unavailable: false });
-    expect(rows[1]).toMatchObject({ unavailable: true });
-    expect(invoiceMappingRows(customer, [{ ...line, skus: { ...line.skus, qbo_realm_id: "current" } }], "current", null, false)).toEqual([]);
-    expect(invoiceMappingRows({ ...customer, qbo_realm_id: "old" }, [], "current", null, false)[0]).toMatchObject({ title: "Customer mapping", detail: "QuickBooks customer is missing" });
-    expect(invoiceMappingRows(null, [], "current", null, false)[0].unavailable).toBe(true);
+    const lines = [{ kind: "sku" }, { kind: "sku" }];
+    expect(invoiceMappingRows(customer, lines, "current", {}, true)).toEqual([
+      { key: "beer_sales", title: "Beer Sales mapping", detail: "Map Beer Sales in Accounting for all beer invoices and credits.", tone: "w", unavailable: false },
+    ]);
+    const sales = invoiceMappingRows({ ...customer, qbo_realm_id: "old" }, lines, "current", {}, false);
+    expect(sales).toHaveLength(2);
+    expect(sales[0]).toMatchObject({ key: "customer", unavailable: false });
+    expect(sales[1]).toMatchObject({ key: "beer_sales", detail: "Ask an Admin to map Beer Sales in Accounting.", unavailable: true });
+    expect(invoiceMappingRows(customer, lines, "current", { beerSalesItemId: "19" }, false)).toEqual([]);
+    expect(invoiceMappingRows(null, [], "current", {}, false)[0].unavailable).toBe(true);
+  });
+  it("requires only the line types present, including deposit-only credit refunds", () => {
+    const customer = { name: "Actual customer", qbo_customer_id: "1", qbo_realm_id: "current" };
+    const lines = [{ kind: "keg_deposit_refund" }];
+    expect(invoiceMappingRows(customer, lines, "current", {}, true).map(row => row.key)).toEqual(["deposit"]);
+    expect(invoiceMappingRows(customer, lines, "current", { depositItemId: "20" }, false)).toEqual([]);
   });
   it("asks for the one-way keg fee item only when a fee line has none", () => {
     const customer = { name: "Export buyer", qbo_customer_id: "1", qbo_realm_id: "current" };
     const fee = { id: "fee", kind: "one_way_keg_fee", sku_id: null, description: "One-way keg fee", skus: null };
-    expect(invoiceMappingRows(customer, [fee], "current", null, true).map(row => row.title))
+    expect(invoiceMappingRows(customer, [fee], "current", {}, true).map(row => row.title))
       .toEqual(["One-way keg fee mapping"]);
-    expect(invoiceMappingRows(customer, [fee], "current", null, false, "fee-item")).toEqual([]);
+    expect(invoiceMappingRows(customer, [fee], "current", { oneWayFeeItemId: "fee-item" }, false)).toEqual([]);
   });
   it("lists each needed mapping once, with one Fix mapping action for the invoice, not a Fix per row (#1515)", () => {
-    const mappings = Array.from({ length: 7 }, (_, n) => ({ key: `sku${n}`, title: `SKU ${n}`, detail: "QuickBooks item is missing", tone: "w" as const }));
+    const mappings = [{ key: "beer_sales", title: "Beer Sales mapping", detail: "Ask an Admin to map Beer Sales in Accounting.", tone: "w" as const }];
     const html = htmlOf(createElement(InvoiceView, { model: { ...toInvoiceViewProps(invoiceFailedAls), mappings }, quickbooks: { detail: "mapping required before push" }, accountingActions: "Fix mapping" }));
-    expect(html.match(/QuickBooks item is missing/g)).toHaveLength(7);
+    expect(html.match(/Ask an Admin to map Beer Sales in Accounting/g)).toHaveLength(1);
     expect(html).not.toMatch(/>Fix</);
     expect(html.match(/Fix mapping/g)).toHaveLength(1);
     // A row MGR cannot fix still says so.
@@ -61,7 +68,7 @@ describe("Invoice view", () => {
   it("keeps the action-needed mappings and questions beside shared QuickBooks status and authorized actions", () => {
     const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(invoiceFailedAls), quickbooks: { detail: "push failed · QuickBooks item mapping required" }, accountingActions: "Retry exact push" }));
     expect(html).toContain("Push failed · QuickBooks item mapping required");
-    expect(html).toContain("Pils · case");
+    expect(html).toContain("Beer Sales mapping");
     expect(html).toContain("Retry exact push");
     expect(html).toContain("Mark answered");
     expect(html).not.toContain("Push invoice to QuickBooks Online");

@@ -67,14 +67,14 @@ async function buildCookieContext(breweryId: string | undefined, request: Reques
 
   const discoveryDb = await request.getSupabaseClient();
   if (breweryId === undefined) {
-    const discovered = { db: discoveryDb, userId: identity.userId, breweryId: null, roles: [] } satisfies PreTenantCtx;
+    const discovered = { db: discoveryDb, userId: identity.userId, breweryId: null, roles: [], masquerade: identity.masquerade } satisfies PreTenantCtx;
     assertExpectedContext(discovered, expected);
     return { ...discovered, db: await request.getScopedSupabaseClient(scopeHeaders(discovered)) };
   }
   if (!isUuid(breweryId)) throw notMember();
   const roles = customerId ? null : await request.getStaffRoles(breweryId);
   if (roles) {
-    const discovered = { db: discoveryDb, userId: identity.userId, breweryId, roles } satisfies Ctx;
+    const discovered = { db: discoveryDb, userId: identity.userId, breweryId, roles, masquerade: identity.masquerade } satisfies Ctx;
     assertExpectedContext(discovered, expected);
     return { ...discovered, db: await request.getScopedSupabaseClient(scopeHeaders(discovered)) };
   }
@@ -87,6 +87,7 @@ async function buildCookieContext(breweryId: string | undefined, request: Reques
       breweryId,
       roles: ["customer"],
       customerId: customer.customerId,
+      masquerade: identity.masquerade,
     } satisfies Ctx;
     assertExpectedContext(discovered, expected);
     return { ...discovered, db: await request.getScopedSupabaseClient(scopeHeaders(discovered)) };
@@ -115,7 +116,7 @@ export async function routeCaller(breweryId?: string, expected?: CommandContextE
   // A buyer's request resolves the customer they currently have selected, so a
   // stale tab expecting another account fails assertExpectedContext.
   const customerId = expected?.customerId ? await pickedCustomerId() ?? expected.customerId : undefined;
-  const request = createRequestAuthContext();
+  const request = createRequestAuthContext(undefined, "api");
   // buildCookieContext checks this again for pages. It is checked here so a
   // request with no session never reaches the rate limit.
   if (!(await request.getIdentity())) throw unauthenticated();

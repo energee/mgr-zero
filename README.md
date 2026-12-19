@@ -27,6 +27,14 @@ Requires Node.js 24.x and Bun 1.3.x. The repository pins Node in `.node-version`
 and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
+Vercel and CI run `bun run install:build` before `bun run build`. This skips
+development tools and automatic peer installs, including Vite's optional `tsx`.
+Declare any peers needed for the build or at runtime in `dependencies`.
+Local development and CI linting use the full install.
+
+With `VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD=1`, a cold build skips writing a
+Turbopack cache. A restored cache is still used.
+
 `bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
 `next build` uses `tsconfig.build.json` to check the app and generated route
 types without the test suites or development scripts. Both use native
@@ -224,6 +232,24 @@ locked npm tarball; do not trust or manually run its postinstall download hook.
 ```bash
 bun run dev   # main checkout: http://localhost:3000; a worktree: its fixed port (scripts/dev.sh)
 ```
+
+### Platform operator
+
+**Switch user** requires a confirmed `ted@lolev.beer` Auth account with
+server-managed `app_metadata.superadmin: true`. The migration grants this to
+the existing confirmed account only. If it is absent, provision and confirm
+that account through Auth before setting the flag in the Admin API. Neither
+signing up with the address nor editing user metadata grants access. Sign out
+and back in after granting access. Remove the flag and revoke the operator's
+Auth sessions to withdraw access.
+
+The PostgREST pre-request hook must be `mgr_gateway.apply_masquerade`.
+The migration refuses to replace a different hook. Verify switching with
+a non-admin staff member and a buyer after deployment. The server checks for
+the hook on every switched request. A missing or expired session cannot fall
+back to the operator. For an audit, join `private.masquerade_sessions.id`
+to `private.masquerade_commands.session_id`. Commands are attempts, not proof
+of completion. Match `request_id` to the operation's own record for the outcome.
 
 ## Tests
 

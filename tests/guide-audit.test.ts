@@ -36,32 +36,158 @@ describe("guide accuracy review", () => {
   const quote = '<h2 id="settings-sales">Sales and fulfillment</h2>';
   const checklist = read(".docs-guide-review.json", "private changes");
   const changes = [{ id: 1, path: guide }, { id: 2, path: "content/docs/portal-guide.mdx" }];
-  const row = { id: 1, verdict: "accurate", evidence: [{ path: renderer, quote }], correction: "" };
+  const row = { id: 1, verdict: "accurate", checks: [], counterexamples: [], evidence: [{ path: renderer, quote }], correction: "" };
+  const permission = { kind: "permissions", scenario: "Warehouse instead of admin", observed: "No settings link", outcome: "consistent" };
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
-  function check(reviews: unknown[], messages = reads, is_error = false) {
-    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]));
+  function check(reviews: unknown[], messages: Parameters<typeof auditTranscript>[0] = reads, is_error = false) {
+    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]), false, new Map());
   }
 
   it("allows only independently evidenced changes, including deletions", () => {
-    expect(check([other, row])).toEqual([]);
+    const verified = check([other, row]);
+    expect(verified.findings).toEqual([]);
+    expect(verified.outstanding.size).toBe(0);
     expect(() => check([row])).toThrow(/missing/i);
     expect(() => check([row, row])).toThrow(/duplicate/i);
     expect(() => check([row, { ...other, id: 3 }])).toThrow(/unexpected/i);
-    expect(() => check([row, { ...other, verdict: "incomplete" }])).toThrow(/incomplete/i);
     expect(() => check([row, other], reads, true)).toThrow(/unsuccessful/i);
     expect(() => check([row, other], read(renderer, quote))).toThrow(/checklist/i);
   });
 
+  it("keeps incomplete verdicts outstanding even with matching evidence, without accepting tentative corrections", () => {
+    const incomplete = { ...other, verdict: "incomplete", correction: "unverified advice" };
+    const result = check([row, incomplete]);
+    expect(result.findings).toEqual([]);
+    expect([...result.outstanding.keys()]).toEqual([2]);
+    expect(result.outstanding.get(2)?.missing).toEqual(["incomplete review"]);
+    const partial = check([row, { ...incomplete, checks: ["behavior"], evidence: [] }]);
+    expect(partial.outstanding.get(2)).toMatchObject({
+      checks: ["behavior"], missing: expect.arrayContaining(["incomplete review", "missing behavior implementation"]),
+    });
+  });
+
   it("rejects a stale guide, a route without the cited rendering code and denied or invented evidence", () => {
-    for (const path of [guide, "lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
-      expect(() => check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)])).toThrow(/render/i);
+    for (const path of ["lib/mgr/nav.ts", "tests/settings-view.test.ts"]) {
+      expect(check([{ ...row, evidence: [{ path, quote }] }, other], [...reads, ...read(path, quote)]).outstanding.get(1)?.missing)
+        .toEqual(["missing rendering component"]);
     }
-    for (const messages of [source, read(renderer, quote, true), read(renderer, "<h2>People and places</h2>")]) {
-      expect(() => check([row, other], [...checklist, ...messages])).toThrow(/evidence/i);
+    const search = [
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Grep", id: "search" }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "search", content: `${renderer}:97:${quote}` }] } },
+    ];
+    for (const messages of [source, read(renderer, quote, true), search]) {
+      expect(check([row, other], [...checklist, ...messages]).outstanding.get(1)?.missing).toEqual(["missing source read"]);
     }
-    expect(() => check([{ ...row, evidence: [] }, other])).toThrow(/evidence/i);
+    expect(check([row, other], [...checklist, ...read(renderer, "<h2>People and places</h2>")]).outstanding.get(1)?.missing)
+      .toEqual(["quote mismatch"]);
+    expect(check([{ ...row, evidence: [] }, other]).outstanding.get(1)?.missing).toContain("missing evidence");
     expect(() => check([{ ...row, verdict: "incorrect" }, other])).toThrow(/correction/i);
+  });
+
+  it("requires separate forward navigation and implementation evidence for an action", () => {
+    const action = { ...row, checks: ["navigation", "behavior"], counterexamples: [permission] };
+    const control = { path: renderer, quote: 'E.nav("Sale channels")' };
+    const owner = { path: "lib/commands/catalog.ts", quote: 'roles: ["admin"]' };
+    const messages = [...reads, ...read(renderer, control.quote), ...read(owner.path, owner.quote)];
+    const duplicate = { ...row.evidence[0], path: `./${renderer}:97` };
+    const onlyHeading = check([{ ...action, evidence: [...row.evidence, duplicate] }, other], messages);
+    expect(onlyHeading.outstanding.get(1)?.missing).toEqual(["missing navigation origin or control", "missing behavior implementation"]);
+    const evidence = [...row.evidence, control];
+    for (const path of ["tests/catalog.test.ts", "docs/guide.md", "components/mgr/views/another.tsx"]) {
+      const review = { ...action, evidence: [...evidence, { ...owner, path }] };
+      expect(check([review, other], [...messages, ...read(path, owner.quote)]).outstanding.get(1)?.missing)
+        .toEqual(["missing behavior implementation"]);
+    }
+    for (const path of [owner.path, "supabase/migrations/20260910120847_deploy_current_schema.sql"]) {
+      const review = { ...action, evidence: [...evidence, { ...owner, path }] };
+      expect(check([review, other], [...messages, ...read(path, owner.quote)]).outstanding.size).toBe(0);
+    }
+  });
+
+  it("does not allow a retry to drop an earlier behavior check", () => {
+    const retry = [{ ...changes[0], checks: ["behavior" as const] }];
+    const transcript = auditTranscript([...reads, { ...result(), structured_output: { reviews: [row] } }]);
+    expect(accuracyFindings(retry, transcript, true, new Map()).outstanding.get(1)?.missing)
+      .toEqual(["missing behavior implementation", "missing counterexample"]);
+  });
+
+  it("requires a concrete counterexample for each risk and refuses an approval that contradicts the observed outcome", () => {
+    const cases = [{ ...changes[0], checks: ["behavior" as const], risks: ["permissions" as const, "configuration" as const] }];
+    const setup = { kind: "configuration", scenario: "Already connected, configuration absent", observed: "Admin still sees Map", outcome: "contradiction" };
+    const owner = { path: "lib/mgr/pos-view.ts", quote: "if (!connected && !configured)" };
+    const test = { path: "tests/pos-ui.test.ts", quote: "expect(toPosMenuSetup(input)).toEqual(mapped)" };
+    const index = new Map([["lib/mgr/pos-view", new Set([test.path])]]);
+    function verify(counterexamples: typeof setup[], verdict = "accurate", citation = test, denied = false) {
+      const reviews = [{ ...row, verdict, counterexamples, evidence: [...row.evidence, owner, citation], correction: "Qualify by connection state." }];
+      return accuracyFindings(cases, auditTranscript([...reads, ...read(owner.path, owner.quote),
+        ...read(citation.path, citation.quote, denied), { ...result(), structured_output: { reviews } }]), false, index);
+    }
+    expect(verify([]).outstanding.get(1)?.missing).toContain("missing counterexample");
+    expect(verify([permission, { ...setup, observed: " " }]).outstanding.get(1)?.missing).toContain("counterexample required: configuration");
+    expect(verify([setup]).outstanding.get(1)?.missing).toContain("counterexample required: permissions");
+    expect(verify([permission, setup]).outstanding.get(1)?.missing).toContain("counterexample contradicts verdict");
+    expect(verify([permission, { ...setup, outcome: "inconclusive" }]).outstanding.get(1)?.missing).toContain("inconclusive counterexample");
+    for (const citation of [{ ...test, path: "tests/unrelated.test.ts" }, { ...test, quote: "it('checks setup', () => {" }]) {
+      expect(verify([permission, setup], "incorrect", citation).outstanding.get(1)?.missing).toContain("missing related test assertion");
+    }
+    expect(verify([permission, setup], "incorrect", test, true).outstanding.get(1)?.missing).toContain("missing source read");
+    const corrected = verify([permission, setup], "incorrect");
+    expect(corrected.tested).toBe(1);
+    expect(corrected.findings).toMatchObject([{ correction: "Qualify by connection state." }]);
+  });
+
+  it("confines supplied evidence to the exact retry read, change and source path", () => {
+    const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ ref: 1, line: 97, text: quote }] }] }, changes[1]];
+    const input = JSON.stringify(retry, null, 2);
+    function verify(text: string, path = renderer, citation = quote) {
+      return accuracyFindings(retry, auditTranscript([
+        ...read(".docs-guide-review.json", text),
+        { ...result(), structured_output: { reviews: [{ ...row, evidence: [{ path, quote: citation }] }, other] } },
+      ]), true, new Map()).outstanding;
+    }
+    expect([...verify(input).keys()]).toEqual([2]);
+    expect([...verify(input.slice(0, -20)).keys()]).toEqual([1, 2]);
+    expect([...verify(`<system-reminder>${input}`).keys()]).toEqual([1, 2]);
+    expect([...verify(input.replace("fulfillment", "places")).keys()]).toEqual([1, 2]);
+    expect(verify(input, "components/mgr/other.tsx").has(1)).toBe(true);
+    expect(verify(input, renderer, "People and places").has(1)).toBe(true);
+  });
+
+  it("resolves only delivered line IDs for this change, requiring substantial rendering evidence", () => {
+    const retry = changes.map((change, i) => ({ ...change, readFirst: [{ path: renderer, lines: [
+      { ref: i + 1, line: 97, text: quote }, { ref: i + 3, line: 98, text: "</div>" },
+    ] }] }));
+    const input = JSON.stringify(retry, null, 2);
+    function reviewRefs(ref: number, content = input) {
+      const reviews = [{ ...row, verdict: "incorrect", correction: "Use Sales and fulfillment", evidence: [{ ref }] },
+        { ...other, evidence: [{ ref: 2 }] }];
+      return accuracyFindings(retry, auditTranscript([
+        ...read(".docs-guide-review.json", content), { ...result(), structured_output: { reviews } },
+      ]), true, new Map());
+    }
+    const verified = reviewRefs(1);
+    expect(verified.findings).toEqual([{ id: 1, path: guide, sources: [renderer], correction: "Use Sales and fulfillment" }]);
+    expect(verified.selected).toBe(2);
+    for (const ref of [2, 3, 99]) expect(reviewRefs(ref).outstanding.has(1)).toBe(true);
+    expect(reviewRefs(1, input.slice(0, -10)).outstanding.size).toBe(2);
+  });
+
+  it("retains supported corrections but never combines partial evidence across changes", () => {
+    const correction = "Change the Settings heading.";
+    const verified = { ...row, verdict: "incorrect", correction, evidence: [{ path: `${resolve(renderer)}:97`, quote }] };
+    const wrong = { ...other, verdict: "incorrect", correction: "Unverified", evidence: [
+      ...other.evidence, { path: "./lib/mgr/nav.ts", quote: "People and places" },
+    ] };
+    const result = check([verified, wrong]);
+    expect(result.findings).toEqual([{ path: guide, id: 1, sources: [renderer], correction }]);
+    expect([...result.outstanding.keys()]).toEqual([2]);
+    expect(result.outstanding.get(2)?.missing).toEqual(["missing source read"]);
+    for (const path of ["./.docs-guide-review.json", `./${guide}`, "../outside.ts"]) {
+      const evidence = [...row.evidence, { path, quote }];
+      expect(check([{ ...row, evidence }, other], [...reads, ...read(path, quote)]).outstanding.get(1)?.missing)
+        .toContain("invalid source path");
+    }
   });
 });
 
@@ -167,6 +293,15 @@ describe("full guide audit", () => {
     }
   });
 
+  it("keeps the sales review separate from picking, delivery and billing", () => {
+    const [sales, fulfillment] = auditPlan();
+    expect(sales.area).toBe("sales");
+    expect(fulfillment.area).toBe("fulfillment");
+    const families = (routes: typeof sales.routes) => new Set(routes.map(({ route }) => route.split("/")[1]));
+    expect(families(sales.routes)).toEqual(new Set(["orders", "customers", "pricing"]));
+    expect(families(fulfillment.routes)).toEqual(new Set(["pick", "routes", "work", "invoices"]));
+  });
+
   it("assigns every dashboard route once, with a readable page and the matching guide section", () => {
     const plan = auditPlan();
     expect(plan.flatMap(batch => batch.routes.map(row => row.route)).sort()).toEqual(guideCoverage().map(row => row.route));
@@ -269,12 +404,14 @@ describe("full guide audit", () => {
     const execution = join(cwd, "execution.json");
     const output = join(cwd, "output");
     const state = join(cwd, "guide-batches.json");
-    const next = { ...batch, area: "stock" };
+    const next = { area: "stock", last: false, routes: [{ route: "/inventory", pages: ["app/(app)/inventory/page.tsx"] }] };
+    const invoices = { route: "/invoices", pages: ["app/(app)/invoices/page.tsx"], href: "/docs/staff-guide#invoices" };
+    const invoiceClaim = { ...claim, route: invoices.route };
     const pick = { route: "/pick", pages: ["app/(app)/pick/page.tsx"], href: "/docs/staff-guide#pick-sheet" };
     const pickClaim = { ...claim, route: pick.route };
     const run = (args: string[], messages: unknown[]) => {
       writeFileSync(execution, JSON.stringify(messages));
-      return spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales", ...args], {
+      return spawnSync("bun", [resolve("scripts/guide-audit.ts"), "fulfillment", ...args], {
         cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, EXECUTION_FILE: execution,
           GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(cwd, "summary") },
       });
@@ -283,11 +420,11 @@ describe("full guide audit", () => {
     const pickGuide = read(join(cwd, guide), "## Pick [#pick-sheet]\nPick the order.");
     const findings = join(cwd, ".docs-agent-findings.jsonl");
     try {
-      writeFileSync(state, JSON.stringify([{ ...batch, routes: [...batch.routes, pick] }, next]));
+      writeFileSync(state, JSON.stringify([{ area: "fulfillment", last: false, routes: [invoices, pick] }, next]));
       writeFileSync(findings, "first\n");
       const initial = run(["--allow-retry"], [
-        ...read(join(cwd, page), "orders source"), ...read(join(cwd, guide), "## Orders [#orders]\nChange it."),
-        ...pickSource, ...pickGuide, result([claim, { ...pickClaim, verdict: "incomplete" }]),
+        ...read(join(cwd, invoices.pages[0]), "invoices source"), ...read(join(cwd, guide), "## Invoices [#invoices]\nOpen an invoice."),
+        ...pickSource, ...pickGuide, result([invoiceClaim, { ...pickClaim, verdict: "incomplete" }]),
       ]);
       expect(initial.status, initial.stderr).toBe(0);
       expect(readFileSync(output, "utf8")).toContain("retry=true");
@@ -296,7 +433,7 @@ describe("full guide audit", () => {
       expect(retry.routes).toHaveLength(1);
       expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\n");
       writeFileSync(findings, "second\n");
-      const row = outcome === "wrong route" ? claim : pickClaim;
+      const row = outcome === "wrong route" ? invoiceClaim : pickClaim;
       const final = run(["--retry"], [...pickSource, ...(outcome === "missing guide" ? [] : pickGuide),
         { ...result([{ ...row, verdict: outcome === "incomplete" ? "incomplete" : "checked" }]), is_error: outcome === "model error" },
       ]);
@@ -306,7 +443,7 @@ describe("full guide audit", () => {
         expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\nsecond\n");
       } else {
         expect(final.status).toBe(1);
-        expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("sales");
+        expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("fulfillment");
         expect(readFileSync(output, "utf8").match(/retry=true/g)).toHaveLength(1);
       }
     } finally {
