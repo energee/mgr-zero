@@ -382,7 +382,10 @@ jobs:
             The only tools are Read, Glob and StructuredOutput. Use Glob to locate files, then Read
             small ranges for evidence. Do not request Grep, Bash, ToolSearch or other tools.
             If a tool is unavailable, continue using Glob and Read. Errors are never evidence.
-            On retry, each change's readFirst entries supply current Git source excerpts. Inspect them.
+            On every pass inspect this claim's readFirst entries, when provided. Initial .ts excerpts
+            match words in the claim to rules imported by pages in its guide section. Check the
+            surrounding implementation with Read if the match alone does not establish the outcome.
+            On retry, excerpts also follow earlier citations. A suggested line may be unrelated.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
             near the cited screen. These are leads, not proof. Cite the actual condition or effect as
             well as the screen. If the value is just forwarded or typed, Read the file that sets it.
