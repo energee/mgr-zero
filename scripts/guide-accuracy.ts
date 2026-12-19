@@ -6,7 +6,7 @@ import { z } from "zod";
 import { excerpt } from "./dreaming/collect.mjs";
 import { auditTranscript, citationPath } from "./guide-audit";
 import { importPath } from "./guide-coverage";
-import { readReview } from "./guide-reviewer";
+import { readReview, ReviewFailure } from "./guide-reviewer";
 import { guideTestHints, testImports } from "./guide-test-hints";
 
 const checklist = ".docs-guide-review.json";
@@ -194,17 +194,17 @@ function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Ri
 
 export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, retry: boolean, tests: Map<string, Set<string>>) {
   const { successful, result, modelSucceeded } = transcript;
-  if (!modelSucceeded) throw new Error("Guide accuracy: unsuccessful model result");
+  if (!modelSucceeded) throw new ReviewFailure("unsuccessful model result");
   const checklists = successful.filter(read => read.path === checklist && !read.partial);
-  if (!checklists.length) throw new Error("Guide accuracy: missing full checklist read");
+  if (!checklists.length) throw new ReviewFailure("missing full checklist read");
   // Match the entire private snapshot, not a path or quote echoed in a guide diff.
   const supplied = retry ? JSON.stringify(changes, null, 2) : "";
   const received = retry && checklists.some(read =>
     read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === supplied);
   const output = review.safeParse(result?.structured_output);
-  if (!output.success) throw new Error("Guide accuracy: invalid structured review");
+  if (!output.success) throw new ReviewFailure("invalid structured review");
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
-  if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
+  if (rows.size !== output.data.reviews.length) throw new ReviewFailure("duplicate review");
   const findings = [];
   const reusable = [];
   let selected = 0;
@@ -285,14 +285,14 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       else noDirectTest++;
     }
     if (row.verdict === "incorrect") {
-      if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
+      if (!row.correction.trim()) throw new ReviewFailure("missing correction");
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
     } else if (sources.every(source => /^(app|components|lib|tests|supabase)\//.test(source))) {
       reusable.push(id);
     }
   }
-  if (rows.size) throw new Error("Guide accuracy: unexpected review");
-  if (!changes.length || output.data.reviews.length !== changes.length) throw new Error("Guide accuracy: missing review");
+  if (rows.size) throw new ReviewFailure("unexpected review");
+  if (!changes.length || output.data.reviews.length !== changes.length) throw new ReviewFailure("missing review");
   return { findings, outstanding, received, selected, tested, noDirectTest, reusable };
 }
 
@@ -408,6 +408,33 @@ function* batches(changes: Claim[]) {
   if (batch.length) yield batch;
 }
 
+// Only return a complete review. A failed call contributes no reads, verdicts,
+// corrections or counts, even when it emitted a partially usable response.
+function reviewBatch(batch: Claim[], label: string, schema: string, retry: boolean, tests: ReturnType<typeof testImports>) {
+  const input = JSON.stringify(batch, null, 2);
+  function report(diagnostic: string) {
+    console.log(diagnostic);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${diagnostic}\n\n`);
+  }
+  for (let call = 1; ; call++) {
+    writeFileSync(checklist, input, { flag: "wx" });
+    try {
+      const transcript = readReview(process.env.REVIEW_PROMPT!, schema);
+      const result = accuracyFindings(batch, transcript, retry, tests);
+      if (call === 2) report(`${label}, call 2: review received. ${result.outstanding.size} evidence gaps.`);
+      return result;
+    } catch (error) {
+      if (!(error instanceof ReviewFailure)) throw error;
+      const again = call === 1 && error.retryable;
+      const action = again ? "Retrying this batch only." : "Accuracy unknown. Publication blocked.";
+      report(`${label}, call ${call}: ${error.message}. ${action}`);
+      if (!again) throw error;
+    } finally {
+      rmSync(checklist);
+    }
+  }
+}
+
 function verify(attempt: string, retry: boolean) {
   const plan: Plan = JSON.parse(readFileSync(planFile(), "utf8"));
   const { changes, keys, approved, findings } = plan;
@@ -418,17 +445,13 @@ function verify(attempt: string, retry: boolean) {
   const remaining: Claim[] = [];
   const gaps: string[] = [];
   let locate: ReturnType<typeof retryTargets> | undefined;
-  let tested = 0, noDirectTest = 0, calls = 0, corrections = 0;
+  let tested = 0, noDirectTest = 0, batchNumber = 0, corrections = 0;
+  const phase = `Guide review round ${Number(attempt) + 1}, ${retry ? "citation retry" : "initial pass"}`;
+  console.log(`${phase}: ${changes.length} pending, ${retained} retained`);
   for (const batch of batches(changes)) {
-    writeFileSync(checklist, JSON.stringify(batch, null, 2), { flag: "wx" });
-    console.log(`Guide review batch ${++calls}: ${batch.length} claims`);
-    let transcript;
-    try {
-      transcript = readReview(process.env.REVIEW_PROMPT!, schema);
-    } finally {
-      rmSync(checklist);
-    }
-    const result = accuracyFindings(batch, transcript, retry, tests);
+    const label = `${phase}, batch ${++batchNumber} (${batch.length} ${batch.length === 1 ? "claim" : "claims"})`;
+    console.log(label);
+    const result = reviewBatch(batch, label, schema, retry, tests);
     if (retry) console.log(`Guide evidence: checklist matched=${result.received}, source references selected=${result.selected}`);
     findings.push(...result.findings);
     corrections += result.findings.length;
@@ -456,7 +479,7 @@ function verify(attempt: string, retry: boolean) {
   if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
   const report = `Guide accuracy${retry ? " retry" : ""}: ${total - gaps.length}/${total} changes verified, ${corrections} corrections (attempt ${Number(attempt) + 1} of 3)`;
   const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
-  const reuse = `Review batches: ${calls}. Unchanged approvals retained: ${retained}.`;
+  const reuse = `Review batches: ${batchNumber}. Unchanged approvals retained: ${retained}.`;
   console.log(report, ...gaps);
   console.log(coverage, reuse);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [report, coverage, reuse, ...gaps].join("  \n") + "\n\n");
