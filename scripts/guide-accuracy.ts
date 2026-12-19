@@ -1,9 +1,13 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { excerpt } from "./dreaming/collect.mjs";
-import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
+import { auditTranscript, citationPath } from "./guide-audit";
+import { importPath } from "./guide-coverage";
+import { readReview } from "./guide-reviewer";
+import { guideTestHints, testImports } from "./guide-test-hints";
 
 const checklist = ".docs-guide-review.json";
 const guidePath = /^content\/docs\/(staff|portal)-guide\.mdx$/;
@@ -30,49 +34,64 @@ type Change = {
   readFirst?: SourceExcerpt[]; relatedTests?: string[];
 };
 
+type Claim = Change & { diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[] };
+type Plan = {
+  tree: string;
+  changes: Claim[];
+  keys: (string | null)[];
+  approved: string[];
+  findings: { path: string; id: number; sources: string[]; correction: string }[];
+};
+const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
+const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
+
 // Keep wrapped lines together, then isolate claims within each paragraph,
 // list step or table row. Preserve the diff signs for the reviewer.
 function passages(lines: string[], sign: "+" | "-") {
-  const blocks: string[][] = [];
-  let block: string[] | undefined;
+  const blocks: { offset: number; lines: string[] }[] = [];
+  let block: typeof blocks[number] | undefined;
+  let offset = -1;
   for (const line of lines) {
     if (!line.startsWith(sign)) continue;
+    offset++;
     const text = line.slice(1).trim();
     if (!text) {
       block = undefined;
       continue;
     }
     if (!block || /^(?:#{1,6} |[-*+] |\d+\. |\|)/.test(text)) {
-      block = [];
+      block = { offset, lines: [] };
       blocks.push(block);
     }
-    block.push(line);
+    block.lines.push(line);
   }
   // Keep a numbered step's marker with its text. Separate sentences and
   // independent clauses, not commas inside a condition or a list of fields.
-  return blocks.flatMap(block => {
-    const text = block.map(line => line.slice(1)).join("\n");
+  return blocks.flatMap(({ offset, lines }) => {
+    const text = lines.map(line => line.slice(1)).join("\n");
     // The last table cell describes the action. Its label and conditions
     // in the preceding cells apply to every claim, not just the first.
     const table = text.match(/^(\s*\|.+\|)\s*([^|]+?)\s*\|\s*$/);
-    if (/^\s*\|/.test(text) && (!table || text.includes("\\|"))) return [block];
+    if (/^\s*\|/.test(text) && (!table || text.includes("\\|"))) return [{ offset, lines }];
     const marker = text.match(/^\s*\d+\.\s+/)?.[0] ?? "";
     const body = table ? table[2] : text.slice(marker.length);
     const claims = body.split(/(?<=[.!?;])\s+(?=\S)|,\s+(?=(?:but|whereas|otherwise)\b)|\s+and\s+(?=(?:you|it|they|anyone|nobody|admins?|buyers?|warehouse staff)\b)/i);
     claims[0] = marker + claims[0];
-    return claims.map(claim => table ? [`${sign}${table[1]} ${claim} |`] : claim.split("\n").map(line => sign + line));
+    return claims.map(claim => ({
+      offset, lines: table ? [`${sign}${table[1]} ${claim} |`] : claim.split("\n").map(line => sign + line),
+    }));
   });
 }
 
 function reviewPassages(path: string, hunk: string) {
   const lines = hunk.split("\n");
-  if (!guidePath.test(path)) return [{ diff: lines, checks: [] }];
+  if (!guidePath.test(path)) return [{ diff: lines, checks: [], risks: [], offset: undefined }];
   const removed = passages(lines, "-");
   const added = passages(lines, "+");
   const count = Math.max(removed.length, added.length, 1);
   return Array.from({ length: count }, (_, i) => {
-    const before = removed[i] ?? [];
-    const after = added[i] ?? [];
+    const before = removed[i]?.lines ?? [];
+    const after = added[i]?.lines ?? [];
     const diff = count === 1 ? lines : [lines[0], ...before, ...after];
     const checks: Check[] = [];
     const risks: Risk[] = [];
@@ -83,8 +102,28 @@ function reviewPassages(path: string, hunk: string) {
     if (roleRow || /\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
     if (/\b(?:configur\w*|deployment|available|unavailable|connected|disconnected|mapped|unmapped|enabled|disabled)\b/i.test(text)) risks.push("configuration");
     if (risks.length || /\b(?:if|when|unless|except|each|every|all|always|never|only|nobody|can|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
-    return { diff, checks, risks };
+    return { diff, checks, risks, offset: added[i]?.offset };
   });
+}
+
+// Read the staged heading trail and the whole paragraph, list or table. A
+// changed condition can change a claim without changing its own sentence.
+function passageContext(lines: string[], index: number) {
+  const headings: string[] = [];
+  for (let i = 0; i <= index; i++) {
+    const heading = lines[i]?.match(/^(#{1,6})\s+/);
+    if (!heading) continue;
+    headings.length = heading[1].length - 1;
+    headings.push(lines[i]);
+  }
+  let start = index, end = index;
+  while (lines[start - 1]?.trim()) start--;
+  while (lines[end + 1]?.trim()) end++;
+  return { headings, block: lines.slice(start, end + 1) };
+}
+
+function stagedTree() {
+  return execFileSync("git", ["write-tree"], { encoding: "utf8" }).trim();
 }
 
 // Compare to the prepared tree, not HEAD: earlier contributions to the rolling PR
@@ -92,44 +131,56 @@ function reviewPassages(path: string, hunk: string) {
 function prepare(baseline: string) {
   const diff = (...args: string[]) => execFileSync("git", ["--literal-pathspecs", "diff", "--cached", "--no-renames",
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  const changes = [];
+  const tree = stagedTree();
+  const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
+  const hints = guideTestHints(testImports());
+  const changes: Claim[] = [];
+  const keys: Plan["keys"] = [];
+  const seen = new Map<string, number>();
   for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
     const hunks = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m).slice(1);
     if (!hunks.length) throw new Error("Expected a textual documentation change");
+    const lines = guidePath.test(path) ? execFileSync("git", ["show", `:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n") : [];
     for (const hunk of hunks) {
-      for (const passage of reviewPassages(path, hunk)) {
-        changes.push({ id: changes.length + 1, path, ...passage });
+      const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
+      for (const { offset, ...passage } of reviewPassages(path, hunk)) {
+        const id = changes.length + 1;
+        const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
+        let testHints;
+        for (const heading of context?.headings.toReversed() ?? []) {
+          const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
+          if (!anchor) continue;
+          testHints = hints(path, anchor);
+          if (testHints.length) break;
+        }
+        changes.push({ id, path, ...passage, testHints });
+        // Never key by a model ID or new line number. A repair can renumber
+        // the whole diff. Recheck ambiguous duplicates and deletions.
+        if (offset === undefined) {
+          keys.push(null);
+          continue;
+        }
+        const key = createHash("sha256").update(JSON.stringify([
+          baseline, inputs, path, origin, context, passage.diff.slice(1), passage.checks, passage.risks,
+        ])).digest("hex");
+        const duplicate = seen.get(key);
+        if (duplicate !== undefined) {
+          keys[duplicate] = null;
+          keys.push(null);
+        } else {
+          seen.set(key, keys.length);
+          keys.push(key);
+        }
       }
     }
   }
-  writeFileSync(checklist, JSON.stringify(changes, null, 2), { flag: "wx" });
-  const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
-  appendFileSync(process.env.GITHUB_OUTPUT!, `review_args=--json-schema '${schema}'\n`);
-}
-
-function importPath(file: string, specifier: string) {
-  return specifier.startsWith("@/") ? specifier.slice(2) : join(dirname(file), specifier);
-}
-
-// Index tracked application tests once per review. Do not expose test bodies
-// in the checklist or trust the reviewer to declare that no test exists.
-function testImports() {
-  const result = spawnSync("git", [
-    "grep", "--cached", "--no-textconv", "-zIoE", `from[[:space:]]+["'](@/|\\.\\.?/)[^"']+["']`,
-    "--", "tests/*.test.ts", "tests/*.test.tsx",
-  ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  if (result.error) throw result.error;
-  if (result.status !== 0 && result.status !== 1) throw new Error("Cannot inspect tracked guide test coverage");
-  const index = new Map<string, Set<string>>();
-  for (const line of result.stdout.split("\n")) {
-    const [file, match] = line.split("\0");
-    if (!match || /token|secret|credential|\/\.env/i.test(file)) continue;
-    const path = importPath(file, match.split(/["']/)[1]).replace(/\.tsx?$/, "");
-    const tests = index.get(path) ?? new Set<string>();
-    tests.add(file);
-    index.set(path, tests);
-  }
-  return index;
+  if (!changes.length) throw new Error("Expected a guide proposal to review");
+  const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
+  const approved = keys.filter((key): key is string => key !== null && previous.has(key));
+  const pending = changes.filter(({ id }) => !previous.has(keys[id - 1] ?? ""));
+  const plan: Plan = { tree, changes: pending, keys, approved, findings: [] };
+  writeFileSync(planFile(), JSON.stringify(plan), { flag: "wx" });
+  appendFileSync(process.env.GITHUB_OUTPUT!, "review=true\n");
 }
 
 function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Risk[], missing: Set<string>) {
@@ -155,6 +206,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
   if (rows.size !== output.data.reviews.length) throw new Error("Guide accuracy: duplicate review");
   const findings = [];
+  const reusable = [];
   let selected = 0;
   let tested = 0, noDirectTest = 0;
   const outstanding = new Map<number, {
@@ -235,11 +287,13 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new Error(`Guide accuracy: missing correction for change ${id}`);
       findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
+    } else if (sources.every(source => /^(app|components|lib|tests|supabase)\//.test(source))) {
+      reusable.push(id);
     }
   }
   if (rows.size) throw new Error("Guide accuracy: unexpected review");
   if (!changes.length || output.data.reviews.length !== changes.length) throw new Error("Guide accuracy: missing review");
-  return { findings, outstanding, received, selected, tested, noDirectTest };
+  return { findings, outstanding, received, selected, tested, noDirectTest, reusable };
 }
 
 // A screen-only citation often names the field or state but not the rule
@@ -295,9 +349,10 @@ function retryTargets() {
     }
     return lines;
   }
-  // Bound the extra lines across the entire mandatory checklist read.
   let ref = 0;
   return (evidence: { path: string; quote: string }[], missing: string[]): SourceExcerpt[] => {
+    // Share the excerpt budget evenly, with unique references across batches.
+    const limit = ref + 10;
     const targets = new Map<string, Set<number>>();
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
@@ -326,7 +381,7 @@ function retryTargets() {
       const lines = files.get(path)!;
       const selected: SourceExcerpt["lines"] = [];
       for (const line of context) {
-        if (ref >= 120) break;
+        if (ref >= limit) break;
         const text = lines[line - 1].trim();
         if (text.length < 8 || excerpt(text) !== text) continue;
         selected.push({ ref: ++ref, line, text });
@@ -336,56 +391,88 @@ function retryTargets() {
   };
 }
 
-function verify(attempt: string, retry: boolean) {
-  const state = join(process.env.RUNNER_TEMP!, `accuracy-${attempt}.json`);
-  const prior = retry ? JSON.parse(readFileSync(state, "utf8")) : null;
-  const changes: Change[] = retry ? prior.changes : JSON.parse(readFileSync(checklist, "utf8"));
-  rmSync(checklist);
-  const tests = testImports();
-  const { findings, outstanding, received, selected, tested, noDirectTest } =
-    accuracyFindings(changes, auditTranscript(takeExecution()), retry, tests);
-  if (retry) console.log(`Guide evidence: checklist matched=${received}, source references selected=${selected}`);
-  const report = `Guide accuracy${retry ? " retry" : ""}: ${changes.length - outstanding.size}/${changes.length} changes verified, ${findings.length} corrections (attempt ${Number(attempt) + 1} of 3)`;
-  const gaps = [...outstanding].map(([id, { missing }]) => `Change ${id}: ${missing.join(", ")}`);
-  console.log(report, ...gaps);
-  const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
-  console.log(coverage);
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [`**${report}**`, coverage, ...gaps].join("  \n") + "\n\n");
+// Stay below a single Read's line and size limits even on excerpt-heavy retries.
+function* batches(changes: Claim[]) {
+  let batch: Claim[] = [];
+  let bytes = 0;
+  for (const change of changes) {
+    const size = Buffer.byteLength(JSON.stringify([change], null, 2));
+    if (batch.length && (batch.length === 12 || bytes + size > 32_000)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(change);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 
-  // Reassess whole changes with fresh reads. Carry forward only verified
-  // corrections, never partial evidence or the previous reviewer's verdict.
-  if (outstanding.size && !retry) {
-    const locate = retryTargets();
-    const remaining = changes.flatMap(change => {
-      const gap = outstanding.get(change.id);
-      if (!gap) return [];
+function verify(attempt: string, retry: boolean) {
+  const plan: Plan = JSON.parse(readFileSync(planFile(), "utf8"));
+  const { changes, keys, approved, findings } = plan;
+  const retained = retry ? 0 : approved.length;
+  const total = retained + changes.length;
+  const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
+  const tests = testImports();
+  const remaining: Claim[] = [];
+  const gaps: string[] = [];
+  let locate: ReturnType<typeof retryTargets> | undefined;
+  let tested = 0, noDirectTest = 0, calls = 0, corrections = 0;
+  for (const batch of batches(changes)) {
+    writeFileSync(checklist, JSON.stringify(batch, null, 2), { flag: "wx" });
+    console.log(`Guide review batch ${++calls}: ${batch.length} claims`);
+    let transcript;
+    try {
+      transcript = readReview(process.env.REVIEW_PROMPT!, schema);
+    } finally {
+      rmSync(checklist);
+    }
+    const result = accuracyFindings(batch, transcript, retry, tests);
+    if (retry) console.log(`Guide evidence: checklist matched=${result.received}, source references selected=${result.selected}`);
+    findings.push(...result.findings);
+    corrections += result.findings.length;
+    tested += result.tested;
+    noDirectTest += result.noDirectTest;
+    for (const id of result.reusable) {
+      const key = keys[id - 1];
+      if (key) approved.push(key);
+    }
+    for (const change of batch) {
+      const gap = result.outstanding.get(change.id);
+      if (!gap) continue;
+      gaps.push(`Change ${change.id}: ${gap.missing.join(", ")}`);
+      if (retry) continue;
+      locate ??= retryTargets();
       const readFirst = locate(gap.evidence, gap.missing);
-      // A newly suggested owner is only a lead until the reviewer cites it.
-      if (gap.missing.includes("missing behavior implementation")) {
-        for (const file of readFirst) {
-          if (!logic.test(file.path)) continue;
-          const matches = tests.get(file.path.slice(0, -3));
-          if (matches) file.testHints = [...matches];
-        }
+      for (const file of readFirst) {
+        if (!logic.test(file.path)) continue;
+        const matches = tests.get(file.path.slice(0, -3));
+        if (matches) file.testHints = [...matches];
       }
-      return [{ ...change, checks: gap.checks, missing: gap.missing, readFirst, relatedTests: gap.relatedTests }];
-    });
-    writeFileSync(state, JSON.stringify({ findings, changes: remaining }), { flag: "wx" });
-    writeFileSync(checklist, JSON.stringify(remaining, null, 2), { flag: "wx" });
+      remaining.push({ ...change, checks: gap.checks, missing: gap.missing, readFirst, relatedTests: gap.relatedTests });
+    }
+  }
+  if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
+  const report = `Guide accuracy${retry ? " retry" : ""}: ${total - gaps.length}/${total} changes verified, ${corrections} corrections (attempt ${Number(attempt) + 1} of 3)`;
+  const coverage = `Verified behavior claims: ${tested} with test assertions, ${noDirectTest} without a direct test match.`;
+  const reuse = `Review batches: ${calls}. Unchanged approvals retained: ${retained}.`;
+  console.log(report, ...gaps);
+  console.log(coverage, reuse);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [report, coverage, reuse, ...gaps].join("  \n") + "\n\n");
+
+  if (remaining.length) {
+    writeFileSync(planFile(), JSON.stringify({ ...plan, changes: remaining }));
     appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
     return;
   }
-  if (retry) {
-    findings.unshift(...prior.findings);
-    rmSync(state);
-    // An evidence gap can't authorize an edit or a patch. Independently
-    // verified corrections can still go to the writer for a new proposal.
-    if (outstanding.size && (!findings.length || attempt === "2")) {
-      throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
-    }
+  rmSync(planFile());
+  if (gaps.length && (!findings.length || attempt === "2")) {
+    throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
   }
   if (findings.length) {
     if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
+    writeFileSync(approvalsFile(), JSON.stringify(approved));
     // Never interpolate private reviewer feedback in a shell, Actions output or summary.
     writeFileSync(".docs-validation.txt", `Failed check: factual accuracy. Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");

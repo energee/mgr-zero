@@ -19,7 +19,8 @@ export const accuracyChecks = [
 export const guideAreas = ["sales", "fulfillment", "stock", "production", "administration", "portal"] as const;
 const coverageRetries = ["Retry outstanding historical comparisons", ...guideAreas.map(area => `Retry outstanding ${area} routes`)];
 const accuracyRetries = ["Retry unsupported guide citations", "Retry unsupported repaired guide citations", "Retry unsupported final guide citations"];
-export const targetedRetries = [...coverageRetries, ...accuracyRetries];
+// Older runs separated the reviewer call from the evidence check.
+export const targetedRetries = [...coverageRetries, ...accuracyRetries, ...accuracyChecks.map(([, retry]) => retry)];
 export const auditStages = {
   guides: {
     label: "Guides",
