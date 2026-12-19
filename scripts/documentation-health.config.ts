@@ -16,7 +16,7 @@ export const accuracyChecks = [
   ["Verify repaired guide accuracy evidence", "Verify retried repaired guide citations"],
   ["Require final guide accuracy evidence", "Require verified final citations"],
 ];
-const guideAreas = ["sales", "stock", "production", "administration", "portal"];
+export const guideAreas = ["sales", "fulfillment", "stock", "production", "administration", "portal"] as const;
 const coverageRetries = ["Retry outstanding historical comparisons", ...guideAreas.map(area => `Retry outstanding ${area} routes`)];
 const accuracyRetries = ["Retry unsupported guide citations", "Retry unsupported repaired guide citations", "Retry unsupported final guide citations"];
 export const targetedRetries = [...coverageRetries, ...accuracyRetries];
@@ -25,7 +25,7 @@ export const auditStages = {
     label: "Guides",
     coverage: [...historyChecks, ...coverageRetries, "Require historical audit success when sampled", ...auditSteps.guides.slice(0, 2),
       ...guideAreas.map(area => `Verify ${area} retry`),
-      "Verify sales coverage", "Verify stock coverage", "Verify production coverage", "Verify administration coverage"],
+      ...guideAreas.filter(area => area !== "portal").map(area => `Verify ${area} coverage`)],
     validation: [auditSteps.guides[2], "Recheck the guide after repair", "Require a passing guide after the final repair"],
     repair: ["Repair guide validation failures", "Repair guide validation failures one last time"],
   },

@@ -293,6 +293,15 @@ describe("full guide audit", () => {
     }
   });
 
+  it("keeps the sales review separate from picking, delivery and billing", () => {
+    const [sales, fulfillment] = auditPlan();
+    expect(sales.area).toBe("sales");
+    expect(fulfillment.area).toBe("fulfillment");
+    const families = (routes: typeof sales.routes) => new Set(routes.map(({ route }) => route.split("/")[1]));
+    expect(families(sales.routes)).toEqual(new Set(["orders", "customers", "pricing"]));
+    expect(families(fulfillment.routes)).toEqual(new Set(["pick", "routes", "work", "invoices"]));
+  });
+
   it("assigns every dashboard route once, with a readable page and the matching guide section", () => {
     const plan = auditPlan();
     expect(plan.flatMap(batch => batch.routes.map(row => row.route)).sort()).toEqual(guideCoverage().map(row => row.route));
@@ -395,12 +404,14 @@ describe("full guide audit", () => {
     const execution = join(cwd, "execution.json");
     const output = join(cwd, "output");
     const state = join(cwd, "guide-batches.json");
-    const next = { ...batch, area: "stock" };
+    const next = { area: "stock", last: false, routes: [{ route: "/inventory", pages: ["app/(app)/inventory/page.tsx"] }] };
+    const invoices = { route: "/invoices", pages: ["app/(app)/invoices/page.tsx"], href: "/docs/staff-guide#invoices" };
+    const invoiceClaim = { ...claim, route: invoices.route };
     const pick = { route: "/pick", pages: ["app/(app)/pick/page.tsx"], href: "/docs/staff-guide#pick-sheet" };
     const pickClaim = { ...claim, route: pick.route };
     const run = (args: string[], messages: unknown[]) => {
       writeFileSync(execution, JSON.stringify(messages));
-      return spawnSync("bun", [resolve("scripts/guide-audit.ts"), "sales", ...args], {
+      return spawnSync("bun", [resolve("scripts/guide-audit.ts"), "fulfillment", ...args], {
         cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, EXECUTION_FILE: execution,
           GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(cwd, "summary") },
       });
@@ -409,11 +420,11 @@ describe("full guide audit", () => {
     const pickGuide = read(join(cwd, guide), "## Pick [#pick-sheet]\nPick the order.");
     const findings = join(cwd, ".docs-agent-findings.jsonl");
     try {
-      writeFileSync(state, JSON.stringify([{ ...batch, routes: [...batch.routes, pick] }, next]));
+      writeFileSync(state, JSON.stringify([{ area: "fulfillment", last: false, routes: [invoices, pick] }, next]));
       writeFileSync(findings, "first\n");
       const initial = run(["--allow-retry"], [
-        ...read(join(cwd, page), "orders source"), ...read(join(cwd, guide), "## Orders [#orders]\nChange it."),
-        ...pickSource, ...pickGuide, result([claim, { ...pickClaim, verdict: "incomplete" }]),
+        ...read(join(cwd, invoices.pages[0]), "invoices source"), ...read(join(cwd, guide), "## Invoices [#invoices]\nOpen an invoice."),
+        ...pickSource, ...pickGuide, result([invoiceClaim, { ...pickClaim, verdict: "incomplete" }]),
       ]);
       expect(initial.status, initial.stderr).toBe(0);
       expect(readFileSync(output, "utf8")).toContain("retry=true");
@@ -422,7 +433,7 @@ describe("full guide audit", () => {
       expect(retry.routes).toHaveLength(1);
       expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\n");
       writeFileSync(findings, "second\n");
-      const row = outcome === "wrong route" ? claim : pickClaim;
+      const row = outcome === "wrong route" ? invoiceClaim : pickClaim;
       const final = run(["--retry"], [...pickSource, ...(outcome === "missing guide" ? [] : pickGuide),
         { ...result([{ ...row, verdict: outcome === "incomplete" ? "incomplete" : "checked" }]), is_error: outcome === "model error" },
       ]);
@@ -432,7 +443,7 @@ describe("full guide audit", () => {
         expect(readFileSync(join(cwd, "doc-findings.jsonl"), "utf8")).toBe("first\nsecond\n");
       } else {
         expect(final.status).toBe(1);
-        expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("sales");
+        expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("fulfillment");
         expect(readFileSync(output, "utf8").match(/retry=true/g)).toHaveLength(1);
       }
     } finally {

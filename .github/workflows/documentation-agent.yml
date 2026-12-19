@@ -155,7 +155,7 @@ jobs:
 
       # Full audits share a proposal, not a conversation. Consume the private
       # execution file before the next action reuses its path.
-      - name: Audit sales and deliveries
+      - name: Audit customers, pricing and orders
         id: sales
         if: &full steps.context.outputs.full == 'true'
         uses: *claude
@@ -195,6 +195,28 @@ jobs:
         env:
           EXECUTION_FILE: ${{ steps.sales_retry.outputs.execution_file }}
         run: bun scripts/guide-audit.ts sales --retry
+
+      - name: Audit picking, deliveries and invoices
+        id: fulfillment
+        if: *full
+        uses: *claude
+        with: *writer
+      - name: Verify fulfillment coverage
+        id: fulfillment_check
+        if: "!cancelled() && steps.context.outputs.full == 'true' && steps.fulfillment.outcome != 'skipped'"
+        env:
+          EXECUTION_FILE: ${{ steps.fulfillment.outputs.execution_file }}
+        run: bun scripts/guide-audit.ts fulfillment --allow-retry
+      - name: Retry outstanding fulfillment routes
+        id: fulfillment_retry
+        if: steps.fulfillment_check.outputs.retry == 'true'
+        uses: *claude
+        with: *writer
+      - name: Verify fulfillment retry
+        if: "!cancelled() && steps.fulfillment_check.outputs.retry == 'true'"
+        env:
+          EXECUTION_FILE: ${{ steps.fulfillment_retry.outputs.execution_file }}
+        run: bun scripts/guide-audit.ts fulfillment --retry
 
       - name: Audit catalog and stock
         id: stock
