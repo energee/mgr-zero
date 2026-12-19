@@ -55,7 +55,11 @@ Automatic filing requires three consecutive comparable audits with the same find
 
 The scanner proposes matching JS/TS functions, adjacent declarations and lists of four or more strings. These are leads, not defects. The verifier may describe equivalent authorization or RLS behavior without automatically making a duplicate private. Sensitive claims, flagged findings and sensitive evidence remain restricted.
 
-Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score. Restricted observations are counted by severity, not matched publicly, so both passes may count one defect.
+Repeatability compares against the most recent review of the same target files, Git blobs and rule, within 32 retained scopes and 4,096 identities. Changed names can look like a miss. Repeat the same scope for a comparison; no comparable history is not a zero score.
+
+To group private P3 duplicates, run `openssl rand -hex 32 | gh secret set DREAMING_PRIVATE_MATCH_KEY` once per repository. Without this secret, private reports count separately. The sealing step adds keyed comparison tags to the one-day review artifacts. Tags are scoped to the run, commit, target group and affected file pair. They never enter the metrics history or dashboard.
+
+Both investigators and both verifiers must cite the same substantive location in each of two affected files. Confirmed C3 P3 duplicate reports can match across duplicate categories, but ambiguous matches stay separate. The dashboard shows grouped counts with the original number of reports in parentheses. Every report remains encrypted separately. Grouping never reduces alerts, acknowledges triage or grants public filing credit.
 
 ## Calibrate detection without filing issues
 

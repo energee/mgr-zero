@@ -20,6 +20,13 @@ it('orders by severity, counts verified shadow findings and distinguishes missin
   expect(text).not.toContain('#9');
 });
 
+it('distinguishes grouped private findings from reports and keeps both alerts visible', () => {
+  const grouped = { ...run, restricted: { P3: 1 }, observations: { P3: 2 }, alerts: { P3: 2 } };
+  const text = health({ ...base, latest: { ...latest, run: grouped }, recent: [grouped] });
+  expect(text).toContain('P3 | 0 | — | — | 1 (2 reports) |');
+  expect(text).toContain('/runs/23/attempts/1) | 1 | 0 | — | 2 |');
+});
+
 it('shows replayed discovery counts without changing the live review or its confirmation history', () => {
   const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1 }];
   const old = { ...run, run: '22-1', findings: [finding, finding], stats: { both: 0 } };

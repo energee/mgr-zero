@@ -121,7 +121,7 @@ export function dashboard(plan, result, totals, coverage = coverageSummary(plan,
   if (result.state.comparison) {
     lines.push('', `Full reviews with read receipts: ${inventory.receipts}/${inventory.total} current files. Older inspection counts include self-reports.`);
   }
-  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts are observations, including unconfirmed and potentially repeated reports. Details are withheld.');
+  if (Object.values(totals).some(Boolean)) lines.push('', 'Restricted counts include unconfirmed reports. Only unambiguous, independently verified P3 duplicate pairs count once. Details are withheld.');
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {

@@ -140,13 +140,16 @@ export function health(options) {
   const weekly = week && outstanding(week.state), monthly = month && outstanding(month.state);
   for (const [i, level] of levels.entries()) {
     const total = active.filter(row => row.severity === level).length;
-    lines.push(`| ${labels[i]} · ${level} | ${total} | ${trend(total, weekly, level)} | ${trend(total, monthly, level)} | ${count(run.restricted[level] ?? 0)} |`);
+    const grouped = count(run.restricted[level] ?? 0);
+    const reports = count(run.observations?.[level] ?? grouped);
+    const privateCount = reports > grouped ? `${grouped} (${reports} reports)` : grouped;
+    lines.push(`| ${labels[i]} · ${level} | ${total} | ${trend(total, weekly, level)} | ${trend(total, monthly, level)} | ${privateCount} |`);
   }
   const decisions = [...issues.values()];
   const resolved = decisions.filter(status => status === 'resolved').length;
   const rejected = decisions.filter(status => status === 'false-positive').length;
   const created = botIssues?.filter(i => issues.has(i.number) && i.body?.startsWith('<!-- dreaming:finding:')).length;
-  lines.push('', 'Outstanding includes verified, unfiled findings. Private counts are observations, not unique defects. — means no sample.', '',
+  lines.push('', 'Outstanding includes verified, unfiled findings. Matched private P3 duplicates count once. Alerts count individual reports. — means no sample.', '',
     `**${issues.size} linked issues** · ${created ?? '—'} bot-created · ${resolved} marked resolved · ${rejected} false positives · ${previous ? reopened.size : '—'} reopened since last audit`, '',
     ...quality(run), ...findings(run, state, active), ...recentAudits(base, recent, state.recalculated),
     '### Automation', '', `**Issue filing:** ${run.approved.join(', ') || 'shadow mode'}${run.suspended?.length ? ` · Suspended: ${run.suspended.join(', ')}` : ''}  `,
