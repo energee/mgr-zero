@@ -92,8 +92,8 @@ and the same `newAttemptReason`, if applicable. This does not start an attempt.
 If `rates` is absent, display `message` and omit `salesTax`. Customer
 exemptions come from QuickBooks. A credit uses the original sale's saved
 treatment when available. A new push of a credit memo is refused while the
-sale it credits has an unvoided payment recorded in MGR. A pending push of it can
-still be retried.
+sale it credits has an unvoided payment recorded in MGR, and `get_qbo_invoice_tax`
+returns the same refusal for it. A pending push of it can still be retried.
 
 When `rates` is present, pass its `realmId` and `customerRef` and the chosen
 `options` entry's `value` as `salesTax.code` inside `salesTax`. Do not send
