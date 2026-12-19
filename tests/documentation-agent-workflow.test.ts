@@ -530,9 +530,16 @@ describe("targeted accuracy evidence retry", () => {
       expect(checklist).not.toContain(assertion.quote);
       const files: { path: string; lines: { text: string; ref: number }[] }[] = change.readFirst;
       const control = files.find(file => file.path.endsWith(".tsx"))!.lines.find(line => line.text.includes("E.btn"));
-      const condition = files.find(file => file.path === owner)?.lines.find(line => line.text === rule);
-      expect(condition).toBeDefined();
-      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition!.ref], assertion });
+      const conditions = files.filter(file => file.path === owner).flatMap(file => file.lines.filter(line => line.text === rule));
+      expect(conditions).toHaveLength(1);
+      const [condition] = conditions;
+      // The screen only mentions canRetrySync, not this separate snake_case rule.
+      expect(files.find(file => file.path === "lib/limits.ts")?.lines.map(line => line.text))
+        .toEqual(["if (retry_sync && throttled) return false;"]);
+      const refs = files.flatMap(file => file.lines.map(line => line.ref));
+      expect(new Set(refs).size).toBe(refs.length);
+      expect(refs.length).toBeLessThanOrEqual(10);
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition.ref], assertion });
       expect(last.status, last.stderr).toBe(0);
       expect(last.stdout).toContain("1 with test assertions");
       expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");

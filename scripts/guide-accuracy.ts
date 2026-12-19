@@ -420,8 +420,13 @@ function sourceTargets() {
     return select(targets);
   }
 
-  function retry(evidence: { path: string; quote: string }[], missing: string[]) {
+  function retry(evidence: { path: string; quote: string }[], missing: string[], initial: SourceExcerpt[] = []) {
     const targets = new Map<string, Set<number>>();
+    // Keep the first pass's leads even when the reviewer cited only the UI.
+    // Re-read staged lines and assign fresh refs within the same ten-line cap.
+    for (const { path, lines } of initial) {
+      if (load(path)) targets.set(path, new Set(lines.map(item => item.line)));
+    }
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
       const lines = load(source);
@@ -528,7 +533,7 @@ function verify(attempt: string, retry: boolean) {
       gaps.push(`Change ${change.id}: ${gap.missing.join(", ")}`);
       if (retry) continue;
       targets ??= sourceTargets();
-      const readFirst = targets.retry(gap.evidence, gap.missing);
+      const readFirst = targets.retry(gap.evidence, gap.missing, change.readFirst);
       for (const file of readFirst) {
         if (!logic.test(file.path)) continue;
         const matches = tests.get(file.path.slice(0, -3));

@@ -249,8 +249,8 @@ citations, an incomplete claim needs a fresh verdict. Other verified
 claims keep their results. Retrying a failed batch does not spend this
 citation retry or a writer repair. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
-retry checklist includes short excerpts from tracked implementation files
-around matching lines. When a behavior claim has only screen evidence, the
+retry checklist keeps the initial implementation leads and adds excerpts
+around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
 retry also looks for matching fields and states in TypeScript files imported
 by that screen. These are leads. The reviewer must still cite the rule that
 enforces the behavior as well as the screen. The reviewer selects a supplied
