@@ -161,6 +161,7 @@ jobs:
         env:
           DREAMING_TRIAGE_PUBLIC_KEY: ${{ env.CALIBRATION == 'false' && vars.DREAMING_TRIAGE_PUBLIC_KEY || '' }}
           DREAMING_PRIVATE_DECISIONS: ${{ env.CALIBRATION == 'false' && secrets.DREAMING_PRIVATE_DECISIONS || '' }}
+          DREAMING_PRIVATE_MATCH_KEY: ${{ env.CALIBRATION == 'false' && secrets.DREAMING_PRIVATE_MATCH_KEY || '' }}
         run: |
           if [[ "$CALIBRATION" == true ]]; then
             node scripts/dreaming/audit.mjs bundle > "$RUNNER_TEMP/$BUNDLE"

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe } from './agreement.mjs';
 import { checked, combined, groups } from './live.mjs';
-import { seal } from './triage.mjs';
+import { privateTags, seal } from './triage.mjs';
 import { catalogVersion, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
 import { evaluate } from './evaluate.mjs';
@@ -62,6 +62,11 @@ if (command === 'matrix') {
       ? [{ ...f, candidate: investigation.findings[index], review: verification.verdicts.find(v => v.finding === index) }] : []);
     if (restricted.length) seal({ head: plan.head, date: plan.date, targets: plan.targets, restricted },
       env.DREAMING_TRIAGE_PUBLIC_KEY, join(env.RUNNER_TEMP, 'triage.gpg'));
+    if (input && env.DREAMING_PRIVATE_MATCH_KEY) {
+      if (!env.GITHUB_RUN_ID) throw new Error('Private matching requires a run ID');
+      bundle.privateTags = privateTags(restricted, env.DREAMING_PRIVATE_MATCH_KEY,
+        [env.GITHUB_RUN_ID, plan.head, plan.targets]);
+    }
   }
   if (input) {
     bundle.receipts = { name: input, date: plan.date, rule: plan.rule,
@@ -83,7 +88,7 @@ if (command === 'matrix') {
     throw new Error('A newer audit already published. Start a new run instead of retrying this one.');
   }
   if (write) plan.runNumber = runNumber;
-  const { findings, restricted: totals, alerts, stats, comparison } = write || statSync(input).isDirectory()
+  const { findings, restricted: totals, observations, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const labels = write ? feedback({ repo, records: previous.records, gh }) : {};
@@ -107,7 +112,9 @@ if (command === 'matrix') {
   }
   const mode = write && approved.length ? `Issue rules: ${approved.join(', ')}` : 'Shadow mode — no issue creation';
   const coverage = coverageSummary(plan, result.state.coverage);
-  const report = [dashboard(plan, result, totals, coverage), stats && describe(stats), mode].filter(Boolean).join('\n\n');
+  const report = [dashboard(plan, result, totals, coverage), observations?.P3 > totals.P3 &&
+    `P3: ${observations.P3} private reports grouped into ${totals.P3} findings. Alerts are counted separately.`,
+    stats && describe(stats), mode].filter(Boolean).join('\n\n');
   if (command === 'calibrate') {
     // The sample has no operational triage queue. Score only the redacted
     // evidence; an over-rated sample must not erase all other results.
@@ -118,7 +125,7 @@ if (command === 'matrix') {
   }
   if (write) saveMetrics(cwd, result.state, report, {
     run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, alerts, findings: result.current,
+    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
   });
   if (command !== 'calibrate' && Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Check the encrypted triage artifacts or investigate locally.');

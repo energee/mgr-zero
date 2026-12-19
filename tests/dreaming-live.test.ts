@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { privateMatches, privateTags } from '../scripts/dreaming/triage.mjs';
 
 const script = join(process.cwd(), 'scripts/dreaming/audit.mjs');
 
@@ -161,6 +162,28 @@ it('requires two complete assignments per group, including a short last group', 
   } finally { clean(); }
 });
 
+it('pairs only unambiguous independently verified P3 copies within one private scope', () => {
+  const paths = ['a.ts', 'b.ts'];
+  const sites = paths.map(path => ({ path, line: 24, quote: 'if (!allowed) refuse();' }));
+  const context = paths.map(path => ({ path, line: 22, quote: 'const label = lookup();' }));
+  const row = { paths, rule: 'DUP-001', severity: 'P3', confidence: 'C3', verdict: 'confirmed',
+    candidate: { evidence: [...context, ...sites] }, review: { evidence: sites } };
+  const tags = (change = {}, scope = 'run-1') => privateTags([{ ...row, ...change }], 'a'.repeat(64), scope);
+  const left = tags();
+  const right = tags({ rule: 'DUP-002', candidate: { evidence: [...sites].reverse() } });
+  expect(privateMatches(left, right)).toBe(1);
+  expect(privateMatches([...left, ...left], right)).toBe(0);
+  expect(privateMatches(left, [...right, ...right])).toBe(0);
+  expect(privateMatches(left, tags({}, 'run-2'))).toBe(0);
+  expect(() => privateMatches(left, [[]])).toThrow('Invalid private comparison tags');
+  expect(() => privateMatches(left, [[['untrusted'], ['untrusted']]])).toThrow('Invalid private comparison tags');
+  expect(privateMatches(left, tags({ review: { evidence: [sites[0], context[1]] } }))).toBe(0);
+  for (const change of [{ severity: 'P2' }, { rule: 'CON-001' }, { confidence: 'C2' }, { verdict: 'refuted' }]) {
+    expect(tags(change)).toEqual([]);
+  }
+  expect(JSON.stringify(left)).not.toMatch(/a\.ts|allowed|DUP-|P3|run-1/);
+});
+
 it('remembers only an exact privately reviewed maintenance decision and keeps encrypting matches', () => {
   const { audit, cwd, env, run, save, clean } = fixture(2);
   try {
@@ -188,6 +211,19 @@ it('remembers only an exact privately reviewed maintenance decision and keeps en
       { input, cwd, encoding: 'utf8' });
     expect(bundle().alerts).toEqual({ P3: 1 });
     const key = decision(decrypt());
+    Object.assign(env, { DREAMING_PRIVATE_MATCH_KEY: 'b'.repeat(64), GITHUB_RUN_ID: '123' });
+    const first = bundle({ sensitive: true });
+    const second = bundle({ sensitive: true, rule: 'DUP-002' });
+    second.receipts.name = 'sample-0-2.json';
+    save(first.receipts.name, first);
+    save(second.receipts.name, second);
+    const report = spawnSync('node', [script, 'report', '.'], { cwd, env, encoding: 'utf8' });
+    expect(report.status).toBe(1);
+    expect(report.stderr).toContain('private triage');
+    expect(report.stdout).toContain('| P3 | 1 | 0 | 0 | 1 |');
+    expect(report.stdout).toContain('2 private reports');
+    expect(report.stdout).not.toContain(first.privateTags[0][0][0]);
+    expect(JSON.parse(decrypt()).restricted[0].candidate.rule).toBe('DUP-002');
     expect(key.status).toBe(0);
     expect(key.stdout).toMatch(/^[a-f0-9]{64}\n$/);
     Object.assign(env, { DREAMING_PRIVATE_DECISIONS: key.stdout });
