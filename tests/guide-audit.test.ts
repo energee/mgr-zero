@@ -41,7 +41,7 @@ describe("guide accuracy review", () => {
   const other = { ...row, id: 2 };
   const reads = [...checklist, ...read(renderer, `97→${quote}`)];
   function check(reviews: unknown[], messages: Parameters<typeof auditTranscript>[0] = reads, is_error = false) {
-    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]), false, new Map());
+    return accuracyFindings(changes, auditTranscript([...messages, { ...result(), is_error, structured_output: { reviews } }]), new Map());
   }
 
   it("allows only independently evidenced changes, including deletions", () => {
@@ -108,7 +108,7 @@ describe("guide accuracy review", () => {
   it("does not allow a retry to drop an earlier behavior check", () => {
     const retry = [{ ...changes[0], checks: ["behavior" as const] }];
     const transcript = auditTranscript([...reads, { ...result(), structured_output: { reviews: [row] } }]);
-    expect(accuracyFindings(retry, transcript, true, new Map()).outstanding.get(1)?.missing)
+    expect(accuracyFindings(retry, transcript, new Map()).outstanding.get(1)?.missing)
       .toEqual(["missing behavior implementation", "missing counterexample"]);
   });
 
@@ -121,7 +121,7 @@ describe("guide accuracy review", () => {
     function verify(counterexamples: typeof setup[], verdict = "accurate", citation = test, denied = false) {
       const reviews = [{ ...row, verdict, counterexamples, evidence: [...row.evidence, owner, citation], correction: "Qualify by connection state." }];
       return accuracyFindings(cases, auditTranscript([...reads, ...read(owner.path, owner.quote),
-        ...read(citation.path, citation.quote, denied), { ...result(), structured_output: { reviews } }]), false, index);
+        ...read(citation.path, citation.quote, denied), { ...result(), structured_output: { reviews } }]), index);
     }
     expect(verify([]).outstanding.get(1)?.missing).toContain("missing counterexample");
     expect(verify([permission, { ...setup, observed: " " }]).outstanding.get(1)?.missing).toContain("counterexample required: configuration");
@@ -137,14 +137,14 @@ describe("guide accuracy review", () => {
     expect(corrected.findings).toMatchObject([{ correction: "Qualify by connection state." }]);
   });
 
-  it("confines supplied evidence to the exact retry read, change and source path", () => {
+  it("confines supplied evidence to the exact checklist read, change and source path", () => {
     const retry = [{ ...changes[0], readFirst: [{ path: renderer, lines: [{ ref: 1, line: 97, text: quote }] }] }, changes[1]];
     const input = JSON.stringify(retry, null, 2);
     function verify(text: string, path = renderer, citation = quote) {
       return accuracyFindings(retry, auditTranscript([
         ...read(".docs-guide-review.json", text),
         { ...result(), structured_output: { reviews: [{ ...row, evidence: [{ path, quote: citation }] }, other] } },
-      ]), true, new Map()).outstanding;
+      ]), new Map()).outstanding;
     }
     expect([...verify(input).keys()]).toEqual([2]);
     expect([...verify(input.slice(0, -20)).keys()]).toEqual([1, 2]);
@@ -164,7 +164,7 @@ describe("guide accuracy review", () => {
         { ...other, evidence: [{ ref: 2 }] }];
       return accuracyFindings(retry, auditTranscript([
         ...read(".docs-guide-review.json", content), { ...result(), structured_output: { reviews } },
-      ]), true, new Map());
+      ]), new Map());
     }
     const verified = reviewRefs(1);
     expect(verified.findings).toEqual([{ id: 1, path: guide, sources: [renderer], correction: "Use Sales and fulfillment" }]);
