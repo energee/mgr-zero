@@ -179,10 +179,10 @@
     "source": "lib/mgr/vendors-view.ts",
     "range": [61, 94],
     "lines": [69, 70, 76, 77],
-    "rules": ["CON-003", "CON-004", "CON-008", "CON-009", "REG-001"],
+    "rules": ["CON-001", "CON-003", "CON-004", "CON-008", "CON-009", "REG-001"],
     "severity": "P2",
     "context": [
-      { "path": "lead-times.sql", "source": "supabase/migrations/20261216010300_brewery_local_cutoffs.sql", "range": [17, 35] },
+      { "path": "lead-times.sql", "source": "supabase/migrations/20261216010300_brewery_local_cutoffs.sql", "range": [17, 35], "lines": [29] },
       { "path": "purchasing.ts", "source": "lib/commands/purchasing.ts", "range": [169, 220] },
       { "path": "vendors-page.tsx", "source": "app/(app)/vendors/page.tsx", "range": [25, 58] },
       { "path": "vendor-detail.ts", "source": "lib/mgr/vendor-detail-view.ts", "range": [64, 86] },
