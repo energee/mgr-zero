@@ -50,9 +50,9 @@ describe("Vercel deployment", () => {
   it("refuses a Supabase CLI range it cannot turn into one version, rather than installing the default", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     const step = (parse(ci).jobs.test_shard.steps as { id?: string; run?: string }[]).find((s) => s.id === "supabase-cli")!.run!;
-    const run = (devDependencies: object) => {
+    const run = (dependencies: object) => {
       const dir = mkdtempSync(join(tmpdir(), "supabase-cli-"));
-      writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies }));
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies }));
       const output = join(dir, "output");
       const result = spawnSync("bash", ["-e", "-c", step], { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output } });
       return { status: result.status, output: result.status === 0 ? readFileSync(output, "utf8") : "" };

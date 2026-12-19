@@ -27,6 +27,14 @@ Requires Node.js 24.x and Bun 1.3.x. The repository pins Node in `.node-version`
 and `package.json`, and Bun in `.bun-version` / `packageManager`; use Bun for
 installs and scripts, and Node 24 as the Next.js runtime.
 
+Vercel and CI run `bun run install:build` before `bun run build`. This skips
+development tools and automatic peer installs, including Vite's optional `tsx`.
+Declare any peers needed for the build or at runtime in `dependencies`.
+Local development and CI linting use the full install.
+
+With `VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD=1`, a cold build skips writing a
+Turbopack cache. A restored cache is still used.
+
 `bunx tsc --noEmit` checks the full project in CI, including tests and scripts.
 `next build` uses `tsconfig.build.json` to check the app and generated route
 types without the test suites or development scripts. Both use native
