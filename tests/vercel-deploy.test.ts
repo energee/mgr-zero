@@ -27,7 +27,7 @@ describe("Vercel deployment", () => {
     ["0", false, true],
     ["0", true, true],
     ["1", false, false],
-    ["1", true, true],
+    ["1", true, false],
   ] as const)("Turbopack cache with no-upload=%s and restored=%s: %s", (flag, restored, expected) => {
     // Load the real config in isolation: Fumadocs clears its working directory on import.
     const cwd = mkdtempSync(join(tmpdir(), "vercel-cache-"));

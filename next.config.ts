@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import type { NextConfig } from "next";
 import { createMDX } from "fumadocs-mdx/next";
 
@@ -9,9 +8,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // The icon set is one 6,000-line barrel; this keeps dev compiles from parsing it whole.
     optimizePackageImports: ["@hugeicons/core-free-icons"],
-    // Reuse a restored cache, but don't create one if Vercel will discard it.
-    turbopackFileSystemCacheForBuild:
-      process.env.VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD !== "1" || existsSync(".next/cache/turbopack"),
+    // Without uploads, restored Turbopack data can't be refreshed for the next build.
+    turbopackFileSystemCacheForBuild: process.env.VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD !== "1",
   },
   // The customer guides in content/docs are rendered at /docs/<name>. The
   // pre-Fumadocs URLs redirect there: the master guide was renamed to index,
