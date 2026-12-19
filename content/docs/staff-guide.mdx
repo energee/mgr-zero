@@ -969,6 +969,8 @@ A lot is one closed packaging run. Its trace shows the brand and package (only t
 
 **Ingredient lots** (Admin and Sales) are found by their supplier lot code in header **Search** or in Compliance's **Lot trace** search, including lots that are fully used up. A finished lot's **Ingredients** section links to the same material-lot trace. The header names the material, vendor, and received day; a lot with no recorded received day leaves the day out. The trace shows effective recorded consumption from every brew turn, cellar additions and packaging runs, affected finished lots through recorded blends, and actual shipment recipients. Reversed consumption disappears from both trace directions. Recorded remaining material is shown for quarantine; consumption without a batch or run link is named separately rather than attributed to beer. Material quantities are actual usage, not estimated blend shares.
 
+If you correct a brew turn's supplier lot after shipment, the replacement counts on the original brew day. Its trace includes the affected finished lots and recipients, even if the beer changed tanks before packaging. A later cellar addition still counts only from the day it went in.
+
 ## Keg fleet [#kegs]
 
 You can still review a customer’s balance for a keg pool that is out of service. You cannot record a shell return against that pool. Put the pool back in service on Keg fleet before recording the return.
