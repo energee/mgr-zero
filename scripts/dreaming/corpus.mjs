@@ -64,6 +64,12 @@ export function prepare(dir, index) {
     if (!scenario.control && !lines) throw new Error('Missing replay answer');
   }
   if (boundary) files['examples.json'] = JSON.stringify(boundaries(boundary).map(row => row.input), null, 2) + '\n';
+  snapshot(dir, files);
+  if (scenario.control) return { cases: [], controls: Object.keys(files) };
+  return { cases: [{ name, path, lines: primaryLines, requires, rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
+}
+
+export function snapshot(dir, files) {
   mkdirSync(dir);
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env,
     GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
@@ -72,11 +78,11 @@ export function prepare(dir, index) {
   git('init', '-q');
   for (const [file, body] of Object.entries(files)) writeFileSync(join(dir, file), body);
   git('update-index', '--add', '--', ...Object.keys(files));
-  git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-m', 'Source snapshot'));
+  const head = git('commit-tree', git('write-tree'), '-m', 'Source snapshot');
+  git('update-ref', 'HEAD', head);
   mkdirSync(join(dir, '.github'));
   writeFileSync(join(dir, '.github/dreaming.json'), JSON.stringify({ limit: Object.keys(files).length }));
-  if (scenario.control) return { cases: [], controls: Object.keys(files) };
-  return { cases: [{ name, path, lines: primaryLines, requires, rules, severity }], controls: index === 0 ? ['warehouse.ts'] : [] };
+  return head;
 }
 
 if (import.meta.main) {

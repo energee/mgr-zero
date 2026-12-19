@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rules } from "../scripts/dreaming/catalog.mjs";
+import { compare } from "../scripts/dreaming/agreement.mjs";
+import { advance } from "../scripts/dreaming/ledger.mjs";
 import { assess } from "../scripts/dreaming/gates.mjs";
 import { citations, expand } from "../scripts/dreaming/citations.mjs";
 import { collect } from "../scripts/dreaming/collect.mjs";
@@ -283,6 +285,53 @@ describe("dreaming evidence gates", () => {
     candidate.concept = "third-name";
     candidate.evidence.reverse();
     expect(id()).toBe(fallback);
+  });
+
+  it("matches only independently checked primary copies and does not credit an archived pair", () => {
+    const input = fixture();
+    const plan = { ...input.plan, blobs: { "source.js": head } };
+    const c = input.investigation.findings[0];
+    c.rule = "DUP-005";
+    c.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    input.verification.verdicts[0].evidence = [...c.evidence];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd });
+    const a = check();
+    c.concept = "other-name";
+    c.evidence.reverse();
+    const b = check();
+    const historical = compare([[a, b]], plan);
+    expect(historical.stats).toMatchObject({ total: 1, both: 1, persistence: [0, 0, 0] });
+    const first = compare([[a, b]], { ...plan, runNumber: 1 }, historical.comparison);
+    expect(first.findings[0].streak).toBe(1);
+    const previous = { records: [{ id: a[0].sourceIds[0], status: "intentional", issue: 42, firstSeen: "2026-10-15" }], coverage: {} };
+    const upgraded = advance(plan, first.findings, previous, {}, ["DUP-005"]);
+    expect(upgraded.current).toMatchObject([{ issue: 42, status: "intentional", firstSeen: "2026-10-15" }]);
+    expect(upgraded.eligible).toEqual([]);
+    input.verification.verdicts[0].severity = "P2";
+    expect(compare([[a, check()]], { ...plan, runNumber: 2 }).findings[0]).toMatchObject({ verdict: "uncertain", streak: 0 });
+  });
+
+  it("refuses ambiguous duplicate matches and keeps a sensitive sibling private", () => {
+    const input = fixture();
+    const paths = ["lookup.js"];
+    const plan = { ...input.plan, targets: paths, inventory: paths, blobs: { "lookup.js": head } };
+    input.investigation.inspected = input.verification.inspected = paths;
+    const lines = citations({ head, targets: paths }, cwd);
+    const at = (n: number) => lines.get(`lookup.js:${n}`);
+    const candidate = input.investigation.findings[0];
+    candidate.rule = "DUP-003";
+    candidate.paths = paths;
+    candidate.evidence = [at(2), at(7)];
+    const verdict = input.verification.verdicts[0];
+    verdict.evidence = [...candidate.evidence];
+    const check = () => assess(plan, input.investigation, input.verification, { cwd });
+    const single = check();
+    candidate.evidence = [at(2), at(7), at(1)];
+    input.investigation.findings.push({ ...candidate, concept: "second", evidence: [at(2), at(7), at(6)] });
+    input.verification.verdicts.push({ ...verdict, finding: 1 });
+    expect(compare([[single, check()]], plan).stats).toMatchObject({ total: 3, both: 0 });
+    verdict.sensitive = true;
+    expect(check().map((f: { sensitive: boolean }) => f.sensitive)).toEqual([true, true]);
   });
 
   it("keeps both in-pass classifications for agreement and withholds a sensitive sibling", () => {

@@ -20,6 +20,16 @@ it('orders by severity, counts verified shadow findings and distinguishes missin
   expect(text).not.toContain('#9');
 });
 
+it('shows replayed discovery counts without changing the live review or its confirmation history', () => {
+  const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1 }];
+  const old = { ...run, run: '22-1', findings: [finding, finding], stats: { both: 0 } };
+  const text = health({ ...base, latest: { state: { records: [], recalculated }, run }, recent: [run, old] });
+  expect(text).toContain('/runs/22/attempts/1) | 1 | 1 | 1 | 0 |');
+  expect(text).toContain('/runs/22/attempts/1) | 0/2 | 1/1 |');
+  expect(text).toContain('No public findings in this snapshot');
+  expect(text).not.toContain('3/3 |');
+});
+
 it('does not call a missing, failed, scoped or stale snapshot healthy', () => {
   const clean = { state: { records: [] }, run };
   const options = { ...base, latest: clean, week: undefined, month: undefined };

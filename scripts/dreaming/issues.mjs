@@ -48,7 +48,7 @@ function decisions(issue) {
 }
 
 function markerIds(finding) {
-  return [finding.id, ...(finding.pairIds ?? []), finding.priorId, finding.conceptId].filter(Boolean);
+  return [finding.id, ...(finding.pairIds ?? finding.sourceIds ?? []), finding.priorId, finding.conceptId].filter(Boolean);
 }
 
 function matchIssue(issues, finding) {

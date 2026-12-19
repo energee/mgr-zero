@@ -117,6 +117,7 @@ export function compare(pairs, plan, previous) {
       for (const location of observation.evidence) evidence.set(JSON.stringify([location.path, location.line]), location);
     }
     const finding = { ...first, severity, confidence: `C${confidence}`,
+      ...(first.sourceIds && { sourceIds: [...new Set(observations.flatMap(f => f.sourceIds))] }),
       evidence: [...evidence.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line) };
     if (judgments.size > 1) {
       stats.contradictory++;
@@ -127,7 +128,8 @@ export function compare(pairs, plan, previous) {
     const assessment = hash([...assessments].sort());
     const last = old.get(fingerprint);
     let streak = 0;
-    if (runNumber && !historyLimited && agreedPair && finding.verdict === 'confirmed'
+    const ambiguous = observations.some(f => f.copyId && f.id !== f.copyId);
+    if (runNumber && !historyLimited && agreedPair && !ambiguous && finding.verdict === 'confirmed'
         && finding.confidence === 'C3' && severity !== 'P4') {
       const carried = last?.[1] === assessment ? last[2] : 0;
       // A fresh attempt of the same workflow is not independent corroboration.

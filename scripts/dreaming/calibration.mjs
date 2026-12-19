@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { boundaries } from './boundaries.mjs';
-import { prepare, scenarios, trials } from './corpus.mjs';
+import { prepare, scenarios, snapshot, trials } from './corpus.mjs';
+import { compare } from './agreement.mjs';
+import { assess } from './gates.mjs';
 import { meter, reconcilePin } from './pinned.mjs';
 
 function rate(count, total) {
@@ -71,6 +73,54 @@ export function summary(rows) {
   return lines.join('\n');
 }
 
+// Replay citation patterns without asking a model to rediscover the examples.
+function agreementReport(cwd) {
+  const files = {
+    'board.ts': ['return `Closed by ${label || "staff"}`;', 'const conflict = closingFact(keg);'],
+    'sheet.ts': ['const actor = label => label || "staff";', 'const message = `Closed by ${actor(label)}`;'],
+    'settings.ts': ['function readingDueHoursIsValid(hours) { return hours > 0; }',
+      'const valid = Number.isInteger(days) && days >= 1 && days <= 120;',
+      'if (!Number.isInteger(days) || days < 1 || days > 120) missing.push("days");',
+      'if (!Number.isInteger(hours) || hours < 1 || hours > 168) missing.push("hours");'],
+  };
+  const targets = Object.keys(files);
+  const head = snapshot(cwd, Object.fromEntries(targets.map(path => [path, files[path].join('\n')])));
+  const plan = { head, inventory: targets, targets, blobs: Object.fromEntries(targets.map(path => [path, head])) };
+  const base = { head, version: 1, inspected: targets };
+  const at = (path, line) => ({ path, line, quote: files[path][line - 1] });
+  const [board, caller] = [1, 2].map(n => at('board.ts', n));
+  const [actor, sheet] = [1, 2].map(n => at('sheet.ts', n));
+  const [helper, valid, reason, hours] = [1, 2, 3, 4].map(n => at('settings.ts', n));
+  function review(rule, concept, evidence, proof = evidence) {
+    const paths = [...new Set(evidence.map(e => e.path))];
+    const finding = { rule, concept, evidence, paths, title: concept, impact: 'Rules can drift', expected: 'Keep copies consistent',
+      fix: 'Share logic', risk: 'Check callers', acceptance: 'Both agree', sensitive: false };
+    const verdict = { finding: 0, verdict: 'confirmed', severity: 'P3', confidence: 'C3', sensitive: false, evidence: proof,
+      refutation: { attempt: 'Check callers', outcome: 'survives', reason: 'Same contract', evidence: [caller] } };
+    return assess(plan, { ...base, findings: [finding] }, { ...base, verdicts: [verdict] }, { cwd });
+  }
+  const keg = review('DUP-003', 'closed-keg-fact', [sheet, board]);
+  const days = review('DUP-005', 'days-to-package-range', [valid, reason, helper]);
+  const cases = [
+    ['Closed keg with actor context', keg, review('DUP-003', 'closed-keg-message', [board, sheet, actor]), true],
+    ['Days to package with helper context', days, review('DUP-005', 'days-to-package-validation', [valid, reason]), true],
+    ['One common implementation', days, review('DUP-005', 'different-limit', [valid, hours, helper]), false],
+    ['Different rule', days, review('DUP-003', 'helper', [valid, reason]), false],
+    ['Verifier only cited one copy', days, review('DUP-005', 'partial', [valid, reason], [valid]), false],
+    ['No second discovery', keg, [], false],
+  ];
+  const lines = ['### Blind agreement checks', '', 'Pinned source fixtures, excluded from model scores.', '',
+    '| Case | Expected | Observed |', '|---|---|---|'];
+  for (const [name, left, right, expected] of cases) {
+    const { stats } = compare([[left, right]], plan);
+    if (stats.both !== Number(expected) || stats.total !== left.length + right.length - Number(expected)) {
+      throw new Error(`Unexpected agreement: ${name}`);
+    }
+    lines.push(`| ${name} | ${expected ? 'Match' : 'No match'} | ${stats.both ? 'Match' : 'No match'} |`);
+  }
+  return lines.join('\n');
+}
+
 function numericalReport() {
   const lines = ['### Numerical checks', '', 'Independent comparisons of arithmetic, not executions of historical code. These do not earn model credit.',
     '', '| Case | Input | Reference | Arithmetic probe | Result |', '|---|---|---|---|---|'];
@@ -96,6 +146,6 @@ if (import.meta.main) {
     const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i) }));
     if (rows.some(row => row.scores.includes(null))) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');
     console.log(summary(rows));
-    writeFileSync(join(RUNNER_TEMP, 'checks.md'), '\n' + numericalReport() + '\n');
+    writeFileSync(join(RUNNER_TEMP, 'checks.md'), `\n${numericalReport()}\n\n${agreementReport(join(temp, 'agreement'))}\n`);
   }
 }
