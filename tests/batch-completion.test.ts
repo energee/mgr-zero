@@ -108,6 +108,35 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
   });
 
+  it.each(["brew ingredients", "empty", "later cellar addition"])("checks the day of use for a late-entered brew: %s", async scenario => {
+    const materialId = await seedMaterial(breweryId, { name: `Late entry malt ${scenario}`, category: "malt" });
+    const source = { materialId, locationId: location.id, binId: location.binId };
+    await seedMovement(breweryId, { ...source, qty: 20, createdBy: ctx.userId });
+    const [brewedOn, completedOn] = sql(`select (now() at time zone timezone)::date - 7, (now() at time zone timezone)::date - 1
+      from breweries where id='${breweryId}'`, true)[0].split("|");
+    const vessel = await runCommand("upsert_vessel", { name: `Late entry ${scenario}`, kind: "fermenter", capacityBbl: 10 }, owner) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: brewedOn, plannedBbl: 4 }, ctx) as { id: string };
+    const empty = scenario === "empty";
+    const { occupancy } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, brewedOn, initialBbl: 4,
+      actuals: empty ? [] : [{ ...source, stage: "mash", qty: 5 }], confirmEmpty: empty,
+    }, ctx) as { occupancy: { id: string } };
+
+    if (scenario === "later cellar addition") {
+      await runCommand("record_batch_addition", { occupancyId: occupancy.id, materialId, stage: "fermentation", qty: 1 }, ctx);
+      await expect(completeOn(batch.id, completedOn, 4)).rejects.toThrow("the batch has entries after");
+      expect(sql(`select ended_at is null from vessel_occupancies where id='${occupancy.id}'`, true)).toEqual(["t"]);
+      expect(sql(`select sum(qty) = 14 from material_movements where material_id='${materialId}'`, true)).toEqual(["t"]);
+      return;
+    }
+    const saved = await completeOn(batch.id, completedOn, 4);
+    expect(sql(`select ended_at = '${saved.closedAt}', (ended_at at time zone w.timezone)::date
+      from vessel_occupancies o join breweries w on w.id=o.brewery_id where o.id='${occupancy.id}'`, true))
+      .toEqual([`t|${completedOn}`]);
+    expect(sql(`select sum(qty) = ${empty ? 20 : 15}, min(created_at) > '${saved.closedAt}'
+      from material_movements where material_id='${materialId}'`, true)).toEqual(["t|t"]);
+  });
+
   it("reviews a dated completion loss in its reporting month, not its recording month", async () => {
     const brewery = await makeBrewery();
     const actor = await makeStaffCtx(brewery.id, "admin");
