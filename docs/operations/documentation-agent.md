@@ -189,8 +189,11 @@ on the proposed merge.
 
 After those tests pass, a separate read-only Sonnet review at high effort
 checks only new guide changes against current implementation. The writer
-stays at medium effort. No changes means no extra review call. The reviewer
-must cover changes and deletions. Staff and portal guide sentences and
+stays at medium effort. No changes means no extra review call. Each batch
+of up to 12 claims starts a separate conversation using the Claude Code
+CLI installed by the writer action. Each batch must pass its own evidence
+checks. A failed call stops the run, even if earlier batches passed.
+The reviewer must cover changes and deletions. Staff and portal guide sentences and
 separable clauses get their own review IDs, even in one paragraph, list step
 or table row. Each guide verdict needs rendering evidence. Explicit arrow
 paths trigger a navigation check. Conditions, absolute wording and retry
@@ -210,8 +213,11 @@ approve a claim.
 
 The reviewer also reads relevant application tests. When a tracked test
 imports the cited screen or logic directly, the reviewer must quote a
-matching test assertion as well as the implementation. The retry lists
-candidate tests. The summary separates verified behavior claims with test
+matching test assertion as well as the implementation. Before the first
+review, the checklist suggests tests linked to the guide section through
+its pages and their imports. Hints are not evidence. The retry also lists
+tests for the sources the reviewer cited. The summary separates newly
+verified behavior claims with test
 assertions from those without a direct test match. A match does not mean
 every edge case is tested. The reviewer still judges relevance.
 
@@ -243,9 +249,13 @@ passages. Without a confirmed error the run stops.
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
 checks that advice against the code. A guide repair that changes nothing
-stops the run. After a repair, tests run again and a fresh reviewer checks
-the entire revised diff, including previously unresolved passages, before
-a patch can be created.
+stops the run. After a repair, tests run again. The reviewer checks changed,
+new and previously unresolved claims. Within the same run, a verified
+approval can carry over if the claim, its heading and surrounding block,
+and the application and test sources are unchanged. A renumbered claim
+does not inherit another claim's approval. Deletions and ambiguous matches
+get a fresh review. The summary counts retained approvals separately.
+No patch is published until the entire proposal passes.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names

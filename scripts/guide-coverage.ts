@@ -1,7 +1,11 @@
 // Structural help-link coverage, not proof that a guide explains every task.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { guideHrefFor } from "../lib/mgr/guide-anchors";
+
+export function importPath(file: string, specifier: string) {
+  return specifier.startsWith("@/") ? specifier.slice(2) : join(dirname(file), specifier);
+}
 
 export function headingIds(mdx: string): Set<string> {
   const headings = new Set<string>();
