@@ -42,24 +42,28 @@ function git(cwd: string, ...args: string[]) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId,
-}: { retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number } = {}) {
+  retry = false, badId, refs, incompleteId, assertion,
+}: { retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number; assertion?: { path: string; quote: string } } = {}) {
   const root = join(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
   const execution = join(root, "execution.json");
   const input = readFileSync(join(repo, file), "utf8");
   const supported = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
+  const evidence = assertion ? [...supported, assertion] : supported;
   const reviews = JSON.parse(input).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction ? "incorrect" : "accurate", correction, checks: [],
+    counterexamples: assertion ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
       { path: "lib/channels.ts", quote: "channelName" },
       { path: "../private.ts", quote: "private data" },
-    ] : supported,
+    ] : evidence,
   }));
-  const messages = (refs ? [file] : [file, source]).flatMap(path => {
+  const files = refs ? [file] : [file, source];
+  if (assertion) files.push(assertion.path);
+  const messages = files.flatMap(path => {
     const content = readFileSync(join(repo, path), "utf8").split("\n").map((line, index) => `${index + 1}→${line}`).join("\n");
     return [
       { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } },
@@ -269,6 +273,43 @@ describe("daily documentation triage", () => {
 });
 
 describe("targeted accuracy evidence retry", () => {
+  it("isolates the Square configuration and international address claims from adjacent correct sentences", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-counterexamples-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), [
+        "Open Menu. If Square isn't available on this deployment, nobody gets a button.",
+        "| **Sales** | Catalog; customers and pricing. |",
+        "| **Submit** | Draft, Admin | Saves the order. Opens review. |",
+      ].join("\n"));
+      writeFileSync(join(repo, guides[2]), "Open Account. Each address shows its city and state; your login reads **You · buyer**.\n");
+      git(repo, "add", "content/docs");
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const first = reviewGuide(repo, 0);
+      expect(first.status, first.stderr).toBe(0);
+      const remaining = JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"));
+      expect(remaining).toMatchObject([
+        { id: 2, path: guides[2], missing: expect.arrayContaining(["counterexample required: missing_data"]), diff: expect.arrayContaining(["+Each address shows its city and state;"]) },
+        { id: 5, path: guides[1], missing: expect.arrayContaining(["counterexample required: configuration"]), diff: expect.arrayContaining(["+If Square isn't available on this deployment, nobody gets a button."]) },
+        { id: 6, risks: ["permissions"], diff: expect.arrayContaining(["+| **Sales** | Catalog; |"]) },
+        { id: 7, risks: ["permissions"], diff: expect.arrayContaining(["+| **Sales** | customers and pricing. |"]) },
+        { id: 8, risks: ["permissions"], diff: expect.arrayContaining(["+| **Submit** | Draft, Admin | Saves the order. |"]) },
+        { id: 9, risks: ["permissions"], diff: expect.arrayContaining(["+| **Submit** | Draft, Admin | Opens review. |"]) },
+      ]);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("recovers a UI-only citation from the rule behind the control, not untracked or unrelated code", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-behavior-"));
     try {
@@ -279,6 +320,10 @@ describe("targeted accuracy evidence retry", () => {
       mkdirSync(join(repo, "lib"));
       const owner = "lib/permissions.ts";
       const rule = 'const canRetrySync = role === "admin";';
+      const assertion = { path: "tests/permissions.test.ts", quote: 'expect(canRetrySync("warehouse")).toBe(false)' };
+      writeFileSync(join(repo, assertion.path), `import { canRetrySync } from "@/lib/permissions";\n${assertion.quote};\n`);
+      writeFileSync(join(repo, "tests/settings.test.ts"), 'import { Settings } from "../components/mgr/views/settings";\n');
+      writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\n');
       writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst password = "secret";\n`);
       writeFileSync(join(repo, "lib/unrelated.ts"), "const canRetrySync = true;");
       writeFileSync(join(repo, "lib/tokens.ts"), "const canRetrySync = true;");
@@ -304,12 +349,17 @@ describe("targeted accuracy evidence retry", () => {
       const checklist = readFileSync(join(repo, ".docs-guide-review.json"), "utf8");
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
+      expect(change.relatedTests).toEqual(["tests/settings.test.ts"]);
+      expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
+      expect(change.missing).toContain("missing related test assertion");
+      expect(checklist).not.toContain(assertion.quote);
       const files: { path: string; lines: { text: string; ref: number }[] }[] = change.readFirst;
       const control = files.find(file => file.path.endsWith(".tsx"))!.lines.find(line => line.text.includes("E.btn"));
       const condition = files.find(file => file.path === owner)?.lines.find(line => line.text === rule);
       expect(condition).toBeDefined();
-      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition!.ref] });
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition!.ref], assertion });
       expect(last.status, last.stderr).toBe(0);
+      expect(last.stdout).toContain("1 with test assertions");
       expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -341,11 +391,8 @@ describe("targeted accuracy evidence retry", () => {
       const remaining = JSON.parse(readFileSync(join(repo, ".docs-guide-review.json"), "utf8"));
       expect(remaining).toEqual([
         expect.objectContaining({ id: 2, missing: ["missing navigation origin or control"] }),
-        expect.objectContaining({ id: 3, missing: ["missing behavior implementation"], diff: expect.arrayContaining(["+   resume this sync."]) }),
-        expect.objectContaining({ id: 4, missing: ["missing behavior implementation"] }),
-        expect.objectContaining({ id: 5, missing: ["missing behavior implementation"] }),
-        expect.objectContaining({ id: 6, missing: ["missing behavior implementation"] }),
-        expect.objectContaining({ id: 7, missing: ["missing behavior implementation"] }),
+        expect.objectContaining({ id: 3, missing: expect.arrayContaining(["missing behavior implementation"]), diff: expect.arrayContaining(["+   resume this sync."]) }),
+        ...[4, 5, 6, 7].map(id => expect.objectContaining({ id, missing: ["missing behavior implementation", "missing counterexample"] })),
       ]);
       const retry = reviewGuide(repo, 0, "", { retry: true });
       expect(retry.stderr).toContain("incomplete after retry");
