@@ -7,7 +7,7 @@ import { excerpt } from "./dreaming/collect.mjs";
 import { auditTranscript, citationPath } from "./guide-audit";
 import { importPath } from "./guide-coverage";
 import { readReview, ReviewFailure } from "./guide-reviewer";
-import { guideTestHints, testImports } from "./guide-test-hints";
+import { guideSectionHints, testImports } from "./guide-test-hints";
 
 const checklist = ".docs-guide-review.json";
 const guidePath = /^content\/docs\/(staff|portal)-guide\.mdx$/;
@@ -133,8 +133,8 @@ function prepare(baseline: string) {
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const tree = stagedTree();
   const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
-  const hints = guideTestHints(testImports());
-  const changes: Claim[] = [];
+  const hints = guideSectionHints(testImports());
+  const changes: (Claim & { implementations?: string[] })[] = [];
   const keys: Plan["keys"] = [];
   const seen = new Map<string, number>();
   for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
@@ -146,14 +146,16 @@ function prepare(baseline: string) {
       for (const { offset, ...passage } of reviewPassages(path, hunk)) {
         const id = changes.length + 1;
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
-        let testHints;
+        const change: typeof changes[number] = { id, path, ...passage };
         for (const heading of context?.headings.toReversed() ?? []) {
           const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
           if (!anchor) continue;
-          testHints = hints(path, anchor);
-          if (testHints.length) break;
+          const section = hints(path, anchor);
+          if (section.implementations.length) change.implementations ??= section.implementations;
+          if (section.testHints.length) change.testHints ??= section.testHints;
+          if (change.implementations && change.testHints) break;
         }
-        changes.push({ id, path, ...passage, testHints });
+        changes.push(change);
         // Never key by a model ID or new line number. A repair can renumber
         // the whole diff. Recheck ambiguous duplicates and deletions.
         if (offset === undefined) {
@@ -177,7 +179,17 @@ function prepare(baseline: string) {
   if (!changes.length) throw new Error("Expected a guide proposal to review");
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
-  const pending = changes.filter(({ id }) => !previous.has(keys[id - 1] ?? ""));
+  const pending: Claim[] = [];
+  let targets: ReturnType<typeof sourceTargets> | undefined;
+  for (const { implementations, ...claim } of changes) {
+    if (previous.has(keys[claim.id - 1] ?? "")) continue;
+    if (implementations) {
+      targets ??= sourceTargets();
+      const readFirst = targets.initial(implementations, claim.diff);
+      if (readFirst.length) claim.readFirst = readFirst;
+    }
+    pending.push(claim);
+  }
   const plan: Plan = { tree, changes: pending, keys, approved, findings: [] };
   writeFileSync(planFile(), JSON.stringify(plan), { flag: "wx" });
   appendFileSync(process.env.GITHUB_OUTPUT!, "review=true\n");
@@ -192,14 +204,14 @@ function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Ri
   if (cases.some(item => item.outcome === "inconclusive")) missing.add("inconclusive counterexample");
 }
 
-export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, retry: boolean, tests: Map<string, Set<string>>) {
+export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, tests: Map<string, Set<string>>) {
   const { successful, result, modelSucceeded } = transcript;
   if (!modelSucceeded) throw new ReviewFailure("unsuccessful model result");
   const checklists = successful.filter(read => read.path === checklist && !read.partial);
   if (!checklists.length) throw new ReviewFailure("missing full checklist read");
   // Match the entire private snapshot, not a path or quote echoed in a guide diff.
-  const supplied = retry ? JSON.stringify(changes, null, 2) : "";
-  const received = retry && checklists.some(read =>
+  const supplied = changes.some(change => change.readFirst?.length) ? JSON.stringify(changes, null, 2) : "";
+  const received = !!supplied && checklists.some(read =>
     read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === supplied);
   const output = review.safeParse(result?.structured_output);
   if (!output.success) throw new ReviewFailure("invalid structured review");
@@ -329,9 +341,14 @@ function behaviorTargets(view: string, lines: string[], context: Set<number>, lo
   return matches;
 }
 
-// Treat first-pass citations only as leads. Never forward model text or
-// resolve a model path on disk. Read regular source blobs from the index.
-function retryTargets() {
+// Match guide terms to code identifiers such as canRetrySync and retry_sync.
+function terms(text: string) {
+  const words = text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  return new Set(words.filter(word => !/^(?:that|this|then|when|with|from|only|your|have|does|will|must|each|into|return|true|false|null|const)$/.test(word)));
+}
+
+// Never resolve a model path on disk. Both passes read regular staged source blobs.
+function sourceTargets() {
   const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib"], { encoding: "utf8" });
   const blobs = new Map<string, string>();
   for (const entry of index.split("\0")) {
@@ -350,9 +367,60 @@ function retryTargets() {
     return lines;
   }
   let ref = 0;
-  return (evidence: { path: string; quote: string }[], missing: string[]): SourceExcerpt[] => {
+  function select(targets: Map<string, Set<number>>): SourceExcerpt[] {
     // Share the excerpt budget evenly, with unique references across batches.
     const limit = ref + 10;
+    return Array.from(targets, ([path, context]) => {
+      const lines = files.get(path)!;
+      const selected: SourceExcerpt["lines"] = [];
+      for (const line of context) {
+        if (ref >= limit) break;
+        const text = lines[line - 1].trim();
+        if (text.length < 8 || excerpt(text) !== text) continue;
+        selected.push({ ref: ++ref, line, text });
+      }
+      return { path, lines: selected };
+    });
+  }
+
+  const rules = new Map<string, { line: number; words: Set<string> }[]>();
+  function candidates(path: string) {
+    const cached = rules.get(path);
+    if (cached) return cached;
+    const lines = [];
+    for (const [i, raw] of (load(path) ?? []).entries()) {
+      const text = raw.trim();
+      if (/^(?:import\b|(?:export )?(?:type|interface)\b|\/\/|\/\*|\*)/.test(text)) continue;
+      if (!/\b(?:if|return|throw)\b|[=?!]|&&|\|\|/.test(text) || text.length < 8 || excerpt(text) !== text) continue;
+      lines.push({ line: i + 1, words: terms(text) });
+    }
+    rules.set(path, lines);
+    return lines;
+  }
+
+  function initial(paths: string[], diff: string[]) {
+    const words = terms(diff.slice(1).join(" "));
+    if (words.size < 2) return [];
+    const matches: { path: string; line: number; score: number }[] = [];
+    for (const path of paths) {
+      for (const rule of candidates(path)) {
+        let score = 0;
+        for (const word of rule.words) if (words.has(word)) score++;
+        if (score >= 2) matches.push({ path, line: rule.line, score });
+      }
+    }
+    // Keep the checklist small and leave room for a second possible owner.
+    const targets = new Map<string, Set<number>>();
+    for (const { path, line } of matches.sort((a, b) => b.score - a.score)) {
+      if (!targets.has(path) && targets.size === 2) continue;
+      const lines = targets.get(path) ?? new Set<number>();
+      if (lines.size < 2) lines.add(line);
+      targets.set(path, lines);
+    }
+    return select(targets);
+  }
+
+  function retry(evidence: { path: string; quote: string }[], missing: string[]) {
     const targets = new Map<string, Set<number>>();
     for (const { path, quote } of evidence) {
       const source = citationPath(path);
@@ -377,18 +445,9 @@ function retryTargets() {
         }
       }
     }
-    return Array.from(targets, ([path, context]) => {
-      const lines = files.get(path)!;
-      const selected: SourceExcerpt["lines"] = [];
-      for (const line of context) {
-        if (ref >= limit) break;
-        const text = lines[line - 1].trim();
-        if (text.length < 8 || excerpt(text) !== text) continue;
-        selected.push({ ref: ++ref, line, text });
-      }
-      return { path, lines: selected };
-    });
-  };
+    return select(targets);
+  }
+  return { initial, retry };
 }
 
 // Stay below a single Read's line and size limits even on excerpt-heavy retries.
@@ -410,7 +469,7 @@ function* batches(changes: Claim[]) {
 
 // Only return a complete review. A failed call contributes no reads, verdicts,
 // corrections or counts, even when it emitted a partially usable response.
-function reviewBatch(batch: Claim[], label: string, schema: string, retry: boolean, tests: ReturnType<typeof testImports>) {
+function reviewBatch(batch: Claim[], label: string, schema: string, tests: ReturnType<typeof testImports>) {
   const input = JSON.stringify(batch, null, 2);
   function report(diagnostic: string) {
     console.log(diagnostic);
@@ -421,7 +480,7 @@ function reviewBatch(batch: Claim[], label: string, schema: string, retry: boole
     try {
       const transcript = readReview(process.env.REVIEW_PROMPT!, schema);
       if (transcript.rejected.length) report(`${label}, call ${call}: ignored rejected requests (${transcript.rejected.join(", ")}).`);
-      const result = accuracyFindings(batch, transcript, retry, tests);
+      const result = accuracyFindings(batch, transcript, tests);
       if (call === 2) report(`${label}, call 2: review received. ${result.outstanding.size} evidence gaps.`);
       return result;
     } catch (error) {
@@ -445,15 +504,16 @@ function verify(attempt: string, retry: boolean) {
   const tests = testImports();
   const remaining: Claim[] = [];
   const gaps: string[] = [];
-  let locate: ReturnType<typeof retryTargets> | undefined;
+  let targets: ReturnType<typeof sourceTargets> | undefined;
   let tested = 0, noDirectTest = 0, batchNumber = 0, corrections = 0;
   const phase = `Guide review round ${Number(attempt) + 1}, ${retry ? "citation retry" : "initial pass"}`;
   console.log(`${phase}: ${changes.length} pending, ${retained} retained`);
   for (const batch of batches(changes)) {
     const label = `${phase}, batch ${++batchNumber} (${batch.length} ${batch.length === 1 ? "claim" : "claims"})`;
     console.log(label);
-    const result = reviewBatch(batch, label, schema, retry, tests);
-    if (retry) console.log(`Guide evidence: checklist matched=${result.received}, source references selected=${result.selected}`);
+    const result = reviewBatch(batch, label, schema, tests);
+    const supplied = batch.filter(change => change.readFirst?.length).length;
+    if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
     findings.push(...result.findings);
     corrections += result.findings.length;
     tested += result.tested;
@@ -467,8 +527,8 @@ function verify(attempt: string, retry: boolean) {
       if (!gap) continue;
       gaps.push(`Change ${change.id}: ${gap.missing.join(", ")}`);
       if (retry) continue;
-      locate ??= retryTargets();
-      const readFirst = locate(gap.evidence, gap.missing);
+      targets ??= sourceTargets();
+      const readFirst = targets.retry(gap.evidence, gap.missing);
       for (const file of readFirst) {
         if (!logic.test(file.path)) continue;
         const matches = tests.get(file.path.slice(0, -3));
