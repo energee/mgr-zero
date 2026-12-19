@@ -643,6 +643,13 @@ describe("targeted accuracy evidence retry", () => {
         '  const result = settings.showAction;',
         '  expect(result).toBe(false);',
         '});',
+        'it("admin delivery defaults", () => {',
+        '  checkDefaults();',
+        '});',
+        'function checkDefaults() {',
+        '  expect(other).toBe(true);',
+        '  expect(adminDelivery).toBe(false);',
+        '}',
       ].join("\n"));
       const heading = "## Settings [#settings]\n\n";
       writeFileSync(join(repo, guides[1]), heading);
@@ -657,7 +664,10 @@ describe("targeted accuracy evidence retry", () => {
       const [claim] = pendingClaims(root);
       expect(claim.rendererHints).toContain(view);
       expect(claim.readFirst).toContainEqual({ path: view, lines: [{ ref: "C1-ui1", line: 2, text: control }] });
-      expect(claim.readFirst).toContainEqual({ path: test, lines: [{ ref: "C1-test1", caseLine: 5, line: 7, text: "expect(result).toBe(false);" }] });
+      expect(claim.readFirst).toContainEqual({ path: test, lines: [
+        { ref: "C1-test1", caseLine: 5, line: 7, text: "expect(result).toBe(false);" },
+        { ref: "C1-test2", line: 14, text: "expect(adminDelivery).toBe(false);" },
+      ] });
       expect(JSON.stringify(claim)).not.toMatch(/admin delivery access|expect\(state\)|const result/);
       const testReview = [{ path: test, relevance: "covers", reason: "Checks action visibility for the configured role." }];
       const first = reviewGuide(repo, 0, "", { refs: ["C1-rule1", "C1-test1"], testReview });

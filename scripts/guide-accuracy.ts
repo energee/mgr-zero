@@ -450,11 +450,21 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     const test = path.startsWith("tests/");
     let caseLine: number | undefined;
     let caseWords: Set<string> | undefined;
+    let caseIndent = 0;
     for (const [i, raw] of (load(path) ?? []).entries()) {
       const text = raw.trim();
-      if (test && /^(?:it|test|describe)\b/.test(text)) {
-        caseLine = /^(?:it|test)(?:\.\w+)*\s*\(/.test(text) && excerpt(text) === text ? i + 1 : undefined;
-        caseWords = caseLine ? terms(text) : undefined;
+      if (test && text) {
+        const indent = raw.search(/\S/);
+        // Only suggest a case for its indented body, never for a later helper.
+        if (caseLine && indent <= caseIndent) {
+          caseLine = undefined;
+          caseWords = undefined;
+        }
+        if (/^(?:it|test)(?:\.\w+)*\s*\(/.test(text) && excerpt(text) === text) {
+          caseLine = i + 1;
+          caseWords = terms(text);
+          caseIndent = indent;
+        }
       }
       if (/^(?:import\b|(?:export )?(?:type|interface)\b|\/\/|\/\*|\*)/.test(text)) continue;
       if (text.length < 8 || excerpt(text) !== text) continue;
