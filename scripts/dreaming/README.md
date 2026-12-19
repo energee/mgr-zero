@@ -91,7 +91,7 @@ The runner checks private findings against the same paths and lines as public fi
 
 The vendor challenge checks whether reviewers can rediscover a P2: when the only received order had a receipt dated before sending, the list said there were no received orders. Benchmark recall is the share of completed defect trials detected. The live dashboard separately counts empty audits among the last five snapshots. A private finding counts even if it raises no alert. A dash means the snapshot predates lead counts.
 
-For the vendor case, a finding must cite both the affected list logic and the SQL filter that excludes early receipts. Either a calculation disagreement between the list and detail page (CON-001) or a misinterpreted display (CON-008) earns classification credit. Other labels do not erase a detection.
+For the vendor case, a finding must cite both the affected list logic and the SQL filter that excludes early receipts. Any rule in the case’s `rules` list earns classification credit. Examples include a calculation disagreement between the list and detail page (CON-001) and a misinterpreted display (CON-008). A rule outside that list still earns detection credit when the evidence matches.
 
 The severity key records the consequence proven by each sample. Checkout can commit stock it cannot deliver (P1); warehouse controls are correct. Shipped revenue and historical invoice status can give staff a wrong business result (P2). Mash duration and count correction expose invalid actions, but the command rejects them before a bad write (P3).
 
