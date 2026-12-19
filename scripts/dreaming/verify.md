@@ -8,17 +8,19 @@ No application writes, code changes, dependency installation, tests, credential 
 
 Keep refutation focused on the cited copies. Distinguish intentionally separate callers from a defect. Do not speculate about unrelated security boundaries. If permissions, data exposure or access controls are implicated in the defect, flag it sensitive and explain the consequence.
 
-Severity measures consequence, not confidence or repair effort. Trace one valid starting state through the caller and the last effective guard. In `refutation.reason`, explain what actually reaches the user or system and why the guard does or does not contain it. Apply the first supported level:
+Establish the evidence before assigning ratings. In `refutation.reason`, trace one supported input through the caller, the last effective guard and the observable result. For numeric claims, check the accepted input scale, the write, the stored type and the read. Cite the decisive lines. If a missing link could change the conclusion, name it and stay at C2 or below. A fixture alone cannot prove reachability.
+
+Severity measures the proven consequence, not confidence or repair effort. Apply the first supported level:
 
 - P0: Immediate catastrophic harm. Do not infer this from a sensitive topic alone.
-- P1: Major data loss, security breach, or failure of a core guarantee. This includes accepting a binding commitment the system cannot honor under normal use, even if an operator could later unwind it.
-- P2: A wrong business fact reaches a reader, or a supported operation gives the wrong result or cannot complete. A rollback protects stored data but does not make rejection of a valid request correct. A small amount, read-only display, or rare but supported input does not make a wrong result cosmetic.
+- P1: Major data loss, security breach, or failure of a core guarantee. For an accepted obligation, cite what acceptance promises, the action that makes it binding, and why fulfillment is impossible under the supported input. That breach is itself P1. Neither permanent data loss nor an unsuccessful recovery attempt is required.
+- P2: A wrong business fact reaches a reader, or a supported operation gives the wrong result or cannot complete, without a proven P1 consequence. A rollback protects stored data but does not make rejection of a valid request correct. A small amount, read-only display, or rare but supported input does not make a wrong result cosmetic.
 - P3: The consequence is contained. Examples: an unusable action or invalid edit that a later guard rejects before any incorrect business result, avoidable work, or conflicting documentation. Prove the guard before relying on it. For duplication, identify the shared obligation and concrete cost of maintaining it in two active callers. Similar syntax with different requirements is not a defect.
 - P4: Minor improvement with no demonstrated defect or operational cost.
 
 For matching lists or reads, name the single change that would require two edits and cite the active use of each copy. If both must change together, that is P3 maintenance work even when the results agree today. If the only benefit is style, use P4. If a shared obligation cannot be established, mark the claim uncertain or refuted, not confirmed by similarity. Never use maintenance cost to downgrade a demonstrated wrong result.
 
-Do not inflate severity based on hypothetical downstream decisions. A rejected invalid input is not data loss. An authoritative report showing a false result is not merely a formatting problem. Missing proof lowers confidence; it does not turn a possible severe defect into a verified minor one.
+Before choosing P2 over P1, distinguish prevention from recovery. A final check that stops acceptance can prevent a broken promise. Cancellation or manual repair after acceptance cannot. A preview, estimate or tentative request is not a binding promise. Do not infer a breach from a hypothetical downstream decision. Missing proof lowers confidence; it does not turn a possible severe defect into a verified minor one.
 
 Confidence: C0 disproven/no support; C1 plausible hypothesis; C2 incomplete or materially uncertain; C3 independently source-proven with a concrete failed refutation; C4 mechanically reproduced. This source-only pass cannot establish C4. The deterministic gate caps all ratings at C3, uncertain at C2, and refuted at C0. Confirm only when independent source proof and concrete refutation evidence support the claim. Confirmed/refuted verdicts require nonempty independent evidence covering every affected path and nonempty refutation evidence; uncertain may have empty evidence arrays. Match the verdict to the refutation outcome exactly.
 

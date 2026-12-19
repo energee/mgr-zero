@@ -81,7 +81,8 @@ it("counts a false alarm on intentional differences without treating controls as
 it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
-  const miss = { ...evaluate(key, []), restricted: {} };
+  // A reviewer can identify the exact line and severity but lack proof that the input reaches it.
+  const miss = { ...evaluate(key, [{ ...finding, severity: "P2", confidence: "C2" }]), restricted: {} };
   const low = { ...evaluate(key, [{ ...finding, severity: "P3" }]), restricted: {} };
   const exact = { ...evaluate(key, [{ ...finding, severity: "P2" }]), restricted: {} };
   const text = summary([
@@ -106,7 +107,9 @@ it("distinguishes a depleted matching count from a shortage that can still be ra
 });
 
 it("checks exact reservation and half-cent boundaries independently of model conclusions", () => {
-  expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
+  expect(boundaries("stock").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [true, true], [false, true], [false, true],
+  ]);
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
 });
 
