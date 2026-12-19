@@ -241,6 +241,41 @@ and evidence link for every check. Use synthetic brewery/customer data.
 
 Smoke does not measure latency at pilot volumes; see the [pilot latency protocol](pilot-latency-protocol.md) (#728).
 
+### Switch user: designated operator only
+
+This check needs separate owner approval for the hosted environment, synthetic
+memberships and exact writes. Do not switch into a real customer's account.
+If approval or fixtures are missing, record **not run** for each affected step.
+A local run, a deployed login page or a successful deployment is not a pass.
+
+1. Confirm the live deployment's full SHA and UTC time. Follow the
+   [operator prerequisites](../../README.md#platform-operator). Record the
+   operator's starting account privately. Pick a Sales-only staff membership
+   and a buyer with one customer account in the approved test data.
+2. From **Me → Switch user**, select the staff membership. Check **Today**,
+   the selected brewery and the acting-as banner, including its expiry.
+   Confirm Sales access without Admin controls. For the buyer, expect the
+   selected customer's portal and no access to staff pages or other customers.
+   Check the banner and refresh while switched in each case.
+3. For both targets, check that password changes, invitations, role changes
+   and integration connections are unavailable. **Me** should offer **Exit
+   switch user** instead of **Sign out**. Do not try a protected write.
+4. For each explicitly approved action, capture the starting state and the
+   request ID privately. For example, change only the staff member's personal
+   **Gravity unit**, or save a buyer **draft** for one test item without
+   placing it. Verify the result in the product and check for unrelated changes.
+   Follow the README audit join to verify operator, target, brewery, command
+   and request ID. An attempted command alone does not prove the change succeeded.
+5. After each target, select **Exit switch user**. Refresh and verify the
+   original operator and account, with no acting-as banner. Then sign out as
+   the operator. Refresh a protected page and confirm it requires sign-in.
+   Sign back in as the operator and confirm no target context returns.
+
+Post separate staff and buyer results on [#311](https://github.com/energee/mgr-zero/issues/311).
+Include the environment, SHA, time and pass, fail or not run for scope,
+protected settings, action and attribution, exit and sign-out. Keep identities,
+request IDs, logs and screenshots private.
+
 ## Rollback and recovery
 
 - Application-only failure: promote the previous known-good Vercel deployment
