@@ -1,6 +1,6 @@
 // Production builds must migrate the hosted database before compiling the app.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,31 @@ describe("Vercel deployment", () => {
     const matches = rules.filter(([pattern]) => matchesGlob(branch, pattern));
     // Vercel enables unmatched branches and gives any matching true rule priority.
     expect(matches.length === 0 || matches.some(([, enabled]) => enabled === true)).toBe(expected);
+  });
+
+  it.each([
+    [undefined, false, true],
+    [undefined, true, true],
+    ["0", false, true],
+    ["0", true, true],
+    ["1", false, false],
+    ["1", true, true],
+  ] as const)("Turbopack cache with no-upload=%s and restored=%s: %s", (flag, restored, expected) => {
+    // Load the real config in isolation: Fumadocs clears its working directory on import.
+    const cwd = mkdtempSync(join(tmpdir(), "vercel-cache-"));
+    try {
+      mkdirSync(join(cwd, ".next/cache"), { recursive: true });
+      if (restored) mkdirSync(join(cwd, ".next/cache/turbopack"));
+      const result = spawnSync(process.execPath, [
+        "--input-type=module", "-e",
+        "const { default: config } = await import(process.argv[1]); console.log(config.experimental.turbopackFileSystemCacheForBuild);",
+        new URL("../next.config.ts", import.meta.url).href,
+      ], { cwd, encoding: "utf8", env: { ...process.env, VERCEL_FORCE_NO_BUILD_CACHE_UPLOAD: flag } });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe(String(expected));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("pushes migrations before the production build only", () => {
