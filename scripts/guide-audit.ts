@@ -3,14 +3,15 @@ import { join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { guideHrefFor } from "../lib/mgr/guide-anchors";
 import { guidePages, headingIds } from "./guide-coverage";
+import { guideAreas } from "./documentation-health.config";
 
-const areas = ["sales", "stock", "production", "administration", "portal"] as const;
-type Area = typeof areas[number];
+type Area = typeof guideAreas[number];
 
 function areaOf(route: string): Area {
   switch (route.split("/")[1]) {
     case "portal": return "portal";
-    case "orders": case "pick": case "routes": case "invoices": case "customers": case "pricing": case "work": return "sales";
+    case "orders": case "customers": case "pricing": return "sales";
+    case "pick": case "routes": case "work": case "invoices": return "fulfillment";
     case "beer": case "catalog": case "inventory": case "locations": case "kegs": case "menu": case "transfers": case "taproom": case "replenishment": return "stock";
     case "recipes": case "batches": case "cellar": case "packaging": case "materials": case "vendors": case "purchase-orders": case "planning": case "compliance": return "production";
     default: return "administration"; // New top-level routes must not disappear from the audit.
@@ -26,7 +27,7 @@ type Batch = {
 
 export function auditPlan(root = "."): Batch[] {
   const batches = new Map<Area, Batch>();
-  for (const area of areas) batches.set(area, { area, last: area === areas.at(-1), routes: [] });
+  for (const area of guideAreas) batches.set(area, { area, last: area === guideAreas.at(-1), routes: [] });
   for (const [route, pages] of guidePages(root)) {
     batches.get(areaOf(route))!.routes.push({ route, pages, href: guideHrefFor(route) });
   }

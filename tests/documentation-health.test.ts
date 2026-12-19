@@ -223,11 +223,14 @@ describe("documentation health", () => {
     expect(report).not.toMatch(/issues\/83|@other/);
   });
 
-  it("counts runs that recovered, not individual retry steps, and includes failed repairs", () => {
+  it.each([
+    ["sales and accuracy", ["Retry outstanding sales routes", "Retry unsupported guide citations"]],
+    ["fulfillment", ["Retry outstanding fulfillment routes"]],
+  ] as const)("counts recovered runs rather than retries for %s and includes failed repairs", (_, retries) => {
     const data = evidence();
     const ok = (name: string) => ({ name, conclusion: "success" });
     const steps = ["Verify full guide coverage", "Validate the generated guide", "Verify guide accuracy evidence",
-      "Retry outstanding sales routes", "Retry unsupported guide citations", "Repair guide validation failures",
+      ...retries, "Repair guide validation failures",
       "Repair guide validation failures one last time"].map(ok);
     data.audits[0].jobs = [{ ...ok("maintain"), steps }, ok("publish")];
     data.audits[1].jobs = [{ ...ok("maintain"), steps: [{ name: "Repair API reference validation failures", conclusion: "skipped" }] }];
@@ -258,12 +261,12 @@ describe("documentation health", () => {
     }
   });
 
-  it("does not show a failed retry as a passing audit after earlier coverage checks succeeded", () => {
+  it.each(["Verify fulfillment coverage", "Verify fulfillment retry", "Verify administration retry"])("reports a failure in %s after earlier coverage checks succeeded", step => {
     const data = evidence();
     data.audits[0].result = "failed";
     data.audits[0].jobs = [{ name: "maintain", conclusion: "failure", steps: [
       { name: "Verify sales coverage", conclusion: "success" },
-      { name: "Verify administration retry", conclusion: "failure" },
+      { name: step, conclusion: "failure" },
       { name: "Verify full guide coverage", conclusion: "skipped" },
     ] }];
     const report = renderHealth(data);

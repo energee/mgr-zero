@@ -115,8 +115,10 @@ stable to retain this bookmark across title changes.
   findings or close tickets.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
   even on unchanged `dev`. The guide writer splits the dashboard inventory
-  into sales, stock, production, administration and portal passes. They
-  share one proposal. Only the last pass integrates new documents.
+  into six passes. Sales checks customers, pricing and orders. Fulfillment
+  checks picking, deliveries and invoices in a separate pass. Stock,
+  production, administration and the portal follow. They share one proposal.
+  Only the last pass integrates new documents.
   Run either full pass now with **Actions → documentation agent** or
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
