@@ -404,7 +404,7 @@ describe("full guide audit", () => {
     }
   });
 
-  it.each(["completed", "incomplete", "missing guide", "wrong route", "model error"])("rechecks only unfinished routes once: %s", outcome => {
+  it.each(["completed", "incomplete", "missing guide", "wrong route", "model error", "partial retry"])("rechecks only unfinished routes once: %s", outcome => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "guide-retry-")));
     const execution = join(cwd, "execution.json");
     const output = join(cwd, "output");
@@ -427,7 +427,8 @@ describe("full guide audit", () => {
     const pickGuide = read(join(cwd, guide), "## Pick [#pick-sheet]\nPick the order.");
     const findings = join(cwd, "doc-findings.jsonl");
     try {
-      writeFileSync(state, JSON.stringify([{ area: "fulfillment", last: false, routes: [invoices, pick] }, next]));
+      const unfinished = outcome === "partial retry" ? [pick, ...batch.routes] : [pick];
+      writeFileSync(state, JSON.stringify([{ area: "fulfillment", last: false, routes: [invoices, ...unfinished] }, next]));
       const initial = run(["--allow-retry"], [
         ...read(join(cwd, invoices.pages[0]), "invoices source"), ...read(join(cwd, guide), "## Invoices [#invoices]\nOpen an invoice."),
         ...pickSource, ...pickGuide, result([invoiceClaim, { ...pickClaim, verdict: "incomplete" }]),
@@ -435,8 +436,8 @@ describe("full guide audit", () => {
       expect(initial.status, initial.stderr).toBe(0);
       expect(readFileSync(output, "utf8")).toContain("retry=true");
       const retry = JSON.parse(readFileSync(join(cwd, ".docs-agent-routes.json"), "utf8"));
-      expect(retry).toMatchObject({ retry: true, routes: [pick] });
-      expect(retry.routes).toHaveLength(1);
+      expect(retry).toMatchObject({ retry: true, routes: unfinished });
+      expect(retry.routes).toHaveLength(unfinished.length);
       expect(JSON.parse(readFileSync(findings, "utf8"))).toEqual(first);
       expect(initial.stdout + readFileSync(join(cwd, "summary"), "utf8")).not.toContain(first.detail);
       const row = outcome === "wrong route" ? invoiceClaim : pickClaim;
@@ -446,12 +447,14 @@ describe("full guide audit", () => {
       if (outcome === "completed") {
         expect(final.status, final.stderr).toBe(0);
         expect(JSON.parse(readFileSync(state, "utf8"))).toEqual([next]);
-        expect(readFileSync(findings, "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([first, second]);
       } else {
         expect(final.status).toBe(1);
         expect(JSON.parse(readFileSync(state, "utf8"))[0].area).toBe("fulfillment");
         expect(readFileSync(output, "utf8").match(/retry=true/g)).toHaveLength(1);
       }
+      const pickVerified = ["completed", "partial retry", "model error"].includes(outcome);
+      expect(readFileSync(findings, "utf8").trim().split("\n").map(line => JSON.parse(line)))
+        .toEqual(pickVerified ? [first, second] : [first]);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

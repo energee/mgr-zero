@@ -224,16 +224,16 @@ if (import.meta.main && process.argv[2] === "propose") {
       Object.entries(tools).map(([name, count]) => `${name}: ${count}`).join(", "),
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, summary.join("  \n") + "\n\n");
+    // Keep independently evidenced gaps even when the batch cannot advance.
+    for (const item of findings) appendFileSync(join(process.env.RUNNER_TEMP!, "doc-findings.jsonl"), JSON.stringify(item) + "\n");
     if (!modelSucceeded) throw new Error(`Incomplete ${batch.area} audit: no successful model result`);
     if (!evidence.complete) {
-      // Retain only whole, independently evidenced routes. Never splice reads across writers.
       if (mode !== "--allow-retry" || !outstanding.length || assessments.duplicates || assessments.unexpected) {
         throw new Error(`Incomplete ${batch.area} audit: ${covered}/${expected} routes evidenced`);
       }
       plan.unshift({ ...batch, routes: outstanding, retry: true });
       appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
     }
-    for (const item of findings) appendFileSync(join(process.env.RUNNER_TEMP!, "doc-findings.jsonl"), JSON.stringify(item) + "\n");
   }
   writeFileSync(state, JSON.stringify(plan));
   if (plan.length) writeFileSync(".docs-agent-routes.json", JSON.stringify(plan[0]));
