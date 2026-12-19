@@ -51,7 +51,7 @@
     "fumadocs-ui": "^16.20.5",
     "lucide-react": "^1.89.0",
     "mcp-handler": "^2.5.0",
-    "next": "16.5.1",
+    "next": "16.5.2",
     "pg": "^8.23.1",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
@@ -71,7 +71,7 @@
   "devDependencies": {
     "agent-browser": "^0.45.0",
     "eslint": "^10.16.0",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.2",
     "tsx": "^4.23.16"
   },
   "overrides": {
