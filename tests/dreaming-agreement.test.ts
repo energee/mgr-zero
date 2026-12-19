@@ -15,6 +15,26 @@ function assessedPairs(a = [finding()], b = [finding()]) {
   return [[a, b]];
 }
 
+function partitionFixture() {
+  const vessel = { path: 'lib/mgr/vessel-detail-view.ts', line: 43 };
+  const water = { path: 'lib/mgr/water-profiles-view.ts', line: 100 };
+  const context = { path: water.path, line: 39 };
+  const owner = { path: 'lib/mgr/quantity-input.ts', line: 18 };
+  const duplicate = (id: string, paths: string[], sites: typeof vessel[], checked = sites) => ({
+    ...finding(id, { rule: 'DUP-005', paths, evidence: sites }), duplicateProof: { sites, checked },
+  });
+  const group = duplicate('grouped', [vessel.path, water.path],
+    [vessel, water, owner, context], [vessel, water, owner]);
+  const members = [
+    duplicate('vessel', [vessel.path], [vessel, owner]),
+    duplicate('water', [water.path], [water, context, owner]),
+  ];
+  const scope = { ...plan, targets: group.paths, blobs: {
+    [vessel.path]: 'vessel-blob', [water.path]: 'water-blob',
+  } };
+  return { group, members, scope, vessel, water, owner, context };
+}
+
 describe('blind audit agreement', () => {
   it('requires three distinct comparable blind confirmations before offering an issue', () => {
     const run = (runNumber: number, previous?: unknown, rule = '') =>
@@ -69,6 +89,105 @@ describe('blind audit agreement', () => {
     expect(result.findings[1]).toMatchObject({ verdict: 'confirmed', confidence: 'C3' });
     expect(result.findings[2]).toMatchObject({ verdict: 'refuted', confidence: 'C0' });
     expect(pairs).toEqual(before);
+  });
+
+  it('reconciles a grouped duplicate into its exact independently checked owner-backed partition', () => {
+    const { group, members, scope, vessel, water, owner, context } = partitionFixture();
+    const pairs = [[[group, finding('normal')], [...members, finding('normal'), finding('b-only')]]];
+    const before = structuredClone(pairs);
+    const result = compare(pairs, { ...scope, runNumber: 50 });
+    expect(result.stats).toMatchObject({ total: 4, both: 3, aOnly: 0, bOnly: 1, contradictory: 0,
+      persistence: [1, 0, 0] });
+    expect(result.findings.map(f => f.id)).toEqual(['vessel', 'water', 'normal', 'b-only']);
+    expect(result.findings[0]).toMatchObject({ paths: [vessel.path], evidence: [owner, vessel], streak: 0 });
+    expect(result.findings[1]).toMatchObject({ paths: [water.path], evidence: [owner, context, water], streak: 0 });
+    expect(result.findings[0].duplicateProof.checked).not.toContainEqual(context);
+    expect(result.findings[1].duplicateProof.checked).not.toContainEqual(context);
+    expect(pairs).toEqual(before);
+    const reversed = compare([[members.toReversed(), [group]]], scope);
+    expect(reversed.stats).toMatchObject({ total: 2, both: 2, contradictory: 0 });
+    expect(reversed.findings.map(f => f.id).sort()).toEqual(['vessel', 'water']);
+    expect(reversed.comparison.history[0].rows).toEqual(compare([[[group], members]], scope).comparison.history[0].rows);
+  });
+
+  it('retains grouped contradictions and minimum confidence without carrying or inventing streaks', () => {
+    const { group, members, scope } = partitionFixture();
+    const exact = compare([[members, members]], { ...scope, runNumber: 48 });
+    const prior = compare([[members, members]], { ...scope, runNumber: 49 }, exact.comparison);
+    expect(prior.stats.persistence).toEqual([0, 2, 0]);
+    const normalized = compare([[[group], members]], { ...scope, runNumber: 50 }, prior.comparison);
+    expect(normalized.findings.map(f => f.streak)).toEqual([0, 0]);
+    expect(compare([[members, members]], { ...scope, runNumber: 51 }, normalized.comparison).stats.persistence).toEqual([2, 0, 0]);
+    const contradicted = compare([[[{ ...group, severity: 'P1' }], members]], scope);
+    expect(contradicted.stats).toMatchObject({ both: 2, contradictory: 2 });
+    expect(contradicted.findings).toMatchObject([
+      { verdict: 'uncertain', severity: 'P1', confidence: 'C2', streak: 0 },
+      { verdict: 'uncertain', severity: 'P1', confidence: 'C2', streak: 0 },
+    ]);
+    for (const verdict of ['refuted', 'uncertain']) {
+      expect(compare([[[{ ...group, verdict }], members]], scope).stats.contradictory).toBe(2);
+    }
+    const weaker = compare([[[{ ...group, confidence: 'C1' }], members]], scope);
+    expect(weaker.stats.contradictory).toBe(0);
+    expect(weaker.findings.map(f => f.confidence)).toEqual(['C1', 'C1']);
+  });
+
+  it('leaves exact identities alone even when an owner-backed partition is also present', () => {
+    const { group, members, scope } = partitionFixture();
+    const exact = compare([[[group], [group, ...members]]], { ...scope, runNumber: 1 });
+    expect(exact.stats).toMatchObject({ total: 3, both: 1, bOnly: 2 });
+    expect(exact.findings[0]).toMatchObject({ id: 'grouped', streak: 1 });
+    expect(exact.findings[0]).not.toHaveProperty('reconciled');
+    const exactMember = compare([[[group, members[0]], members]], scope);
+    expect(exactMember.stats).toMatchObject({ total: 3, both: 1, aOnly: 1, bOnly: 1 });
+  });
+
+  it.each([
+    'partial partition', 'overlapping partition', 'competing groups', 'different rule', 'different affected site',
+    'shared supporting line only', 'different owner', 'owner not directly checked', 'affected site not directly checked',
+    'no provenance', 'no external owner',
+  ])('refuses grouped reconciliation for %s', scenario => {
+    const { group, members, scope, water, owner, context } = partitionFixture();
+    const a = [group];
+    let b = members;
+    if (scenario === 'partial partition') b = members.slice(0, 1);
+    if (scenario === 'overlapping partition') b = [...members, { ...members[0], id: 'alternative' }];
+    if (scenario === 'competing groups') a.push({ ...group, id: 'alternative' });
+    if (scenario === 'different rule') b = [members[0], { ...members[1], rule: 'DUP-003' }];
+    if (scenario === 'different affected site') {
+      const other = { ...water, line: 101 };
+      b[1] = { ...b[1], duplicateProof: { sites: [other, context, owner], checked: [other, context, owner] } };
+    }
+    if (scenario === 'shared supporting line only') {
+      const other = { ...water, line: 101 };
+      b[1] = { ...b[1], duplicateProof: { sites: [other, water, context, owner], checked: [other, water, context, owner] } };
+    }
+    if (scenario === 'different owner') {
+      b[1] = { ...b[1], duplicateProof: { sites: [water, context, { ...owner, line: 19 }],
+        checked: [water, context, { ...owner, line: 19 }] } };
+    }
+    if (scenario === 'owner not directly checked') group.duplicateProof.checked = group.duplicateProof.checked.filter(e => e.path !== owner.path);
+    if (scenario === 'affected site not directly checked') group.duplicateProof.checked = group.duplicateProof.checked.filter(e => e.line !== water.line);
+    if (scenario === 'no provenance') Reflect.deleteProperty(group, 'duplicateProof');
+    if (scenario === 'no external owner') {
+      for (const f of [group, ...members]) {
+        f.duplicateProof.sites = f.duplicateProof.sites.filter(e => e.path !== owner.path);
+        f.duplicateProof.checked = f.duplicateProof.checked.filter(e => e.path !== owner.path);
+      }
+    }
+    const result = compare([[a, b]], { ...scope, runNumber: 50 });
+    expect(result.stats.both).toBe(0);
+    expect(result.findings.every(f => !f.reconciled && f.streak === 0)).toBe(true);
+    expect(result.findings.some(f => f.id === group.id)).toBe(true);
+  });
+
+  it('never reconciles across groups or accepts restricted partition members', () => {
+    const { group, members, scope } = partitionFixture();
+    expect(compare([[[group], []], [[], members]], scope).stats).toMatchObject({ total: 3, both: 0 });
+    for (const restricted of [{ sensitive: true }, { severity: 'P0' }]) {
+      expect(() => compare([[[group], [{ ...members[0], ...restricted }, members[1]]]], scope))
+        .toThrow('expected assessed nonrestricted findings');
+    }
   });
 
   it.each([

@@ -226,6 +226,10 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     return {
       ...finding,
       ...(finding.copyId && { checkedCopies }),
+      ...(finding.rule.startsWith("DUP-") && { duplicateProof: {
+        sites: finding.evidence.map(({ path, line }) => ({ path, line })),
+        checked: verdict.evidence.map(({ path, line }) => ({ path, line })),
+      } }),
       severity: verdict.severity,
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
