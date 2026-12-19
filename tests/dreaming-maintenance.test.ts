@@ -114,12 +114,7 @@ it("checks exact reservation and half-cent boundaries independently of model con
 });
 
 it("separates rejected valid products from invalid parent inputs that pass the form", () => {
-  // The saved request and HTTP body both carry JSON numbers, not rounded display strings.
-  const products = boundaries("child-product").map(({ reference, probe }) => {
-    const request = JSON.parse(JSON.stringify({ childQty: probe }));
-    return [reference, request.childQty];
-  });
-  expect(products).toEqual([
+  expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
     [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],
   ]);
   const parents = boundaries("parent-scale");
