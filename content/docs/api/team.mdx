@@ -64,7 +64,9 @@ For QuickBooks setup, read `connectionId` and `beerSalesItemId` from
 `get_qbo_connection`. Use `list_qbo_items` with `beerSales: true` to pick an
 active non-inventory item. An admin saves `connectionId` and `qboItemId` with
 `set_qbo_beer_sales_mapping`. A stale connection or failed verification does
-not change the saved item. The setting applies to every beer in that company.
+not change the saved item. An item that is inactive or not non-inventory returns
+`409 conflict` and saves nothing; choose another item and send a new `requestId`.
+The setting applies to every beer in that company.
 
 `set_qbo_item_mapping` has been removed. Stop sending `unmapped` to
 `list_skus`. Neither that list nor the SKUs on `get_invoice` lines return

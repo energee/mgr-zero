@@ -83,7 +83,11 @@ quantities match.
 
 `push_invoice_to_qbo` uses the company's Beer Sales item for every beer line
 without combining descriptions or prices. Deposits and one-way fees use their
-own items. Before a new push, call `get_qbo_invoice_tax` with `invoiceId`
+own items. Until an admin saves the Beer Sales item (see
+[set_qbo_beer_sales_mapping](/docs/api/team#set_qbo_beer_sales_mapping)), a push
+with a beer line fails with the message `Ask an Admin to map Beer Sales in Accounting.`
+before QuickBooks is contacted. A push with only deposit or fee lines needs no
+Beer Sales item. Before a new push, call `get_qbo_invoice_tax` with `invoiceId`
 and the same `newAttemptReason`, if applicable. This does not start an attempt.
 If `rates` is absent, display `message` and omit `salesTax`. Customer
 exemptions come from QuickBooks. A credit uses the original sale's saved
