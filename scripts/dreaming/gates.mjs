@@ -158,14 +158,21 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.
     const sourceId = anchor.sites && identity(anchor.legacy);
-    // Bind fallback identities to the pinned locations, not just similar text.
-    const siteId = (kind, sites) => identity([kind, sites.map(e => JSON.stringify([e.path, e.line, e.quote.trim()])).sort()]);
-    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths)
-      : anchor.sites ? siteId("sites", anchor.sites) : identity(anchor);
+    // The ordinal of identical lines distinguishes separate sites in a pinned
+    // file without orphaning issue links when unrelated lines move above them.
+    const sites = anchor.sites?.map(({ path, line, quote }) => {
+      const text = quote.trim();
+      const lines = blobs.get(path);
+      let ordinal = 0;
+      for (let i = 0; i < line - 1; i++) if (lines[i].trim() === text) ordinal++;
+      return JSON.stringify([path, text, ordinal]);
+    });
     const primary = finding.evidence.slice(0, 2);
-    const copyId = anchor.sites && rules[finding.rule].minimumEvidence === 2 &&
+    const copyId = sites && rules[finding.rule].minimumEvidence === 2 &&
       primary.every(site => anchor.sites.includes(site)) && sortedPaths.every(path => primary.some(site => site.path === path))
-      ? siteId("copies", primary) : undefined;
+      ? identity(["copies", sites.slice(0, 2).sort()]) : undefined;
+    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths)
+      : sites ? identity(["sites", sites.sort()]) : identity(anchor);
     // Recognize historical two-copy markers without inventing evidence for the third site.
     const pairIds = anchor.trio && anchor.paths.length === 3
       ? anchor.paths.map(omit => identity(anchor.hash, "DUP", anchor.paths.filter(path => path !== omit))) : [];

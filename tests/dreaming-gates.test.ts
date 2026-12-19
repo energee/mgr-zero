@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rules } from "../scripts/dreaming/catalog.mjs";
 import { compare } from "../scripts/dreaming/agreement.mjs";
+import { snapshot } from "../scripts/dreaming/corpus.mjs";
 import { advance } from "../scripts/dreaming/ledger.mjs";
 import { assess } from "../scripts/dreaming/gates.mjs";
 import { citations, expand } from "../scripts/dreaming/citations.mjs";
@@ -309,6 +310,29 @@ describe("dreaming evidence gates", () => {
     expect(upgraded.eligible).toEqual([]);
     input.verification.verdicts[0].severity = "P2";
     expect(compare([[a, check()]], { ...plan, runNumber: 2 }).findings[0]).toMatchObject({ verdict: "uncertain", streak: 0 });
+  });
+
+  it("preserves issue decisions across line shifts but distinguishes repeated identical sites", () => {
+    const check = (dir: string, offset: number, pair: number) => {
+      const input = fixture();
+      const text = `${source}\nexport const second = total;\n`;
+      const revision = snapshot(dir, { "source.js": "\n".repeat(offset) + text.repeat(2), "caller.js": guard });
+      input.plan.head = input.investigation.head = input.verification.head = revision;
+      const candidate = input.investigation.findings[0];
+      candidate.rule = "DUP-003";
+      candidate.evidence = input.verification.verdicts[0].evidence = text.trim().split("\n")
+        .map((quote, i) => ({ path: "source.js", line: offset + 2 * pair + i + 1, quote }));
+      return assess(input.plan, input.investigation, input.verification, { cwd: dir })[0];
+    };
+    const original = check(join(cwd, "original"), 0, 0);
+    const shifted = check(join(cwd, "shifted"), 3, 0);
+    const other = check(join(cwd, "other"), 0, 1);
+    expect(other.id).not.toBe(original.id);
+    const previous = { records: [{ id: original.id, status: "intentional", issue: 31 }], coverage: {} };
+    const plan = { ...fixture().plan, blobs: { "source.js": head } };
+    const next = advance(plan, [{ ...shifted, streak: 3 }], previous, {}, ["DUP-003"]);
+    expect(next.eligible).toEqual([]);
+    expect(next.current).toMatchObject([{ status: "intentional", issue: 31 }]);
   });
 
   it("refuses ambiguous duplicate matches and keeps a sensitive sibling private", () => {
