@@ -65,6 +65,8 @@ Without a structural match, put the two repeated sites first, followed by suppor
 
 Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
 
+When upgrading from rule-specific copy IDs, existing issue links and decisions carry over. Those pairs start a fresh confirmation streak because the old comparison history did not record the rule separately. A new consensus earns 1/3, not automatic filing.
+
 If one pass groups several files and the other splits them, the audit compares the individual findings only when the split covers the whole group exactly once. Each affected file needs matching cited sites and a directly verified primary location. Both passes must also independently verify the same location in a shared owner outside those files. Reconciled reports count toward discovery agreement, never the filing streak.
 
 Calibration checks closed-keg messages and days-to-package validation with different supporting citations. Negative controls guard against false agreement. These deterministic checks do not affect model scores. Recalculated historical counts on the dashboard do not award confirmations or trigger filing. Other rules keep concept-based identity.

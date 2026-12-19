@@ -358,6 +358,12 @@ describe("dreaming evidence gates", () => {
     candidate.evidence.reverse();
     const b = review("DUP-005", "P3");
     const sameSeverity = review("DUP-003", "P3");
+    // Pre-migration marker for DUP-003 on these two source.js lines.
+    const legacyId = "db3f4c77547a0dd81705761a303a2ffb0479b323f83bc79af0fa407c371097c2";
+    const previous = { records: [{ id: legacyId, issue: 37, status: "intentional" }], coverage: {} };
+    const upgraded = advance(plan, [{ ...b[0], streak: 3 }], previous, {}, ["DUP-005"]);
+    expect(upgraded.state.records).toMatchObject([{ id: b[0].id, issue: 37, status: "intentional" }]);
+    expect(upgraded.eligible).toEqual([]);
     const first = compare([[b, b]], { ...plan, runNumber: 1 });
     const second = compare([[b, b]], { ...plan, runNumber: 2 }, first.comparison);
     expect(second.findings[0].streak).toBe(2);
