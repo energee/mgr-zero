@@ -60,9 +60,10 @@ export function advance(plan, findings, previous, feedback, approved) {
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
     if (prior && prior.id !== id) records.delete(prior.id);
     if (!prior) added.add(id);
-    const status = verified(f) || (prior?.status === 'verified' && f.verdict !== 'refuted') ? 'verified' : 'observed';
+    const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
       ...(f.pairIds && { pairIds: f.pairIds }),
+      ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     records.set(id, record);
     current.push(record);

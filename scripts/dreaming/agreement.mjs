@@ -185,8 +185,7 @@ export function compare(pairs, plan, previous) {
     else if (!a.size) stats.bOnly++;
     else if (!agreedPair) stats.crossOnly++;
     else stats.both++;
-    const first = observations[0];
-    let severity = first.severity;
+    let first = observations[0];
     let confidence = Number(first.confidence[1]);
     const judgments = new Set();
     const assessments = new Set();
@@ -194,18 +193,22 @@ export function compare(pairs, plan, previous) {
     for (const observation of observations) {
       judgments.add(JSON.stringify([observation.rule, observation.verdict, observation.severity]));
       const assessment = [observation.verdict, observation.severity, observation.confidence];
-      if (observation.priorId) assessment.push(observation.rule);
+      // Structural and independently checked copy IDs identify sites, not rules.
+      if (observation.priorId || observation.id === observation.copyId) assessment.push(observation.rule);
       assessments.add(JSON.stringify(assessment));
       // Keep the more urgent severity visible, but never automatically act on a disagreement.
-      if (observation.severity < severity) severity = observation.severity;
+      if (observation.severity < first.severity ||
+          (observation.severity === first.severity && observation.rule < first.rule)) first = observation;
       confidence = Math.min(confidence, Number(observation.confidence[1]));
       for (const location of observation.evidence) evidence.set(JSON.stringify([location.path, location.line]), location);
     }
-    const finding = { ...first, severity, confidence: `C${confidence}`,
+    const { severity } = first;
+    const finding = { ...first, confidence: `C${confidence}`,
       ...(first.sourceIds && { sourceIds: [...new Set(observations.flatMap(f => f.sourceIds))] }),
       evidence: [...evidence.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line) };
     if (judgments.size > 1) {
       stats.contradictory++;
+      finding.conflict = true;
       finding.verdict = 'uncertain';
       finding.confidence = `C${Math.min(confidence, 2)}`;
     }

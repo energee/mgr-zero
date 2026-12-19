@@ -105,18 +105,20 @@ function agreementReport(cwd) {
     ['Closed keg with actor context', keg, review('DUP-003', 'closed-keg-message', [board, sheet, actor]), true],
     ['Days to package with helper context', days, review('DUP-005', 'days-to-package-validation', [valid, reason]), true],
     ['One common implementation', days, review('DUP-005', 'different-limit', [valid, hours, helper]), false],
-    ['Different rule', days, review('DUP-003', 'helper', [valid, reason]), false],
+    ['Same copies, different rule', days, review('DUP-003', 'helper', [valid, reason]), true, true],
     ['Verifier only cited one copy', days, review('DUP-005', 'partial', [valid, reason], [valid]), false],
     ['No second discovery', keg, [], false],
   ];
   const lines = ['### Blind agreement checks', '', 'Pinned source fixtures, excluded from model scores.', '',
     '| Case | Expected | Observed |', '|---|---|---|'];
-  for (const [name, left, right, expected] of cases) {
-    const { stats } = compare([[left, right]], plan);
-    if (stats.both !== Number(expected) || stats.total !== left.length + right.length - Number(expected)) {
+  const label = (match, conflict) => conflict ? 'Match, filing blocked' : match ? 'Match' : 'No match';
+  for (const [name, left, right, expected, conflict = false] of cases) {
+    const { stats } = compare([[left, right]], { ...plan, runNumber: 1 });
+    if (stats.both !== Number(expected) || stats.total !== left.length + right.length - Number(expected)
+        || stats.contradictory !== Number(conflict) || (conflict && stats.persistence.some(Boolean))) {
       throw new Error(`Unexpected agreement: ${name}`);
     }
-    lines.push(`| ${name} | ${expected ? 'Match' : 'No match'} | ${stats.both ? 'Match' : 'No match'} |`);
+    lines.push(`| ${name} | ${label(expected, conflict)} | ${label(stats.both, stats.contradictory)} |`);
   }
   return lines.join('\n');
 }
