@@ -46,8 +46,12 @@ function pendingClaims(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, assertion, correctionId, failId,
-}: { retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number; assertion?: { path: string; quote: string }; correctionId?: number; failId?: number } = {}) {
+  retry = false, badId, refs, incompleteId, assertion, correctionId, failure,
+}: {
+  retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number;
+  assertion?: { path: string; quote: string }; correctionId?: number;
+  failure?: "fails" | "recovers" | "malformed" | "auth";
+} = {}) {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
@@ -73,14 +77,26 @@ const { appendFileSync, readFileSync } = require("node:fs");
 const batch = JSON.parse(readFileSync("${file}", "utf8"));
 const ids = batch.map(change => change.id);
 appendFileSync("../calls", JSON.stringify(ids) + "\\n");
-if (ids.includes(${failId})) process.exit(1);
 const emit = message => console.log(JSON.stringify(message));
+const failure = ${JSON.stringify(failure)};
+const failing = failure && ids.includes(14) && (failure === "fails" || !require("node:fs").existsSync("../failed-call"));
+if (failing) {
+  appendFileSync("../failed-call", "failed");
+  console.error("private-secret stderr");
+  if (failure === "auth") emit({ type: "assistant", error: "authentication_failed", message: { content: "private-secret" } });
+  if (failure !== "malformed") process.exit(1);
+}
 for (const path of ${JSON.stringify(files)}) {
   const content = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line).join("\\n");
   emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } });
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
+if (failing) {
+  reviews[0].verdict = "incorrect";
+  reviews[0].correction = "private-secret correction from malformed response";
+  reviews.pop();
+}
 emit({ type: "result", subtype: "success", is_error: false, structured_output: { reviews } });
 `, { mode: 0o700 });
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
@@ -283,7 +299,7 @@ describe("daily documentation triage", () => {
 });
 
 describe("targeted accuracy evidence retry", () => {
-  it.each(["passes", "fails", "retry"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
+  it.each(["passes", "fails", "recovers", "malformed", "auth", "retry"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
     const root = mkdtempSync(join(tmpdir(), "guide-batches-"));
     try {
       const repo = join(root, "repo");
@@ -301,24 +317,42 @@ describe("targeted accuracy evidence retry", () => {
       expect(prepare.status, prepare.stderr).toBe(0);
       const patch = join(repo, "customer-guide.patch");
       const first = reviewGuide(repo, 0, "", {
-        failId: outcome === "fails" ? 14 : undefined, incompleteId: outcome === "retry" ? 14 : undefined,
+        failure: outcome === "passes" || outcome === "retry" ? undefined : outcome,
+        incompleteId: outcome === "retry" ? 14 : undefined,
       });
-      expect(existsSync(patch)).toBe(outcome === "passes");
       const calls = () => readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-      if (outcome === "fails") {
+      const summary = () => readFileSync(join(root, "summary"), "utf8");
+      const ids = lines.map((_, i) => i + 1);
+      const expected = [ids.slice(0, 12), ids.slice(12, 24)];
+      if (outcome !== "passes" && outcome !== "retry" && outcome !== "auth") expected.push(ids.slice(12, 24));
+      expect(first.stdout + first.stderr + summary()).not.toContain("private-secret");
+      expect(existsSync(join(repo, ".docs-guide-review.json"))).toBe(false);
+      if (outcome === "fails" || outcome === "auth") {
         expect(first.status).not.toBe(0);
-        expect(calls().flat()).not.toContain(25);
+        expect(calls()).toEqual(expected);
+        expect(summary()).toContain(outcome === "fails" ? "call 2: reviewer exited with status 1" : "call 1: reviewer authentication failed");
+        expect(summary()).toContain("Publication blocked");
+        expect(existsSync(patch)).toBe(false);
         return;
       }
       expect(first.status, first.stderr).toBe(0);
-      expect(calls().every(ids => ids.length <= 12)).toBe(true);
-      expect(calls().flat()).toEqual(lines.map((_, i) => i + 1));
+      expect(calls()).toEqual([...expected, [25]]);
       if (outcome === "retry") {
+        expect(existsSync(patch)).toBe(false);
         expect(first.stdout).toContain("24/25 changes verified");
-        const last = reviewGuide(repo, 0, "", { retry: true });
+        const last = reviewGuide(repo, 0, "", { retry: true, failure: "recovers" });
         expect(last.status, last.stderr).toBe(0);
-        expect(calls().at(-1)).toEqual([14]);
+        expect(calls()).toEqual([...expected, [25], [14], [14]]);
+        expect(summary()).toContain("citation retry, batch 1 (1 claim), call 1");
+        expect(summary()).toContain("call 2: review received. 0 evidence gaps.");
         expect(last.stdout).toContain("1/1 changes verified");
+      } else {
+        expect(first.stdout).toContain("25/25 changes verified, 0 corrections");
+        if (outcome !== "passes") {
+          expect(summary()).toContain("batch 2 (12 claims), call 1");
+          expect(summary()).toContain(outcome === "malformed" ? "missing review" : "reviewer exited with status 1");
+          expect(summary()).toContain("Retrying this batch only");
+        }
       }
       expect(readFileSync(patch, "utf8")).toContain("+- Display label 25.");
     } finally {

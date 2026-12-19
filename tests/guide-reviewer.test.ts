@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readReview } from "../scripts/guide-reviewer";
+import { readReview, ReviewFailure } from "../scripts/guide-reviewer";
 
 const homes: string[] = [];
 const schema = JSON.stringify({ type: "object", properties: { reviews: { type: "array" } }, required: ["reviews"] });
@@ -97,19 +97,23 @@ describe("native guide reviewer", () => {
   });
 
   it.each([
-    ["nonzero exit", stream([success]), 1],
-    ["malformed JSON", '{"private-secret":invalid}\n', 0],
-    ["no result", stream([{ type: "assistant", message: { content: "private-secret" } }]), 0],
-    ["model failure", stream([{ ...success, subtype: "error_during_execution", is_error: true, errors: ["private-secret"] }]), 0],
-    ["missing success flag", stream([{ ...success, is_error: undefined }]), 0],
-    ["missing structured result", stream([{ ...success, structured_output: undefined }]), 0],
-    ["null structured result", stream([{ ...success, structured_output: null }]), 0],
-    ["text structured result", stream([{ ...success, structured_output: "private-secret" }]), 0],
-    ["array structured result", stream([{ ...success, structured_output: [] }]), 0],
-    ["duplicate results", stream([success, success]), 0],
-    ["malformed message", stream([{ type: "assistant", message: { content: [null] } }, success]), 0],
-    ["external tool", stream([{ type: "assistant", message: { content: [{ type: "tool_use", name: "mcp__private__read", id: "bad", input: {} }] } }, success]), 0],
-  ] as const)("fails closed without exposing private output for %s", (_case, stdout, status) => {
+    ["reviewer exited with status 1", stream([success]), 1],
+    ["invalid reviewer transcript", '{"private-secret":invalid}\n', 0],
+    ["missing model result", stream([{ type: "assistant", message: { content: "private-secret" } }]), 0],
+    ["unsuccessful model result", stream([{ ...success, subtype: "private-secret", is_error: true, errors: ["private-secret"] }]), 0],
+    ["unsuccessful model result", stream([{ ...success, is_error: undefined }]), 0],
+    ["structured output attempts exhausted", stream([{ ...success, subtype: "error_max_structured_output_retries", is_error: true }]), 1],
+    ["missing structured output", stream([{ ...success, structured_output: undefined }]), 0],
+    ["missing structured output", stream([{ ...success, structured_output: null }]), 0],
+    ["missing structured output", stream([{ ...success, structured_output: "private-secret" }]), 0],
+    ["missing structured output", stream([{ ...success, structured_output: [] }]), 0],
+    ["unexpected message after result", stream([success, success]), 0],
+    ["malformed reviewer block", stream([{ type: "assistant", message: { content: [null] } }, success]), 0],
+    ["unexpected reviewer tool", stream([{ type: "assistant", message: { content: [{ type: "tool_use", name: "mcp__private__read", id: "bad", input: {} }] } }, success]), 0, false],
+    ["reviewer authentication failed", stream([{ type: "assistant", error: "authentication_failed", message: { content: "private-secret" } }]), 1, false],
+    ["reviewer billing failure", stream([{ type: "assistant", error: "billing_error", message: { content: "private-secret" } }]), 1, false],
+    ["reviewer rate limited", stream([{ type: "assistant", error: "rate_limit", message: { content: "private-secret" } }]), 1, false],
+  ] as const)("reports %s without exposing private output", (reason, stdout, status, retryable: boolean = true) => {
     fakeCli(stdout, status, "private-secret stderr");
     let failure: unknown;
     try {
@@ -117,14 +121,16 @@ describe("native guide reviewer", () => {
     } catch (error) {
       failure = error;
     }
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toBe("Guide reviewer failed; accuracy unknown");
+    expect(failure).toBeInstanceOf(ReviewFailure);
+    expect(failure).toMatchObject({ message: reason, retryable });
     expect((failure as Error).cause).toBeUndefined();
   });
 
   it("sanitizes executable startup failures", () => {
     const home = fakeCli(stream([success]));
     rmSync(join(home, ".local/bin/claude"));
-    expect(() => readReview("private-secret", schema)).toThrow("Guide reviewer failed; accuracy unknown");
+    expect(() => readReview("private-secret", schema)).toThrow(expect.objectContaining({
+      message: "reviewer startup failed", retryable: false,
+    }));
   });
 });

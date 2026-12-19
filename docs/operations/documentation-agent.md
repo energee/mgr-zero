@@ -192,7 +192,17 @@ checks only new guide changes against current implementation. The writer
 stays at medium effort. No changes means no extra review call. Each batch
 of up to 12 claims starts a separate conversation using the Claude Code
 CLI installed by the writer action. Each batch must pass its own evidence
-checks. A failed call stops the run, even if earlier batches passed.
+checks. If a call times out, fails or returns a malformed review, the
+verifier discards that response and tries the same batch once more in a
+fresh session. Completed batches do not repeat. This also applies during
+a citation retry or after a repair. A second failure blocks publication.
+Startup, authentication, billing, rate-limit, signal and unexpected-tool
+failures stop immediately.
+
+Check the run summary or the verification log for **Guide review round**.
+It identifies the pass, batch, call, failure category and whether the batch
+will retry. It never includes model text, raw errors or file contents.
+
 The reviewer must cover changes and deletions. Staff and portal guide sentences and
 separable clauses get their own review IDs, even in one paragraph, list step
 or table row. Each guide verdict needs rendering evidence. Explicit arrow
@@ -225,8 +235,8 @@ Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An incomplete verdict or unsupported citation gets
 one read-only retry for just the affected claims. Even with matching
 citations, an incomplete claim needs a fresh verdict. Other verified
-claims keep their results. A failed model call or a malformed review
-does not qualify for this retry. The summary identifies each gap by number and
+claims keep their results. Retrying a failed batch does not spend this
+citation retry or a writer repair. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
 around matching lines. When a behavior claim has only screen evidence, the
