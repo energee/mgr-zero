@@ -82,14 +82,26 @@ function findings(run, state, active) {
   return [...lines, '', '</details>', ''];
 }
 
-function recentAudits(base, recent) {
+function recentAudits(base, recent, recalculated = []) {
   if (!recent.length) return [];
   const lines = ['### Recent audits', '', '| Snapshot | Files | Public | Both reviewers | Private alerts |', '|---|---:|---:|---:|---:|'];
   for (const run of recent) {
     if (!validDate(run.date)) throw new Error('Invalid snapshot date');
     const alerts = run.alerts ? Object.values(run.alerts).reduce((sum, n) => sum + count(n), 0) : '—';
     const link = runLink(base, run.run, `${run.date} · ${run.run}`);
-    lines.push(`| ${link} | ${run.targets.length} | ${run.findings.length} | ${run.stats ? count(run.stats.both) : '—'} | ${alerts} |`);
+    const correction = recalculated.find(row => row.run === run.run);
+    const total = correction ? count(correction.total) : run.findings.length;
+    const stats = correction ?? run.stats;
+    lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} |`);
+  }
+  if (recalculated.length) {
+    lines.push('', '<details><summary>Recalculated blind agreement</summary>', '',
+      'Rechecked against archived reviews. No retroactive confirmations or issue filing.', '',
+      '| Audit | Original | Recalculated |', '|---|---:|---:|');
+    for (const row of recalculated) {
+      lines.push(`| ${runLink(base, row.run, row.run)} | ${count(row.originalBoth)}/${count(row.originalTotal)} | ${count(row.both)}/${count(row.total)} |`);
+    }
+    lines.push('', '</details>');
   }
   return [...lines, ''];
 }
@@ -136,7 +148,7 @@ export function health(options) {
   const created = botIssues?.filter(i => issues.has(i.number) && i.body?.startsWith('<!-- dreaming:finding:')).length;
   lines.push('', 'Outstanding includes verified, unfiled findings. Private counts are observations, not unique defects. — means no sample.', '',
     `**${issues.size} linked issues** · ${created ?? '—'} bot-created · ${resolved} marked resolved · ${rejected} false positives · ${previous ? reopened.size : '—'} reopened since last audit`, '',
-    ...quality(run), ...findings(run, state, active), ...recentAudits(base, recent),
+    ...quality(run), ...findings(run, state, active), ...recentAudits(base, recent, state.recalculated),
     '### Automation', '', `**Issue filing:** ${run.approved.join(', ') || 'shadow mode'}${run.suspended?.length ? ` · Suspended: ${run.suspended.join(', ')}` : ''}  `,
     `**Private triage:** ${state.triage ? 'pending' : 'clear'} · **Code changes:** disabled · [Daily audit & weekly calibration](${base}/actions/workflows/dreaming-maintenance.yml)`);
   return lines.join('\n');
@@ -145,7 +157,8 @@ export function health(options) {
 if (import.meta.main) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim();
   const ref = git('for-each-ref', '--format=%(objectname)', 'refs/remotes/origin/dreaming/metrics');
-  const commits = ref ? git('log', '-5', '--format=%H', ref).split('\n') : [];
+  // A historical correction changes state, not the latest live run.
+  const commits = ref ? git('log', '-5', '--format=%H', ref, '--', 'run.json').split('\n') : [];
   const read = (commit, file) => JSON.parse(git('show', `${commit}:${file}.json`));
   const recent = commits.map(commit => read(commit, 'run'));
   const latest = ref ? { state: read(ref, 'state'), run: recent[0] } : undefined;

@@ -85,10 +85,9 @@ function duplicateAnchor(finding, plan) {
     }
   }
   if (matches.length === 1) return matches[0];
-  const quotes = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12)
-    .map(e => JSON.stringify([e.path, e.quote.trim()]));
-  // A single shared caller line is not enough to identify two implementations.
-  return quotes.length >= Math.min(2, rules[finding.rule].minimumEvidence) ? ["source", quotes.sort()] : finding.concept;
+  const sites = finding.evidence.filter(e => finding.paths.includes(e.path) && e.quote.trim().length >= 12);
+  if (sites.length < Math.min(2, rules[finding.rule].minimumEvidence)) return finding.concept;
+  return { sites, legacy: ["source", sites.map(e => JSON.stringify([e.path, e.quote.trim()])).sort()] };
 }
 
 export const outcomes = Object.freeze({ confirmed: "survives", refuted: "refuted", uncertain: "inconclusive" });
@@ -158,7 +157,22 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     const identity = (key, rule = finding.rule, sites = sortedPaths) =>
       createHash("sha256").update(JSON.stringify([rule, key, sites])).digest("hex");
     // Classifications can disagree even when both investigators cite the same copies.
-    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths) : identity(anchor);
+    const sourceId = anchor.sites && identity(anchor.legacy);
+    // The ordinal of identical lines distinguishes separate sites in a pinned
+    // file without orphaning issue links when unrelated lines move above them.
+    const sites = anchor.sites?.map(({ path, line, quote }) => {
+      const text = quote.trim();
+      const lines = blobs.get(path);
+      let ordinal = 0;
+      for (let i = 0; i < line - 1; i++) if (lines[i].trim() === text) ordinal++;
+      return JSON.stringify([path, text, ordinal]);
+    });
+    const primary = finding.evidence.slice(0, 2);
+    const copyId = sites && rules[finding.rule].minimumEvidence === 2 &&
+      primary.every(site => anchor.sites.includes(site)) && sortedPaths.every(path => primary.some(site => site.path === path))
+      ? identity(["copies", sites.slice(0, 2).sort()]) : undefined;
+    const id = anchor.hash ? identity(anchor.hash, "DUP", anchor.paths)
+      : sites ? identity(["sites", sites.sort()]) : identity(anchor);
     // Recognize historical two-copy markers without inventing evidence for the third site.
     const pairIds = anchor.trio && anchor.paths.length === 3
       ? anchor.paths.map(omit => identity(anchor.hash, "DUP", anchor.paths.filter(path => path !== omit))) : [];
@@ -168,6 +182,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(!ids.has(classification), "duplicate finding identity");
     ids.add(classification);
     return { ...finding, id, paths: sortedPaths, ...(pairIds.length && { pairIds }),
+      ...(sourceId && { sourceIds: [sourceId], copyId }),
       ...(anchor !== finding.concept && { conceptId: identity(finding.concept) }),
       ...(anchor.hash && { priorId: identity(["structure", anchor.hash]) }) };
   });
@@ -203,10 +218,14 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       .some(({ path, line }) => !primaryLocations.has(`${path}\0${line}`));
     if (!independentEvidence || verdict.verdict === "uncertain") confidence = Math.min(confidence, 2);
     if (verdict.verdict === "refuted") confidence = 0;
+    // Context cannot stand in for a missing implementation in the verifier's proof.
+    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(site =>
+      verdict.evidence.some(e => e.path === site.path && e.line === site.line));
     const allEvidence = [...finding.evidence, ...verdict.evidence, ...verdict.refutation.evidence];
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
       ...finding,
+      ...(finding.copyId && { checkedCopies }),
       severity: verdict.severity,
       confidence: `C${confidence}`,
       verdict: verdict.verdict,
@@ -215,7 +234,19 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
       evidence: [...locations.values()].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     };
   });
-  const withheld = new Set(assessed.filter(f => f.sensitive || f.severity === "P0").map(f => f.id));
-  for (const finding of assessed) if (withheld.has(finding.id)) finding.sensitive = true;
+  // Never choose among competing reports of the same sites within a pass.
+  const counts = new Map();
+  const withheld = new Set();
+  for (const f of assessed) {
+    if (f.copyId) counts.set(f.copyId, (counts.get(f.copyId) ?? 0) + 1);
+    if (f.sensitive || f.severity === "P0") {
+      withheld.add(f.id);
+      if (f.copyId) withheld.add(f.copyId);
+    }
+  }
+  for (const f of assessed) {
+    if (withheld.has(f.id) || withheld.has(f.copyId)) f.sensitive = true;
+    if (f.checkedCopies && counts.get(f.copyId) === 1) f.id = f.copyId;
+  }
   return assessed;
 }

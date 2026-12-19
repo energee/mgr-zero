@@ -26,6 +26,8 @@ C3 also requires at least one independently checked evidence location (in verifi
  
 If `examples.json` is a target, independently trace its inputs through the actual caller and storage contract. Check whether a guard, rounding step or rollback prevents the claimed effect. Use the reachable consequence, not the mere presence of a numerical discrepancy, to assign severity.
 
+For duplicates, independently inspect both implementation sites. If they support the claim, cite both directly in verdict evidence, not just in refutation. Include the separate independent evidence required for C3.
+
 Exact output schema (all keys required, no other keys; prose strings nonempty and at most 8000 characters):
 
 ```ts

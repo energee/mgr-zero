@@ -50,7 +50,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     let prior = records.get(id) ?? trios.get(id);
     let firstSeen = prior?.firstSeen;
     // Keep linked decisions over unfiled copies. Never discard a second linked issue.
-    for (const key of f.pairIds ?? []) {
+    for (const key of f.pairIds ?? f.sourceIds ?? []) {
       const copy = records.get(key);
       if (!copy) continue;
       if (!firstSeen || copy.firstSeen < firstSeen) firstSeen = copy.firstSeen;
@@ -70,7 +70,8 @@ export function advance(plan, findings, previous, feedback, approved) {
   }
   const coverage = { ...previous.coverage };
   if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
-  return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage } };
+  return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage,
+    ...(previous.recalculated && { recalculated: previous.recalculated }) } };
 }
 
 // Never retain the private evidence. Only a human acknowledgement of this exact
