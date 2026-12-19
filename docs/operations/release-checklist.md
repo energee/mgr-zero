@@ -16,9 +16,12 @@ Ask MGR's hosted composer gate (#329) has its own runbook: [Ask MGR hosted verif
 - Ted has approved hosted Supabase provisioning, Vercel provisioning, and the
   deployment. Approval of one does not imply the others.
 - Every pilot blocker in the [pilot gate status](pilot-gate-status.md) record is done (#311).
-- Re-run `bun audit --json` on the release SHA and review the dependency
-  disposition below; a nonzero scanner exit is not itself proof of a reachable
-  application vulnerability.
+- Run `bun audit --json` and `bun audit --prod --json` on the final lockfile.
+  Record the release SHA, Bun version and both exit statuses in the release PR.
+  Use `bun why <package>` to identify the affected versions and their parents.
+  Distinguish installed tooling from code used at runtime. For each remaining
+  advisory, name the owner, decision and condition for reopening it. Repeat
+  after any lockfile change. Earlier reviews below apply only to those revisions.
 
 ## Dependency hygiene — 2026-10-30 (#1667)
 
