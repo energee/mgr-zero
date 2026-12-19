@@ -43,7 +43,7 @@ function quality(run) {
   }
   if (!stats && !coverage) return [];
   if (stats) {
-    lines.push('', `Blind agreement requires both reviewers to find the same issue in the same group. Conflicts: **${count(stats.contradictory)}**.`);
+    lines.push('', `Blind agreement measures shared discovery, not matching classifications. Conflicts: **${count(stats.contradictory)}**. Conflicting reviews cannot earn filing credit.`);
     const repeat = stats.repeatability;
     if (repeat?.comparable) lines.push(`Compared with the last matching scope: **${count(repeat.added)} new**, **${count(repeat.missing)} missing**, **${count(repeat.changed)} changed assessments**.`);
     if (stats.historyLimited) lines.push('Comparison history limit exceeded. Confirmation streaks are unavailable.');
@@ -67,7 +67,7 @@ function findings(run, state, active) {
     if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > 3)) throw new Error('Invalid confirmation count');
     if (!/^C[0-4]$/.test(row.confidence)) throw new Error('Invalid confidence');
     const streak = n === undefined ? '—' : `${'●'.repeat(n)}${'○'.repeat(3 - n)} ${n}/3`;
-    const tracking = row.issue ? `#${row.issue}` : !run.approved.includes(row.rule) ? 'Shadow' :
+    const tracking = row.issue ? `#${row.issue}` : row.conflict ? 'Conflict · filing blocked' : !run.approved.includes(row.rule) ? 'Shadow' :
       run.suspended?.includes(row.rule) ? 'Suspended' : n === 3 ? 'Not filed' : 'Observing';
     lines.push(`| ${row.concept.replaceAll('-', ' ')} · ${row.rule} | ${row.severity} | ${row.confidence} | ${streak} | ${tracking} |`);
   }
@@ -151,7 +151,8 @@ function recentAudits(base, recent, recalculated = []) {
       'Rechecked against archived reviews. No retroactive confirmations or issue filing.', '',
       '| Audit | Original | Recalculated |', '|---|---:|---:|');
     for (const row of recalculated) {
-      lines.push(`| ${runLink(base, row.run, row.run)} | ${count(row.originalBoth)}/${count(row.originalTotal)} | ${count(row.both)}/${count(row.total)} |`);
+      const conflicts = row.contradictory ? ` · conflicts: ${count(row.contradictory)}` : '';
+      lines.push(`| ${runLink(base, row.run, row.run)} | ${count(row.originalBoth)}/${count(row.originalTotal)} | ${count(row.both)}/${count(row.total)}${conflicts} |`);
     }
     lines.push('', '</details>');
   }

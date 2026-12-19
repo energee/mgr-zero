@@ -342,6 +342,47 @@ describe("dreaming evidence gates", () => {
     expect(compare([[a, check()]], { ...plan, runNumber: 2 }).findings[0]).toMatchObject({ verdict: "uncertain", streak: 0 });
   });
 
+  it("counts a shared discovery across duplicate rules but resets filing credit on classification changes", () => {
+    const input = fixture();
+    const plan = { ...input.plan, blobs: { "source.js": head } };
+    const candidate = input.investigation.findings[0];
+    candidate.evidence.push({ path: "source.js", line: 2, quote: "export const second = total;" });
+    const verdict = input.verification.verdicts[0];
+    verdict.evidence = [...candidate.evidence];
+    const review = (rule: string, severity: string) => {
+      candidate.rule = rule;
+      verdict.severity = severity;
+      return assess(plan, input.investigation, input.verification, { cwd });
+    };
+    const a = review("DUP-003", "P4");
+    candidate.evidence.reverse();
+    const b = review("DUP-005", "P3");
+    const sameSeverity = review("DUP-003", "P3");
+    // Pre-migration marker for DUP-003 on these two source.js lines.
+    const legacyId = "db3f4c77547a0dd81705761a303a2ffb0479b323f83bc79af0fa407c371097c2";
+    const previous = { records: [{ id: legacyId, issue: 37, status: "intentional" }], coverage: {} };
+    const upgraded = advance(plan, [{ ...b[0], streak: 3 }], previous, {}, ["DUP-005"]);
+    expect(upgraded.state.records).toMatchObject([{ id: b[0].id, issue: 37, status: "intentional" }]);
+    expect(upgraded.eligible).toEqual([]);
+    const first = compare([[b, b]], { ...plan, runNumber: 1 });
+    const second = compare([[b, b]], { ...plan, runNumber: 2 }, first.comparison);
+    expect(second.findings[0].streak).toBe(2);
+    const third = { ...plan, runNumber: 3 };
+    for (const pair of [[a, b], [b, a], [sameSeverity, b]]) {
+      const result = compare([pair], third, second.comparison);
+      expect(result.stats).toMatchObject({ total: 1, both: 1, contradictory: 1, persistence: [0, 0, 0] });
+      expect(result.findings).toMatchObject([{ verdict: "uncertain", severity: "P3", confidence: "C2", streak: 0 }]);
+      const prior = { records: [{ id: b[0].id, status: "verified" }], coverage: {} };
+      const ledger = advance(plan, result.findings, prior, {}, ["DUP-003", "DUP-005"]);
+      expect(ledger.eligible).toEqual([]);
+      expect(ledger.current).toMatchObject([{ status: "observed", conflict: true }]);
+      expect(compare([[b, b]], { ...plan, runNumber: 4 }, result.comparison).findings[0].streak).toBe(1);
+    }
+    expect(compare([[sameSeverity, sameSeverity]], third, second.comparison).findings[0].streak).toBe(1);
+    verdict.evidence.pop();
+    expect(compare([[a, review("DUP-005", "P3")]], third).stats).toMatchObject({ total: 2, both: 0 });
+  });
+
   it("reconciles source-pinned grouped and split findings without inventing direct verifier proof", () => {
     const { plan, grouped, split, first, second, owner, context } = partitionFixture();
     const a = assess(plan, grouped.investigation, grouped.verification, { cwd });
