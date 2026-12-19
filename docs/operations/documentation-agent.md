@@ -43,7 +43,7 @@ the extra issue before retrying. Closing it alone does not remove its identity.
   links to a real guide heading. A detail page can inherit a parent link.
   The two not-found handlers are not tasks. A missing link needs attention.
   Even 100% cannot tell you whether the instructions are complete.
-  The guide audit meters count historical comparisons and changed passages
+  The guide audit meters count historical comparisons and changed claims
   with verified evidence, not the accuracy of every page. They use numeric
   verifier summaries from the latest full guide job. Only the last review
   round counts. A retry adds only its outstanding items. Missing, expired
@@ -188,23 +188,36 @@ on the proposed merge.
 After those tests pass, a separate read-only Sonnet review at high effort
 checks only new guide changes against current implementation. The writer
 stays at medium effort. No changes means no extra review call. The reviewer
-must cover each changed passage, including deletions. Staff and portal
-paragraphs, list steps and table rows get separate verdicts even when
-added together. Each guide verdict needs rendering evidence. Explicit arrow
-paths trigger a navigation check. Absolute wording such as "only" or "never"
-and retry instructions trigger a behavior check. The reviewer adds checks
-for other claims. Navigation needs distinct quotes for
+must cover changes and deletions. Staff and portal guide sentences and
+separable clauses get their own review IDs, even in one paragraph, list step
+or table row. Each guide verdict needs rendering evidence. Explicit arrow
+paths trigger a navigation check. Conditions, absolute wording and retry
+instructions trigger behavior checks. The reviewer adds checks for other
+claims. Navigation needs distinct quotes for
 the starting screen and control. Behavior needs the enforcing logic as well
 as the screen. A retry keeps those requirements. The verifier checks source
 types and matches quotes to successful reads. A missing or unsupported
 review blocks publication. The reviewer still judges which checks apply and
 whether the evidence proves the claim, so read the proposed diff before merging.
 
+Every behavior claim needs a concrete counterexample check: what could
+make the statement false, and what happens in that case? The checklist
+flags missing data, permission differences and configuration combinations.
+A contradictory result requires a correction. An inconclusive result can't
+approve a claim.
+
+The reviewer also reads relevant application tests. When a tracked test
+imports the cited screen or logic directly, the reviewer must quote a
+matching test assertion as well as the implementation. The retry lists
+candidate tests. The summary separates verified behavior claims with test
+assertions from those without a direct test match. A match does not mean
+every edge case is tested. The reviewer still judges relevance.
+
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. An incomplete verdict or unsupported citation gets
-one read-only retry for just the affected passages. Even with matching
-citations, an incomplete passage needs a fresh verdict. Other verified
-passages keep their results. A failed model call or a malformed review
+one read-only retry for just the affected claims. Even with matching
+citations, an incomplete claim needs a fresh verdict. Other verified
+claims keep their results. A failed model call or a malformed review
 does not qualify for this retry. The summary identifies each gap by number and
 lists the missing evidence, not the source or reviewer text. The private
 retry checklist includes short excerpts from tracked implementation files
