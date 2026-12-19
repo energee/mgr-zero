@@ -61,7 +61,9 @@ A run pins its UTC planning date and the metrics commit used for target selectio
 
 Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct.
 
-Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same rule, affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
+Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
+
+Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
 
 If one pass groups several files and the other splits them, the audit compares the individual findings only when the split covers the whole group exactly once. Each affected file needs matching cited sites and a directly verified primary location. Both passes must also independently verify the same location in a shared owner outside those files. Reconciled reports count toward discovery agreement, never the filing streak.
 

@@ -27,6 +27,15 @@ it('distinguishes grouped private findings from reports and keeps both alerts vi
   expect(text).toContain('/runs/23/attempts/1) | 1 | 0 | — | 2 |');
 });
 
+it('distinguishes a shared discovery from permission to file a disputed classification', () => {
+  const conflict = { ...finding, confidence: 'C2', status: 'observed', conflict: true };
+  const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1, contradictory: 1 }];
+  const text = health({ ...base, latest: { state: { records: [conflict], recalculated },
+    run: { ...run, findings: [conflict], stats: { total: 1, both: 1, contradictory: 1 } } }, recent: [run] });
+  expect(text).toContain('Conflict · filing blocked');
+  expect(text).toContain('1/1 · conflicts: 1');
+  expect(text).toContain('Conflicts: **1**');
+});
 it('shows replayed discovery counts without changing the live review or its confirmation history', () => {
   const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1 }];
   const old = { ...run, run: '22-1', findings: [finding, finding], stats: { both: 0 } };
