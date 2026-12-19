@@ -282,7 +282,11 @@ describe("targeted accuracy evidence retry", () => {
       git(repo, "init", "-b", "dev");
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
-      writeFileSync(join(repo, guides[1]), "Open Menu. If Square isn't available on this deployment, nobody gets a button.\n");
+      writeFileSync(join(repo, guides[1]), [
+        "Open Menu. If Square isn't available on this deployment, nobody gets a button.",
+        "| **Sales** | Catalog; customers and pricing. |",
+        "| **Submit** | Draft, Admin | Saves the order. Opens review. |",
+      ].join("\n"));
       writeFileSync(join(repo, guides[2]), "Open Account. Each address shows its city and state; your login reads **You · buyer**.\n");
       git(repo, "add", "content/docs");
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -295,6 +299,10 @@ describe("targeted accuracy evidence retry", () => {
       expect(remaining).toMatchObject([
         { id: 2, path: guides[2], missing: expect.arrayContaining(["counterexample required: missing_data"]), diff: expect.arrayContaining(["+Each address shows its city and state;"]) },
         { id: 5, path: guides[1], missing: expect.arrayContaining(["counterexample required: configuration"]), diff: expect.arrayContaining(["+If Square isn't available on this deployment, nobody gets a button."]) },
+        { id: 6, risks: ["permissions"], diff: expect.arrayContaining(["+| **Sales** | Catalog; |"]) },
+        { id: 7, risks: ["permissions"], diff: expect.arrayContaining(["+| **Sales** | customers and pricing. |"]) },
+        { id: 8, risks: ["permissions"], diff: expect.arrayContaining(["+| **Submit** | Draft, Admin | Saves the order. |"]) },
+        { id: 9, risks: ["permissions"], diff: expect.arrayContaining(["+| **Submit** | Draft, Admin | Opens review. |"]) },
       ]);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {

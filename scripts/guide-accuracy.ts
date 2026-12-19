@@ -52,10 +52,15 @@ function passages(lines: string[], sign: "+" | "-") {
   // independent clauses, not commas inside a condition or a list of fields.
   return blocks.flatMap(block => {
     const text = block.map(line => line.slice(1)).join("\n");
+    // The last table cell describes the action. Its label and conditions
+    // in the preceding cells apply to every claim, not just the first.
+    const table = text.match(/^(\s*\|.+\|)\s*([^|]+?)\s*\|\s*$/);
+    if (/^\s*\|/.test(text) && (!table || text.includes("\\|"))) return [block];
     const marker = text.match(/^\s*\d+\.\s+/)?.[0] ?? "";
-    const claims = text.slice(marker.length).split(/(?<=[.!?;])\s+(?=\S)|,\s+(?=(?:but|whereas|otherwise)\b)|\s+and\s+(?=(?:you|it|they|anyone|nobody|admins?|buyers?|warehouse staff)\b)/i);
+    const body = table ? table[2] : text.slice(marker.length);
+    const claims = body.split(/(?<=[.!?;])\s+(?=\S)|,\s+(?=(?:but|whereas|otherwise)\b)|\s+and\s+(?=(?:you|it|they|anyone|nobody|admins?|buyers?|warehouse staff)\b)/i);
     claims[0] = marker + claims[0];
-    return claims.map(claim => claim.split("\n").map(line => sign + line));
+    return claims.map(claim => table ? [`${sign}${table[1]} ${claim} |`] : claim.split("\n").map(line => sign + line));
   });
 }
 
@@ -74,7 +79,8 @@ function reviewPassages(path: string, hunk: string) {
     const text = diff.slice(1).join("\n");
     if (text.includes("→")) checks.push("navigation");
     if (/\b(?:missing|empty|blank|optional|ship-to|address|city|state|unset)\b/i.test(text)) risks.push("missing_data");
-    if (/\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
+    const roleRow = /^[+-]\s*\|\s*(?:\*\*)?(?:Sales|Warehouse|Taproom|Brewer)(?:\*\*)?\s*\|/im.test(text);
+    if (roleRow || /\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
     if (/\b(?:configur\w*|deployment|available|unavailable|connected|disconnected|mapped|unmapped|enabled|disabled)\b/i.test(text)) risks.push("configuration");
     if (risks.length || /\b(?:if|when|unless|except|each|every|all|always|never|only|nobody|can|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
     return { diff, checks, risks };
