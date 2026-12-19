@@ -2,7 +2,7 @@
 
 2026-12-19 · `2f7b0b0a0dae80a9df2d4c4ec517039e55d48326` · all rules
 
-Inspected 20 targets. Last full audit: 604/899 files, 520/735 high risk.
+Inspected 20 targets. Last full audit: 624/899 files, 540/735 high risk.
 Confirmed / adjudicated: 0/0. Rules suspended: none.
 
 | Severity | This run | First seen | Verified | Restricted | Newly resolved | Outstanding issues |
@@ -13,7 +13,7 @@ Confirmed / adjudicated: 0/0. Rules suspended: none.
 | P3 | 0 | 0 | 0 | 0 | 0 | 3 |
 | P4 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Full reviews with read receipts: 595/899 current files. Older inspection counts include self-reports.
+Full reviews with read receipts: 615/899 current files. Older inspection counts include self-reports.
 
 ## Findings by severity
 
