@@ -91,7 +91,8 @@ Beer Sales item. Before a new push, call `get_qbo_invoice_tax` with `invoiceId`
 and the same `newAttemptReason`, if applicable. This does not start an attempt.
 If `rates` is absent, display `message` and omit `salesTax`. Customer
 exemptions come from QuickBooks. A credit uses the original sale's saved
-treatment when available.
+treatment when available. A credit memo is refused while the sale it credits
+has an unvoided payment recorded in MGR.
 
 When `rates` is present, pass its `realmId` and `customerRef` and the chosen
 `options` entry's `value` as `salesTax.code` inside `salesTax`. Do not send

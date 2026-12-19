@@ -549,6 +549,18 @@ describe("start_qbo_push and local payments", () => {
     expect(push.data).toMatchObject({ status: "pending" });
   });
 
+  it("refuses a credit memo while the sale it credits has an unvoided payment", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
+    expect((await startPush(memo)).error?.message)
+      .toMatch(/payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks/);
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
+    expect((await voidRpc(f, paymentId)).error).toBeNull();
+    expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
+  });
+
   it("makes a push wait on a payment's row lock, then refuses it", async () => {
     const f = await localInvoice();
     await connectBooks(f);
