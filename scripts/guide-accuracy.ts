@@ -24,11 +24,14 @@ const counterexample = z.object({
   outcome: z.enum(["consistent", "contradiction", "inconclusive"]),
 });
 const citation = z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })]);
+const assessment = z.strictObject({
+  relevance: z.enum(["covers", "different", "inconclusive"]), reason: z.string().trim().min(1),
+});
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
   checks: z.array(check), counterexamples: z.array(counterexample),
   testReview: z.array(z.object({
-    path: z.string(), relevance: z.enum(["covers", "different"]), reason: z.string(),
+    path: z.string(), relevance: assessment.shape.relevance, reason: z.string(),
   })),
   rendering: z.array(citation), evidence: z.array(citation),
   correction: z.string(),
@@ -36,8 +39,8 @@ const review = z.object({ reviews: z.array(z.object({
 
 type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string; caseLine?: number }[]; testHints?: string[] };
 type ReadGap = "unread" | "partial read" | "mismatched read" | "unavailable staged file";
-type TestGap = ReadGap | "missing assessment" | "duplicate assessment" | "blank reason" | "missing assertion";
-type TestLead = { path: string; lines?: number; gap?: TestGap };
+type TestGap = ReadGap | "missing assessment" | "duplicate assessment" | "blank reason" | "inconclusive assessment" | "missing assertion";
+type TestLead = { path: string; lines?: number; gap?: TestGap; key?: string };
 type Change = {
   id: number; path: string; line?: number; checks?: Check[]; risks?: Risk[];
   readFirst?: SourceExcerpt[]; relatedTests?: TestLead[]; rendererHints?: string[];
@@ -53,8 +56,15 @@ type Plan = {
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
-const draftTarget = 20;
-const claimLimit = ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "") ? 30 : undefined;
+const draftLimit = 20;
+const repairLimit = 30;
+
+// Only a verified factual correction writes the approvals file. A whitespace
+// fix or a request to shorten a draft must not unlock the repair allowance.
+function claimLimit() {
+  if (!["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "")) return;
+  return existsSync(approvalsFile()) ? repairLimit : draftLimit;
+}
 
 // Keep wrapped lines together, then isolate claims within each paragraph,
 // list step or table row. Preserve the diff signs for the reviewer.
@@ -149,12 +159,14 @@ function* proposedFiles(baseline: string) {
   }
 }
 
-function repairBudget(count: number, attempt: string) {
-  if (!claimLimit) return "";
-  if (count <= claimLimit) return ` ${count}/${claimLimit} changed claims. Replace in place; at most ${claimLimit - count} additional claims.`;
-  const problem = `Guide task exceeds the ${claimLimit}-claim limit (${count}).`;
-  if (attempt !== "1") throw new Error(`${problem} No patch published; split the task before review.`);
-  return `${problem} Reduce the changed-claim count by at least ${count - claimLimit}.`;
+function repairBudget(count: number, attempt: string, limit = claimLimit()) {
+  if (!limit) return "";
+  if (count <= limit) return ` ${count}/${limit} changed claims. Replace in place; at most ${limit - count} additional claims.`;
+  const problem = `Guide task exceeds the ${limit}-claim limit (${count}).`;
+  if (attempt === "2" || (attempt === "0" && count > repairLimit)) {
+    throw new Error(`${problem} No patch published; split the task before review.`);
+  }
+  return `${problem} Reduce the changed-claim count by at least ${count - limit}.`;
 }
 
 // Compare the first repair to the draft it edited, not to the rolling PR.
@@ -227,16 +239,17 @@ function prepare(baseline: string, attempt: string, before: string) {
     }
   }
   if (!changes.length) throw new Error("Expected a guide proposal to review");
-  if (claimLimit && attempt === "0") {
-    const draft = `Guide draft: ${changes.length} changed claims, target ${draftTarget}, hard limit ${claimLimit}.`;
+  const limit = claimLimit();
+  if (limit && attempt === "0") {
+    const draft = `Guide draft: ${changes.length} changed claims, draft limit ${draftLimit}, factual repair limit ${repairLimit}.`;
     console.log(draft);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
   }
   // Never cut a paragraph or publish only the supported part of a task.
-  if (claimLimit && changes.length > claimLimit) {
-    const problem = repairBudget(changes.length, attempt);
+  if (limit && changes.length > limit) {
+    const problem = repairBudget(changes.length, attempt, limit);
     const paths = [...new Set(changes.map(change => change.path))];
-    console.log(`${problem} Requesting a smaller final repair.`);
+    console.log(`${problem} Requesting a smaller proposal.`);
     writeFileSync(".docs-validation.txt", [
       `Failed check: ${problem}`,
       "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
@@ -283,7 +296,7 @@ function testCoverage(
   candidates: TestLead[], assertions: Set<string>, readGap: (path: string) => ReadGap | undefined, final: boolean,
 ) {
   if (!candidates.length) return "no match";
-  const assessed = new Map<string, "covers" | "different" | "blank reason" | "duplicate assessment">();
+  const assessed = new Map<string, z.infer<typeof assessment>["relevance"] | "blank reason" | "duplicate assessment">();
   for (const review of reviews) {
     const path = citationPath(review.path);
     if (assessed.has(path)) assessed.set(path, "duplicate assessment");
@@ -294,6 +307,7 @@ function testCoverage(
   for (const candidate of candidates) {
     const relevance = assessed.get(candidate.path);
     if (relevance === "duplicate assessment" || relevance === "blank reason") candidate.gap = relevance;
+    else if (relevance === "inconclusive") candidate.gap = "inconclusive assessment";
     else if (requireAll && !relevance) candidate.gap = "missing assessment";
     else if (relevance === "covers" && !assertions.has(candidate.path)) candidate.gap = "missing assertion";
     else if (requireAll) candidate.gap = readGap(candidate.path);
@@ -301,6 +315,19 @@ function testCoverage(
   if (candidates.some(test => test.gap && test.gap !== "missing assertion")) return "unknown";
   if (candidates.some(test => test.gap === "missing assertion")) return "missing citation";
   return covered ? "covered" : "uncovered";
+}
+
+// Only opaque claim/test keys enter the CLI schema. The private checklist
+// binds each decision to its file, independently of the model's row order.
+function reviewSchema(changes: Change[]) {
+  const fields: Record<string, typeof assessment> = {};
+  for (const change of changes) {
+    for (const test of change.relatedTests ?? []) {
+      if (test.key) fields[test.key] = assessment;
+    }
+  }
+  const slots = z.strictObject(fields);
+  return review.extend({ assessments: Object.keys(fields).length ? slots : slots.optional() });
 }
 
 export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, tests: Map<string, Set<string>>, final = false) {
@@ -312,7 +339,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   const supplied = changes.some(change => change.readFirst?.length) ? JSON.stringify(changes, null, 2) : "";
   const received = !!supplied && checklists.some(read =>
     read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === supplied);
-  const output = review.safeParse(result?.structured_output);
+  const output = reviewSchema(changes).safeParse(result?.structured_output);
   if (!output.success) throw new ReviewFailure("invalid structured review");
   const rows = new Map(output.data.reviews.map(row => [row.id, row]));
   if (rows.size !== output.data.reviews.length) throw new ReviewFailure("duplicate review");
@@ -348,6 +375,14 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
+    if (output.data.assessments) {
+      for (const test of relatedTests) {
+        if (!test.key) continue;
+        const decision = output.data.assessments[test.key];
+        row.testReview.push({ path: test.path, ...decision });
+        if (decision.relevance === "inconclusive") row.verdict = "incomplete";
+      }
+    }
     const missing = new Set<string>();
     if (row.verdict === "incomplete") missing.add("incomplete review");
     const evidence = [...row.rendering, ...row.evidence].flatMap(item => {
@@ -383,8 +418,8 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
           if (!renderer.test(source) && !logic.test(source)) continue;
           for (const test of tests.get(source.replace(/\.tsx?$/, "")) ?? []) paths.add(test);
         }
-        // The final call must finish its assigned tests as well as checking
-        // any new direct tests introduced by a different source citation.
+        // Only a test of a current citation can short-circuit the first retry.
+        // The final call checks both the assigned and newly discovered tests.
         if (final || !paths.size) for (const test of relatedTests) paths.add(test.path);
         candidates = Array.from(paths, path => ({ path }));
         const assertions = new Set(sources.filter((source, i) => paths.has(source) && assertion.test(evidence[i].quote.trim())));
@@ -660,11 +695,31 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
   return { initial, retry, load };
 }
 
+function citationFocus(change: Claim) {
+  if (!change.missing) return "";
+  const focus = [];
+  if (change.missing.includes("missing behavior implementation")) {
+    focus.push("Trace the displayed value to the enforcing condition or effect. Read and cite that implementation, not a type, label or test.");
+  }
+  if (change.missing.includes("missing related test assertion")) {
+    focus.push("Read the covering case from setup through outcome. Cite its exact assertion in evidence, not the test title or a nearby expectation.");
+  }
+  return focus.join(" ");
+}
+
 // Stay below a single Read's line and size limits even on excerpt-heavy retries.
-function* batches(changes: Claim[], limit: number) {
+function* batches(changes: Claim[], final: boolean) {
+  const limit = final ? 3 : 12;
   let batch: Claim[] = [];
   let bytes = 0;
   for (const change of changes) {
+    if (final && citationFocus(change)) {
+      if (batch.length) yield batch;
+      batch = [];
+      bytes = 0;
+      yield [change];
+      continue;
+    }
     const size = Buffer.byteLength(JSON.stringify([change], null, 2));
     if (batch.length && (batch.length === limit || bytes + size > 32_000)) {
       yield batch;
@@ -693,10 +748,11 @@ function finalTestPlan(batch: Claim[]) {
     }
   }
   return `
-Final citation retry. After reading the checklist, run Read on each file below at EVERY
+Final citation retry. ${batch.length === 1 ? citationFocus(batch[0]) : ""}
+After reading the checklist, run Read on each file below at EVERY
 listed offset with limit 300. Check for truncation and fill any gaps in this call.
 Empty offsets mean the staged file is unavailable: mark the claim incomplete.
-Before StructuredOutput, check each (claim ID, path) pair against testReview. Return
+Before StructuredOutput, check each (claim ID, path) pair against assessments. Return
 exactly one assessment with a concrete reason per pair, even after finding a covering
 assertion. Cite an assertion for each covering test. Also read in full and assess
 every direct test of newly cited sources, even if the plan is empty. If anything
@@ -707,8 +763,9 @@ ${JSON.stringify([...files.values()])}`;
 
 // Only return a complete review. A failed call contributes no reads, verdicts,
 // corrections or counts, even when it emitted a partially usable response.
-function reviewBatch(batch: Claim[], label: string, schema: string, tests: ReturnType<typeof testImports>, final: boolean) {
+function reviewBatch(batch: Claim[], label: string, tests: ReturnType<typeof testImports>, final: boolean) {
   const input = JSON.stringify(batch, null, 2);
+  const schema = JSON.stringify(z.toJSONSchema(reviewSchema(batch), { target: "draft-07" }));
   const prompt = process.env.REVIEW_PROMPT! + (final ? finalTestPlan(batch) : "");
   function report(diagnostic: string) {
     console.log(diagnostic);
@@ -739,7 +796,6 @@ function verify(attempt: string, retry: boolean) {
   const { changes, keys, approved, findings } = plan;
   const retained = retry ? 0 : approved.length;
   const total = retained + changes.length;
-  const schema = JSON.stringify(z.toJSONSchema(review, { target: "draft-07" }));
   const tests = testImports();
   let targets: ReturnType<typeof sourceTargets> | undefined;
   let tested = 0, uncovered = 0, noDirectTest = 0, batchNumber = 0;
@@ -750,10 +806,10 @@ function verify(attempt: string, retry: boolean) {
     const remaining: (Claim & { missing: string[]; relatedTests: TestLead[] })[] = [];
     const phase = `Guide review round ${Number(attempt) + 1}, ${pass}`;
     console.log(`${phase}: ${pending.length} pending, ${retained} retained`);
-    for (const batch of batches(pending, final ? 3 : 12)) {
+    for (const batch of batches(pending, final)) {
       const label = `${phase}, batch ${++batchNumber} (${batch.length} ${batch.length === 1 ? "claim" : "claims"})`;
       console.log(label);
-      const result = reviewBatch(batch, label, schema, tests, final);
+      const result = reviewBatch(batch, label, tests, final);
       const supplied = batch.filter(change => change.readFirst?.length).length;
       if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
       findings.push(...result.findings);
@@ -771,7 +827,8 @@ function verify(attempt: string, retry: boolean) {
         if (!final) {
           targets ??= sourceTargets(tests);
           next.readFirst = targets.retry(change, gap.evidence, gap.missing);
-          for (const test of next.relatedTests) {
+          for (const [index, test] of next.relatedTests.entries()) {
+            test.key = `C${change.id}T${index + 1}`;
             const lines = targets.load(test.path);
             if (lines) test.lines = lineCount(lines);
           }
@@ -836,16 +893,17 @@ function verify(attempt: string, retry: boolean) {
 }
 
 if (import.meta.main) {
-  const [action, arg, attempt, before] = process.argv.slice(2);
+  const [action, arg, attempt = "0", before = arg] = process.argv.slice(2);
   if (action === "budget") {
     // A validation failure can request a repair before accuracy review starts.
-    if (claimLimit) {
+    const limit = claimLimit();
+    if (limit) {
       let count = 0;
       for (const { path, hunks } of proposedFiles(arg)) {
         for (const hunk of hunks) count += reviewPassages(path, hunk).length;
       }
-      const budget = repairBudget(count, attempt);
-      const targets = count > claimLimit ? consolidationTargets(before) : "";
+      const budget = repairBudget(count, attempt, limit);
+      const targets = count > limit ? consolidationTargets(before) : "";
       appendFileSync(".docs-validation.txt", `${budget}\n${targets}\n`);
     }
   } else if (action === "prepare") prepare(arg, attempt, before);

@@ -66,7 +66,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   correctionId?: number; recoverCitation?: number;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
-  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read";
+  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -112,7 +112,8 @@ const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.
 const files = ${JSON.stringify(files)};
 const finalTests = ${JSON.stringify(finalTests)};
 const prompt = finalTests && readFileSync(0, "utf8").trim();
-if (prompt && prompt.endsWith("]")) {
+const final = prompt && prompt.endsWith("]");
+if (final) {
   const plan = JSON.parse(prompt.split("\\n").at(-1));
   for (const { path, offsets, claims } of plan) {
     const covers = path === "tests/retry.test.ts";
@@ -123,10 +124,26 @@ if (prompt && prompt.endsWith("]")) {
     }
     for (const id of claims) {
       const row = reviews.find(review => review.id === id);
-      if (finalTests === "omit assessment" && !covers && id === 2) continue;
       row.testReview.push({ path, relevance: covers ? "covers" : "different", reason: covers ? "Admin can retry sync" : "Only checks the label" });
       if (covers) row.evidence.push({ ref: "C" + id + "-test1" });
     }
+  }
+}
+// Follow the required schema slots, not the order of the returned rows.
+const schema = JSON.parse(process.argv[process.argv.indexOf("--json-schema") + 1]);
+const output = { reviews };
+if (schema.required.includes("assessments")) {
+  output.assessments = {};
+  for (const key of schema.properties.assessments.required) {
+    const claim = batch.find(change => change.relatedTests.some(test => test.key === key));
+    const { path } = claim.relatedTests.find(test => test.key === key);
+    const row = reviews.find(review => review.id === claim.id);
+    const index = row.testReview.findIndex(entry => entry.path === path);
+    const decision = index >= 0 ? row.testReview.splice(index, 1)[0] : { relevance: "different", reason: "Only checks the label" };
+    if (final && finalTests === "omit assessment" && claim.id === 2 && path === "tests/display.test.ts") continue;
+    if (final && finalTests === "inconclusive" && claim.id === 2) decision.relevance = "inconclusive";
+    if (!final && finalTests === "missing assertion" && path === "tests/retry.test.ts") decision.relevance = "covers";
+    output.assessments[key] = { relevance: decision.relevance, reason: decision.reason };
   }
 }
 for (const [index, file] of files.entries()) {
@@ -148,7 +165,7 @@ if (failing && failure === "malformed") {
   reviews[0].correction = "private-secret correction from malformed response";
   reviews.pop();
 }
-emit({ type: "result", subtype: "success", is_error: false, structured_output: { reviews } });
+emit({ type: "result", subtype: "success", is_error: false, structured_output: output });
 `, { mode: 0o700 });
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
@@ -397,20 +414,32 @@ describe("bounded guide proposals", () => {
       git(repo, "init", "-b", "dev");
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
-      for (const count of [31, 30]) {
+      const output = join(root, "output");
+      const feedback = join(repo, ".docs-validation.txt");
+      for (const [attempt, count] of [[0, 31], [0, 30], [1, 28], [2, 21], [2, 20]]) {
+        rmSync(feedback, { force: true });
+        writeFileSync(output, "");
         writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) => `- Step ${i + 1}`).join("\n"));
         git(repo, "add", guides[1]);
-        const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
-          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_OUTPUT: join(root, "output") },
+        const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline, String(attempt), baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(root, "summary") },
         });
-        if (count === 31) {
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+        if (count === 20) {
+          expect(result.status, result.stderr).toBe(0);
+          expect(pendingClaims(root)).toHaveLength(20);
+          expect(readFileSync(output, "utf8").trim()).toBe("review=true");
+          continue;
+        }
+        expect(existsSync(join(root, "guide-review.json"))).toBe(false);
+        if (count === 31 || attempt === 2) {
           expect(result.status).not.toBe(0);
-          expect(result.stderr).toContain("exceeds the 30-claim limit");
-          expect(existsSync(join(root, "guide-review.json"))).toBe(false);
-          expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+          expect(result.stderr).toContain(`exceeds the 20-claim limit (${count})`);
+          expect(readFileSync(output, "utf8")).toBe("");
         } else {
           expect(result.status, result.stderr).toBe(0);
-          expect(pendingClaims(root)).toHaveLength(30);
+          expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+          expect(readFileSync(feedback, "utf8")).toContain(`Reduce the changed-claim count by at least ${count - 20}.`);
         }
       }
     } finally {
@@ -662,14 +691,14 @@ describe("targeted accuracy evidence retry", () => {
           expect(summary).toContain(diagnostic);
           expect(first.stdout).toContain(diagnostic);
           const path = files[scenario === "incomplete inventory" ? 1 : 0];
-          expect(claim.relatedTests).toContainEqual(scenario === "unavailable" ? { path, gap } : { path, lines: 3, gap });
+          expect(claim.relatedTests).toContainEqual(expect.objectContaining(scenario === "unavailable" ? { path, gap } : { path, lines: 3, gap }));
         }
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
     });
 
-  it.each(["complete", "skip range", "omit assessment", "skip covering read"] as const)(
+  it.each(["complete", "skip range", "omit assessment", "skip covering read", "inconclusive", "missing assertion"] as const)(
     "requires complete reads and separate assessments for shared tests on the final retry: %s", finalTests => {
       const root = mkdtempSync(join(tmpdir(), "guide-final-tests-"));
       try {
@@ -687,16 +716,22 @@ describe("targeted accuracy evidence retry", () => {
         const first = reviewGuide(repo, 0, "", { finalTests });
         expect(first.status, first.stderr).toBe(0);
         const last = reviewGuide(repo, 0, "", { retry: true, finalTests });
-        const complete = finalTests === "complete";
+        const complete = finalTests === "complete" || finalTests === "missing assertion";
         expect(last.status, last.stdout + last.stderr).toBe(complete ? 0 : 1);
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(complete);
         const expected = {
           complete: "Second citation retry: 2/2 additional changes verified",
-          "omit assessment": "missing assessment: 1",
+          "omit assessment": "call 2: invalid structured review",
+          inconclusive: "inconclusive assessment: 1",
+          "missing assertion": "Second citation retry: 2/2 additional changes verified",
           "skip range": "partial read: 2",
           "skip covering read": "unread: 2",
         };
         expect(last.stdout).toContain(expected[finalTests]);
+        if (finalTests === "missing assertion") {
+          expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+            .toEqual([[1, 2], [1, 2], [1], [2]]);
+        }
         expect(last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/tests\/(?:retry|display)\.test|Only checks the label/);
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -842,7 +877,7 @@ describe("targeted accuracy evidence retry", () => {
       const checklist = JSON.stringify(pendingClaims(root));
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
-      expect(change.relatedTests).toEqual([{ path: "tests/settings.test.ts", lines: 1, gap: "missing assessment" }]);
+      expect(change.relatedTests).toMatchObject([{ path: "tests/settings.test.ts", lines: 1, gap: "missing assessment" }]);
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
       expect(change.missing).toContain("test relevance not established");
       expect(change.missing).toContain("missing behavior implementation");
@@ -899,7 +934,7 @@ describe("targeted accuracy evidence retry", () => {
       const retry = reviewGuide(repo, 0, "", { retry: true });
       expect(retry.stderr).toContain("incomplete after retry");
       expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
-        .toEqual([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6, 7], [2, 3, 4], [5, 6, 7]]);
+        .toEqual([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6, 7], [2], [3], [4], [5], [6], [7]]);
       expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
@@ -1087,7 +1122,7 @@ describe("documentation validation repairs", () => {
         cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: output, RUNNER_TEMP: root },
       });
       expect(result.stderr).toContain("Documentation validation failed: Whitespace");
-      expect(result.stderr).toContain("exceeds the 30-claim limit (40)");
+      expect(result.stderr).toContain("exceeds the 20-claim limit (40)");
       expect(result.status).not.toBe(0);
       expect(readFileSync(output, "utf8")).toBe("");
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
@@ -1096,7 +1131,7 @@ describe("documentation validation repairs", () => {
     }
   });
 
-  it.each([[30, 20], [32, 25]])("gates a final repair of %i claims after a draft of %i", (finalCount, initialCount) => {
+  it.each([[30, 20], [32, 19]])("gates a final repair of %i claims after a draft of %i", (finalCount, initialCount) => {
     const root = mkdtempSync(join(tmpdir(), "guide-repair-cap-"));
     try {
       const repo = join(root, "repo");
@@ -1126,7 +1161,7 @@ describe("documentation validation repairs", () => {
       const initial = validate(0, initialCount);
       expect(initial.status, initial.stderr).toBe(0);
       expect(readFileSync(output, "utf8"), initial.stderr).toContain("review=true");
-      expect(readFileSync(summary, "utf8")).toContain(`Guide draft: ${initialCount} changed claims, target 20, hard limit 30.`);
+      expect(readFileSync(summary, "utf8")).toContain(`Guide draft: ${initialCount} changed claims, draft limit 20, factual repair limit 30.`);
       const review = reviewGuide(repo, 0, "Fix the step", { event, correctionId: 1 });
       expect(review.status, review.stderr).toBe(0);
       expect(readFileSync(feedback, "utf8")).toContain(`${initialCount}/30 changed claims. Replace in place; at most ${30 - initialCount} additional claims`);
