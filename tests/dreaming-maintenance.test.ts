@@ -217,8 +217,10 @@ it("replays only reachable pinned dependencies and exposes arithmetic without th
     expect(execFileSync("git", ["ls-files"], { cwd: dir, encoding: "utf8" }).trim().split("\n"))
       .toEqual(["examples.json", "form.tsx", "guard.ts", "limit.ts"]);
     expect(readFileSync(join(dir, "limit.ts"), "utf8")).toBe("export const limit = 6;\n");
-    expect(JSON.parse(readFileSync(join(dir, "examples.json"), "utf8"))[1])
-      .toEqual({ parentQty: 0.1, component: 6, jsNumber: 0.6000000000000001 });
+    const examples = JSON.parse(readFileSync(join(dir, "examples.json"), "utf8"));
+    expect(examples[1]).toEqual({ parentQty: 0.1, component: 6, jsNumber: 0.6000000000000001, rpcNumericText: "0.6000000000000001" });
+    const observed = examples.map((row: { rpcNumericText: string }) => row.rpcNumericText);
+    expect(observed).toEqual(["6", "0.6000000000000001", "0.06", "0.42000000000000004"]);
     expect(() => replay(2)).toThrow(/Unreachable replay dependencies/);
     expect(() => replay(3)).toThrow(/Invalid replay source/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
@@ -233,6 +235,7 @@ it("gives the reviewer the same signed numeric measurements as the preflight and
   try {
     const commit = snapshot(repo, { "entry.ts": "export const quantity = 1;\n" });
     expect(run("probe")).toBe("");
+    expect(run("rpc")).toBe("");
     const scenario = { commit, source: "entry.ts", path: "form.ts", range: [1, 1], lines: [1], boundary: "parent-scale" };
     writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([scenario, { ...scenario, path: "numeric.sql" }]));
     const preflight = run("probe");

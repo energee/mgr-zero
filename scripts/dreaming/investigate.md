@@ -14,6 +14,8 @@ If `examples.json` is a target, trace ordinary and boundary inputs through calle
 
 State the smallest independently demonstrable failure in `impact`. When a later guard rejects an edit, establish whether the input was supported before calling the rejection a defect. Do not bundle a proven validation failure with a conjecture about what might be stored. Report a separate downstream defect only with its own reachable example and evidence.
 
+When present, `rpcNumericText` was checked before review by POSTing `jsNumber` as an unquoted JSON number to PostgREST 16.7 `/rpc/measure` in a disposable cluster. It is the exact PostgreSQL `p_child_qty numeric` argument returned as `p_child_qty::text`. Trace whether the caller sends that number and the matching parameter type. This measures binding only, not application behavior.
+
 For edits, name the stored value, proposed value and current state separately. Resolve each predicate against the variable or SQL alias it actually reads. Try the same edit with and without a changed prerequisite. Before saying no edit is possible, check the successful cases and rule out every permitted direction in the specific failing state. For returned business facts, check the public API contract independently of how a screen formats the value.
 
 When unscoped, classify the broken contract rather than the data type. Prefer CON-008 for a display that misinterprets a correct result, CON-009 for a report that selects the wrong records, and CON-001 for callers that compute the same fact differently. Cite the decisive producer and consumer lines, including any filter that changes which inputs reach the calculation. Report one defect once, not once per applicable rule.

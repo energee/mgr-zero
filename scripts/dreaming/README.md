@@ -125,6 +125,8 @@ For small supporting modules, list exact repository paths under `dependencies`. 
 
 Product and revenue examples include `jsNumber`, the result of a standalone JavaScript calculation. For `parent-scale`, the assignments job checks the generated `numeric.sql` in a disposable PostgreSQL cluster before any reviews. This optional case needs `pg_virtualenv` and `psql` on the assignments runner. Reproduce with `node scripts/dreaming/corpus.mjs probe | pg_virtualenv psql -X -v ON_ERROR_STOP=1`. Only the built-in probe runs, never historical SQL. The check demonstrates numeric conversion before a trigger, not the outcome of an application transaction.
 
+For `child-product`, the workflow checks the decimal digits received by a PostgreSQL `numeric` argument over PostgREST 16.7. Each `rpcNumericText` in the blind examples must match the text returned by the disposable RPC, or reviews do not start. This measures parameter binding, not an application write. Reproduce on Linux with `node scripts/dreaming/corpus.mjs rpc > products` then `pg_virtualenv bash scripts/dreaming/check-rpc.sh /path/to/postgrest products`. The workflow verifies the Linux x86-64 archive checksum. Repositories without this case skip the download and probe.
+
 For comparisons, add `lines` to each required `context` excerpt. A hit must cite one of those original lines in each keyed excerpt as well as the primary implementation. For an all-clean sample, set `control: true` and omit `lines`, `rules` and `severity`. Only use excerpts where a verified finding would be a false alarm.
 
 ## What to review first
