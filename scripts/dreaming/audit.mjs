@@ -6,7 +6,7 @@ import { checked, combined, groups } from './live.mjs';
 import { privateTags, seal } from './triage.mjs';
 import { catalogVersion, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
-import { evaluate } from './evaluate.mjs';
+import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
@@ -58,6 +58,12 @@ if (command === 'matrix') {
   const findings = assess(plan, investigation, verification);
   if (command === 'validate') process.exit(0);
   const bundle = redact(findings, investigation, verification, input ? env.DREAMING_PRIVATE_DECISIONS : '');
+  if (env.CALIBRATION === 'true' && !input) {
+    const answer = JSON.parse(env.CALIBRATION_ANSWER);
+    const flagged = new Set(verification.verdicts.filter(v => v.sensitive).map(v => v.finding));
+    bundle.calibration = { ...privateScore(answer, plan.head, findings),
+      flagged: investigation.findings.filter((f, i) => f.sensitive || flagged.has(i)).length };
+  }
   if (input || env.DREAMING_TRIAGE_PUBLIC_KEY) {
     const restricted = findings.flatMap((f, index) => f.sensitive || f.severity === 'P0'
       ? [{ ...f, candidate: investigation.findings[index], review: verification.verdicts.find(v => v.finding === index) }] : []);
@@ -78,7 +84,11 @@ if (command === 'matrix') {
   // The answer key stays outside the model checkout until both reviews are complete.
   const findings = assess(plan, read('investigation.json'), read('verification.json'));
   console.log(JSON.stringify(evaluate(read(input), findings)));
-} else if (['report', 'publish', 'calibrate'].includes(command)) {
+} else if (command === 'calibrate') {
+  const bundle = read(input);
+  const { findings, restricted } = checked(plan, bundle);
+  console.log(JSON.stringify(calibrationScore(read(process.argv[4]), findings, restricted, bundle.calibration)));
+} else if (['report', 'publish'].includes(command)) {
   const write = command === 'publish';
   const previous = env.AUDIT_METRICS === undefined ? rotation : loadMetrics(cwd);
   const repo = env.GITHUB_REPOSITORY;
@@ -117,20 +127,14 @@ if (command === 'matrix') {
   const report = [dashboard(plan, result, totals, coverage), observations?.P3 > totals.P3 &&
     `P3: ${observations.P3} private reports grouped into ${totals.P3} findings. Alerts are counted separately.`,
     stats && describe(stats), mode].filter(Boolean).join('\n\n');
-  if (command === 'calibrate') {
-    // The sample has no operational triage queue. Score only the redacted
-    // evidence; an over-rated sample must not erase all other results.
-    console.log(JSON.stringify({ ...evaluate(read(process.argv[4]), findings), restricted: totals }));
-  } else {
-    console.log(report);
-    printDetails(findings, repo);
-  }
+  console.log(report);
+  printDetails(findings, repo);
   if (write) saveMetrics(cwd, result.state, report, {
     run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
     leads: { duplicates: plan.evidence.duplicates.length, conflicts: plan.evidence.conflicts.length, recentFixes: plan.evidence.recentFixes.length },
     scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
   });
-  if (command !== 'calibrate' && Object.values(alerts).some(Boolean)) {
+  if (Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Check the encrypted triage artifacts or investigate locally.');
     process.exitCode = 1;
   }

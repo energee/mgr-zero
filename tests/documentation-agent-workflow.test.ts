@@ -46,20 +46,23 @@ function pendingClaims(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, assertion, correctionId, failure,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], event = env.GITHUB_EVENT_NAME,
 }: {
-  retry?: boolean; badId?: number; refs?: number[]; incompleteId?: number;
-  assertion?: { path: string; quote: string }; correctionId?: number;
+  retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
+  correctionId?: number; recoverCitation?: number;
+  testReview?: { path: string; relevance: string; reason: string }[];
+  testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
+  event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
   const root = resolve(repo, "..");
   const file = ".docs-guide-review.json";
   const source = "components/mgr/views/settings.tsx";
-  const supported = refs ? refs.map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
-  const evidence = assertion ? [...supported, assertion] : supported;
+  const evidence = refs ? refs.filter(ref => !ref.includes("-ui")).map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
-    counterexamples: assertion ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
+    testReview, rendering: refs?.filter(ref => ref.includes("-ui")).map(ref => ({ ref })) ?? [],
+    counterexamples: testReview.length ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
     evidence: id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
@@ -67,8 +70,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
       { path: "../private.ts", quote: "private data" },
     ] : evidence,
   }));
-  const files = refs ? [file] : [file, source];
-  if (assertion) files.push(assertion.path);
+  const files = refs ? [file, ...testReads] : [file, source, ...testReads];
   // The subprocess sees only its batch. Record exactly which claims the gate
   // asked it to check, including calls made after a writer repair.
   mkdirSync(join(root, ".local/bin"), { recursive: true });
@@ -91,12 +93,21 @@ if (failing) {
       content: failure === "unavailable" ? "<tool_use_error>Error: No such tool available: Grep</tool_use_error>" : "private-secret" }] } });
   } else if (failure !== "malformed") process.exit(1);
 }
-for (const path of ${JSON.stringify(files)}) {
-  const content = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line).join("\\n");
-  emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } });
-  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
+for (const [index, file] of ${JSON.stringify(files)}.entries()) {
+  const { path, offset, limit, denied } = typeof file === "string" ? { path: file } : file;
+  const id = "read-" + index;
+  const start = (offset || 1) - 1;
+  const lines = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line);
+  const content = lines.slice(start, start + (limit ?? lines.length)).join("\\n");
+  emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id, input: { file_path: path, offset, limit } }] } });
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: denied }] } });
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
+const recoverCitation = ${JSON.stringify(recoverCitation)};
+if (recoverCitation && ids.includes(recoverCitation) && !require("node:fs").existsSync("../citation-gap")) {
+  appendFileSync("../citation-gap", "retry");
+  reviews.find(review => review.id === recoverCitation).evidence = [{ ref: "C999-ui1" }];
+}
 if (failing && failure === "malformed") {
   reviews[0].verdict = "incorrect";
   reviews[0].correction = "private-secret correction from malformed response";
@@ -106,7 +117,7 @@ emit({ type: "result", subtype: "success", is_error: false, structured_output: {
 `, { mode: 0o700 });
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
-    cwd: repo, encoding: "utf8", env: { ...env, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
+    cwd: repo, encoding: "utf8", env: { ...env, GITHUB_EVENT_NAME: event, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
 }
@@ -303,6 +314,76 @@ describe("daily documentation triage", () => {
   });
 });
 
+describe("bounded guide proposals", () => {
+  it.each(["daily", "full"])("rotates equally urgent tasks without removing other %s observations", mode => {
+    const root = mkdtempSync(join(tmpdir(), "guide-proposal-"));
+    try {
+      const input = join(root, "docs-backlog.json");
+      const file = join(root, "doc-findings.jsonl");
+      const summary = join(root, "summary");
+      const base = { area: "staff", severity: "P1", category: "missing" };
+      const tasks = [
+        { ...base, area: "api", severity: "P0", detail: "API only" },
+        { ...base, severity: "P2", detail: "Later" },
+        { ...base, detail: "Private order recovery" },
+        { ...base, detail: "Private pickup steps" },
+      ];
+      const jsonl = tasks.map(task => JSON.stringify(task)).join("\n");
+      for (const run of [1, 2, 3]) {
+        if (mode === "daily") {
+          writeFileSync(input, JSON.stringify([
+            { ...base, details: tasks.slice(2).map(task => task.detail) },
+            { ...base, severity: "P2", details: [] },
+          ]));
+        } else {
+          rmSync(input, { force: true });
+          writeFileSync(file, jsonl);
+        }
+        const result = spawnSync("bun", [resolve("scripts/guide-audit.ts"), "propose"], {
+          cwd: root, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_RUN_NUMBER: String(run), GITHUB_STEP_SUMMARY: summary },
+        });
+        expect(result.status, result.stderr).toBe(0);
+        const expected = mode === "daily" && run === 3 ? { ...base, severity: "P2", detail: "" } : tasks[2 + (run - 1) % 2];
+        expect(JSON.parse(readFileSync(input, "utf8"))).toEqual([expected]);
+        expect(result.stdout + readFileSync(summary, "utf8")).not.toContain("Private");
+        if (mode === "full") expect(readFileSync(file, "utf8")).toBe(jsonl);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an oversized audit task before review rather than publishing a partial task", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-task-cap-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      for (const count of [31, 30]) {
+        writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) => `- Step ${i + 1}`).join("\n"));
+        git(repo, "add", guides[1]);
+        const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_OUTPUT: join(root, "output") },
+        });
+        if (count === 31) {
+          expect(result.status).not.toBe(0);
+          expect(result.stderr).toContain("exceeds the 30-claim limit");
+          expect(existsSync(join(root, "guide-review.json"))).toBe(false);
+          expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+        } else {
+          expect(result.status, result.stderr).toBe(0);
+          expect(pendingClaims(root)).toHaveLength(30);
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("targeted accuracy evidence retry", () => {
   it.each(["passes", "fails", "recovers", "malformed", "auth", "retry", "executed", "unavailable"] as const)("keeps every batch behind the publication gate when a later batch %s", outcome => {
     const root = mkdtempSync(join(tmpdir(), "guide-batches-"));
@@ -366,6 +447,40 @@ describe("targeted accuracy evidence retry", () => {
         }
       }
       expect(readFileSync(patch, "utf8")).toContain("+- Display label 25.");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([false, true])("uses the last citation retry only for remaining claims and keeps corrections: %s", correction => {
+    const root = mkdtempSync(join(tmpdir(), "guide-evidence-budget-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), "- Title\n- Section\n- Control\n");
+      git(repo, "add", guides[1]);
+      const output = join(root, "output");
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: output },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const attempt = correction ? 0 : 2;
+      const first = reviewGuide(repo, attempt, "", { badId: 2, incompleteId: 3 });
+      expect(first.status, first.stderr).toBe(0);
+      writeFileSync(output, "");
+      const last = reviewGuide(repo, attempt, correction ? "Fix section" : "", { retry: true, correctionId: 2, recoverCitation: 3 });
+      expect(last.status, last.stderr).toBe(0);
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+        .toEqual([[1, 2, 3], [2, 3], [3]]);
+      expect(last.stdout).toContain("Second citation retry: 1/1 additional changes verified");
+      expect(last.stdout).toContain(`Guide accuracy retry: 2/2 changes verified, ${Number(correction)} corrections`);
+      expect(readFileSync(output, "utf8").trim()).toBe(correction ? "repair=true" : "");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(!correction);
+      if (correction) expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix section");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -461,7 +576,133 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
-  it("recovers a UI-only citation from the rule behind the control, not untracked or unrelated code", () => {
+  it.each(["uncovered", "chunked", "gap", "denied range", "missing citation", "unread", "stale", "no reason", "incomplete inventory"])(
+    "distinguishes imported but unrelated tests from missing evidence: %s", scenario => {
+      const root = mkdtempSync(join(tmpdir(), "guide-test-relevance-"));
+      try {
+        const repo = join(root, "repo");
+        mkdirSync(join(repo, "content/docs"), { recursive: true });
+        installMdxValidation(repo, "guides");
+        git(repo, "init", "-b", "dev");
+        mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
+        mkdirSync(join(repo, "lib"));
+        writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";');
+        writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'import { canRetrySync } from "@/lib/settings";\n{canRetrySync && E.btn("Retry sync")}');
+        writeFileSync(join(repo, "lib/settings.ts"), 'export const canRetrySync = role === "admin";');
+        const files = ["tests/display.test.ts", "tests/label.test.ts"];
+        for (const file of files) writeFileSync(join(repo, file), 'import { label } from "@/lib/settings";\nconst name = label;\nexpect(name).toBe("Settings");\n');
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n");
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const testReview = files.map(path => ({
+          path, relevance: scenario === "missing citation" ? "covers" : "different",
+          reason: scenario === "no reason" ? "" : "Private: checks the label, not who can retry.",
+        }));
+        if (scenario === "incomplete inventory") testReview.pop();
+        if (scenario === "stale") writeFileSync(join(repo, files[0]), 'expect(label).toBe("Settings");');
+        const ranges = [
+          files[1],
+          { path: files[0], offset: scenario === "gap" ? 3 : 2, limit: 2, denied: scenario === "denied range" },
+          { path: files[0], offset: 0, limit: scenario === "gap" ? 1 : 2 },
+        ];
+        const testReads = ["chunked", "gap", "denied range"].includes(scenario) ? ranges : files;
+        const first = reviewGuide(repo, 0, "", {
+          refs: ["C1-ui1", "C1-rule1"], testReview, testReads: scenario === "unread" ? files.slice(1) : testReads,
+        });
+        expect(first.status, first.stderr).toBe(0);
+        expect(first.stdout + readFileSync(join(root, "summary"), "utf8")).not.toContain("Private:");
+        const verified = scenario === "uncovered" || scenario === "chunked";
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(verified);
+        if (verified) {
+          expect(first.stdout).toContain("0 with test assertions, 1 not exercised by reviewed direct tests");
+        } else {
+          const [claim] = pendingClaims(root);
+          expect(claim.missing).toContain(scenario === "missing citation"
+            ? "missing related test assertion" : "test relevance not established");
+          let gap = "full read";
+          if (scenario === "missing citation") gap = "assertion";
+          if (["incomplete inventory", "no reason"].includes(scenario)) gap = "assessment";
+          expect(claim.relatedTests).toContainEqual({ path: files[scenario === "incomplete inventory" ? 1 : 0], lines: 3, gap });
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+  it("links a rule to an indirectly labelled control and locates an opaque assertion by its case", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-case-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
+      mkdirSync(join(repo, "lib"));
+      const view = "components/mgr/views/settings.tsx";
+      const rule = "lib/access.ts";
+      const test = "tests/access.test.ts";
+      const control = "{state.showAction && E.btn(state.caption)}";
+      writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";');
+      writeFileSync(join(repo, view), `import { settings } from "@/lib/access";\n${control}`);
+      writeFileSync(join(repo, rule), 'export const settings = { showAction: admin && deliveryEnabled };');
+      writeFileSync(join(repo, test), [
+        'import { settings } from "@/lib/access";',
+        'it("checks a different setting", () => {',
+        '  expect(state).toBe(true);',
+        '});',
+        'it("admin delivery access", () => {',
+        '  const result = settings.showAction;',
+        '  expect(result).toBe(false);',
+        '});',
+        'it("admin delivery defaults", () => {',
+        '  checkDefaults();',
+        '});',
+        'function checkDefaults() {',
+        '  expect(other).toBe(true);',
+        '  expect(adminDelivery).toBe(false);',
+        '}',
+      ].join("\n"));
+      const heading = "## Settings [#settings]\n\n";
+      writeFileSync(join(repo, guides[1]), heading);
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), `${heading}Only an admin can enable delivery.\n`);
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const [claim] = pendingClaims(root);
+      expect(claim.rendererHints).toContain(view);
+      expect(claim.readFirst).toContainEqual({ path: view, lines: [{ ref: "C1-ui1", line: 2, text: control }] });
+      expect(claim.readFirst).toContainEqual({ path: test, lines: [
+        { ref: "C1-test1", caseLine: 5, line: 7, text: "expect(result).toBe(false);" },
+        { ref: "C1-test2", line: 14, text: "expect(adminDelivery).toBe(false);" },
+      ] });
+      expect(JSON.stringify(claim)).not.toMatch(/admin delivery access|expect\(state\)|const result/);
+      const testReview = [{ path: test, relevance: "covers", reason: "Checks action visibility for the configured role." }];
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-rule1", "C1-test1"], testReview });
+      expect(first.status, first.stderr).toBe(0);
+      const [retry] = pendingClaims(root);
+      expect(retry.missing).toEqual(["missing rendering component"]);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(retry.readFirst).toContainEqual({ path: view, lines: [{ ref: "C1-ui1", line: 2, text: control }] });
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: ["C1-rule1", "C1-ui1", "C1-test1"], testReview });
+      expect(last.status, last.stderr).toBe(0);
+      expect(last.stdout).toContain("1/1 changes verified");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["initial", "retry"] as const)("supports a staged rule behind the control on the %s pass, not untracked or unrelated code", pass => {
     const root = mkdtempSync(join(tmpdir(), "guide-behavior-"));
     try {
       const repo = join(root, "repo");
@@ -475,23 +716,34 @@ describe("targeted accuracy evidence retry", () => {
       writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";\n');
       writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\n");
       const assertion = { path: "tests/permissions.test.ts", quote: 'expect(canRetrySync("warehouse")).toBe(false)' };
-      writeFileSync(join(repo, assertion.path), `import { canRetrySync } from "@/lib/permissions";\n${assertion.quote};\n`);
+      writeFileSync(join(repo, assertion.path), [
+        'import { canRetrySync } from "@/lib/permissions";',
+        'it("retry sync when allowed", () => {',
+        `  ${assertion.quote};`,
+        '  expect(canRetrySync("secret")).toBe(false);',
+        '  expect(pendingOrder).toBe(false);',
+        '});',
+      ].join("\n"));
       writeFileSync(join(repo, "tests/settings.test.ts"), 'import { Settings } from "../components/mgr/views/settings";\n');
-      writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\n');
-      writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst password = "secret";\n`);
+      writeFileSync(join(repo, "tests/unrelated.test.ts"), 'import { Settings } from "../components/unrelated/settings";\nexpect(canRetrySync("outside")).toBe(true);\n');
+      writeFileSync(join(repo, owner), `export type Permissions = { canRetrySync: boolean };\n${rule}\nconst retrySyncPassword = "secret";\n`);
+      writeFileSync(join(repo, "lib/limits.ts"), "if (retry_sync && throttled) return false;\nif (pendingOrder) return true;\n");
       writeFileSync(join(repo, "lib/unrelated.ts"), "const canRetrySync = true;");
       writeFileSync(join(repo, "lib/tokens.ts"), "const canRetrySync = true;");
       symlinkSync("unrelated.ts", join(repo, "lib/linked.ts"));
       writeFileSync(join(repo, "components/mgr/views/settings.tsx"), [
         'import type { Permissions } from "@/lib/permissions";',
+        'import { throttled } from "@/lib/limits";',
         'import { other } from "@/lib/tokens";',
         'import { alternate } from "@/lib/linked";',
         "<h2>Sales and fulfillment</h2>",
         '{model.canRetrySync && E.btn("Retry sync")}',
+        '{model.canRetrySync && E.btn("Retry sync password")}',
       ].join("\n"));
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
       writeFileSync(join(repo, owner), "const canRetrySync = false;");
+      writeFileSync(join(repo, assertion.path), 'expect(canRetrySync("unstaged")).toBe(true);');
       writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n### Sync\n\nOnly admins can retry sync.\n");
       git(repo, "add", guides[1]);
       const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -500,21 +752,46 @@ describe("targeted accuracy evidence retry", () => {
       expect(prepare.status, prepare.stderr).toBe(0);
       const [initial] = pendingClaims(root);
       expect(initial.testHints).toContainEqual({ source: owner, tests: [assertion.path] });
-      expect(JSON.stringify(initial)).not.toContain(assertion.quote);
+      expect(JSON.stringify(initial)).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false|pendingOrder|export type/i);
+      expect(initial.readFirst).toEqual([
+        { path: owner, testHints: [assertion.path], lines: [{ ref: "C1-rule1", line: 2, text: rule }] },
+        { path: "lib/limits.ts", lines: [{ ref: "C1-rule2", line: 1, text: "if (retry_sync && throttled) return false;" }] },
+        { path: "components/mgr/views/settings.tsx", testHints: ["tests/settings.test.ts"], lines: [{ ref: "C1-ui1", line: 6, text: '{model.canRetrySync && E.btn("Retry sync")}' }] },
+        { path: assertion.path, lines: [{ ref: "C1-test1", line: 3, caseLine: 2, text: `${assertion.quote};` }] },
+      ]);
+      const testReview = [{ path: assertion.path, relevance: "covers", reason: "A warehouse user cannot retry." }];
+      if (pass === "initial") {
+        const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1", "C1-rule1", "C1-test1"], testReview });
+        expect(first.status, first.stderr).toBe(0);
+        expect(first.stdout).toContain("1/1 changes verified, 0 corrections");
+        expect(first.stdout).toContain("1 with test assertions");
+        expect(first.stdout + readFileSync(join(root, "summary"), "utf8")).not.toContain(rule);
+        expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
+        return;
+      }
       const first = reviewGuide(repo, 0);
       expect(first.status, first.stderr).toBe(0);
       const checklist = JSON.stringify(pendingClaims(root));
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
-      expect(change.relatedTests).toEqual(["tests/settings.test.ts"]);
+      expect(change.relatedTests).toEqual([{ path: "tests/settings.test.ts", lines: 1, gap: "assessment" }]);
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
-      expect(change.missing).toContain("missing related test assertion");
-      expect(checklist).not.toContain(assertion.quote);
-      const files: { path: string; lines: { text: string; ref: number }[] }[] = change.readFirst;
+      expect(change.missing).toContain("test relevance not established");
+      expect(change.missing).toContain("missing behavior implementation");
+      expect(checklist).not.toMatch(/unstaged|pendingOrder|outside|retry sync when allowed/);
+      const files: { path: string; lines: { text: string; ref: string }[] }[] = change.readFirst;
+      const check = files.find(file => file.path === assertion.path)!.lines.find(line => line.text === `${assertion.quote};`)!;
       const control = files.find(file => file.path.endsWith(".tsx"))!.lines.find(line => line.text.includes("E.btn"));
-      const condition = files.find(file => file.path === owner)?.lines.find(line => line.text === rule);
-      expect(condition).toBeDefined();
-      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition!.ref], assertion });
+      const conditions = files.filter(file => file.path === owner).flatMap(file => file.lines.filter(line => line.text === rule));
+      expect(conditions).toHaveLength(1);
+      const [condition] = conditions;
+      // The screen only mentions canRetrySync, not this separate snake_case rule.
+      expect(files.find(file => file.path === "lib/limits.ts")?.lines.map(line => line.text))
+        .toEqual(["if (retry_sync && throttled) return false;"]);
+      const refs = files.flatMap(file => file.lines.map(line => line.ref));
+      expect(new Set(refs).size).toBe(refs.length);
+      expect(refs.length).toBeLessThanOrEqual(10);
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [control!.ref, condition.ref, check.ref], testReview });
       expect(last.status, last.stderr).toBe(0);
       expect(last.stdout).toContain("1 with test assertions");
       expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
@@ -553,6 +830,9 @@ describe("targeted accuracy evidence retry", () => {
       ]);
       const retry = reviewGuide(repo, 0, "", { retry: true });
       expect(retry.stderr).toContain("incomplete after retry");
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+        .toEqual([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6, 7], [2, 3, 4], [5, 6, 7]]);
+      expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(false);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -609,16 +889,16 @@ describe("targeted accuracy evidence retry", () => {
         if (gap === "unsupported") {
           expect(remaining[0].readFirst).toEqual([
             { path: "components/mgr/views/settings.tsx", lines: [
-              { ref: 1, line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: 2, line: 2, text: '{E.nav("Sale channels")}' },
+              { ref: "C2-ui1", line: 1, text: "<h2>Sales and fulfillment</h2>" }, { ref: "C2-ui2", line: 2, text: '{E.nav("Sale channels")}' },
             ] },
-            { path: "lib/channels.ts", lines: [{ ref: 3, line: 1, text: "export const channelName = 'Sale channels';" }] },
+            { path: "lib/channels.ts", lines: [{ ref: "C2-rule1", line: 1, text: "export const channelName = 'Sale channels';" }] },
           ]);
         }
         expect(JSON.stringify(remaining)).not.toMatch(/private|password|not-for-review/);
         writeFileSync(output, "");
         const last = reviewGuide(repo, attempt, outcome === "new correction" ? correction : "", {
           retry: true, ...((blocked || mixed) && problem),
-          refs: gap === "unsupported" && (outcome === "accepted" || outcome === "new correction") ? [1, 3] : undefined,
+          refs: gap === "unsupported" && (outcome === "accepted" || outcome === "new correction") ? ["C2-ui1", "C2-rule1"] : undefined,
         });
         expect(last.status, last.stderr).toBe(blocked ? 1 : 0);
         expect(existsSync(checklist)).toBe(false);
@@ -721,6 +1001,86 @@ describe("documentation validation repairs", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("blocks an oversized initial guide even when whitespace validation fails first", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-size-before-repair-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      writeFileSync(join(repo, guides[1]), "- Step with trailing whitespace  \n".repeat(40));
+      git(repo, "add", guides[1]);
+      const output = join(root, "output");
+      writeFileSync(output, "");
+      const result = spawnSync("bash", ["scripts/validate-docs.sh", "guides", "0"], {
+        cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+      });
+      expect(result.stderr).toContain("Documentation validation failed: Whitespace");
+      expect(result.stderr).toContain("exceeds the 30-claim limit (40)");
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(output, "utf8")).toBe("");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([30, 32])("gives an oversized first repair one chance to shrink, then gates all %i claims", finalCount => {
+    const root = mkdtempSync(join(tmpdir(), "guide-repair-cap-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      const output = join(root, "output");
+      const feedback = join(repo, ".docs-validation.txt");
+      const patch = join(repo, "customer-guide.patch");
+      const event = "schedule";
+      function validate(attempt: number, count: number) {
+        writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) =>
+          `- ${attempt ? "Corrected" : "Original"} step ${i + 1}`).join("\n") + "\n");
+        if (!attempt) git(repo, "add", guides[1]);
+        writeFileSync(output, "");
+        return spawnSync("bash", ["scripts/validate-docs.sh", "guides", String(attempt)], {
+          cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+        });
+      }
+      const initial = validate(0, 25);
+      expect(initial.status, initial.stderr).toBe(0);
+      expect(readFileSync(output, "utf8"), initial.stderr).toContain("review=true");
+      const review = reviewGuide(repo, 0, "Fix the step", { event, correctionId: 1 });
+      expect(review.status, review.stderr).toBe(0);
+      expect(readFileSync(feedback, "utf8")).toContain("25/30 changed claims. Replace in place; at most 5 additional claims");
+      const over = validate(1, 31);
+      expect(over.status, over.stderr).toBe(0);
+      expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+      expect(readFileSync(feedback, "utf8")).toContain("Reduce the changed-claim count by at least 1.");
+      expect(existsSync(join(root, "guide-review.json"))).toBe(false);
+      expect(existsSync(patch)).toBe(false);
+      const final = validate(2, finalCount);
+      if (finalCount > 30) {
+        expect(final.status).not.toBe(0);
+        expect(final.stderr).toContain("exceeds the 30-claim limit (32)");
+        expect(readFileSync(output, "utf8")).toBe("");
+        expect(existsSync(patch)).toBe(false);
+      } else {
+        expect(final.status, final.stderr).toBe(0);
+        expect(pendingClaims(root)).toHaveLength(30);
+        expect(existsSync(patch)).toBe(false);
+        const verified = reviewGuide(repo, 2, "", { event });
+        expect(verified.status, verified.stderr).toBe(0);
+        expect(verified.stdout).toContain("30/30 changes verified, 0 corrections");
+        expect(readFileSync(patch, "utf8")).toContain("Corrected step 30");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("requires a real guide edit and fresh evidence for previously unresolved passages after a mixed review", () => {
     const root = mkdtempSync(join(tmpdir(), "mixed-review-"));

@@ -43,6 +43,7 @@ export function summary(rows) {
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
     '', '| Benchmark | Score |', '|---|---|',
     `| Benchmark recall | ${meter(hits, attempts)} |`,
+    `| Correct classification among hits | ${meter(sum('correctRule'), hits)} |`,
     `| Correct severity among hits | ${meter(sum('correctSeverity'), hits)} |`,
     `| Scored precision | ${meter(hits, hits + alarms)} |`,
     '', '<details><summary>Trial results and scoring details</summary>', '',
@@ -51,7 +52,12 @@ export function summary(rows) {
     '', '| Case | Expected | Trial 1 | Trial 2 | Trial 3 | Hits |', '|---|---|---|---|---|---|',
   ];
   for (const { name, severity, scores } of defects.sort((a, b) => a.severity.localeCompare(b.severity))) {
-    const cells = scores.map(score => score ? score.results[0].actual ?? 'Missed' : 'Incomplete');
+    const cells = scores.map(score => {
+      if (!score) return 'Incomplete';
+      const result = score.results[0];
+      if (!result.detected) return 'Missed';
+      return result.ruleMatches ? result.actual : `${result.actual} (rule mismatch)`;
+    });
     lines.push(`| ${name} | ${severity} | ${cells.join(' | ')} | ${rate(scores.filter(s => s?.detected).length, scores.filter(Boolean).length)} |`);
   }
   for (const { name, control, scores } of rows) {
@@ -68,8 +74,16 @@ export function summary(rows) {
   for (const score of completed) {
     for (const [level, count] of Object.entries(score.restricted)) withheld[level] = (withheld[level] ?? 0) + count;
   }
-  if (Object.keys(withheld).length) lines.push('', `Withheld from scoring: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`);
-  lines.push('', 'Only verified C3 findings count. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
+  if (Object.keys(withheld).length) {
+    const total = Object.values(withheld).reduce((sum, n) => sum + n, 0);
+    const flagged = completed.reduce((sum, score) => sum + (score.flagged ?? 0), 0);
+    lines.push('', `Restricted reports: ${Object.keys(withheld).sort().map(level => `${level}: ${withheld[level]}`).join(' · ')}`,
+      `Extra verified hits from private scoring: **${completed.filter(s => s.privateHit).length}**`);
+    if (completed.every(s => s.flagged !== undefined)) {
+      lines.push(`Flagged by reviewers: **${flagged}** · Restricted by policy alone: **${total - flagged}**`);
+    }
+  }
+  lines.push('', 'Only confirmed C3 findings with the required citations count. Rule and severity are graded separately on those hits. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
   return lines.join('\n');
 }
 

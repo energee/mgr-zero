@@ -429,11 +429,9 @@ and `bun audit --prod --json` during dependency and release reviews.
 
 The owner-approved #1667 overrides pin `fast-uri` 3.1.9,
 `systeminformation` 5.33.16, and `follow-redirects` 1.16.2 within their parents'
-compatible ranges, alongside the existing KaTeX pin. After the redirect patch
-on 2026-11-01, the full audit exits 1 for development-tooling `deepmerge` and
-`minimatch`; the production audit exits 0 with `{}`. This is not an
-advisory-free or release-ready claim. Exact prerequisites, pin review policy,
-and the declined hosted-install gate are in the
+compatible ranges, alongside the existing KaTeX pin. Audit results are specific
+to a lockfile and advisory database. Record fresh results for each release.
+Exact prerequisites, pin review policy, and the declined hosted-install gate are in the
 [release checklist](docs/operations/release-checklist.md#dependency-hygiene--2026-10-30-1667).
 
 `agent-browser` 0.39.1's

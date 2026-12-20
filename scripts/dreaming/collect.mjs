@@ -154,6 +154,38 @@ function syntax(path, source) {
   return { imports, functions, structures };
 }
 
+function resolveImports(path, specifiers, known, alias) {
+  const paths = [];
+  for (const specifier of specifiers) {
+    const aliased = typeof alias === 'string' && alias.length && specifier.startsWith(alias);
+    if (!specifier.startsWith('.') && !aliased) continue;
+    const base = posix.normalize(aliased ? specifier.slice(alias.length) : posix.join(posix.dirname(path), specifier));
+    const stem = /\.[cm]?js$/.test(base) ? base.replace(/\.[cm]?js$/, '') : base;
+    const resolved = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'].flatMap((extension) => [stem + extension, `${base}/index${extension}`])]
+      .find((candidate) => known.has(candidate));
+    if (resolved) paths.push(resolved);
+  }
+  return paths;
+}
+
+// Traverse only explicitly approved edges. Read the full importer even if its
+// calibration excerpt starts after the imports. Never follow the working tree.
+export function replayDependencies(root, approved, alias, known, read) {
+  const remaining = new Set(approved.map(safePrefix));
+  if (remaining.has(root) || remaining.size !== approved.length) throw new Error('Duplicate replay dependency');
+  const sources = new Map();
+  const queue = [root];
+  for (const path of queue) {
+    const body = read(path);
+    if (path !== root) sources.set(path, body);
+    for (const dependency of resolveImports(path, syntax(path, body).imports, known, alias)) {
+      if (remaining.delete(dependency)) queue.push(dependency);
+    }
+  }
+  if (remaining.size) throw new Error(`Unreachable replay dependencies: ${[...remaining].join(', ')}`);
+  return sources;
+}
+
 function readBlobs(git, entries) {
   if (!entries.length) return new Map();
   const output = git(['cat-file', '--batch'], { input: entries.map((entry) => entry.object).join('\n') + '\n', encoding: null });
@@ -242,15 +274,7 @@ export function collect({ profile, coverage = {}, records = [], production, date
   const structures = new Map();
   for (const [path, source] of sources) {
     const parsed = syntax(path, source);
-    for (const specifier of parsed.imports) {
-      const aliased = typeof profile.alias === 'string' && profile.alias.length && specifier.startsWith(profile.alias);
-      if (!specifier.startsWith('.') && !aliased) continue;
-      const base = posix.normalize(aliased ? specifier.slice(profile.alias.length) : posix.join(posix.dirname(path), specifier));
-      const stem = /\.[cm]?js$/.test(base) ? base.replace(/\.[cm]?js$/, '') : base;
-      const resolved = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'].flatMap((extension) => [stem + extension, `${base}/index${extension}`])]
-        .find((candidate) => known.has(candidate));
-      if (resolved) imports.push({ from: path, to: resolved });
-    }
+    for (const to of resolveImports(path, parsed.imports, known, profile.alias)) imports.push({ from: path, to });
     for (const [items, index] of [[parsed.functions, groups], [parsed.structures, structures]]) {
       for (const item of items) {
         if (!index.has(item.hash)) index.set(item.hash, []);

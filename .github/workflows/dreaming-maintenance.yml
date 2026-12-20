@@ -33,6 +33,7 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      answers: ${{ steps.plan.outputs.answers }}
       date: ${{ steps.plan.outputs.date }}
       metrics: ${{ steps.plan.outputs.metrics }}
       production: ${{ steps.plan.outputs.production }}
@@ -83,7 +84,14 @@ jobs:
           HAS_RECIPIENT: ${{ vars.DREAMING_TRIAGE_PUBLIC_KEY != '' }}
         run: |
           if [[ "$CALIBRATION" == true ]]; then
+            # Check the trusted arithmetic fixture, never SQL from a historical checkout.
+            node scripts/dreaming/corpus.mjs probe > "$RUNNER_TEMP/numeric.sql"
+            if [[ -s "$RUNNER_TEMP/numeric.sql" ]]; then
+              pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/numeric.sql"
+            fi
             matrix=$(node scripts/dreaming/corpus.mjs matrix)
+            answers=$(node scripts/dreaming/corpus.mjs answers "$RUNNER_TEMP/answers")
+            echo "answers=$answers" >> "$GITHUB_OUTPUT"
           else
             if [[ "$HAS_RECIPIENT" != true ]]; then echo 'Set DREAMING_TRIAGE_PUBLIC_KEY first'; exit 1; fi
             pin="$RUNNER_TEMP/rotation/inputs"
@@ -190,6 +198,8 @@ jobs:
         with: *review
       - name: Seal restricted evidence outside the retry loop
         env:
+          # Never set this on the job, the matrix or either model step.
+          CALIBRATION_ANSWER: ${{ env.CALIBRATION == 'true' && toJSON(fromJSON(needs.assignments.outputs.answers)[matrix.scenario]) || '' }}
           DREAMING_TRIAGE_PUBLIC_KEY: ${{ env.CALIBRATION == 'false' && vars.DREAMING_TRIAGE_PUBLIC_KEY || '' }}
           DREAMING_PRIVATE_DECISIONS: ${{ env.CALIBRATION == 'false' && secrets.DREAMING_PRIVATE_DECISIONS || '' }}
           DREAMING_PRIVATE_MATCH_KEY: ${{ env.CALIBRATION == 'false' && secrets.DREAMING_PRIVATE_MATCH_KEY || '' }}
