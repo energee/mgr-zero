@@ -130,15 +130,16 @@ Ties rotate by workflow run number. Daily runs rotate across the entire
 severity-ordered queue so one unresolved task doesn't block lower-priority
 work. The complete findings stay in the
 private artifact for issue reporting and daily triage, even if the draft
-fails. No issue closes automatically. Manual and scheduled drafts target
-20 changed claims, leaving room for corrections under the 30-claim limit.
-**Guide draft** reports the actual count. Drafts between 21 and 30 still
-get a full review. Factual repair feedback gives the current count,
+fails. No issue closes automatically. Manual and scheduled drafts must fit
+within 20 changed claims before accuracy review. **Guide draft** reports
+the count. A draft of 21–30 goes back for consolidation within the existing
+two writer repairs. A validation fix does not raise the limit. Only a verified
+factual correction unlocks up to 30 claims. Factual repair feedback gives the current count,
 remaining space and the affected guide line when available. If the first
 repair exceeds the limit, the writer gets the exact overage and current
 line ranges changed by that repair, largest increases first. It can use
-its last repair to shorten those passages without dropping conditions. An oversized
-initial or final draft stops before accuracy review. The workflow never
+its last repair to shorten those passages without dropping conditions. An initial
+draft over 30 or a final attempt over its limit stops before review. The workflow never
 publishes a truncated task. Merge-triggered drafts stay scoped to
 their originating PR. The rolling guide PR keeps previous verified edits.
 
@@ -281,8 +282,12 @@ corrections per attempt. A verified change can still be incorrect. Publication
 requires every change to be verified and no corrections outstanding across
 the pass and its retries. An incomplete verdict or unsupported citation
 gets up to two read-only retries per proposal. Only unresolved claims
-repeat. The second retry reviews at most three claims at a time. Its private
-read plan lists each outstanding test file once, with 300-line read offsets
+repeat. Each retry requires a separate structured decision and a reason for
+every assigned claim and test file. An inconclusive decision blocks approval.
+The second retry isolates each claim still missing an implementation or test
+assertion citation. The reviewer traces the enforcing rule or reads the case
+through the asserted outcome. Other claims run in groups of up to three.
+The private read plan lists each outstanding test file once, with 300-line read offsets
 and the claim IDs that need it. A file read can serve several claims in the
 same call. Each claim still needs its own assessment and reason for every
 assigned file, even if another test already proves the behavior. The final
