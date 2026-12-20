@@ -22,7 +22,7 @@ const brand = (
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     // theme disabled: app/layout.tsx's boot script and components/mgr/theme-toggle.tsx own the .dark class
-    <RootProvider theme={{ enabled: false }} search={{ preload: false }}>
+    <RootProvider theme={{ enabled: false }}>
       <DocsLayout
         // Developer pages stay reachable by link, not from the sidebar (#1517).
         tree={staffSidebar(source.getPageTree())}
