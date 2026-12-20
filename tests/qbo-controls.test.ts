@@ -4,16 +4,55 @@ import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toInvoiceListRow } from "@/lib/mgr/invoices-view";
 import { QboMappingView } from "@/components/mgr/views/qbo-mapping";
+import { QboInvoiceActions } from "@/app/(app)/settings/accounting/qbo-controls";
+import type { QboPushResult } from "@/lib/mgr/qbo-ui";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn() }));
+const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn(), run: vi.fn(), warning: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: harness.refresh }) }));
+vi.mock("sonner", () => ({ toast: { warning: harness.warning } }));
+vi.mock("@/lib/commands/use-command-form", () => ({
+  useCommandAction: () => ({ run: harness.run, busy: false, error: null, setError: vi.fn() }),
+  useCommandForm: () => ({ open: false, setOpen: vi.fn(), submit: vi.fn(), submitting: false, error: null }),
+}));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   useId: () => "qbo-mapping",
   useState: (initial: unknown) => [harness.values.length ? harness.values.shift() : typeof initial === "function" ? initial() : initial, harness.setState],
 }));
-beforeEach(() => { harness.values = []; harness.setState.mockClear(); });
+beforeEach(() => {
+  harness.values = [];
+  harness.setState.mockClear();
+  harness.run.mockReset();
+  harness.warning.mockClear();
+  harness.refresh.mockClear();
+});
 
 describe("QuickBooks control boundaries", () => {
+  it.each(["invoice", "credit_memo"] as const)("shows a durable %s push warning at the command-result boundary", async kind => {
+    const result: QboPushResult = { pushId: "saved-push", status: "pushed", remoteId: "remote",
+      taxWarning: "Review this saved tax result in QuickBooks." };
+    harness.run.mockImplementation(async (_command, _input, onSuccess) => { onSuccess(result); return true; });
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind, actions: ["retry"] });
+    controls.props.push.onConfirm("retry");
+    expect(harness.run).toHaveBeenCalledWith("push_invoice_to_qbo",
+      { invoiceId: "invoice", newAttemptReason: undefined, salesTax: undefined }, expect.any(Function), { target: "invoice" });
+    expect(harness.warning).toHaveBeenCalledExactlyOnceWith(result.taxWarning, { duration: Infinity, closeButton: true });
+    await vi.waitFor(() => expect(harness.setState).toHaveBeenCalledWith(null));
+    expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not show a review warning for a successful result without one", async () => {
+    harness.run.mockImplementation(async (_command, _input, onSuccess) => {
+      onSuccess({ status: "pushed", remoteId: "remote" } satisfies QboPushResult);
+      return true;
+    });
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry"] });
+    controls.props.push.onConfirm("retry");
+    await vi.waitFor(() => expect(harness.setState).toHaveBeenCalledWith(null));
+    expect(harness.warning).not.toHaveBeenCalled();
+    expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
   it("requires a separate company-wide confirmation before saving Beer Sales", () => {
     const save = vi.fn();
     const props = {

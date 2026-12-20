@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { oauthState, sha256 } from "@/lib/hash";
 import { canRun, CommandError, UncertainCommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
-import type { QboInvoiceTax } from "@/lib/mgr/qbo-ui";
+import type { QboInvoiceTax, QboPushResult } from "@/lib/mgr/qbo-ui";
 import { consumeAdmission } from "@/lib/commands/admission";
 import {
   beginQboInvoiceSync,
@@ -123,6 +123,7 @@ export type QboPushStart = {
   mayPost?: boolean;
   alreadyPushed?: boolean;
   alreadyFinished?: boolean;
+  taxWarning?: string;
   error?: string;
 };
 
@@ -610,7 +611,7 @@ export async function pushInvoiceToQbo(
   client: QboOAuthClient,
   newAttemptReason?: "corrected" | "remote_deleted",
   salesTax?: { realmId: string; customerRef: string; code: string },
-) {
+): Promise<QboPushResult> {
   if (!hasAnyRole(ctx.roles, ["admin", "sales"])) {
     throw new CommandError("permission denied: QuickBooks push requires admin or sales", 403, "permission_denied");
   }
@@ -618,11 +619,11 @@ export async function pushInvoiceToQbo(
     p_brewery: ctx.breweryId, p_invoice: invoiceId,
     p_new_attempt_reason: newAttemptReason ?? null, p_request_id: requestId, p_sales_tax: salesTax,
   })) as QboPushStart;
-  if (start.alreadyFinished && start.status === "pushed" && start.remoteId && start.pushId) {
-    return { pushId: start.pushId, status: "pushed" as const, remoteId: start.remoteId };
-  }
-  if (start.alreadyPushed && start.status === "pushed" && start.remoteId) {
-    return { status: "pushed" as const, remoteId: start.remoteId };
+  if ((start.alreadyFinished || start.alreadyPushed) && start.status === "pushed" && start.remoteId) {
+    return {
+      ...(start.pushId && { pushId: start.pushId }), status: "pushed", remoteId: start.remoteId,
+      ...(start.taxWarning && { taxWarning: start.taxWarning }),
+    };
   }
   if (start.alreadyFinished && start.status === "push_failed") {
     throw new CommandError(start.error ?? "QuickBooks rejected the invoice; fix the mapping and choose corrected", 400);
@@ -709,16 +710,10 @@ export async function pushInvoiceToQbo(
   }
   // A different tax result still belongs to the created document. Link it
   // before warning staff so a review can never turn into a second invoice.
-  const result = await finishQboPush(ctx, {
+  return finishQboPush(ctx, {
     pushId: start.pushId, finishRequestId: start.finishRequestId, status: "pushed",
     remoteId: created.remoteId, error: null, response: created.response,
   });
-  const body = JSON.parse(start.requestBody) as { TxnTaxDetail?: { TxnTaxCodeRef?: { value: string } } };
-  const requested = body.TxnTaxDetail?.TxnTaxCodeRef?.value;
-  if (requested && (requested !== created.taxCode || created.response.TotalTax === 0)) {
-    return { ...result, taxWarning: "QuickBooks created the document but did not confirm the expected sales tax. Review the rate and amount in QuickBooks before sending." };
-  }
-  return result;
 }
 
 type ReceiptBillStart = {
@@ -897,7 +892,8 @@ function qboTransactionResult(entity: unknown) {
   const tax = asObject(row.TxnTaxDetail);
   if (tax && typeof tax.TotalTax === "number" && Number.isFinite(tax.TotalTax)) safe.TotalTax = tax.TotalTax;
   const taxCode = asObject(tax?.TxnTaxCodeRef)?.value;
-  return { ok: true as const, remoteId: row.Id, response: safe, ...(typeof taxCode === "string" ? { taxCode } : {}) };
+  safe.TaxCode = typeof taxCode === "string" ? taxCode : null;
+  return { ok: true as const, remoteId: row.Id, response: safe };
 }
 
 export class QboOAuthClient {

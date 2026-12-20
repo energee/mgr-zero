@@ -7,6 +7,7 @@ import { docNo } from "./doc-no";
 import { byBrand, lineLabel, type BrandedSku } from "./brand-lines";
 import { money } from "./money";
 import { invoiceCurrentTotalCents } from "./invoice-state";
+import { creditMemoSummaryRows } from "./invoice-view";
 import { buyerInvoicePayment, buyerInvoiceState, type BuyerInvoiceState } from "./commerce-workflow";
 
 export type PortalInvoiceLineView = {
@@ -25,6 +26,8 @@ export type PortalInvoiceViewModel = {
   backHref?: string;
   title: string;
   total: string;
+  /** Provider refund tax and other changes reconciling a credit's frozen lines to its total. */
+  creditSummary: { label: string; value: string }[];
   /** Current known outstanding balance, distinct from the invoice's gross total. */
   balanceDue?: string;
   due?: string;
@@ -76,6 +79,8 @@ export type PortalInvoiceSnapshot = {
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;
+    /** Exposed by portal_invoice_rows and selected by portal_invoice. */
+    qbo_tax_cents?: number | null;
     qbo_accountant_drift?: boolean;
     written_off_at?: string | null;
     total_cents: number;
@@ -99,10 +104,14 @@ export type PortalInvoiceSnapshot = {
 export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backHref }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
   const credit = invoice.kind === "credit_memo";
   const { state, payable } = buyerInvoicePayment(invoice);
+  const totalCents = invoiceCurrentTotalCents(invoice, invoice.total_cents);
   return {
     backHref,
     title: docNo(credit ? "CM" : "INV", invoice.invoice_no, credit ? "Credit memo" : "Invoice"),
-    total: money(invoiceCurrentTotalCents(invoice, invoice.total_cents)),
+    total: money(totalCents),
+    creditSummary: credit && invoice.qbo_total_cents != null
+      ? creditMemoSummaryRows(lines.reduce((sum, line) => sum + line.amount_cents, 0), totalCents, invoice.qbo_tax_cents)
+      : [],
     balanceDue: (state === "unpaid" || state === "review") && invoice.qbo_balance_cents != null ? money(invoice.qbo_balance_cents) : undefined,
     due: (state === "unpaid" || state === "review") && invoice.due_on ? formatDate(invoice.due_on) : undefined,
     // Legacy paid_at may be an invoice edit or sync confirmation, not settlement.
