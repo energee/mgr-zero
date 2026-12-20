@@ -89,6 +89,14 @@ jobs:
             if [[ -s "$RUNNER_TEMP/numeric.sql" ]]; then
               pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/numeric.sql"
             fi
+            node scripts/dreaming/corpus.mjs rpc > "$RUNNER_TEMP/products"
+            if [[ -s "$RUNNER_TEMP/products" ]]; then
+              # Same PostgREST release as the Supabase CLI in bun.lock.
+              curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v16.7/postgrest-v16.7-linux-static-x86-64.tar.xz -o "$RUNNER_TEMP/rest.tar.xz"
+              echo "c1c292f547fba55bf42f1328124d317f56116242382375ed069eee0d9216805e  $RUNNER_TEMP/rest.tar.xz" | sha256sum -c -
+              tar -xJf "$RUNNER_TEMP/rest.tar.xz" -C "$RUNNER_TEMP"
+              pg_virtualenv bash scripts/dreaming/check-rpc.sh "$RUNNER_TEMP/postgrest" "$RUNNER_TEMP/products"
+            fi
             matrix=$(node scripts/dreaming/corpus.mjs matrix)
             answers=$(node scripts/dreaming/corpus.mjs answers "$RUNNER_TEMP/answers")
             echo "answers=$answers" >> "$GITHUB_OUTPUT"

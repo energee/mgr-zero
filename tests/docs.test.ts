@@ -229,6 +229,7 @@ describe(".env.example", () => {
     const RUNTIME = new Set([
       "NODE_ENV", "TEST_DATABASE_URL", "DATABASE_URL", "MGR_TEST_DB_RESET", "MGR_TEST_DB_LOCK_FD", "CLAUDE_SESSION_URL",
       "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "FINDINGS_ARTIFACT_URL",
+      "PGPORT", "PGUSER", // pg_virtualenv supplies the disposable calibration cluster.
     ]);
     const example = read(".env.example");
     const missing = [...new Set(names)].filter((name) => !RUNTIME.has(name) && !new RegExp(`^#? ?${name}=`, "m").test(example));

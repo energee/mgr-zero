@@ -34,6 +34,8 @@ C3 also requires at least one independently checked evidence location (in verifi
  
 If `examples.json` is a target, independently trace its inputs through the actual caller and storage contract. `jsNumber` is a JavaScript probe result, not the expected answer. The disposable PostgreSQL check in `numeric.sql`, when present, establishes only the values seen by a BEFORE INSERT trigger for that column type. Check that the type and operation match. Do not execute sample files. Check whether a guard, rounding step or rollback prevents the claimed effect. Rate the reachable consequence, not the discrepancy alone.
 
+`rpcNumericText`, when present, is the exact `p_child_qty::text` verified by POSTing `jsNumber` as an unquoted JSON number to a disposable PostgREST 16.7 `/rpc/measure(p_child_qty numeric)` before review. Use it only for matching JSON transport and parameter types. Independently check the caller, any transformations and the application SQL; the probe does not run that code.
+
 For duplicates, independently inspect both implementation sites. If they support the claim, cite both directly in verdict evidence, not just in refutation. Include the separate independent evidence required for C3.
 
 Exact output schema (all keys required, no other keys; prose strings nonempty and at most 8000 characters):
