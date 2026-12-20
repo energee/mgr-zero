@@ -2,9 +2,8 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { areas, categories, severity } from "./documentation-health.config";
 import { excerpt } from "./dreaming/collect.mjs";
-import { auditTranscript, citationPath, takeExecution } from "./guide-audit";
+import { auditTranscript, citationPath, finding, takeExecution } from "./guide-audit";
 
 const checklist = ".docs-agent-history.json";
 const source = /^(?:app\/\((?:app|portal)\)\/|app\/api\/|components\/mgr\/|lib\/).+\.tsx?$/;
@@ -55,10 +54,6 @@ export function historySample(now: number) {
   });
 }
 
-const finding = z.object({
-  category: z.enum([...categories.keys()].filter(key => key !== "workflow")), area: z.enum([...areas.keys()]),
-  severity: z.enum(severity.map((_, index) => `P${index}`)), detail: z.string(),
-});
 function review(commits: string[]) {
   return z.object({ reviews: z.array(z.object({
     commit: z.enum(commits), source: z.string(), document: z.string(), task: z.string(),

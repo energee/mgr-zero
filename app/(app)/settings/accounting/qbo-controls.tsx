@@ -9,7 +9,7 @@ import { QboMappingView, QboMappingSheetView, type QboMappingKind, type QboPicke
 import { InvoiceAccountingActionsView } from "@/components/mgr/views/invoice-accounting";
 import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-form";
 import type { QboSyncStatus } from "@/lib/mgr/accounting-view";
-import { qboMappingVersion, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
+import { qboMappingVersion, type QboInvoiceAction, type QboInvoiceTax, type QboPushResult, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
 import { toast } from "sonner";
 
 export function QboConnectionAction({ configured, reconnect = false }: { configured: boolean; reconnect?: boolean }) {
@@ -136,7 +136,7 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions }: { 
     const rates = preview?.rates;
     const salesTax = rates && { realmId: rates.realmId, customerRef: rates.customerRef, code };
     const ok = await commandAction.run("push_invoice_to_qbo", { ...input(action), salesTax }, data => {
-      const { taxWarning } = data as { taxWarning?: string };
+      const { taxWarning } = data as QboPushResult;
       if (taxWarning) toast.warning(taxWarning, { duration: Infinity, closeButton: true });
     }, { target: invoiceId });
     if (ok) setPendingPush(null);

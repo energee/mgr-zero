@@ -2,16 +2,16 @@
 // logs in, adds a sku to the cart, submits an order, and sees it on the
 // orders list. Seeds its own brewery/customer via the admin client (same
 // pattern as tests/commands-portal.test.ts); not part of the vitest suite
-// or CI — run with `bun run test:e2e` against a running `bunx supabase
-// start` + `.env.local`.
+// or CI — run with `bun run test:e2e` against the isolated local test stack
+// (API 54351, database 54352) set up by scripts/test-db.sh.
 //
 // Drives the browser with `agent-browser` (Vercel's browser automation
 // CLI, https://www.npmjs.com/package/agent-browser) instead of Playwright.
 // Chrome-only: agent-browser's bundled Chrome is the sole engine tried on a
 // normal run. Lightpanda is NOT attempted — its `fill`/`type` don't reliably
 // drive React's controlled-input state here (the DOM value updates but the
-// qty state gating the Submit button never does — see the `submitState`
-// assertion below), so trying it first was pure latency (Lightpanda currently cannot drive React controlled inputs (checked 2026-08-31)).
+// qty state gating Review order never does), so trying it first was pure
+// latency (Lightpanda currently cannot drive React controlled inputs (checked 2026-08-31)).
 //
 // The engine list is still a loop, so re-testing a newer lightpanda nightly
 // is `E2E_ENGINES=lightpanda,chrome bun run test:e2e`: each engine gets a
@@ -20,16 +20,15 @@
 // engine that satisfied every assertion is printed.
 //
 // Starts its own `next dev` on port 3100 (not 3000, so it never collides
-// with another worktree's dev server checked out from the same repo) if
-// one isn't already answering there, and stops it again — on both success
-// and failure/interruption.
+// with another worktree's dev server checked out from the same repo).
+// Refuses an occupied port or nonlocal test credentials before seeding,
+// and stops its own app/browser on success, failure or interruption.
+import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { loadEnv } from "vite";
-
-// agent-browser doesn't read .env.local itself; reuse the same loader
-// vitest.config.mts uses so tests-e2e's seeding via tests/helpers.ts sees
-// NEXT_PUBLIC_SUPABASE_URL etc., and so the spawned `next dev` inherits it.
-Object.assign(process.env, loadEnv("", process.cwd(), ""));
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { isUuid } from "../lib/uuid";
+import { resolveTestEnv } from "../scripts/test-env.mjs";
 
 const PORT = 3100;
 const BASE_URL = `http://localhost:${PORT}`;
@@ -84,73 +83,120 @@ function closeSession(session: string) {
   }
 }
 
-/** Seeds a brewery/warehouse/product/sku/price-list/customer/ship-to/inventory + a customer-portal login, mirroring the old Playwright spec's beforeAll. */
+async function assertPortAvailable() {
+  const server = createServer();
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  server.once("error", () => reject(new Error(`Port ${PORT} is occupied; refusing to reuse an unknown app`)));
+  server.listen(PORT, () => server.close(error => error ? reject(error) : resolve()));
+  await promise;
+}
+
 async function seed() {
-  const { admin, makeBrewery, makeStaffCtx, makeCustomerUser, priceSku, seedCatalog, seedCustomer, seedLocation } = await import("../tests/helpers");
+  // These modules bind their Supabase clients at import time, after main pins the test environment.
+  const { makeBrewery, makeStaffCtx, makeCustomerUser, priceSku, seedCatalog, seedCustomer, seedLocation } = await import("../tests/helpers");
   const { runCommand } = await import("../lib/commands/registry");
   await import("../lib/commands/all");
 
   const b = await makeBrewery();
   const staff = await makeStaffCtx(b.id, "admin");
-  const catalog = await seedCatalog(b.id, { sku: "IPA case" });
+  const catalog = await seedCatalog(b.id, { sku: "IPA case", format: "24-can case" });
   const location = await seedLocation(b.id);
   const customer = await seedCustomer(b.id);
   await priceSku(b.id, { saleChannelId: customer.saleChannelId, brandId: catalog.brandId, formatId: catalog.formatId, cents: 3600 });
-  await admin.from("breweries").update({ portal_fulfillment_location_id: location.id }).eq("id", b.id);
+  await runCommand("set_portal_fulfillment_source", { locationId: location.id }, staff);
   await runCommand("record_movement", {
     skuId: catalog.skuId, locationId: location.id, binId: location.binId,
     qty: 100, type: "opening_balance",
   }, staff);
   const custUser = await makeCustomerUser(customer.customerId);
-  return { customerEmail: custUser.email, skuName: "IPA case" };
+  return { customerEmail: custUser.email };
 }
 
-/** Drives the full login → shop → submit → orders flow on `session`/`engine`, throwing on the first failed step or failed assertion. */
-function runFlow(session: string, engine: Engine, customerEmail: string, skuName: string) {
+/** Drives the real buyer controls; eval only reads the rendered DOM for assertions. */
+function runFlow(session: string, engine: Engine, customerEmail: string) {
   ab(session, ["open", `${BASE_URL}/login`], engine);
-  ab(session, ["find", "label", "Email", "fill", customerEmail]);
-  ab(session, ["find", "label", "Password", "fill", "test-password-1"]);
-  ab(session, ["find", "role", "button", "click", "--name", "Sign in"]);
+  ab(session, ["find", "label", "Email", "fill", customerEmail, "--exact"]);
+  ab(session, ["find", "label", "Password", "fill", "test-password-1", "--exact"]);
+  ab(session, ["find", "role", "button", "click", "--name", "Sign in", "--exact"]);
   ab(session, ["wait", "--url", "**/portal"]);
-  ab(session, ["wait", "--text", "Order"]);
 
-  const catalogRow = ab(session, ["get", "text", "body"]) as { text: string };
-  if (!catalogRow.text.includes(skuName)) {
-    throw new Error(`catalog row missing seeded sku "${skuName}": ${JSON.stringify(catalogRow)}`);
-  }
+  const quantityLabel = "IPA 24-can case";
+  ab(session, ["wait", `input[aria-label="${quantityLabel}"]`]);
+  const catalog = ab(session, ["get", "text", `[data-row]:has(input[aria-label="${quantityLabel}"])`]) as { text: string };
+  assert(catalog.text.includes("24-can case") && catalog.text.includes("$36.00"),
+    `Catalog missing the seeded package or its price: ${catalog.text}`);
+  assertReviewEnabled(session, false);
 
-  ab(session, ["find", "label", `Quantity — IPA · ${skuName}`, "fill", "2"]);
+  ab(session, ["find", "label", quantityLabel, "fill", "2", "--exact"]);
+  const quantity = ab(session, ["get", "value", `input[aria-label="${quantityLabel}"]`]) as { value: string };
+  assert.equal(quantity.value, "2", "Catalog quantity did not retain the buyer's input");
+  assertReviewEnabled(session, true);
 
-  // Real assertion, not just "the click didn't error": confirm the cart's
-  // React state actually picked up the qty fill and ship-to selection
-  // (Review order is disabled until both are set) before clicking it — this
-  // is what catches Lightpanda's fill not propagating to React, instead of
-  // discovering it 25s later via a `wait --url` timeout.
-  const submitState = ab(session, [
-    "eval",
-    "(() => { const b = Array.from(document.querySelectorAll('button')).find(x => x.textContent.trim() === 'Review order'); return b ? !b.disabled : null; })()",
-  ]) as { result: boolean | null };
-  if (submitState.result !== true) {
-    throw new Error(`Review order button still disabled after filling qty + ship-to (cart state didn't update): ${JSON.stringify(submitState)}`);
-  }
+  // Removing the only line must gate review again, not leave a stale cart.
+  ab(session, ["find", "label", quantityLabel, "fill", "0", "--exact"]);
+  assertReviewEnabled(session, false);
+  ab(session, ["find", "label", quantityLabel, "fill", "2", "--exact"]);
+  assertReviewEnabled(session, true);
 
-  ab(session, ["find", "role", "button", "click", "--name", "Review order"]);
-  ab(session, ["wait", "--text", "Submit order"]);
-  ab(session, ["find", "role", "button", "click", "--name", "Submit order"]);
+  ab(session, ["find", "role", "button", "click", "--name", "Review order", "--exact"]);
+  ab(session, ["wait", '[role="dialog"]']);
+  const reviewQuantity = ab(session, ["get", "value", '[role="dialog"] input[aria-label="IPA · 24-can case quantity"]']) as { value: string };
+  assert.equal(reviewQuantity.value, "2", "Review must quote the actual two-unit cart");
+  const review = ab(session, ["get", "text", '[role="dialog"]']) as { text: string };
+  assert(review.text.includes("$72.00"), `Review missing the seeded two-unit subtotal: ${review.text}`);
+  assert(review.text.includes("1 Main St"), `Review missing the seeded delivery address: ${review.text}`);
+
+  // Match the accessible action's stable prefix, not its variable amount or
+  // optional "before tax" suffix. The role excludes unrelated page copy.
+  ab(session, ["find", "role", "button", "click", "--name", "Place order ·"]);
   try {
     ab(session, ["wait", "--url", "**/portal/orders/*"]);
   } catch (err) {
     const page = ab(session, ["get", "text", "body"]) as { text: string };
-    throw new Error(`${err instanceof Error ? err.message : String(err)}; page: ${page.text.slice(-1000)}`);
+    throw new Error(`${err instanceof Error ? err.message : String(err)}; page: ${page.text.slice(-1500)}`);
   }
 
-  ab(session, ["find", "role", "link", "click", "--name", "Orders"]);
+  const submitted = ab(session, ["get", "url"]) as { url: string };
+  const orderPath = new URL(submitted.url).pathname;
+  const orderId = orderPath.split("/").at(-1);
+  assert(isUuid(orderId) && orderPath === `/portal/orders/${orderId}`, `Submission did not open an order detail: ${submitted.url}`);
+  const heading = ab(session, ["find", "role", "heading", "text", "--name", "ORD-"]) as { text: string };
+  const orderNumber = heading.text.trim();
+  assert.match(orderNumber, /^ORD-\d+$/, "Submitted order must have an assigned order number");
+
+  // The shell has another Order history link. Use the detail's exact
+  // accessible link from its scoped snapshot, not an arbitrary first match.
+  const detail = ab(session, ["snapshot", "-i", "-s", "#main"]) as { snapshot: string };
+  const historyLinks = [...detail.snapshot.matchAll(/^\s*- link "Order history" \[ref=(e\d+)\]/gm)];
+  assert.equal(historyLinks.length, 1, `Order detail must expose its Order history back link: ${detail.snapshot}`);
+  ab(session, ["click", `@${historyLinks[0][1]}`]);
   ab(session, ["wait", "--url", "**/portal/orders"]);
+  ab(session, ["wait", `a[href="${orderPath}"]`]);
+  const history = ab(session, [
+    "eval",
+    `(() => {
+      const links = Array.from(document.querySelectorAll(${JSON.stringify(`#main a[href="${orderPath}"]`)}));
+      return links.map(link => ({
+        title: link.querySelector('[data-slot="item-title"]')?.textContent.trim(),
+        detail: link.querySelector('[data-slot="item-description"]')?.textContent.trim(),
+      }));
+    })()`,
+  ]) as { result: { title: string; detail: string }[] };
+  assert.equal(history.result.length, 1, `History must link exactly once to submitted order ${orderPath}: ${JSON.stringify(history)}`);
+  assert.equal(history.result[0].title, orderNumber, "History must show the submitted order number on its own row");
+  assert.match(history.result[0].detail, /^Placed(?: ·|$)/, `Submitted order ${orderNumber} has the wrong history status`);
+  console.log(`[test:e2e] verified ${orderNumber} (${orderId}) in Order history: ${history.result[0].detail}`);
+}
 
-  const orderRow = ab(session, ["get", "text", "body"]) as { text: string };
-  if (!orderRow.text.includes("Placed")) {
-    throw new Error(`orders list did not show "Placed": ${JSON.stringify(orderRow)}`);
-  }
+function assertReviewEnabled(session: string, expected: boolean) {
+  const state = ab(session, [
+    "eval",
+    `Array.from(document.querySelectorAll('button'))
+      .filter(button => button.textContent.trim() === 'Review order')
+      .map(button => !button.disabled)`,
+  ]) as { result: boolean[] };
+  assert(state.result.length > 0 && state.result.every(enabled => enabled === expected),
+    `Review order must be ${expected ? "enabled for the two-unit cart and default ship-to" : "disabled for an empty cart"}: ${JSON.stringify(state)}`);
 }
 
 async function isServerUp(): Promise<boolean> {
@@ -162,9 +208,10 @@ async function isServerUp(): Promise<boolean> {
   }
 }
 
-async function waitForServer(timeoutMs = 60000) {
+async function waitForServer(child: ChildProcess, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
+    assert(child.exitCode === null && child.signalCode === null, "Owned next dev exited before becoming ready");
     if (await isServerUp()) return;
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -174,13 +221,10 @@ async function waitForServer(timeoutMs = 60000) {
 function startDevServer(): ChildProcess {
   // detached so the process group (bun + the `next` it spawns) can be
   // killed together via a negative pid, instead of leaking `next`'s child.
-  const child = spawn("bun", ["run", "dev", "--", "-p", String(PORT)], {
-    stdio: ["ignore", "pipe", "pipe"],
+  return spawn("bun", ["run", "dev", "--", "--hostname", "127.0.0.1", "-p", String(PORT)], {
+    stdio: ["ignore", "inherit", "inherit"],
     detached: true,
   });
-  child.stdout?.on("data", () => {});
-  child.stderr?.on("data", () => {});
-  return child;
 }
 
 function stopDevServer(child: ChildProcess) {
@@ -195,7 +239,9 @@ function stopDevServer(child: ChildProcess) {
 
 async function main() {
   let dev: ChildProcess | null = null;
+  let activeSession: string | null = null;
   const cleanup = () => {
+    if (activeSession) closeSession(activeSession);
     if (dev) stopDevServer(dev);
   };
   process.on("SIGINT", () => {
@@ -211,13 +257,14 @@ async function main() {
   let lastError: unknown = null;
 
   try {
-    if (await isServerUp()) {
-      console.log(`[test:e2e] reusing server already running at ${BASE_URL}`);
-    } else {
-      console.log(`[test:e2e] starting next dev on port ${PORT}...`);
-      dev = startDevServer();
-      await waitForServer();
-    }
+    // Pin both the seed helpers and Next to the disposable stack. Never
+    // accept inherited app credentials, even when CI is set in the shell.
+    const local = existsSync(".env.test.local") ? readFileSync(".env.test.local", "utf8") : undefined;
+    Object.assign(process.env, resolveTestEnv({}, local), { APP_URL: BASE_URL });
+    await assertPortAvailable();
+    console.log(`[test:e2e] starting next dev on port ${PORT}...`);
+    dev = startDevServer();
+    await waitForServer(dev);
 
     // Chrome-only by default: lightpanda's nightly can't drive React
     // controlled inputs yet (checked 2026-08-31), so the attempt is pure overhead. E2E_ENGINES=lightpanda,chrome re-enables
@@ -232,19 +279,21 @@ async function main() {
     for (const engine of engines) {
       console.log(`[test:e2e] trying engine: ${engine}`);
       const session = `${SESSION_PREFIX}-${engine}`;
+      activeSession = session;
       try {
         // Fresh seed per attempt: a partially-completed prior attempt can
         // never leave state (e.g. a submitted order) for this one to trip
         // over or false-positive on.
-        const { customerEmail, skuName } = await seed();
-        runFlow(session, engine, customerEmail, skuName);
+        const { customerEmail } = await seed();
+        runFlow(session, engine, customerEmail);
         passedEngine = engine;
-        closeSession(session);
         break;
       } catch (err) {
         lastError = err;
         console.error(`[test:e2e] ${engine} engine failed: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
         closeSession(session);
+        activeSession = null;
       }
     }
   } finally {

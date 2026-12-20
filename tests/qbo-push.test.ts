@@ -151,7 +151,10 @@ describe("QuickBooks sales tax and shared beer revenue", () => {
       { ...line, kind: "sku", sku_id: f.catalog.skuId, description: "Return", credited_invoice_line_id: sale.data.id, unit_price_cents: 333 },
       { ...line, kind: "one_way_keg_fee", description: "Fee credit", credited_invoice_line_id: fee.data.id, unit_price_cents: 500 },
     ]).throwOnError();
-    await pushInvoiceToQbo(f.ctx, credit.data.id, crypto.randomUUID(), client);
+    const request = crypto.randomUUID();
+    const creditResult = await pushInvoiceToQbo(f.ctx, credit.data.id, request, client);
+    expect(creditResult.taxWarning).toMatch(/Review the rate/);
+    await expect(pushInvoiceToQbo(f.ctx, credit.data.id, request, client)).resolves.toEqual(creditResult);
     expect(sent).toHaveLength(2);
     for (const body of sent) {
       const document = JSON.parse(body);
@@ -255,10 +258,13 @@ describe("QuickBooks sales tax and shared beer revenue", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("links the posted invoice and warns instead of retrying when QuickBooks substitutes a rate", async () => {
-    const f = await pushFixture();
+  it.each([
+    ["invoice", "different"], ["credit_memo", "different"],
+    ["invoice", undefined], ["credit_memo", undefined],
+  ] as const)("links the posted %s and preserves the warning for observed rate %s", async (kind, code) => {
+    const f = await pushFixture(kind);
     const post = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
-      Invoice: { Id: "created", TxnTaxDetail: { TxnTaxCodeRef: { value: "different" }, TotalTax: 0.55 } },
+      [kind === "invoice" ? "Invoice" : "CreditMemo"]: { Id: "created", TxnTaxDetail: { TxnTaxCodeRef: { value: code }, TotalTax: 0.55 } },
     }));
     const client = new QboOAuthClient(config, post);
     vi.spyOn(client, "readTaxRecord").mockImplementation(async (_realm, kind) => {
@@ -267,10 +273,89 @@ describe("QuickBooks sales tax and shared beer revenue", () => {
     });
     vi.spyOn(client, "queryTaxCodes").mockResolvedValue([{ id: "17", name: "County" }]);
     const choice = { realmId: f.realm, customerRef: "customer-42", code: "17" };
-    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client, undefined, choice))
-      .resolves.toMatchObject({ remoteId: "created", status: "pushed", taxWarning: expect.stringMatching(/Review the rate/) });
-    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client)).resolves.toMatchObject({ remoteId: "created" });
+    const request = crypto.randomUUID();
+    const result = await pushInvoiceToQbo(f.ctx, f.invoice.id, request, client, undefined, choice);
+    expect(result).toMatchObject({ remoteId: "created", status: "pushed", taxWarning: expect.stringMatching(/Review the rate/) });
+    expect(JSON.parse(sql(`select response::text from qbo_pushes where invoice_id='${f.invoice.id}'`)[0]))
+      .toEqual({ Id: "created", TotalTax: 0.55, TaxCode: code ?? null });
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, request, client, undefined, choice)).resolves.toEqual(result);
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client)).resolves.toEqual(result);
     expect(post).toHaveBeenCalledOnce();
+  });
+
+  describe.each(["invoice", "credit_memo"] as const)("%s tax result", kind => {
+    it.each([
+      ["direct", "zero"], ["recovered", "zero"],
+      ["direct", "positive"], ["recovered", "positive"],
+      ["direct", "exempt"], ["recovered", "exempt"],
+    ] as const)("preserves the %s %s-tax outcome across completed requests without provider I/O", async (delivery, outcome) => {
+      const f = await pushFixture(kind, "admin");
+      const entity = kind === "invoice" ? "Invoice" : "CreditMemo";
+      let remote: Record<string, unknown> | undefined;
+      const transport = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+        if (init?.method === "GET") return Response.json({ QueryResponse: { [entity]: [remote] } });
+        const body = JSON.parse(String(init?.body));
+        remote = { ...body, Id: "tax-result", TotalAmt: outcome === "positive" ? 10.69 : 9.99,
+          TxnTaxDetail: { ...body.TxnTaxDetail, TotalTax: outcome === "positive" ? 0.70 : 0,
+            TaxLine: [{ privateProviderData: "must not persist" }] }, InvoiceLink: "https://secret" };
+        if (delivery === "recovered") throw new TypeError("lost after create");
+        return Response.json({ [entity]: remote });
+      });
+      const client = new QboOAuthClient(config, transport);
+      vi.spyOn(client, "readTaxRecord").mockImplementation(async (_realm, record) => {
+        if (record === "preferences") return { TaxPrefs: { UsingSalesTax: true } };
+        if (record === "customer") return { Active: true, Taxable: outcome !== "exempt", DefaultTaxCodeRef: { value: "county" } };
+        return { Active: true, Type: "NonInventory", Taxable: true };
+      });
+      const request = crypto.randomUUID();
+      if (delivery === "recovered") {
+        await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, request, client)).rejects.toThrow("unavailable");
+      }
+      const result = await pushInvoiceToQbo(f.ctx, f.invoice.id, request, client);
+      expect(result).toMatchObject({ status: "pushed", remoteId: "tax-result" });
+      if (outcome === "zero") expect(result.taxWarning).toMatch(/Review the rate and amount/);
+      else expect(result.taxWarning).toBeUndefined();
+      const saved = JSON.parse(sql(`select response::text from qbo_pushes where invoice_id='${f.invoice.id}'`)[0]);
+      expect(saved).toEqual({ Id: "tax-result", TotalAmt: outcome === "positive" ? 10.69 : 9.99,
+        TotalTax: outcome === "positive" ? 0.70 : 0, TaxCode: outcome === "exempt" ? null : "county" });
+      expect(sql(`select count(*) from qbo_pushes where invoice_id='${f.invoice.id}'`)).toEqual(["1"]);
+      expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(delivery === "direct" ? ["POST"] : ["POST", "GET"]);
+
+      // Today's totals and mappings are not the result of this saved push.
+      await admin.from("invoices").update({ qbo_tax_cents: outcome === "positive" ? 0 : 70 }).eq("id", f.invoice.id).throwOnError();
+      await admin.from("qbo_connections").update({ qbo_beer_sales_item_id: null }).eq("id", f.connectionId).throwOnError();
+      const noProvider = vi.fn<typeof globalThis.fetch>();
+      const replayClient = new QboOAuthClient(config, noProvider);
+      await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, request, replayClient)).resolves.toEqual(result);
+      const freshRequest = crypto.randomUUID();
+      await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, freshRequest, replayClient)).resolves.toEqual(result);
+      await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, freshRequest, replayClient)).resolves.toEqual(result);
+      await disconnectQbo(f.ctx, f.connectionId, vi.fn().mockResolvedValue(undefined), crypto.randomUUID());
+      await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, request, replayClient)).resolves.toEqual(result);
+      await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, freshRequest, replayClient)).resolves.toEqual(result);
+      expect(noProvider).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([0, 0.70])("uses only retained observations for a pre-existing completed push with %s tax", async tax => {
+    const f = await pushFixture();
+    const request = crypto.randomUUID();
+    const start = await f.ctx.db.rpc("start_qbo_push", {
+      p_brewery: f.brewery.id, p_invoice: f.invoice.id, p_new_attempt_reason: null, p_request_id: request,
+    });
+    expect(start.error).toBeNull();
+    assert(start.data && typeof start.data === "object" && !Array.isArray(start.data));
+    assert(typeof start.data.pushId === "string");
+    // Older success responses retained TotalTax, but not the observed tax code.
+    sql(`update qbo_pushes set status='pushed',qbo_entity_id='legacy-tax',
+      request_body=(request_body::jsonb || '{"TxnTaxDetail":{"TxnTaxCodeRef":{"value":"county"}}}'::jsonb)::text,
+      response='{"Id":"legacy-tax","TotalTax":${tax}}'::jsonb where id='${start.data.pushId}'`);
+    const noProvider = vi.fn<typeof globalThis.fetch>();
+    const result = await pushInvoiceToQbo(f.ctx, f.invoice.id, request, new QboOAuthClient(config, noProvider));
+    expect(result).toMatchObject({ status: "pushed", remoteId: "legacy-tax" });
+    if (tax === 0) expect(result.taxWarning).toMatch(/Review the rate/);
+    else expect(result.taxWarning).toBeUndefined();
+    expect(noProvider).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("requires a destination for automated sales tax (ship-to present: %s)", async hasDestination => {
@@ -380,7 +465,7 @@ describe("QuickBooks durable outbound push", () => {
     expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "GET"]);
     expect(remote).toHaveLength(1);
     const saved = JSON.parse(sql(`select response::text from public.qbo_pushes where invoice_id='${f.invoice.id}'`)[0]);
-    expect(saved).toEqual({ Id: "remote-1", SyncToken: "0", TotalAmt: 9.99, Balance: 9.99, TotalTax: 0 });
+    expect(saved).toEqual({ Id: "remote-1", SyncToken: "0", TotalAmt: 9.99, Balance: 9.99, TotalTax: 0, TaxCode: null });
     expect(sql(`select status || ':' || qbo_entity_id from public.qbo_pushes where invoice_id='${f.invoice.id}'`))
       .toEqual(["pushed:remote-1"]);
   });

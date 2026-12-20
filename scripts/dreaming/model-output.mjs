@@ -35,10 +35,15 @@ const findings = array(object({
   evidence, fix: text, risk: text, acceptance: text, sensitive,
 }));
 const verdicts = array(object({
-  finding: integer, verdict: { ...text, enum: Object.keys(outcomes) },
-  severity: { ...text, enum: ['P0', 'P1', 'P2', 'P3', 'P4'] },
-  confidence: { ...text, enum: ['C0', 'C1', 'C2', 'C3'] }, sensitive, evidence,
-  refutation: object({ attempt: text, ...(!indexed && !live && { outcome: { ...text, enum: Object.values(outcomes) } }), reason: text, evidence }),
+  finding: integer, evidence,
+  refutation: object({ attempt: text, ...(!indexed && !live && { outcome: { ...text, enum: Object.values(outcomes) } }), evidence,
+    reason: { ...text, description: 'Trace the guard and observed result. State what was disproved or what remains unproven.' } }),
+  verdict: { ...text, enum: Object.keys(outcomes) },
+  confidence: { ...text, enum: ['C0', 'C1', 'C2', 'C3'],
+    description: 'C3 requires independent source proof and a failed refutation. A material gap caps confidence at C2.' },
+  severity: { ...text, enum: ['P0', 'P1', 'P2', 'P3', 'P4'],
+    description: 'First supported level in verify.md. Later recovery does not prevent a broken core guarantee.' },
+  sensitive,
 }));
 
 console.log(`investigation=${JSON.stringify(object({ ...envelope, findings }))}`);
