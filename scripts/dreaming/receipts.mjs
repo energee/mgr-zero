@@ -38,7 +38,7 @@ function sameText(actual, expected) {
     withoutFinalNewline(newlines(actual)) === withoutFinalNewline(expected);
 }
 
-function textRange(text, source, request) {
+export function textRange(text, source, request) {
   if (typeof text !== 'string') return null;
   const start = request.start;
   const count = Math.min(request.limit ?? source.lines.length, source.lines.length - start);
@@ -85,7 +85,7 @@ function sdkRange(metadata, root, request, source) {
   return sameText(file.content, source.lines.slice(request.start, end).join('\n')) ? [request.start, end] : null;
 }
 
-function complete(ranges, count) {
+export function complete(ranges, count) {
   let end = 0;
   for (const [start, next] of ranges.sort((left, right) => left[0] - right[0])) {
     if (start > end) return false;

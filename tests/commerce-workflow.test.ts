@@ -41,6 +41,18 @@ describe("invoice workflow decisions", () => {
     expect(toInvoiceViewProps(pending).paymentBalanceCents).toBeNull();
   });
 
+  it("blocks payment, not the amount due or write-off, when QuickBooks has a linked credit push", () => {
+    const snapshot = { ...staffSnapshot(), localCreditCents: 7600 };
+    snapshot.invoice.has_qbo_credit_push = true;
+    const decision = commerceWorkflow("get_invoice", snapshot);
+    expect(decision?.actions).toContainEqual({ command: "record_invoice_payment", label: "Record payment", blockedBy: "credit_memo_push" });
+    expect(decision?.recovery).toMatch(/record its payment in QuickBooks/);
+    expect(decision?.actions).toContainEqual({ command: "write_off_invoice", label: "Write off invoice" });
+    const model = toInvoiceViewProps(snapshot);
+    expect(model).toMatchObject({ paymentBalanceCents: null, hasLocalBalanceDue: true, state: { label: "Unpaid" } });
+    expect(model.summary.settlement).toContainEqual({ label: "Outstanding balance", value: "$539.00", strong: true });
+  });
+
   it("does not use a QuickBooks balance as permission to record a local payment", () => {
     const snapshot = staffSnapshot();
     snapshot.invoice.qbo_invoice_id = "external-invoice";

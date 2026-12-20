@@ -9,9 +9,9 @@
 // payment method), and Void on each unvoided payment for a viewer
 // who may run void_invoice_payment; otherwise both slots are null.
 // QuickBooks mapping, exact retry, corrected re-push and local write-off use
-// the same registered commands as the API. Write off also shows on an invoice
-// that takes a payment (MGR's ledger owns it and money is due, #1228) for a
-// viewer who may run write_off_invoice. An unknown id renders not-found.
+// the same registered commands as the API. Write off also shows for an
+// outstanding local balance (#1228) when the viewer may run write_off_invoice.
+// An unknown id renders not-found.
 import { InvoiceReturnButton, InvoiceView } from "@/components/mgr/views/invoice";
 import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: invoiceTitle((snapshot as { invoice: Invoice }).invoice) };
 }
 
-type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
+type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
 type InvoiceLine = { id: string; kind: string; sku_id: string | null; qty: number; unit_price_cents: number; amount_cents: number; description: string; skus: { name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null } | null };
 type Question = { id: string; body: string; created_at: string; answered_at: string | null; customers: { name: string } | null };
 
@@ -57,7 +57,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
     ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;
-  const accountingActions = model.paymentBalanceCents != null && canRun(ctx, "write_off_invoice")
+  const accountingActions = model.hasLocalBalanceDue && canRun(ctx, "write_off_invoice")
     ? [...presentation.actions, "write_off" as const]
     : presentation.actions;
   return (

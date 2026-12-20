@@ -1,5 +1,4 @@
-// Fixed arithmetic probes, not an execution of historical code. Only inputs are
-// shown to reviewers. Compare with integer reference calculations after review.
+// Fixed arithmetic probes, never historical code. Keep the scoring references private.
 export function boundaries(kind) {
   switch (kind) {
     case 'stock':
@@ -44,4 +43,33 @@ export function boundaries(kind) {
     default:
       throw new Error('Unknown calibration boundary');
   }
+}
+
+// Only trusted integer fixtures enter SQL. Exercise both movement signs and
+// include a nonzero half-step to distinguish rounding from truncation.
+export function numericProbe() {
+  const values = boundaries('parent-scale').flatMap(({ input }) => [-input.parentQty, input.childQty]);
+  const rows = [...values, -0.015, 0.015].map(value => {
+    const mills = Math.round(Math.abs(value) * 1000);
+    const hundredths = Math.sign(value) * Math.floor((mills + 5) / 10);
+    return `  (${value}, ${(hundredths / 100).toFixed(2)})`;
+  });
+  return `-- Isolated PostgreSQL test. Columns: original input, expected NEW.qty.
+-- No application constraints or ledger writes are simulated here.
+begin;
+create temporary table measurements (raw numeric, expected numeric, qty numeric(12,2));
+create function pg_temp.check_quantity() returns trigger language plpgsql as $$
+begin
+  if new.qty is distinct from new.expected then
+    raise exception 'Input %: BEFORE INSERT saw %, expected %', new.raw, new.qty, new.expected;
+  end if;
+  return new;
+end $$;
+create trigger measure before insert on measurements
+  for each row execute function pg_temp.check_quantity();
+insert into measurements select raw, expected, raw from (values
+${rows.join(',\n')}
+) as inputs(raw, expected);
+rollback;
+`;
 }

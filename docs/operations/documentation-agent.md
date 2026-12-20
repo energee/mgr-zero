@@ -103,9 +103,9 @@ stable to retain this bookmark across title changes.
   and recovery. The API writer documents caller workflows. Human PRs into
   `dev` trigger both unless the body contains `DOCS: none` or `API: none`
   respectively. Bot merges do not start another writing cycle.
-- **Daily at 11:17 UTC:** each writer works through open P0–P3 `Docs gap`
-  tickets in priority order. The API writer handles API issues. The guide
-  writer handles the others. Empty queues do not spend a model run.
+- **Daily at 11:17 UTC:** the backlog reads open P0–P3 `Docs gap` tickets
+  in priority order. The API writer handles API issues. The guide writer
+  takes one task from the remaining queue. Empty queues skip the writer.
   The read-only backlog job needs Issues, Actions and Contents read access.
   It passes only ticket identifiers, categories, areas, severity and matching
   observations from the latest linked findings artifact. If the artifact
@@ -114,14 +114,33 @@ stable to retain this bookmark across title changes.
   `doc-findings` or `api-findings` artifact. Daily triage does not refile
   findings or close tickets.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
-  even on unchanged `dev`. The guide writer splits the dashboard inventory
+  even on unchanged `dev`. The read-only guide audit splits the inventory
   into six passes. Sales checks customers, pricing and orders. Fulfillment
   checks picking, deliveries and invoices in a separate pass. Stock,
-  production, administration and the portal follow. They share one proposal.
-  Only the last pass integrates new documents.
+  production, administration and the portal follow. Each area reports
+  findings without editing the guides. A separate writer handles one task
+  and checks the chooser and newly added documents.
   Run either full pass now with **Actions → documentation agent** or
   **http api agent → Run workflow**, on `dev`. Rebuilding the dashboard
   alone does not write documentation.
+
+**Guide proposal** in the run summary shows how many actionable observations
+were available. A full audit picks one task at the highest active severity.
+Ties rotate by workflow run number. Daily runs rotate across the entire
+severity-ordered queue so one unresolved task doesn't block lower-priority
+work. The complete findings stay in the
+private artifact for issue reporting and daily triage, even if the draft
+fails. No issue closes automatically. Manual and scheduled drafts target
+20 changed claims, leaving room for corrections under the 30-claim limit.
+**Guide draft** reports the actual count. Drafts between 21 and 30 still
+get a full review. Factual repair feedback gives the current count,
+remaining space and the affected guide line when available. If the first
+repair exceeds the limit, the writer gets the exact overage and current
+line ranges changed by that repair, largest increases first. It can use
+its last repair to shorten those passages without dropping conditions. An oversized
+initial or final draft stops before accuracy review. The workflow never
+publishes a truncated task. Merge-triggered drafts stay scoped to
+their originating PR. The rolling guide PR keeps previous verified edits.
 
 Each manual or weekly guide audit also checks older changes. The sample
 rotates on Monday UTC. It skips the most recent eight days as of Monday,
@@ -196,8 +215,14 @@ checks. If a call times out, fails or returns a malformed review, the
 verifier discards that response and tries the same batch once more in a
 fresh session. Completed batches do not repeat. This also applies during
 a citation retry or after a repair. A second failure blocks publication.
-Startup, authentication, billing, rate-limit, signal and unexpected-tool
-failures stop immediately.
+Startup, authentication, billing, rate-limit and signal failures stop immediately.
+
+A request for a tool outside the reviewer's permissions is not evidence
+that the tool ran. The reviewer ignores the request only when a matching
+error confirms the CLI denied it or the tool was unavailable. A successful
+call, missing result or ambiguous rejection blocks publication immediately.
+The summary names common built-in tools and groups other names as MCP or
+unknown. Only successful reads can supply source evidence.
 
 Check the run summary or the verification log for **Guide review round**.
 It identifies the pass, batch, call, failure category and whether the batch
@@ -221,37 +246,69 @@ flags missing data, permission differences and configuration combinations.
 A contradictory result requires a correction. An inconclusive result can't
 approve a claim.
 
-The reviewer also reads relevant application tests. When a tracked test
-imports the cited screen or logic directly, the reviewer must quote a
-matching test assertion as well as the implementation. Before the first
-review, the checklist suggests tests linked to the guide section through
-its pages and their imports. Hints are not evidence. The retry also lists
-tests for the sources the reviewer cited. The summary separates newly
-verified behavior claims with test
-assertions from those without a direct test match. A match does not mean
-every edge case is tested. The reviewer still judges relevance.
+A test that imports a screen or rule may exercise a different behavior.
+The reviewer compares the scenario, action and assertion to each claim.
+A matching test needs an explanation and an actual assertion from that
+file. **Missing related test assertion** means the reviewer identified a
+covering test but did not cite its assertion. **Test relevance not
+established** means the evidence is insufficient to decide.
+
+The summary distinguishes verified behavior with test assertions, behavior
+not exercised by the reviewed direct tests, and behavior with no direct
+test match. The second category requires a full read of every candidate
+matching its staged contents and a reason for each mismatch. Within one
+review call, consecutive or overlapping reads can cover a large test file.
+Each range must match its requested position. Gaps, denied reads and stale
+lines do not count. The retry checklist gives the file length and identifies
+missing assessments, incomplete reads and missing assertions. A missing
+direct test does not rule out indirect coverage. All three categories still need
+rendering, implementation and counterexample evidence.
+
+The checklist links a guide section to its pages and the components they
+import. It can find a control by a shared field name even when the label
+comes from a different file. The reviewer cites the rendering separately
+from the enforcing rule. Navigation requires both the origin and the control.
+
+For each claim the initial review suggests up to four implementation lines,
+two rendering lines and two assertions. Each suggested screen or rule lists
+its direct tests. If an assertion is generic, the case title can help locate
+it. The reviewer reads from the start of the case to check what the assertion
+actually proves. Neither a title nor a suggested path counts as evidence.
+Retries also follow fields in previously cited code back to the mapped views.
 
 Check **Guide accuracy** in the run summary for verified changes and
-corrections per attempt. An incomplete verdict or unsupported citation gets
-one read-only retry for just the affected claims. Even with matching
-citations, an incomplete claim needs a fresh verdict. Other verified
-claims keep their results. Retrying a failed batch does not spend this
-citation retry or a writer repair. The summary identifies each gap by number and
-lists the missing evidence, not the source or reviewer text. The private
-retry checklist includes short excerpts from tracked implementation files
-around matching lines. When a behavior claim has only screen evidence, the
+corrections per attempt. A verified change can still be incorrect. Publication
+requires every change to be verified and no corrections outstanding across
+the pass and its retries. An incomplete verdict or unsupported citation
+gets up to two read-only retries per proposal. Only unresolved claims
+repeat. The second retry reviews at most three claims at a time. It reports
+newly verified changes separately, then **Guide accuracy retry** reports
+the combined result. Neither retry spends a writer repair. Retrying a
+failed reviewer call is separate from both budgets.
+The summary identifies each gap by number and lists the missing evidence,
+not the source or reviewer text. **Guide test gaps** counts affected claims
+once per reason, even if several tests lack the same evidence. Counts can
+overlap. Missing or duplicate assessments and blank reasons need a fresh
+test decision. Unread, partial or mismatched reads do not establish coverage
+of the staged file. An unavailable staged file cannot establish absence.
+A missing assertion means the reviewer identified a covering test but did
+not cite its assertion. Paths stay in the private checklist.
+
+The private retry checklist adds excerpts
+around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
 retry also looks for matching fields and states in TypeScript files imported
 by that screen. These are leads. The reviewer must still cite the rule that
 enforces the behavior as well as the screen. The reviewer selects a supplied
-line by its reference number or reads the source directly.
+line by its claim-specific reference or reads the source directly.
+For example, `C7-ui1`, `C7-rule1` and `C7-test1` identify the first screen,
+implementation and test excerpts for claim 7 in the current checklist.
 The verifier checks the returned checklist against its private copy and
 looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-A second incomplete verdict or evidence failure blocks that proposal.
-The retry does not spend a writer repair. If the review also confirmed a
+Unresolved evidence after both retries blocks publication. If the review also confirmed a
 factual error, the writer can still correct it within the existing repair
 limit. The writer never receives tentative corrections for unresolved
 passages. Without a confirmed error the run stops.

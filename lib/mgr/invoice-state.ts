@@ -45,8 +45,8 @@ type LedgerInvoice = {
  *  (#1045, docs/plans/invoice-local-payments.md): an invoice QuickBooks never
  *  identified, with no pending push, never pushed to any company, and not
  *  marked paid outside the ledger, as a historical import is. A closure by
- *  payments or linked credits remains ledger-owned.
- *  record_invoice_payment refuses the same invoices. */
+ *  payments or linked credits remains ledger-owned. A push of a linked
+ *  credit blocks new payments without changing the sale's balance owner. */
 export function invoiceLedgerOwnsBalance(invoice: LedgerInvoice): boolean {
   return invoice.kind === "invoice"
     && invoice.qbo_invoice_id == null
@@ -66,13 +66,17 @@ export function invoiceBalanceCents(invoice: LedgerInvoice, totalCents: number):
   return invoice.qbo_balance_cents ?? null;
 }
 
-type StaffInvoice = LedgerInvoice & Parameters<typeof invoiceCurrentState>[0] & { qbo_cash_collected_cents?: number };
+type StaffInvoice = LedgerInvoice & Parameters<typeof invoiceCurrentState>[0] & {
+  qbo_cash_collected_cents?: number;
+  has_qbo_credit_push: boolean;
+};
 
 export type InvoiceSettlement = {
   current: InvoiceCurrentState;
   state: InvoiceCurrentState | "credit_memo" | "credit_balance" | "settled" | "no_payment_due" | "partially_paid";
   ledgerOwned: boolean;
   balance: number | null;
+  hasLocalBalanceDue: boolean;
   paymentBalanceCents: number | null;
 };
 
@@ -95,16 +99,18 @@ export function invoiceSettlement(invoice: StaffInvoice, total: number): Invoice
   const ledgerOwned = invoiceLedgerOwnsBalance(invoice);
   const balance = ledgerOwned ? ledgerBalance(invoice, total) : invoice.qbo_balance_cents ?? null;
   const state = settlementState(invoice, current, total, ledgerOwned, balance);
-  const paymentBalanceCents = ledgerOwned && !invoice.written_off_at && invoice.paid_at == null
-    && balance != null && balance > 0 ? balance : null;
-  return { current, state, ledgerOwned, balance, paymentBalanceCents };
+  const hasLocalBalanceDue = ledgerOwned && !invoice.written_off_at && invoice.paid_at == null
+    && balance != null && balance > 0;
+  const paymentBalanceCents = hasLocalBalanceDue && !invoice.has_qbo_credit_push ? balance : null;
+  return { current, state, ledgerOwned, balance, hasLocalBalanceDue, paymentBalanceCents };
 }
 
+/** QuickBooks totals are positive document amounts; MGR credits are signed.
+ * A known provider zero wins too. Without a provider total, keep the frozen lines. */
 export function invoiceCurrentTotalCents(
   invoice: { kind: "invoice" | "credit_memo"; qbo_total_cents?: number | null },
   localTotalCents: number,
 ) {
-  return invoice.kind === "invoice" && invoice.qbo_total_cents != null
-    ? invoice.qbo_total_cents
-    : localTotalCents;
+  if (invoice.qbo_total_cents == null) return localTotalCents;
+  return invoice.kind === "credit_memo" ? 0 - invoice.qbo_total_cents : invoice.qbo_total_cents;
 }
