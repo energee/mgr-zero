@@ -34,6 +34,13 @@ export function confirmOrder(stock: { onHand: number; reserved: number }, units:
 `,
 };
 
+// The preflight checks these exact decimal strings over HTTP before any reviews.
+function childProducts() {
+  return boundaries('child-product').map(({ input, probe }) => ({
+    ...input, jsNumber: probe, rpcNumericText: JSON.stringify(probe),
+  }));
+}
+
 const config = '.github/dreaming-calibration.json';
 export const scenarios = [
   { name: 'Reservation arithmetic', path: 'orders.ts', lines: [3], rules: ['CON-001', 'DUP-002', 'CON-005'], severity: 'P1', boundary: 'stock' },
@@ -91,9 +98,8 @@ export function prepare(dir, index) {
     if (!scenario.control && !lines) throw new Error('Missing replay answer');
   }
   if (boundary) {
-    const rows = boundaries(boundary);
-    const showNumber = boundary === 'child-product' || boundary === 'line-cents';
-    const examples = rows.map(({ input, probe }) => showNumber ? { ...input, jsNumber: probe } : input);
+    const examples = boundary === 'child-product' ? childProducts()
+      : boundaries(boundary).map(({ input, probe }) => boundary === 'line-cents' ? { ...input, jsNumber: probe } : input);
     files['examples.json'] = JSON.stringify(examples, null, 2) + '\n';
     if (boundary === 'parent-scale') {
       if (Object.hasOwn(files, 'numeric.sql')) throw new Error('Reserved probe path: numeric.sql');
@@ -124,6 +130,10 @@ export function snapshot(dir, files) {
 if (import.meta.main) {
   if (process.argv[2] === 'probe') {
     if (scenarios.some(row => row.boundary === 'parent-scale')) process.stdout.write(numericProbe());
+  } else if (process.argv[2] === 'rpc') {
+    if (scenarios.some(row => row.boundary === 'child-product')) {
+      for (const row of childProducts()) console.log(row.rpcNumericText);
+    }
   } else if (process.argv[2] === 'matrix') {
     console.log(JSON.stringify({ scenario: scenarios.map((_, i) => i), trial: trials }));
   } else if (process.argv[2] === 'answers') {
