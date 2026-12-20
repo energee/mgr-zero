@@ -55,7 +55,12 @@ it("credits alternate classifications only for the same verified producer and co
     expect(evaluate(key, [match])).toMatchObject({ detected: 1, correctSeverity: 1, unmatched: 0 });
     expect(privateScore(key, plan.head, [{ ...match, sensitive: true }]).hit).toBe("P2");
   }
-  for (const change of [{ rule: "CON-002" }, { evidence: [consumer, { ...filter, line: 30 }] }, { evidence: [filter] }]) {
+  const wrongRule = { ...claim, rule: "CON-002" };
+  expect(evaluate(key, [wrongRule])).toMatchObject({ detected: 1, correctRule: 0, correctSeverity: 1, unmatched: 0 });
+  expect(evaluate(key, [wrongRule, { ...claim, severity: "P1" }])).toMatchObject({
+    detected: 1, correctRule: 0, correctSeverity: 1, unmatched: 1,
+  });
+  for (const change of [{ evidence: [consumer, { ...filter, line: 30 }] }, { evidence: [filter] }]) {
     const unrelated = { ...claim, ...change };
     expect(evaluate(key, [unrelated])).toMatchObject({ detected: 0, unmatched: 1 });
     expect(privateScore(key, plan.head, [{ ...unrelated, sensitive: true }]).hit).toBeNull();
@@ -68,12 +73,20 @@ it("credits only confirmed private evidence for the exact case, never severity c
   const match = { ...finding, sensitive: true, evidence: [...finding.evidence, { path: "b.ts", line: 7 }] };
   const restricted = { P1: 1 };
   expect(() => privateScore(key, "b".repeat(40), [match])).toThrow(/answer mismatch/);
-  for (const change of [{ confidence: "C2" }, { verdict: "refuted" }, { severity: "P0" }, { rule: "CON-001" },
+  for (const change of [{ confidence: "C2" }, { verdict: "refuted" }, { severity: "P0" },
     { paths: ["b.ts"] }, { evidence: finding.evidence }, { sensitive: false }]) {
     expect(privateScore(key, plan.head, [{ ...match, ...change }]).hit).toBeNull();
   }
   const receipt = { ...privateScore(key, plan.head, [match]), flagged: 1 };
-  expect(receipt).toEqual({ hit: "P1", falsePositives: 0, unmatched: 0, flagged: 1 });
+  expect(receipt).toEqual({ hit: "P1", ruleMatches: true, falsePositives: 0, unmatched: 0, flagged: 1 });
+  const mismatch = privateScore(key, plan.head, [{ ...match, rule: "CON-001", severity: "P2" }]);
+  expect(mismatch).toEqual({ hit: "P2", ruleMatches: false, falsePositives: 0, unmatched: 0 });
+  expect(calibrationScore(key, [], { P2: 1 }, { ...mismatch, flagged: 0 })).toMatchObject({
+    detected: 1, correctRule: 0, correctSeverity: 1, privateHit: true,
+  });
+  for (const invalid of [{ ruleMatches: null }, { ruleMatches: "true" }, { hit: null }]) {
+    expect(() => calibrationScore(key, [], restricted, { ...receipt, ...invalid })).toThrow(/Invalid private/);
+  }
   expect(calibrationScore(key, [], restricted, receipt)).toMatchObject({ detected: 1, correctSeverity: 0, privateHit: true });
   expect(calibrationScore(key, [], restricted)).toMatchObject({ detected: 0 });
   expect(() => calibrationScore(key, [], { P2: 1 }, receipt)).toThrow(/Invalid private/);
@@ -105,7 +118,7 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   // A reviewer can identify the exact line and severity but lack proof that the input reaches it.
   const miss = { ...evaluate(key, [{ ...finding, severity: "P2", confidence: "C2" }]), restricted: {} };
   const low = { ...evaluate(key, [{ ...finding, severity: "P3" }]), restricted: {} };
-  const exact = { ...evaluate(key, [{ ...finding, severity: "P2" }]), restricted: {} };
+  const exact = { ...evaluate(key, [{ ...finding, severity: "P2", rule: "CON-001" }]), restricted: {} };
   const text = summary([
     { name: "Amount", severity: "P2", scores: [hit, miss, null] },
     { name: "Tax", severity: "P2", scores: [low, low, exact] },
@@ -113,6 +126,9 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   expect(text).toContain("5/6 trials");
   expect(text).toContain("| Benchmark recall |");
   expect(text).toContain("**80%** · 4/5");
+  expect(text).toContain("**75%** · 3/4");
+  expect(text).toContain("| Tax | P2 | P3 | P3 | P2 (rule mismatch) | 3/3 (100%) |");
+  expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("| Correct classification among hits | — |");
   expect(text).toContain("**25%** · 1/4");
   expect(text).toContain("Underrated **2** · Overrated **1**");
   expect(text).toContain("1/2 cases");
@@ -265,10 +281,11 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     const [answer] = JSON.parse(run(cwd, "corpus.mjs", "answers", join(cwd, "answers")));
     const evidence = { path: "orders.ts", line: 3, quote: "  const available = onHand + reserved;" };
     const claim = { rule: "CON-005", concept: "reservation", paths: ["orders.ts"], title: "Private example",
-      impact: "Wrong total", expected: "Subtract", evidence: [evidence], fix: "Subtract", risk: "Check permissions", acceptance: "No overselling", sensitive: false };
+      impact: "Wrong total", expected: "Subtract", evidence: [evidence, { path: "warehouse.ts", line: 3, quote: "  return onHand - reserved;" }],
+      fix: "Subtract", risk: "Check permissions", acceptance: "No overselling", sensitive: false };
     const verdict = { finding: 0, verdict: "confirmed", severity: "P1", confidence: "C3", sensitive: false, evidence: [evidence],
       refutation: { attempt: "Check stock", outcome: "survives", reason: "Reservation consumes stock",
-        evidence: [{ path: "warehouse.ts", line: 3, quote: "  return onHand - reserved;" }] } };
+        evidence: [{ path: "checkout.ts", line: 8, quote: "  stock.reserved += units;" }] } };
     for (const [file, data] of Object.entries({ plan: JSON.parse(run(sample, "audit.mjs", "plan")),
       investigation: { ...base, findings: [claim] }, verification: { ...base, verdicts: [verdict] } })) {
       writeFileSync(join(sample, `${file}.json`), JSON.stringify(data));
@@ -276,7 +293,7 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     const sealed = execFileSync("node", [join(kit, "audit.mjs"), "bundle"], { cwd: sample, encoding: "utf8",
       env: { ...process.env, CALIBRATION: "true", CALIBRATION_ANSWER: JSON.stringify(answer) } });
     expect(JSON.parse(sealed)).toEqual({ investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] },
-      restricted: { P1: 1 }, alerts: { P1: 1 }, calibration: { hit: "P1", falsePositives: 0, unmatched: 0, flagged: 0 } });
+      restricted: { P1: 1 }, alerts: { P1: 1 }, calibration: { hit: "P1", ruleMatches: true, falsePositives: 0, unmatched: 0, flagged: 0 } });
     writeFileSync(first, sealed);
     const report = run(cwd, "calibration.mjs", cwd);
     expect(report).toContain("| Reservation arithmetic | P1 | P1 | Incomplete | Incomplete | 1/1 (100%) |");

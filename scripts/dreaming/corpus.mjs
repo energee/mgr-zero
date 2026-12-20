@@ -46,7 +46,7 @@ export function prepare(dir, index) {
   const scenario = scenarios[index];
   const { commit, name, path, lines, rules, severity, context = [], boundary } = scenario;
   const files = index === 0 ? { ...stock } : {};
-  const requires = [];
+  const requires = index === 0 ? [{ path: 'warehouse.ts', lines: [3] }] : [];
   let primaryLines = lines;
   if (index !== 0) {
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid replay commit');

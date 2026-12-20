@@ -10,7 +10,7 @@
     "severity": "P2",
     "boundary": "line-cents",
     "context": [
-      { "path": "invoice.ts", "source": "lib/mgr/order-view.ts", "range": [175, 184] },
+      { "path": "invoice.ts", "source": "lib/mgr/order-view.ts", "range": [175, 184], "lines": [182, 183] },
       { "path": "order-cogs.sql", "source": "supabase/migrations/20261013090000_order_cogs.sql", "range": [1, 23] },
       { "path": "order-lines.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1635, 1649] },
       { "path": "movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642] },
@@ -47,7 +47,7 @@
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
-      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 200] }
+      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 200], "lines": [197] }
     ]
   },
   {
@@ -67,7 +67,7 @@
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
       { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 239] },
-      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642] },
+      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642], "lines": [630] },
       { "path": "movement-trigger.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [755, 756] },
       { "path": "movement-volume.sql", "source": "supabase/migrations/20261030032501_preserve_bidirectional_count_correction.sql", "range": [3, 79] },
       { "path": "format-volumes.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [374, 424] }
@@ -90,7 +90,7 @@
       "components/mgr/views/shipment-done.tsx"
     ],
     "context": [
-      { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494] },
+      { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494], "lines": [491] },
       { "path": "ship-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [184, 195] },
       { "path": "order-insert.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1631, 1633] },
       { "path": "document-number.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [219, 227] },
@@ -115,7 +115,7 @@
       { "path": "number-field.tsx", "source": "components/mgr/e.tsx", "range": [377, 388] },
       { "path": "stepper.tsx", "source": "components/mgr/e.tsx", "range": [562, 562] },
       { "path": "quantity-input.tsx", "source": "components/mgr/qty.tsx", "range": [34, 60] },
-      { "path": "schedules.ts", "source": "lib/commands/production.ts", "range": [45, 46] },
+      { "path": "schedules.ts", "source": "lib/commands/production.ts", "range": [45, 46], "lines": [45] },
       { "path": "recipe-version.ts", "source": "lib/commands/production.ts", "range": [105, 112] }
     ]
   },
@@ -130,7 +130,7 @@
     "severity": "P3",
     "boundary": "correction",
     "context": [
-      { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206] },
+      { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206], "lines": [204, 205] },
       { "path": "taproom-page.tsx", "source": "app/(app)/taproom/page.tsx", "range": [73, 75] },
       { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 211] },
       { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
