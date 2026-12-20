@@ -44,12 +44,14 @@ export const trials = [1, 2, 3];
 // Each context inherits its case's commit. Never run historical code or expose the key.
 export function prepare(dir, index) {
   const scenario = scenarios[index];
-  const { commit, name, path, lines, rules, severity, context = [], boundary } = scenario;
+  const { commit, name, path, lines, rules, severity, context = [], boundary, fixture } = scenario;
   const files = index === 0 ? { ...stock } : {};
   const requires = index === 0 ? [{ path: 'warehouse.ts', lines: [3] }] : [];
   let primaryLines = lines;
   if (index !== 0) {
-    if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid replay commit');
+    if (fixture === true) {
+      if (commit || scenario.dependencies) throw new Error('Cannot mix fixtures with historical sources');
+    } else if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid replay commit');
     const blobs = new Map();
     const read = source => {
       if (!blobs.has(source)) blobs.set(source, execFileSync('git', ['show', `${commit}:${source}`], { encoding: 'utf8' }));
@@ -65,11 +67,20 @@ export function prepare(dir, index) {
         files[file] = body;
       }
     }
-    for (const { source, range: [start, end], path: file, lines: keyed } of [scenario, ...context]) {
+    for (const { source, range, path: file, lines: keyed } of [scenario, ...context]) {
       if (!/^[\w-]+\.(?:tsx?|sql)$/.test(file) || Object.hasOwn(files, file)) throw new Error('Invalid replay source');
-      const blob = read(source).split('\n');
-      if (!(start >= 1 && end >= start && end <= blob.length)) throw new Error('Invalid replay range');
-      files[file] = blob.slice(start - 1, end).join('\n') + '\n';
+      let start, end;
+      if (fixture === true) {
+        if (source || range) throw new Error('Fixtures use whole files only');
+        files[file] = readFileSync(join(import.meta.dirname, 'fixtures', file), 'utf8');
+        start = 1;
+        end = files[file].trimEnd().split('\n').length;
+      } else {
+        [start, end] = range;
+        const blob = read(source).split('\n');
+        if (!(start >= 1 && end >= start && end <= blob.length)) throw new Error('Invalid replay range');
+        files[file] = blob.slice(start - 1, end).join('\n') + '\n';
+      }
       if (keyed) {
         if (!keyed.length || !keyed.every(line => Number.isInteger(line) && line >= start && line <= end)) throw new Error('Answer outside replay range');
         const relative = keyed.map(line => line - start + 1);

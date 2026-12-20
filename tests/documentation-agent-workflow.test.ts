@@ -46,12 +46,13 @@ function pendingClaims(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [],
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], event = env.GITHUB_EVENT_NAME,
 }: {
   retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
   correctionId?: number; recoverCitation?: number;
   testReview?: { path: string; relevance: string; reason: string }[];
-  testReads?: string[];
+  testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
+  event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
   const root = resolve(repo, "..");
@@ -92,10 +93,14 @@ if (failing) {
       content: failure === "unavailable" ? "<tool_use_error>Error: No such tool available: Grep</tool_use_error>" : "private-secret" }] } });
   } else if (failure !== "malformed") process.exit(1);
 }
-for (const path of ${JSON.stringify(files)}) {
-  const content = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line).join("\\n");
-  emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id: path, input: { file_path: path } }] } });
-  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: path, content }] } });
+for (const [index, file] of ${JSON.stringify(files)}.entries()) {
+  const { path, offset, limit, denied } = typeof file === "string" ? { path: file } : file;
+  const id = "read-" + index;
+  const start = (offset || 1) - 1;
+  const lines = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line);
+  const content = lines.slice(start, start + (limit ?? lines.length)).join("\\n");
+  emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id, input: { file_path: path, offset, limit } }] } });
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: denied }] } });
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
 const recoverCitation = ${JSON.stringify(recoverCitation)};
@@ -112,7 +117,7 @@ emit({ type: "result", subtype: "success", is_error: false, structured_output: {
 `, { mode: 0o700 });
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
-    cwd: repo, encoding: "utf8", env: { ...env, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
+    cwd: repo, encoding: "utf8", env: { ...env, GITHUB_EVENT_NAME: event, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
 }
@@ -571,7 +576,7 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
-  it.each(["uncovered", "missing citation", "unread", "stale", "no reason", "incomplete inventory"])(
+  it.each(["uncovered", "chunked", "gap", "denied range", "missing citation", "unread", "stale", "no reason", "incomplete inventory"])(
     "distinguishes imported but unrelated tests from missing evidence: %s", scenario => {
       const root = mkdtempSync(join(tmpdir(), "guide-test-relevance-"));
       try {
@@ -585,7 +590,7 @@ describe("targeted accuracy evidence retry", () => {
         writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'import { canRetrySync } from "@/lib/settings";\n{canRetrySync && E.btn("Retry sync")}');
         writeFileSync(join(repo, "lib/settings.ts"), 'export const canRetrySync = role === "admin";');
         const files = ["tests/display.test.ts", "tests/label.test.ts"];
-        for (const file of files) writeFileSync(join(repo, file), 'import { label } from "@/lib/settings";\nexpect(label).toBe("Settings");\n');
+        for (const file of files) writeFileSync(join(repo, file), 'import { label } from "@/lib/settings";\nconst name = label;\nexpect(name).toBe("Settings");\n');
         writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n");
         git(repo, "add", ".");
         const baseline = git(repo, "write-tree");
@@ -601,17 +606,29 @@ describe("targeted accuracy evidence retry", () => {
         }));
         if (scenario === "incomplete inventory") testReview.pop();
         if (scenario === "stale") writeFileSync(join(repo, files[0]), 'expect(label).toBe("Settings");');
+        const ranges = [
+          files[1],
+          { path: files[0], offset: scenario === "gap" ? 3 : 2, limit: 2, denied: scenario === "denied range" },
+          { path: files[0], offset: 0, limit: scenario === "gap" ? 1 : 2 },
+        ];
+        const testReads = ["chunked", "gap", "denied range"].includes(scenario) ? ranges : files;
         const first = reviewGuide(repo, 0, "", {
-          refs: ["C1-ui1", "C1-rule1"], testReview, testReads: scenario === "unread" ? files.slice(1) : files,
+          refs: ["C1-ui1", "C1-rule1"], testReview, testReads: scenario === "unread" ? files.slice(1) : testReads,
         });
         expect(first.status, first.stderr).toBe(0);
         expect(first.stdout + readFileSync(join(root, "summary"), "utf8")).not.toContain("Private:");
-        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(scenario === "uncovered");
-        if (scenario === "uncovered") {
+        const verified = scenario === "uncovered" || scenario === "chunked";
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(verified);
+        if (verified) {
           expect(first.stdout).toContain("0 with test assertions, 1 not exercised by reviewed direct tests");
         } else {
-          expect(pendingClaims(root)[0].missing).toContain(scenario === "missing citation"
+          const [claim] = pendingClaims(root);
+          expect(claim.missing).toContain(scenario === "missing citation"
             ? "missing related test assertion" : "test relevance not established");
+          let gap = "full read";
+          if (scenario === "missing citation") gap = "assertion";
+          if (["incomplete inventory", "no reason"].includes(scenario)) gap = "assessment";
+          expect(claim.relatedTests).toContainEqual({ path: files[scenario === "incomplete inventory" ? 1 : 0], lines: 3, gap });
         }
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -757,7 +774,7 @@ describe("targeted accuracy evidence retry", () => {
       const checklist = JSON.stringify(pendingClaims(root));
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
-      expect(change.relatedTests).toEqual(["tests/settings.test.ts"]);
+      expect(change.relatedTests).toEqual([{ path: "tests/settings.test.ts", lines: 1, gap: "assessment" }]);
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
       expect(change.missing).toContain("test relevance not established");
       expect(change.missing).toContain("missing behavior implementation");
@@ -984,6 +1001,86 @@ describe("documentation validation repairs", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("blocks an oversized initial guide even when whitespace validation fails first", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-size-before-repair-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      writeFileSync(join(repo, guides[1]), "- Step with trailing whitespace  \n".repeat(40));
+      git(repo, "add", guides[1]);
+      const output = join(root, "output");
+      writeFileSync(output, "");
+      const result = spawnSync("bash", ["scripts/validate-docs.sh", "guides", "0"], {
+        cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+      });
+      expect(result.stderr).toContain("Documentation validation failed: Whitespace");
+      expect(result.stderr).toContain("exceeds the 30-claim limit (40)");
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(output, "utf8")).toBe("");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([30, 32])("gives an oversized first repair one chance to shrink, then gates all %i claims", finalCount => {
+    const root = mkdtempSync(join(tmpdir(), "guide-repair-cap-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      const output = join(root, "output");
+      const feedback = join(repo, ".docs-validation.txt");
+      const patch = join(repo, "customer-guide.patch");
+      const event = "schedule";
+      function validate(attempt: number, count: number) {
+        writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) =>
+          `- ${attempt ? "Corrected" : "Original"} step ${i + 1}`).join("\n") + "\n");
+        if (!attempt) git(repo, "add", guides[1]);
+        writeFileSync(output, "");
+        return spawnSync("bash", ["scripts/validate-docs.sh", "guides", String(attempt)], {
+          cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+        });
+      }
+      const initial = validate(0, 25);
+      expect(initial.status, initial.stderr).toBe(0);
+      expect(readFileSync(output, "utf8"), initial.stderr).toContain("review=true");
+      const review = reviewGuide(repo, 0, "Fix the step", { event, correctionId: 1 });
+      expect(review.status, review.stderr).toBe(0);
+      expect(readFileSync(feedback, "utf8")).toContain("25/30 changed claims. Replace in place; at most 5 additional claims");
+      const over = validate(1, 31);
+      expect(over.status, over.stderr).toBe(0);
+      expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+      expect(readFileSync(feedback, "utf8")).toContain("Reduce the changed-claim count by at least 1.");
+      expect(existsSync(join(root, "guide-review.json"))).toBe(false);
+      expect(existsSync(patch)).toBe(false);
+      const final = validate(2, finalCount);
+      if (finalCount > 30) {
+        expect(final.status).not.toBe(0);
+        expect(final.stderr).toContain("exceeds the 30-claim limit (32)");
+        expect(readFileSync(output, "utf8")).toBe("");
+        expect(existsSync(patch)).toBe(false);
+      } else {
+        expect(final.status, final.stderr).toBe(0);
+        expect(pendingClaims(root)).toHaveLength(30);
+        expect(existsSync(patch)).toBe(false);
+        const verified = reviewGuide(repo, 2, "", { event });
+        expect(verified.status, verified.stderr).toBe(0);
+        expect(verified.stdout).toContain("30/30 changes verified, 0 corrections");
+        expect(readFileSync(patch, "utf8")).toContain("Corrected step 30");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("requires a real guide edit and fresh evidence for previously unresolved passages after a mixed review", () => {
     const root = mkdtempSync(join(tmpdir(), "mixed-review-"));

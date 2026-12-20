@@ -91,8 +91,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const [opening] = useState(() => {
     const qty = working?.qty ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, String(l.qty)]));
     const offers = working?.offers ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, l.releaseId ?? ""]));
-    const fill = autoSuggest && !initialFields ? suggestions(qty, offers) : [];
-    return { qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
+    // A kept cart, even an empty one, wins over the digest link. Otherwise a
+    // removed suggestion would return on reload or Back to that link.
+    const fill = autoSuggest && !initialFields && !working ? suggestions(qty, offers) : [];
+    return { prefilled: fill.length > 0, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
   });
   const [qty, setQty] = useState<Record<string, string>>(opening.qty);
   // The offer each line orders from: a release id, or "" for packaged stock.
@@ -103,10 +105,12 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
-  const untouched = useRef({ fields, qty, offers, shipWith });
+  // Digest prefills are working-cart changes too: keep them before navigation,
+  // without requiring a quantity edit or sending any order request.
+  const untouched = useRef(opening.prefilled ? null : { fields, qty, offers, shipWith });
   useEffect(() => {
     // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
-    const edited = fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
+    const edited = !untouched.current || fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
     untouched.current = { fields, qty, offers, shipWith };
     if (!keepWorking || attempt || !edited) return;
     saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);

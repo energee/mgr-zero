@@ -47,7 +47,7 @@ describe("native guide reviewer", () => {
       { type: "assistant", message: { content: [
         { type: "text", text: "Private model reasoning is not evidence" },
         { type: "tool_use", name: "Read", id: "source", input: { file_path: resolve(path), limit: 12 } },
-        { type: "tool_use", name: "Read", id: "full", input: { file_path: resolve("lib/mgr/nav.ts") } },
+        { type: "tool_use", name: "Read", id: "full", input: { file_path: resolve("lib/mgr/nav.ts"), offset: 0 } },
         { type: "tool_use", name: "Read", id: "denied", input: { file_path: resolve(".env.local") } },
         { type: "tool_use", name: "Glob", id: "search", input: { pattern: "**/*.tsx" } },
       ] } },
@@ -66,7 +66,7 @@ describe("native guide reviewer", () => {
 
     const transcript = readReview("Review this batch", schema);
     expect(transcript.successful).toEqual([
-      { path, partial: true, text: "12→Order actions" },
+      { path, partial: true, limit: 12, text: "12→Order actions" },
       { path: "lib/mgr/nav.ts", partial: false, text: "1→Staff navigation" },
     ]);
     expect(transcript.failed).toBe(1);

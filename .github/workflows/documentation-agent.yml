@@ -451,12 +451,15 @@ jobs:
               naming the case and expected outcome. Cite its matching assertion in this claim's
               evidence (test ref or exact quote starting with `expect(`, `assert` or `.toMatcher`).
               A missing citation is NOT a coverage gap. Never substitute a nearby assertion.
-            - If the importing tests only cover different cases, Read EVERY candidate test file
-              in full without offset or limit. Give a "different" entry per path explaining what
-              is tested instead and which boundary is absent. On retry start with relatedTests.
-              A range used to verify a test case does NOT count as a full read. If you find no
-              covering test, re-read each file in full in this pass before declaring it different.
-              If a read is partial or inconclusive, do not claim absence: return incomplete.
+            - If no test covers this claim, inspect EVERY direct candidate, not just the suggested
+              case. Read the full file or consecutive ranges covering lines 1 through EOF in THIS
+              batch. For large files use offset 1, 301, 601, etc. with limit 300. Check for gaps.
+              One complete read per file can serve multiple claims in the batch. Give a separate
+              "different" entry per path for EACH claim, naming what is tested and what is absent.
+              On retry relatedTests lists candidate paths, file lengths and prior evidence gaps:
+              "assessment" needs a unique decision with a reason, "full read" needs all lines,
+              "assertion" needs the actual assertion. Recheck from scratch, including new sources.
+              If the evidence is incomplete or inconclusive, return incomplete.
             - Use [] when there are no direct candidates or for non-behavior claims.
             Both uncovered and tested behavior still need the screen, enforcing rule and concrete
             counterexamples. Tests NEVER replace production evidence.
@@ -498,6 +501,10 @@ jobs:
             For a factual issue, read the cited implementation and rendering components to verify the correction.
             For a test failure, read the failing tests.
             Fix only the listed documentation, following the voice and scope in .agents/agents/documentation-maintainer.md.
+            Correct the affected sentence in place. Do not expand the walkthrough or add examples.
+            Respect the changed-claim budget in the validation feedback. Count separate sentences,
+            steps, table clauses and deletions. For an over-limit repair, remove unnecessary additions
+            or consolidate wording while keeping the factual correction and all necessary qualifications.
             Preserve the proposed task, existing help anchors and unrelated edits. Never change tests, code, settings or validation.
             If a truthful documentation edit cannot fix the failure, leave the files alone.
           claude_args: >-

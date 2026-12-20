@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ins, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
+import { ins, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import type { Report, Filing } from "@/lib/commands/compliance";
 import "@/lib/commands/all";
@@ -31,25 +31,59 @@ async function historicalPackaging(initialBbl = 1, laterBbl = 4, laterOn = "2025
 }
 
 describe("period-end beer in process (#1640)", () => {
-  it("blocks earlier additional turns when a later filing depends on them, but preserves later turns and saved snapshots", async () => {
+  it.each(["2025-09-29", "2025-10-15", "2025-10-31"])("refuses a first brew on %s without changing a filed October or using stock", async brewedOn => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const vessel = await ins("vessels", { brewery_id: brewery.id, name: "Filed first turn", kind: "fermenter", capacity_bbl: 30 });
+    const batch = await runCommand("schedule_batch", { plannedOn: brewedOn, plannedBbl: 10 }, owner) as { id: string };
+    const location = await seedLocation(brewery.id);
+    const materialId = await seedMaterial(brewery.id, { name: "Filed brew malt", category: "malt" });
+    const source = { materialId, locationId: location.id, binId: location.binId };
+    await seedMovement(brewery.id, { ...source, qty: 10, createdBy: owner.userId });
+    const input = { batchId: batch.id, vesselId: vessel.id, brewedOn, initialBbl: 10, actuals: [{ ...source, stage: "mash", qty: 2 }] };
+    const october = { jurisdiction: "TTB", periodStart: "2025-10-01", periodEnd: "2025-10-31" };
+    const filed = await runCommand("file_compliance_report", october, owner) as Filing;
+    expect(filed.figures.inProcess).toBe(0);
+
+    await expect(runCommand("record_brew_day", input, owner)).rejects.toThrow("filed report already depends");
+    expect(sql(`select brewed_on is null,
+      (select count(*) from vessel_occupancies where batch_id='${batch.id}'),
+      (select count(*) from brew_records where batch_id='${batch.id}'),
+      (select count(*) from material_movements where material_id='${materialId}')
+      from batches where id='${batch.id}'`, true)).toEqual(["t|0|0|1"]);
+    expect((await runCommand("generate_compliance_report", october, owner) as Report).figures).toEqual(filed.figures);
+
+    const later = await runCommand("record_brew_day", { ...input, brewedOn: "2025-11-01" }, owner);
+    expect(later).toMatchObject({ record: { turn: 1 }, occupancy: { initial_bbl: 10 } });
+    expect(Number(sql(`select sum(qty) from material_movements where material_id='${materialId}'`, true)[0])).toBe(8);
+    expect((await runCommand("list_compliance_reports", october, owner) as { filings: Filing[] }).filings[0].figures).toEqual(filed.figures);
+  });
+
+  it("blocks earlier additional turns but preserves later turns, successful replays and saved snapshots", async () => {
     const brewery = await makeBrewery();
     const owner = await makeStaffCtx(brewery.id);
     const vessel = await ins("vessels", { brewery_id: brewery.id, name: "Filed dependency", kind: "fermenter", capacity_bbl: 20 });
-    const batch = await runCommand("schedule_batch", { plannedOn: "2025-09-29", plannedBbl: 15 }, owner) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2025-09-29", plannedBbl: 20 }, owner) as { id: string };
     const input = { batchId: batch.id, vesselId: vessel.id, brewedOn: "2025-09-29", initialBbl: 10, actuals: [], confirmEmpty: true };
     const brewExecution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
     const brewed = await runCommand("record_brew_day", input, owner, brewExecution);
+    const secondInput = { ...input, brewedOn: "2025-09-30", initialBbl: 5 };
+    const secondExecution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const second = await runCommand("record_brew_day", secondInput, owner, secondExecution);
     const october = { jurisdiction: "TTB", periodStart: "2025-10-01", periodEnd: "2025-10-31" };
     const filingExecution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
     const filed = await runCommand("file_compliance_report", october, owner, filingExecution) as Filing;
-    expect(filed.figures.inProcess).toBe(10);
-    for (const brewedOn of ["2025-09-30", "2025-10-01", "2025-10-31"]) {
+    expect(filed.figures.inProcess).toBe(15);
+    for (const brewedOn of ["2025-09-30", "2025-10-01", "2025-10-15", "2025-10-31"]) {
       await expect(runCommand("record_brew_day", { ...input, brewedOn, initialBbl: 5 }, owner)).rejects.toThrow("filed report already depends");
     }
     await runCommand("record_brew_day", { ...input, brewedOn: "2025-11-01", initialBbl: 5 }, owner);
     expect((await runCommand("generate_compliance_report", october, owner) as Report).figures).toEqual(filed.figures);
     expect(await runCommand("file_compliance_report", october, owner, filingExecution)).toEqual(filed);
     expect(await runCommand("record_brew_day", input, owner, brewExecution)).toEqual(brewed);
+    expect(await runCommand("record_brew_day", secondInput, owner, secondExecution)).toEqual(second);
+    expect(Number(sql(`select initial_bbl from public.vessel_occupancies where batch_id='${batch.id}'`, true)[0])).toBe(20);
+    expect(sql(`select count(*) from public.brew_records where batch_id='${batch.id}'`, true)).toEqual(["3"]);
     expect((await runCommand("list_compliance_reports", october, owner) as { filings: Filing[] }).filings[0].figures).toEqual(filed.figures);
   });
 

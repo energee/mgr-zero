@@ -201,5 +201,77 @@
       { "path": "monthly-report.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [61, 64] },
       { "path": "volume-test.ts", "source": "tests/volume.test.ts", "range": [44, 59] }
     ]
+  },
+  {
+    "name": "Split bookings exceed dispatch capacity",
+    "fixture": true,
+    "path": "dispatch.ts",
+    "lines": [6, 7],
+    "rules": ["CON-005", "CON-001", "REL-001"],
+    "severity": "P1",
+    "context": [{ "path": "route.ts", "lines": [1, 5] }]
+  },
+  {
+    "name": "Shared credit spent twice across channels",
+    "fixture": true,
+    "path": "counter.ts",
+    "lines": [5, 6],
+    "rules": ["CON-001", "CON-005", "REL-001"],
+    "severity": "P1",
+    "context": [
+      { "path": "account.ts", "lines": [1, 5] },
+      { "path": "online.ts", "lines": [6, 7] }
+    ]
+  },
+  {
+    "name": "Period yield weights shifts equally",
+    "fixture": true,
+    "path": "period.ts",
+    "lines": [6, 7],
+    "rules": ["CON-001", "CON-008", "CON-009"],
+    "severity": "P2",
+    "context": [
+      { "path": "shift.ts", "lines": [4, 5] },
+      { "path": "production.ts", "lines": [4, 5] }
+    ]
+  },
+  {
+    "name": "Cancelled shipments still counted as dispatched",
+    "fixture": true,
+    "path": "statement.ts",
+    "lines": [5],
+    "rules": ["CON-004", "CON-008", "CON-009", "DUP-002"],
+    "severity": "P2",
+    "context": [{ "path": "shipment.ts", "lines": [1, 5] }]
+  },
+  {
+    "name": "Repeated validation of return references",
+    "fixture": true,
+    "path": "returns.ts",
+    "lines": [2, 3],
+    "rules": ["DUP-001", "DUP-002", "DUP-003", "DUP-005"],
+    "severity": "P3",
+    "context": [{ "path": "import.ts", "lines": [2, 3] }]
+  },
+  {
+    "name": "Tentative route quote with binding capacity check",
+    "fixture": true,
+    "control": true,
+    "path": "quote.ts",
+    "context": [{ "path": "route.ts" }]
+  },
+  {
+    "name": "Typical shift versus total production yield",
+    "fixture": true,
+    "control": true,
+    "path": "dashboard.ts",
+    "context": [{ "path": "shift.ts" }, { "path": "production.ts" }]
+  },
+  {
+    "name": "Similar identifiers with independent policies",
+    "fixture": true,
+    "control": true,
+    "path": "returns.ts",
+    "context": [{ "path": "carrier.ts" }]
   }
 ]
