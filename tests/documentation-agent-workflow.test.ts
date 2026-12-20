@@ -44,14 +44,29 @@ function pendingClaims(root: string) {
   return JSON.parse(readFileSync(join(root, "guide-review.json"), "utf8")).changes;
 }
 
+function settingsReviewRepo(root: string) {
+  const repo = join(root, "repo");
+  mkdirSync(join(repo, "content/docs"), { recursive: true });
+  installMdxValidation(repo, "guides");
+  git(repo, "init", "-b", "dev");
+  mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
+  mkdirSync(join(repo, "lib"));
+  writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";');
+  writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'import { canRetrySync } from "@/lib/settings";\n{canRetrySync && E.btn("Retry sync")}');
+  writeFileSync(join(repo, "lib/settings.ts"), 'export const canRetrySync = role === "admin";');
+  writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n");
+  return repo;
+}
+
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], event = env.GITHUB_EVENT_NAME,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, event = env.GITHUB_EVENT_NAME,
 }: {
   retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
   correctionId?: number; recoverCitation?: number;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
+  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -61,9 +76,9 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   const evidence = refs ? refs.filter(ref => !ref.includes("-ui")).map(ref => ({ ref })) : [{ path: source, quote: "<h2>Sales and fulfillment</h2>" }];
   const reviews = pendingClaims(root).map(({ id }: { id: number }) => ({
     id, verdict: id === incompleteId ? "incomplete" : correction && (!correctionId || correctionId === id) ? "incorrect" : "accurate", correction, checks: [],
-    testReview, rendering: refs?.filter(ref => ref.includes("-ui")).map(ref => ({ ref })) ?? [],
-    counterexamples: testReview.length ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
-    evidence: id === badId ? [
+    testReview, rendering: finalTests ? [{ ref: `C${id}-ui1` }] : refs?.filter(ref => ref.includes("-ui")).map(ref => ({ ref })) ?? [],
+    counterexamples: testReview.length || finalTests ? [{ kind: "permissions", scenario: "Operator is not an admin", observed: "No retry control", outcome: "consistent" }] : [],
+    evidence: finalTests ? [{ ref: `C${id}-rule1` }] : id === badId ? [
       { path: source, quote: "private invented heading" },
       { path: source, quote: 'E.nav("Sale channels")' },
       { path: "lib/channels.ts", quote: "channelName" },
@@ -93,7 +108,28 @@ if (failing) {
       content: failure === "unavailable" ? "<tool_use_error>Error: No such tool available: Grep</tool_use_error>" : "private-secret" }] } });
   } else if (failure !== "malformed") process.exit(1);
 }
-for (const [index, file] of ${JSON.stringify(files)}.entries()) {
+const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
+const files = ${JSON.stringify(files)};
+const finalTests = ${JSON.stringify(finalTests)};
+const prompt = finalTests && readFileSync(0, "utf8").trim();
+if (prompt && prompt.endsWith("]")) {
+  const plan = JSON.parse(prompt.split("\\n").at(-1));
+  for (const { path, offsets, claims } of plan) {
+    const covers = path === "tests/retry.test.ts";
+    for (const offset of offsets) {
+      if (finalTests === "skip range" && offset === 301) continue;
+      if (finalTests === "skip covering read" && covers) continue;
+      files.push({ path, offset, limit: 300 });
+    }
+    for (const id of claims) {
+      const row = reviews.find(review => review.id === id);
+      if (finalTests === "omit assessment" && !covers && id === 2) continue;
+      row.testReview.push({ path, relevance: covers ? "covers" : "different", reason: covers ? "Admin can retry sync" : "Only checks the label" });
+      if (covers) row.evidence.push({ ref: "C" + id + "-test1" });
+    }
+  }
+}
+for (const [index, file] of files.entries()) {
   const { path, offset, limit, denied } = typeof file === "string" ? { path: file } : file;
   const id = "read-" + index;
   const start = (offset || 1) - 1;
@@ -102,7 +138,6 @@ for (const [index, file] of ${JSON.stringify(files)}.entries()) {
   emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id, input: { file_path: path, offset, limit } }] } });
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: denied }] } });
 }
-const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
 const recoverCitation = ${JSON.stringify(recoverCitation)};
 if (recoverCitation && ids.includes(recoverCitation) && !require("node:fs").existsSync("../citation-gap")) {
   appendFileSync("../citation-gap", "retry");
@@ -584,18 +619,9 @@ describe("targeted accuracy evidence retry", () => {
   ] as const)("distinguishes imported but unrelated tests from missing evidence: %s", (scenario, gap) => {
       const root = mkdtempSync(join(tmpdir(), "guide-test-relevance-"));
       try {
-        const repo = join(root, "repo");
-        mkdirSync(join(repo, "content/docs"), { recursive: true });
-        installMdxValidation(repo, "guides");
-        git(repo, "init", "-b", "dev");
-        mkdirSync(join(repo, "app/(app)/settings"), { recursive: true });
-        mkdirSync(join(repo, "lib"));
-        writeFileSync(join(repo, "app/(app)/settings/page.tsx"), 'import { Settings } from "@/components/mgr/views/settings";');
-        writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'import { canRetrySync } from "@/lib/settings";\n{canRetrySync && E.btn("Retry sync")}');
-        writeFileSync(join(repo, "lib/settings.ts"), 'export const canRetrySync = role === "admin";');
+        const repo = settingsReviewRepo(root);
         const files = ["tests/display.test.ts", "tests/label.test.ts"];
         for (const file of files) writeFileSync(join(repo, file), 'import { label } from "@/lib/settings";\nconst name = label;\nexpect(name).toBe("Settings");\n');
-        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n");
         git(repo, "add", ".");
         if (scenario === "unavailable") git(repo, "update-index", "--chmod=+x", files[0]);
         const baseline = git(repo, "write-tree");
@@ -638,6 +664,40 @@ describe("targeted accuracy evidence retry", () => {
           const path = files[scenario === "incomplete inventory" ? 1 : 0];
           expect(claim.relatedTests).toContainEqual(scenario === "unavailable" ? { path, gap } : { path, lines: 3, gap });
         }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+  it.each(["complete", "skip range", "omit assessment", "skip covering read"] as const)(
+    "requires complete reads and separate assessments for shared tests on the final retry: %s", finalTests => {
+      const root = mkdtempSync(join(tmpdir(), "guide-final-tests-"));
+      try {
+        const repo = settingsReviewRepo(root);
+        writeFileSync(join(repo, "tests/retry.test.ts"), 'import { canRetrySync } from "@/lib/settings";\nexpect(canRetrySync).toBe(true);');
+        writeFileSync(join(repo, "tests/display.test.ts"), 'import { label } from "@/lib/settings";' + "\n".repeat(300) + 'expect(label).toBe("Settings");');
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n- Only admins can retry sync.\n- Admins can retry sync here.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const first = reviewGuide(repo, 0, "", { finalTests });
+        expect(first.status, first.stderr).toBe(0);
+        const last = reviewGuide(repo, 0, "", { retry: true, finalTests });
+        const complete = finalTests === "complete";
+        expect(last.status, last.stdout + last.stderr).toBe(complete ? 0 : 1);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(complete);
+        const expected = {
+          complete: "Second citation retry: 2/2 additional changes verified",
+          "omit assessment": "missing assessment: 1",
+          "skip range": "partial read: 2",
+          "skip covering read": "unread: 2",
+        };
+        expect(last.stdout).toContain(expected[finalTests]);
+        expect(last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/tests\/(?:retry|display)\.test|Only checks the label/);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

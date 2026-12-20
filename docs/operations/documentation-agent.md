@@ -281,8 +281,16 @@ corrections per attempt. A verified change can still be incorrect. Publication
 requires every change to be verified and no corrections outstanding across
 the pass and its retries. An incomplete verdict or unsupported citation
 gets up to two read-only retries per proposal. Only unresolved claims
-repeat. The second retry reviews at most three claims at a time. It reports
-newly verified changes separately, then **Guide accuracy retry** reports
+repeat. The second retry reviews at most three claims at a time. Its private
+read plan lists each outstanding test file once, with 300-line read offsets
+and the claim IDs that need it. A file read can serve several claims in the
+same call. Each claim still needs its own assessment and reason for every
+assigned file, even if another test already proves the behavior. The final
+check also requires full reads and assessments of direct tests introduced
+by new citations. Missing evidence blocks approval.
+
+**Second citation retry** reports newly verified changes separately.
+**Guide accuracy retry** reports
 the combined result. Neither retry spends a writer repair. Retrying a
 failed reviewer call is separate from both budgets.
 The summary identifies each gap by number and lists the missing evidence,
@@ -292,7 +300,7 @@ overlap. Missing or duplicate assessments and blank reasons need a fresh
 test decision. Unread, partial or mismatched reads do not establish coverage
 of the staged file. An unavailable staged file cannot establish absence.
 A missing assertion means the reviewer identified a covering test but did
-not cite its assertion. Paths stay in the private checklist.
+not cite its assertion. Test paths stay in the private review inputs.
 
 The private retry checklist adds excerpts
 around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
