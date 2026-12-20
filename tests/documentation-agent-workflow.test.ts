@@ -96,7 +96,7 @@ if (failing) {
 for (const [index, file] of ${JSON.stringify(files)}.entries()) {
   const { path, offset, limit, denied } = typeof file === "string" ? { path: file } : file;
   const id = "read-" + index;
-  const start = (offset ?? 1) - 1;
+  const start = (offset || 1) - 1;
   const lines = readFileSync(path, "utf8").split("\\n").map((line, i) => (i + 1) + "→" + line);
   const content = lines.slice(start, start + (limit ?? lines.length)).join("\\n");
   emit({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", id, input: { file_path: path, offset, limit } }] } });
@@ -609,7 +609,7 @@ describe("targeted accuracy evidence retry", () => {
         const ranges = [
           files[1],
           { path: files[0], offset: scenario === "gap" ? 3 : 2, limit: 2, denied: scenario === "denied range" },
-          { path: files[0], offset: 1, limit: scenario === "gap" ? 1 : 2 },
+          { path: files[0], offset: 0, limit: scenario === "gap" ? 1 : 2 },
         ];
         const testReads = ["chunked", "gap", "denied range"].includes(scenario) ? ranges : files;
         const first = reviewGuide(repo, 0, "", {
@@ -997,6 +997,32 @@ describe("documentation validation repairs", () => {
           expect(diff).toContain("+Updated catalog reference");
         }
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks an oversized initial guide even when whitespace validation fails first", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-size-before-repair-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      writeFileSync(join(repo, guides[1]), "- Step with trailing whitespace  \n".repeat(40));
+      git(repo, "add", guides[1]);
+      const output = join(root, "output");
+      writeFileSync(output, "");
+      const result = spawnSync("bash", ["scripts/validate-docs.sh", "guides", "0"], {
+        cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+      });
+      expect(result.stderr).toContain("Documentation validation failed: Whitespace");
+      expect(result.stderr).toContain("exceeds the 30-claim limit (40)");
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(output, "utf8")).toBe("");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

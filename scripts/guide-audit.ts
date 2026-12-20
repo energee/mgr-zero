@@ -85,9 +85,10 @@ export function auditTranscript(messages: Message[]) {
         tools[block.name as keyof typeof tools]++;
         if (block.name === "Read" && block.input?.file_path && block.id) {
           const { file_path, offset, limit } = block.input;
-          if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 1)) continue;
+          if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) continue;
           if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) continue;
-          requests.set(block.id, { path: relative(process.cwd(), resolve(file_path)), partial: !!offset || !!limit, offset, limit });
+          // Native Read treats zero as the beginning, just like an omitted offset.
+          requests.set(block.id, { path: relative(process.cwd(), resolve(file_path)), partial: !!offset || !!limit, offset: offset || undefined, limit });
         }
       }
       if (message.type !== "user" || block.type !== "tool_result" || !block.tool_use_id) continue;

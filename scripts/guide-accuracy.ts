@@ -136,9 +136,25 @@ function stagedTree() {
 
 // Compare to the prepared tree, not HEAD: earlier contributions to the rolling PR
 // are not new instructions. A deletion needs review just as much as an addition.
-function prepare(baseline: string, attempt: string) {
+function* proposedFiles(baseline: string) {
   const diff = (...args: string[]) => execFileSync("git", ["--literal-pathspecs", "diff", "--cached", "--no-renames",
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
+    const hunks = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m).slice(1);
+    if (!hunks.length) throw new Error("Expected a textual documentation change");
+    yield { path, hunks };
+  }
+}
+
+function repairBudget(count: number, attempt: string) {
+  if (!claimLimit) return "";
+  if (count <= claimLimit) return ` ${count}/${claimLimit} changed claims. Replace in place; at most ${claimLimit - count} additional claims.`;
+  const problem = `Guide task exceeds the ${claimLimit}-claim limit (${count}).`;
+  if (attempt !== "1") throw new Error(`${problem} No patch published; split the task before review.`);
+  return `${problem} Reduce the changed-claim count by at least ${count - claimLimit}.`;
+}
+
+function prepare(baseline: string, attempt: string) {
   const tree = stagedTree();
   const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
   const tests = testImports();
@@ -146,9 +162,7 @@ function prepare(baseline: string, attempt: string) {
   const changes: (Claim & { sources?: string[] })[] = [];
   const keys: Plan["keys"] = [];
   const seen = new Map<string, number>();
-  for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
-    const hunks = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m).slice(1);
-    if (!hunks.length) throw new Error("Expected a textual documentation change");
+  for (const { path, hunks } of proposedFiles(baseline)) {
     const lines = guidePath.test(path) ? execFileSync("git", ["show", `:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n") : [];
     for (const hunk of hunks) {
       const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
@@ -188,13 +202,11 @@ function prepare(baseline: string, attempt: string) {
   if (!changes.length) throw new Error("Expected a guide proposal to review");
   // Never cut a paragraph or publish only the supported part of a task.
   if (claimLimit && changes.length > claimLimit) {
-    const problem = `Guide task exceeds the ${claimLimit}-claim limit (${changes.length}).`;
-    if (attempt !== "1") throw new Error(`${problem} No patch published; split the task before review.`);
+    const problem = repairBudget(changes.length, attempt);
     const paths = [...new Set(changes.map(change => change.path))];
-    const excess = changes.length - claimLimit;
     console.log(`${problem} Requesting a smaller final repair.`);
     writeFileSync(".docs-validation.txt", [
-      `Failed check: ${problem} Reduce the changed-claim count by at least ${excess}.`,
+      `Failed check: ${problem}`,
       "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
       "Proposed files:", ...paths,
     ].join("\n"), { flag: "wx" });
@@ -738,7 +750,7 @@ function verify(attempt: string, retry: boolean) {
     if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
     writeFileSync(approvalsFile(), JSON.stringify(approved));
     // Never interpolate private reviewer feedback in a shell, Actions output or summary.
-    const budget = claimLimit ? ` ${keys.length}/${claimLimit} changed claims. Replace in place; at most ${claimLimit - keys.length} additional claims.` : "";
+    const budget = repairBudget(keys.length, attempt);
     writeFileSync(".docs-validation.txt", `Failed check: factual accuracy.${budget} Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
   } else {
@@ -747,7 +759,16 @@ function verify(attempt: string, retry: boolean) {
 }
 
 if (import.meta.main) {
-  const [action, arg] = process.argv.slice(2);
-  if (action === "prepare") prepare(arg, process.argv[4]);
+  const [action, arg, attempt] = process.argv.slice(2);
+  if (action === "budget") {
+    // A validation failure can request a repair before accuracy review starts.
+    if (claimLimit) {
+      let count = 0;
+      for (const { path, hunks } of proposedFiles(arg)) {
+        for (const hunk of hunks) count += reviewPassages(path, hunk).length;
+      }
+      console.log(repairBudget(count, attempt));
+    }
+  } else if (action === "prepare") prepare(arg, attempt);
   else verify(arg, action === "retry");
 }

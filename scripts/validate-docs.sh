@@ -67,6 +67,9 @@ failed() {
       n >= 12 { exit }
     ' "$log"
   } > "$feedback"
+  if [ "$writer" = guides ]; then
+    bun scripts/guide-accuracy.ts budget "$baseline" "$attempt" >> "$feedback"
+  fi
   if [ "$attempt" = 2 ]; then
     echo '::error::Documentation still failed validation after two repairs. No patch published.'
     exit 1
