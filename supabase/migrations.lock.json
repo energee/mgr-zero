@@ -343,5 +343,6 @@
   "20261218171730_qbo_shared_invoices.sql": "1af8d4ac01da022f54052c5a3eed3de3a296214440fe87e4d4c52caa0bbe8554",
   "20261219041500_qbo_credit_follows_paid_sale.sql": "9c14bace9efdf437ffc32fe5c64ed5a865f27453443f36ad7de19d525a7cbce0",
   "20261219163550_invoice_credit_push_eligibility.sql": "ff882f99e47e3ce9a52246c81e5af94d54c82a9c1dba429e65c165845b68a5b4",
-  "20261219173030_qbo_push_tax_review_result.sql": "9080f31f6d04a399eec243328e6599fae41f33b221f5f7a99f415cf8d1cf7672"
+  "20261219173030_qbo_push_tax_review_result.sql": "9080f31f6d04a399eec243328e6599fae41f33b221f5f7a99f415cf8d1cf7672",
+  "20261220164235_trace_brew_turn_ingredients.sql": "3755a18d4d867269714ae3e33aa57d59e3b3f41474b465cf85f024e549bea697"
 }
