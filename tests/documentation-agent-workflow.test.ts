@@ -576,8 +576,12 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
-  it.each(["uncovered", "chunked", "gap", "denied range", "missing citation", "unread", "stale", "no reason", "incomplete inventory"])(
-    "distinguishes imported but unrelated tests from missing evidence: %s", scenario => {
+  it.each([
+    ["uncovered", null], ["chunked", null], ["gap", "partial read"], ["denied range", "partial read"],
+    ["missing citation", "missing assertion"], ["unread", "unread"], ["stale", "mismatched read"],
+    ["no reason", "blank reason"], ["duplicate", "duplicate assessment"], ["incomplete inventory", "missing assessment"],
+    ["unavailable", "unavailable staged file"],
+  ] as const)("distinguishes imported but unrelated tests from missing evidence: %s", (scenario, gap) => {
       const root = mkdtempSync(join(tmpdir(), "guide-test-relevance-"));
       try {
         const repo = join(root, "repo");
@@ -593,6 +597,7 @@ describe("targeted accuracy evidence retry", () => {
         for (const file of files) writeFileSync(join(repo, file), 'import { label } from "@/lib/settings";\nconst name = label;\nexpect(name).toBe("Settings");\n');
         writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\n");
         git(repo, "add", ".");
+        if (scenario === "unavailable") git(repo, "update-index", "--chmod=+x", files[0]);
         const baseline = git(repo, "write-tree");
         writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
         git(repo, "add", guides[1]);
@@ -605,6 +610,7 @@ describe("targeted accuracy evidence retry", () => {
           reason: scenario === "no reason" ? "" : "Private: checks the label, not who can retry.",
         }));
         if (scenario === "incomplete inventory") testReview.pop();
+        if (scenario === "duplicate") testReview.push(testReview[0]);
         if (scenario === "stale") writeFileSync(join(repo, files[0]), 'expect(label).toBe("Settings");');
         const ranges = [
           files[1],
@@ -616,19 +622,21 @@ describe("targeted accuracy evidence retry", () => {
           refs: ["C1-ui1", "C1-rule1"], testReview, testReads: scenario === "unread" ? files.slice(1) : testReads,
         });
         expect(first.status, first.stderr).toBe(0);
-        expect(first.stdout + readFileSync(join(root, "summary"), "utf8")).not.toContain("Private:");
-        const verified = scenario === "uncovered" || scenario === "chunked";
-        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(verified);
-        if (verified) {
+        const summary = readFileSync(join(root, "summary"), "utf8");
+        expect(first.stdout + summary).not.toMatch(/Private:|tests\/(?:display|label)\.test\.ts/);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(!gap);
+        if (!gap) {
+          expect(summary).not.toContain("Guide test gaps");
           expect(first.stdout).toContain("0 with test assertions, 1 not exercised by reviewed direct tests");
         } else {
           const [claim] = pendingClaims(root);
           expect(claim.missing).toContain(scenario === "missing citation"
             ? "missing related test assertion" : "test relevance not established");
-          let gap = "full read";
-          if (scenario === "missing citation") gap = "assertion";
-          if (["incomplete inventory", "no reason"].includes(scenario)) gap = "assessment";
-          expect(claim.relatedTests).toContainEqual({ path: files[scenario === "incomplete inventory" ? 1 : 0], lines: 3, gap });
+          const diagnostic = `Guide test gaps (overlapping claims): ${gap}: 1.`;
+          expect(summary).toContain(diagnostic);
+          expect(first.stdout).toContain(diagnostic);
+          const path = files[scenario === "incomplete inventory" ? 1 : 0];
+          expect(claim.relatedTests).toContainEqual(scenario === "unavailable" ? { path, gap } : { path, lines: 3, gap });
         }
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -774,7 +782,7 @@ describe("targeted accuracy evidence retry", () => {
       const checklist = JSON.stringify(pendingClaims(root));
       expect(checklist).not.toMatch(/password|secret|unrelated\.ts|linked\.ts|tokens\.ts|canRetrySync = false/);
       const [change] = JSON.parse(checklist);
-      expect(change.relatedTests).toEqual([{ path: "tests/settings.test.ts", lines: 1, gap: "assessment" }]);
+      expect(change.relatedTests).toEqual([{ path: "tests/settings.test.ts", lines: 1, gap: "missing assessment" }]);
       expect(change.readFirst).toContainEqual(expect.objectContaining({ path: owner, testHints: [assertion.path] }));
       expect(change.missing).toContain("test relevance not established");
       expect(change.missing).toContain("missing behavior implementation");
@@ -1028,7 +1036,7 @@ describe("documentation validation repairs", () => {
     }
   });
 
-  it.each([30, 32])("gives an oversized first repair one chance to shrink, then gates all %i claims", finalCount => {
+  it.each([[30, 20], [32, 25]])("gates a final repair of %i claims after a draft of %i", (finalCount, initialCount) => {
     const root = mkdtempSync(join(tmpdir(), "guide-repair-cap-"));
     try {
       const repo = join(root, "repo");
@@ -1041,25 +1049,36 @@ describe("documentation validation repairs", () => {
       const feedback = join(repo, ".docs-validation.txt");
       const patch = join(repo, "customer-guide.patch");
       const event = "schedule";
+      const summary = join(root, "summary");
       function validate(attempt: number, count: number) {
-        writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) =>
-          `- ${attempt ? "Corrected" : "Original"} step ${i + 1}`).join("\n") + "\n");
+        const steps = Array.from({ length: count }, (_, i) => `- Step ${i + 1}`);
+        if (attempt) {
+          steps[0] = "- Corrected step 1";
+          steps[count - 1] = `- Corrected step ${count}`;
+        }
+        writeFileSync(join(repo, guides[1]), steps.join("\n") + "\n");
         if (!attempt) git(repo, "add", guides[1]);
         writeFileSync(output, "");
         return spawnSync("bash", ["scripts/validate-docs.sh", "guides", String(attempt)], {
-          cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+          cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: root },
         });
       }
-      const initial = validate(0, 25);
+      const initial = validate(0, initialCount);
       expect(initial.status, initial.stderr).toBe(0);
       expect(readFileSync(output, "utf8"), initial.stderr).toContain("review=true");
+      expect(readFileSync(summary, "utf8")).toContain(`Guide draft: ${initialCount} changed claims, target 20, hard limit 30.`);
       const review = reviewGuide(repo, 0, "Fix the step", { event, correctionId: 1 });
       expect(review.status, review.stderr).toBe(0);
-      expect(readFileSync(feedback, "utf8")).toContain("25/30 changed claims. Replace in place; at most 5 additional claims");
+      expect(readFileSync(feedback, "utf8")).toContain(`${initialCount}/30 changed claims. Replace in place; at most ${30 - initialCount} additional claims`);
+      expect(JSON.parse(readFileSync(feedback, "utf8").split("\n").slice(1).join("\n"))[0]).toMatchObject({ path: guides[1], line: 1 });
       const over = validate(1, 31);
       expect(over.status, over.stderr).toBe(0);
       expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
-      expect(readFileSync(feedback, "utf8")).toContain("Reduce the changed-claim count by at least 1.");
+      const note = readFileSync(feedback, "utf8");
+      expect(note).toContain("Reduce the changed-claim count by at least 1.");
+      const added = `${guides[1]}:${initialCount + 1}-31`;
+      expect(note).toContain(`${added} (passage change: +${31 - initialCount})\n${guides[1]}:1-1 (passage change: 0)`);
+      expect(over.stdout + over.stderr + readFileSync(summary, "utf8")).not.toContain(added);
       expect(existsSync(join(root, "guide-review.json"))).toBe(false);
       expect(existsSync(patch)).toBe(false);
       const final = validate(2, finalCount);

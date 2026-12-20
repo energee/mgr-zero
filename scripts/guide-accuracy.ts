@@ -35,9 +35,11 @@ const review = z.object({ reviews: z.array(z.object({
 })) });
 
 type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string; caseLine?: number }[]; testHints?: string[] };
-type TestLead = { path: string; lines?: number; gap?: "assessment" | "full read" | "assertion" };
+type ReadGap = "unread" | "partial read" | "mismatched read" | "unavailable staged file";
+type TestGap = ReadGap | "missing assessment" | "duplicate assessment" | "blank reason" | "missing assertion";
+type TestLead = { path: string; lines?: number; gap?: TestGap };
 type Change = {
-  id: number; path: string; checks?: Check[]; risks?: Risk[];
+  id: number; path: string; line?: number; checks?: Check[]; risks?: Risk[];
   readFirst?: SourceExcerpt[]; relatedTests?: TestLead[]; rendererHints?: string[];
 };
 
@@ -47,10 +49,11 @@ type Plan = {
   changes: Claim[];
   keys: (string | null)[];
   approved: string[];
-  findings: { path: string; id: number; sources: string[]; correction: string }[];
+  findings: { path: string; line?: number; id: number; sources: string[]; correction: string }[];
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
+const draftTarget = 20;
 const claimLimit = ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "") ? 30 : undefined;
 
 // Keep wrapped lines together, then isolate claims within each paragraph,
@@ -154,7 +157,30 @@ function repairBudget(count: number, attempt: string) {
   return `${problem} Reduce the changed-claim count by at least ${count - claimLimit}.`;
 }
 
-function prepare(baseline: string, attempt: string) {
+// Compare the first repair to the draft it edited, not to the rolling PR.
+// Locations are private and refer to the current file, not the old line numbers.
+function consolidationTargets(before: string) {
+  const ranges = [];
+  for (const { path, hunks } of proposedFiles(before)) {
+    for (const hunk of hunks) {
+      const [, start, count] = hunk.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/)!;
+      if (count === "0") continue;
+      const lines = hunk.split("\n");
+      const added = passages(lines, "+").length;
+      if (!added) continue;
+      const growth = added - passages(lines, "-").length;
+      const end = Number(start) + Number(count ?? 1) - 1;
+      ranges.push({ path, start: Number(start), end, growth });
+    }
+  }
+  if (!ranges.length) return "No added text in the repair. Do not remove other work to meet the limit.";
+  ranges.sort((a, b) => b.growth - a.growth);
+  return ["Current repair passages to consolidate (largest increases first):",
+    ...ranges.map(({ path, start, end, growth }) => `${path}:${start}-${end} (passage change: ${growth > 0 ? "+" : ""}${growth})`),
+  ].join("\n");
+}
+
+function prepare(baseline: string, attempt: string, before: string) {
   const tree = stagedTree();
   const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
   const tests = testImports();
@@ -170,6 +196,7 @@ function prepare(baseline: string, attempt: string) {
         const id = changes.length + 1;
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
         const change: typeof changes[number] = { id, path, ...passage };
+        if (offset !== undefined) change.line = Number(start) + offset;
         for (const heading of context?.headings.toReversed() ?? []) {
           const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
           if (!anchor) continue;
@@ -200,6 +227,11 @@ function prepare(baseline: string, attempt: string) {
     }
   }
   if (!changes.length) throw new Error("Expected a guide proposal to review");
+  if (claimLimit && attempt === "0") {
+    const draft = `Guide draft: ${changes.length} changed claims, target ${draftTarget}, hard limit ${claimLimit}.`;
+    console.log(draft);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
+  }
   // Never cut a paragraph or publish only the supported part of a task.
   if (claimLimit && changes.length > claimLimit) {
     const problem = repairBudget(changes.length, attempt);
@@ -208,7 +240,7 @@ function prepare(baseline: string, attempt: string) {
     writeFileSync(".docs-validation.txt", [
       `Failed check: ${problem}`,
       "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
-      "Proposed files:", ...paths,
+      "Proposed files:", ...paths, consolidationTargets(before),
     ].join("\n"), { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
     return;
@@ -248,23 +280,25 @@ function lineCount(lines: string[]) {
 // assessment needs its own assertion. A negative one needs every candidate.
 function testCoverage(
   reviews: z.infer<typeof review>["reviews"][number]["testReview"],
-  candidates: TestLead[], assertions: Set<string>, fullyRead: (path: string) => boolean,
+  candidates: TestLead[], assertions: Set<string>, readGap: (path: string) => ReadGap | undefined,
 ) {
   if (!candidates.length) return "no match";
-  const assessed = new Map<string, string>();
+  const assessed = new Map<string, "covers" | "different" | "blank reason" | "duplicate assessment">();
   for (const review of reviews) {
     const path = citationPath(review.path);
-    assessed.set(path, !review.reason.trim() || assessed.has(path) ? "invalid" : review.relevance);
+    if (assessed.has(path)) assessed.set(path, "duplicate assessment");
+    else assessed.set(path, review.reason.trim() ? review.relevance : "blank reason");
   }
   const covered = candidates.some(test => assessed.get(test.path) === "covers");
   for (const candidate of candidates) {
     const relevance = assessed.get(candidate.path);
-    if (relevance === "invalid" || (!covered && !relevance)) candidate.gap = "assessment";
-    else if (relevance === "covers" && !assertions.has(candidate.path)) candidate.gap = "assertion";
-    else if (!covered && !fullyRead(candidate.path)) candidate.gap = "full read";
+    if (relevance === "duplicate assessment" || relevance === "blank reason") candidate.gap = relevance;
+    else if (!covered && !relevance) candidate.gap = "missing assessment";
+    else if (relevance === "covers" && !assertions.has(candidate.path)) candidate.gap = "missing assertion";
+    else if (!covered) candidate.gap = readGap(candidate.path);
   }
-  if (candidates.some(test => test.gap === "assessment" || test.gap === "full read")) return "unknown";
-  if (candidates.some(test => test.gap === "assertion")) return "missing citation";
+  if (candidates.some(test => test.gap && test.gap !== "missing assertion")) return "unknown";
+  if (candidates.some(test => test.gap === "missing assertion")) return "missing citation";
   return covered ? "covered" : "uncovered";
 }
 
@@ -288,27 +322,28 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   let staged: ReturnType<typeof sourceTargets> | undefined;
   // One reviewer call must see every staged line. Overlaps are fine; gaps,
   // stale chunks and reads from other calls cannot establish absence.
-  const readCache = new Map<string, boolean>();
-  function fullyRead(path: string) {
-    if (readCache.has(path)) return readCache.get(path)!;
+  const readCache = new Map<string, ReadGap | undefined>();
+  function readGap(path: string): ReadGap | undefined {
+    if (readCache.has(path)) return readCache.get(path);
     staged ??= sourceTargets(tests);
     const lines = staged.load(path);
-    if (!lines) return false;
+    if (!lines || !lineCount(lines)) return "unavailable staged file";
     const ranges = [];
+    let gap: ReadGap | undefined = "unread";
     for (const read of successful) {
       if (read.path !== path) continue;
       const range = textRange(read.text, { lines }, { start: (read.offset ?? 1) - 1, limit: read.limit });
       if (range) ranges.push(range);
+      else gap = "mismatched read";
     }
-    const count = lineCount(lines);
-    const matched = count > 0 && complete(ranges, count);
-    readCache.set(path, matched);
-    return matched;
+    if (ranges.length) gap = complete(ranges, lineCount(lines)) ? undefined : "partial read";
+    readCache.set(path, gap);
+    return gap;
   }
   const outstanding = new Map<number, {
     missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: TestLead[];
   }>();
-  for (const { id, path, checks = [], readFirst, risks = [], relatedTests = [] } of changes) {
+  for (const { id, path, line, checks = [], readFirst, risks = [], relatedTests = [] } of changes) {
     const row = rows.get(id);
     if (!row) continue;
     rows.delete(id);
@@ -352,7 +387,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
         if (!paths.size) for (const test of relatedTests) paths.add(test.path);
         candidates = Array.from(paths, path => ({ path }));
         const assertions = new Set(sources.filter((source, i) => paths.has(source) && assertion.test(evidence[i].quote.trim())));
-        coverage = testCoverage(row.testReview, candidates, assertions, fullyRead);
+        coverage = testCoverage(row.testReview, candidates, assertions, readGap);
         if (coverage === "missing citation") missing.add("missing related test assertion");
         if (coverage === "unknown") missing.add("test relevance not established");
         if (row.counterexamples.some(item => item.outcome === "contradiction") && row.verdict !== "incorrect") {
@@ -384,7 +419,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     if (coverage === "no match") noDirectTest++;
     if (row.verdict === "incorrect") {
       if (!row.correction.trim()) throw new ReviewFailure("missing correction");
-      findings.push({ path, id, sources, correction: row.correction.slice(0, 800) });
+      findings.push({ path, line, id, sources, correction: row.correction.slice(0, 800) });
     } else if (sources.every(source => /^(app|components|lib|tests|supabase)\//.test(source))) {
       reusable.push(id);
     }
@@ -682,7 +717,7 @@ function verify(attempt: string, retry: boolean) {
 
   function assess(pending: Claim[], pass: "initial pass" | "citation retry" | "final citation retry") {
     const final = pass === "final citation retry";
-    const remaining: (Claim & { missing: string[] })[] = [];
+    const remaining: (Claim & { missing: string[]; relatedTests: TestLead[] })[] = [];
     const phase = `Guide review round ${Number(attempt) + 1}, ${pass}`;
     console.log(`${phase}: ${pending.length} pending, ${retained} retained`);
     for (const batch of batches(pending, final ? 3 : 12)) {
@@ -728,6 +763,18 @@ function verify(attempt: string, retry: boolean) {
     console.log(recovery);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
   }
+  // Count claims, not files. A claim may have more than one kind of gap.
+  const reasons = new Map<TestGap, number>();
+  for (const change of remaining) {
+    const gaps = new Set(change.relatedTests.map(test => test.gap));
+    for (const gap of gaps) if (gap) reasons.set(gap, (reasons.get(gap) ?? 0) + 1);
+  }
+  if (reasons.size) {
+    const counts = [...reasons].map(([gap, count]) => `${gap}: ${count}`).join(", ");
+    const diagnostic = `Guide test gaps (overlapping claims): ${counts}.`;
+    console.log(diagnostic);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${diagnostic}\n\n`);
+  }
   const gaps = remaining.map(change => `Change ${change.id}: ${change.missing.join(", ")}`);
   const corrections = findings.length - priorFindings;
   const report = `Guide accuracy${retry ? " retry" : ""}: ${total - gaps.length}/${total} changes verified, ${corrections} corrections (attempt ${Number(attempt) + 1} of 3)`;
@@ -759,7 +806,7 @@ function verify(attempt: string, retry: boolean) {
 }
 
 if (import.meta.main) {
-  const [action, arg, attempt] = process.argv.slice(2);
+  const [action, arg, attempt, before] = process.argv.slice(2);
   if (action === "budget") {
     // A validation failure can request a repair before accuracy review starts.
     if (claimLimit) {
@@ -767,8 +814,10 @@ if (import.meta.main) {
       for (const { path, hunks } of proposedFiles(arg)) {
         for (const hunk of hunks) count += reviewPassages(path, hunk).length;
       }
-      console.log(repairBudget(count, attempt));
+      const budget = repairBudget(count, attempt);
+      const targets = count > claimLimit ? consolidationTargets(before) : "";
+      appendFileSync(".docs-validation.txt", `${budget}\n${targets}\n`);
     }
-  } else if (action === "prepare") prepare(arg, attempt);
+  } else if (action === "prepare") prepare(arg, attempt, before);
   else verify(arg, action === "retry");
 }

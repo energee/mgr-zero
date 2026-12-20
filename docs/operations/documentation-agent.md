@@ -130,10 +130,14 @@ Ties rotate by workflow run number. Daily runs rotate across the entire
 severity-ordered queue so one unresolved task doesn't block lower-priority
 work. The complete findings stay in the
 private artifact for issue reporting and daily triage, even if the draft
-fails. No issue closes automatically. Manual and scheduled drafts have a
-30-claim limit. Factual repair feedback gives the current count and remaining
-space. If the first repair exceeds the limit, the writer gets the exact
-overage and can use its last repair to shorten the draft. An oversized
+fails. No issue closes automatically. Manual and scheduled drafts target
+20 changed claims, leaving room for corrections under the 30-claim limit.
+**Guide draft** reports the actual count. Drafts between 21 and 30 still
+get a full review. Factual repair feedback gives the current count,
+remaining space and the affected guide line when available. If the first
+repair exceeds the limit, the writer gets the exact overage and current
+line ranges changed by that repair, largest increases first. It can use
+its last repair to shorten those passages without dropping conditions. An oversized
 initial or final draft stops before accuracy review. The workflow never
 publishes a truncated task. Merge-triggered drafts stay scoped to
 their originating PR. The rolling guide PR keeps previous verified edits.
@@ -282,7 +286,15 @@ newly verified changes separately, then **Guide accuracy retry** reports
 the combined result. Neither retry spends a writer repair. Retrying a
 failed reviewer call is separate from both budgets.
 The summary identifies each gap by number and lists the missing evidence,
-not the source or reviewer text. The private retry checklist adds excerpts
+not the source or reviewer text. **Guide test gaps** counts affected claims
+once per reason, even if several tests lack the same evidence. Counts can
+overlap. Missing or duplicate assessments and blank reasons need a fresh
+test decision. Unread, partial or mismatched reads do not establish coverage
+of the staged file. An unavailable staged file cannot establish absence.
+A missing assertion means the reviewer identified a covering test but did
+not cite its assertion. Paths stay in the private checklist.
+
+The private retry checklist adds excerpts
 around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
 retry also looks for matching fields and states in TypeScript files imported
 by that screen. These are leads. The reviewer must still cite the rule that
