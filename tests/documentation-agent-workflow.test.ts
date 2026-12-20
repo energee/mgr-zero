@@ -66,7 +66,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   correctionId?: number; recoverCitation?: number;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
-  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion";
+  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -142,6 +142,12 @@ if (schema.required.includes("assessments")) {
     const decision = index >= 0 ? row.testReview.splice(index, 1)[0] : { relevance: "different", reason: "Only checks the label" };
     if (final && finalTests === "omit assessment" && claim.id === 2 && path === "tests/display.test.ts") continue;
     if (final && finalTests === "inconclusive" && claim.id === 2) decision.relevance = "inconclusive";
+    if (final && finalTests === "blank reason" && claim.id === 2) {
+      // Simulate StructuredOutput correcting a rejected whitespace-only reason
+      // before this call returns; an unconstrained schema would let it through.
+      const reason = schema.properties.assessments.properties[key].properties.reason;
+      if (new RegExp(reason.pattern).test("   ")) decision.reason = "   ";
+    }
     if (!final && finalTests === "missing assertion" && path === "tests/retry.test.ts") decision.relevance = "covers";
     output.assessments[key] = { relevance: decision.relevance, reason: decision.reason };
   }
@@ -698,7 +704,7 @@ describe("targeted accuracy evidence retry", () => {
       }
     });
 
-  it.each(["complete", "skip range", "omit assessment", "skip covering read", "inconclusive", "missing assertion"] as const)(
+  it.each(["complete", "skip range", "omit assessment", "skip covering read", "inconclusive", "missing assertion", "blank reason"] as const)(
     "requires complete reads and separate assessments for shared tests on the final retry: %s", finalTests => {
       const root = mkdtempSync(join(tmpdir(), "guide-final-tests-"));
       try {
@@ -716,13 +722,14 @@ describe("targeted accuracy evidence retry", () => {
         const first = reviewGuide(repo, 0, "", { finalTests });
         expect(first.status, first.stderr).toBe(0);
         const last = reviewGuide(repo, 0, "", { retry: true, finalTests });
-        const complete = finalTests === "complete" || finalTests === "missing assertion";
+        const complete = ["complete", "missing assertion", "blank reason"].includes(finalTests);
         expect(last.status, last.stdout + last.stderr).toBe(complete ? 0 : 1);
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(complete);
         const expected = {
           complete: "Second citation retry: 2/2 additional changes verified",
           "omit assessment": "call 2: invalid structured review",
           inconclusive: "inconclusive assessment: 1",
+          "blank reason": "Second citation retry: 2/2 additional changes verified",
           "missing assertion": "Second citation retry: 2/2 additional changes verified",
           "skip range": "partial read: 2",
           "skip covering read": "unread: 2",

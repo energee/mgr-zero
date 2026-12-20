@@ -25,7 +25,7 @@ const counterexample = z.object({
 });
 const citation = z.union([z.strictObject({ ref: z.string() }), z.strictObject({ path: z.string(), quote: z.string() })]);
 const assessment = z.strictObject({
-  relevance: z.enum(["covers", "different", "inconclusive"]), reason: z.string().trim().min(1),
+  relevance: z.enum(["covers", "different", "inconclusive"]), reason: z.string().regex(/\S/),
 });
 const review = z.object({ reviews: z.array(z.object({
   id: z.number().int(), verdict: z.enum(["accurate", "incorrect", "incomplete"]),
