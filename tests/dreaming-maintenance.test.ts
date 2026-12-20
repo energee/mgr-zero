@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
-import { summary } from "../scripts/dreaming/calibration.mjs";
+import { rollingDetection, summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
 import { scenarios, snapshot } from "../scripts/dreaming/corpus.mjs";
 
@@ -135,6 +135,33 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   expect(text).toContain("| Amount | P2 | P1 | Missed | Incomplete | 1/2 (50%) |");
   expect(text).not.toContain(finding.title);
   expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("| Scored precision | — |");
+});
+
+it("tracks repeated detection, not just the latest score, and keeps only five complete runs", () => {
+  const cases = [{ name: "Revenue", severity: "P2" }, { name: "Eligibility", severity: "P3" }];
+  const previous = `### Calibration · [checks](https://github.com/example/demo/actions/runs/10)
+
+Complete · 9/9 trials · Detected in every trial **1/2 cases**
+| Revenue | P2 | Missed | P2 | P2 | 2/3 (67%) |
+| Eligibility | P3 | P3 | P3 | P3 | 3/3 (100%) |
+| Comparison | Clean | Clean | Clean | Clean | — |`;
+  const first = rollingDetection(previous, cases, "11", [3, 3]);
+  expect(first).toContain("**92%** · 11/12");
+  expect(first).toContain("Detected every time: **1/2 cases**");
+  expect(first).toContain("Revenue: 5/6");
+  expect(rollingDetection(first, cases, "12", null)).toBe(first);
+  const retry = rollingDetection(first, cases, "11", [3, 2]);
+  expect(retry).toContain("**83%** · 10/12");
+  expect(retry).toContain("Eligibility: 5/6");
+  expect(rollingDetection(first, cases.slice(1), "12", [3])).toContain("**100%** · 3/3");
+  expect(rollingDetection(previous, cases.slice(1), "12", [3])).toContain("**100%** · 3/3");
+  expect(() => rollingDetection(previous, cases, "9", [3, 3])).toThrow(/newer calibration/);
+  expect(() => rollingDetection(first, cases, "12", [4, 0])).toThrow(/Invalid calibration history/);
+  let recent = retry;
+  for (const id of ["12", "13", "14", "15"]) recent = rollingDetection(recent, cases, id, [3, 3]);
+  expect(recent).toContain("**97%** · 29/30");
+  expect(recent).not.toContain("Revenue:");
+  expect(recent).toContain("Eligibility: 14/15");
 });
 
 it("distinguishes a depleted matching count from a shortage that can still be raised", () => {

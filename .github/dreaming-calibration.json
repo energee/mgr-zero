@@ -17,6 +17,7 @@
       { "path": "shipment.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [70, 156] },
       { "path": "invoice-lines.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1741, 1766] },
       { "path": "order-view-tests.ts", "source": "tests/order-view.test.ts", "range": [414, 428] },
+      { "path": "order-cost-api.mdx", "source": "content/docs/api/orders.mdx", "range": [54, 60] },
       { "path": "order-detail.tsx", "source": "app/(app)/orders/[id]/order-detail.tsx", "range": [35, 53] },
       { "path": "order-view.ts", "source": "lib/mgr/order-view.ts", "range": [240, 300] },
       { "path": "order-cost.tsx", "source": "components/mgr/views/order.tsx", "range": [252, 257] }
@@ -133,6 +134,8 @@
       { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206], "lines": [204, 205] },
       { "path": "taproom-page.tsx", "source": "app/(app)/taproom/page.tsx", "range": [73, 75] },
       { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 211] },
+      { "path": "count-fixture.ts", "source": "tests/taproom-count.test.ts", "range": [11, 19] },
+      { "path": "count-corrections.ts", "source": "tests/taproom-count.test.ts", "range": [332, 351] },
       { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
       { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
     ]
