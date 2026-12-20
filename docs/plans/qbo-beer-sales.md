@@ -202,6 +202,20 @@ calculates the amount; MGR does not send an amount override. A provider
 response that does not confirm a requested rate needs review, not a second
 invoice. Retain the original choice on retries and linked returns.
 
+Keep the sales-tax review warning on direct success, lookup recovery and
+completed retries for invoices and credit memos. Use the frozen requested
+rate and the saved provider observation, not current invoice totals,
+customer exemptions or mappings. A matching rate with zero tax still needs
+review. A positive amount with the requested rate, or an intentionally
+exempt request, does not. Recovery must still reject a changed frozen rate
+or line; the warning never permits adopting a mismatched document.
+
+Older saved responses retain the tax amount but not the returned rate.
+Warn for their known zero-tax result when a rate was requested. Do not
+infer a rate mismatch from an observation that was never retained. Automatic
+calculation has no requested rate; its destination and tax outcome still
+need the rollout checks below.
+
 Before rollout to automated-tax books, verify a saved rate, an automatic
 out-of-scope destination and an exempt customer in an authorized test company.
 Check the returned code, tax and agency against QuickBooks. The manual-tax
