@@ -14,6 +14,8 @@ If a missing link could change the demonstrated result, name it and stay at C2 o
 
 For a rejection, first establish the allowed domain from source. Rejecting a supported operation is different from letting an invalid edit reach a later constraint. Trace the actual stored value and the transaction outcome before claiming bad data persisted.
 
+For an edit, substitute the stored and proposed values separately into each guard. Check a legal edit against both the claimed failing state and a neighboring state where it can succeed. A counterexample refutes only claims that include its state. Check a documented API result directly even if a screen only displays a derived value.
+
 Severity measures the proven consequence, not confidence or repair effort. Apply the first supported level:
 
 - P0: Immediate catastrophic harm. Do not infer this from a sensitive topic alone.

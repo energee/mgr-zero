@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { boundaries } from './boundaries.mjs';
@@ -87,6 +88,50 @@ export function summary(rows) {
   return lines.join('\n');
 }
 
+// The pre-history pin already has a scored table. Seed only a complete batch
+// with the same named cases, severities and number of trials.
+function previousBatch(section, cases, id) {
+  if (!id || !section.includes('\nComplete · ')) return [];
+  const rows = section.split('\n');
+  const hits = cases.map(({ name, severity }) => {
+    const row = rows.find(line => line.startsWith(`| ${name} | ${severity} |`));
+    const match = row?.match(/ (\d+)\/(\d+) \(\d+%\) \|$/);
+    return Number(match?.[2]) === trials.length ? Number(match[1]) : NaN;
+  });
+  const defectRows = rows.filter(line => /^\| .+? \| P[1-4] \| /.test(line));
+  return defectRows.length === cases.length && hits.every(n => n <= trials.length) ? [[id, hits]] : [];
+}
+
+export function rollingDetection(section, cases, runId, counts) {
+  const id = Number(runId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid calibration run ID');
+  const cohort = createHash('sha256').update(JSON.stringify([trials, cases.map(c => [c.name, c.severity])])).digest('hex');
+  const previousId = Number(section.match(/^### Calibration .*\/actions\/runs\/(\d+)\)$/m)?.[1]);
+  if (previousId > id) throw new Error('A newer calibration is already published');
+  const saved = section.match(/^<!-- dreaming:recall (.+) -->$/m);
+  const history = saved ? JSON.parse(saved[1]) : { cohort, runs: previousBatch(section, cases, previousId) };
+  const runs = history.cohort === cohort ? history.runs : [];
+  const next = new Map(runs);
+  if (counts) next.set(id, counts);
+  const window = [...next].sort(([a], [b]) => b - a).slice(0, 5);
+  for (const [run, hits] of window) {
+    if (!Number.isSafeInteger(run) || run < 1 || !Array.isArray(hits) || hits.length !== cases.length ||
+        !hits.every(n => Number.isSafeInteger(n) && n >= 0 && n <= trials.length)) throw new Error('Invalid calibration history');
+  }
+  if (!window.length) return 'Rolling detection: no complete runs yet.';
+  const attempts = window.length * trials.length;
+  const totals = cases.map((_, i) => window.reduce((sum, [, hits]) => sum + hits[i], 0));
+  const reliable = totals.filter(n => n === attempts).length;
+  const recall = meter(totals.reduce((sum, n) => sum + n, 0), cases.length * attempts);
+  const misses = cases.flatMap((c, i) => totals[i] < attempts ? [`${c.name}: ${totals[i]}/${attempts}`] : []);
+  return [
+    `**Rolling detection · ${window.length} complete ${window.length === 1 ? 'run' : 'runs'}** · ${recall}`,
+    `Detected every time: **${reliable}/${cases.length} cases**`,
+    ...misses,
+    `<!-- dreaming:recall ${JSON.stringify({ cohort, runs: window })} -->`,
+  ].join('\n\n');
+}
+
 // Replay citation patterns without asking a model to rediscover the examples.
 function agreementReport(cwd) {
   const files = {
@@ -154,13 +199,22 @@ if (import.meta.main) {
   if (process.argv[2] === 'publish') {
     const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
     const text = COMPLETE === 'true' ? readFileSync(join(RUNNER_TEMP, 'score.md'), 'utf8').trim() : 'Incomplete — no score available.';
-    const markdown = `### Calibration · [${new Date().toISOString().slice(0, 10)} · numerical checks](https://github.com/${repo}/actions/runs/${GITHUB_RUN_ID})\n\nIsolated examples, not live findings.\n\n${text}`;
+    const counts = COMPLETE === 'true' ? JSON.parse(readFileSync(join(RUNNER_TEMP, 'detection.json'), 'utf8')) : null;
+    const markdown = issues => {
+      const body = issues.find(issue => issue.body?.includes('<!-- dreaming:health:begin -->'))?.body ?? '';
+      const previous = body.split('<!-- dreaming:calibration:begin -->')[1]?.split('<!-- dreaming:calibration:end -->')[0] ?? '';
+      const rolling = rollingDetection(previous, scenarios.filter(s => !s.control), GITHUB_RUN_ID, counts);
+      return `### Calibration · [${new Date().toISOString().slice(0, 10)} · numerical checks](https://github.com/${repo}/actions/runs/${GITHUB_RUN_ID})\n\nIsolated examples, not live findings.\n\n${rolling}\n\n${text}`;
+    };
     const url = reconcilePin({ gh, repo, key: 'dreaming:health', sectionKey: 'dreaming:calibration', title: 'Dreaming — Repository Health', markdown });
     console.log(`[View calibration](${url})`);
   } else {
     const temp = mkdtempSync(join(RUNNER_TEMP, 'calibration-'));
     const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i) }));
-    if (rows.some(row => row.scores.includes(null))) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');
+    const incomplete = rows.some(row => row.scores.includes(null));
+    if (incomplete) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');
+    const counts = incomplete ? null : rows.filter(row => !row.control).map(row => row.scores.filter(s => s.detected).length);
+    writeFileSync(join(RUNNER_TEMP, 'detection.json'), JSON.stringify(counts));
     console.log(summary(rows));
     writeFileSync(join(RUNNER_TEMP, 'checks.md'), `\n${numericalReport()}\n\n${agreementReport(join(temp, 'agreement'))}\n`);
   }

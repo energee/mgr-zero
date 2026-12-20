@@ -68,7 +68,7 @@ export function prepare(dir, index) {
       }
     }
     for (const { source, range, path: file, lines: keyed } of [scenario, ...context]) {
-      if (!/^[\w-]+\.(?:tsx?|sql)$/.test(file) || Object.hasOwn(files, file)) throw new Error('Invalid replay source');
+      if (!/^[\w-]+\.(?:tsx?|sql|mdx)$/.test(file) || Object.hasOwn(files, file)) throw new Error('Invalid replay source');
       let start, end;
       if (fixture === true) {
         if (source || range) throw new Error('Fixtures use whole files only');
