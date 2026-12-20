@@ -84,6 +84,11 @@ jobs:
           HAS_RECIPIENT: ${{ vars.DREAMING_TRIAGE_PUBLIC_KEY != '' }}
         run: |
           if [[ "$CALIBRATION" == true ]]; then
+            # Check the trusted arithmetic fixture, never SQL from a historical checkout.
+            node scripts/dreaming/corpus.mjs probe > "$RUNNER_TEMP/numeric.sql"
+            if [[ -s "$RUNNER_TEMP/numeric.sql" ]]; then
+              pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/numeric.sql"
+            fi
             matrix=$(node scripts/dreaming/corpus.mjs matrix)
             answers=$(node scripts/dreaming/corpus.mjs answers "$RUNNER_TEMP/answers")
             echo "answers=$answers" >> "$GITHUB_OUTPUT"

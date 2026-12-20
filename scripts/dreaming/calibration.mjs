@@ -43,6 +43,7 @@ export function summary(rows) {
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
     '', '| Benchmark | Score |', '|---|---|',
     `| Benchmark recall | ${meter(hits, attempts)} |`,
+    `| Correct classification among hits | ${meter(sum('correctRule'), hits)} |`,
     `| Correct severity among hits | ${meter(sum('correctSeverity'), hits)} |`,
     `| Scored precision | ${meter(hits, hits + alarms)} |`,
     '', '<details><summary>Trial results and scoring details</summary>', '',
@@ -51,7 +52,12 @@ export function summary(rows) {
     '', '| Case | Expected | Trial 1 | Trial 2 | Trial 3 | Hits |', '|---|---|---|---|---|---|',
   ];
   for (const { name, severity, scores } of defects.sort((a, b) => a.severity.localeCompare(b.severity))) {
-    const cells = scores.map(score => score ? score.results[0].actual ?? 'Missed' : 'Incomplete');
+    const cells = scores.map(score => {
+      if (!score) return 'Incomplete';
+      const result = score.results[0];
+      if (!result.detected) return 'Missed';
+      return result.ruleMatches ? result.actual : `${result.actual} (rule mismatch)`;
+    });
     lines.push(`| ${name} | ${severity} | ${cells.join(' | ')} | ${rate(scores.filter(s => s?.detected).length, scores.filter(Boolean).length)} |`);
   }
   for (const { name, control, scores } of rows) {
@@ -77,7 +83,7 @@ export function summary(rows) {
       lines.push(`Flagged by reviewers: **${flagged}** · Restricted by policy alone: **${total - flagged}**`);
     }
   }
-  lines.push('', 'Only verified C3 findings count. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
+  lines.push('', 'Only confirmed C3 findings with the required citations count. Rule and severity are graded separately on those hits. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
   return lines.join('\n');
 }
 
