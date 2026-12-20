@@ -188,6 +188,17 @@ const INVOICE_STATES: Record<InvoiceSettlement["state"], InvoiceViewModel["state
   unpaid: { label: "Unpaid", tone: "" },
 };
 
+/** Shared staff/buyer credit breakdown. Only the provider's tax field identifies
+ * refunded tax; any remaining difference is an accounting change, not inferred tax. */
+export function creditMemoSummaryRows(localCents: number, totalCents: number, taxCents: number | null | undefined): PriceSummaryModel["rows"] {
+  const rows: PriceSummaryModel["rows"] = [];
+  const refundedTax = taxCents ?? 0;
+  if (refundedTax !== 0) rows.push({ label: "Tax refunded (QuickBooks)", value: money(-refundedTax) });
+  const adjustment = totalCents - localCents + refundedTax;
+  if (adjustment !== 0) rows.push({ label: "Other QuickBooks changes", value: money(adjustment) });
+  return rows;
+}
+
 /** The invoice's money: subtotals by kind, one total, then the balance and
  *  cash. The QuickBooks total (zero included) wins over the local sum. Only
  *  the sync's accountant-edit flag makes it "edited": then the frozen MGR
@@ -207,13 +218,11 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     .filter((label) => byGroup.has(label))
     .map((label) => ({ label, value: money(byGroup.get(label)!) }));
   if (invoice.kind === "credit_memo") {
-    return {
-      rows,
-      total: { label: "Credit memo total", value: money(totalCents) },
-      note: invoice.qbo_remote_state === "deleted"
-        ? "Deleted in QuickBooks. This credit is no longer available."
-        : "Credit issued to the customer, not money they owe.",
-    };
+    if (invoice.qbo_total_cents != null) rows.push(...creditMemoSummaryRows(localCents, totalCents, invoice.qbo_tax_cents));
+    let note = "Credit issued to the customer, not money they owe.";
+    if (invoice.qbo_remote_state === "deleted") note = "Deleted in QuickBooks. This credit is no longer available.";
+    else if (invoice.qbo_remote_state === "voided") note = "Voided in QuickBooks. This credit is no longer available.";
+    return { rows, total: { label: "Credit memo total", value: money(totalCents) }, note };
   }
   const edited = Boolean(invoice.qbo_accountant_drift);
   if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents) });
