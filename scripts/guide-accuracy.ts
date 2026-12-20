@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { z } from "zod";
 import { excerpt } from "./dreaming/collect.mjs";
+import { complete, textRange } from "./dreaming/receipts.mjs";
 import { auditTranscript, citationPath } from "./guide-audit";
 import { importPath } from "./guide-coverage";
 import { readReview, ReviewFailure } from "./guide-reviewer";
@@ -34,9 +35,10 @@ const review = z.object({ reviews: z.array(z.object({
 })) });
 
 type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string; caseLine?: number }[]; testHints?: string[] };
+type TestLead = { path: string; lines?: number; gap?: "assessment" | "full read" | "assertion" };
 type Change = {
   id: number; path: string; checks?: Check[]; risks?: Risk[];
-  readFirst?: SourceExcerpt[]; relatedTests?: string[]; rendererHints?: string[];
+  readFirst?: SourceExcerpt[]; relatedTests?: TestLead[]; rendererHints?: string[];
 };
 
 type Claim = Change & { diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[] };
@@ -49,6 +51,7 @@ type Plan = {
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
+const claimLimit = ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "") ? 30 : undefined;
 
 // Keep wrapped lines together, then isolate claims within each paragraph,
 // list step or table row. Preserve the diff signs for the reviewer.
@@ -133,7 +136,7 @@ function stagedTree() {
 
 // Compare to the prepared tree, not HEAD: earlier contributions to the rolling PR
 // are not new instructions. A deletion needs review just as much as an addition.
-function prepare(baseline: string) {
+function prepare(baseline: string, attempt: string) {
   const diff = (...args: string[]) => execFileSync("git", ["--literal-pathspecs", "diff", "--cached", "--no-renames",
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const tree = stagedTree();
@@ -184,8 +187,19 @@ function prepare(baseline: string) {
   }
   if (!changes.length) throw new Error("Expected a guide proposal to review");
   // Never cut a paragraph or publish only the supported part of a task.
-  if (changes.length > 30 && ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "")) {
-    throw new Error(`Guide task exceeds the 30-claim limit (${changes.length}). No patch published; split the task before review.`);
+  if (claimLimit && changes.length > claimLimit) {
+    const problem = `Guide task exceeds the ${claimLimit}-claim limit (${changes.length}).`;
+    if (attempt !== "1") throw new Error(`${problem} No patch published; split the task before review.`);
+    const paths = [...new Set(changes.map(change => change.path))];
+    const excess = changes.length - claimLimit;
+    console.log(`${problem} Requesting a smaller final repair.`);
+    writeFileSync(".docs-validation.txt", [
+      `Failed check: ${problem} Reduce the changed-claim count by at least ${excess}.`,
+      "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
+      "Proposed files:", ...paths,
+    ].join("\n"), { flag: "wx" });
+    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
+    return;
   }
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
@@ -214,29 +228,32 @@ function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Ri
   if (cases.some(item => item.outcome === "inconclusive")) missing.add("inconclusive counterexample");
 }
 
+function lineCount(lines: string[]) {
+  return lines.at(-1) === "" ? lines.length - 1 : lines.length;
+}
+
 // Importing a screen is a lead, not proof of what a test asserts. A positive
 // assessment needs its own assertion. A negative one needs every candidate.
 function testCoverage(
   reviews: z.infer<typeof review>["reviews"][number]["testReview"],
-  candidates: Set<string>, assertions: Set<string>, fullyRead: (path: string) => boolean,
+  candidates: TestLead[], assertions: Set<string>, fullyRead: (path: string) => boolean,
 ) {
-  if (!candidates.size) return "no match";
+  if (!candidates.length) return "no match";
   const assessed = new Map<string, string>();
   for (const review of reviews) {
     const path = citationPath(review.path);
-    if (!candidates.has(path)) continue;
-    if (!review.reason.trim() || assessed.has(path)) return "unknown";
-    assessed.set(path, review.relevance);
+    assessed.set(path, !review.reason.trim() || assessed.has(path) ? "invalid" : review.relevance);
   }
-  let covered = false;
-  for (const [path, relevance] of assessed) {
-    if (relevance !== "covers") continue;
-    if (!assertions.has(path)) return "missing citation";
-    covered = true;
+  const covered = candidates.some(test => assessed.get(test.path) === "covers");
+  for (const candidate of candidates) {
+    const relevance = assessed.get(candidate.path);
+    if (relevance === "invalid" || (!covered && !relevance)) candidate.gap = "assessment";
+    else if (relevance === "covers" && !assertions.has(candidate.path)) candidate.gap = "assertion";
+    else if (!covered && !fullyRead(candidate.path)) candidate.gap = "full read";
   }
-  if (covered) return "covered";
-  if (assessed.size !== candidates.size || ![...candidates].every(fullyRead)) return "unknown";
-  return "uncovered";
+  if (candidates.some(test => test.gap === "assessment" || test.gap === "full read")) return "unknown";
+  if (candidates.some(test => test.gap === "assertion")) return "missing citation";
+  return covered ? "covered" : "uncovered";
 }
 
 export function accuracyFindings(changes: Change[], transcript: ReturnType<typeof auditTranscript>, tests: Map<string, Set<string>>) {
@@ -257,18 +274,27 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
   let selected = 0;
   let tested = 0, noDirectTest = 0, uncovered = 0;
   let staged: ReturnType<typeof sourceTargets> | undefined;
-  const complete = new Map<string, boolean>();
+  // One reviewer call must see every staged line. Overlaps are fine; gaps,
+  // stale chunks and reads from other calls cannot establish absence.
+  const readCache = new Map<string, boolean>();
   function fullyRead(path: string) {
-    if (complete.has(path)) return complete.get(path)!;
+    if (readCache.has(path)) return readCache.get(path)!;
     staged ??= sourceTargets(tests);
-    const file = staged.load(path)?.join("\n").trim();
-    const matched = !!file && successful.some(read => read.path === path && !read.partial &&
-      read.text.split("<system-reminder>", 1)[0].replace(/^[ \t]*\d+[→\t]/gm, "").trim() === file);
-    complete.set(path, matched);
+    const lines = staged.load(path);
+    if (!lines) return false;
+    const ranges = [];
+    for (const read of successful) {
+      if (read.path !== path) continue;
+      const range = textRange(read.text, { lines }, { start: (read.offset ?? 1) - 1, limit: read.limit });
+      if (range) ranges.push(range);
+    }
+    const count = lineCount(lines);
+    const matched = count > 0 && complete(ranges, count);
+    readCache.set(path, matched);
     return matched;
   }
   const outstanding = new Map<number, {
-    missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: string[];
+    missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: TestLead[];
   }>();
   for (const { id, path, checks = [], readFirst, risks = [], relatedTests = [] } of changes) {
     const row = rows.get(id);
@@ -295,7 +321,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
     // An evidence retry cannot downgrade an instruction to display text.
     const required = new Set([...checks, ...row.checks]);
     if (row.counterexamples.length) required.add("behavior");
-    const candidates = new Set<string>();
+    let candidates: TestLead[] = [];
     let coverage: ReturnType<typeof testCoverage> | undefined;
     if (guidePath.test(path)) {
       const rendered = new Set(evidence.filter((_, i) => renderer.test(sources[i])).map(item => item.quote.trim()));
@@ -304,14 +330,16 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       if (required.has("behavior")) {
         if (!sources.some(source => logic.test(source))) missing.add("missing behavior implementation");
         checkCounterexamples(row.counterexamples, risks, missing);
+        const paths = new Set<string>();
         for (const source of sources) {
           if (!renderer.test(source) && !logic.test(source)) continue;
-          for (const test of tests.get(source.replace(/\.tsx?$/, "")) ?? []) candidates.add(test);
+          for (const test of tests.get(source.replace(/\.tsx?$/, "")) ?? []) paths.add(test);
         }
         // A retry can't bypass the test check by dropping a source, or
         // substitute an old test when the new evidence has its own tests.
-        if (!candidates.size) for (const test of relatedTests) candidates.add(test);
-        const assertions = new Set(sources.filter((source, i) => candidates.has(source) && assertion.test(evidence[i].quote.trim())));
+        if (!paths.size) for (const test of relatedTests) paths.add(test.path);
+        candidates = Array.from(paths, path => ({ path }));
+        const assertions = new Set(sources.filter((source, i) => paths.has(source) && assertion.test(evidence[i].quote.trim())));
         coverage = testCoverage(row.testReview, candidates, assertions, fullyRead);
         if (coverage === "missing citation") missing.add("missing related test assertion");
         if (coverage === "unknown") missing.add("test relevance not established");
@@ -336,7 +364,7 @@ export function accuracyFindings(changes: Change[], transcript: ReturnType<typeo
       }
     }
     if (missing.size) {
-      outstanding.set(id, { missing: [...missing], checks: [...required], evidence, relatedTests: [...candidates] });
+      outstanding.set(id, { missing: [...missing], checks: [...required], evidence, relatedTests: candidates });
       continue;
     }
     if (coverage === "covered") tested++;
@@ -666,6 +694,10 @@ function verify(attempt: string, retry: boolean) {
         if (!final) {
           targets ??= sourceTargets(tests);
           next.readFirst = targets.retry(change, gap.evidence, gap.missing);
+          for (const test of next.relatedTests) {
+            const lines = targets.load(test.path);
+            if (lines) test.lines = lineCount(lines);
+          }
         }
         remaining.push(next);
       }
@@ -706,7 +738,8 @@ function verify(attempt: string, retry: boolean) {
     if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
     writeFileSync(approvalsFile(), JSON.stringify(approved));
     // Never interpolate private reviewer feedback in a shell, Actions output or summary.
-    writeFileSync(".docs-validation.txt", `Failed check: factual accuracy. Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
+    const budget = claimLimit ? ` ${keys.length}/${claimLimit} changed claims. Replace in place; at most ${claimLimit - keys.length} additional claims.` : "";
+    writeFileSync(".docs-validation.txt", `Failed check: factual accuracy.${budget} Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
   } else {
     writeFileSync("customer-guide.patch", execFileSync("git", ["diff", "--cached", "--binary"], { maxBuffer: 8 * 1024 * 1024 }));
@@ -715,6 +748,6 @@ function verify(attempt: string, retry: boolean) {
 
 if (import.meta.main) {
   const [action, arg] = process.argv.slice(2);
-  if (action === "prepare") prepare(arg);
+  if (action === "prepare") prepare(arg, process.argv[4]);
   else verify(arg, action === "retry");
 }

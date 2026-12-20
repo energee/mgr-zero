@@ -72,8 +72,9 @@ export function takeExecution(): Message[] {
 }
 
 export function auditTranscript(messages: Message[]) {
-  const requests = new Map<string, { path: string; partial: boolean }>();
-  const successful: { path: string; partial: boolean; text: string }[] = [];
+  type Request = { path: string; partial: boolean; offset?: number; limit?: number };
+  const requests = new Map<string, Request>();
+  const successful: (Request & { text: string })[] = [];
   let failed = 0;
   const tools = { Read: 0, Grep: 0, Glob: 0, Edit: 0, Write: 0 };
   for (const message of messages) {
@@ -84,7 +85,9 @@ export function auditTranscript(messages: Message[]) {
         tools[block.name as keyof typeof tools]++;
         if (block.name === "Read" && block.input?.file_path && block.id) {
           const { file_path, offset, limit } = block.input;
-          requests.set(block.id, { path: relative(process.cwd(), resolve(file_path)), partial: !!offset || !!limit });
+          if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 1)) continue;
+          if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) continue;
+          requests.set(block.id, { path: relative(process.cwd(), resolve(file_path)), partial: !!offset || !!limit, offset, limit });
         }
       }
       if (message.type !== "user" || block.type !== "tool_result" || !block.tool_use_id) continue;

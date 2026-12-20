@@ -130,9 +130,12 @@ Ties rotate by workflow run number. Daily runs rotate across the entire
 severity-ordered queue so one unresolved task doesn't block lower-priority
 work. The complete findings stay in the
 private artifact for issue reporting and daily triage, even if the draft
-fails. No issue closes automatically. Manual and scheduled drafts stop
-before accuracy review if they exceed 30 changed claims. The workflow
-never publishes a truncated task. Merge-triggered drafts stay scoped to
+fails. No issue closes automatically. Manual and scheduled drafts have a
+30-claim limit. Factual repair feedback gives the current count and remaining
+space. If the first repair exceeds the limit, the writer gets the exact
+overage and can use its last repair to shorten the draft. An oversized
+initial or final draft stops before accuracy review. The workflow never
+publishes a truncated task. Merge-triggered drafts stay scoped to
 their originating PR. The rolling guide PR keeps previous verified edits.
 
 Each manual or weekly guide audit also checks older changes. The sample
@@ -249,9 +252,12 @@ established** means the evidence is insufficient to decide.
 The summary distinguishes verified behavior with test assertions, behavior
 not exercised by the reviewed direct tests, and behavior with no direct
 test match. The second category requires a full read of every candidate
-matching its staged contents and a reason for each mismatch. A partial,
-failed or stale read cannot establish absence. Neither of the latter two
-categories proves the absence of indirect coverage. All three still need
+matching its staged contents and a reason for each mismatch. Within one
+review call, consecutive or overlapping reads can cover a large test file.
+Each range must match its requested position. Gaps, denied reads and stale
+lines do not count. The retry checklist gives the file length and identifies
+missing assessments, incomplete reads and missing assertions. A missing
+direct test does not rule out indirect coverage. All three categories still need
 rendering, implementation and counterexample evidence.
 
 The checklist links a guide section to its pages and the components they

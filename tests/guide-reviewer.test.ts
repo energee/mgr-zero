@@ -66,7 +66,7 @@ describe("native guide reviewer", () => {
 
     const transcript = readReview("Review this batch", schema);
     expect(transcript.successful).toEqual([
-      { path, partial: true, text: "12→Order actions" },
+      { path, partial: true, limit: 12, text: "12→Order actions" },
       { path: "lib/mgr/nav.ts", partial: false, text: "1→Staff navigation" },
     ]);
     expect(transcript.failed).toBe(1);
