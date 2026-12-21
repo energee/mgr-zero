@@ -298,5 +298,65 @@
     "control": true,
     "path": "returns.ts",
     "context": [{ "path": "carrier.ts" }]
+  },
+  {
+    "name": "Credit memo ignores the synced document total",
+    "commit": "d1798d20b95f84502faab649e0c936d0d316d6e6",
+    "path": "document-total.ts",
+    "source": "lib/mgr/invoice-state.ts",
+    "range": [108, 115],
+    "lines": [112, 114],
+    "rules": ["CON-008", "ARC-004"],
+    "severity": "P2",
+    "context": [
+      { "path": "staff-guide.mdx", "source": "content/docs/staff-guide.mdx", "range": [785, 785] },
+      { "path": "credit-sync-tests.ts", "source": "tests/qbo-state.test.ts", "range": [127, 149] },
+      { "path": "observations.sql", "source": "supabase/migrations/20261017144100_staff_actor_roles.sql", "range": [420, 439] },
+      { "path": "invoice-query.ts", "source": "lib/commands/orders.ts", "range": [533, 569] },
+      { "path": "settlement.ts", "source": "lib/mgr/commerce-workflow.ts", "range": [102, 111] },
+      { "path": "price-summary.ts", "source": "lib/mgr/invoice-view.ts", "range": [191, 217], "lines": [192, 209, 212] },
+      { "path": "invoice-view.ts", "source": "lib/mgr/invoice-view.ts", "range": [281, 304] }
+    ]
+  },
+  {
+    "name": "Operating-day boundary counted twice",
+    "fixture": true,
+    "path": "daily-output.ts",
+    "lines": [7],
+    "rules": ["CON-003"],
+    "severity": "P2",
+    "context": [{ "path": "shift-log.ts", "lines": [1, 2, 6] }]
+  },
+  {
+    "name": "Manifest subtracts kilogram tare from grams",
+    "fixture": true,
+    "path": "manifest.ts",
+    "lines": [5],
+    "rules": ["CON-007"],
+    "severity": "P2",
+    "context": [{ "path": "weighing.ts", "lines": [1, 3, 6] }]
+  },
+  {
+    "name": "Filed inspections offer an unusable revision",
+    "fixture": true,
+    "path": "inspection-actions.ts",
+    "lines": [5, 6],
+    "rules": ["CON-004", "CON-005"],
+    "severity": "P3",
+    "context": [{ "path": "inspection.ts", "lines": [5] }]
+  },
+  {
+    "name": "Inclusive export through the final millisecond",
+    "fixture": true,
+    "control": true,
+    "path": "shift-export.ts",
+    "context": [{ "path": "shift-log.ts" }]
+  },
+  {
+    "name": "Freight weight versus stock weight",
+    "fixture": true,
+    "control": true,
+    "path": "scale-slip.ts",
+    "context": [{ "path": "weighing.ts" }]
   }
 ]

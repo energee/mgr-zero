@@ -18,7 +18,14 @@ When present, `rpcNumericText` was checked before review by POSTing `jsNumber` a
 
 For edits, name the stored value, proposed value and current state separately. Resolve each predicate against the variable or SQL alias it actually reads. Try the same edit with and without a changed prerequisite. Before saying no edit is possible, check the successful cases and rule out every permitted direction in the specific failing state. For returned business facts, check the public API contract independently of how a screen formats the value.
 
-When unscoped, classify the broken contract rather than the data type. Prefer CON-008 for a display that misinterprets a correct result, CON-009 for a report that selects the wrong records, and CON-001 for callers that compute the same fact differently. Cite the decisive producer and consumer lines, including any filter that changes which inputs reach the calculation. Report one defect once, not once per applicable rule.
+When unscoped, classify the first broken contract, not the final symptom. For overlapping consistency rules, use the first applicable distinction:
+- A numeric conversion or rounding error is CON-002, a calendar or time boundary is CON-003, and mixing units is CON-007.
+- A report selects the wrong rows or counts a record twice: CON-009, even if it filters on status.
+- An offered action or input disagrees with an authoritative guard: CON-005. A lifecycle label or transition disagrees with the canonical state: CON-004.
+- A correct stored result is misread or replaced in presentation: CON-008.
+- Use CON-001 for a formula disagreement that remains with the same records, units, precision and permitted operations. A count or boolean result alone does not make it a calculation defect.
+
+Cite the decisive producer and consumer lines, including any filter that changes which inputs reach the calculation. Report one defect once, not once per applicable rule.
 
 Review `plan.evidence.duplicates` before concluding the group is clean. Each group lists source locations for matching functions, adjacent declarations or literal lists. For each lead, read the actual implementations and identify who owns the behavior. Reject coincidental matches, intentional exceptions and independent requirements. For real duplication, cite the first line of each matching site in evidence. Include both maintained copies in paths. Report unrelated repeated structures separately even when they share a file. Prefer the most specific applicable rule: repeated query (DUP-004), validator (DUP-005), domain list (DUP-002), or helper (DUP-003) before generic DUP-001. Respect plan.rule. Do not turn a token match alone into a finding.
 
