@@ -421,7 +421,8 @@ jobs:
             component displaying the value, control or outcome. Look for the field used in the
             implementation; a label can be supplied through props. A path or an import is not proof.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
-            near the cited screen. These are leads, not proof. Cite the actual condition or effect as
+            near the cited screen. Follow imported view models and helpers to the actual owner.
+            These are leads, not proof. Cite the actual condition or effect as
             well as the screen. If the value is just forwarded or typed, Read the file that sets it.
             If you cannot verify the rule, return incomplete rather than citing unrelated lines.
             For a supplied line copy its exact ref string into {"ref": "C7-ui1"}. The C prefix must
@@ -445,6 +446,8 @@ jobs:
             status without a date). Use kind exception if no other kind applies. Use [] only when
             there is no behavior claim. Mark the outcome consistent, contradiction (verdict incorrect
             with a correction), or inconclusive (incomplete). Don't infer an outcome from a label.
+            For an inconclusive case give a short, non-sensitive scenario (at most 240 characters).
+            A dedicated reviewer must trace the same scenario, not a different case of that kind.
             For the TSX and rule lines you actually cite, check each readFirst file's testHints:
             these are the direct tests for that file. The top-level testHints are broader section leads.
             For an assertion with caseLine, Read from that line through the assertion to check its
