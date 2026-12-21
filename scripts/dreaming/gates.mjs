@@ -57,6 +57,14 @@ function restrictedContent(finding, verdict) {
     attempt.replace(/\bdifferent authorization(?=,| or )/gi, "").replace(neutral, ""), reason.replace(neutral, "")]));
 }
 
+// Recognize the declaration or guard, not particular role names.
+function permissionList(quote) {
+  return /(?:roles?|permissions?)["']?\s*(?::\s*\[|(?::[^=;{}(),]+)?=\s*\[)/i.test(quote)
+    || /\b(?:hasAnyRole|onlyRoles|hasAnyPermission|hasPermission)\s*\([^;]*,\s*\[/i.test(quote)
+    || /\b(?:assert_staff(?:_read)?|lock_staff_permission|has_staff_role)\s*\([^;]*\barray\s*\[/i.test(quote)
+    || /\barray\s*\[.*\]\s*::\s*[\w.]*(?:role|permission)\s*\[\]/i.test(quote);
+}
+
 // Prefer the actual repeated implementation. A reviewer may cite extra guards or
 // call sites, or give the same source a different name on the next run.
 function duplicateAnchor(finding, plan) {
@@ -223,8 +231,15 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     if (!independentEvidence || verdict.verdict === "uncertain") confidence = Math.min(confidence, 2);
     if (verdict.verdict === "refuted") confidence = 0;
     // Context cannot stand in for a missing implementation in the verifier's proof.
-    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(site =>
-      verdict.evidence.some(e => e.path === site.path && e.line === site.line));
+    const checked = site => verdict.evidence.some(e => e.path === site.path && e.line === site.line);
+    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(checked);
+    const [first, second, policy] = finding.evidence;
+    if (confidence === 3 && finding.rule.startsWith("DUP-") && second
+        && (permissionList(first.quote) || permissionList(second.quote))) {
+      // A third matching list cannot establish a shared policy.
+      const sharedPolicy = policy && !permissionList(policy.quote) && checked(policy);
+      if (!sharedPolicy || !checked(first) || !checked(second)) confidence = 2;
+    }
     const allEvidence = [...finding.evidence, ...verdict.evidence, ...verdict.refutation.evidence];
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
