@@ -112,6 +112,26 @@ describe("guide accuracy review", () => {
       .toEqual(["missing behavior implementation", "missing counterexample"]);
   });
 
+  it("withholds universal approvals but not corrections, qualified replacements or non-guide changes", () => {
+    const rule = { path: "lib/format.ts", quote: "return parts.filter(Boolean).join(', ');" };
+    const account = { ...changes[1], id: 1, checks: ["behavior" as const], risks: ["missing_data" as const] };
+    const example = { kind: "missing_data", scenario: "No postal code", observed: "City and state", outcome: "consistent" };
+    function verify(line: string, path = account.path, verdict = "accurate") {
+      const reviews = [{ ...row, verdict, evidence: [...row.evidence, rule], counterexamples: [example], correction: "Qualify missing fields." }];
+      const transcript = auditTranscript([...reads, ...read(rule.path, rule.quote), { ...result(), structured_output: { reviews } }]);
+      return accuracyFindings([{ ...account, path, diff: ["@@ -1 +1 @@", "-Each address shows a city.", `+${line}`] }], transcript, new Map());
+    }
+    for (const word of ["Each", "EVERY", "All", "always", "never", "nobody", "everyone", "anyone", "no one"]) {
+      const proposed = verify(`Address: **${word}** record.`);
+      expect(proposed.reusable).toEqual([]);
+      expect(proposed.outstanding.get(1)?.missing).toEqual(["independent universal review"]);
+    }
+    expect(verify("Show the city if present.").reusable).toEqual([1]);
+    expect(verify("Reach the delivery team.").reusable).toEqual([1]);
+    expect(verify("Each address shows a city.", "README.md").outstanding.size).toBe(0);
+    expect(verify("Each address shows a city.", account.path, "incorrect").findings).toHaveLength(1);
+  });
+
   it("requires a concrete counterexample for each risk and refuses an approval that contradicts the observed outcome", () => {
     const cases = [{ ...changes[0], checks: ["behavior" as const], risks: ["permissions" as const, "configuration" as const] }];
     const setup = { kind: "configuration", scenario: "Already connected, configuration absent", observed: "Admin still sees Map", outcome: "contradiction" };
