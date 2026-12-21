@@ -69,6 +69,11 @@ describe("reading barcodes", () => {
     await expect(runCommand("list_price_group_barcodes", {}, brewer)).rejects.toThrow();
   });
 
+  it("does not return the brewery's barcodes when the requested brand is missing", async () => {
+    await set({ upc: "850051366040" });
+    expect(await runCommand("list_price_group_barcodes", { brandId: crypto.randomUUID() }, sales)).toEqual([]);
+  });
+
   it("list_price_group_barcodes narrows to one brand's group in the query, none for a group-less brand", async () => {
     await set({ upc: "850051366040" });
     const other = await seedPriceGroup(breweryId, "Tier 2", 2);
