@@ -63,7 +63,10 @@ function rejectedTools(messages: Messages, tools: Set<string> | undefined) {
   return [...rejected];
 }
 
-export function readReview(prompt: string, schema: string) {
+export type ReviewMeter = { model: "sonnet" | "opus"; calls: number; costUsd: number | null };
+
+export function readReview(prompt: string, schema: string, meter?: ReviewMeter) {
+  let cost: number | undefined;
   try {
     const home = process.env.HOME!;
     const env: NodeJS.ProcessEnv = { HOME: home, NODE_ENV: "production" };
@@ -76,7 +79,7 @@ export function readReview(prompt: string, schema: string) {
       "--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       "--settings", ".github/claude-ci-settings.json", "--setting-sources", "user",
       "--permission-mode", "dontAsk", "--tools", "Read,Glob", "--allowedTools", "Read,Glob,StructuredOutput",
-      "--model", "sonnet", "--effort", "high", "--json-schema", schema,
+      "--model", meter?.model ?? "sonnet", "--effort", "high", "--json-schema", schema,
       // --bare disables OAuth. Exclude skills and external tools explicitly.
       "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disallowedTools", "mcp__*",
     ], { input: prompt, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 });
@@ -102,6 +105,8 @@ export function readReview(prompt: string, schema: string) {
       if (resultSeen) throw new ReviewFailure("unexpected message after result");
       if (message.type === "result") {
         resultSeen = true;
+        if ("total_cost_usd" in message && typeof message.total_cost_usd === "number"
+          && Number.isFinite(message.total_cost_usd) && message.total_cost_usd >= 0) cost = message.total_cost_usd;
       } else {
         if (message.error === "authentication_failed") throw new ReviewFailure("reviewer authentication failed", false);
         if (message.error === "billing_error") throw new ReviewFailure("reviewer billing failure", false);
@@ -130,5 +135,11 @@ export function readReview(prompt: string, schema: string) {
   } catch (error) {
     if (error instanceof ReviewFailure) throw error;
     throw new ReviewFailure("invalid reviewer transcript");
+  } finally {
+    if (meter) {
+      meter.calls++;
+      // A failed or unmetered call makes the whole estimate unknown, not free.
+      meter.costUsd = meter.costUsd === null || cost === undefined ? null : meter.costUsd + cost;
+    }
   }
 }

@@ -910,6 +910,47 @@ describe("targeted accuracy evidence retry", () => {
       }
     });
 
+  it("follows a literal command to its staged handler, latest public RPC and named test case without approving hints", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-dispatch-"));
+    try {
+      const repo = settingsReviewRepo(root);
+      mkdirSync(join(repo, "lib/commands"));
+      mkdirSync(join(repo, "supabase/migrations"), { recursive: true });
+      const handler = "lib/commands/settings.ts";
+      const test = "tests/retry.test.ts";
+      const sql = "supabase/migrations/002_retry.sql";
+      writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'const form = useCommandForm("retry_sync", {});\n{E.btn("Retry sync")}');
+      writeFileSync(join(repo, handler), [
+        "defineCommand({", '  name: "retry_sync",', '  handler: ctx => ctx.db.rpc("admin_retry_sync", {}),', "});",
+        "defineQuery({", '  name: "unrelated",', '  handler: ctx => ctx.db.rpc("unrelated_retry_sync", {}),', "});",
+      ].join("\n"));
+      writeFileSync(join(repo, "supabase/migrations/001_retry.sql"), "create function admin_retry_sync() returns boolean");
+      writeFileSync(join(repo, sql), "\nCREATE OR REPLACE FUNCTION public.admin_retry_sync() returns boolean");
+      writeFileSync(join(repo, test), ['it("only admins retry sync", async () => {', '  const result = await runCommand("retry_sync", {}, ctx);', "  expect(result).toBe(false);", "});"].join("\n"));
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, handler), "unstaged handler");
+      writeFileSync(join(repo, test), "unstaged test");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+      git(repo, "add", guides[1]);
+      const prepared = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepared.status, prepared.stderr).toBe(0);
+      const [claim] = pendingClaims(root);
+      expect(claim.commandHints).toEqual([{ name: "retry_sync", path: handler, line: 1, end: 4,
+        rpc: { path: sql, line: 2 }, cases: [{ path: test, line: 2 }] }]);
+      expect(claim.readFirst).toContainEqual({ path: test, lines: [expect.objectContaining({ line: 3, caseLine: 1 })] });
+      expect(JSON.stringify(claim)).not.toMatch(/unrelated|unstaged/);
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], challenge: "consistent" });
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toContain("missing behavior implementation");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("traces a forwarded control through staged imports and a cycle without using untracked or sensitive helpers", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-traced-rule-"));
     try {
