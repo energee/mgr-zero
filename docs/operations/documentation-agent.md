@@ -287,12 +287,24 @@ every assigned claim and test file. An inconclusive decision blocks approval.
 The second retry isolates each claim still missing an implementation or test
 assertion citation. The reviewer traces the enforcing rule or reads the case
 through the asserted outcome. Other claims run in groups of up to three.
-The private read plan lists each outstanding test file once, with 300-line read offsets
-and the claim IDs that need it. A file read can serve several claims in the
-same call. Each claim still needs its own assessment and reason for every
-assigned file, even if another test already proves the behavior. The final
-check also requires full reads and assessments of direct tests introduced
-by new citations. Missing evidence blocks approval.
+The private read plan lists each outstanding test file once, with 300-line
+read offsets and the claim IDs that need it. A file read can serve several
+claims in the same call. Each claim needs its own decision and reason.
+
+On an unchanged proposal the verifier keeps confirmed screen and rule
+citations across retries. It also keeps a test decision when the reviewer
+read the complete staged file and cited the assertion for a covering test.
+Partial reads from different calls never combine. A changed proposal cannot
+reuse this evidence.
+
+Each newly verified screen or rule can introduce more direct tests.
+When only test evidence is missing, **Guide test-only review** sends just
+the changed claim and outstanding files to a separate read-only reviewer.
+It cannot change the factual verdict or propose new sources. A covering
+decision must cite an exact assertion line from that file. A missed read,
+unmatched assertion or inconclusive decision blocks approval. A confirmed
+correction still goes back to the writer. The combined retry total counts
+each change once.
 
 **Second citation retry** reports newly verified changes separately.
 **Guide accuracy retry** reports
@@ -320,8 +332,8 @@ looks up the original path and quote for that change. A reference from
 another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
-Sensitive lines are omitted. Earlier reviewer quotes are never used as proof.
-Unresolved evidence after both retries blocks publication. If the review also confirmed a
+Sensitive lines are omitted. Unverified reviewer quotes are never proof.
+Unresolved evidence after the retries and test check blocks publication. If the review also confirmed a
 factual error, the writer can still correct it within the existing repair
 limit. The writer never receives tentative corrections for unresolved
 passages. Without a confirmed error the run stops.

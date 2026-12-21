@@ -66,7 +66,8 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   correctionId?: number; recoverCitation?: number;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
-  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason";
+  finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason"
+    | "late" | "wrong file" | "correction" | "unread late" | "late inconclusive" | "changed tree";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -113,13 +114,27 @@ const files = ${JSON.stringify(files)};
 const finalTests = ${JSON.stringify(finalTests)};
 const prompt = finalTests && readFileSync(0, "utf8").trim();
 const final = prompt && prompt.endsWith("]");
+const schema = JSON.parse(process.argv[process.argv.indexOf("--json-schema") + 1]);
+const testsOnly = !schema.properties.reviews;
+const late = ["late", "wrong file", "correction", "unread late", "late inconclusive"].includes(finalTests);
+if (late && !testsOnly) {
+  // Supply the newly found rule but no TSX: the rendering was already verified.
+  for (const row of reviews) row.rendering = [];
+} else if (finalTests && !final) {
+  // A still-incomplete factual verdict must take the normal citation retries.
+  for (const row of reviews) row.verdict = "incomplete";
+}
+if (testsOnly) {
+  files.splice(1);
+  appendFileSync("../test-tasks", JSON.stringify(batch) + "\\n");
+}
 if (final) {
   const plan = JSON.parse(prompt.split("\\n").at(-1));
   for (const { path, offsets, claims } of plan) {
     const covers = path === "tests/retry.test.ts";
     for (const offset of offsets) {
       if (finalTests === "skip range" && offset === 301) continue;
-      if (finalTests === "skip covering read" && covers) continue;
+      if ((finalTests === "skip covering read" || finalTests === "unread late") && covers) continue;
       files.push({ path, offset, limit: 300 });
     }
     for (const id of claims) {
@@ -130,8 +145,7 @@ if (final) {
   }
 }
 // Follow the required schema slots, not the order of the returned rows.
-const schema = JSON.parse(process.argv[process.argv.indexOf("--json-schema") + 1]);
-const output = { reviews };
+const output = testsOnly ? {} : { reviews };
 if (schema.required.includes("assessments")) {
   output.assessments = {};
   for (const key of schema.properties.assessments.required) {
@@ -150,6 +164,11 @@ if (schema.required.includes("assessments")) {
     }
     if (!final && finalTests === "missing assertion" && path === "tests/retry.test.ts") decision.relevance = "covers";
     output.assessments[key] = { relevance: decision.relevance, reason: decision.reason };
+    if (testsOnly) {
+      const slot = output.assessments[key];
+      if (finalTests === "late inconclusive") slot.relevance = "inconclusive";
+      slot.assertion = slot.relevance !== "covers" ? "" : finalTests === "wrong file" ? 'expect(label).toBe("Settings");' : "expect(canRetrySync).toBe(true);";
+    }
   }
 }
 for (const [index, file] of files.entries()) {
@@ -740,6 +759,58 @@ describe("targeted accuracy evidence retry", () => {
             .toEqual([[1, 2], [1, 2], [1], [2]]);
         }
         expect(last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/tests\/(?:retry|display)\.test|Only checks the label/);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+  it.each(["late", "wrong file", "correction", "unread late", "late inconclusive", "changed tree"] as const)(
+    "freezes the rendering and assessed test while checking a newly cited rule's test: %s", finalTests => {
+      const root = mkdtempSync(join(tmpdir(), "guide-test-pass-"));
+      try {
+        const repo = settingsReviewRepo(root);
+        const display = "tests/display.test.ts";
+        const direct = "tests/retry.test.ts";
+        writeFileSync(join(repo, display), 'import { Settings } from "@/components/mgr/views/settings";\nexpect(label).toBe("Settings");');
+        writeFileSync(join(repo, direct), 'import { canRetrySync } from "@/lib/settings";\nexpect(canRetrySync).toBe(true);');
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const first = reviewGuide(repo, 0, "", {
+          refs: ["C1-ui1"], testReads: [display],
+          testReview: [{ path: display, relevance: "different", reason: "Only checks the label." }],
+        });
+        expect(first.status, first.stderr).toBe(0);
+        expect(first.stdout).toContain("missing behavior implementation");
+        if (finalTests === "changed tree") {
+          writeFileSync(join(repo, direct), "changed between reviews");
+          git(repo, "add", direct);
+        }
+        const correction = finalTests === "correction" ? "Private correction" : "";
+        const last = reviewGuide(repo, 0, correction, { retry: true, finalTests });
+        const passed = finalTests === "late" || finalTests === "correction";
+        expect(last.status, last.stdout + last.stderr).toBe(passed ? 0 : 1);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(finalTests === "late");
+        if (finalTests === "changed tree") {
+          expect(last.stderr).toContain("Guide proposal changed before review");
+          expect(existsSync(join(root, "test-tasks"))).toBe(false);
+          return;
+        }
+        const tasks = readFileSync(join(root, "test-tasks"), "utf8");
+        expect(JSON.parse(tasks)).toMatchObject([{ id: 1, relatedTests: [{ path: direct }] }]);
+        expect(tasks).not.toMatch(/display\.test|Private correction|readFirst|pendingDecision|verifiedSources/);
+        expect(last.stdout).toContain(`Guide test-only review: ${Number(passed)}/1 changes verified`);
+        expect(last.stdout).not.toContain("final citation retry");
+        if (correction) expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain(correction);
+        if (finalTests === "wrong file") expect(last.stdout).toContain("missing assertion: 1");
+        if (finalTests === "unread late") expect(last.stdout).toContain("unread: 1");
+        if (finalTests === "late inconclusive") expect(last.stdout).toContain("inconclusive assessment: 1");
+        expect(last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/Private correction|retry\.test|canRetrySync/);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

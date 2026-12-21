@@ -400,8 +400,11 @@ jobs:
             whole sentence in context before judging a clause. Use the diff header's
             line numbers to Read the surrounding guide in small ranges. Treat existing prose and UI
             help text as claims, not proof.
-            A "missing" list means this is a targeted retry. Recheck ONLY the listed changes from scratch
-            using their original numeric ids, not their positions. Resolve every listed evidence gap.
+            A "missing" list means this is a targeted retry. Use only the original numeric IDs.
+            Resolve the listed gaps. verifiedSources and verifiedRendering record confirmed citations
+            on this unchanged proposal; do not reconstruct those citations. Still decide the whole
+            claim, report contradictions and check the required counterexamples. If navigation is
+            missing, cite both the origin and control together.
             For "incomplete review", reassess the claim even when its earlier quotes matched.
             For "missing source read", use Read on the exact file, with a small line range if needed.
             The only tools are Read, Glob and StructuredOutput. Use Glob to locate files, then Read
@@ -411,7 +414,7 @@ jobs:
             (ui), implementation (rule), and assertions from directly related tests (test). A word
             match may be unrelated. Check the surrounding code and test inputs with Read before
             deciding what a line proves. On retry, excerpts also follow earlier citations.
-            Fill rendering FIRST for every staff or portal claim, even a deletion or a rule enforced
+            Unless rendering is already verified, fill rendering FIRST for every staff or portal claim, even a deletion or a rule enforced
             elsewhere. Put one verified ui ref or direct TSX path/quote there (two for navigation);
             use evidence for rules and test assertions. For non-guide documents use rendering: [].
             For "missing rendering component" follow rendererHints from the mapped route to the
@@ -447,7 +450,8 @@ jobs:
             For an assertion with caseLine, Read from that line through the assertion to check its
             setup, action and outcome. The case name is never proof. Hints are not citations.
             Use Glob in tests/ to find other cases. On retry check relatedTests and readFirst too.
-            On retry each relatedTests key is a REQUIRED field of top-level assessments.
+            On retry skip tests marked verified. Each remaining relatedTests key is a REQUIRED
+            field of top-level assessments.
             For each key return relevance and a nonblank reason for that claim and file.
             Put only additional, unassigned tests in the claim's testReview array; use []
             if all are assigned. Never repeat keyed decisions there. If you cannot decide,
@@ -468,7 +472,7 @@ jobs:
               For a missing or duplicate assessment or blank reason, return one decision per path
               with a concrete reason. For unread, partial or mismatched reads, Read the entire
               current file again. An unavailable staged file cannot prove absence. A missing
-              assertion needs the actual assertion. Recheck from scratch, including new sources.
+              assertion needs the actual assertion. Check direct tests of newly cited sources.
               If the evidence is incomplete or inconclusive, return incomplete.
             - Use [] when there are no direct candidates or for non-behavior claims.
             Both uncovered and tested behavior still need the screen, enforcing rule and concrete
@@ -484,7 +488,9 @@ jobs:
             Never submit an unread source.
             Copy a short, distinctive, contiguous substring of one source line exactly as written. Do not
             reformat whitespace, insert ellipses or combine lines. Never cite the checklist or the file being reviewed.
-            Use accurate with empty correction only when all claims are supported. For incorrect, give the
+            When only direct tests remain to be assessed, give your factual verdict based on the screen,
+            rule and counterexamples. The verifier independently checks outstanding tests before approval.
+            Use accurate with empty correction only when the facts are supported. For incorrect, give the
             precise correction and evidence; keep it under 800 characters, no secrets or personal data.
             If you cannot establish the facts, use incomplete. Include any verified citations and
             applicable checks so a targeted retry can find the relevant code. Never guess.
