@@ -329,8 +329,15 @@ complete reads one independent reassessment. The new reviewer must read
 the full test again. Prior reasons and decisions are not supplied. A
 contradiction, missed read, unmatched assertion or second inconclusive
 decision blocks approval. Resolving one test cannot clear a different gap.
-A confirmed correction still goes back to the writer. The combined retry
-total counts each change once.
+
+A **contradictory test** can use a remaining writer repair only when the
+reviewer read the entire staged test and cited an exact assertion in it.
+The writer gets the guide location, implementation paths and matching test
+line numbers privately. It checks the scenario against the implementation
+before editing. A conflict is not a verified correction and does not expand
+the claim budget. The revised draft must pass validation and accuracy review
+again. If the conflict remains after two repairs, nothing publishes.
+The combined retry total counts each change once.
 
 **Second citation retry** reports newly verified changes separately.
 **Guide accuracy retry** reports

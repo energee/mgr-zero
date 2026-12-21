@@ -390,8 +390,9 @@ function testCoverage(
     if (!relevance && candidate.verified) continue;
     delete candidate.verified;
     if (relevance === "duplicate assessment" || relevance === "blank reason") candidate.gap = relevance;
-    else if (relevance === "contradiction") candidate.gap = "contradictory test";
-    else if (relevance === "inconclusive") candidate.gap = readGap(candidate.path) ?? "inconclusive assessment";
+    else if (relevance === "contradiction") {
+      candidate.gap = readGap(candidate.path) ?? (assertions.has(candidate.path) ? "contradictory test" : "missing assertion");
+    } else if (relevance === "inconclusive") candidate.gap = readGap(candidate.path) ?? "inconclusive assessment";
     else if (!relevance && (requireAll || retry)) candidate.gap = "missing assessment";
     else if (relevance === "covers" && !assertions.has(candidate.path)) candidate.gap = "missing assertion";
     else if (requireAll) candidate.gap = readGap(candidate.path);
@@ -1050,11 +1051,12 @@ and assigned tests. Do not reopen production evidence or change a guide verdict.
 For every relatedTests key compare the test setup, action and outcome to the exact changed claim.
 Use focus line numbers to locate likely cases and assertions first. These are leads only;
 still complete the full read plan and check for contrary cases.
-Return assessments keyed by that key. Give a concrete reason. For covers, put one exact
-trimmed assertion line starting with expect, assert or .toMatcher in assertion. For different,
-explain what the file tests instead and use an empty assertion. If a test contradicts the
-claim, report contradiction. If unclear or unreadable, use inconclusive. Never infer coverage
-from an import or force a decision. Use an empty assertion for either unresolved outcome.
+Return assessments keyed by that key. Give a concrete reason. If the same setup and action
+produce a result that conflicts with the changed claim, report contradiction, not covers.
+For BOTH covers and contradiction, put one exact trimmed assertion line starting with
+expect, assert or .toMatcher in assertion. For different, explain what the file tests instead.
+If unclear or unreadable, use inconclusive. Use an empty assertion only for different or
+inconclusive. Never infer coverage from an import or force a decision.
 ${testPlan(batch)}`;
   return reviewBatch(batch, label, format, prompt, transcript => {
     if (!receivedChecklist(batch, transcript)) throw new ReviewFailure("test checklist mismatch");
@@ -1065,14 +1067,24 @@ ${testPlan(batch)}`;
     const covered = new Set<number>();
     for (const { id, relatedTests = [] } of batch) {
       const assertions = new Set<string>();
+      const candidates: TestLead[] = [];
       const reviews = relatedTests.map(({ key, path }) => {
         const { relevance, reason, assertion: text } = parsed.data.assessments[key!];
         const quote = text.trim();
-        if (relevance === "covers" && quote.length >= 8 && assertion.test(quote)
-          && load(path)?.some(line => line.trim() === quote)) assertions.add(path);
+        const candidate: TestLead = { path };
+        candidates.push(candidate);
+        if ((relevance === "covers" || relevance === "contradiction") && quote.length >= 8 && assertion.test(quote)) {
+          const lines = load(path) ?? [];
+          for (const [index, line] of lines.entries()) {
+            if (line.trim() !== quote) continue;
+            assertions.add(path);
+            if (relevance === "covers") break;
+            // Send only staged locations to the writer, never test text or reviewer prose.
+            (candidate.focus ??= []).push(index + 1);
+          }
+        }
         return { path, relevance, reason };
       });
-      const candidates: TestLead[] = relatedTests.map(({ path }) => ({ path }));
       testCoverage(reviews, candidates, assertions, readGap, true);
       if (candidates.some(test => test.verified === "covers")) covered.add(id);
       const gaps = candidates.filter(test => test.gap);
@@ -1287,15 +1299,23 @@ function verify(attempt: string, retry: boolean) {
       }
     }
   }
-  if (remaining.length && (!findings.length || attempt === "2")) {
+  // A grounded test conflict warrants investigation, not an approved verdict
+  // or the extra factual-correction allowance. It stays unresolved until rechecked.
+  const conflicts = remaining.flatMap(({ id, path, line, verifiedSources, relatedTests }) => {
+    const conflictingTests = relatedTests.filter(test => test.gap === "contradictory test")
+      .map(test => ({ path: test.path, lines: test.focus }));
+    return conflictingTests.length ? [{ id, path, line, sources: verifiedSources, conflictingTests }] : [];
+  });
+  if (remaining.length && (attempt === "2" || (!findings.length && !conflicts.length))) {
     throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
   }
-  if (findings.length) {
+  if (findings.length || conflicts.length) {
     if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
-    writeFileSync(approvalsFile(), JSON.stringify(approved));
+    if (findings.length) writeFileSync(approvalsFile(), JSON.stringify(approved));
     // Never interpolate private reviewer feedback in a shell, Actions output or summary.
     const budget = repairBudget(keys.length, attempt);
-    writeFileSync(".docs-validation.txt", `Failed check: factual accuracy.${budget} Verify these untrusted observations against current code before editing.\n${JSON.stringify(findings, null, 2)}\n`, { flag: "wx" });
+    const feedback = JSON.stringify([...findings, ...conflicts], null, 2);
+    writeFileSync(".docs-validation.txt", `Failed check: factual accuracy.${budget} Verify these untrusted observations against current code before editing.\n${feedback}\n`, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
   } else {
     writeFileSync("customer-guide.patch", execFileSync("git", ["diff", "--cached", "--binary"], { maxBuffer: 8 * 1024 * 1024 }));
