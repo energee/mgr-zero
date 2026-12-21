@@ -244,8 +244,12 @@ whether the evidence proves the claim, so read the proposed diff before merging.
 Every behavior claim needs a concrete counterexample check: what could
 make the statement false, and what happens in that case? The checklist
 flags missing data, permission differences and configuration combinations.
-A contradictory result requires a correction. An inconclusive result can't
-approve a claim.
+A contradictory result requires a correction. **Guide counterexample review**
+sends an inconclusive case to a fresh reviewer, one claim at a time.
+The reviewer must check the original scenario and risk, read and cite the
+enforcing logic again, and report the observed result. Substituting a
+different case, relying on an earlier citation alone or remaining unsure
+cannot approve the claim.
 
 A test that imports a screen or rule may exercise a different behavior.
 The reviewer compares the scenario, action and assertion to each claim.
@@ -301,10 +305,15 @@ Each newly verified screen or rule can introduce more direct tests.
 When only test evidence is missing, **Guide test-only review** sends just
 the changed claim and outstanding files to a separate read-only reviewer.
 It cannot change the factual verdict or propose new sources. A covering
-decision must cite an exact assertion line from that file. A missed read,
-unmatched assertion or inconclusive decision blocks approval. A confirmed
-correction still goes back to the writer. The combined retry total counts
-each change once.
+decision must cite an exact assertion line from that file.
+
+**Guide test second opinion** gives only inconclusive decisions backed by
+complete reads one independent reassessment. The new reviewer must read
+the full test again. Prior reasons and decisions are not supplied. A
+contradiction, missed read, unmatched assertion or second inconclusive
+decision blocks approval. Resolving one test cannot clear a different gap.
+A confirmed correction still goes back to the writer. The combined retry
+total counts each change once.
 
 **Second citation retry** reports newly verified changes separately.
 **Guide accuracy retry** reports
@@ -321,8 +330,9 @@ not cite its assertion. Test paths stay in the private review inputs.
 
 The private retry checklist adds excerpts
 around matching citations, up to ten lines per claim. When a behavior claim has only screen evidence, the
-retry also looks for matching fields and states in TypeScript files imported
-by that screen. These are leads. The reviewer must still cite the rule that
+retry follows matching fields from the screen through up to three TypeScript
+import steps, including view models and helpers. Only staged files supply
+leads. The reviewer must still cite the rule that
 enforces the behavior as well as the screen. The reviewer selects a supplied
 line by its claim-specific reference or reads the source directly.
 For example, `C7-ui1`, `C7-rule1` and `C7-test1` identify the first screen,
