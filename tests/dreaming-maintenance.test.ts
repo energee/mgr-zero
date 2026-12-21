@@ -42,6 +42,33 @@ it("requires one verified finding to cite both implementations, not two unrelate
   expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
 });
 
+it("credits the online balance call but separates an unkeyed supporting citation from a miss", () => {
+  const credit = scenarios.find(row => row.path === "counter.ts");
+  const key = { head: plan.head, cases: [{ ...credit, requires: credit.context }], controls: [] };
+  const claim = { ...finding, paths: ["counter.ts"], rule: "CON-001" };
+  const cite = (line: number) => ({ ...claim, evidence: [
+    { path: "counter.ts", line: 6 }, { path: "account.ts", line: 5 }, { path: "online.ts", line },
+  ] });
+  const score = (...claims: ReturnType<typeof cite>[]) => calibrationScore(key, claims, {}, undefined);
+  const gap = cite(4);
+  const hit = cite(5);
+  const miss = { ...gap, evidence: gap.evidence.slice(0, 2) };
+  const report = summary([{ ...credit, scores: [score(hit), score(gap), score(miss)] }]);
+  expect(report).toContain("P1 | Citation gap | Missed | 1/3 (33%)");
+  expect(report).toContain("Missed **1** · Citation gaps **1**");
+  expect(score({ ...gap, confidence: "C2" }).results[0].citationGap).toBe(false);
+  expect(score(gap, cite(7)).results[0]).toMatchObject({ detected: true, citationGap: false });
+
+  const receipt = { ...privateScore(key, plan.head, [{ ...gap, sensitive: true }]), flagged: 0 };
+  expect(receipt).toEqual({ hit: null, ruleMatches: null, citationGap: true, unmatched: 1, falsePositives: 0, flagged: 0 });
+  const restricted = { P1: 1 };
+  expect(calibrationScore(key, [], restricted, receipt).results[0]).toMatchObject({ detected: false, citationGap: true });
+  expect(calibrationScore(key, [hit], restricted, receipt).results[0].citationGap).toBe(false);
+  const privateHit = { ...privateScore(key, plan.head, [{ ...hit, sensitive: true }]), flagged: 0 };
+  expect(calibrationScore(key, [gap], restricted, privateHit).results[0]).toMatchObject({ detected: true, citationGap: false });
+  expect(() => calibrationScore(key, [], restricted, { ...privateHit, citationGap: true })).toThrow(/Invalid private/);
+});
+
 it("credits alternate classifications only for the same verified producer and consumer evidence", () => {
   // Use original line numbers so shallow CI checkouts need no historical Git blobs.
   const vendor = scenarios.find(row => row.path === "vendors-view.ts");
