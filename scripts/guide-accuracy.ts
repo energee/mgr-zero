@@ -1227,8 +1227,15 @@ function verify(attempt: string, retry: boolean) {
   rmSync(planFile());
   if (remaining.length) {
     const recipient = process.env.DREAMING_TRIAGE_PUBLIC_KEY;
-    if (recipient) saveReplay(remaining, attempt, recipient);
-    else console.log("Guide replay unavailable: no encryption recipient. No record saved.");
+    if (!recipient) console.log("Guide replay unavailable: no encryption recipient. No record saved.");
+    else {
+      try {
+        saveReplay(remaining, attempt, recipient);
+      } catch {
+        // Diagnostics are optional. Never expose the record or interrupt a required repair.
+        console.warn("::warning::Guide replay unavailable: could not prepare encrypted diagnostics.");
+      }
+    }
   }
   if (remaining.length && (!findings.length || attempt === "2")) {
     throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");

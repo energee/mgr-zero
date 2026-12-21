@@ -456,8 +456,8 @@ retry**. For example, to check change 13 from round 2 of run attempt 1:
 ```sh
 git fetch origin dev
 private=$(mktemp -d)
-gh run download RUN_ID -n guide-replay-1 -D \"$private\"
-gpg --decrypt \"$private/guide-replay-2.gpg\" | bun scripts/guide-benchmark.ts --replay 13
+gh run download RUN_ID -n guide-replay-1 -D "$private"
+gpg --decrypt "$private/guide-replay-2.gpg" | bun scripts/guide-benchmark.ts --replay 13
 ```
 
 The reviewer reads just that claim against the recorded dev sources in a

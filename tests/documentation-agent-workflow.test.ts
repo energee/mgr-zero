@@ -60,10 +60,10 @@ function settingsReviewRepo(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, event = env.GITHUB_EVENT_NAME,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, event = env.GITHUB_EVENT_NAME, recipient,
 }: {
   retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
-  correctionId?: number; recoverCitation?: number;
+  correctionId?: number; recoverCitation?: number; recipient?: string;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
   finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason"
@@ -213,6 +213,7 @@ emit({ type: "result", subtype: "success", is_error: false, structured_output: o
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
     cwd: repo, encoding: "utf8", env: { ...env, GITHUB_EVENT_NAME: event, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
+      DREAMING_TRIAGE_PUBLIC_KEY: recipient,
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
 }
@@ -1471,7 +1472,11 @@ describe("documentation validation repairs", () => {
       expect(first.status, first.stderr).toBe(0);
       expect(readFileSync(output, "utf8"), first.stderr).toContain("review=true");
       expect(reviewGuide(repo, 0, "Fix title", { incompleteId: 2 }).status).toBe(0);
-      expect(reviewGuide(repo, 0, "", { retry: true, incompleteId: 2 }).status).toBe(0);
+      const mixed = reviewGuide(repo, 0, "", { retry: true, incompleteId: 2, recipient: "malformed-test-key" });
+      expect(mixed.status, mixed.stderr).toBe(0);
+      expect(mixed.stderr).toContain("Guide replay unavailable");
+      expect(mixed.stderr + mixed.stdout).not.toMatch(/malformed-test-key|Wrong title/);
+      expect(existsSync(join(root, "guide-replay-1.gpg"))).toBe(false);
       expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix title");
       expect(validate(1).stderr).toContain("made no changes");
       writeFileSync(page, "- Sales and fulfillment\n- Check the fulfillment section.\n");
