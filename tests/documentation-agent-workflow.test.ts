@@ -60,7 +60,7 @@ function settingsReviewRepo(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, event = env.GITHUB_EVENT_NAME, recipient,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, citationRetry, event = env.GITHUB_EVENT_NAME, recipient,
 }: {
   retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
   correctionId?: number; recoverCitation?: number; recipient?: string;
@@ -71,6 +71,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
     | "second covers" | "second unread" | "second unrelated" | "contradictory test" | "mixed second"
     | "cited conflict" | "unread conflict" | "wrong assertion conflict" | "second conflict";
   challenge?: "consistent" | "inconclusive" | "contradiction" | "substitute" | "sensitive" | "oversized";
+  citationRetry?: "recover" | "repeat" | "substitute" | "reverse" | "changed outcome" | "no fresh read" | "correction" | "unread test";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -125,6 +126,22 @@ if (failing) {
 }
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
 const files = ${JSON.stringify(files)};
+const citationRetry = ${JSON.stringify(citationRetry)};
+if (citationRetry && batch[0].challenges) {
+  const row = reviews[0];
+  const repeat = require("node:fs").existsSync("../bad-quote");
+  if (!repeat || citationRetry === "repeat") {
+    appendFileSync("../bad-quote", "retry");
+    row.evidence = [{ path: "lib/settings.ts", quote: "private unmatched quote" }];
+  } else if (citationRetry === "substitute") row.counterexamples[0].scenario = "Admin";
+  else if (citationRetry === "reverse") {
+    row.verdict = "accurate";
+    row.correction = "";
+    row.counterexamples[0].outcome = "consistent";
+  } else if (citationRetry === "changed outcome") row.counterexamples[0].outcome = "consistent";
+  else if (citationRetry === "no fresh read") files.splice(1);
+  if (repeat) appendFileSync("../recitation", JSON.stringify(batch));
+}
 const finalTests = ${JSON.stringify(finalTests)};
 const prompt = finalTests && readFileSync(0, "utf8").trim();
 const final = prompt && prompt.endsWith("]");
@@ -975,13 +992,57 @@ describe("targeted accuracy evidence retry", () => {
         expect(last.status, last.stdout + last.stderr).toBe(resolved ? 0 : 1);
         expect(last.stdout).toContain(`Guide counterexample review: ${Number(resolved)}/1 changes verified`);
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(outcome === "consistent");
-        expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(["[1]", "[1]"]);
+        const calls = readFileSync(join(root, "calls"), "utf8").trim().split("\n");
+        expect(calls).toEqual(outcome === "no fresh read" ? ["[1]", "[1]", "[1]"] : ["[1]", "[1]"]);
         if (correction) expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain(correction);
         expect(last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/Private:|Operator is not an admin|canRetrySync/);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+  it.each(["recover", "repeat", "substitute", "reverse", "changed outcome", "no fresh read", "correction", "unread test"] as const)(
+    "allows one blind citation repair for the same counterexample: %s", citationRetry => {
+      const root = mkdtempSync(join(tmpdir(), "guide-recite-"));
+      try {
+        const repo = settingsReviewRepo(root);
+        if (citationRetry === "unread test") {
+          writeFileSync(join(repo, "tests/display.test.ts"), 'import { Settings } from "@/components/mgr/views/settings";\nexpect(label).toBe("Settings");');
+        }
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], incompleteId: 1, challenge: "inconclusive" });
+        expect(first.status, first.stderr).toBe(0);
+        const incorrect = ["reverse", "changed outcome", "correction"].includes(citationRetry);
+        const last = reviewGuide(repo, 0, incorrect ? "Private correction" : "", {
+          retry: true, refs: ["C1-rule1"], challenge: incorrect ? "contradiction" : "consistent", citationRetry,
+          testReads: ["lib/settings.ts"],
+        });
+        const resolved = citationRetry === "recover" || citationRetry === "correction";
+        expect(last.status, last.stdout + last.stderr).toBe(resolved ? 0 : 1);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(citationRetry === "recover");
+        expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(citationRetry === "correction");
+        const calls = readFileSync(join(root, "calls"), "utf8").trim().split("\n");
+        expect(calls).toHaveLength(citationRetry === "unread test" ? 4 : 3);
+        if (citationRetry === "unread test") expect(last.stdout).toContain("Guide test-only review: 0/1 changes verified");
+        const input = readFileSync(join(root, "recitation"), "utf8");
+        expect(JSON.parse(input)[0].challenges).toEqual([{ kind: "permissions", scenario: "Operator is not an admin" }]);
+        expect(input).not.toMatch(/unmatched quote|Private correction|contradiction|consistent|verdict/);
+        const report = readFileSync(join(root, "summary"), "utf8");
+        expect(report).toContain(`Counterexample citation retry: ${Number(resolved)}/1 changes verified`);
+        expect(report).toContain(`Guide counterexample review: ${Number(resolved)}/1 changes verified`);
+        expect(report + last.stdout + last.stderr).not.toMatch(/unmatched quote|Private correction|Operator is not an admin/);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("follows a literal command to its staged handler, latest public RPC and named test case without approving hints", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-dispatch-"));
