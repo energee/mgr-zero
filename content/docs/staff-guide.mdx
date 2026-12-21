@@ -624,6 +624,10 @@ Admin and Sales can check **Confirmation email** under **Order details**. It cou
 
 A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Its page defaults each line to the picked quantity; adjust the amount if needed, assign source and destination bins, then complete the transfer. Like **Ship order**, **Complete transfer** names each line still without a source.
 
+### Order actions [#order-actions]
+
+Picking one order? See **Record pick** and **Short line** below. For all orders on a ship date, open the [Pick sheet](#pick-sheet).
+
 | Action | When shown | What happens |
 | --- | --- | --- |
 | **Edit draft** | Draft, Admin or Sales | Opens the saved header and lines. Change ship-to, requested ship date (clear it to remove it), customer PO, **Pickup**, SKUs and quantities; add or remove lines. Every line needs an available SKU and a finite quantity of at least 0.01; a SKU appears only once, so combine duplicate quantities into one line. Once you leave a line's quantity, its SKU or quantity is marked with what to fix under the line. **Save draft** replaces the lines, captures current prices and returns to the order without submitting. Customer, kind and fulfillment locations stay fixed. Submitted orders change quantities on Confirm order; confirmed or picked orders change them on the order page, and use **Add or remove lines** to add or drop a beer. |
