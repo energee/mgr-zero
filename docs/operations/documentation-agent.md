@@ -293,8 +293,12 @@ Retries also follow fields in previously cited code back to the mapped views.
 
 When the page calls a command by name, the checklist suggests up to three
 matching handler ranges. It also points to literal RPC definitions and test
-calls when available. Dynamic names may have no match. Check the actual
-branch and the latest applicable definition, not a command description.
+calls when available. If a public function delegates to private routines,
+the checklist suggests up to three of their definitions. Dynamic names may
+have no match. When implementation evidence is missing, retries also look
+for guards and return statements in helpers imported by the handler.
+Check the actual branch and the latest applicable definition. A location
+or function signature alone does not prove behavior.
 Test reviewers get likely case and assertion line numbers. These do not
 replace a required full-file read or an exact assertion.
 

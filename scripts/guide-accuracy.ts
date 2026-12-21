@@ -53,7 +53,9 @@ type Change = {
 };
 
 type Location = { path: string; line: number };
-type CommandHint = Location & { name: string; end: number; rpc?: Location; cases?: Location[] };
+type CommandHint = Location & {
+  name: string; end: number; rpc?: Location & { delegates?: (Location & { name: string })[] }; cases?: Location[];
+};
 type Claim = Change & {
   diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[];
   commandHints?: CommandHint[]; anchor?: string; task?: number;
@@ -647,7 +649,16 @@ function behaviorTargets(view: string, lines: string[], context: Set<number>, lo
         }
         if (/^\s*(?:(?:export )?(?:type|interface)\b|\/\/|\*)/.test(text)) continue;
         const candidate = text.trim();
-        if (candidate.length >= 8 && excerpt(candidate) === candidate) locations.add(i + 1);
+        if (candidate.length < 8 || excerpt(candidate) !== candidate) continue;
+        // A function signature names the helper, but not the condition it enforces.
+        const declaration = text.match(/^(?:export )?(?:async )?function (\w+)\b.*\{\s*$/);
+        if (declaration && current.names.has(declaration[1])) {
+          for (let j = i + 1; j < source.length && j <= i + 32 && locations.size < 2; j++) {
+            if (/^\S/.test(source[j])) break;
+            const rule = source[j].trim();
+            if (/^(?:if\b|return\b|throw\b)/.test(rule) && rule.length >= 8 && excerpt(rule) === rule) locations.add(j + 1);
+          }
+        } else locations.add(i + 1);
         if (locations.size === 2) break;
       }
       if (locations.size) matches.set(path, locations);
@@ -804,6 +815,7 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
   // Registry dispatch is not an import edge. Join literal calls from mapped
   // pages and their components to the corresponding staged registration.
   let registry: Map<string, CommandHint> | undefined;
+  let locations: ReturnType<typeof dispatchLocations>;
   const dispatches = new Map<string, Set<string>>();
   function commands(paths: string[], words: Set<string>) {
     const called = new Set<string>();
@@ -824,7 +836,8 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     if (!called.size) return [];
     if (!registry) {
       registry = new Map();
-      const { queries, cases } = dispatchLocations(blobs, migrations);
+      locations = dispatchLocations(blobs, migrations);
+      const { queries, cases } = locations;
       for (const path of blobs.keys()) {
         if (!/^lib\/commands\/[\w-]+\.ts$/.test(path)) continue;
         const lines = load(path)!;
@@ -857,7 +870,10 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
       }
       ranked.push({ owner, score });
     }
-    return ranked.sort((a, b) => b.score - a.score).slice(0, 3).map(match => match.owner);
+    return ranked.sort((a, b) => b.score - a.score).slice(0, 3).map(({ owner }) => {
+      if (owner.rpc) owner.rpc.delegates ??= locations.delegates(owner.rpc);
+      return owner;
+    });
   }
 
   function focus(path: string, claim: Claim) {
@@ -911,9 +927,20 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     }
     const traced = new Map<string, Set<number>>();
     if (missing.includes("missing behavior implementation") || missing.includes("inconclusive counterexample")) {
-      // Only TSX renderers seed the bounded import search.
-      for (const [path, context] of targets) {
-        if (!renderer.test(path)) continue;
+      // A handler may call a helper whose name shares no words with the guide.
+      // Start at the registered handler, not neighboring commands or descriptions.
+      const seeds = new Map([...targets].filter(([path]) => renderer.test(path)));
+      for (const owner of claim.commandHints ?? []) {
+        const lines = load(owner.path)!;
+        const context = seeds.get(owner.path) ?? new Set<number>();
+        let handler = false;
+        for (let n = owner.line; n < owner.end; n++) {
+          if (/^\s*handler\s*:/.test(lines[n - 1])) handler = true;
+          if (handler) context.add(n);
+        }
+        if (context.size) seeds.set(owner.path, context);
+      }
+      for (const [path, context] of seeds) {
         for (const [owner, matches] of behaviorTargets(path, files.get(path)!, context, load)) {
           const prior = traced.get(owner);
           if (prior) for (const n of matches) prior.add(n);
@@ -946,7 +973,7 @@ function citationFocus(change: Claim) {
   if (!change.missing) return "";
   const focus = [];
   if (change.missing.includes("missing behavior implementation")) {
-    focus.push("Trace the displayed value to the enforcing condition or effect. Read and cite that implementation, not a type, label or test.");
+    focus.push("Trace the displayed value through the handler and any rpc.delegates. Read and cite the enforcing .ts condition or .sql effect, not a signature, label or test.");
   }
   if (change.missing.includes("missing related test assertion")) {
     focus.push("Read the covering case from setup through outcome. Cite its exact assertion in evidence, not the test title or a nearby expectation.");
