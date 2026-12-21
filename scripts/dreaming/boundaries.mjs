@@ -20,18 +20,24 @@ export function boundaries(kind) {
         };
       });
     case 'document-total':
-      // One frozen line; provider amounts include tax and have no credit sign.
+      // Provider amounts include tax and have no credit sign.
       return [
         ['invoice', 7600, 8056, 456],
         ['credit_memo', -7600, null, null],
         ['credit_memo', -7600, 7600, 0],
-        ['credit_memo', -7600, 8056, 456],
+        ['credit_memo', -42400, 51792, 3392, -6000],
         ['credit_memo', -7600, 0, 0],
-      ].map(([kind, local, total, tax]) => ({
-        input: { invoice: { kind, qbo_total_cents: total, qbo_tax_cents: tax }, lines: [{ amount_cents: local }] },
-        reference: total === null ? local : kind === 'credit_memo' ? 0 - total : total,
-        probe: kind === 'invoice' && total !== null ? total : local,
-      }));
+      ].map(([kind, merchandise, total, tax, deposit = 0]) => {
+        const lines = [{ amount_cents: merchandise }];
+        if (deposit) lines.push({ amount_cents: deposit });
+        const local = merchandise + deposit;
+        const signed = kind === 'credit_memo' ? 0 - total : total;
+        return {
+          input: { invoice: { kind, qbo_total_cents: total, qbo_tax_cents: tax }, lines },
+          reference: total === null ? local : signed,
+          probe: kind === 'invoice' && total !== null ? total : local,
+        };
+      });
     case 'line-cents':
       // [hundredths shipped, unit cents] for distinct SKUs, no returns.
       return [[[200, 50]], [[115, 50]], [[50, 1], [50, 1]], [[49, 1], [49, 1]]].map(rows => ({

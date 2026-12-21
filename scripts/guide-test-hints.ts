@@ -19,6 +19,37 @@ function* trackedImports(paths: string[]) {
   }
 }
 
+// Commands invoked by name don't import the handler. Find their test call
+// sites and latest public RPC definitions without copying source into prompts.
+export function dispatchLocations(blobs: Map<string, string>, migrations: Set<string>) {
+  type Location = { path: string; line: number };
+  const queries = new Map<string, Location>();
+  const cases = new Map<string, Location[]>();
+  const result = spawnSync("git", [
+    "grep", "--cached", "--no-textconv", "-znIioE",
+    String.raw`create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+("?public"?\.)?"?[a-z_0-9]+"?\(|runCommand\([[:space:]]*["'][a-z_0-9]+["']`,
+    "--", "supabase/migrations/*.sql", "tests/*.test.ts", "tests/*.test.tsx",
+  ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (result.status !== 0 && result.status !== 1) throw new Error("Cannot inspect staged guide dispatches");
+  for (const row of result.stdout.split("\n")) {
+    const [path, number, match] = row.split("\0");
+    if (!match) continue;
+    const line = Number(number);
+    if (migrations.has(path)) {
+      const name = match.match(/([a-z_0-9]+)"?\($/i)?.[1];
+      if (name) queries.set(name.toLowerCase(), { path, line });
+    } else if (blobs.has(path) && safePath(path)) {
+      const name = match.match(/["']([a-z_0-9]+)["']$/)?.[1];
+      if (!name) continue;
+      const hits = cases.get(name) ?? [];
+      if (hits.length < 2 && !hits.some(hit => hit.path === path)) hits.push({ path, line });
+      cases.set(name, hits);
+    }
+  }
+  return { queries, cases };
+}
+
 // The evidence gate checks every direct match, not just the suggested tests.
 export function testImports() {
   const index = new Map<string, Set<string>>();
