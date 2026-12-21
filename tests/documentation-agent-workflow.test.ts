@@ -60,10 +60,10 @@ function settingsReviewRepo(root: string) {
 
 // Feed the real publication gate an SDK transcript from a separate read-only review.
 function reviewGuide(repo: string, attempt: number, correction = "", {
-  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, event = env.GITHUB_EVENT_NAME,
+  retry = false, badId, refs, incompleteId, correctionId, failure, recoverCitation, testReview = [], testReads = [], finalTests, challenge, event = env.GITHUB_EVENT_NAME, recipient,
 }: {
   retry?: boolean; badId?: number; refs?: string[]; incompleteId?: number;
-  correctionId?: number; recoverCitation?: number;
+  correctionId?: number; recoverCitation?: number; recipient?: string;
   testReview?: { path: string; relevance: string; reason: string }[];
   testReads?: (string | { path: string; offset: number; limit: number; denied?: boolean })[];
   finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason"
@@ -213,6 +213,7 @@ emit({ type: "result", subtype: "success", is_error: false, structured_output: o
   const step = workflow.jobs.maintain.steps.find(step => step.id === `accuracy_check_${attempt}${retry ? "_retry" : ""}`)!;
   return spawnSync("bash", ["-e", "-c", step.run!], {
     cwd: repo, encoding: "utf8", env: { ...env, GITHUB_EVENT_NAME: event, HOME: root, RUNNER_TEMP: root, REVIEW_PROMPT: step.env!.REVIEW_PROMPT, CLAUDE_CODE_OAUTH_TOKEN: "",
+      DREAMING_TRIAGE_PUBLIC_KEY: recipient,
       GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
 }
@@ -910,6 +911,47 @@ describe("targeted accuracy evidence retry", () => {
       }
     });
 
+  it("follows a literal command to its staged handler, latest public RPC and named test case without approving hints", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-dispatch-"));
+    try {
+      const repo = settingsReviewRepo(root);
+      mkdirSync(join(repo, "lib/commands"));
+      mkdirSync(join(repo, "supabase/migrations"), { recursive: true });
+      const handler = "lib/commands/settings.ts";
+      const test = "tests/retry.test.ts";
+      const sql = "supabase/migrations/002_retry.sql";
+      writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'const form = useCommandForm("retry_sync", {});\n{E.btn("Retry sync")}');
+      writeFileSync(join(repo, handler), [
+        "defineCommand({", '  name: "retry_sync",', '  handler: ctx => ctx.db.rpc("admin_retry_sync", {}),', "});",
+        "defineQuery({", '  name: "unrelated",', '  handler: ctx => ctx.db.rpc("unrelated_retry_sync", {}),', "});",
+      ].join("\n"));
+      writeFileSync(join(repo, "supabase/migrations/001_retry.sql"), "create function admin_retry_sync() returns boolean");
+      writeFileSync(join(repo, sql), "\nCREATE OR REPLACE FUNCTION public.admin_retry_sync() returns boolean");
+      writeFileSync(join(repo, test), ['it("only admins retry sync", async () => {', '  const result = await runCommand("retry_sync", {}, ctx);', "  expect(result).toBe(false);", "});"].join("\n"));
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, handler), "unstaged handler");
+      writeFileSync(join(repo, test), "unstaged test");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+      git(repo, "add", guides[1]);
+      const prepared = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepared.status, prepared.stderr).toBe(0);
+      const [claim] = pendingClaims(root);
+      expect(claim.commandHints).toEqual([{ name: "retry_sync", path: handler, line: 1, end: 4,
+        rpc: { path: sql, line: 2 }, cases: [{ path: test, line: 2 }] }]);
+      expect(claim.readFirst).toContainEqual({ path: test, lines: [expect.objectContaining({ line: 3, caseLine: 1 })] });
+      expect(JSON.stringify(claim)).not.toMatch(/unrelated|unstaged/);
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], challenge: "consistent" });
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toContain("missing behavior implementation");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("traces a forwarded control through staged imports and a cycle without using untracked or sensitive helpers", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-traced-rule-"));
     try {
@@ -1430,7 +1472,11 @@ describe("documentation validation repairs", () => {
       expect(first.status, first.stderr).toBe(0);
       expect(readFileSync(output, "utf8"), first.stderr).toContain("review=true");
       expect(reviewGuide(repo, 0, "Fix title", { incompleteId: 2 }).status).toBe(0);
-      expect(reviewGuide(repo, 0, "", { retry: true, incompleteId: 2 }).status).toBe(0);
+      const mixed = reviewGuide(repo, 0, "", { retry: true, incompleteId: 2, recipient: "malformed-test-key" });
+      expect(mixed.status, mixed.stderr).toBe(0);
+      expect(mixed.stderr).toContain("Guide replay unavailable");
+      expect(mixed.stderr + mixed.stdout).not.toMatch(/malformed-test-key|Wrong title/);
+      expect(existsSync(join(root, "guide-replay-1.gpg"))).toBe(false);
       expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("Fix title");
       expect(validate(1).stderr).toContain("made no changes");
       writeFileSync(page, "- Sales and fulfillment\n- Check the fulfillment section.\n");

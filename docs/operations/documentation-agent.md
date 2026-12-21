@@ -283,6 +283,13 @@ it. The reviewer reads from the start of the case to check what the assertion
 actually proves. Neither a title nor a suggested path counts as evidence.
 Retries also follow fields in previously cited code back to the mapped views.
 
+When the page calls a command by name, the checklist suggests up to three
+matching handler ranges. It also points to literal RPC definitions and test
+calls when available. Dynamic names may have no match. Check the actual
+branch and the latest applicable definition, not a command description.
+Test reviewers get likely case and assertion line numbers. These do not
+replace a required full-file read or an exact assertion.
+
 Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. A verified change can still be incorrect. Publication
 requires every change to be verified and no corrections outstanding across
@@ -412,6 +419,52 @@ model call that exhausts its budget stops the run without a score.
 Use the same snapshot, cases and machine. Repeat a close comparison: model
 answers and latency vary. This measures verdicts, not correction wording,
 route coverage or the success rate for new drafts.
+
+### Decide whether to change reviewers
+
+Run `bun scripts/guide-benchmark.ts --compare` to compare three paired
+repetitions. Each starts with Sonnet/high. A fresh Sonnet/high and
+Opus/high review receive identical copies of only the unfinished claims.
+The order alternates. No unresolved claims means no Opus call.
+
+Each arm includes the shared first pass once. `costUsd` is the Claude CLI
+estimate, not an invoice. A missing estimate makes the total unknown.
+Only promote if Opus gets all 24 decisions right, improves on Sonnet,
+and costs no more in total time or estimated dollars. Ties, missing data
+and regressions exit nonzero. Inspect the JSON for `promote` and the scores.
+A failed call can stop the comparison without a decision. This command
+does not switch production models. A promotion needs a reviewed change.
+
+### Replay one unresolved claim privately
+
+The guide audit uses Dreaming's `DREAMING_TRIAGE_PUBLIC_KEY` repository
+variable and GnuPG. See [Dreaming setup](../../scripts/dreaming/README.md)
+for recipient setup. Without a recipient no replay is saved. Only encrypted
+records are uploaded. Keep the private key outside the repository.
+
+After citation retries, each round with unresolved staff or portal claims
+can produce `guide-replay-ROUND.gpg`. Each record contains the revision,
+claim ID, sanitized diff, candidate source paths and evidence gaps. Sensitive
+or oversized claims retain metadata only. There are no reviewer answers,
+source excerpts or saved approvals. A failed model call without a completed
+verdict does not produce a record for that pass.
+
+On the recipient's machine, fetch dev history and download the artifact
+within seven days. Use the round and change number from **Guide accuracy
+retry**. For example, to check change 13 from round 2 of run attempt 1:
+
+```sh
+git fetch origin dev
+private=$(mktemp -d)
+gh run download RUN_ID -n guide-replay-1 -D "$private"
+gpg --decrypt "$private/guide-replay-2.gpg" | bun scripts/guide-benchmark.ts --replay 13
+```
+
+The reviewer reads just that claim against the recorded dev sources in a
+temporary directory, not the whole proposed guide. It uses current review
+rules, consumes model quota, and never publishes. Missing, withheld or
+ambiguous claims and unresolved reviews exit nonzero. Never paste decrypted
+records in public logs, issues or comments.
 
 ### Other documentation changes
 
