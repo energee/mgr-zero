@@ -197,7 +197,7 @@ function consolidationTargets(before: string) {
   ].join("\n");
 }
 
-function prepare(baseline: string, attempt: string, before: string) {
+export function prepareGuide(baseline: string, attempt: string, before: string) {
   const tree = stagedTree();
   const inputs = execFileSync("git", ["ls-tree", tree, "--", "app", "components", "lib", "tests", "supabase"], { encoding: "utf8" });
   const tests = testImports();
@@ -277,8 +277,7 @@ function prepare(baseline: string, attempt: string, before: string) {
     pending.push(claim);
   }
   const plan: Plan = { tree, changes: pending, keys, approved, findings: [] };
-  writeFileSync(planFile(), JSON.stringify(plan), { flag: "wx" });
-  appendFileSync(process.env.GITHUB_OUTPUT!, "review=true\n");
+  return plan;
 }
 
 function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Risk[], missing: Set<string>) {
@@ -923,8 +922,7 @@ ${testPlan(batch)}`;
   });
 }
 
-function verify(attempt: string, retry: boolean) {
-  const plan: Plan = JSON.parse(readFileSync(planFile(), "utf8"));
+export function reviewGuide(plan: Plan, attempt: string, retry: boolean) {
   const { changes, keys, approved, findings } = plan;
   if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed before review");
   const retained = retry ? 0 : approved.length;
@@ -1100,13 +1098,20 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
   console.log(coverage, reuse);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY!, [report, coverage, reuse, ...gaps].join("  \n") + "\n\n");
 
+  return remaining;
+}
+
+function verify(attempt: string, retry: boolean) {
+  const plan: Plan = JSON.parse(readFileSync(planFile(), "utf8"));
+  const { keys, approved, findings } = plan;
+  const remaining = reviewGuide(plan, attempt, retry);
   if (!retry && remaining.length) {
     writeFileSync(planFile(), JSON.stringify({ ...plan, changes: remaining }));
     appendFileSync(process.env.GITHUB_OUTPUT!, "retry=true\n");
     return;
   }
   rmSync(planFile());
-  if (gaps.length && (!findings.length || attempt === "2")) {
+  if (remaining.length && (!findings.length || attempt === "2")) {
     throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
   }
   if (findings.length) {
@@ -1135,6 +1140,11 @@ if (import.meta.main) {
       const targets = count > limit ? consolidationTargets(before) : "";
       appendFileSync(".docs-validation.txt", `${budget}\n${targets}\n`);
     }
-  } else if (action === "prepare") prepare(arg, attempt, before);
-  else verify(arg, action === "retry");
+  } else if (action === "prepare") {
+    const plan = prepareGuide(arg, attempt, before);
+    if (plan) {
+      writeFileSync(planFile(), JSON.stringify(plan), { flag: "wx" });
+      appendFileSync(process.env.GITHUB_OUTPUT!, "review=true\n");
+    }
+  } else verify(arg, action === "retry");
 }

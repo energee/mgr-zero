@@ -67,6 +67,8 @@ export function readReview(prompt: string, schema: string) {
   try {
     const home = process.env.HOME!;
     const env: NodeJS.ProcessEnv = { HOME: home, NODE_ENV: "production" };
+    // The macOS CLI needs the account name to find its own Keychain login.
+    if (process.platform === "darwin" && process.env.USER) env.USER = process.env.USER;
     for (const key of ["PATH", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CODE_OAUTH_TOKEN"]) {
       if (process.env[key] !== undefined) env[key] = process.env[key];
     }
