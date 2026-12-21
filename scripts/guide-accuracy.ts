@@ -56,7 +56,7 @@ type Location = { path: string; line: number };
 type CommandHint = Location & { name: string; end: number; rpc?: Location; cases?: Location[] };
 type Claim = Change & {
   diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[];
-  commandHints?: CommandHint[]; anchor?: string;
+  commandHints?: CommandHint[]; anchor?: string; task?: number;
 };
 type Plan = {
   tree: string;
@@ -67,14 +67,18 @@ type Plan = {
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
+const splitFile = () => join(process.env.RUNNER_TEMP!, "guide-split-size");
 const draftLimit = 20;
 const repairLimit = 30;
+const maxTasks = 3;
+const audit = ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "");
 
 // Only a verified factual correction writes the approvals file. A whitespace
 // fix or a request to shorten a draft must not unlock the repair allowance.
 function claimLimit() {
-  if (!["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "")) return;
-  return existsSync(approvalsFile()) ? repairLimit : draftLimit;
+  if (!audit) return;
+  const original = existsSync(splitFile()) ? Number(readFileSync(splitFile(), "utf8")) : draftLimit;
+  return original + (existsSync(approvalsFile()) ? repairLimit - draftLimit : 0);
 }
 
 // Keep wrapped lines together, then isolate claims within each paragraph,
@@ -117,7 +121,7 @@ function passages(lines: string[], sign: "+" | "-") {
 
 function reviewPassages(path: string, hunk: string) {
   const lines = hunk.split("\n");
-  if (!guidePath.test(path)) return [{ diff: lines, checks: [], risks: [], offset: undefined }];
+  if (!guidePath.test(path)) return [{ diff: lines, checks: [], risks: [], offset: undefined, boundary: true }];
   const removed = passages(lines, "-");
   const added = passages(lines, "+");
   const count = Math.max(removed.length, added.length, 1);
@@ -134,7 +138,11 @@ function reviewPassages(path: string, hunk: string) {
     if (roleRow || /\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
     if (/\b(?:configur\w*|deployment|available|unavailable|connected|disconnected|mapped|unmapped|enabled|disabled)\b/i.test(text)) risks.push("configuration");
     if (risks.length || /\b(?:if|when|unless|except|each|every|all|always|never|only|nobody|can|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
-    return { diff, checks, risks, offset: added[i]?.offset };
+    // A replacement can pair one long paragraph with several short steps.
+    // Only cut where neither side continues its previous passage.
+    const boundary = (!removed[i] || removed[i].offset !== removed[i - 1]?.offset)
+      && (!added[i] || added[i].offset !== added[i - 1]?.offset);
+    return { diff, checks, risks, offset: added[i]?.offset, boundary };
   });
 }
 
@@ -168,6 +176,40 @@ function* proposedFiles(baseline: string) {
     if (!hunks.length) throw new Error("Expected a textual documentation change");
     yield { path, hunks };
   }
+}
+
+// Validation failures and successful drafts must use the same task boundaries.
+// Only the original draft can establish a larger proposal. Repairs share one
+// allowance, never another ten claims for each task.
+function proposal(baseline: string, attempt: string) {
+  const blocks: number[] = [];
+  const files = Array.from(proposedFiles(baseline), ({ path, hunks }) => ({
+    path,
+    hunks: hunks.map(hunk => {
+      const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
+      const changes = reviewPassages(path, hunk);
+      for (const { boundary } of changes) {
+        if (boundary) blocks.push(0);
+        blocks[blocks.length - 1]++;
+      }
+      return { origin, start, changes };
+    }),
+  }));
+  const count = blocks.reduce((sum, size) => sum + size, 0);
+  const limit = claimLimit();
+  const capacity = limit && existsSync(approvalsFile()) ? repairLimit : draftLimit;
+  const single = { files, count, limit, tasks: [count] };
+  if (!limit || count <= capacity || (attempt !== "0" && count > limit)) return single;
+
+  const tasks = [0];
+  for (const size of blocks) {
+    if (size > capacity) return { ...single, limit: capacity };
+    if (tasks[tasks.length - 1] + size > capacity) tasks.push(0);
+    tasks[tasks.length - 1] += size;
+  }
+  if (tasks.length > maxTasks) return { ...single, limit: capacity };
+  if (attempt === "0") writeFileSync(splitFile(), String(count), { flag: "wx" });
+  return { files, count, tasks, limit: attempt === "0" ? count : limit };
 }
 
 function repairBudget(count: number, attempt: string, limit = claimLimit()) {
@@ -211,14 +253,42 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
   const changes: (Claim & { sources?: string[] })[] = [];
   const keys: Plan["keys"] = [];
   const seen = new Map<string, number>();
-  for (const { path, hunks } of proposedFiles(baseline)) {
+  const { files, tasks, count, limit } = proposal(baseline, attempt);
+  if (!count) throw new Error("Expected a guide proposal to review");
+  if (limit && attempt === "0") {
+    const draft = `Guide draft: ${count} changed claims, draft limit ${draftLimit}, factual repair limit ${repairLimit}.`;
+    console.log(draft);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
+  }
+  if (limit && count > limit) {
+    const problem = repairBudget(count, attempt, limit);
+    console.log(`${problem} Requesting a smaller proposal.`);
+    writeFileSync(".docs-validation.txt", [
+      `Failed check: ${problem}`,
+      "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
+      "Proposed files:", ...files.map(file => file.path), consolidationTargets(before),
+    ].join("\n"), { flag: "wx" });
+    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
+    return;
+  }
+  if (tasks.length > 1) {
+    const split = `Guide tasks: ${tasks.length} (${tasks.join(" + ")} claims). All must pass before publication.`;
+    console.log(split);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${split}\n\n`);
+  }
+  let task = 0, end = tasks[0];
+  for (const { path, hunks } of files) {
     const lines = guidePath.test(path) ? execFileSync("git", ["show", `:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n") : [];
-    for (const hunk of hunks) {
-      const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
-      for (const { offset, ...passage } of reviewPassages(path, hunk)) {
+    for (const { origin, start, changes: passages } of hunks) {
+      for (const { offset, diff, checks, risks } of passages) {
         const id = changes.length + 1;
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
-        const change: typeof changes[number] = { id, path, ...passage };
+        const change: typeof changes[number] = { id, path, diff, checks, risks };
+        if (id > end) {
+          task++;
+          end += tasks[task];
+        }
+        if (tasks.length > 1) change.task = task + 1;
         if (offset !== undefined) change.line = Number(start) + offset;
         for (const heading of context?.headings.toReversed() ?? []) {
           const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
@@ -239,7 +309,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
           continue;
         }
         const key = createHash("sha256").update(JSON.stringify([
-          baseline, inputs, path, origin, context, passage.diff.slice(1), passage.checks, passage.risks,
+          baseline, inputs, path, origin, context, diff.slice(1), checks, risks,
         ])).digest("hex");
         const duplicate = seen.get(key);
         if (duplicate !== undefined) {
@@ -251,26 +321,6 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
         }
       }
     }
-  }
-  if (!changes.length) throw new Error("Expected a guide proposal to review");
-  const limit = claimLimit();
-  if (limit && attempt === "0") {
-    const draft = `Guide draft: ${changes.length} changed claims, draft limit ${draftLimit}, factual repair limit ${repairLimit}.`;
-    console.log(draft);
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
-  }
-  // Never cut a paragraph or publish only the supported part of a task.
-  if (limit && changes.length > limit) {
-    const problem = repairBudget(changes.length, attempt, limit);
-    const paths = [...new Set(changes.map(change => change.path))];
-    console.log(`${problem} Requesting a smaller proposal.`);
-    writeFileSync(".docs-validation.txt", [
-      `Failed check: ${problem}`,
-      "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
-      "Proposed files:", ...paths, consolidationTargets(before),
-    ].join("\n"), { flag: "wx" });
-    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
-    return;
   }
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
@@ -917,7 +967,7 @@ function* batches(changes: Claim[], final: boolean) {
       continue;
     }
     const size = Buffer.byteLength(JSON.stringify([change], null, 2));
-    if (batch.length && (batch.length === limit || bytes + size > 32_000)) {
+    if (batch.length && (batch[0].task !== change.task || batch.length === limit || bytes + size > 32_000)) {
       yield batch;
       batch = [];
       bytes = 0;
@@ -1138,8 +1188,8 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
     }
     if (pendingTests.size) {
-      const tasks = Array.from(pendingTests.values(), ({ id, path, diff, relatedTests }) => ({
-        id, path, diff, relatedTests: relatedTests.filter(test => !test.verified)
+      const tasks = Array.from(pendingTests.values(), ({ id, task, path, diff, relatedTests }) => ({
+        id, task, path, diff, relatedTests: relatedTests.filter(test => !test.verified)
           .map(({ key, path, lines, focus }) => ({ key, path, lines, focus })),
       }));
       let resolved = 0;
@@ -1256,14 +1306,10 @@ if (import.meta.main) {
   const [action, arg, attempt = "0", before = arg] = process.argv.slice(2);
   if (action === "budget") {
     // A validation failure can request a repair before accuracy review starts.
-    const limit = claimLimit();
-    if (limit) {
-      let count = 0;
-      for (const { path, hunks } of proposedFiles(arg)) {
-        for (const hunk of hunks) count += reviewPassages(path, hunk).length;
-      }
+    if (audit) {
+      const { count, limit } = proposal(arg, attempt);
       const budget = repairBudget(count, attempt, limit);
-      const targets = count > limit ? consolidationTargets(before) : "";
+      const targets = limit && count > limit ? consolidationTargets(before) : "";
       appendFileSync(".docs-validation.txt", `${budget}\n${targets}\n`);
     }
   } else if (action === "prepare") {

@@ -449,7 +449,7 @@ describe("bounded guide proposals", () => {
     }
   });
 
-  it("refuses an oversized audit task before review rather than publishing a partial task", () => {
+  it("asks to shorten an indivisible passage rather than splitting its qualifications", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-task-cap-"));
     try {
       const repo = join(root, "repo");
@@ -460,10 +460,11 @@ describe("bounded guide proposals", () => {
       const baseline = git(repo, "write-tree");
       const output = join(root, "output");
       const feedback = join(repo, ".docs-validation.txt");
-      for (const [attempt, count] of [[0, 31], [0, 30], [1, 28], [2, 21], [2, 20]]) {
+      for (const [attempt, count] of [[0, 61], [0, 31], [0, 30], [1, 28], [2, 21], [2, 20]]) {
         rmSync(feedback, { force: true });
         writeFileSync(output, "");
-        writeFileSync(join(repo, guides[1]), Array.from({ length: count }, (_, i) => `- Step ${i + 1}`).join("\n"));
+        const steps = Array.from({ length: count }, (_, i) => `Step ${i + 1}.`);
+        writeFileSync(join(repo, guides[1]), steps.join(count === 61 ? "\n\n" : " "));
         git(repo, "add", guides[1]);
         const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline, String(attempt), baseline], {
           cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(root, "summary") },
@@ -476,7 +477,7 @@ describe("bounded guide proposals", () => {
           continue;
         }
         expect(existsSync(join(root, "guide-review.json"))).toBe(false);
-        if (count === 31 || attempt === 2) {
+        if (count > 30 || attempt === 2) {
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(`exceeds the 20-claim limit (${count})`);
           expect(readFileSync(output, "utf8")).toBe("");
@@ -1360,7 +1361,101 @@ describe("documentation validation repairs", () => {
     }
   });
 
-  it("blocks an oversized initial guide even when whitespace validation fails first", () => {
+  it.each(["passes", "gap", "correction"] as const)("keeps a split 39-claim proposal atomic when its second task has outcome %s", outcome => {
+    const root = mkdtempSync(join(tmpdir(), "guide-split-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      const event = "workflow_dispatch";
+      const output = join(root, "output");
+      const summary = join(root, "summary");
+      const patch = join(repo, "customer-guide.patch");
+      const steps = Array.from({ length: 19 }, (_, i) => `- First step ${i + 1}.`);
+      const rest = Array.from({ length: 18 }, (_, i) => `- Last step ${i + 1}.`);
+      const lines = [...steps, "- Open the list. Choose a row.", ...rest];
+      function prepare(attempt: number) {
+        writeFileSync(join(repo, guides[1]), lines.join("\n") + "\n");
+        git(repo, "add", guides[1]);
+        return spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline, String(attempt)], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
+        });
+      }
+      const prepared = prepare(0);
+      expect(prepared.status, prepared.stderr).toBe(0);
+      expect(readFileSync(summary, "utf8")).toContain("Guide tasks: 2 (19 + 20 claims)");
+      const first = reviewGuide(repo, 0, outcome === "correction" ? "Fix the last step" : "", {
+        event, correctionId: 39, incompleteId: outcome === "gap" ? 39 : undefined,
+      });
+      expect(first.status, first.stderr).toBe(0);
+      const calls: number[][] = readFileSync(join(root, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+      expect(calls.flat()).toEqual(Array.from({ length: 39 }, (_, i) => i + 1));
+      expect(calls.every(ids => ids.every(id => id <= 19) || ids.every(id => id > 19))).toBe(true);
+      if (outcome === "passes") {
+        const diff = readFileSync(patch, "utf8");
+        expect(diff).toContain("+- First step 1.");
+        expect(diff).toContain("+- Last step 18.");
+        return;
+      }
+      expect(existsSync(patch)).toBe(false);
+      if (outcome === "gap") {
+        expect(pendingClaims(root)).toMatchObject([{ id: 39 }]);
+        const retry = reviewGuide(repo, 0, "", { event, retry: true, incompleteId: 39 });
+        expect(retry.stderr).toContain("incomplete after retry");
+        expect(existsSync(patch)).toBe(false);
+      } else {
+        const feedback = join(repo, ".docs-validation.txt");
+        expect(readFileSync(feedback, "utf8")).toContain("39/49 changed claims");
+        rmSync(feedback);
+        lines.push(...Array.from({ length: 11 }, (_, i) => `- Extra step ${i}.`));
+        expect(prepare(1).status).toBe(0);
+        expect(readFileSync(feedback, "utf8")).toContain("Reduce the changed-claim count by at least 1.");
+        expect(existsSync(patch)).toBe(false);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("respects a removed paragraph across replacements and isolates retries in all three tasks", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-split-retry-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      const page = join(repo, guides[1]);
+      const steps = Array.from({ length: 40 }, (_, i) => `- Old ${i + 1}.`);
+      steps[19] += " Second sentence.";
+      writeFileSync(page, steps.join("\n") + "\n");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(page, Array.from({ length: 41 }, (_, i) => `- New ${i + 1}.`).join("\n") + "\n");
+      git(repo, "add", guides[1]);
+      const event = "schedule";
+      const summary = join(root, "summary");
+      const result = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: join(root, "output"), GITHUB_STEP_SUMMARY: summary },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(summary, "utf8")).toContain("Guide tasks: 3 (19 + 20 + 2 claims)");
+      const first = reviewGuide(repo, 0, "", { event, badId: 19, incompleteId: 20 });
+      expect(first.status, first.stderr).toBe(0);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      expect(pendingClaims(root).map((item: { id: number }) => item.id)).toEqual([19, 20]);
+      const retry = reviewGuide(repo, 0, "", { event, retry: true });
+      expect(retry.status, retry.stderr).toBe(0);
+      expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n").slice(-2)).toEqual(["[19]", "[20]"]);
+      expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+- New 41.");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the split draft budget when whitespace validation fails first", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-size-before-repair-"));
     try {
       const repo = join(root, "repo");
@@ -1377,9 +1472,10 @@ describe("documentation validation repairs", () => {
         cwd: repo, encoding: "utf8", env: { ...env, BASELINE: "HEAD", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: output, RUNNER_TEMP: root },
       });
       expect(result.stderr).toContain("Documentation validation failed: Whitespace");
-      expect(result.stderr).toContain("exceeds the 20-claim limit (40)");
-      expect(result.status).not.toBe(0);
-      expect(readFileSync(output, "utf8")).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(output, "utf8").trim()).toBe("repair=true");
+      expect(readFileSync(join(repo, ".docs-validation.txt"), "utf8")).toContain("40/40 changed claims");
+      expect(existsSync(join(root, "guide-review.json"))).toBe(false);
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
