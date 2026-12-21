@@ -379,6 +379,42 @@ If a PR changes during writing or its edits conflict with `dev`, review the
 pending changes, resolve conflicts, then rerun. A concurrent push cannot
 silently replace someone's work.
 
+### Compare guide reviewers on the same claims
+
+Run `bun scripts/guide-benchmark.ts --dry-run` from the repository root
+with full Git history and dependencies installed. This prepares the eight
+claims without calling a model. For a timed comparison run these separately:
+
+```sh
+bun scripts/guide-benchmark.ts --baseline
+bun scripts/guide-benchmark.ts --live
+```
+
+Both use model quota through the authenticated Claude CLI at
+`~/.local/bin/claude`. Neither needs a GitHub token. `--baseline` reads the
+prompt from the pinned commit. `--live` uses the working tree prompt.
+Both use the current verifier, so this isolates prompt changes, not model
+or verifier versions.
+
+The benchmark pairs four misses from [#2155](https://github.com/energee/mgr-zero/pull/2155)
+and [#2178](https://github.com/energee/mgr-zero/pull/2178) with accurate controls.
+It places opposing claims in separate temporary repositories. Both use the
+same selected screens, rules and tests from `ab547bf05f79`. Neither includes
+the answer key. The current accuracy reviewer runs with its normal checks
+and retries. No writer, publisher or application database runs.
+
+Compare the last JSON line before and after a reviewer change. `correct`
+counts detected errors plus accepted controls. `unsafe` counts incorrect
+claims accepted, and `falseCorrections` counts correct claims rejected.
+Unresolved claims stay in the denominator. Any miss exits nonzero. A failed
+model call that exhausts its budget stops the run without a score.
+`elapsedMs` measures both sets together, including preparation and retries.
+Use the same snapshot, cases and machine. Repeat a close comparison: model
+answers and latency vary. This measures verdicts, not correction wording,
+route coverage or the success rate for new drafts.
+
+### Other documentation changes
+
 Markdown files the merged PR added (on a weekly or manual audit, those added in
 the last eight days) are integrated too, except plans (`docs/plans/`, which
 describe unshipped work) and files other agents own (`.agents/`,
