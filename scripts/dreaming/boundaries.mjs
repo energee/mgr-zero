@@ -19,6 +19,19 @@ export function boundaries(kind) {
           probe: before > 0,
         };
       });
+    case 'document-total':
+      // One frozen line; provider amounts include tax and have no credit sign.
+      return [
+        ['invoice', 7600, 8056, 456],
+        ['credit_memo', -7600, null, null],
+        ['credit_memo', -7600, 7600, 0],
+        ['credit_memo', -7600, 8056, 456],
+        ['credit_memo', -7600, 0, 0],
+      ].map(([kind, local, total, tax]) => ({
+        input: { invoice: { kind, qbo_total_cents: total, qbo_tax_cents: tax }, lines: [{ amount_cents: local }] },
+        reference: total === null ? local : kind === 'credit_memo' ? 0 - total : total,
+        probe: kind === 'invoice' && total !== null ? total : local,
+      }));
     case 'line-cents':
       // [hundredths shipped, unit cents] for distinct SKUs, no returns.
       return [[[200, 50]], [[115, 50]], [[50, 1], [50, 1]], [[49, 1], [49, 1]]].map(rows => ({

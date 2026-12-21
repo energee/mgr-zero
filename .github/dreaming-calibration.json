@@ -175,7 +175,7 @@
       { "path": "taproom-variance-view.ts", "source": "lib/mgr/taproom-variance-view.ts", "range": [1, 5], "lines": [4] },
       { "path": "weekly-count.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [12, 15] },
       { "path": "weekly-comparison.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [77, 77] },
-      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 18] },
+      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 33] },
       { "path": "variance-test.ts", "source": "tests/taproom-variance-view.test.ts", "range": [8, 14] }
     ]
   },
@@ -308,8 +308,13 @@
     "lines": [112, 114],
     "rules": ["CON-008", "ARC-004"],
     "severity": "P2",
+    "boundary": "document-total",
     "context": [
       { "path": "staff-guide.mdx", "source": "content/docs/staff-guide.mdx", "range": [785, 785] },
+      { "path": "register-contract.mdx", "source": "content/docs/api/orders.mdx", "range": [458, 462] },
+      { "path": "credit-tax.mdx", "source": "content/docs/staff-guide.mdx", "range": [805, 805] },
+      { "path": "credit-fixture.ts", "source": "tests/fixtures/invoice.ts", "range": [90, 100] },
+      { "path": "credit-summary-tests.ts", "source": "tests/invoice-view.test.ts", "range": [138, 149] },
       { "path": "credit-sync-tests.ts", "source": "tests/qbo-state.test.ts", "range": [127, 149] },
       { "path": "observations.sql", "source": "supabase/migrations/20261017144100_staff_actor_roles.sql", "range": [420, 439] },
       { "path": "invoice-query.ts", "source": "lib/commands/orders.ts", "range": [533, 569] },

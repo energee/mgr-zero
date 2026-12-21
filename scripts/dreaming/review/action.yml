@@ -66,7 +66,11 @@ runs:
       run: |
         jq -e 'last(.[] | select(.type == "result")) | select(.subtype == "success" and .is_error == false)
           | .structured_output | select(.verdicts | type == "array")' "$EXECUTION_FILE" > verification.json
-        if [[ "$CALIBRATION" == false ]]; then node scripts/dreaming/receipts.mjs "$EXECUTION_FILE" verification.json > "$RUNNER_TEMP/verification.json"; fi
+        if [[ "$CALIBRATION" == true ]]; then
+          node scripts/dreaming/receipts.mjs "$EXECUTION_FILE" --index > /dev/null
+        elif [[ "$CALIBRATION" == false ]]; then
+          node scripts/dreaming/receipts.mjs "$EXECUTION_FILE" verification.json > "$RUNNER_TEMP/verification.json"
+        fi
     - name: Validate the review before encryption and publication
       shell: bash
       run: |

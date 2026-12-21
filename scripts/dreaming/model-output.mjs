@@ -21,7 +21,7 @@ if (indexed) {
   const index = citations(plan);
   writeFileSync('citations.jsonl', [...index].map(([id, entry]) => JSON.stringify({ id, ...entry })).join('\n') + '\n');
   evidence = array({ ...text, description: 'Exact path:line ID from citations.jsonl, one nonblank line per ID' });
-  console.log('citation_prompt=Read citations.jsonl. Override the Markdown response format only: evidence arrays contain path:line IDs, not objects or ranges. Use only tracked sample files in inspected and paths. In verification, omit refutation.outcome. For each decisive verdict, check every finding.paths entry against verdict.evidence itself. Refutation citations do not count toward path coverage. Include independent line evidence and explain the attempted refutation.');
+  console.log(`citation_prompt=Use native Read to read all ${index.size} lines of citations.jsonl in consecutive chunks of at most 100 lines, including the final chunk. Verification checks actual Read coverage of this index, not self-reported inspection. Override the Markdown response format only: evidence arrays contain path:line IDs, not objects or ranges. Use only tracked sample files in inspected and paths. In verification, omit refutation.outcome. For each decisive verdict, check every finding.paths entry against verdict.evidence itself. Refutation citations do not count toward path coverage. Include independent line evidence and explain the attempted refutation.`);
 }
 if (live) {
   const plan = JSON.parse(readFileSync('plan.json', 'utf8'));

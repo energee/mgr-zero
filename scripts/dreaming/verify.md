@@ -12,6 +12,10 @@ Establish the evidence before assigning ratings. In `refutation.reason`, trace o
 
 If a missing link could change the demonstrated result, name it and stay at C2 or below. A gap about a different input or an additional effect does not invalidate an independently proven failure. Do not confirm a broader claim by substituting a weaker one.
 
+Before calling a submission link missing, search the entire sample by field, command and callback names. Trace the input through draft updates, disabled states, payload construction, serialization and final validation. Cite the payload assignment and decisive guard when present. Distinguish code you have not yet read from code absent after searching. For synced documents, trace current total, frozen lines and balance separately, checking sign, zero and missing data against the contract.
+
+Verify each formatting claim against its own branch and active callers. A numeric value and a missing-value label can have different reachability. Do not make a numeric duplication verdict depend on proving an unrelated label path.
+
 For a rejection, first establish the allowed domain from source. Rejecting a supported operation is different from letting an invalid edit reach a later constraint. Trace the actual stored value and the transaction outcome before claiming bad data persisted.
 
 For an edit, substitute the stored and proposed values separately into each guard. Check a legal edit against both the claimed failing state and a neighboring state where it can succeed. A counterexample refutes only claims that include its state. Check a documented API result directly even if a screen only displays a derived value.
