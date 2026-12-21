@@ -423,9 +423,10 @@ jobs:
             component displaying the value, control or outcome. Look for the field used in the
             implementation; a label can be supplied through props. A path or an import is not proof.
             commandHints link literal UI calls to registered handlers. Read the indicated line
-            range and follow its helpers or RPC. The rpc and cases locations suggest a migration
-            and test call sites. Verify them with Read, including the actual assertion. A command
-            name or description is not evidence.
+            range and follow its helpers or RPC. When the public function forwards the work,
+            follow rpc.delegates to the private implementation and check the latest applicable
+            definition with Read. The cases locations suggest test call sites. Read through
+            the assertion. A path, signature, command description or wrapper alone is not evidence.
             Test focus line numbers indicate likely cases and assertions, not a coverage decision.
             For "missing behavior implementation", inspect the .ts matches for fields or states used
             near the cited screen. Follow imported view models and helpers to the actual owner.

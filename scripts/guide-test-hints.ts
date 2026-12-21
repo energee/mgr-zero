@@ -27,7 +27,7 @@ export function dispatchLocations(blobs: Map<string, string>, migrations: Set<st
   const cases = new Map<string, Location[]>();
   const result = spawnSync("git", [
     "grep", "--cached", "--no-textconv", "-znIioE",
-    String.raw`create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+("?public"?\.)?"?[a-z_0-9]+"?\(|runCommand\([[:space:]]*["'][a-z_0-9]+["']`,
+    String.raw`^[[:space:]]*create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+("?(public|private)"?\.)?"?[a-z_0-9]+"?[[:space:]]*\(|runCommand\([[:space:]]*["'][a-z_0-9]+["']`,
     "--", "supabase/migrations/*.sql", "tests/*.test.ts", "tests/*.test.tsx",
   ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   if (result.error) throw result.error;
@@ -37,7 +37,7 @@ export function dispatchLocations(blobs: Map<string, string>, migrations: Set<st
     if (!match) continue;
     const line = Number(number);
     if (migrations.has(path)) {
-      const name = match.match(/([a-z_0-9]+)"?\($/i)?.[1];
+      const name = match.replaceAll('"', "").match(/\bfunction\s+(?:public\.)?((?:private\.)?[a-z_0-9]+)\s*\($/i)?.[1];
       if (name) queries.set(name.toLowerCase(), { path, line });
     } else if (blobs.has(path) && safePath(path)) {
       const name = match.match(/["']([a-z_0-9]+)["']$/)?.[1];
@@ -47,7 +47,38 @@ export function dispatchLocations(blobs: Map<string, string>, migrations: Set<st
       cases.set(name, hits);
     }
   }
-  return { queries, cases };
+  // Only inspect selected wrappers from the regular staged migration index.
+  // A location points the reviewer to a definition, never proves the claim.
+  const sql = new Map<string, string[]>();
+  function delegates(rpc: Location) {
+    let lines = sql.get(rpc.path);
+    if (!lines) {
+      lines = execFileSync("git", ["cat-file", "blob", `:${rpc.path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
+      sql.set(rpc.path, lines);
+    }
+    const calls = new Set<string>();
+    let tag: string | undefined;
+    for (let i = rpc.line - 1; i < lines.length; i++) {
+      let text = lines[i].split("--", 1)[0];
+      if (!tag) {
+        if (i >= rpc.line && /^\s*create\b/i.test(text)) break;
+        const open = text.match(/\$\w*\$/);
+        if (!open) continue;
+        tag = open[0];
+        text = text.slice(open.index! + tag.length);
+      }
+      const end = text.indexOf(tag);
+      if (end >= 0) text = text.slice(0, end);
+      for (const match of text.matchAll(/\b(private\.[a-z_0-9]+)\s*\(/gi)) {
+        const name = match[1].toLowerCase();
+        if (queries.has(name) && !/secret|token|credential|_command_request(?:_for)?$/.test(name)) calls.add(name);
+      }
+      if (end >= 0) break;
+    }
+    return [...calls].sort((a, b) => Number(b.endsWith("_impl")) - Number(a.endsWith("_impl")))
+      .slice(0, 3).map(name => ({ name, ...queries.get(name)! }));
+  }
+  return { queries, cases, delegates };
 }
 
 // The evidence gate checks every direct match, not just the suggested tests.
