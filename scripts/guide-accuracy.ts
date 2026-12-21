@@ -466,7 +466,14 @@ function testReads({ successful }: Transcript, tests: ReturnType<typeof testImpo
   return { readGap, load };
 }
 
-export function accuracyFindings(changes: Change[], transcript: Transcript, tests: Map<string, Set<string>>, final = false) {
+// Only the verifier sees the first answer. A citation retry cannot reverse it.
+type ChallengeDecision = { verdict: "accurate" | "incorrect"; outcomes: string[] };
+const retryableChallengeGaps = new Set([
+  "quote mismatch", "missing source read", "unverified excerpt reference", "missing behavior implementation",
+  "test relevance not established", "missing related test assertion",
+]);
+
+export function accuracyFindings(changes: Change[], transcript: Transcript, tests: Map<string, Set<string>>, final = false, priorChallenge?: ChallengeDecision) {
   const { successful, result } = transcript;
   const received = receivedChecklist(changes, transcript);
   const output = reviewSchema(changes).safeParse(result?.structured_output);
@@ -482,6 +489,7 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
     missing: string[]; checks: Check[]; evidence: { path: string; quote: string }[]; relatedTests: TestLead[];
     verifiedSources: string[]; verifiedRendering: number; pendingDecision?: PendingDecision;
     challenges?: Change["challenges"];
+    recite?: ChallengeDecision;
   }>();
   for (const change of changes) {
     const { id, path, line, checks = [], readFirst, risks = [], relatedTests = [], verifiedSources = [], verifiedRendering = 0 } = change;
@@ -543,6 +551,7 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
     if (row.counterexamples.length) required.add("behavior");
     let candidates: TestLead[] = [];
     let coverage: ReturnType<typeof testCoverage> | undefined;
+    let outcomes: string[] | undefined;
     if (guidePath.test(path)) {
       if (!renderingCount && !sources.some(source => renderer.test(source))) missing.add("missing rendering component");
       if (required.has("navigation") && renderingCount < 2) missing.add("missing navigation origin or control");
@@ -552,10 +561,13 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
         if (change.challenges?.length) {
           // Do not let a fresh reviewer substitute an easier case of the same kind.
           if (!freshRule) missing.add("missing behavior implementation");
-          for (const challenge of change.challenges) {
-            if (!row.counterexamples.some(item => item.kind === challenge.kind && item.scenario.trim() === challenge.scenario)) {
-              missing.add("inconclusive counterexample");
-            }
+          outcomes = change.challenges.map(challenge => {
+            const match = row.counterexamples.find(item => item.kind === challenge.kind && item.scenario.trim() === challenge.scenario);
+            if (!match) missing.add("inconclusive counterexample");
+            return match?.outcome ?? "inconclusive";
+          });
+          if (priorChallenge && (row.verdict !== priorChallenge.verdict || outcomes.some((outcome, i) => outcome !== priorChallenge.outcomes[i]))) {
+            missing.add("counterexample decision changed");
           }
         }
         const paths = new Set<string>();
@@ -585,8 +597,16 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
       // Never replay partial or sensitive scenarios. Keep the original gap
       // on this claim without invalidating independent reviews in the batch.
       const safe = challenges.every(({ scenario }) => scenario && excerpt(scenario) === scenario);
+      // A matched, conclusive scenario can lack a usable citation. Never retry
+      // a different scenario, an undecided verdict or a test-only gap here.
+      const reasons = [...missing];
+      let recite: ChallengeDecision | undefined;
+      if (outcomes && !priorChallenge && !factsComplete && row.verdict !== "incomplete"
+        && reasons.every(reason => retryableChallengeGaps.has(reason))) {
+        recite = { verdict: row.verdict, outcomes };
+      }
       outstanding.set(id, {
-        missing: [...missing], checks: [...required], evidence, relatedTests: candidates,
+        recite, missing: reasons, checks: [...required], evidence, relatedTests: candidates,
         challenges: safe && challenges.length ? challenges : undefined,
         verifiedSources: [...confirmed], verifiedRendering: renderingCount, pendingDecision,
       });
@@ -1154,8 +1174,9 @@ export function reviewGuide(plan: Plan, attempt: string, retry: boolean, meter?:
   const priorFindings = findings.length;
 
   type Unresolved = Claim & { missing: string[]; relatedTests: TestLead[] };
-  function assess(pending: Claim[], pass: "initial pass" | "citation retry" | "final citation retry" | "counterexample review") {
-    const challenge = pass === "counterexample review";
+  const citationRepairs = new Map<number, { claim: Claim; decision: ChallengeDecision }>();
+  function assess(pending: Claim[], pass: "initial pass" | "citation retry" | "final citation retry" | "counterexample review" | "counterexample citation retry") {
+    const challenge = pass === "counterexample review" || pass === "counterexample citation retry";
     const final = pass === "final citation retry" || challenge;
     const remaining: Unresolved[] = [];
     const phase = `Guide review round ${Number(attempt) + 1}, ${pass}`;
@@ -1171,9 +1192,11 @@ the actual enforcing rule. Use a fresh Read and cite that rule even if verifiedS
 Report the observed result. Contradiction requires incorrect and a correction. If still uncertain,
 return inconclusive. Recheck all listed risks; never replace the scenario with an easier example.`
         : "Final citation retry.";
-      const prompt = process.env.REVIEW_PROMPT! + (final ? `\n${instruction} ${focus}\n${testPlan(batch)}` : "");
+      const prior = citationRepairs.get(batch[0].id)?.decision;
+      const repair = prior ? "Fix the listed citations. Read the source again. Copy an exact contiguous quote without line numbers or ellipses, and assess each outstanding test." : "";
+      const prompt = process.env.REVIEW_PROMPT! + (final ? `\n${instruction} ${repair} ${focus}\n${testPlan(batch)}` : "");
       const result = reviewBatch(batch, label, reviewSchema(batch), prompt,
-        transcript => accuracyFindings(batch, transcript, tests, final), meter);
+        transcript => accuracyFindings(batch, transcript, tests, final, prior), meter);
       const supplied = batch.filter(change => change.readFirst?.length).length;
       if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
       findings.push(...result.findings);
@@ -1187,9 +1210,10 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       for (const change of batch) {
         const gap = result.outstanding.get(change.id);
         if (!gap) continue;
-        const { evidence, ...state } = gap;
+        const { evidence, recite, ...state } = gap;
         const next = { ...change, ...state };
-        if (!final || next.pendingDecision || (!challenge && next.challenges?.length)) {
+        if (recite) next.challenges = change.challenges;
+        if (!final || next.pendingDecision || recite || (!challenge && next.challenges?.length)) {
           targets ??= sourceTargets(tests);
           if (!next.pendingDecision) next.readFirst = targets.retry(change, evidence, gap.missing);
           for (const [index, test] of next.relatedTests.entries()) {
@@ -1202,7 +1226,8 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
             }
           }
         }
-        remaining.push(next);
+        if (recite) citationRepairs.set(change.id, { claim: next, decision: recite });
+        else remaining.push(next);
       }
     }
     if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
@@ -1242,6 +1267,14 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
     remaining.push(...withheld);
     if (challenges.length) {
       const unresolved = assess(challenges, "counterexample review");
+      if (citationRepairs.size) {
+        const claims = Array.from(citationRepairs.values(), entry => entry.claim);
+        const gaps = assess(claims, "counterexample citation retry");
+        unresolved.push(...gaps);
+        const recovery = `Counterexample citation retry: ${claims.length - gaps.length}/${claims.length} changes verified.`;
+        console.log(recovery);
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
+      }
       remaining.push(...unresolved.filter(needsFacts));
       const summary = `Guide counterexample review: ${challenges.length - unresolved.length}/${challenges.length} changes verified.`;
       console.log(summary);

@@ -261,6 +261,13 @@ cannot approve the claim.
 If a scenario is sensitive, blank or too long to replay safely, only that
 claim stays unresolved. Other claims in the batch keep their results.
 
+**Counterexample citation retry** runs once when the reviewer answered
+the original case but could not substantiate its source citation. The
+next reviewer gets the same scenario and outstanding tests, not the prior
+answer. It must read and cite the enforcing rule again. A changed verdict
+or scenario outcome, a different example or another failed citation
+blocks approval. The counterexample total counts the claim only once.
+
 A test that imports a screen or rule may exercise a different behavior.
 The reviewer compares the scenario, action and assertion to each claim.
 It distinguishes an assertion about a control from one about help text
@@ -309,7 +316,8 @@ Check **Guide accuracy** in the run summary for verified changes and
 corrections per attempt. A verified change can still be incorrect. Publication
 requires every change to be verified and no corrections outstanding across
 the pass and its retries. An incomplete verdict or unsupported citation
-gets up to two read-only retries per proposal. Only unresolved claims
+gets up to two ordinary citation retries per proposal. The separate
+counterexample and test passes above have their own limits. Only unresolved claims
 repeat. Each retry requires a separate structured decision and a reason for
 every assigned claim and test file. An inconclusive decision blocks approval.
 The second retry isolates each claim still missing an implementation or test
