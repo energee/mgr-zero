@@ -1,7 +1,7 @@
 // One brand’s sellable SKUs: stocked packages and the price group's pours. Each row
 // names its barcode, its own UPC or its price group’s (list_price_group_barcodes).
 // Kept for old links: packages are switched on under the Brand page's Sells as,
-// so there is no New SKU here, and the back link lands on that section.
+// so only editors get a link back to that section.
 // Existing serving identities remain the boundary for poured POS activity.
 import { cache } from "react";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
@@ -51,8 +51,7 @@ export default async function SkuListPage({ params }: { params: Promise<{ id: st
   const skus = brand.skus.map((sku) => ({ ...sku, formats: formatById.get(sku.format_id) ?? null }));
   return (
     <SkuListView
-      model={toSkuListViewProps({ brand, skus, pours: brand.pours, barcodes, backHref: `/catalog/brands/${id}#sells-as` })}
-      createAction={null}
+      model={toSkuListViewProps({ brand, skus, pours: brand.pours, barcodes, backHref: canWrite ? `/catalog/brands/${id}#sells-as` : undefined })}
       rowAction={canWrite ? (row) => {
         if (row.kind === "poured") {
           const pour = brand.pours.find(p => `pour:${p.id}` === row.key)!;

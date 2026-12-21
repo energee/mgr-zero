@@ -149,10 +149,14 @@ it("assembles the shared SKU list with the brand's packages and the edit sheet, 
   const html = render(page);
   for (const text of ["Hazy · SKUs", "Half keg", "inactive", "Edit SKU"]) expect(html).toContain(text);
   expect(html).not.toMatch(/New SKU|Add SKU/);
-  state.roles = ["warehouse"];
+  expect(html).toContain('href="/catalog/brands/brand#sells-as"');
+});
+it.each(["warehouse", "taproom"])("keeps the saved SKU list read-only for %s", async role => {
+  state.roles = [role];
   const readonly = render(await SkuListPage({ params: Promise.resolve({ id: "brand" }) }));
-  expect(readonly).not.toMatch(/New SKU|Edit SKU|Add SKU/);
+  expect(readonly).not.toMatch(/New SKU|>Edit<|Edit SKU|Edit pour|Add SKU|#sells-as/);
   expect(readonly).toContain("Half keg");
+  expect(readonly).toContain('href="/beer"');
 });
 it.each(["warehouse", "brewer"])("shared catalog and customers suppress denied controls for %s", async role => {
   state.roles = [role];
