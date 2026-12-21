@@ -224,6 +224,37 @@ describe("dreaming evidence gates", () => {
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
   });
 
+  it("requires both reviewers to cite a shared policy, not just matching access lists", () => {
+    const input = fixture();
+    const files = {
+      "view.js": 'export const view = { roles: ["editor", "owner"] };',
+      "export.js": 'export const exportRoles = ["editor", "owner"];\nexport const canExport = user => exportRoles.includes(user.role);',
+      "other.js": 'export const READ_ROLES = ["editor", "owner"];',
+      "policy.md": "Only viewers may export and all viewers may export.\nExports use the same record as the view.",
+    };
+    const dir = join(cwd, "access");
+    const commit = snapshot(dir, files);
+    const targets = Object.keys(files);
+    const plan = { ...input.plan, head: commit, targets, inventory: targets };
+    const lines = citations(plan, dir);
+    const copies = [lines.get("view.js:1"), lines.get("export.js:1")];
+    const policy = lines.get("policy.md:1");
+    const extra = lines.get("policy.md:2");
+    const thirdList = lines.get("other.js:1");
+    const candidate = { ...input.investigation.findings[0], rule: "DUP-002", paths: ["view.js", "export.js"] };
+    const verdict = input.verification.verdicts[0];
+    const envelope = { version: 1, head: commit, inspected: targets };
+    const rate = (evidence: typeof copies, checked: typeof copies) => assess(plan,
+      { ...envelope, findings: [{ ...candidate, evidence }] },
+      { ...envelope, verdicts: [{ ...verdict, evidence: checked, refutation: { ...verdict.refutation, evidence: [extra] } }] },
+      { cwd: dir })[0].confidence;
+    expect(rate(copies, copies)).toBe("C2");
+    expect(rate([...copies, thirdList], [...copies, thirdList])).toBe("C2");
+    expect(rate([...copies, policy], copies)).toBe("C2");
+    expect(rate([...copies, policy], [copies[0], policy, lines.get("export.js:2")])).toBe("C2");
+    expect(rate([...copies, policy], [...copies, policy])).toBe("C3");
+  });
+
   it("rejects a combined verdict but accepts the two independently verified lists with different owners", () => {
     const input = fixture();
     const targets = ["options.js"];

@@ -57,6 +57,9 @@ function restrictedContent(finding, verdict) {
     attempt.replace(/\bdifferent authorization(?=,| or )/gi, "").replace(neutral, ""), reason.replace(neutral, "")]));
 }
 
+// Match inline ACLs and named lists such as READ_ROLES or allowedPermissions.
+const permissionList = /(?:roles?|permissions?)["']?\s*(?::|=)\s*\[/i;
+
 // Prefer the actual repeated implementation. A reviewer may cite extra guards or
 // call sites, or give the same source a different name on the next run.
 function duplicateAnchor(finding, plan) {
@@ -223,8 +226,15 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     if (!independentEvidence || verdict.verdict === "uncertain") confidence = Math.min(confidence, 2);
     if (verdict.verdict === "refuted") confidence = 0;
     // Context cannot stand in for a missing implementation in the verifier's proof.
-    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(site =>
-      verdict.evidence.some(e => e.path === site.path && e.line === site.line));
+    const checked = site => verdict.evidence.some(e => e.path === site.path && e.line === site.line);
+    const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(checked);
+    const [first, second, policy] = finding.evidence;
+    if (confidence === 3 && finding.rule.startsWith("DUP-") && second
+        && (permissionList.test(first.quote) || permissionList.test(second.quote))) {
+      // A third matching list cannot establish a shared policy.
+      const sharedPolicy = policy && !permissionList.test(policy.quote) && checked(policy);
+      if (!sharedPolicy || !checked(first) || !checked(second)) confidence = 2;
+    }
     const allEvidence = [...finding.evidence, ...verdict.evidence, ...verdict.refutation.evidence];
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
