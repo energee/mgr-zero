@@ -46,12 +46,26 @@ describe("guide anchors", () => {
     expect(guideHrefFor("/beer")).toBe("/docs/staff-guide#navigation");
     expect(guideHrefFor("/catalog")).toBe("/docs/staff-guide#catalog");
     expect(guideHrefFor("/settings/team")).toBe("/docs/staff-guide#team");
-    expect(guideHrefFor("/settings/accounting")).toBe("/docs/staff-guide#settings");
+    expect(guideHrefFor("/settings")).toBe("/docs/staff-guide#settings");
     expect(guideHrefFor("/portal/orders/abc")).toBe("/docs/portal-guide#orders");
     expect(guideHrefFor("/portal/pre-order")).toBe("/docs/portal-guide#pre-order");
     expect(guideHrefFor("/planning")).toBe("/docs/staff-guide#planning");
     expect(guideHrefFor("/ordersX")).toBeUndefined();
     expect(guideHrefFor("/docs/integrations")).toBeUndefined();
+  });
+
+  it.each([
+    ["/settings/accounting", "accounting"],
+    ["/settings/accounting/mappings", "accounting"],
+    ["/settings/chat", "admin-chat"],
+    ["/settings/chat/health", "admin-chat"],
+    ["/settings/chat/disconnect", "admin-chat"],
+    ["/settings/chat/preferences", "slack"],
+    ["/settings/pos", "pos"],
+    ["/settings/pos/locations", "pos"],
+    ["/settings/pos/sales/abc", "square-sale-status"],
+  ])("opens the integration help for %s", (path, anchor) => {
+    expect(guideHrefFor(path)).toBe(`/docs/staff-guide#${anchor}`);
   });
 });
 
