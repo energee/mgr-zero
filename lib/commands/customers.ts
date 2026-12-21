@@ -7,6 +7,7 @@ import { CUSTOMER_TYPES, PAYMENT_TERMS } from "@/lib/mgr/enums";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { shipToLabelTaken, US_ZIP } from "@/lib/mgr/ship-to-view";
+import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
 
 const roles = ["admin", "sales"] as const;
@@ -47,7 +48,7 @@ defineCommand({
     paymentTerms: z.enum(PAYMENT_TERMS).optional(),
     // Overrides the sale channel's tax treatment for this customer's removals
     // (§16.3); omit it to inherit the channel default.
-    taxTreatment: z.enum(["taxable", "export", "vessel_supplies", "research", "transfer_in_bond"]).optional(),
+    taxTreatment: z.enum(TAX_TREATMENTS).optional(),
     releaseDelayDays: z.number().int().min(0).max(60).optional().describe("Days after a portal release opens before this customer sees it (0 to 60; 0 is right away); omit to keep it"),
     releaseSharePct: z.number().positive().max(100).multipleOf(0.01).nullable().optional().describe("Ceiling: the percent of a batch pool this customer may order until ceilings lift; null removes it, omit to keep it"),
   }).refine(hasStateIffUs, stateByCountry),
