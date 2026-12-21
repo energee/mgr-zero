@@ -261,6 +261,14 @@ cannot approve the claim.
 If a scenario is sensitive, blank or too long to replay safely, only that
 claim stays unresolved. Other claims in the batch keep their results.
 
+**Guide universal review** challenges proposed approvals for new staff or
+portal statements using words such as *each*, *all*, *always* or *never*.
+A separate reviewer looks for a reachable exception without seeing the
+first reviewer's answer. It must read and cite the enforcing rule again.
+It reassesses the direct tests, including those previously marked unrelated.
+An exception requires a correction. An inconclusive check blocks publication.
+Removing an absolute statement alone does not trigger this check.
+
 **Counterexample citation retry** runs once when the reviewer answered
 the original case but could not substantiate its source citation. The
 next reviewer gets the same scenario and outstanding tests, not the prior

@@ -968,6 +968,54 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
+  it.each(["consistent", "contradiction", "inconclusive", "no fresh read", "late approval", "stale test", "missing test"] as const)(
+    "independently challenges a universal claim before publication: %s", outcome => {
+      const root = mkdtempSync(join(tmpdir(), "guide-universal-"));
+      try {
+        const repo = settingsReviewRepo(root);
+        const display = "tests/display.test.ts";
+        const hasTest = outcome === "stale test" || outcome === "missing test";
+        if (hasTest) writeFileSync(join(repo, display), 'import { Settings } from "@/components/mgr/views/settings";\nexpect(label).toBe("Settings");');
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nEvery admin can retry sync.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const late = outcome === "late approval";
+        const first = reviewGuide(repo, 0, "", {
+          refs: late ? ["C1-ui1"] : ["C1-ui1", "C1-rule1"], challenge: "consistent",
+          testReads: outcome === "stale test" ? [display] : [],
+          testReview: outcome === "stale test" ? [{ path: display, relevance: "different", reason: "Only checks title." }] : [],
+        });
+        expect(first.status, first.stderr).toBe(0);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+        const [pending] = pendingClaims(root);
+        expect(pending.missing).toContain(late ? "missing behavior implementation" : "independent universal review");
+        expect(JSON.stringify(pending)).not.toMatch(/Operator is not an admin|No retry control|pendingDecision|Only checks title/);
+        if (hasTest) {
+          expect(pending.relatedTests[0]).toMatchObject({ path: display, key: "C1T1" });
+          expect(pending.relatedTests[0]).not.toHaveProperty("verified");
+        }
+        const correction = outcome === "contradiction" ? "Limit retry instructions to eligible users." : "";
+        const last = reviewGuide(repo, 0, correction, {
+          retry: true, refs: ["C1-rule1"], testReads: outcome === "no fresh read" ? [] : ["lib/settings.ts"],
+          challenge: outcome === "inconclusive" || outcome === "contradiction" ? outcome : "consistent",
+        });
+        const verified = outcome === "consistent" || outcome === "contradiction" || late;
+        expect(last.status, last.stdout + last.stderr).toBe(verified ? 0 : 1);
+        expect(last.stdout).toContain(`Guide universal review: ${Number(verified)}/1 changes verified`);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(outcome === "consistent" || late);
+        expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(outcome === "contradiction");
+        expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toHaveLength(late || hasTest ? 3 : 2);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each(["consistent", "inconclusive", "contradiction", "substitute", "no fresh read"] as const)(
     "requires fresh evidence for the original counterexample: %s", outcome => {
       const root = mkdtempSync(join(tmpdir(), "guide-challenge-"));
