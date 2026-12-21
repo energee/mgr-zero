@@ -256,7 +256,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
   const { files, tasks, count, limit } = proposal(baseline, attempt);
   if (!count) throw new Error("Expected a guide proposal to review");
   if (limit && attempt === "0") {
-    const draft = `Guide draft: ${count} changed claims, draft limit ${draftLimit}, factual repair limit ${repairLimit}.`;
+    const draft = `Guide draft: ${count} changed claims, draft limit ${limit}, factual repair limit ${limit + repairLimit - draftLimit}.`;
     console.log(draft);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
   }

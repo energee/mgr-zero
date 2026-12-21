@@ -1386,7 +1386,9 @@ describe("documentation validation repairs", () => {
       }
       const prepared = prepare(0);
       expect(prepared.status, prepared.stderr).toBe(0);
-      expect(readFileSync(summary, "utf8")).toContain("Guide tasks: 2 (19 + 20 claims)");
+      const report = readFileSync(summary, "utf8");
+      expect(report).toContain("Guide draft: 39 changed claims, draft limit 39, factual repair limit 49.");
+      expect(report).toContain("Guide tasks: 2 (19 + 20 claims)");
       const first = reviewGuide(repo, 0, outcome === "correction" ? "Fix the last step" : "", {
         event, correctionId: 39, incompleteId: outcome === "gap" ? 39 : undefined,
       });
