@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import { IMPORT_FIELDS, validateImportRow } from "@/lib/import-csv";
+import { KEG_SIZES } from "@/lib/mgr/enums";
 import "@/lib/commands/all";
 
 /** Whether `command` raises an issue at the top-level field `field` for `value`; other fields may be missing. */
@@ -49,6 +50,18 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects("upsert_ship_to", "zip", "1234")).toBe(true);
     expect(fieldRejects("upsert_ship_to", "zip", "97201")).toBe(false);
     expect(fieldRejects("upsert_ship_to", "zip", "97201-1234")).toBe(false);
+  });
+
+  it("accepts every stock keg size on packaged formats, but not on pours", () => {
+    const schema = getCommandDefinition("upsert_format")!.input;
+    const keg = { name: "Keg", basis: "packaged", packageType: "keg" };
+    const pour = { name: "Pint", basis: "poured", priceGroupId: crypto.randomUUID(), ounces: 16 };
+    expect(schema.safeParse(pour).success).toBe(true);
+    for (const kegSize of KEG_SIZES) {
+      expect(schema.safeParse({ ...keg, kegSize }).success).toBe(true);
+      expect(schema.safeParse({ ...pour, kegSize }).success).toBe(false);
+    }
+    expect(fieldRejects("upsert_format", "kegSize", "unknown")).toBe(true);
   });
 
   it.each(["create_sku", "update_sku"])("%s takes a UPC/EAN/GTIN of 8, 12, 13 or 14 digits, or none", (command) => {
