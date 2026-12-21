@@ -1124,6 +1124,46 @@ describe("targeted accuracy evidence retry", () => {
     }
   });
 
+  it("points both test readers to the exact control rather than help text that mentions it", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-control-"));
+    try {
+      const repo = settingsReviewRepo(root);
+      writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'import { canRetrySync } from "@/lib/settings";\n{canRetrySync && E.btn("Try now")}');
+      writeFileSync(join(repo, "tests/retry.test.ts"), [
+        'import { canRetrySync } from "@/lib/settings";',
+        'it("explains retry sync for admins", () => {',
+        '  expect(html).toContain("Try now to retry sync.");',
+        '});',
+        'it("hides the action", () => {',
+        '  expect(html).not.toMatch(/>Try now</);',
+        '});',
+      ].join("\n"));
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync with **Try now**.\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1", "C1-rule1"], challenge: "consistent" });
+      expect(first.status, first.stderr).toBe(0);
+      const last = reviewGuide(repo, 0, "", { retry: true, finalTests: "late inconclusive" });
+      const tasks = readFileSync(join(root, "test-tasks"), "utf8").trim().split("\n");
+      expect(tasks).toHaveLength(2);
+      for (const task of tasks) {
+        const [claim] = JSON.parse(task);
+        expect(claim.anchor).toBe("settings");
+        expect(claim.relatedTests[0].focus.slice(0, 2)).toEqual([5, 6]);
+        expect(task).not.toContain("expect(html)");
+      }
+      expect(last.status, last.stdout + last.stderr).toBe(1);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("links a rule to an indirectly labelled control and locates an opaque assertion by its case", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-case-"));
     try {
