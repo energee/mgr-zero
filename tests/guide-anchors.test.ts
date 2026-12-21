@@ -33,7 +33,7 @@ describe("guide anchors", () => {
   it("inventories real nested staff and portal pages in route order", () => {
     const coverage = guideCoverage();
     expect(coverage.map((entry) => entry.route)).toEqual(coverage.map((entry) => entry.route).sort());
-    expect(coverage).toContainEqual({ route: "/orders/[id]/pick", href: "/docs/staff-guide#pick-sheet", covered: true });
+    expect(coverage).toContainEqual({ route: "/orders/[id]/pick", href: "/docs/staff-guide#order-actions", covered: true });
     expect(coverage).toContainEqual({ route: "/portal/invoices/[id]", href: "/docs/portal-guide#invoices", covered: true });
     expect(coverage.some((entry) => entry.route === "/portal/invoices/[id]/pay")).toBe(false);
   });
@@ -41,7 +41,10 @@ describe("guide anchors", () => {
   it("picks the most specific entry, and a detail page inherits its area", () => {
     expect(guideHrefFor("/")).toBe("/docs/staff-guide#navigation");
     expect(guideHrefFor("/orders/abc")).toBe("/docs/staff-guide#orders");
-    expect(guideHrefFor("/orders/abc/pick")).toBe("/docs/staff-guide#pick-sheet");
+    expect(guideHrefFor("/orders/abc/pick")).toBe("/docs/staff-guide#order-actions");
+    expect(guideHrefFor("/pick")).toBe("/docs/staff-guide#pick-sheet");
+    expect(guideHrefFor("/beer")).toBe("/docs/staff-guide#navigation");
+    expect(guideHrefFor("/catalog")).toBe("/docs/staff-guide#catalog");
     expect(guideHrefFor("/settings/team")).toBe("/docs/staff-guide#team");
     expect(guideHrefFor("/settings/accounting")).toBe("/docs/staff-guide#settings");
     expect(guideHrefFor("/portal/orders/abc")).toBe("/docs/portal-guide#orders");
@@ -84,14 +87,14 @@ describe("guide coverage inventory", () => {
     fixture("app/(portal)/portal/(buyer)/orders/[id]/page.js");
     fixture("app/(portal)/portal/[...missing]/page.tsx");
     fixture("app/(app)/[...missing]/page.tsx");
-    fixture("content/docs/staff-guide.mdx", "# Navigation [#navigation]\n## Orders [#orders]\n### Pick [#pick-sheet]\n");
+    fixture("content/docs/staff-guide.mdx", "# Navigation [#navigation]\n## Orders [#orders]\n### Order actions [#order-actions]\n");
     fixture("content/docs/portal-guide.mdx", "## Shop [#shop]\n## Orders [#orders]\n");
 
     expect(guideCoverage(root)).toEqual([
       { route: "/", href: "/docs/staff-guide#navigation", covered: true },
       { route: "/orders/[[...filters]]", href: "/docs/staff-guide#orders", covered: true },
       { route: "/orders/[orderId]", href: "/docs/staff-guide#orders", covered: true },
-      { route: "/orders/[orderId]/pick", href: "/docs/staff-guide#pick-sheet", covered: true },
+      { route: "/orders/[orderId]/pick", href: "/docs/staff-guide#order-actions", covered: true },
       { route: "/portal/orders/[id]", href: "/docs/portal-guide#orders", covered: true },
     ]);
   });
