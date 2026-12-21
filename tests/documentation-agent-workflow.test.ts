@@ -69,7 +69,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason"
     | "late" | "wrong file" | "correction" | "unread late" | "late inconclusive" | "changed tree"
     | "second covers" | "second unread" | "second unrelated" | "contradictory test" | "mixed second"
-    | "cited conflict" | "unread conflict" | "wrong assertion conflict" | "second conflict";
+    | "cited conflict" | "unread conflict" | "wrong assertion conflict" | "second conflict" | "mixed conflict";
   challenge?: "consistent" | "inconclusive" | "contradiction" | "substitute" | "sensitive" | "oversized";
   citationRetry?: "recover" | "repeat" | "substitute" | "reverse" | "changed outcome" | "no fresh read" | "correction" | "unread test";
   event?: string;
@@ -169,7 +169,7 @@ if (final) {
     for (const offset of offsets) {
       if (finalTests === "skip range" && offset === 301) continue;
       if ((finalTests === "skip covering read" || finalTests === "unread late" || finalTests === "unread conflict" || (second && finalTests === "second unread")) && covers) continue;
-      if (finalTests === "mixed second" && !covers) continue;
+      if ((finalTests === "mixed second" || finalTests === "mixed conflict") && !covers) continue;
       files.push({ path, offset, limit: 300 });
     }
     for (const id of claims) {
@@ -880,6 +880,57 @@ describe("targeted accuracy evidence retry", () => {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+  it.each(["cited conflict", "second conflict", "unread conflict", "wrong assertion conflict", "late inconclusive", "mixed conflict"] as const)(
+    "requires independent evidence before a test can corroborate a rejected draft: %s", finalTests => {
+      const root = mkdtempSync(join(tmpdir(), "guide-rejected-"));
+      try {
+        const repo = settingsReviewRepo(root);
+        const direct = "tests/retry.test.ts";
+        if (finalTests === "mixed conflict") {
+          writeFileSync(join(repo, "tests/other.test.ts"), 'import { canRetrySync } from "@/lib/settings";\nexpect(canRetrySync).toBe(true);');
+        }
+        writeFileSync(join(repo, direct), 'import { canRetrySync } from "@/lib/settings";\nit("allows admins to retry", () => {\n  expect(canRetrySync).toBe(true);\n});');
+        git(repo, "add", ".");
+        const baseline = git(repo, "write-tree");
+        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly operators can retry sync.\n");
+        git(repo, "add", guides[1]);
+        const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+          cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+        });
+        expect(prepare.status, prepare.stderr).toBe(0);
+        const correction = "Admins can retry sync.";
+        const first = reviewGuide(repo, 0, correction, { refs: ["C1-ui1", "C1-rule1"], challenge: "contradiction" });
+        expect(first.status, first.stderr).toBe(0);
+        const retry = reviewGuide(repo, 0, "", { retry: true, finalTests });
+        const corroborated = finalTests === "cited conflict" || finalTests === "second conflict";
+        const sentToWriter = corroborated || finalTests === "mixed conflict";
+        expect(retry.status, retry.stdout + retry.stderr).toBe(sentToWriter ? 0 : 1);
+        expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+        const tasks = readFileSync(join(root, "test-tasks"), "utf8");
+        expect(tasks).not.toMatch(/Admins can retry|pendingDecision|correction|contradiction/);
+        const feedback = join(repo, ".docs-validation.txt");
+        expect(existsSync(feedback)).toBe(sentToWriter);
+        if (finalTests === "mixed conflict") {
+          expect(retry.stdout).toContain("0/1 changes verified, 0 corrections");
+          expect(retry.stdout).toContain("unread: 1");
+          expect(readFileSync(feedback, "utf8")).not.toContain(correction);
+        }
+        if (!corroborated) return;
+        if (finalTests === "second conflict") expect(retry.stdout).toContain("Guide test second opinion: 1/1 assessments resolved");
+        expect(retry.stdout).toContain("1/1 changes verified, 1 corrections");
+        expect(retry.stdout).toContain("1 with test assertions");
+        const message = readFileSync(feedback, "utf8");
+        expect(JSON.parse(message.split("\n").slice(1).join("\n"))).toMatchObject([{
+          id: 1, correction, conflictingTests: [{ path: direct, lines: [3] }],
+        }]);
+        expect(message).not.toMatch(/private test explanation|expect\(canRetrySync/);
+        expect(retry.stdout + retry.stderr + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/Admins can retry|retry\.test|private test explanation/);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each(["cited conflict", "second conflict"] as const)("routes a %s to the remaining repair and rechecks before publication", finalTests => {
     const root = mkdtempSync(join(tmpdir(), "guide-test-conflict-"));

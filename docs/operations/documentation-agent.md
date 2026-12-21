@@ -351,11 +351,22 @@ decision must cite an exact assertion line from that file.
 
 **Guide test second opinion** gives only inconclusive decisions backed by
 complete reads one independent reassessment. The new reviewer must read
-the full test again. Prior reasons and decisions are not supplied. A
-contradiction, missed read, unmatched assertion or second inconclusive
-decision blocks approval. Resolving one test cannot clear a different gap.
+the full test again. Prior reasons and decisions are not supplied.
+A missed read, unmatched assertion or second inconclusive decision blocks
+verification. Resolving one test cannot clear a different gap.
 
-A **contradictory test** can use a remaining writer repair only when the
+Both test reviewers judge the draft, not a proposed correction. For a
+claim about a button, a test that checks only help text does not exercise
+the button. One in-scope case asserting that the button is absent can
+disprove a claim that every row has it.
+
+If the factual reviewer already rejected the draft, a fully read test
+with an exact assertion against the draft supports that rejection.
+The writer receives the correction and the assertion locations together.
+This does not approve the proposed fix. The revised text must pass review.
+
+If the factual reviewer accepted the draft, a **contradictory test**
+blocks approval. It can use a remaining writer repair only when the
 reviewer read the entire staged test and cited an exact assertion in it.
 The writer gets the guide location, implementation paths and matching test
 line numbers privately. It checks the scenario against the implementation
