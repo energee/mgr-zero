@@ -998,12 +998,28 @@ describe("targeted accuracy evidence retry", () => {
         "defineQuery({", '  name: "unrelated",', '  handler: ctx => ctx.db.rpc("unrelated_retry_sync", {}),', "});",
       ].join("\n"));
       writeFileSync(join(repo, "supabase/migrations/001_retry.sql"), "create function admin_retry_sync() returns boolean");
-      writeFileSync(join(repo, sql), "\nCREATE OR REPLACE FUNCTION public.admin_retry_sync() returns boolean");
+      const implementation = "supabase/migrations/003_permissions.sql";
+      writeFileSync(join(repo, sql), [
+        "create function private.retry_permission() returns boolean as $$ select false $$ language sql;",
+        'CREATE OR REPLACE FUNCTION public.admin_retry_sync () returns boolean',
+        'language sql as $body$',
+        '  -- private.not_called()',
+        '  select private.retry_permission()',
+        '$body$;',
+        'create function other() returns boolean as $$ select private.not_called() $$ language sql;',
+      ].join("\n"));
+      writeFileSync(join(repo, implementation), [
+        'create function private.not_called() returns boolean as $$ select true $$ language sql;',
+        'CREATE OR REPLACE FUNCTION private.retry_permission () returns boolean',
+        "language sql as $$ select current_role = 'private_fixture_role' $$;",
+      ].join("\n"));
       writeFileSync(join(repo, test), ['it("only admins retry sync", async () => {', '  const result = await runCommand("retry_sync", {}, ctx);', "  expect(result).toBe(false);", "});"].join("\n"));
       git(repo, "add", ".");
       const baseline = git(repo, "write-tree");
       writeFileSync(join(repo, handler), "unstaged handler");
       writeFileSync(join(repo, test), "unstaged test");
+      writeFileSync(join(repo, implementation), "unstaged function");
+      writeFileSync(join(repo, sql), "unstaged wrapper");
       writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
       git(repo, "add", guides[1]);
       const prepared = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
@@ -1012,13 +1028,56 @@ describe("targeted accuracy evidence retry", () => {
       expect(prepared.status, prepared.stderr).toBe(0);
       const [claim] = pendingClaims(root);
       expect(claim.commandHints).toEqual([{ name: "retry_sync", path: handler, line: 1, end: 4,
-        rpc: { path: sql, line: 2 }, cases: [{ path: test, line: 2 }] }]);
+        rpc: { path: sql, line: 2, delegates: [{ name: "private.retry_permission", path: implementation, line: 2 }] },
+        cases: [{ path: test, line: 2 }] }]);
       expect(claim.readFirst).toContainEqual({ path: test, lines: [expect.objectContaining({ line: 3, caseLine: 1 })] });
-      expect(JSON.stringify(claim)).not.toMatch(/unrelated|unstaged/);
+      expect(JSON.stringify(claim)).not.toMatch(/unrelated|unstaged|not_called|private_fixture_role/);
       const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], challenge: "consistent" });
       expect(first.status, first.stderr).toBe(0);
       expect(first.stdout).toContain("missing behavior implementation");
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("follows a command handler to a staged helper guard, without treating the hint as approval", () => {
+    const root = mkdtempSync(join(tmpdir(), "guide-handler-guard-"));
+    try {
+      const repo = settingsReviewRepo(root);
+      const owner = "lib/eligibility.ts";
+      const guard = 'if (role !== "admin") throw new Error("Not allowed");';
+      mkdirSync(join(repo, "lib/commands"));
+      writeFileSync(join(repo, "components/mgr/views/settings.tsx"), 'const form = useCommandForm("retry_sync", {});\n{E.btn("Retry sync")}');
+      writeFileSync(join(repo, "lib/commands/settings.ts"), [
+        'import { enforceAccess, unrelatedAccess } from "../eligibility";',
+        'defineCommand({', '  name: "retry_sync",', '  handler: ctx => enforceAccess(ctx.role),', '});',
+        'defineCommand({', '  name: "other",', '  handler: ctx => unrelatedAccess(ctx.role),', '});',
+      ].join("\n"));
+      writeFileSync(join(repo, owner), [
+        "export function enforceAccess(role: string) {", `  ${guard}`, "}",
+        "export function unrelatedAccess(role: string) {", '  return role === "other";', "}",
+      ].join("\n"));
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, owner), "unstaged rule");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], challenge: "consistent" });
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toContain("missing behavior implementation");
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      const [claim] = pendingClaims(root);
+      const helper = claim.readFirst.find((file: { path: string }) => file.path === owner);
+      expect(helper?.lines).toEqual([{ ref: "C1-rule1", line: 2, text: guard }]);
+      expect(JSON.stringify(claim)).not.toMatch(/unstaged rule|unrelatedAccess|role ===/);
+      const last = reviewGuide(repo, 0, "", { retry: true, refs: [helper.lines[0].ref], challenge: "consistent" });
+      expect(last.status, last.stderr).toBe(0);
+      expect(readFileSync(join(repo, "customer-guide.patch"), "utf8")).toContain("+Only admins can retry sync.");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
