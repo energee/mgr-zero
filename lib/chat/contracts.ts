@@ -1,7 +1,7 @@
 // Defines provider-neutral chat presentation contracts and runtime notification validation.
 import { z } from "zod";
 
-const notificationReasonSchema = z.enum(["submitted_order", "pick_due", "restock_due", "delivery_next", "fermentation_reading_overdue", "invoice_question", "operations_digest"]);
+export const notificationReasonSchema = z.enum(["submitted_order", "pick_due", "restock_due", "delivery_next", "fermentation_reading_overdue", "invoice_question", "operations_digest"]);
 
 const portableActionSchema = z.object({
   id: z.enum(["open_mgr", "snooze", "mute_reason", "edit_preferences", "refresh"]),

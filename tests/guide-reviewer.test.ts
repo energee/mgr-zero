@@ -115,6 +115,19 @@ describe("native guide reviewer", () => {
       expect(() => readReview("Review", schema)).toThrow(expect.objectContaining({ retryable: false }));
     });
 
+  it("sums CLI cost estimates and marks an incomplete measurement unknown", () => {
+    const meter = { model: "opus" as const, calls: 0, costUsd: 0 };
+    const home = fakeCli(stream([{ ...success, total_cost_usd: 0.5 }]));
+    readReview("pending only", schema, meter);
+    readReview("pending only", schema, meter);
+    expect(meter).toMatchObject({ costUsd: 1, calls: 2 });
+    const { args } = JSON.parse(readFileSync(join(home, "invocation.json"), "utf8"));
+    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+    fakeCli(stream([success]));
+    readReview("unmetered", schema, meter);
+    expect(meter.costUsd).toBeNull();
+  });
+
   it("uses the installed absolute executable, private stdin and restricted tools and environment", () => {
     const home = fakeCli(stream([success]));
     for (const key of ["GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_PATH",

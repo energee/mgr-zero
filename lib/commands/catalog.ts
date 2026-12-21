@@ -4,8 +4,9 @@ import { BRAND_ABV } from "@/lib/mgr/brand-abv";
 import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
-import { BRAND_SORTS } from "@/lib/mgr/enums";
+import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
+import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 
 /** A UPC/EAN/GTIN barcode: 8, 12, 13 or 14 digits. "" clears it. */
 const upc = z.string().trim().regex(UPC_PATTERN, UPC_MESSAGE);
@@ -74,7 +75,6 @@ defineCommand({
 
 // Formats (§16.2): the physical shape, and the only place bbl_per_unit is
 // typed. A poured format holds no stock and carries no package facts.
-const KEG_SIZES = ["half_bbl", "quarter_bbl", "sixth_bbl", "fifty_l", "thirty_l", "twenty_l"] as const;
 defineCommand({
   name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
   compensation: "Reverse with delete_format while the format is unused.",
@@ -240,8 +240,6 @@ defineCommand({
 // so shipping never looks one up by name and every row renames alike. A
 // channel anything references is held by a foreign key, and the system
 // Taproom channel is never deleted (#1207).
-const TAX_TREATMENTS = ["taxable", "export", "vessel_supplies", "research", "transfer_in_bond"] as const;
-
 defineQuery({
   name: "list_sale_channels", description: "Sale channels with their tax treatment, one-way keg fee in cents and pallets (whether their orders ship on pallets), alphabetical; in_use says a record references the channel, and system_code 'taproom' marks the system Taproom channel",
   input: z.object({}), roles: ["admin", "sales", "warehouse"],
