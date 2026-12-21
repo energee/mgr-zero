@@ -430,9 +430,25 @@ SKUs are listed under their brand, in brand order. A brand with a staff alias sh
 
 A SKU’s name on Inventory opens its SKU detail, separate from **Edit SKU** in Catalog. Admin and Warehouse get **Record movement** in its header, which opens the movement form with that SKU already chosen. It shows on-hand by location, global **Available** and allocations, and immutable paginated movement history, including inactive and zero-stock SKUs. Locations and bins retain their recorded identities; untracked lots are labeled **Untracked**. Each movement's volume reads in barrels to two decimal places.
 
+### Correct a movement from SKU history [#inventory-corrections]
+
+Open the SKU from Inventory and find the exact history row. The action depends on how that entry was recorded, not just its movement type:
+
+| Entry or action | Who sees it | What to do |
+| --- | --- | --- |
+| Standalone **Adjustment** or **Loss** | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. A document-owned adjustment or loss is not eligible. |
+| Original already corrected | Admin, Sales and Warehouse see **Open correction** | Open the original and correction together before deciding whether anything else is needed. Do not reverse the original again. |
+| Correction entry | Admin, Sales and Warehouse see **Open original** | Review the pair. A correction cannot itself be reversed here. |
+| **Sale removal** linked to an order | Admin, Sales and Warehouse see **Return shipment** | Open the order and use its return workflow. Admin or Sales records the return and credit; Warehouse asks one of them. |
+| Entry with a source-document action | Admin, Sales and Warehouse see the document number | Open the packaging run, order, stock transfer, credit memo or delivery stop. Follow that workflow's correction rules and permissions, not a standalone reversal. |
+| **Depletion** without a source-document action | Admin, Sales and Warehouse see **Count/depletion correction unavailable** | For a saved taproom count, use **Correct count** on the eligible latest count. A manual depletion has no correction action here. |
+| Any other entry without a source link or reversal, including **Repack**, **Opening balance**, **Production in**, **Return in**, **Destruction**, **Sample** or **Festival removal** | Admin, Sales and Warehouse see **Correct through the original workflow** | Keep the original entry. Ask an Admin to review the source, quantity, channel and reporting impact before making another entry. For **Repack**, check both the stock taken out and the stock put in. |
+
+For a wrong manual entry without an available correction, do not submit it again or use a different movement type to cancel it. Ask an Admin to review it; an adjustment is only for a verified physical-count difference, not a way to undo a sale, return or other removal.
+
 **Reverse movement** is available to Admin and Warehouse only for a standalone `adjustment` or `loss` that has not already been reversed. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
 
-Sales sees history without correction controls. Shipments retain **Return shipment** through their order workflow. Any other entry made by a document links that document, by its number, so you can correct it there: a packaging run, an order, a stock transfer, a credit memo, or a refused delivery stop. Taproom count depletion uses **Correct count** on the eligible latest saved count; other compound entries keep their original correction owner. A generic adjustment is not a count correction.
+A source-document link does not guarantee that the document can be corrected. For example, a completed refused-beer check-in cannot be undone. Follow the original workflow's available actions and ask an Admin when it offers no correction.
 
 ### Record a movement
 
@@ -905,29 +921,48 @@ An empty bin name keeps **Add bin** or **Save bin** unavailable and says **Still
 
 ## Stock transfers [#transfers]
 
-For manual samples, losses and other lot-specific changes, see [Record a movement](#inventory). Historical stock recorded without a lot stays untracked.
+**Transfers** move stock between two of the brewery's locations without an order or an invoice. Admin and Warehouse open **Work → Transfers** to create, receive or cancel transfers. Sales alone can follow a direct link to read the list or open a transfer, but has no Transfers entry on Work and cannot change stock.
 
-To cancel a transfer on an open stop, remove it from the plan before departure or record the actual refusal after departure. Received and cancelled transfers are final. If a receipt or cancellation has an unknown outcome, resolve the saved request before taking another action.
+### Create a transfer
 
-**Transfers** move stock between two of the brewery's locations without an order or an invoice. Admin and Warehouse open **Work → Transfers** to create, pick, receive, and cancel transfers. Sales alone can follow a direct link to read the list or open a transfer, but cannot change it. Transfers does not appear on Work for Sales alone.
+1. Select **New transfer**. Choose the source and destination locations. With only one other location, choosing the source also selects the destination.
+2. Check **From bin** and **To bin**. Each says **Choose a location first** until you choose its location. The source starts on the bin holding the most of one SKU, the destination on its first bin. A location with no bins links to **Locations**; choose a location with a bin before continuing.
+3. Search for a SKU on each line and enter **Qty** above zero. With no SKUs, Admin gets **Add a SKU**, which opens Catalog. Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** A wholly blank spare line is ignored. Every other line must be complete. Missing entries appear beside **Create transfer**, and leaving the quantity field marks what to fix on the line.
+4. Select **Create transfer**. There is no draft. The new transfer (numbered TRF-0001 upward) opens ready to receive. Materials and empty kegs can also move through the API.
 
-**New transfer** takes a source and destination location, the bin at each end, and SKU lines with quantities. **From bin** starts on the bin at the source holding the most of one SKU, and **To bin** on the destination's first bin. Each line's SKU picker opens a searchable list, as on New order, and its **Qty** is labeled. When the brewery has only one other location, choosing the source also chooses it as the destination; **Create transfer** creates it ready to pick and opens the new transfer. A wholly blank spare line is ignored. Every other line needs a SKU and a quantity above zero. Until it has both, **Create transfer** stays unavailable with the missing pieces named beside it, and once you leave the line's quantity, the missing SKU or the bad quantity is marked with what to fix under the line. An entered line is never silently left out. With no SKUs, the SKU picker links Admin to **Catalog**; for Warehouse it says an admin or sales member adds them in Catalog. A chosen location with no bins says so under its bin picker and links to **Locations**, and **Create transfer** asks for a location that has a bin. There is no draft step. Materials and empty kegs can also move through the API. The document is numbered TRF-0001 upward.
+A saved **New transfer** link opens the dialog over the list. Closing the dialog clears the shortcut. For Sales alone the link opens only the list.
 
-A new transfer goes straight to **Receive**: there is no separate pick step, because the pick is what was requested. **Receive** on a new transfer records that pick first, then receives. **Receive** asks, under each line, how much to take from each lot and from untracked stock in the source bin, totaling the picked quantity. A line whose stock sits in one lot (or is all untracked) starts with the whole picked quantity there. The pick cannot exceed what the source bin holds: lines drawing the same stock from the same bin count together, across every lot of it (the lots are chosen at **Receive**), and picking more is refused with **Not enough stock in the selected bin and lot**, followed by what is on hand and a request to reduce the quantity or choose another source; nothing is recorded and the transfer keeps its status. Receiving writes the paired stock movements in one step, out of the source bin and into the destination bin, so on hand changes place and nothing counts as a removal; the fleet total for kegs is unchanged.
+### Receive a transfer
 
-A same-location pair is refused: open the location from **Locations** and use **Move stock** under its bins instead. **Move stock** needs some stock in the location's bins and a second bin. With nothing stored, the page shows its empty state instead. With stock in a lone bin, **Move stock** shows as unavailable and says to add a bin first. Admin and Warehouse choose stock and its source bin, a different destination bin, and a positive quantity no larger than the source bin holds for that stock. Materials use base units; empty kegs require whole units. **Still needed** beside **Move stock** tells you which selections or quantity to change. Each finished-goods or material lot is listed separately from **Untracked stock**; choose the identity actually being moved. The selected lot is preserved on both entries. A bin move writes paired rows without a document. A saved bin move closes the sheet and shows what moved, for example **Moved 25 lb of Pale Malt to Dry**. The bin rows count kinds of stock, not quantities, so they often look the same afterwards; **Contents** under a bin shows the new quantities. Neither a bin move nor **Receive** takes out more than the source bin holds, whether finished goods (lot or untracked), materials, or empty kegs: the whole move or receipt is refused with **Not enough stock in the selected bin and lot**, followed by what is on hand and a request to reduce the quantity or choose another source, and nothing is written. Untracked stock is checked on its own: when it falls short and the bin holds lot stock, MGR asks you to **Choose the recorded lot for this removal.** Receiving checks the source bin as it stands at receipt, so stock that left the bin after the pick blocks it. A pick does not hold the stock for its transfer: two transfers can pick the same stock, and the one received second is refused. Cancel it and create a new transfer with what the bin holds.
+Select a row in **Transfers**. Check **From**, **To** and **Status**. Lines appear in entry order, in **units** for SKUs, **kegs** for keg pools or the material's base unit.
 
-Until a transfer is received, **Cancel transfer** closes it out with a required **Reason**: a pick never takes stock out of the source bin, so nothing moves, the picked quantities are cleared, and the transfer shows *cancelled* with the reason. A received or already-cancelled transfer cannot be cancelled. Neither can a transfer that is still an open stop on a route: remove it from the route first, or, once the route has departed, close the stop as refused, which leaves the transfer in transit and cancellable. In the list, select anywhere on a row to open its transfer. An open row also names its next step as a shortcut; a received or cancelled transfer has no verb. With no transfers, the list says **No transfers yet: New transfer moves stock between locations**.
+- For a new **Submitted** transfer, use the full requested quantity. There is no separate Pick button. **Receive** records the full pick first, then receives the stock.
+- If a transfer already shows *picked of requested*, receive only the picked amount. For example, **3 of 5 units** means receive 3, not 5. A line picked at zero moves nothing.
+- If the transfer is on a planned route, depart the route or remove the stop before receiving it.
 
-The **From bin** and **To bin** fields say **Choose a location first** and stay unavailable until you choose the corresponding location.
+For each SKU or material, enter how much came from each source in the bin. Each lot shows its available quantity. Stock recorded without a lot reads **Untracked / legacy stock**. A single source starts with the full amount. With several sources the entries start blank; split the amount across the actual sources so the line totals match.
 
-The transfer detail shows separate **From** and **To** locations and one **Status**, such as **Submitted** or **Cancelled**. Each line includes its quantity and unit: **units** for SKUs, **kegs** for keg pools, or the material's base unit. After picking, it reads *picked of requested*, with that same unit. A cancelled transfer retains its **Cancel reason** beneath the status. Lines stay in the order they were entered.
+Select **Receive**. MGR checks lines drawing on the same stock together. If picking fails, the transfer keeps its status. A successful pick does not reserve stock: if two transfers pick the same stock, the second receipt can fail.
 
-After a partial pick, an unpicked line counts as zero. **Receive** moves only picked stock. If the transfer is on a planned route, depart the route or remove the stop before receiving it.
+If you see **Not enough stock in the selected bin and lot**, check the quantity still available. Correct the lot split if the stock is in another lot in that bin. If the bin cannot cover the transfer, cancel it and create a new one for the available amount or choose a different source. A failed receipt moves no stock, but the pick can remain recorded. If the outcome is unknown, resolve the saved request before taking another action.
 
-Before **Receive**, enter the quantity taken from each recorded lot in the source bin. Each source shows its available quantity; a line with only one source starts with the full line quantity. A line with several sources starts blank so you can split it across the actual lots. Historical untracked stock is labelled **Untracked / legacy stock**. **Receive** records both sides of the move. **Cancel transfer** opens a dialog with a required **Reason** (up to 500 characters). The dialog's **Cancel transfer** button stays unavailable while the reason is empty or only spaces. Surrounding spaces are removed when saving; closing without saving clears the reason. Cancellation moves no stock.
+Receipt records both sides of the move together. Stock changes location without counting as a removal, and the keg fleet total stays the same. For samples, losses and other lot-specific changes, see [Record a movement](#inventory).
 
-A saved link to **New transfer** opens the dialog over the Transfers list. Closing it clears the shortcut so reloading does not reopen it. Sales can read the list but has no **New transfer** button. The same link opens only the list for Sales.
+### Move stock within one location
+
+A transfer needs two different locations. To move between bins at one location, open it from **Locations** and use **Move stock** under its bins. With nothing stored, the page shows its empty state instead. With stock in a lone bin, **Move stock** is unavailable and says to add a bin first.
+
+Admin and Warehouse choose stock and its source bin, a different destination bin, and a positive quantity. Materials use base units; empty kegs require whole units. **Still needed** beside **Move stock** tells you which selections or quantity to change. Each finished-goods or material lot is listed separately from **Untracked stock**. Choose the stock actually being moved.
+
+**Not enough stock in the selected bin and lot** means nothing moved. Reduce the quantity or choose another source. Untracked stock is checked separately. When it falls short and the bin holds lot stock, MGR asks you to **Choose the recorded lot for this removal.**
+
+A bin move writes paired rows without a document and preserves the lot on both entries. The sheet closes and shows what moved, for example **Moved 25 lb of Pale Malt to Dry**. The bin rows count kinds of stock, not quantities, so they often look the same afterwards. Open **Contents** under a bin to see the new quantities.
+
+### Cancel a transfer
+
+Open the transfer and select **Cancel transfer**. Enter a **Reason** of up to 500 characters. The button stays unavailable for an empty reason or spaces alone. Closing the dialog discards the reason. Confirm with **Cancel transfer**. No stock moves. The transfer shows **Cancelled** and the **Cancel reason** with surrounding spaces removed.
+
+For an open route stop, remove it from the plan before departure. After departure, record an actual refusal before cancelling the transfer left in transit. If the outcome is unknown, resolve the saved request first. Received and cancelled transfers are final and have no next action in the list. An empty list says **No transfers yet: New transfer moves stock between locations**.
 
 ## Delivery routes [#deliveries]
 
@@ -1096,6 +1131,8 @@ If a keg is lost and its deposit is fully refunded, the warning stays visible ev
 The heading is **Replenishment**, matching the Work sidebar. Its back link returns to **Work**, even when you arrived from a Finished goods shortfall. The same Work navigation strip appears here with **Replenishment** selected.
 
 The page has three sections in order: **Taproom replenishment**, **Standing allocations**, and **Shortfalls across all locations**. **Location** is near the top, above the transfer table. It selects the taproom for replenishment and standing allocations, not the global shortfall figures.
+
+Admin and Sales use the steps below to create an order. Warehouse can select a taproom and review suggestions, **From**, **Transfer qty**, standing reservations and shortfalls, but **From** and **Transfer qty** are read-only. Warehouse sees neither **Create replenishment order** nor **Release**; ask Admin or Sales to create the order or release a reservation.
 
 1. Open **Replenishment** and choose a taproom under **Location**. The first taproom is selected by default.
 2. Review each SKU's **Par**, **On hand**, and **Suggested** quantity. Suggested quantity is the par shortfall, never less than zero. Rows with zero suggested remain visible and editable. The page includes all pars and standing allocations for the selected taproom, even above 1,000 SKUs.
@@ -1761,7 +1798,21 @@ For an eligible live invoice with a current positive QuickBooks balance, the cus
 
 **Square locations** reads **N mapped · N need mapping**, or **No locations synced**. Under each Square location, pick an **MGR location**. The pick saves at once, and goes back if the save fails. To fix a mistake, expand **Retire mapping** and select **Retire mapping**. Old sales stay where they were. Then map it again.
 
-The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Source identity**, **Quantity** (**Not supplied** if missing) and **Expected consumption** (**Not available until mapped** until its item is mapped).
+The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Source identity**, **Quantity** (**Not supplied** if missing) and **Expected consumption** (**Not available until mapped** until its item and location can be interpreted).
+
+### Understand a Square sale's status [#square-sale-status]
+
+In **Recent Square facts**, the dot tells you only whether the entry is mapped. A screen reader announces **Current** for mapped entries and **Needs attention** for all others. The revision is listed separately. Open the sale or return to see the mapping or status beside the source fact and read what to do next.
+
+| Mapping status | Meaning | Next step |
+| --- | --- | --- |
+| **mapped** | MGR saved a consumption interpretation for this sale or return. | Review **Expected consumption** and whether the revision is **Current** or **History**. The Square sync did not post stock. |
+| **queued** | The sale or return is accepted, but cannot yet be interpreted. | Ask an Admin to check the Square location mapping, then map the item to a SKU or pour, or choose **Ignore this variation**, under **Also in Square** on [Menu](#menu). Both location and item mappings are needed for consumption. |
+| **ignored** | The variation was explicitly set to **Ignore this variation** and this fact has no saved consumption amount. | Leave it ignored if it should not count as beer consumption. To correct the choice, pick its SKU or pour under **Mapped or ignored** on Menu. |
+| **unsupported** | The Square source data cannot be interpreted as beer consumption, such as an unlinked or custom-amount refund. | Review **Source identity**, **Quantity** and **Source revisions**. Retrying the same data or mapping the item cannot fix unsupported source data. |
+| **removed** | Square removed this source line from the order. | Review the retained **Source revisions**. Do not record an inventory reversal for the Square sync. |
+
+On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. Beside it, the page shows the saved **SKU ·** or **Pour ·** mapping, **Ignored**, or the mapping status above. **Current** and **History** identify revisions separately.
 
 **Source revisions** lists the sales and returns MGR kept for the whole order. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
 
@@ -1977,7 +2028,7 @@ A bookmarked staff page that your role cannot read opens **No access**, names th
 
 **A page says "Not found".** A mistyped or unknown staff address, or a record link that matches nothing in your brewery, shows a Not found page with MGR navigation and **Back to Today**, not an error. Its browser tab reads **Not found · MGR**, including linked record actions and histories. The record was removed, the link is wrong, or it belongs to a brewery you are not signed in to. Check the address, switch brewery, or ask the person who sent the link.
 
-**Inventory is wrong.** Do a physical count and figure out what happened. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
+**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): only eligible standalone adjustments and losses offer **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
 
 **A saved Taproom count was too low.** Ask Admin to open the latest saved count and use **Correct count**. Keep the signed compensation and replacement entries with that count; do not add a generic inventory adjustment.
 

@@ -57,6 +57,8 @@ If a citation was unread or outside a returned chunk, the next automatic retry g
 
 `DUP_COMBINED` rejects a single verdict covering distinct repeated lists. Each needs its own investigation and verification. `DUP_QUERY` rejects generic helper labels for marked repeated projections in unrestricted audits. A proven obligation to update two active copies is P3; style alone is P4. A fingerprint alone proves neither.
 
+Matching role or permission lists do not establish a shared policy. Reviewers must cite a contract that would be violated by changing just one operation. For recognized role and permission arrays, the gate caps confidence at C2 unless the verifier cites both declarations and the investigator's third, non-list policy citation. A separate independent check is still required. The gate checks citation agreement; reviewers judge whether the contract actually applies.
+
 A run pins its UTC planning date and the metrics commit used for target selection. Retrying failed jobs reuses those inputs. Full reruns restore them from the 30-day `rotation` artifact. If that artifact is unavailable, dispatch a new audit. If a newer run has already published, the older retry stops before writing issues or metrics. Dispatch a fresh audit instead.
 
 Duplicate findings with a unique structural match use the source structure and cited copy paths, not the investigator's name or duplicate category. Cite the first line of each copy. When a literal list occurs at exactly three sites, every pair overlaps, so a two-copy report and a three-copy report share one identity. Four or more sites can form disjoint pairs, so their cited paths stay distinct.

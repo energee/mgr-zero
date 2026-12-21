@@ -44,6 +44,8 @@ If `examples.json` is a target, independently trace its inputs through the actua
 
 For duplicates, independently inspect both implementation sites. If they support the claim, cite both directly in verdict evidence, not just in refutation. Include the separate independent evidence required for C3.
 
+For repeated role or permission lists, try changing one operation's access without changing the other. Check the action, resource and narrower guards. Refute a shared-policy claim when the rules are independent. If the link is unclear, stay uncertain at C2 or below. To confirm, check that the investigator's third citation explicitly binds both operations, cite it alongside both list declarations in verdict evidence, and explain why the one-sided change violates it. Another list or the universe of available roles does not bind the operations. Still supply a distinct line of independent evidence.
+
 Exact output schema (all keys required, no other keys; prose strings nonempty and at most 8000 characters):
 
 ```ts

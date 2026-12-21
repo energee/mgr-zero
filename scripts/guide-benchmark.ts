@@ -1,5 +1,6 @@
 // Replay confirmed misses and correct controls without a writer or publisher.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,15 +12,22 @@ import type { ReviewMeter } from "./guide-reviewer";
 // Freeze real evidence, not the current checkout's evolving behavior or guides.
 const snapshot = "ab547bf05f79dcd2c4caf628173fd2e99276f1a0";
 const sources = [
+  "components/mgr/e.tsx", "components/ui/item.tsx", "lib/mgr/labels.ts", "lib/mgr/enums.ts",
   "app/(app)/settings/page.tsx", "components/mgr/views/settings.tsx", "lib/mgr/settings-view.ts", "tests/settings-view.test.ts",
   "app/(app)/kegs/customers/[customerId]/page.tsx", "components/mgr/views/keg-balance.tsx", "lib/mgr/keg-balance-view.ts",
   "lib/mgr/supply-workflow.ts", "tests/kegs-view.test.ts", "tests/supply-workflow.test.ts",
   "lib/commands/taproom.ts", "lib/keg-deposits.ts", "tests/supply-read-completeness.test.ts",
+  "app/(app)/kegs/event-form.tsx", "components/mgr/views/keg-event-form.tsx", "components/mgr/command-form.tsx",
+  "lib/mgr/keg-fleet-view.ts", "tests/fixtures/kegs.ts", "tests/capped-db.ts",
   "app/(app)/menu/page.tsx", "components/mgr/views/pos-controls.tsx", "lib/mgr/pos-view.ts",
   "lib/mgr/integration-availability.ts", "tests/pos-ui.test.ts",
   "app/(portal)/portal/account/page.tsx", "components/mgr/views/portal-account.tsx", "lib/mgr/portal-account-view.ts",
-  "lib/mgr/ship-to-view.ts", "tests/portal-account-view.test.ts",
+  "lib/commands/portal.ts", "lib/mgr/ship-to-view.ts", "tests/portal-account-view.test.ts",
+  "tests/fixtures/portal-account.ts", "tests/fixtures/demo.ts",
 ];
+
+// The revision pins the file contents; identify the selection separately.
+const manifest = createHash("sha256").update(JSON.stringify(sources.toSorted())).digest("hex").slice(0, 12);
 
 // Adapted from the corrections in #2155 and #2178. Split opposite claims
 // between two fresh reviews so the reviewer never sees both alternatives.
@@ -186,7 +194,7 @@ function compare() {
     console.log(JSON.stringify({ repetition: i + 1, ...pair }));
   }
   const gate = promotionGate(pairs);
-  console.log(JSON.stringify({ snapshot, ...gate }));
+  console.log(JSON.stringify({ snapshot, manifest, ...gate }));
   if (!gate.promote) process.exitCode = 1;
 }
 
@@ -217,11 +225,11 @@ if (import.meta.main) {
   } else if (mode === "--compare") compare();
   else if (mode === "--dry-run") {
     for (const round of [0, 1]) runSet(round, false, []);
-    console.log(`Validated ${topics.length * 2} claims at ${snapshot}. No model calls.`);
+    console.log(`Validated ${topics.length * 2} claims at ${snapshot}, manifest ${manifest} (${sources.length} files). No model calls.`);
   } else {
     const run = measure(["sonnet"]).get("sonnet")!;
     const score = scoreGuideCases(run.results);
-    console.log(JSON.stringify({ mode, snapshot, ...score, ...run }));
+    console.log(JSON.stringify({ mode, snapshot, manifest, ...score, ...run }));
     if (score.correct !== score.total) process.exitCode = 1;
   }
 }
