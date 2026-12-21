@@ -741,10 +741,10 @@ describe("SKU list view", () => {
   });
 
 
-  it("renders Add SKU, Edit, and the three packages", () => {
+  it("shows the packages and pours without edit controls for readers", () => {
     const html = htmlOf(createElement(SkuListView, { model: toSkuListViewProps(skuListHazy) }));
-    expect(html).toMatch(/>Add SKU</);
-    expect(html).toMatch(/>Edit</);
+    expect(html).not.toMatch(/>Add SKU<|>Edit</);
+    expect(html).toContain("Pint");
     expect(html).toMatch(/½ bbl keg/);
     expect(html).toMatch(/⅙ bbl keg/);
     expect(html).toMatch(/case · 24×16 oz/);
@@ -752,16 +752,15 @@ describe("SKU list view", () => {
     expect(html).not.toMatch(/→/);
   });
 
-  it("createAction replaces Add SKU", () => {
-    const html = htmlOf(createElement(SkuListView, {
-      model: toSkuListViewProps(skuListHazy),
-      createAction: "NEW SKU",
-    }));
-    expect(html).toMatch(/NEW SKU/);
-    expect(html).not.toMatch(/>Add SKU</);
+  it("keeps an empty read-only list out of the brand editor", () => {
+    const model = toSkuListViewProps({ ...skuListHazy, skus: [], pours: [] });
+    const html = htmlOf(createElement(SkuListView, { model }));
+    expect(html).toContain("No SKUs yet");
+    expect(html).toContain('href="/beer"');
+    expect(html).not.toMatch(/Sells as|Add SKU/);
   });
 
-  it("rowAction replaces the inventory Edit tap", () => {
+  it("renders the supplied edit sheet for each row", () => {
     const html = htmlOf(createElement(SkuListView, {
       model: toSkuListViewProps(skuListHazy),
       rowAction: () => "EDIT SHEET",
@@ -776,10 +775,8 @@ describe("SKU list view", () => {
     expect(page).toMatch(/from "@\/components\/mgr\/views\/sku-list"/);
     expect(page).toMatch(/<SkuListView\b/);
     // Packages are switched on under Sells as; this page only edits them.
-    expect(page).toMatch(/createAction=\{null\}/);
     expect(page).not.toMatch(/<SkuForm\b/);
     expect(page).toMatch(/<SkuEditForm\b/);
-    expect(page).toMatch(/backHref: `\/catalog\/brands\/\$\{id\}#sells-as`/);
   });
 
 });

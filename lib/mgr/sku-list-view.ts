@@ -10,7 +10,6 @@ export type SkuListRowView = {
   kind?: "packaged" | "poured";
   title: string;
   detail: string;
-  href: string;
   warn?: boolean;
 };
 
@@ -61,8 +60,7 @@ export function toSkuListViewProps({ brand, skus, pours = [], barcodes, backHref
         title: s.formats?.name ?? s.name,
         detail: [volume, s.active ? "active" : "inactive", barcodeDetail(s.upc, barcodeOf(barcodes, brand.price_group_id, s.format_id)), warn && "No keg pool, no deposit"].filter(Boolean).join(" · "),
         warn,
-        href: "/catalog",
       };
-    }), ...pours.map((p) => ({ key: `pour:${p.id}`, kind: "poured" as const, title: p.name, detail: `${Number(p.ounces)} oz · pour · drawn from keg`, href: "#" }))],
+    }), ...pours.map((p) => ({ key: `pour:${p.id}`, kind: "poured" as const, title: p.name, detail: `${Number(p.ounces)} oz · pour · drawn from keg` }))],
   };
 }
