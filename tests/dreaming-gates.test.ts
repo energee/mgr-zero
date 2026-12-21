@@ -224,6 +224,29 @@ describe("dreaming evidence gates", () => {
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
   });
 
+  it.each([
+    ["typed", 'const READ_ROLES: readonly Role[] = ["owner", "editor"];'],
+    ["inline", 'if (!hasAnyRole(ctx.roles, ["owner", "editor"])) return;'],
+    ["exclusion", 'if (onlyRoles(ctx.roles, ["guest"])) return;'],
+    ["sql", "perform private.assert_staff(p_brewery, array['owner','editor']::public.staff_role[]);"],
+    ["read", "perform private.assert_staff_read(p_brewery, ARRAY['owner','editor']);"],
+    ["cast", "array['owner','editor']::public.staff_role[]"],
+  ])("caps %s access lists even when both copies and an independent caller are cited", (name, quote) => {
+    const { plan, investigation, verification } = fixture();
+    const dir = join(cwd, name);
+    const targets = ["view", "export"];
+    const commit = snapshot(dir, { view: `${quote}\n${guard}`, export: quote });
+    const copies = targets.map(path => ({ path, line: 1, quote }));
+    const envelope = { head: commit, inspected: targets };
+    const candidate = { ...investigation.findings[0], rule: "DUP-002", paths: targets, evidence: copies };
+    const verdict = verification.verdicts[0];
+    verdict.evidence = copies;
+    verdict.refutation.evidence = [{ path: "view", line: 2, quote: guard }];
+    const [result] = assess({ ...plan, head: commit, targets, inventory: targets },
+      { ...investigation, ...envelope, findings: [candidate] }, { ...verification, ...envelope }, { cwd: dir });
+    expect(result.confidence).toBe("C2");
+  });
+
   it("requires both reviewers to cite a shared policy, not just matching access lists", () => {
     const input = fixture();
     const files = {
