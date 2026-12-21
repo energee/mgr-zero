@@ -204,6 +204,12 @@ it("checks exact reservation and half-cent boundaries independently of model con
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
 });
 
+it("distinguishes a frozen credit from the signed synced total, including a known zero", () => {
+  expect(boundaries("document-total").map(row => [row.reference, row.probe])).toEqual([
+    [8056, 8056], [-7600, -7600], [-7600, -7600], [-8056, -7600], [0, -7600],
+  ]);
+});
+
 it("separates rejected valid products from invalid parent inputs that pass the form", () => {
   expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
     [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],

@@ -89,6 +89,10 @@ Each case runs three times in fresh jobs, with a separate investigation and veri
 
 The historical credit memo case follows the synced document total into the staff price summary. The synthetic challenges include overcommitted truck space and prepaid credit, incorrect yield and shipment counts, a repeated return validator, an operating-day cutoff, mixed weight units and an unavailable inspection action. Clean comparisons include a tentative quote with a final capacity check, different weighting for staffing and quality, independent identifier policies, inclusive millisecond bounds and different freight and stock weights.
 
+The credit examples pair a frozen line with missing, matching, taxed and zero provider totals. Only inputs reach reviewers. The numerical report compares signed totals separately from the model score. The taproom case includes both measured and unavailable readings so reviewers can assess number formatting separately from reason labels.
+
+Calibration verification requires a complete read of the citation index, which contains every nonblank source line. A missing chunk makes the trial incomplete rather than a miss. This proves the source was returned, not that the reviewer understood it. Reviewers must still trace the submitted value to the final guard and provide independent evidence.
+
 Classification follows the specific contract that failed. For example, choosing the wrong records is a reporting error, not a formula error. An unavailable action is checked against the command guard. A rule mismatch costs classification credit, not detection credit.
 
 The runner checks private findings against the same paths and lines as public findings. It exports a matched severity and a rule-agreement flag (both null on a miss), plus counts of false alarms, unmatched claims and reviewer flags. No private rule ID, prose or citations leave the runner. The reporting job rebuilds the sample, rechecks public quotes and counts a private hit only when no public hit matched. A severity count alone never earns credit. Earlier receipts lack the agreement flag and cannot be rescored. These scores do not affect live triage or issue filing.

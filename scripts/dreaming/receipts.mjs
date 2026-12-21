@@ -211,9 +211,10 @@ function review(plan, execution, stage) {
 
 if (import.meta.main) {
   try {
-    const result = process.argv[3];
+    const indexOnly = process.argv[3] === '--index';
+    const result = indexOnly ? undefined : process.argv[3];
     if (result && !['investigation.json', 'verification.json'].includes(result)) throw new Error('Invalid receipt stage');
-    const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
+    const plan = indexOnly ? { targets: ['citations.jsonl'] } : JSON.parse(readFileSync('plan.json', 'utf8'));
     if (process.argv[2] === '--prepare' && result) {
       const file = retryFile(result);
       plan.readAgain = [];
