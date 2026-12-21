@@ -37,6 +37,8 @@ One independently changeable list per finding. If two lists in one module each r
 
 For a duplicate, put the two repeated implementation sites first in `evidence`, one line from each copy. Put supporting helpers, callers and guards after them. Never substitute two lines of shared context for the two implementations.
 
+For role or permission lists, identical membership is only a lead. Trace what each list authorizes, including narrower guards. Report duplication only if a policy, contract or test explicitly binds both operations to the same access decision. Cite the two list declarations first and that binding source third. In `impact`, name a specific policy change that requires both edits and why changing only one would violate the contract. Another matching list, a shared role enum or a hypothetical new role is not proof. Omit the duplicate if the policies can evolve independently. Assess any actual access conflict separately.
+
 Exact output schema (all listed keys required, no other keys; prose strings are nonempty and at most 8000 characters; concept at most 160):
 
 ```ts
