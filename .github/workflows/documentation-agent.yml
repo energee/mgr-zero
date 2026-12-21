@@ -448,7 +448,11 @@ jobs:
               latest applicable definition, not just a type, help string, test or operation description.
             For EVERY behavior claim supply counterexamples. Include a separate case for each listed
             risk and each additional assertion in the claim. Give a concrete scenario and what the
-            implementation actually does in observed. Challenge missing_data (absent fields, non-US
+            implementation actually does in observed. Choose reachable inputs from the query,
+            model or test setup. For "each" or "always" look for a single exception. For "only when"
+            remove one prerequisite at a time. Trace the value or action through the final renderer:
+            a help sentence naming a control does not mean the control appears. Separate missing
+            test coverage from an unknown implementation outcome. Challenge missing_data (absent fields, non-US
             addresses), permissions (different role or operator), configuration (vary connection and
             availability independently) and any other relevant exception (retry, deleted records,
             status without a date). Use kind exception if no other kind applies. Use [] only when

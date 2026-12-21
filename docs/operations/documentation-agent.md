@@ -263,6 +263,9 @@ claim stays unresolved. Other claims in the batch keep their results.
 
 A test that imports a screen or rule may exercise a different behavior.
 The reviewer compares the scenario, action and assertion to each claim.
+It distinguishes an assertion about a control from one about help text
+that mentions the same label. A test can exercise one branch without
+proving the whole claim.
 A matching test needs an explanation and an actual assertion from that
 file. **Missing related test assertion** means the reviewer identified a
 covering test but did not cite its assertion. **Test relevance not
@@ -324,7 +327,9 @@ reuse this evidence.
 
 Each newly verified screen or rule can introduce more direct tests.
 When only test evidence is missing, **Guide test-only review** sends just
-the changed claim and outstanding files to a separate read-only reviewer.
+the changed claim, its section anchor when available and outstanding
+files to a separate read-only reviewer. Test hints prioritize assertions
+matching a complete bold label, even when a word is common in code.
 It cannot change the factual verdict or propose new sources. A covering
 decision must cite an exact assertion line from that file.
 
@@ -424,9 +429,13 @@ or verifier versions.
 
 The benchmark pairs four misses from [#2155](https://github.com/energee/mgr-zero/pull/2155)
 and [#2178](https://github.com/energee/mgr-zero/pull/2178) with accurate controls.
-It places opposing claims in separate temporary repositories. Both use the
-same selected screens, rules and tests from `ab547bf05f79`. Neither includes
-the answer key. The current accuracy reviewer runs with its normal checks
+It places opposing claims in separate temporary repositories. Both use
+the same selected screens, rules and tests from `ab547bf05f79`. The evidence
+includes the shared row renderer, Account address query and formatting,
+and the full path from the Kegs row to its form trigger. Compare scores
+only across runs with the same `snapshot` and `manifest`. The manifest
+identifies the selected paths. Neither repository includes the answer
+key. The current accuracy reviewer runs with its normal checks
 and retries. No writer, publisher or application database runs.
 
 Compare the last JSON line before and after a reviewer change. `correct`
