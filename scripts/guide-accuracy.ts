@@ -68,7 +68,10 @@ type Plan = {
   changes: Claim[];
   keys: (string | null)[];
   approved: string[];
-  findings: { path: string; line?: number; id: number; sources: string[]; correction: string }[];
+  findings: {
+    path: string; line?: number; id: number; sources: string[]; correction: string;
+    conflictingTests?: { path: string; lines: number[] }[];
+  }[];
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
@@ -1113,6 +1116,12 @@ function reviewBatch<T extends { outstanding: { size: number } }>(
   }
 }
 
+// Only a full staged read and an exact assertion can produce this gap.
+function conflictingTests(tests: TestLead[]) {
+  return tests.filter(test => test.gap === "contradictory test")
+    .map(test => ({ path: test.path, lines: test.focus! }));
+}
+
 // A test reviewer can neither revise the verdict nor introduce a new source.
 // Keys bind each assertion to one staged file and one already-reviewed claim.
 function reviewTests(batch: Claim[], label: string, tests: ReturnType<typeof testImports>, meter?: ReviewMeter, second = false) {
@@ -1124,15 +1133,18 @@ function reviewTests(batch: Claim[], label: string, tests: ReturnType<typeof tes
 ${second ? "Independent second opinion. Work back from each asserted result to its action and inputs. Decide from fresh reads, not the import or case name." : ""}
 Read .docs-guide-review.json in full without offset or limit. Use Read only on this checklist
 and assigned tests. Do not reopen production evidence or change a guide verdict.
-For every relatedTests key compare the test setup, action and outcome to the exact changed claim.
-Use the section anchor to identify the screen. A control, help text mentioning its label and
-a later action are distinct outcomes. Check what the assertion would actually fail on.
-For "only when", test a missing prerequisite; for "each" or "always", look for an exception.
-A test need not prove the entire sentence to exercise a specific branch. Identify that branch.
-Use focus line numbers to locate likely cases and assertions first. These are leads only;
-still complete the full read plan and check for contrary cases.
-Return assessments keyed by that key. Give a concrete reason. If the same setup and action
-produce a result that conflicts with the changed claim, report contradiction, not covers.
+Judge the changed wording, not a possible correction. For each key, name the input, action
+and asserted outcome in the reason. Use the section anchor to identify the relevant screen.
+Read from the setup through the assertion at the suggested focus lines, then complete the
+full read plan. Classify the file by what its assertions would actually catch:
+- contradiction: a case within the claim's scope asserts the opposite. One exception refutes
+  "each" or "always", even if other cases agree. This takes precedence over covers.
+- covers: an assertion exercises a claimed branch with a compatible outcome. For "only when",
+  a test withholding the action without a prerequisite can cover that branch.
+- different: the file tests other outcomes. For visibility, distinguish the control from help
+  mentioning its label, upstream data alone, or validation after the action. An injected
+  control that is asserted absent from the rendered result tests visibility.
+- inconclusive: the read is incomplete or the setup or asserted result cannot be determined.
 For BOTH covers and contradiction, put one exact trimmed assertion line starting with
 expect, assert or .toMatcher in assertion. For different, explain what the file tests instead.
 If unclear or unreadable, use inconclusive. Use an empty assertion only for different or
@@ -1321,6 +1333,11 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
     }
     if (pendingTests.size) {
+      // A test refuting the draft corroborates a rejection, not an approval.
+      // Reconcile only after the blind reviewer has supplied its own evidence.
+      function stillBlocked(id: number, test: TestLead) {
+        return test.gap !== "contradictory test" || !pendingTests.get(id)!.pendingDecision.correction;
+      }
       const tasks = Array.from(pendingTests.values(), ({ id, task, path, anchor, diff, relatedTests }) => ({
         id, task, path, anchor, diff, relatedTests: relatedTests.filter(test => !test.verified)
           .map(({ key, path, lines, focus }) => ({ key, path, lines, focus })),
@@ -1341,7 +1358,8 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
           for (const { id, relatedTests } of uncertain) {
             const other = result.outstanding.get(id)!.filter(test => test.gap !== "inconclusive assessment");
             const unresolved = second.outstanding.get(id) ?? [];
-            resolvedTests += relatedTests.length - unresolved.length;
+            resolvedTests += relatedTests.length;
+            for (const test of unresolved) if (stillBlocked(id, test)) resolvedTests--;
             if (second.covered.has(id)) result.covered.add(id);
             if (other.length || unresolved.length) result.outstanding.set(id, [...other, ...unresolved]);
             else result.outstanding.delete(id);
@@ -1354,18 +1372,20 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
         for (const { id, path } of batch) {
           const original = pendingTests.get(id)!;
           const gaps = result.outstanding.get(id);
-          if (gaps) {
+          if (gaps?.some(test => stillBlocked(id, test))) {
             const missing = gaps.some(test => test.gap === "missing assertion") ? "missing related test assertion" : "test relevance not established";
             remaining.push({ ...original, missing: [missing], relatedTests: gaps });
             continue;
           }
           resolved++;
-          if (result.covered.has(id) || original.relatedTests.some(test => test.verified === "covers")) tested++;
+          const counterevidence = gaps && conflictingTests(gaps);
+          if (counterevidence || result.covered.has(id) || original.relatedTests.some(test => test.verified === "covers")) tested++;
           else uncovered++;
           const { sources, correction } = original.pendingDecision;
           const key = keys[id - 1];
-          if (correction) findings.push({ id, path, line: original.line, sources, correction });
-          else if (key && reusableSources(sources)) approved.push(key);
+          if (correction) {
+            findings.push({ id, path, line: original.line, sources, correction, conflictingTests: counterevidence });
+          } else if (key && reusableSources(sources)) approved.push(key);
         }
       }
       if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed during review");
@@ -1423,9 +1443,8 @@ function verify(attempt: string, retry: boolean) {
   // A grounded test conflict warrants investigation, not an approved verdict
   // or the extra factual-correction allowance. It stays unresolved until rechecked.
   const conflicts = remaining.flatMap(({ id, path, line, verifiedSources, relatedTests }) => {
-    const conflictingTests = relatedTests.filter(test => test.gap === "contradictory test")
-      .map(test => ({ path: test.path, lines: test.focus }));
-    return conflictingTests.length ? [{ id, path, line, sources: verifiedSources, conflictingTests }] : [];
+    const locations = conflictingTests(relatedTests);
+    return locations.length ? [{ id, path, line, sources: verifiedSources, conflictingTests: locations }] : [];
   });
   if (remaining.length && (attempt === "2" || (!findings.length && !conflicts.length))) {
     throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
