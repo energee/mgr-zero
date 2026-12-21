@@ -59,7 +59,7 @@ function restrictedContent(finding, verdict) {
 
 // Recognize the declaration or guard, not particular role names.
 function permissionList(quote) {
-  return /(?:roles?|permissions?)["']?\s*(?::\s*\[|(?::[^=;{}]+)?=\s*\[)/i.test(quote)
+  return /(?:roles?|permissions?)["']?\s*(?::\s*\[|(?::[^=;{}(),]+)?=\s*\[)/i.test(quote)
     || /\b(?:hasAnyRole|onlyRoles|hasAnyPermission|hasPermission)\s*\([^;]*,\s*\[/i.test(quote)
     || /\b(?:assert_staff(?:_read)?|lock_staff_permission|has_staff_role)\s*\([^;]*\barray\s*\[/i.test(quote)
     || /\barray\s*\[.*\]\s*::\s*[\w.]*(?:role|permission)\s*\[\]/i.test(quote);
