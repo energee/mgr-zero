@@ -1,7 +1,7 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
-import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES } from "./registry";
+import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
@@ -143,19 +143,21 @@ defineCommand({
   })),
 });
 
+async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | null> {
+  const brand = await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", brandId).maybeSingle());
+  return brand?.price_group_id ?? null;
+}
+
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
   input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom"],
   handler: async (ctx, i) => {
-    const groupId = i.brandId
-      ? ((await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", i.brandId).maybeSingle())) as { price_group_id: string | null } | null)?.price_group_id
-      : undefined;
-    // A brand with no price group has no pours.
-    if (i.brandId && !groupId) return [];
+    const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
+    if (groupId === null) return [];
     const [formats, volumes] = await Promise.all([completeRows("Format list", start => {
       let q = ctx.db.from("formats").select("*, price_groups(name), components:format_components!format_components_parent_format_id_brewery_id_fkey(parent_format_id, child_format_id, qty)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
       if (i.basis) q = q.eq("basis", i.basis);
-      if (i.brandId) q = q.eq("price_group_id", groupId!);
+      if (groupId) q = q.eq("price_group_id", groupId);
       return q.range(start, start + PAGE_SIZE - 1);
     }), completeRows("Format list", start => {
       let q = ctx.db.from("format_volumes").select("id, bbl_per_unit", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("id");
@@ -329,11 +331,8 @@ defineQuery({
   roles: ["admin", "sales"],
   input: z.object({ brandId: z.string().uuid().optional() }),
   handler: async (ctx, i) => {
-    const groupId = i.brandId
-      ? ((await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", i.brandId).maybeSingle())) as { price_group_id: string | null } | null)?.price_group_id
-      : undefined;
-    // A brand with no price group has no group barcodes.
-    if (i.brandId && !groupId) return [];
+    const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
+    if (groupId === null) return [];
     return completeRows("Barcode list", start => {
       let q = ctx.db.from("price_group_barcodes").select("price_group_id, format_id, upc", { count: "exact" }).eq("brewery_id", ctx.breweryId);
       if (groupId) q = q.eq("price_group_id", groupId);
