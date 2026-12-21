@@ -14,6 +14,10 @@ If `examples.json` is a target, trace ordinary and boundary inputs through calle
 
 State the smallest independently demonstrable failure in `impact`. When a later guard rejects an edit, establish whether the input was supported before calling the rejection a defect. Do not bundle a proven validation failure with a conjecture about what might be stored. Report a separate downstream defect only with its own reachable example and evidence.
 
+For a submission, follow one value from the input through the button, state update, save guard, payload builder, transport and authoritative validator. Search for the field name and the command name if a link seems absent. For synced documents, compare the frozen lines, current provider total and balance as separate facts. Trace each supplied example through the actual reader and check the documented contract, including sign and zero.
+
+Split formatting claims by what can change independently. A repeated numeric formatter and a different fallback label are separate hypotheses even on the same row. Give each its own sites, reachable input, impact and acceptance check. Omit an unsupported claim instead of making a proven one depend on it.
+
 When present, `rpcNumericText` was checked before review by POSTing `jsNumber` as an unquoted JSON number to PostgREST 16.7 `/rpc/measure` in a disposable cluster. It is the exact PostgreSQL `p_child_qty numeric` argument returned as `p_child_qty::text`. Trace whether the caller sends that number and the matching parameter type. This measures binding only, not application behavior.
 
 For edits, name the stored value, proposed value and current state separately. Resolve each predicate against the variable or SQL alias it actually reads. Try the same edit with and without a changed prerequisite. Before saying no edit is possible, check the successful cases and rule out every permitted direction in the specific failing state. For returned business facts, check the public API contract independently of how a screen formats the value.
