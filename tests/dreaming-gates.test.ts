@@ -224,6 +224,61 @@ describe("dreaming evidence gates", () => {
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].confidence).toBe("C2");
   });
 
+  it.each([
+    ["typed", 'const READ_ROLES: readonly Role[] = ["owner", "editor"];', "C2"],
+    ["inline", 'if (!hasAnyRole(ctx.roles, ["owner", "editor"])) return;', "C2"],
+    ["exclusion", 'if (onlyRoles(ctx.roles, ["guest"])) return;', "C2"],
+    ["sql", "perform private.assert_staff(p_brewery, array['owner','editor']::public.staff_role[]);", "C2"],
+    ["read", "perform private.assert_staff_read(p_brewery, ARRAY['owner','editor']);", "C2"],
+    ["cast", "array['owner','editor']::public.staff_role[]", "C2"],
+    ["unrelated default", "function f(roles: Role[], extra = []) {", "C3"],
+  ])("distinguishes %s declarations when both copies and an independent caller are cited", (name, quote, confidence) => {
+    const { plan, investigation, verification } = fixture();
+    const dir = join(cwd, name);
+    const targets = ["view", "export"];
+    const commit = snapshot(dir, { view: `${quote}\n${guard}`, export: quote });
+    const copies = targets.map(path => ({ path, line: 1, quote }));
+    const envelope = { head: commit, inspected: targets };
+    const candidate = { ...investigation.findings[0], rule: "DUP-002", paths: targets, evidence: copies };
+    const verdict = verification.verdicts[0];
+    verdict.evidence = copies;
+    verdict.refutation.evidence = [{ path: "view", line: 2, quote: guard }];
+    const [result] = assess({ ...plan, head: commit, targets, inventory: targets },
+      { ...investigation, ...envelope, findings: [candidate] }, { ...verification, ...envelope }, { cwd: dir });
+    expect(result.confidence).toBe(confidence);
+  });
+
+  it("requires both reviewers to cite a shared policy, not just matching access lists", () => {
+    const input = fixture();
+    const files = {
+      "view.js": 'export const view = { roles: ["editor", "owner"] };',
+      "export.js": 'export const exportRoles = ["editor", "owner"];\nexport const canExport = user => exportRoles.includes(user.role);',
+      "other.js": 'export const READ_ROLES = ["editor", "owner"];',
+      "policy.md": "Only viewers may export and all viewers may export.\nExports use the same record as the view.",
+    };
+    const dir = join(cwd, "access");
+    const commit = snapshot(dir, files);
+    const targets = Object.keys(files);
+    const plan = { ...input.plan, head: commit, targets, inventory: targets };
+    const lines = citations(plan, dir);
+    const copies = [lines.get("view.js:1"), lines.get("export.js:1")];
+    const policy = lines.get("policy.md:1");
+    const extra = lines.get("policy.md:2");
+    const thirdList = lines.get("other.js:1");
+    const candidate = { ...input.investigation.findings[0], rule: "DUP-002", paths: ["view.js", "export.js"] };
+    const verdict = input.verification.verdicts[0];
+    const envelope = { version: 1, head: commit, inspected: targets };
+    const rate = (evidence: typeof copies, checked: typeof copies) => assess(plan,
+      { ...envelope, findings: [{ ...candidate, evidence }] },
+      { ...envelope, verdicts: [{ ...verdict, evidence: checked, refutation: { ...verdict.refutation, evidence: [extra] } }] },
+      { cwd: dir })[0].confidence;
+    expect(rate(copies, copies)).toBe("C2");
+    expect(rate([...copies, thirdList], [...copies, thirdList])).toBe("C2");
+    expect(rate([...copies, policy], copies)).toBe("C2");
+    expect(rate([...copies, policy], [copies[0], policy, lines.get("export.js:2")])).toBe("C2");
+    expect(rate([...copies, policy], [...copies, policy])).toBe("C3");
+  });
+
   it("rejects a combined verdict but accepts the two independently verified lists with different owners", () => {
     const input = fixture();
     const targets = ["options.js"];
