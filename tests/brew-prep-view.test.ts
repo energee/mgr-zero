@@ -299,6 +299,14 @@ describe("prepReason", () => {
     expect(prepReason({ ...prep, ingredients: [{ ...hops, packs: "-1" }] })).not.toBeNull();
     expect(prepReason({ ...prep, ingredients: [{ ...hops, loose: "abc" }] })).not.toBeNull();
   });
+  it.each([{ sources: [] }, { sources }])("does not claim all-zero unsourced pulls can be saved, even without stock", ({ sources }) => {
+    const ingredients = [chit, hops].map(row => ({ ...row, source: null, packs: "0", loose: "" }));
+    expect(prepReason({ ...prep, ingredients, sources })).toBe("Prep cannot save zero pulls without a source. Choose a source for one line, or use Brew day to enter and record zero ingredients.");
+  });
+  it("still saves all-zero pulls when one line has an exact source, and recipes with no pull lines", () => {
+    expect(prepReason({ ...prep, ingredients: [{ ...hops, packs: "0", loose: "" }, { ...chit, packs: "0", loose: "" }] })).toBeNull();
+    expect(prepReason({ ...prep, ingredients: [] })).toBeNull();
+  });
   it("names one unsourced line, and counts several instead of listing each (#1508)", () => {
     expect(prepReason({ ...prep, ingredients: [hops, chit] })).toBe("Still needed: a source for Chit Malt.");
     const malts = ["a", "b", "c"].map(key => ({ ...chit, key, name: `Malt ${key}` }));

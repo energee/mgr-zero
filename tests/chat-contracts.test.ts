@@ -1,7 +1,10 @@
 // Proves portable chat notifications validate without provider-specific rendering types.
 import { describe, expect, expectTypeOf, it } from "vitest";
+import "@/lib/commands/chat";
+import { getCommandDefinition } from "@/lib/commands/registry";
 import {
   assertPortableNotification,
+  notificationReasonSchema,
   type ChatCapabilitySet,
   type PortableAction,
   type PortableNotification,
@@ -18,6 +21,18 @@ const validNotification: PortableNotification = {
   resolutionKey: "submitted-order:order-0231",
   actions: [{ id: "open_mgr", label: "Open order in MGR", url: "/orders/order-0231", enabled: true }],
 };
+
+it("lets staff configure every notification reason and rejects unknown ones", () => {
+  const preference = getCommandDefinition("set_notification_preference")!.input;
+  const destination = getCommandDefinition("set_notification_destination")!.input;
+  const personalDestinationId = "18c2c6f4-4526-4af8-ab6b-36056f3757b3";
+  for (const reason of notificationReasonSchema.options) {
+    expect(preference.parse({ reason, enabled: false })).toMatchObject({ reason });
+    expect(destination.parse({ reason, personalDestinationId })).toMatchObject({ reason });
+  }
+  expect(preference.safeParse({ reason: "unknown", enabled: false }).success).toBe(false);
+  expect(destination.safeParse({ reason: "unknown", personalDestinationId }).success).toBe(false);
+});
 
 describe("portable chat presentation contracts", () => {
   it("accepts a provider-neutral notification", () => {

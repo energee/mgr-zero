@@ -12,10 +12,13 @@ function rate(count, total) {
   return total ? `${count}/${total} (${Math.round(100 * count / total)}%)` : '—';
 }
 
-function score(directory, temp, index) {
+function score(directory, temp, index, fingerprint) {
   const cwd = join(temp, `sample-${index}`);
   const key = join(temp, `answers-${index}.json`);
-  writeFileSync(key, JSON.stringify(prepare(cwd, index)));
+  const answer = JSON.stringify(prepare(cwd, index));
+  // Includes the deterministic source snapshot, even for controls with no keyed defect.
+  fingerprint.update(answer);
+  writeFileSync(key, answer);
   return trials.map(trial => {
     const bundle = resolve(directory, `sample-${index}-${trial}.json`);
     if (!existsSync(bundle)) return null;
@@ -91,28 +94,16 @@ export function summary(rows) {
   return lines.join('\n');
 }
 
-// The pre-history pin already has a scored table. Seed only a complete batch
-// with the same named cases, severities and number of trials.
-function previousBatch(section, cases, id) {
-  if (!id || !section.includes('\nComplete · ')) return [];
-  const rows = section.split('\n');
-  const hits = cases.map(({ name, severity }) => {
-    const row = rows.find(line => line.startsWith(`| ${name} | ${severity} |`));
-    const match = row?.match(/ (\d+)\/(\d+) \(\d+%\) \|$/);
-    return Number(match?.[2]) === trials.length ? Number(match[1]) : NaN;
-  });
-  const defectRows = rows.filter(line => /^\| .+? \| P[1-4] \| /.test(line));
-  return defectRows.length === cases.length && hits.every(n => n <= trials.length) ? [[id, hits]] : [];
-}
-
-export function rollingDetection(section, cases, runId, counts) {
+export function rollingDetection(section, cases, runId, counts, evidence) {
   const id = Number(runId);
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid calibration run ID');
-  const cohort = createHash('sha256').update(JSON.stringify([trials, cases.map(c => [c.name, c.severity])])).digest('hex');
+  const cohort = createHash('sha256').update(JSON.stringify([trials, cases.map(c => [c.name, c.severity]), evidence])).digest('hex');
   const previousId = Number(section.match(/^### Calibration .*\/actions\/runs\/(\d+)\)$/m)?.[1]);
   if (previousId > id) throw new Error('A newer calibration is already published');
   const saved = section.match(/^<!-- dreaming:recall (.+) -->$/m);
-  const history = saved ? JSON.parse(saved[1]) : { cohort, runs: previousBatch(section, cases, previousId) };
+  // A failed scoring job cannot establish a new cohort. Keep the last fingerprint for the next complete run.
+  if (!evidence && !counts) return saved ? `Rolling detection unavailable for this run.\n\n${saved[0]}` : 'Rolling detection: no complete runs yet.';
+  const history = saved ? JSON.parse(saved[1]) : { cohort, runs: [] };
   const runs = history.cohort === cohort ? history.runs : [];
   const next = new Map(runs);
   if (counts) next.set(id, counts);
@@ -202,22 +193,23 @@ if (import.meta.main) {
   if (process.argv[2] === 'publish') {
     const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
     const text = COMPLETE === 'true' ? readFileSync(join(RUNNER_TEMP, 'score.md'), 'utf8').trim() : 'Incomplete — no score available.';
-    const counts = COMPLETE === 'true' ? JSON.parse(readFileSync(join(RUNNER_TEMP, 'detection.json'), 'utf8')) : null;
+    const batch = COMPLETE === 'true' ? JSON.parse(readFileSync(join(RUNNER_TEMP, 'detection.json'), 'utf8')) : null;
     const markdown = issues => {
       const body = issues.find(issue => issue.body?.includes('<!-- dreaming:health:begin -->'))?.body ?? '';
       const previous = body.split('<!-- dreaming:calibration:begin -->')[1]?.split('<!-- dreaming:calibration:end -->')[0] ?? '';
-      const rolling = rollingDetection(previous, scenarios.filter(s => !s.control), GITHUB_RUN_ID, counts);
+      const rolling = rollingDetection(previous, scenarios.filter(s => !s.control), GITHUB_RUN_ID, batch?.counts, batch?.evidence);
       return `### Calibration · [${new Date().toISOString().slice(0, 10)} · numerical checks](https://github.com/${repo}/actions/runs/${GITHUB_RUN_ID})\n\nIsolated examples, not live findings.\n\n${rolling}\n\n${text}`;
     };
     const url = reconcilePin({ gh, repo, key: 'dreaming:health', sectionKey: 'dreaming:calibration', title: 'Dreaming — Repository Health', markdown });
     console.log(`[View calibration](${url})`);
   } else {
     const temp = mkdtempSync(join(RUNNER_TEMP, 'calibration-'));
-    const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i) }));
+    const fingerprint = createHash('sha256');
+    const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i, fingerprint) }));
     const incomplete = rows.some(row => row.scores.includes(null));
     if (incomplete) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');
     const counts = incomplete ? null : rows.filter(row => !row.control).map(row => row.scores.filter(s => s.detected).length);
-    writeFileSync(join(RUNNER_TEMP, 'detection.json'), JSON.stringify(counts));
+    writeFileSync(join(RUNNER_TEMP, 'detection.json'), JSON.stringify({ counts, evidence: fingerprint.digest('hex') }));
     console.log(summary(rows));
     writeFileSync(join(RUNNER_TEMP, 'checks.md'), `\n${numericalReport()}\n\n${agreementReport(join(temp, 'agreement'))}\n`);
   }

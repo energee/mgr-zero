@@ -311,7 +311,10 @@
     "boundary": "document-total",
     "context": [
       { "path": "staff-guide.mdx", "source": "content/docs/staff-guide.mdx", "range": [785, 785] },
-      { "path": "register-contract.mdx", "source": "content/docs/api/orders.mdx", "range": [458, 462] },
+      { "path": "register-query.ts", "source": "lib/commands/orders.ts", "range": [501, 531] },
+      { "path": "sandbox.mdx", "source": "docs/plans/qbo-beer-sales.md", "range": [109, 119] },
+      { "path": "document-fields.ts", "source": "lib/mgr/invoice-view.ts", "range": [102, 109] },
+      { "path": "base-fixture.ts", "source": "tests/fixtures/invoice.ts", "range": [10, 30] },
       { "path": "credit-tax.mdx", "source": "content/docs/staff-guide.mdx", "range": [805, 805] },
       { "path": "credit-fixture.ts", "source": "tests/fixtures/invoice.ts", "range": [90, 100] },
       { "path": "credit-summary-tests.ts", "source": "tests/invoice-view.test.ts", "range": [138, 149] },
@@ -363,5 +366,22 @@
     "control": true,
     "path": "scale-slip.ts",
     "context": [{ "path": "weighing.ts" }]
+  },
+  {
+    "name": "Repack preview exposes fractional quantity noise",
+    "commit": "e18cdf5dba879043910bb31534b47c28d00dca57",
+    "path": "repack-view.ts",
+    "source": "lib/mgr/repack-view.ts",
+    "range": [1, 76],
+    "lines": [73],
+    "rules": ["CON-002"],
+    "severity": "P3",
+    "boundary": "child-product",
+    "context": [
+      { "path": "repack-model.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [58, 69] },
+      { "path": "repack-sheet.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [82, 84] },
+      { "path": "tape.tsx", "source": "components/mgr/e.tsx", "range": [337, 346] },
+      { "path": "repack.tsx", "source": "components/mgr/views/repack.tsx", "range": [53, 65], "lines": [62] }
+    ]
   }
 ]

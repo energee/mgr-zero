@@ -220,7 +220,6 @@ describe("per-form reasons", () => {
     expect(prepReason(prep)).toBe("Still needed: a source for Pils malt.");
     expect(prepReason({ ...prep, ingredients: [{ ...sourcedMalt, packs: "-1" }] })).toBe("Still needed: pulled amounts of zero or more for Pils malt.");
     expect(prepReason({ ...prep, ingredients: [sourcedMalt] })).toBeNull();
-    expect(prepReason({ ...prep, ingredients: [{ ...malt, packs: "0" }] })).toBeNull();
   });
 
   it("Record brew day names unconfirmed and unsourced rows, the stock, the empty confirmation and the knockout fields (#1122)", () => {
