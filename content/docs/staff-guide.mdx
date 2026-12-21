@@ -432,9 +432,25 @@ SKUs are listed under their brand, in brand order. A brand with a staff alias sh
 
 A SKU’s name on Inventory opens its SKU detail, separate from **Edit SKU** in Catalog. Admin and Warehouse get **Record movement** in its header, which opens the movement form with that SKU already chosen. It shows on-hand by location, global **Available** and allocations, and immutable paginated movement history, including inactive and zero-stock SKUs. Locations and bins retain their recorded identities; untracked lots are labeled **Untracked**. Each movement's volume reads in barrels to two decimal places.
 
+### Correct a movement from SKU history [#inventory-corrections]
+
+Open the SKU from Inventory and find the exact history row. The action depends on how that entry was recorded, not just its movement type:
+
+| Entry or action | Who sees it | What to do |
+| --- | --- | --- |
+| Standalone **Adjustment** or **Loss** | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. A document-owned adjustment or loss is not eligible. |
+| Original already corrected | Admin, Sales and Warehouse see **Open correction** | Open the original and correction together before deciding whether anything else is needed. Do not reverse the original again. |
+| Correction entry | Admin, Sales and Warehouse see **Open original** | Review the pair. A correction cannot itself be reversed here. |
+| **Sale removal** linked to an order | Admin, Sales and Warehouse see **Return shipment** | Open the order and use its return workflow. Admin or Sales records the return and credit; Warehouse asks one of them. |
+| Entry with a source-document action | Admin, Sales and Warehouse see the document number | Open the packaging run, order, stock transfer, credit memo or delivery stop. Follow that workflow's correction rules and permissions, not a standalone reversal. |
+| **Depletion** without a source-document action | Admin, Sales and Warehouse see **Count/depletion correction unavailable** | For a saved taproom count, use **Correct count** on the eligible latest count. A manual depletion has no correction action here. |
+| Manual **Opening balance**, **Production in**, **Return in**, **Destruction**, **Sample** or **Festival removal** without a source-document action | Admin, Sales and Warehouse see **Correct through the original workflow** | There is no reversal or source link for these manual entries. Keep the original entry and ask an Admin to review the recorded type, quantity, channel and reporting impact before making any further entry. |
+
+For a wrong manual entry without an available correction, do not submit it again or use a different movement type to cancel it. Ask an Admin to review it; an adjustment is only for a verified physical-count difference, not a way to undo a sale, return or other removal.
+
 **Reverse movement** is available to Admin and Warehouse only for a standalone `adjustment` or `loss` that has not already been reversed. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
 
-Sales sees history without correction controls. Shipments retain **Return shipment** through their order workflow. Any other entry made by a document links that document, by its number, so you can correct it there: a packaging run, an order, a stock transfer, a credit memo, or a refused delivery stop. Taproom count depletion uses **Correct count** on the eligible latest saved count; other compound entries keep their original correction owner. A generic adjustment is not a count correction.
+A source-document link does not guarantee that the document can be corrected. For example, a completed refused-beer check-in cannot be undone. Follow the original workflow's available actions and ask an Admin when it offers no correction.
 
 ### Record a movement
 
@@ -1097,6 +1113,8 @@ The heading is **Replenishment**, matching the Work sidebar. Its back link retur
 
 The page has three sections in order: **Taproom replenishment**, **Standing allocations**, and **Shortfalls across all locations**. **Location** is near the top, above the transfer table. It selects the taproom for replenishment and standing allocations, not the global shortfall figures.
 
+Admin and Sales use the steps below to create an order. Warehouse can select a taproom and review suggestions, **From**, **Transfer qty**, standing reservations and shortfalls, but **From** and **Transfer qty** are read-only. Warehouse sees neither **Create replenishment order** nor **Release**; ask Admin or Sales to create the order or release a reservation.
+
 1. Open **Replenishment** and choose a taproom under **Location**. The first taproom is selected by default.
 2. Review each SKU's **Par**, **On hand**, and **Suggested** quantity. Suggested quantity is the par shortfall, never less than zero. Rows with zero suggested remain visible and editable. The page includes all pars and standing allocations for the selected taproom, even above 1,000 SKUs.
 3. Choose **From**, the location that sends the stock. It lists every other location, whatever its uses, and the first one is selected by default. The taproom you are replenishing is never listed. With no other location, the picker says there is no other location to send from and links to **Locations**, where an admin adds one.
@@ -1757,7 +1775,21 @@ For an eligible live invoice with a current positive QuickBooks balance, the cus
 
 **Square locations** reads **N mapped · N need mapping**, or **No locations synced**. Under each Square location, pick an **MGR location**. The pick saves at once, and goes back if the save fails. To fix a mistake, expand **Retire mapping** and select **Retire mapping**. Old sales stay where they were. Then map it again.
 
-The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Source identity**, **Quantity** (**Not supplied** if missing) and **Expected consumption** (**Not available until mapped** until its item is mapped).
+The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Source identity**, **Quantity** (**Not supplied** if missing) and **Expected consumption** (**Not available until mapped** until its item and location can be interpreted).
+
+### Understand a Square sale's status [#square-sale-status]
+
+The list's mapping status and the sale page's recovery message distinguish these cases. Only **mapped** rows are shown as resolved. These statuses describe expected consumption, not a stock movement.
+
+| Mapping status | Meaning | Next step |
+| --- | --- | --- |
+| **mapped** | MGR saved a consumption interpretation for this sale or return. | Review **Expected consumption** and whether the revision is **Current** or **History**. The Square sync did not post stock. |
+| **queued** | The sale or return is accepted, but cannot yet be interpreted. | Ask an Admin to check the Square location mapping, then map the item to a SKU or pour, or choose **Ignore this variation**, under **Also in Square** on [Menu](#menu). Both location and item mappings are needed for consumption. |
+| **ignored** | The variation was explicitly set to **Ignore this variation** and this fact has no saved consumption amount. | Leave it ignored if it should not count as beer consumption. To correct the choice, pick its SKU or pour under **Mapped or ignored** on Menu. |
+| **unsupported** | The Square source data cannot be interpreted as beer consumption, such as an unlinked or custom-amount refund. | Review **Source identity**, **Quantity** and **Source revisions**. Retrying the same data or mapping the item cannot fix unsupported source data. |
+| **removed** | Square removed this source line from the order. | Review the retained **Source revisions**. Do not record an inventory reversal for the Square sync. |
+
+On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. Beside it, the page shows the saved **SKU ·** or **Pour ·** mapping, **Ignored**, or the mapping status above. **Current** and **History** identify revisions separately.
 
 **Source revisions** lists the sales and returns MGR kept for the whole order. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
 
@@ -1973,7 +2005,7 @@ A bookmarked staff page that your role cannot read opens **No access**, names th
 
 **A page says "Not found".** A mistyped or unknown staff address, or a record link that matches nothing in your brewery, shows a Not found page with MGR navigation and **Back to Today**, not an error. Its browser tab reads **Not found · MGR**, including linked record actions and histories. The record was removed, the link is wrong, or it belongs to a brewery you are not signed in to. Check the address, switch brewery, or ask the person who sent the link.
 
-**Inventory is wrong.** Do a physical count and figure out what happened. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
+**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): only eligible standalone adjustments and losses offer **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
 
 **A saved Taproom count was too low.** Ask Admin to open the latest saved count and use **Correct count**. Keep the signed compensation and replacement entries with that count; do not add a generic inventory adjustment.
 
