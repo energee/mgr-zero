@@ -4,7 +4,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { prepareGuide, reviewGuide } from "./guide-accuracy";
+import { prepareGuide, replayGuide, reviewGuide } from "./guide-accuracy";
+import { selectReplay } from "./guide-replay";
+import type { ReviewMeter } from "./guide-reviewer";
 
 // Freeze real evidence, not the current checkout's evolving behavior or guides.
 const snapshot = "ab547bf05f79dcd2c4caf628173fd2e99276f1a0";
@@ -49,21 +51,49 @@ export function scoreGuideCases(results: Result[]) {
   return { correct: caught + accepted, total: results.length, caught, accepted, unsafe, falseCorrections, unresolved };
 }
 
-function runSet(round: number, live: boolean) {
+function withSnapshot<T>(revision: string, paths: string[], run: () => T) {
   const root = mkdtempSync(join(tmpdir(), "guide-benchmark-"));
   const repo = join(root, "repo");
   const original = process.cwd();
   try {
     mkdirSync(join(repo, ".github"), { recursive: true });
     copyFileSync(".github/claude-ci-settings.json", join(repo, ".github/claude-ci-settings.json"));
-    const archive = execFileSync("git", ["--literal-pathspecs", "archive", snapshot, "--", ...sources]);
+    const archive = execFileSync("git", ["--literal-pathspecs", "archive", revision, "--", ...paths], { maxBuffer: 128 * 1024 * 1024 });
     execFileSync("tar", ["-xf", "-", "-C", repo], { input: archive });
     process.chdir(repo);
     process.env.RUNNER_TEMP = root;
     process.env.GITHUB_STEP_SUMMARY = join(root, "summary");
-    const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
     git("init", "-q");
     mkdirSync("content/docs", { recursive: true });
+    return run();
+  } finally {
+    process.chdir(original);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function git(...args: string[]) {
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+function replay(id: number) {
+  const { revision, claim } = selectReplay(readFileSync(0, "utf8"), id);
+  // Only trusted, locally available dev history can supply source files.
+  git("merge-base", "--is-ancestor", revision, "origin/dev");
+  return withSnapshot(revision, ["app", "components", "lib", "tests", "supabase/migrations"], () => {
+    const lines = claim.diff.filter(line => line.startsWith("+")).map(line => line.slice(1));
+    writeFileSync(claim.path, [`## Guide [#${claim.anchor ?? "replay"}]`, "", ...lines, ""].join("\n"));
+    git("add", ".");
+    return replayGuide(claim);
+  });
+}
+
+type Run = { results: Result[]; elapsedMs: number; costUsd: number | null; calls: number };
+type Model = ReviewMeter["model"];
+
+function runSet(round: number, live: boolean, models: Model[]) {
+  return withSnapshot(snapshot, sources, () => {
+    const start = performance.now();
     const cases = new Map<string, Case & { claim: string }>();
     const pages = new Map<string, string[]>();
     for (const [index, topic] of topics.entries()) {
@@ -92,24 +122,79 @@ function runSet(round: number, live: boolean) {
       cases.delete(key);
       return { id, name: item.name, expected: item.expected };
     });
-    if (!live) return [];
-    const pending = reviewGuide(plan, "0", false);
-    const remaining = pending.length ? reviewGuide({ ...plan, changes: pending }, "0", true) : [];
-    return assigned.map(({ id, ...item }): Result => {
-      if (remaining.some(change => change.id === id)) return { ...item, actual: "unresolved" };
-      const corrected = plan.findings.some(finding => finding.id === id);
-      return { ...item, actual: corrected ? "incorrect" : "accurate" };
-    });
-  } finally {
-    process.chdir(original);
-    rmSync(root, { recursive: true, force: true });
+    const runs = new Map<Model, Run>();
+    if (!live) return runs;
+    const initial: ReviewMeter = { model: "sonnet", costUsd: 0, calls: 0 };
+    const pending = reviewGuide(plan, "0", false, initial);
+    const sharedMs = performance.now() - start;
+    for (const model of models) {
+      // Fork the exact same pending work. Neither arm sees the other's answer.
+      const branch = structuredClone({ ...plan, changes: pending });
+      const meter = { ...initial, model };
+      const retryStart = performance.now();
+      const remaining = pending.length ? reviewGuide(branch, "0", true, meter) : [];
+      const elapsedMs = Math.round(sharedMs + performance.now() - retryStart);
+      const results = assigned.map(({ id, ...item }): Result => {
+        if (remaining.some(change => change.id === id)) return { ...item, actual: "unresolved" };
+        const corrected = branch.findings.some(finding => finding.id === id);
+        return { ...item, actual: corrected ? "incorrect" : "accurate" };
+      });
+      runs.set(model, { results, elapsedMs, costUsd: meter.costUsd, calls: meter.calls });
+    }
+    return runs;
+  });
+}
+
+function measure(models: Model[]) {
+  const totals = new Map<Model, Run>();
+  for (const round of [0, 1]) {
+    for (const [model, run] of runSet(round, true, models)) {
+      const total = totals.get(model) ?? { results: [], elapsedMs: 0, costUsd: 0, calls: 0 };
+      total.results.push(...run.results);
+      total.elapsedMs += run.elapsedMs;
+      total.calls += run.calls;
+      total.costUsd = total.costUsd === null || run.costUsd === null ? null : total.costUsd + run.costUsd;
+      totals.set(model, total);
+    }
   }
+  return totals;
+}
+
+export function promotionGate(pairs: { sonnet: Run; opus: Run }[]) {
+  const summarize = (model: Model) => {
+    const runs = pairs.map(pair => pair[model]);
+    const costUsd = runs.some(run => run.costUsd === null) ? null : runs.reduce((sum, run) => sum + run.costUsd!, 0);
+    return { ...scoreGuideCases(runs.flatMap(run => run.results)), costUsd,
+      elapsedMs: runs.reduce((sum, run) => sum + run.elapsedMs, 0), calls: runs.reduce((sum, run) => sum + run.calls, 0) };
+  };
+  const sonnet = summarize("sonnet"), opus = summarize("opus");
+  const complete = pairs.length >= 3 && pairs.every(pair => [pair.sonnet, pair.opus].every(run =>
+    run.results.length === topics.length * 2 && topics.every(({ anchor }) =>
+      ["accurate", "incorrect"].every(label => run.results.some(r => r.name === anchor && r.expected === label)))));
+  const promote = complete && opus.correct === opus.total && opus.correct > sonnet.correct
+    && opus.costUsd !== null && sonnet.costUsd !== null && opus.costUsd <= sonnet.costUsd
+    && opus.elapsedMs <= sonnet.elapsedMs;
+  return { promote, sonnet, opus };
+}
+
+function compare() {
+  const pairs = [];
+  for (let i = 0; i < 3; i++) {
+    const runs = measure(i % 2 ? ["opus", "sonnet"] : ["sonnet", "opus"]);
+    const pair = { sonnet: runs.get("sonnet")!, opus: runs.get("opus")! };
+    pairs.push(pair);
+    console.log(JSON.stringify({ repetition: i + 1, ...pair }));
+  }
+  const gate = promotionGate(pairs);
+  console.log(JSON.stringify({ snapshot, ...gate }));
+  if (!gate.promote) process.exitCode = 1;
 }
 
 if (import.meta.main) {
   const mode = process.argv[2];
-  if (process.argv.length !== 3 || !["--dry-run", "--baseline", "--live"].includes(mode)) {
-    throw new Error("Usage: bun scripts/guide-benchmark.ts --dry-run|--baseline|--live");
+  if (mode === "--replay" ? process.argv.length !== 4 || !/^[1-9]\d*$/.test(process.argv[3])
+    : process.argv.length !== 3 || !["--dry-run", "--baseline", "--live", "--compare"].includes(mode)) {
+    throw new Error("Usage: bun scripts/guide-benchmark.ts --dry-run|--baseline|--live|--compare|--replay ID");
   }
   if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) throw new Error("Run outside Git hooks");
   const path = ".github/workflows/documentation-agent.yml";
@@ -120,13 +205,23 @@ if (import.meta.main) {
   const step = workflow.jobs.maintain.steps.find((step: { id?: string }) => step.id === "accuracy_check_0");
   if (!step?.env?.REVIEW_PROMPT) throw new Error("Missing guide reviewer prompt");
   process.env.REVIEW_PROMPT = step.env.REVIEW_PROMPT;
-  const live = mode !== "--dry-run";
-  const start = performance.now();
-  const results = [0, 1].flatMap(round => runSet(round, live));
-  if (live) {
-    const elapsedMs = Math.round(performance.now() - start);
-    const score = scoreGuideCases(results);
-    console.log(JSON.stringify({ mode, snapshot, elapsedMs, ...score, results }));
+  if (mode === "--replay") {
+    try {
+      const verdict = replay(Number(process.argv[3]));
+      console.log(`Replayed guide claim: ${verdict}. No patch published.`);
+      if (verdict === "unresolved") process.exitCode = 1;
+    } catch {
+      console.error("Cannot replay claim. Check the decrypted record, claim ID, dev history and reviewer access.");
+      process.exitCode = 1;
+    }
+  } else if (mode === "--compare") compare();
+  else if (mode === "--dry-run") {
+    for (const round of [0, 1]) runSet(round, false, []);
+    console.log(`Validated ${topics.length * 2} claims at ${snapshot}. No model calls.`);
+  } else {
+    const run = measure(["sonnet"]).get("sonnet")!;
+    const score = scoreGuideCases(run.results);
+    console.log(JSON.stringify({ mode, snapshot, ...score, ...run }));
     if (score.correct !== score.total) process.exitCode = 1;
-  } else console.log(`Validated ${topics.length * 2} claims at ${snapshot}. No model calls.`);
+  }
 }

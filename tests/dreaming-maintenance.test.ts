@@ -172,20 +172,25 @@ Complete · 9/9 trials · Detected in every trial **1/2 cases**
 | Revenue | P2 | Missed | P2 | P2 | 2/3 (67%) |
 | Eligibility | P3 | P3 | P3 | P3 | 3/3 (100%) |
 | Comparison | Clean | Clean | Clean | Clean | — |`;
-  const first = rollingDetection(previous, cases, "11", [3, 3]);
+  const evidence = "a".repeat(64);
+  const initial = rollingDetection(previous, cases, "10", [2, 3], evidence);
+  expect(initial).toContain("**83%** · 5/6");
+  const first = rollingDetection(initial, cases, "11", [3, 3], evidence);
   expect(first).toContain("**92%** · 11/12");
   expect(first).toContain("Detected every time: **1/2 cases**");
   expect(first).toContain("Revenue: 5/6");
-  expect(rollingDetection(first, cases, "12", null)).toBe(first);
-  const retry = rollingDetection(first, cases, "11", [3, 2]);
+  expect(rollingDetection(first, cases, "12", null, evidence)).toBe(first);
+  const failed = rollingDetection(first, cases, "12", undefined, undefined);
+  expect(rollingDetection(failed, cases, "13", [3, 3], evidence)).toContain("17/18");
+  expect(rollingDetection(first, cases, "12", [3, 3], "b".repeat(64))).toContain("**100%** · 6/6");
+  const retry = rollingDetection(first, cases, "11", [3, 2], evidence);
   expect(retry).toContain("**83%** · 10/12");
   expect(retry).toContain("Eligibility: 5/6");
-  expect(rollingDetection(first, cases.slice(1), "12", [3])).toContain("**100%** · 3/3");
-  expect(rollingDetection(previous, cases.slice(1), "12", [3])).toContain("**100%** · 3/3");
-  expect(() => rollingDetection(previous, cases, "9", [3, 3])).toThrow(/newer calibration/);
-  expect(() => rollingDetection(first, cases, "12", [4, 0])).toThrow(/Invalid calibration history/);
+  expect(rollingDetection(first, cases.slice(1), "12", [3], evidence)).toContain("**100%** · 3/3");
+  expect(() => rollingDetection(previous, cases, "9", [3, 3], evidence)).toThrow(/newer calibration/);
+  expect(() => rollingDetection(first, cases, "12", [4, 0], evidence)).toThrow(/Invalid calibration history/);
   let recent = retry;
-  for (const id of ["12", "13", "14", "15"]) recent = rollingDetection(recent, cases, id, [3, 3]);
+  for (const id of ["12", "13", "14", "15"]) recent = rollingDetection(recent, cases, id, [3, 3], evidence);
   expect(recent).toContain("**97%** · 29/30");
   expect(recent).not.toContain("Revenue:");
   expect(recent).toContain("Eligibility: 14/15");
@@ -206,7 +211,7 @@ it("checks exact reservation and half-cent boundaries independently of model con
 
 it("distinguishes a frozen credit from the signed synced total, including a known zero", () => {
   expect(boundaries("document-total").map(row => [row.reference, row.probe])).toEqual([
-    [8056, 8056], [-7600, -7600], [-7600, -7600], [-8056, -7600], [0, -7600],
+    [8056, 8056], [-7600, -7600], [-7600, -7600], [-51792, -48400], [0, -7600],
   ]);
 });
 

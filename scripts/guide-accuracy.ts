@@ -7,8 +7,9 @@ import { excerpt } from "./dreaming/collect.mjs";
 import { complete, textRange } from "./dreaming/receipts.mjs";
 import { auditTranscript, citationPath } from "./guide-audit";
 import { importPath } from "./guide-coverage";
-import { readReview, ReviewFailure } from "./guide-reviewer";
-import { guideSectionHints, testImports } from "./guide-test-hints";
+import { readReview, ReviewFailure, type ReviewMeter } from "./guide-reviewer";
+import { saveReplay, type ReplayClaim } from "./guide-replay";
+import { dispatchLocations, guideSectionHints, testImports } from "./guide-test-hints";
 
 const checklist = ".docs-guide-review.json";
 const guidePath = /^content\/docs\/(staff|portal)-guide\.mdx$/;
@@ -40,7 +41,7 @@ const review = z.object({ reviews: z.array(z.object({
 type SourceExcerpt = { path: string; lines: { ref: string; line: number; text: string; caseLine?: number }[]; testHints?: string[] };
 type ReadGap = "unread" | "partial read" | "mismatched read" | "unavailable staged file";
 type TestGap = ReadGap | "missing assessment" | "duplicate assessment" | "blank reason" | "inconclusive assessment" | "missing assertion" | "contradictory test";
-type TestLead = { path: string; lines?: number; gap?: TestGap; key?: string; verified?: "covers" | "different" };
+type TestLead = { path: string; lines?: number; gap?: TestGap; key?: string; verified?: "covers" | "different"; focus?: number[] };
 type PendingDecision = { sources: string[]; correction?: string };
 type Change = {
   id: number; path: string; line?: number; checks?: Check[]; risks?: Risk[];
@@ -51,7 +52,12 @@ type Change = {
   pendingDecision?: PendingDecision;
 };
 
-type Claim = Change & { diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[] };
+type Location = { path: string; line: number };
+type CommandHint = Location & { name: string; end: number; rpc?: Location; cases?: Location[] };
+type Claim = Change & {
+  diff: string[]; missing?: string[]; testHints?: { source: string; tests: string[] }[];
+  commandHints?: CommandHint[]; anchor?: string; task?: number;
+};
 type Plan = {
   tree: string;
   changes: Claim[];
@@ -61,14 +67,18 @@ type Plan = {
 };
 const planFile = () => join(process.env.RUNNER_TEMP!, "guide-review.json");
 const approvalsFile = () => join(process.env.RUNNER_TEMP!, "guide-approvals.json");
+const splitFile = () => join(process.env.RUNNER_TEMP!, "guide-split-size");
 const draftLimit = 20;
 const repairLimit = 30;
+const maxTasks = 3;
+const audit = ["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "");
 
 // Only a verified factual correction writes the approvals file. A whitespace
 // fix or a request to shorten a draft must not unlock the repair allowance.
 function claimLimit() {
-  if (!["workflow_dispatch", "schedule"].includes(process.env.GITHUB_EVENT_NAME ?? "")) return;
-  return existsSync(approvalsFile()) ? repairLimit : draftLimit;
+  if (!audit) return;
+  const original = existsSync(splitFile()) ? Number(readFileSync(splitFile(), "utf8")) : draftLimit;
+  return original + (existsSync(approvalsFile()) ? repairLimit - draftLimit : 0);
 }
 
 // Keep wrapped lines together, then isolate claims within each paragraph,
@@ -111,7 +121,7 @@ function passages(lines: string[], sign: "+" | "-") {
 
 function reviewPassages(path: string, hunk: string) {
   const lines = hunk.split("\n");
-  if (!guidePath.test(path)) return [{ diff: lines, checks: [], risks: [], offset: undefined }];
+  if (!guidePath.test(path)) return [{ diff: lines, checks: [], risks: [], offset: undefined, boundary: true }];
   const removed = passages(lines, "-");
   const added = passages(lines, "+");
   const count = Math.max(removed.length, added.length, 1);
@@ -128,7 +138,11 @@ function reviewPassages(path: string, hunk: string) {
     if (roleRow || /\b(?:admins?|roles?|permissions?|access|authorized|allowed|warehouse staff|buyers?\s+(?:can|cannot|may|must|see|have))\b/i.test(text)) risks.push("permissions");
     if (/\b(?:configur\w*|deployment|available|unavailable|connected|disconnected|mapped|unmapped|enabled|disabled)\b/i.test(text)) risks.push("configuration");
     if (risks.length || /\b(?:if|when|unless|except|each|every|all|always|never|only|nobody|can|cannot|can['’]t|must|retr(?:y|ies|ied|ying))\b/i.test(text)) checks.push("behavior");
-    return { diff, checks, risks, offset: added[i]?.offset };
+    // A replacement can pair one long paragraph with several short steps.
+    // Only cut where neither side continues its previous passage.
+    const boundary = (!removed[i] || removed[i].offset !== removed[i - 1]?.offset)
+      && (!added[i] || added[i].offset !== added[i - 1]?.offset);
+    return { diff, checks, risks, offset: added[i]?.offset, boundary };
   });
 }
 
@@ -162,6 +176,40 @@ function* proposedFiles(baseline: string) {
     if (!hunks.length) throw new Error("Expected a textual documentation change");
     yield { path, hunks };
   }
+}
+
+// Validation failures and successful drafts must use the same task boundaries.
+// Only the original draft can establish a larger proposal. Repairs share one
+// allowance, never another ten claims for each task.
+function proposal(baseline: string, attempt: string) {
+  const blocks: number[] = [];
+  const files = Array.from(proposedFiles(baseline), ({ path, hunks }) => ({
+    path,
+    hunks: hunks.map(hunk => {
+      const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
+      const changes = reviewPassages(path, hunk);
+      for (const { boundary } of changes) {
+        if (boundary) blocks.push(0);
+        blocks[blocks.length - 1]++;
+      }
+      return { origin, start, changes };
+    }),
+  }));
+  const count = blocks.reduce((sum, size) => sum + size, 0);
+  const limit = claimLimit();
+  const capacity = limit && existsSync(approvalsFile()) ? repairLimit : draftLimit;
+  const single = { files, count, limit, tasks: [count] };
+  if (!limit || count <= capacity || (attempt !== "0" && count > limit)) return single;
+
+  const tasks = [0];
+  for (const size of blocks) {
+    if (size > capacity) return { ...single, limit: capacity };
+    if (tasks[tasks.length - 1] + size > capacity) tasks.push(0);
+    tasks[tasks.length - 1] += size;
+  }
+  if (tasks.length > maxTasks) return { ...single, limit: capacity };
+  if (attempt === "0") writeFileSync(splitFile(), String(count), { flag: "wx" });
+  return { files, count, tasks, limit: attempt === "0" ? count : limit };
 }
 
 function repairBudget(count: number, attempt: string, limit = claimLimit()) {
@@ -205,20 +253,51 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
   const changes: (Claim & { sources?: string[] })[] = [];
   const keys: Plan["keys"] = [];
   const seen = new Map<string, number>();
-  for (const { path, hunks } of proposedFiles(baseline)) {
+  const { files, tasks, count, limit } = proposal(baseline, attempt);
+  if (!count) throw new Error("Expected a guide proposal to review");
+  if (limit && attempt === "0") {
+    const draft = `Guide draft: ${count} changed claims, draft limit ${limit}, factual repair limit ${limit + repairLimit - draftLimit}.`;
+    console.log(draft);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
+  }
+  if (limit && count > limit) {
+    const problem = repairBudget(count, attempt, limit);
+    console.log(`${problem} Requesting a smaller proposal.`);
+    writeFileSync(".docs-validation.txt", [
+      `Failed check: ${problem}`,
+      "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
+      "Proposed files:", ...files.map(file => file.path), consolidationTargets(before),
+    ].join("\n"), { flag: "wx" });
+    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
+    return;
+  }
+  if (tasks.length > 1) {
+    const split = `Guide tasks: ${tasks.length} (${tasks.join(" + ")} claims). All must pass before publication.`;
+    console.log(split);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${split}\n\n`);
+  }
+  let task = 0, end = tasks[0];
+  for (const { path, hunks } of files) {
     const lines = guidePath.test(path) ? execFileSync("git", ["show", `:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n") : [];
-    for (const hunk of hunks) {
-      const [, origin, start] = hunk.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)!;
-      for (const { offset, ...passage } of reviewPassages(path, hunk)) {
+    for (const { origin, start, changes: passages } of hunks) {
+      for (const { offset, diff, checks, risks } of passages) {
         const id = changes.length + 1;
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
-        const change: typeof changes[number] = { id, path, ...passage };
+        const change: typeof changes[number] = { id, path, diff, checks, risks };
+        if (id > end) {
+          task++;
+          end += tasks[task];
+        }
+        if (tasks.length > 1) change.task = task + 1;
         if (offset !== undefined) change.line = Number(start) + offset;
         for (const heading of context?.headings.toReversed() ?? []) {
           const anchor = heading?.match(/\[#([\w-]+)\]/)?.[1];
           if (!anchor) continue;
           const section = hints(path, anchor);
-          if (section.sources.length) change.sources ??= section.sources;
+          if (section.sources.length && !change.sources) {
+            change.anchor = anchor;
+            change.sources = section.sources;
+          }
           if (section.testHints.length) change.testHints ??= section.testHints;
           if (change.sources && change.testHints) break;
         }
@@ -230,7 +309,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
           continue;
         }
         const key = createHash("sha256").update(JSON.stringify([
-          baseline, inputs, path, origin, context, passage.diff.slice(1), passage.checks, passage.risks,
+          baseline, inputs, path, origin, context, diff.slice(1), checks, risks,
         ])).digest("hex");
         const duplicate = seen.get(key);
         if (duplicate !== undefined) {
@@ -242,26 +321,6 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
         }
       }
     }
-  }
-  if (!changes.length) throw new Error("Expected a guide proposal to review");
-  const limit = claimLimit();
-  if (limit && attempt === "0") {
-    const draft = `Guide draft: ${changes.length} changed claims, draft limit ${draftLimit}, factual repair limit ${repairLimit}.`;
-    console.log(draft);
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${draft}\n\n`);
-  }
-  // Never cut a paragraph or publish only the supported part of a task.
-  if (limit && changes.length > limit) {
-    const problem = repairBudget(changes.length, attempt, limit);
-    const paths = [...new Set(changes.map(change => change.path))];
-    console.log(`${problem} Requesting a smaller proposal.`);
-    writeFileSync(".docs-validation.txt", [
-      `Failed check: ${problem}`,
-      "Keep the correction and required conditions. Remove only unnecessary additions, not unrelated work.",
-      "Proposed files:", ...paths, consolidationTargets(before),
-    ].join("\n"), { flag: "wx" });
-    appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
-    return;
   }
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
   const approved = keys.filter((key): key is string => key !== null && previous.has(key));
@@ -278,6 +337,23 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
   }
   const plan: Plan = { tree, changes: pending, keys, approved, findings: [] };
   return plan;
+}
+
+// Rebuild evidence from the recorded revision. Never trust a saved verdict,
+// decision, citation or file offset as proof on a new run.
+export function replayGuide(record: ReplayClaim & { diff: string[] }) {
+  const { path, anchor, diff, checks, risks } = record;
+  const claim: Claim = { id: 1, path, anchor, checks, risks, diff: ["@@ -1 +3 @@", ...diff] };
+  const tests = testImports();
+  const section = guideSectionHints(tests)(path, anchor ?? "");
+  const targets = sourceTargets(tests);
+  const sources = new Set([...record.sources, ...section.sources]);
+  claim.testHints = section.testHints;
+  claim.readFirst = targets.initial([...sources].filter(source => targets.load(source)), claim);
+  const plan: Plan = { tree: stagedTree(), changes: [claim], keys: [null], approved: [], findings: [] };
+  const pending = reviewGuide(plan, "0", false);
+  if (pending.length && reviewGuide({ ...plan, changes: pending }, "0", true).length) return "unresolved";
+  return plan.findings.length ? "incorrect" : "accurate";
 }
 
 function checkCounterexamples(cases: z.infer<typeof counterexample>[], risks: Risk[], missing: Set<string>) {
@@ -593,9 +669,12 @@ function terms(text: string) {
 
 // Never resolve a model path on disk. Both passes read regular staged source blobs.
 function sourceTargets(tests: ReturnType<typeof testImports>) {
-  const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib", "tests"], { encoding: "utf8" });
+  const index = execFileSync("git", ["ls-files", "--stage", "-z", "--", "app", "components", "lib", "tests", "supabase/migrations"], { encoding: "utf8" });
+  const migrations = new Set<string>();
   const blobs = new Map<string, string>();
   for (const entry of index.split("\0")) {
+    const sql = entry.match(/^100644 [a-f0-9]+ 0\t(supabase\/migrations\/[\w-]+\.sql)$/);
+    if (sql && !/token|secret|credential/i.test(sql[1])) migrations.add(sql[1]);
     const match = entry.match(/^100644 ([a-f0-9]+) 0\t((?:(?:app|components|lib)\/.+|tests\/.+\.test)\.tsx?)$/);
     if (match && !/token|secret|credential|\/\.|\/env[./]|\.d\.ts$/i.test(match[2])) blobs.set(match[2], match[1]);
   }
@@ -684,10 +763,11 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     return names;
   }
 
-  function bestMatches(paths: Iterable<string>, words: Set<string>, limit: number, names?: Set<string>) {
+  function bestMatches(paths: Iterable<string>, words: Set<string>, limit: number, names?: Set<string>, owners?: CommandHint[]) {
     const matches: { path: string; line: number; score: number }[] = [];
     for (const path of paths) {
       for (const [line, candidate] of candidates(path)) {
+        if (owners && !owners.some(owner => owner.path === path && line > owner.line + 1 && line < owner.end)) continue;
         let score = 0;
         for (const word of candidate.words) if (words.has(word)) score++;
         if (names?.size && files.get(path)![line - 1].match(binding)?.some(name => names.has(name))) score += 2;
@@ -709,24 +789,102 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
     return targets;
   }
 
-  function relatedAssertions(sources: Map<string, Set<number>>, words: Set<string>) {
+  function relatedAssertions(sources: Map<string, Set<number>>, words: Set<string>, owners: CommandHint[] = []) {
     const related = new Set<string>();
+    for (const owner of owners) {
+      for (const test of owner.cases ?? []) related.add(test.path);
+    }
     for (const path of sources.keys()) {
       for (const test of tests.get(path.replace(/\.tsx?$/, "")) ?? []) related.add(test);
     }
     return bestMatches(related, words, 2, bindings(sources));
   }
 
+  // Registry dispatch is not an import edge. Join literal calls from mapped
+  // pages and their components to the corresponding staged registration.
+  let registry: Map<string, CommandHint> | undefined;
+  const dispatches = new Map<string, Set<string>>();
+  function commands(paths: string[], words: Set<string>) {
+    const called = new Set<string>();
+    for (const path of paths) {
+      if (path.startsWith("lib/commands/")) continue;
+      let names = dispatches.get(path);
+      if (!names) {
+        names = new Set();
+        for (const line of load(path) ?? []) {
+          for (const match of line.matchAll(/\b(?:(?:runCommand|runPageQuery|useCommandForm)(?:<[^>]*>)?\s*\(\s*|command\s*=\s*)["']([a-z][a-z0-9_]+)["']/g)) {
+            names.add(match[1]);
+          }
+        }
+        dispatches.set(path, names);
+      }
+      for (const name of names) called.add(name);
+    }
+    if (!called.size) return [];
+    if (!registry) {
+      registry = new Map();
+      const { queries, cases } = dispatchLocations(blobs, migrations);
+      for (const path of blobs.keys()) {
+        if (!/^lib\/commands\/[\w-]+\.ts$/.test(path)) continue;
+        const lines = load(path)!;
+        let owner: CommandHint | undefined;
+        for (const [index, text] of lines.entries()) {
+          if (/^define(?:Command|Query)\(\{/.test(text)) {
+            const name = `${text} ${lines[index + 1] ?? ""}`.match(/\{\s*name:\s*["']([a-z][a-z0-9_]+)["']/)?.[1];
+            if (!name) continue;
+            owner = { name, path, line: index + 1, end: index + 1, cases: cases.get(name) };
+            registry.set(name, owner);
+          } else if (owner && /^\}\);/.test(text)) {
+            owner.end = index + 1;
+            owner = undefined;
+          } else if (owner && !owner.rpc) {
+            const rpc = text.match(/\.rpc\(\s*["']([a-z][a-z0-9_]+)["']/)?.[1];
+            if (rpc) owner.rpc = queries.get(rpc);
+          }
+        }
+      }
+    }
+    const ranked = [];
+    for (const name of called) {
+      const owner = registry.get(name);
+      if (!owner || owner.end <= owner.line) continue;
+      let score = 0;
+      for (const word of terms(name)) if (words.has(word)) score += 2;
+      for (const [line, candidate] of candidates(owner.path)) {
+        if (line <= owner.line || line >= owner.end) continue;
+        for (const word of candidate.words) if (words.has(word)) score++;
+      }
+      ranked.push({ owner, score });
+    }
+    return ranked.sort((a, b) => b.score - a.score).slice(0, 3).map(match => match.owner);
+  }
+
+  function focus(path: string, claim: Claim) {
+    const words = terms(claim.diff.slice(1).join(" "));
+    const lines = bestMatches([path], words, 2).get(path);
+    if (!lines) return;
+    const locations = new Set<number>();
+    for (const line of lines) {
+      const start = candidates(path).get(line)?.caseLine;
+      if (start) locations.add(start);
+      locations.add(line);
+    }
+    return [...locations];
+  }
+
   function initial(paths: string[], claim: Claim) {
     const words = terms(claim.diff.slice(1).join(" "));
     const rules = bestMatches(paths.filter(path => logic.test(path)), words, 4);
+    const owners = commands(paths, words);
+    if (owners.length) claim.commandHints = owners;
     const renderers = paths.filter(path => renderer.test(path));
     const screens = bestMatches(renderers, words, 2, bindings(rules));
     // A short label or indirect prop may have no lexical match. Keep the
     // mapped pages and views available for a manual read and the next pass.
     if (renderers.length) claim.rendererHints = [...new Set([...screens.keys(), ...renderers])].slice(0, 8);
-    const sources = new Map([...rules, ...screens]);
-    const assertions = relatedAssertions(sources, words);
+    const handlers = bestMatches(new Set(owners.map(owner => owner.path)), words, 2, bindings(screens), owners);
+    const sources = new Map([...rules, ...screens, ...handlers]);
+    const assertions = relatedAssertions(sources, words, owners);
     return select(claim.id, new Map([...sources, ...assertions]));
   }
 
@@ -777,10 +935,10 @@ function sourceTargets(tests: ReturnType<typeof testImports>) {
       targets.delete(path);
     }
     const sources = new Map([...screens, ...traced, ...targets]);
-    const assertions = relatedAssertions(sources, words);
+    const assertions = relatedAssertions(sources, words, claim.commandHints);
     return select(claim.id, new Map([...assertions, ...sources]));
   }
-  return { initial, retry, load };
+  return { initial, retry, load, focus };
 }
 
 function citationFocus(change: Claim) {
@@ -809,7 +967,7 @@ function* batches(changes: Claim[], final: boolean) {
       continue;
     }
     const size = Buffer.byteLength(JSON.stringify([change], null, 2));
-    if (batch.length && (batch.length === limit || bytes + size > 32_000)) {
+    if (batch.length && (batch[0].task !== change.task || batch.length === limit || bytes + size > 32_000)) {
       yield batch;
       batch = [];
       bytes = 0;
@@ -850,7 +1008,7 @@ ${JSON.stringify([...files.values()])}`;
 // Only return a complete review. A failed call contributes no reads, verdicts,
 // corrections or counts, even when it emitted a partially usable response.
 function reviewBatch<T extends { outstanding: { size: number } }>(
-  batch: Claim[], label: string, format: z.ZodType, prompt: string, validate: (transcript: Transcript) => T,
+  batch: Claim[], label: string, format: z.ZodType, prompt: string, validate: (transcript: Transcript) => T, meter?: ReviewMeter,
 ) {
   const input = JSON.stringify(batch, null, 2);
   const schema = JSON.stringify(z.toJSONSchema(format, { target: "draft-07" }));
@@ -861,7 +1019,7 @@ function reviewBatch<T extends { outstanding: { size: number } }>(
   for (let call = 1; ; call++) {
     writeFileSync(checklist, input, { flag: "wx" });
     try {
-      const transcript = readReview(prompt, schema);
+      const transcript = readReview(prompt, schema, meter);
       if (transcript.rejected.length) report(`${label}, call ${call}: ignored rejected requests (${transcript.rejected.join(", ")}).`);
       const result = validate(transcript);
       if (call === 2) report(`${label}, call 2: review received. ${result.outstanding.size} evidence gaps.`);
@@ -880,7 +1038,7 @@ function reviewBatch<T extends { outstanding: { size: number } }>(
 
 // A test reviewer can neither revise the verdict nor introduce a new source.
 // Keys bind each assertion to one staged file and one already-reviewed claim.
-function reviewTests(batch: Claim[], label: string, tests: ReturnType<typeof testImports>, second = false) {
+function reviewTests(batch: Claim[], label: string, tests: ReturnType<typeof testImports>, meter?: ReviewMeter, second = false) {
   const decision = assessment.extend({
     relevance: z.enum(["covers", "different", "inconclusive", "contradiction"]), assertion: z.string(),
   });
@@ -890,6 +1048,8 @@ ${second ? "Independent second opinion. Trace the fixture, action and precise ex
 Read .docs-guide-review.json in full without offset or limit. Use Read only on this checklist
 and assigned tests. Do not reopen production evidence or change a guide verdict.
 For every relatedTests key compare the test setup, action and outcome to the exact changed claim.
+Use focus line numbers to locate likely cases and assertions first. These are leads only;
+still complete the full read plan and check for contrary cases.
 Return assessments keyed by that key. Give a concrete reason. For covers, put one exact
 trimmed assertion line starting with expect, assert or .toMatcher in assertion. For different,
 explain what the file tests instead and use an empty assertion. If a test contradicts the
@@ -919,10 +1079,11 @@ ${testPlan(batch)}`;
       if (gaps.length) outstanding.set(id, gaps);
     }
     return { outstanding, covered };
-  });
+  }, meter);
 }
 
-export function reviewGuide(plan: Plan, attempt: string, retry: boolean) {
+export function reviewGuide(plan: Plan, attempt: string, retry: boolean, meter?: ReviewMeter) {
+  if (!retry && meter?.model === "opus") throw new Error("Opus is restricted to unresolved benchmark claims");
   const { changes, keys, approved, findings } = plan;
   if (stagedTree() !== plan.tree) throw new Error("Guide proposal changed before review");
   const retained = retry ? 0 : approved.length;
@@ -952,7 +1113,7 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
         : "Final citation retry.";
       const prompt = process.env.REVIEW_PROMPT! + (final ? `\n${instruction} ${focus}\n${testPlan(batch)}` : "");
       const result = reviewBatch(batch, label, reviewSchema(batch), prompt,
-        transcript => accuracyFindings(batch, transcript, tests, final));
+        transcript => accuracyFindings(batch, transcript, tests, final), meter);
       const supplied = batch.filter(change => change.readFirst?.length).length;
       if (supplied) console.log(`Guide evidence: ${supplied} claims supplied, checklist matched=${result.received}, source references selected=${result.selected}`);
       findings.push(...result.findings);
@@ -975,7 +1136,10 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
             if (test.verified) continue;
             test.key = `C${change.id}T${index + 1}`;
             const lines = targets.load(test.path);
-            if (lines) test.lines = lineCount(lines);
+            if (lines) {
+              test.lines = lineCount(lines);
+              test.focus = targets.focus(test.path, change);
+            }
           }
         }
         remaining.push(next);
@@ -1024,22 +1188,22 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
     }
     if (pendingTests.size) {
-      const tasks = Array.from(pendingTests.values(), ({ id, path, diff, relatedTests }) => ({
-        id, path, diff, relatedTests: relatedTests.filter(test => !test.verified)
-          .map(({ key, path, lines }) => ({ key, path, lines })),
+      const tasks = Array.from(pendingTests.values(), ({ id, task, path, diff, relatedTests }) => ({
+        id, task, path, diff, relatedTests: relatedTests.filter(test => !test.verified)
+          .map(({ key, path, lines, focus }) => ({ key, path, lines, focus })),
       }));
       let resolved = 0;
       for (const batch of batches(tasks, true)) {
         const label = `Guide review round ${Number(attempt) + 1}, test-only batch ${++batchNumber} (${batch.length} claims)`;
         console.log(label);
-        const result = reviewTests(batch, label, tests);
+        const result = reviewTests(batch, label, tests, meter);
         const uncertain = batch.flatMap(({ id, path, diff, relatedTests }) => {
           const gaps = result.outstanding.get(id);
           const files = relatedTests?.filter(test => gaps?.some(gap => gap.path === test.path && gap.gap === "inconclusive assessment"));
           return files?.length ? [{ id, path, diff, relatedTests: files }] : [];
         });
         if (uncertain.length) {
-          const second = reviewTests(uncertain, `Test second opinion, batch ${++batchNumber}`, tests, true);
+          const second = reviewTests(uncertain, `Test second opinion, batch ${++batchNumber}`, tests, meter, true);
           let resolvedTests = 0;
           for (const { id, relatedTests } of uncertain) {
             const other = result.outstanding.get(id)!.filter(test => test.gap !== "inconclusive assessment");
@@ -1111,6 +1275,18 @@ function verify(attempt: string, retry: boolean) {
     return;
   }
   rmSync(planFile());
+  if (remaining.length) {
+    const recipient = process.env.DREAMING_TRIAGE_PUBLIC_KEY;
+    if (!recipient) console.log("Guide replay unavailable: no encryption recipient. No record saved.");
+    else {
+      try {
+        saveReplay(remaining, attempt, recipient);
+      } catch {
+        // Diagnostics are optional. Never expose the record or interrupt a required repair.
+        console.warn("::warning::Guide replay unavailable: could not prepare encrypted diagnostics.");
+      }
+    }
+  }
   if (remaining.length && (!findings.length || attempt === "2")) {
     throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
   }
@@ -1130,14 +1306,10 @@ if (import.meta.main) {
   const [action, arg, attempt = "0", before = arg] = process.argv.slice(2);
   if (action === "budget") {
     // A validation failure can request a repair before accuracy review starts.
-    const limit = claimLimit();
-    if (limit) {
-      let count = 0;
-      for (const { path, hunks } of proposedFiles(arg)) {
-        for (const hunk of hunks) count += reviewPassages(path, hunk).length;
-      }
+    if (audit) {
+      const { count, limit } = proposal(arg, attempt);
       const budget = repairBudget(count, attempt, limit);
-      const targets = count > limit ? consolidationTargets(before) : "";
+      const targets = limit && count > limit ? consolidationTargets(before) : "";
       appendFileSync(".docs-validation.txt", `${budget}\n${targets}\n`);
     }
   } else if (action === "prepare") {
