@@ -3,7 +3,9 @@
 // Pure: only parses command input schemas, never runs a handler.
 import { describe, expect, it } from "vitest";
 import { getCommandDefinition } from "@/lib/commands/registry";
+import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { IMPORT_FIELDS, validateImportRow } from "@/lib/import-csv";
+import { KEG_SIZES } from "@/lib/mgr/enums";
 import "@/lib/commands/all";
 
 /** Whether `command` raises an issue at the top-level field `field` for `value`; other fields may be missing. */
@@ -51,6 +53,18 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects("upsert_ship_to", "zip", "97201-1234")).toBe(false);
   });
 
+  it("accepts every stock keg size on packaged formats, but not on pours", () => {
+    const schema = getCommandDefinition("upsert_format")!.input;
+    const keg = { name: "Keg", basis: "packaged", packageType: "keg" };
+    const pour = { name: "Pint", basis: "poured", priceGroupId: crypto.randomUUID(), ounces: 16 };
+    expect(schema.safeParse(pour).success).toBe(true);
+    for (const kegSize of KEG_SIZES) {
+      expect(schema.safeParse({ ...keg, kegSize }).success).toBe(true);
+      expect(schema.safeParse({ ...pour, kegSize }).success).toBe(false);
+    }
+    expect(fieldRejects("upsert_format", "kegSize", "unknown")).toBe(true);
+  });
+
   it.each(["create_sku", "update_sku"])("%s takes a UPC/EAN/GTIN of 8, 12, 13 or 14 digits, or none", (command) => {
     expect(fieldRejects(command, "upc", "not-a-upc!!")).toBe(true);
     expect(fieldRejects(command, "upc", "12345")).toBe(true);
@@ -74,6 +88,20 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects(command, "email", at(60, 254))).toBe(false);
     expect(fieldRejects(command, "email", at(60, 255))).toBe(true);
     expect(fieldRejects(command, "email", "not-an-email")).toBe(true);
+  });
+
+  it("accepts the same tax treatments for channels and customers, but only customers can inherit", () => {
+    const channel = getCommandDefinition("upsert_sale_channel")!.input;
+    const customer = getCommandDefinition("upsert_customer")!.input;
+    const account = { name: "Bar", type: "retailer", state: "PA", saleChannelId: crypto.randomUUID() };
+    for (const taxTreatment of TAX_TREATMENTS) {
+      expect(channel.safeParse({ name: "Wholesale", taxTreatment }).success).toBe(true);
+      expect(customer.safeParse({ ...account, taxTreatment }).success).toBe(true);
+    }
+    expect(channel.safeParse({ name: "Wholesale" }).success).toBe(false);
+    expect(customer.safeParse(account).success).toBe(true);
+    expect(fieldRejects("upsert_sale_channel", "taxTreatment", "unknown")).toBe(true);
+    expect(fieldRejects("upsert_customer", "taxTreatment", "unknown")).toBe(true);
   });
 
   it.each(["upsert_customer", "upsert_vendor"])("%s takes payment terms from the one fixed list", (command) => {

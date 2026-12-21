@@ -59,6 +59,15 @@ describe("save_batch_pulls", () => {
     expect((await admin.from("material_movements").select("id").eq("brewery_id", f.brewery.id).throwOnError()).data).toEqual(before);
   });
 
+  it("keeps a sourced zero pull on reopening without moving stock", async () => {
+    const f = await plannedBatch();
+    const before = (await admin.from("material_movements").select("id").eq("brewery_id", f.brewery.id).throwOnError()).data!;
+    await save(f.brewer, f.batch.id, null, [{ ...f.maltLine, qty: 0 }]);
+    const plan = await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer) as { pulls: { recipe_ingredient_id: string; qty: number }[] };
+    expect(plan.pulls).toEqual([expect.objectContaining({ recipe_ingredient_id: f.ingredient.id, qty: 0 })]);
+    expect((await admin.from("material_movements").select("id").eq("brewery_id", f.brewery.id).throwOnError()).data).toEqual(before);
+  });
+
   it("refuses a brewed batch and a cancelled batch", async () => {
     const f = await plannedBatch();
     await admin.from("batches").update({ brewed_on: "2026-10-20" }).eq("id", f.batch.id).throwOnError();
