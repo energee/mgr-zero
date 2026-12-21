@@ -191,17 +191,17 @@ jobs:
       - name: Review assigned group
         id: first
         uses: ./scripts/dreaming/review
-        continue-on-error: ${{ env.CALIBRATION == 'false' }}
+        continue-on-error: true
         with: &review
           oauth: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - name: Retry incomplete review
-        if: env.CALIBRATION == 'false' && steps.first.outcome == 'failure'
+        if: steps.first.outcome == 'failure'
         id: retry
         uses: ./scripts/dreaming/review
-        continue-on-error: true
+        continue-on-error: ${{ env.CALIBRATION == 'false' }}
         with: *review
       - name: Final retry of incomplete review
-        if: steps.retry.outcome == 'failure'
+        if: env.CALIBRATION == 'false' && steps.retry.outcome == 'failure'
         uses: ./scripts/dreaming/review
         with: *review
       - name: Seal restricted evidence outside the retry loop

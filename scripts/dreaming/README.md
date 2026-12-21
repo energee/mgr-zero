@@ -91,7 +91,9 @@ The historical credit memo case follows the synced document total into the staff
 
 The credit examples pair a frozen line with missing, matching, taxed and zero provider totals. Only inputs reach reviewers. The numerical report compares signed totals separately from the model score. The taproom case includes both measured and unavailable readings so reviewers can assess number formatting separately from reason labels.
 
-Calibration verification requires a complete read of the citation index, which contains every nonblank source line. A missing chunk makes the trial incomplete rather than a miss. This proves the source was returned, not that the reviewer understood it. Reviewers must still trace the submitted value to the final guard and provide independent evidence.
+Calibration verification requires a complete read of the citation index, which contains every nonblank source line. This proves the source was returned, not that the reviewer understood it. Reviewers must still trace the submitted value to the final guard and provide independent evidence.
+
+An incomplete review, including a missing index chunk, gets one fresh review pair before scoring. A completed miss is never retried. If the retry also fails, the trial is incomplete and the batch stays out of rolling detection. Rerun failed jobs to finish the batch.
 
 Classification follows the specific contract that failed. For example, choosing the wrong records is a reporting error, not a formula error. An unavailable action is checked against the command guard. A rule mismatch costs classification credit, not detection credit.
 
