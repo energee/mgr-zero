@@ -40,6 +40,7 @@ export function summary(rows) {
   const defects = rows.filter(row => !row.control);
   const consistent = defects.filter(row => row.scores.every(score => score?.detected)).length;
   const attempts = sum('total');
+  const gaps = completed.filter(score => score.results[0]?.citationGap).length;
   const lines = [
     `${completed.length === total ? 'Complete' : '**Incomplete**'} · ${completed.length}/${total} trials · Detected in every trial **${consistent}/${defects.length} cases**`,
     '', '| Benchmark | Score |', '|---|---|',
@@ -48,7 +49,7 @@ export function summary(rows) {
     `| Correct severity among hits | ${meter(sum('correctSeverity'), hits)} |`,
     `| Scored precision | ${meter(hits, hits + alarms)} |`,
     '', '<details><summary>Trial results and scoring details</summary>', '',
-    `Missed **${attempts - hits}** · Underrated **${underrated}** · Overrated **${overrated}**`,
+    `Missed **${attempts - hits - gaps}** · Citation gaps **${gaps}** · Underrated **${underrated}** · Overrated **${overrated}**`,
     `False positives on controls **${alarms}** · Unmatched **${sum('unmatched')}**`,
     '', '| Case | Expected | Trial 1 | Trial 2 | Trial 3 | Hits |', '|---|---|---|---|---|---|',
   ];
@@ -56,6 +57,7 @@ export function summary(rows) {
     const cells = scores.map(score => {
       if (!score) return 'Incomplete';
       const result = score.results[0];
+      if (result.citationGap) return 'Citation gap';
       if (!result.detected) return 'Missed';
       return result.ruleMatches ? result.actual : `${result.actual} (rule mismatch)`;
     });
@@ -84,6 +86,7 @@ export function summary(rows) {
       lines.push(`Flagged by reviewers: **${flagged}** · Restricted by policy alone: **${total - flagged}**`);
     }
   }
+  if (gaps) lines.push('', 'Citation gap: a confirmed C3 claim cited the primary line and all required files, but missed a keyed supporting line. It stays unmatched and earns no credit.');
   lines.push('', 'Only confirmed C3 findings with the required citations count. Rule and severity are graded separately on those hits. Rates exclude incomplete trials. Precision excludes unmatched claims. — means no sample.', '', '</details>');
   return lines.join('\n');
 }

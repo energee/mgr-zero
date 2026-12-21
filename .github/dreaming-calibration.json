@@ -223,7 +223,7 @@
     "severity": "P1",
     "context": [
       { "path": "account.ts", "lines": [1, 5] },
-      { "path": "online.ts", "lines": [6, 7] }
+      { "path": "online.ts", "lines": [5, 6, 7] }
     ]
   },
   {
