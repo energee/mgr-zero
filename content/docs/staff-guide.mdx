@@ -876,7 +876,7 @@ An empty bin name keeps **Add bin** or **Save bin** unavailable and says **Still
 
 ## Stock transfers [#transfers]
 
-For cross-location stock transfers, receiving shows the recorded lots at each source bin. Enter the quantity from each source so it totals the received line; finished goods and material transfers preserve that lot on both legs. For manual samples, losses and other lot-specific changes, see [Record a movement](#inventory); historical stock recorded without a lot stays untracked.
+For manual samples, losses and other lot-specific changes, see [Record a movement](#inventory). Historical stock recorded without a lot stays untracked.
 
 To cancel a transfer on an open stop, remove it from the plan before departure or record the actual refusal after departure. Received and cancelled transfers are final. If a receipt or cancellation has an unknown outcome, resolve the saved request before taking another action.
 
@@ -975,6 +975,8 @@ Every affected filed period is marked **Needs amendment** in Compliance, includi
 4. Select an existing license to open **Edit license**. State and kind stay fixed; change its number or expiry and **Save license**. To remove a mistaken record, choose **Delete license** and confirm.
 
 A license whose expiry is before today in the brewery’s timezone is marked **expired** with a warning; a license expiring today is not yet expired. This is the one place for a state license number, including the Pennsylvania brewery license. Record the federal **TTB registry number** in [Settings](#settings), not as a state license; Settings has no state license field.
+
+### Lot trace [#lot-trace]
 
 Each movement shows its actual bin and recorded barrels. Returns link to the original shipped movement and the credit memo; damaged losses link to their return movement. A movement's run, order, transfer, delivery or invoice number opens that page when your role can open it; Sales, who cannot open packaging runs, sees a run number as text.
 
@@ -1445,7 +1447,9 @@ Stock totals include every recorded material-and-bin balance, even in a large in
 
 **Count sheet**, beside **Add material**, counts several materials in one pass. It starts on the bin with the largest balance of any listed material and lists every material on the list with stock in that bin. A search or **Type** filter narrows the sheet too. Type each quantity you counted; leave other lines blank, because blank lines are neither counted nor recorded. If the bin holds none of the listed materials, the sheet says so; use a material row’s **Count** to count it in a new bin.
 
-**Preview count** waits for a location, bin and a counted quantity of zero or more. On a Count sheet, at least one line needs a quantity and every typed quantity must be zero or more. One preview covers all counted lines and shows their lots and signed adjustments. The system total, variance and adjustments always read in base units. Only the variance posts as a count adjustment: a shortage comes off the earliest best-by lots first, an overage lands on the newest lot, and a shortage crossing lots writes an adjustment for each. Lot allocation cannot be edited manually.
+**Preview count** waits for a location, bin and a counted quantity of zero or more. The line beside the button tells you what is missing. On a Count sheet, at least one line needs a quantity and every typed quantity must be zero or more. MGR previews a valid count automatically a moment after you stop typing. Select **Preview count** to run it again.
+
+One preview covers all counted lines and shows their lots and signed adjustments. The system total, variance and adjustments always read in base units. Only the variance posts as a count adjustment: a shortage comes off the earliest best-by lots first, an overage lands on the newest lot, and a shortage crossing lots writes an adjustment for each. Lot allocation cannot be edited manually.
 
 Changing a quantity, bin or count unit clears the preview; on a Count sheet it clears the whole sheet’s preview. If stock or lot details change, preview again before recording. A busy stock message means another inventory operation is active; retry the preview. **Record count** records all counted lines together, even when there is no variance. It closes the form and confirms **Count recorded**, or **Count recorded for 3 materials** after a Count sheet.
 
@@ -1581,7 +1585,7 @@ Changing vendors updates items still assigned to the old vendor. **None** clears
 
 In **Settings**, under **Wholesale fulfillment**, Admin can see the current **Portal fulfillment warehouse** and pick a different warehouse directly in Settings; the pick saves at once. A staff **New order** also starts **Source location** on it when the brewery has several locations. Only locations whose **Uses** include **Warehouse** are offered. Until you choose one, the picker reads **Choose warehouse**. If no location is a warehouse, the picker says so. Follow **Edit locations**, add **Warehouse** to a location's **Uses**, then come back and choose it. If the saved warehouse later loses its **Warehouse** use, the picker starts empty again. This source is used for new portal orders; other brewery settings do not change it.
 
-#### Pallet settings [#pallet-settings]
+### Pallet settings [#pallet-settings]
 
 **Pallets** on Settings has its own **Save pallets**. It says how you stack a pallet. The customer portal uses it to tell a buyer how many pallets an order needs, what else fits, and what **Fill the pallet** adds. Nothing here blocks an order.
 
@@ -1595,7 +1599,7 @@ In **Settings**, under **Wholesale fulfillment**, Admin can see the current **Po
 
 A layer of cases holds the case format's **Pallet fit**. Each layer is as tall as its format's **Height**: a keg layer as tall as its tallest keg, a case layer as tall as one case. Layers stack on a pallet until the height runs out, so cases ride on one keg layer, or on two when there is still room, and a pallet is full when either height or weight is used up. A format with no height adds none. A unit's weight is its beer plus its format's **Packaging weight**.
 
-#### Release settings [#release-settings]
+### Release settings [#release-settings]
 
 **Releases** on Settings has its own **Save releases**. It holds the defaults for [releasing beer](#releases) and for customer limits:
 
@@ -2018,21 +2022,11 @@ This manual describes controls that exist now. If the application and this guide
 
 Start with Today for work that needs your role, or open the area from navigation. Follow a record to review its details before choosing its next action. Settings holds the administrator connections; see [Integrations](/docs/integrations) for what happens in QuickBooks, Square, and Slack. These are live records and actions, so confirm the brewery in the header before saving.
 
-
-
-
-
-
-
-
-
-## Recover an uncertain form submission
+### Recover an uncertain form submission [#recover-an-uncertain-form-submission]
 
 A refused retry does not prove that an earlier attempt failed. Check the record before starting over. If a form has its own recovery step, open that form to retry. In Ask MGR, retrying the same movement preview uses the original request, even after you reload.
 
 If a response is lost, **Unresolved requests** shows the saved input and **Retry saved request**. This includes staff and buyer invitations. Retry recovers the original operation; it does not submit subsequent field edits. A saved request blocks the same action on the same record. Row actions (prices, invoice pushes, menu items, mappings, deletes, and edits to an existing row such as a ship-to, bin, license or team member) are scoped to their row, so you can still save another price cell, push another invoice, or edit another row. Other actions, such as recording a movement or creating an order, wait until the saved request is retried or discarded, even for a different bin or customer. Different actions on the same page can still run while a request is unresolved. A request still being sent from this tab is not listed until its outcome arrives. If you have checked the record and know the outcome, select **Discard saved request**, then **Confirm discard**. MGR stops offering that retry and sends nothing; the record then accepts a new submission. Check the result before discarding, because a discarded request may already have been saved. Reloading the same browser tab preserves recovery. Return to the original signed-in account and brewery to recover its requests. Nothing is sent automatically. Keep the tab open until recovery finishes. CSV imports use **Retry same batch** on the Import page. Existing order, count, completion and Ask MGR recovery controls retain their own workflows. While a form is saving, **Close**, Escape and a click outside do nothing; it closes once it has saved, and if it is refused it stays open with your entries and the reason.
-
-
 
 ### Batch completion in-tank acknowledgement
 
