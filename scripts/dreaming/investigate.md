@@ -23,10 +23,10 @@ When present, `rpcNumericText` was checked before review by POSTing `jsNumber` a
 For edits, name the stored value, proposed value and current state separately. Resolve each predicate against the variable or SQL alias it actually reads. Try the same edit with and without a changed prerequisite. Before saying no edit is possible, check the successful cases and rule out every permitted direction in the specific failing state. For returned business facts, check the public API contract independently of how a screen formats the value.
 
 When unscoped, classify the first broken contract, not the final symptom. For overlapping consistency rules, use the first applicable distinction:
-- A numeric conversion or rounding error is CON-002, a calendar or time boundary is CON-003, and mixing units is CON-007.
-- A report selects the wrong rows or counts a record twice: CON-009, even if it filters on status.
+- First check the boundary itself. If a date, timezone or endpoint comparison alone fixes the set, use CON-003. If converting units fixes the result, use CON-007. If only numeric representation, scale or rounding must change, use CON-002, even when the symptom appears in formatted output.
+- Hold the formula fixed. If changing which records qualify, their multiplicity or the population behind an aggregate fixes the report, use CON-009. A filter can be correct for a mean and wrong for a count. Check the denominator and missing observations separately.
 - An offered action or input disagrees with an authoritative guard: CON-005. A lifecycle label or transition disagrees with the canonical state: CON-004.
-- A correct stored result is misread or replaced in presentation: CON-008.
+- Hold the records fixed. If reading the correct existing field instead of a fallback, stale subtotal or different metric fixes the output, use CON-008. Replacing a stored total with a sum is still a source-selection error when the sum itself is correct.
 - Use CON-001 for a formula disagreement that remains with the same records, units, precision and permitted operations. A count or boolean result alone does not make it a calculation defect.
 
 Cite the decisive producer and consumer lines, including any filter that changes which inputs reach the calculation. Report one defect once, not once per applicable rule.
