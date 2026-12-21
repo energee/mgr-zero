@@ -130,17 +130,25 @@ Ties rotate by workflow run number. Daily runs rotate across the entire
 severity-ordered queue so one unresolved task doesn't block lower-priority
 work. The complete findings stay in the
 private artifact for issue reporting and daily triage, even if the draft
-fails. No issue closes automatically. Manual and scheduled drafts must fit
-within 20 changed claims before accuracy review. **Guide draft** reports
-the count. A draft of 21–30 goes back for consolidation within the existing
-two writer repairs. A validation fix does not raise the limit. Only a verified
-factual correction unlocks up to 30 claims. Factual repair feedback gives the current count,
+fails. No issue closes automatically.
+
+**Guide draft** reports the number of changed claims. When a manual or
+scheduled draft exceeds 20, **Guide tasks** shows how it split into up to
+three review tasks of at most 20 claims each. A split keeps whole paragraphs,
+list steps and table rows together on both sides of a replacement. Reviewers
+check each task separately. An unresolved claim in any task blocks the
+entire patch. Nothing publishes in parts.
+
+A validation fix cannot expand the draft budget. Only a verified factual
+correction unlocks ten more claims across the entire proposal, not per task.
+A corrected task can contain up to 30 claims. Factual repair feedback gives the current count,
 remaining space and the affected guide line when available. If the first
 repair exceeds the limit, the writer gets the exact overage and current
 line ranges changed by that repair, largest increases first. It can use
-its last repair to shorten those passages without dropping conditions. An initial
-draft over 30 or a final attempt over its limit stops before review. The workflow never
-publishes a truncated task. Merge-triggered drafts stay scoped to
+its last repair to shorten those passages without dropping conditions. If
+a draft cannot split safely, a draft of 21–30 claims goes back for consolidation.
+Larger unsplittable drafts and final attempts over budget stop before review.
+Merge-triggered drafts stay scoped to
 their originating PR. The rolling guide PR keeps previous verified edits.
 
 Each manual or weekly guide audit also checks older changes. The sample
