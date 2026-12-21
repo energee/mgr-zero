@@ -504,12 +504,12 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
       const pendingDecision = factsComplete ? { sources, correction } : undefined;
       const challenges = row.counterexamples.filter(item => item.outcome === "inconclusive")
         .map(({ kind, scenario }) => ({ kind, scenario: scenario.trim() }));
-      if (challenges.some(({ scenario }) => !scenario || excerpt(scenario) !== scenario)) {
-        throw new ReviewFailure("counterexample requires a short, non-sensitive scenario");
-      }
+      // Never replay partial or sensitive scenarios. Keep the original gap
+      // on this claim without invalidating independent reviews in the batch.
+      const safe = challenges.every(({ scenario }) => scenario && excerpt(scenario) === scenario);
       outstanding.set(id, {
         missing: [...missing], checks: [...required], evidence, relatedTests: candidates,
-        challenges: challenges.length ? challenges : undefined,
+        challenges: safe && challenges.length ? challenges : undefined,
         verifiedSources: [...confirmed], verifiedRendering: renderingCount, pendingDecision,
       });
       continue;
@@ -991,9 +991,13 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
   // test reviewer tentative corrections or another opportunity to cite code.
   const pendingTests = new Map<number, Claim & { pendingDecision: PendingDecision; relatedTests: TestLead[] }>();
   const challenges: Claim[] = [];
+  const withheld: Unresolved[] = [];
   function needsCitations(change: Claim) {
-    if (!change.challenges?.length) return needsFacts(change);
-    challenges.push(change);
+    if (change.challenges?.length) challenges.push(change);
+    else if (change.missing?.includes("inconclusive counterexample")) {
+      // No safe scenario to replay. A generic retry could substitute an easier case.
+      withheld.push({ ...change, missing: change.missing, relatedTests: change.relatedTests ?? [] });
+    } else return needsFacts(change);
     return false;
   }
   function needsFacts(change: Claim) {
@@ -1013,6 +1017,7 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
       remaining = remaining.filter(needsCitations);
     }
+    remaining.push(...withheld);
     if (challenges.length) {
       const unresolved = assess(challenges, "counterexample review");
       remaining.push(...unresolved.filter(needsFacts));

@@ -69,7 +69,7 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
   finalTests?: "complete" | "skip range" | "omit assessment" | "skip covering read" | "inconclusive" | "missing assertion" | "blank reason"
     | "late" | "wrong file" | "correction" | "unread late" | "late inconclusive" | "changed tree"
     | "second covers" | "second unread" | "second unrelated" | "contradictory test" | "mixed second";
-  challenge?: "consistent" | "inconclusive" | "contradiction" | "substitute";
+  challenge?: "consistent" | "inconclusive" | "contradiction" | "substitute" | "sensitive" | "oversized";
   event?: string;
   failure?: "fails" | "recovers" | "malformed" | "auth" | "unavailable" | "executed";
 } = {}) {
@@ -91,6 +91,14 @@ function reviewGuide(repo: string, attempt: number, correction = "", {
       { path: "../private.ts", quote: "private data" },
     ] : evidence,
   }));
+  if (challenge === "sensitive" || challenge === "oversized") {
+    for (const row of reviews) {
+      row.rendering = [{ ref: `C${row.id}-ui1` }];
+      row.evidence = [{ ref: `C${row.id}-rule1` }];
+      row.counterexamples[0].outcome = row.id === 1 ? "inconclusive" : "consistent";
+    }
+    reviews[0].counterexamples[0].scenario = challenge === "sensitive" ? "Wrong password" : "Long scenario ".repeat(20);
+  }
   const files = refs ? [file, ...testReads] : [file, source, ...testReads];
   // The subprocess sees only its batch. Record exactly which claims the gate
   // asked it to check, including calls made after a writer repair.
@@ -841,6 +849,34 @@ describe("targeted accuracy evidence retry", () => {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+  it.each(["sensitive", "oversized"] as const)("isolates a %s scenario without replaying or replacing it", challenge => {
+    const root = mkdtempSync(join(tmpdir(), "guide-withheld-"));
+    try {
+      const repo = settingsReviewRepo(root);
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n\nOther staff cannot retry sync.\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const first = reviewGuide(repo, 0, "", { challenge, incompleteId: 1 });
+      expect(first.status, first.stdout + first.stderr).toBe(0);
+      expect(first.stdout).toContain("Guide accuracy: 1/2 changes verified");
+      expect(pendingClaims(root)).toMatchObject([{ id: 1, missing: expect.arrayContaining(["inconclusive counterexample"]) }]);
+      expect(JSON.stringify(pendingClaims(root))).not.toMatch(/Wrong password|Long scenario/);
+      const last = reviewGuide(repo, 0, "", { retry: true, challenge: "consistent" });
+      expect(last.status).toBe(1);
+      expect(last.stdout).toContain("Guide accuracy retry: 0/1 changes verified");
+      expect(readFileSync(join(root, "calls"), "utf8").trim()).toBe("[1,2]");
+      expect(first.stdout + last.stdout + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/Wrong password|Long scenario/);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it.each(["consistent", "inconclusive", "contradiction", "substitute", "no fresh read"] as const)(
     "requires fresh evidence for the original counterexample: %s", outcome => {

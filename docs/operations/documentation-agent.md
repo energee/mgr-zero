@@ -250,6 +250,8 @@ The reviewer must check the original scenario and risk, read and cite the
 enforcing logic again, and report the observed result. Substituting a
 different case, relying on an earlier citation alone or remaining unsure
 cannot approve the claim.
+If a scenario is sensitive, blank or too long to replay safely, only that
+claim stays unresolved. Other claims in the batch keep their results.
 
 A test that imports a screen or rule may exercise a different behavior.
 The reviewer compares the scenario, action and assertion to each claim.
