@@ -135,8 +135,7 @@ export function guideSectionHints(tests: Map<string, Set<string>>): (path: strin
       const mapped = pages.get(href) ?? [];
       mapped.push(file);
       pages.set(href, mapped);
-      // A subpage can inherit a broad help link but have its own guide
-      // heading, e.g. /settings/pos inherits #settings and also has #pos.
+      // A subpage can inherit its parent's help link but have its own guide heading.
       const subpage = `${href.split("#")[0]}#${basename(route)}`;
       const matches = subpages.get(subpage) ?? [];
       matches.push(file);

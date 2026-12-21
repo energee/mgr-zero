@@ -152,8 +152,8 @@ describe("initial guide test hints", () => {
   it("bounds suggestions while preserving another mapped page and preferring specifically named tests", () => {
     const root = repo();
     const sources = Array.from({ length: 12 }, (_, i) => `components/setting-${i.toString().padStart(2, "0")}`);
-    file(root, "app/(app)/settings/page.tsx", sources.map((source, i) => `import { Setting${i} } from "@/${source}";`).join("\n"));
-    file(root, "app/(app)/settings/pos/page.tsx", 'import { Square } from "@/components/square";');
+    file(root, "app/(app)/settings/pos/page.tsx", sources.map((source, i) => `import { Setting${i} } from "@/${source}";`).join("\n"));
+    file(root, "app/(app)/settings/pos/locations/page.tsx", 'import { Square } from "@/components/square";');
     sources.push("components/square");
     const index: [string, string[]][] = sources.map(source => {
       file(root, `${source}.tsx`);
@@ -163,7 +163,7 @@ describe("initial guide test hints", () => {
     });
     for (const test of ["a", "b", "c"]) file(root, `tests/${test}.test.ts`);
     stage(root);
-    const [result, cached] = hints(root, index, [[staff, "settings"], [staff, "settings"]]);
+    const [result, cached] = hints(root, index, [[staff, "pos"], [staff, "pos"]]);
     expect(result).toHaveLength(8);
     expect(result).toContainEqual({ source: "components/square.tsx", tests: ["tests/square.test.ts", "tests/a.test.ts", "tests/b.test.ts"] });
     expect(result.every(row => row.tests.length === 3)).toBe(true);
