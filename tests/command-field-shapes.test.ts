@@ -3,6 +3,7 @@
 // Pure: only parses command input schemas, never runs a handler.
 import { describe, expect, it } from "vitest";
 import { getCommandDefinition } from "@/lib/commands/registry";
+import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { IMPORT_FIELDS, validateImportRow } from "@/lib/import-csv";
 import "@/lib/commands/all";
 
@@ -74,6 +75,20 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects(command, "email", at(60, 254))).toBe(false);
     expect(fieldRejects(command, "email", at(60, 255))).toBe(true);
     expect(fieldRejects(command, "email", "not-an-email")).toBe(true);
+  });
+
+  it("accepts the same tax treatments for channels and customers, but only customers can inherit", () => {
+    const channel = getCommandDefinition("upsert_sale_channel")!.input;
+    const customer = getCommandDefinition("upsert_customer")!.input;
+    const account = { name: "Bar", type: "retailer", state: "PA", saleChannelId: crypto.randomUUID() };
+    for (const taxTreatment of TAX_TREATMENTS) {
+      expect(channel.safeParse({ name: "Wholesale", taxTreatment }).success).toBe(true);
+      expect(customer.safeParse({ ...account, taxTreatment }).success).toBe(true);
+    }
+    expect(channel.safeParse({ name: "Wholesale" }).success).toBe(false);
+    expect(customer.safeParse(account).success).toBe(true);
+    expect(fieldRejects("upsert_sale_channel", "taxTreatment", "unknown")).toBe(true);
+    expect(fieldRejects("upsert_customer", "taxTreatment", "unknown")).toBe(true);
   });
 
   it.each(["upsert_customer", "upsert_vendor"])("%s takes payment terms from the one fixed list", (command) => {
