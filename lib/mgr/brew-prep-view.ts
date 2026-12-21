@@ -189,8 +189,15 @@ function pullNeeds(rows: BrewIngredient[]): string[] {
   return [...amounts, `a source for ${unsourced.length === 1 ? unsourced[0].name : `${unsourced.length} items`}`];
 }
 
-/** Why Done pulling is withheld, or null when every line is pullReady (a short line pulled to nothing needs no source). */
-export const prepReason = (model: BrewPrepViewModel) => submitReason(pullNeeds(model.ingredients));
+/** Why Done pulling is withheld. At least one sourced line must survive saving so reopening can distinguish Prep from an untouched plan. */
+export function prepReason(model: BrewPrepViewModel): string | null {
+  const reason = submitReason(pullNeeds(model.ingredients));
+  if (reason) return reason;
+  if (model.ingredients.length && !model.ingredients.some(row => row.source)) {
+    return "Prep cannot save zero pulls without a source. Choose a source for one line, or use Brew day to enter and record zero ingredients.";
+  }
+  return null;
+}
 
 /** One note naming each unsourced line's material that has no stock to choose a source from, or null. Prep draws it once
  *  above the list instead of a disabled Choose lot on every such line (#1508). Without `sources` (the inventory) stock
