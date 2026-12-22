@@ -1,7 +1,7 @@
 // Document and delivery reads must include lines past PostgREST's max_rows (1000).
 import { describe, expect, it } from "vitest";
 import { runCommand } from "@/lib/commands/registry";
-import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import "@/lib/commands/all";
 
 const LINES = 1_001;
@@ -39,6 +39,8 @@ describe("document line reads past the row cap", () => {
       brewery_id: brewery.id, invoice_id: invoice.data!.id, sku_id: sku.id, description: "Line", qty: 1, unit_price_cents: 100,
     })))).error).toBeNull();
 
+    // The bulk insert can outrun auto-analyze on a fresh test database.
+    sql("analyze public.brands, public.skus, public.order_lines, public.invoice_lines", true);
     const [gotOrder, gotInvoice] = await Promise.all([
       runCommand("get_order", { orderId: order.data!.id }, ctx) as Promise<{ lines: unknown[] }>,
       runCommand("get_invoice", { invoiceId: invoice.data!.id }, ctx) as Promise<{ lines: unknown[] }>,

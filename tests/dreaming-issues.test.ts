@@ -49,6 +49,17 @@ function run(gh: Gh, findings = [finding()], records: { id: string; issue: numbe
 afterEach(() => vi.unstubAllEnvs());
 
 describe("dreaming issue publishing", () => {
+  it("finds an issue filed by behavior after the operation's source changes", () => {
+    const gh = client();
+    const row = { ...finding(), behaviorId: finding().id, conceptId: "a".repeat(64) };
+    run(gh, [row]);
+    const create = writes(gh)[0];
+    const body = create[create.indexOf("--body") + 1];
+    const later = client({ issues: [{ number: 27, body, author: bot }] });
+    expect(run(later, [finding(row.conceptId)])).toEqual({ [row.conceptId]: 27 });
+    expect(writes(later)).toEqual([]);
+  });
+
   it("searches closed and open issues by marker and keywords before creating a severity-labelled issue", () => {
     const gh = client();
     expect(run(gh)).toEqual({ [finding().id]: 100 });
