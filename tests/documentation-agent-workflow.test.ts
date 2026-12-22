@@ -413,21 +413,31 @@ describe("daily documentation triage", () => {
 
   it("routes work by ownership and urgency and exposes only the matching private observations", () => {
     const issues = [issue(2, "staff"), issue(3, "portal", "P0"), issue(4, "api"), issue(5, "operations", "P3")];
-    const ids: string[] = [];
-    const guides = backlog(repo, "guides", issues, id => {
-      ids.push(id);
-      return [
-        { category: "missing", area: "staff", detail: "Describe order recovery" },
-        { category: "outdated", area: "staff", detail: "Unrelated" },
-        { category: "missing", area: "api", detail: "Wrong audience" },
-      ];
-    });
-    expect(ids).toEqual(["2"]);
-    expect(guides.map(g => [g.number, g.details])).toEqual([[3, []], [2, ["Describe order recovery"]], [5, []]]);
+    const guides = backlog(repo, "guides", issues, id => ({ created: "2026-12-20T10:00:00Z", items: id === "77" ? [] : [
+      { category: "missing", area: "staff", detail: `Describe order recovery ${id}` },
+      { category: "outdated", area: "staff", detail: "Unrelated" },
+      { category: "missing", area: "api", detail: "Wrong audience" },
+    ] }));
+    expect(guides.map(g => [g.number, g.details])).toEqual([[3, []], [2, ["Describe order recovery 1", "Describe order recovery 2"]], [5, []]]);
     expect(JSON.stringify(guides)).not.toContain("Private notes");
-    expect(backlog(repo, "api", issues, () => [])).toEqual([
+    expect(backlog(repo, "api", issues, () => undefined)).toEqual([
       { number: 4, category: "missing", area: "api", severity: "P2", details: [] },
     ]);
+  });
+
+  it("keeps every audit's findings since the ticket was last closed, reading each artifact once", () => {
+    const created: Record<string, string> = { 1: "2026-12-20T10:00:00Z", 2: "2026-12-21T18:35:29Z", 3: "2026-12-22T01:11:04Z" };
+    const body = [1, 2, 3, 3].map(link).join(" ");
+    const reads: string[] = [];
+    const guides = backlog(repo, "guides", [
+      { ...issue(2, "staff"), body, closed: "2026-12-21T16:40:30Z" },
+      { ...issue(3, "staff"), body },
+    ], id => {
+      reads.push(id);
+      return { created: created[id], items: [{ category: "missing", area: "staff", detail: `Finding ${id}` }] };
+    });
+    expect(guides.map(g => g.details)).toEqual([["Finding 2", "Finding 3"], ["Finding 1", "Finding 2", "Finding 3"]]);
+    expect(reads).toEqual(["1", "2", "3"]);
   });
 
   it("skips informational, malformed, foreign and pull request matches without fetching evidence", () => {
