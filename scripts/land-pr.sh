@@ -66,7 +66,8 @@ running() { [ -n "$(gh run list --workflow claude-code-review.yml --branch "$b" 
 # Exempt, as the workflow skips them: bot PRs, and PRs editing the workflow
 # itself (claude-code-action refuses a workflow file that differs from dev's).
 gated=$(gh pr view "$n" --json author --jq '.author.is_bot|not') || exit 1
-gh pr diff "$n" --name-only | grep -qx .github/workflows/claude-code-review.yml && gated=false
+edits_review=false
+gh pr diff "$n" --name-only | grep -qx .github/workflows/claude-code-review.yml && gated=false edits_review=true
 if [ "$do_merge" != --sync-only ] && [ "$gated" = true ] && ! reviewed; then
   if [ "$(gh pr view "$n" --json isDraft --jq .isDraft)" = true ]; then
     gh pr ready "$n" || exit 1
@@ -172,6 +173,8 @@ bad=$(gh pr view "$n" --json statusCheckRollup --jq '
   | (.conclusion // .state) as $status
   | select($status != "SUCCESS" and $status != "SKIPPED" and $status != "NEUTRAL")
   | .name // .context') || exit 1
+# That refused review leaves a red claude-review no rerun can clear; every other check still counts.
+[ "$edits_review" = false ] || bad=$(grep -vx claude-review <<< "$bad")
 [ -z "$bad" ] || { echo "PR checks not green: $bad"; exit 4; }
 echo "CI green"
 

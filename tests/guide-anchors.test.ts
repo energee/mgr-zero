@@ -42,6 +42,7 @@ describe("guide anchors", () => {
     expect(guideHrefFor("/")).toBe("/docs/staff-guide#navigation");
     expect(guideHrefFor("/orders/abc")).toBe("/docs/staff-guide#orders");
     expect(guideHrefFor("/orders/abc/pick")).toBe("/docs/staff-guide#order-actions");
+    expect(guideHrefFor("/orders/changes")).toBe("/docs/staff-guide#changes-after-confirm");
     expect(guideHrefFor("/pick")).toBe("/docs/staff-guide#pick-sheet");
     expect(guideHrefFor("/beer")).toBe("/docs/staff-guide#navigation");
     expect(guideHrefFor("/catalog")).toBe("/docs/staff-guide#catalog");

@@ -12,6 +12,7 @@ export const GUIDE_ANCHORS: Record<string, string> = {
   "/work/deliveries": `${STAFF}#deliveries`,
   "/orders": `${STAFF}#orders`,
   "/orders/[id]/pick": `${STAFF}#order-actions`,
+  "/orders/changes": `${STAFF}#changes-after-confirm`,
   "/pick": `${STAFF}#pick-sheet`,
   "/routes": `${STAFF}#deliveries`,
   "/transfers": `${STAFF}#transfers`,
