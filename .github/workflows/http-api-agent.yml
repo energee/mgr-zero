@@ -46,6 +46,7 @@ jobs:
       id-token: write
     outputs:
       changed: ${{ steps.validate.outputs.changed }}
+      publishable: ${{ steps.pending.outputs.publishable }}
       open: ${{ steps.pending.outputs.open }}
       sha: ${{ steps.pending.outputs.sha }}
       findings: ${{ steps.validate.outputs.findings }}
@@ -68,6 +69,7 @@ jobs:
         id: pending
         env:
           GH_TOKEN: ${{ github.token }}
+          DAILY: ${{ github.event.schedule == '17 11 * * *' }}
         run: bash scripts/rolling-docs.sh prepare docs/http-api
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -221,7 +223,9 @@ jobs:
 
   publish:
     needs: maintain
-    if: "!cancelled() && needs.maintain.result == 'success' && needs.maintain.outputs.changed == 'true'"
+    if: >-
+      !cancelled() && needs.maintain.result == 'success' &&
+      needs.maintain.outputs.publishable == 'true' && needs.maintain.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

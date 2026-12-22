@@ -35,11 +35,25 @@ if [ "$operation" = prepare ]; then
         exit 1
       }
     done < "$RUNNER_TEMP/pending-paths"
+    # Daily triage can still review a ticket against dev and save a validated
+    # artifact. Detect conflicts before applying any part of the pending PR.
+    if [ "${DAILY:-false}" = true ]; then
+      git merge-tree --write-tree HEAD "$sha" >/dev/null || {
+        status=$?
+        [ "$status" = 1 ] || exit "$status"
+        message="Pending documentation PR #${open%%:*} conflicts with dev. Daily triage will use dev and save any validated correction as an artifact only. Resolve the PR conflict before publishing."
+        echo "::warning::$message"
+        echo "$message" >> "$GITHUB_STEP_SUMMARY"
+        tree=$(git rev-parse 'HEAD^{tree}')
+        printf 'publishable=false\ntree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
+        exit 0
+      }
+    fi
     git diff --no-renames --binary "HEAD...$sha" | git apply --3way --index --allow-empty
   fi
   # Validate the model's delta against the staged tree; publish the combined diff against dev.
   tree=$(git write-tree)
-  printf 'open=%s\nsha=%s\ntree=%s\n' "$open" "$sha" "$tree" >> "$GITHUB_OUTPUT"
+  printf 'publishable=true\nopen=%s\nsha=%s\ntree=%s\n' "$open" "$sha" "$tree" >> "$GITHUB_OUTPUT"
 elif [ "$operation" = push ]; then
   # Retry transient ref-lock errors (#864), always with the original lease.
   for attempt in 1 2 3; do
