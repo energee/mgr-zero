@@ -7,7 +7,8 @@ import type { reviewGuide } from "./guide-accuracy";
 
 const safePath = z.string().max(240).regex(/^(?:app|components|lib|tests|supabase\/migrations)\/[\w@./()[\]-]+\.(?:tsx?|sql)$/)
   .refine(path => !/\/\.|secret|token|credential|\/env[./]/i.test(path));
-const safeLine = z.string().max(2000).regex(/^[+-][^\p{Cc}]*$/u).refine(line => {
+/** A changed guide line that is safe to retain or show before anyone has confirmed it. */
+export const safeLine = z.string().max(2000).regex(/^[+-][^\p{Cc}]*$/u).refine(line => {
   // Apply Dreaming's sensitivity check without truncating a long guide sentence.
   if (/@|https?:\/\/|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b/i.test(line)) return false;
   for (let i = 0; i < line.length; i += 180) {

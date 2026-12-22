@@ -286,7 +286,7 @@ function publication(root: string, edit: (repo: string) => void, intervene?: (re
   expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
   const approved = reviewGuide(repo, 0);
   expect(approved.status, approved.stderr).toBe(0);
-  const artifactPath = workflow.jobs.maintain.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"))!.with!.path!;
+  const artifactPath = workflow.jobs.maintain.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"))!.with!.path!.split("\n")[0];
   const artifact = join(root, "artifact");
   cpSync(join(repo, artifactPath), artifact, { recursive: true });
   rmSync(join(repo, artifactPath), { recursive: true, force: true });
@@ -1755,6 +1755,92 @@ describe("documentation validation repairs", () => {
         expect(readFileSync(feedback, "utf8")).toContain("Reduce the changed-claim count by at least 1.");
         expect(existsSync(patch)).toBe(false);
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["missing evidence", 0, "Second correction"],
+    ["a factual error left after two repairs", 2, "Second correction"],
+    ["sensitive text", 0, "Email owner@example.com"],
+  ] as const)("publishes confirmed passages and hands back one with %s", (problem, attempt, text) => {
+    const root = mkdtempSync(join(tmpdir(), "guide-held-back-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      const page = join(repo, guides[1]);
+      writeFileSync(page, "First\n\nUnchanged\n\nSecond\n\nUnchanged too\n\nThird\n");
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(page, `First correction\n\nUnchanged\n\n${text}. Same passage.\n\nUnchanged too\n\nThird correction\n`);
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline, String(attempt)], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const wrong = attempt === 2;
+      let last = reviewGuide(repo, attempt, wrong ? "private correction" : "", wrong ? { correctionId: 2 } : { badId: 2 });
+      if (!wrong) last = reviewGuide(repo, attempt, "", { retry: true, badId: 2 });
+      expect(last.status, last.stderr).toBe(0);
+      const patch = readFileSync(join(repo, "customer-guide.patch"), "utf8");
+      expect(patch).toContain("+First correction");
+      expect(patch).toContain("+Third correction");
+      expect(readFileSync(page, "utf8")).toBe("First correction\n\nUnchanged\n\nSecond\n\nUnchanged too\n\nThird correction\n");
+      expect(git(repo, "show", `:${guides[1]}`)).not.toContain("Same passage");
+      const held = readFileSync(join(repo, "guide-held-back.md"), "utf8");
+      expect(held).toContain(guides[1]);
+      expect(held).toContain(problem === "sensitive text" ? "Text withheld" : `    +${text}.`);
+      expect(held).toContain(wrong ? "factual error" : "quote mismatch");
+      expect(held + last.stdout + readFileSync(join(root, "summary"), "utf8")).not.toMatch(/private|owner@|First correction/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  const longStep = `Second ${"very ".repeat(200)}long step.`;
+  it.each([
+    ["restores a deletion below a confirmed insertion", "Top\n\nKeep one\n\nKeep two\n\nKeep three\n\nDeleted step.\n\nEnd\n",
+      "Top\n\nNew one\nNew two\nNew three\n\nKeep one\n\nKeep two\n\nKeep three\n\nEnd\n", "Top\n\nNew one\nNew two\nNew three\n\nKeep one\n\nKeep two\n\nKeep three\n\nDeleted step.\n\nEnd\n", "    -Deleted step."],
+    ["keeps text whose move was not confirmed", "Top\n\nIntro\n\nMoved step.\n\nMiddle one\n\nMiddle two\n\nMiddle three\n\nEnd\n\nLast\n",
+      "Top confirmed\n\nIntro\n\nMiddle one\n\nMiddle two\n\nMiddle three\n\nEnd\n\nMoved step.\n\nLast\n", "Top confirmed\n\nIntro\n\nMoved step.\n\nMiddle one\n\nMiddle two\n\nMiddle three\n\nEnd\n\nLast\n", "    +Moved step."],
+    ["shows a single-sentence change", "First\n\nKeep\n\nSecond\n",
+      "First confirmed\n\nKeep\n\nSecond correction.\n", "First confirmed\n\nKeep\n\nSecond\n", "    +Second correction."],
+    ["withholds text too long for the pull request", "First\n\nKeep\n\nSecond\n",
+      `First confirmed\n\nKeep\n\n${longStep}\n`, "First confirmed\n\nKeep\n\nSecond\n", "Text withheld"],
+    ["ignores markup shared with a confirmed edit", "<Note>\nOld note.\n</Note>\n\nKeep one\n\nKeep two\n\nKeep three\n\nEnd\n",
+      "Keep one\n\nKeep two\n\nKeep three\n\n<Note>\nNew note.\n</Note>\n\nEnd\n", "Keep one\n\nKeep two\n\nKeep three\n\nEnd\n", "    +</Note>"],
+    ["removes a new page", "First\n", "First confirmed\n", "First confirmed\n", "    +New page.", "docs/zz-new.md"],
+  ])("%s when a passage is held back", (_name, before, after, expected, shown, created = "") => {
+    const root = mkdtempSync(join(tmpdir(), "guide-held-text-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      const page = join(repo, guides[1]);
+      writeFileSync(page, before);
+      git(repo, "add", ".");
+      const baseline = git(repo, "write-tree");
+      writeFileSync(page, after);
+      if (created) {
+        mkdirSync(join(repo, "docs"));
+        writeFileSync(join(repo, created), "New page.\n");
+      }
+      git(repo, "add", "content", ...(created ? [created] : []));
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const last = pendingClaims(root).at(-1).id;
+      reviewGuide(repo, 0, "", { incompleteId: last });
+      const retry = reviewGuide(repo, 0, "", { retry: true, incompleteId: last });
+      expect(retry.status, retry.stderr).toBe(0);
+      expect(readFileSync(page, "utf8")).toBe(expected);
+      expect(git(repo, "diff", "--cached", "--name-only", baseline)).toBe(guides[1]);
+      expect(readFileSync(join(repo, "guide-held-back.md"), "utf8")).toContain(shown);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

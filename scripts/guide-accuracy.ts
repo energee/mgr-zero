@@ -8,7 +8,7 @@ import { complete, textRange } from "./dreaming/receipts.mjs";
 import { auditTranscript, citationPath } from "./guide-audit";
 import { importPath } from "./guide-coverage";
 import { readReview, ReviewFailure, type ReviewMeter } from "./guide-reviewer";
-import { saveReplay, type ReplayClaim } from "./guide-replay";
+import { safeLine, saveReplay, type ReplayClaim } from "./guide-replay";
 import { dispatchLocations, guideSectionHints, testImports } from "./guide-test-hints";
 
 const checklist = ".docs-guide-review.json";
@@ -65,6 +65,9 @@ type Claim = Change & {
 };
 type Plan = {
   tree: string;
+  baseline: string;
+  /** Every claim's text and the hunk it belongs to, in ID order. */
+  passages: { hunk: number; diff: string[] }[];
   changes: Claim[];
   keys: (string | null)[];
   approved: string[];
@@ -180,9 +183,9 @@ function* proposedFiles(baseline: string) {
   const diff = (...args: string[]) => execFileSync("git", ["--literal-pathspecs", "diff", "--cached", "--no-renames",
     "--no-ext-diff", "--no-textconv", "--no-color", baseline, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   for (const path of diff("--name-only", "-z").split("\0").filter(Boolean)) {
-    const hunks = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m).slice(1);
+    const [header, ...hunks] = diff("--unified=0", "--", path).split(/^(?=@@ -\d)/m);
     if (!hunks.length) throw new Error("Expected a textual documentation change");
-    yield { path, hunks };
+    yield { path, header, hunks };
   }
 }
 
@@ -264,6 +267,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
   const hints = guideSectionHints(tests);
   const changes: (Claim & { sources?: string[] })[] = [];
   const keys: Plan["keys"] = [];
+  const located: Plan["passages"] = [];
   const seen = new Map<string, number>();
   const { files, tasks, count, limit } = proposal(baseline, attempt);
   if (!count) throw new Error("Expected a guide proposal to review");
@@ -284,16 +288,17 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
     return;
   }
   if (tasks.length > 1) {
-    const split = `Guide tasks: ${tasks.length} (${tasks.join(" + ")} claims). All must pass before publication.`;
+    const split = `Guide tasks: ${tasks.length} (${tasks.join(" + ")} claims). Unconfirmed passages are held back.`;
     console.log(split);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${split}\n\n`);
   }
-  let task = 0, end = tasks[0];
+  let task = 0, end = tasks[0], hunk = 0;
   for (const { path, hunks } of files) {
     const lines = guidePath.test(path) ? execFileSync("git", ["show", `:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n") : [];
     for (const { origin, start, changes: passages } of hunks) {
       for (const { offset, diff, checks, risks } of passages) {
         const id = changes.length + 1;
+        located.push({ hunk, diff: diff.slice(1) });
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
         const change: typeof changes[number] = { id, path, diff, checks, risks };
         if (id > end) {
@@ -332,6 +337,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
           keys.push(key);
         }
       }
+      hunk++;
     }
   }
   const previous = new Set<string>(existsSync(approvalsFile()) ? JSON.parse(readFileSync(approvalsFile(), "utf8")) : []);
@@ -347,7 +353,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
     }
     pending.push(claim);
   }
-  const plan: Plan = { tree, changes: pending, keys, approved, findings: [] };
+  const plan: Plan = { tree, baseline, passages: located, changes: pending, keys, approved, findings: [] };
   return plan;
 }
 
@@ -362,7 +368,8 @@ export function replayGuide(record: ReplayClaim & { diff: string[] }) {
   const sources = new Set([...record.sources, ...section.sources]);
   claim.testHints = section.testHints;
   claim.readFirst = targets.initial([...sources].filter(source => targets.load(source)), claim);
-  const plan: Plan = { tree: stagedTree(), changes: [claim], keys: [null], approved: [], findings: [] };
+  const tree = stagedTree();
+  const plan: Plan = { tree, baseline: tree, passages: [], changes: [claim], keys: [null], approved: [], findings: [] };
   const pending = reviewGuide(plan, "0", false);
   if (pending.length && reviewGuide({ ...plan, changes: pending }, "0", true).length) return "unresolved";
   return plan.findings.length ? "incorrect" : "accurate";
@@ -1422,6 +1429,64 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
   return remaining;
 }
 
+// Text moved without rewording is a deletion in one hunk and an addition in
+// another. Hold both, so the text is neither lost nor duplicated.
+function addMovedText(held: Set<number>, hunks: string[]) {
+  // Unrelated edits share blank lines, table rules and tags such as </Callout>.
+  const changed = hunks.map(hunk => hunk.split("\n").filter(line =>
+    /^[+-]/.test(line) && /[\p{L}\p{N}]/u.test(line.replace(/<[^>]*>/g, ""))));
+  let before;
+  do {
+    before = held.size;
+    const lines = new Set([...held].flatMap(index => changed[index]));
+    changed.forEach((own, index) => {
+      if (own.some(line => lines.has((line[0] === "+" ? "-" : "+") + line.slice(1)))) held.add(index);
+    });
+  } while (held.size > before);
+}
+
+// Undo one zero-context hunk. Git looks for it at its baseline line number,
+// which is wrong while confirmed hunks above it stay, so use its current line.
+function undoHunk(fileHeader: string, hunk: string) {
+  const [position, oldCount = "1", line, newCount = "1"] = hunk.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)!;
+  let start = Number(line);
+  if (newCount === "0") start++;
+  if (oldCount === "0") start--;
+  const moved = hunk.replace(position, `@@ -${start},${oldCount} +${line},${newCount} @@`);
+  execFileSync("git", ["apply", "--index", "--reverse", "--unidiff-zero"], { input: fileHeader + moved });
+}
+
+// Restore the baseline text of every hunk with a blocked claim, so no paragraph
+// is published half edited, and list those claims for the pull request.
+// Returns false, changing nothing, when no confirmed hunk would remain.
+function holdBack({ baseline, passages }: Plan, blocked: { id: number; path: string; reason: string }[]) {
+  const hunks = [...proposedFiles(baseline)].flatMap(({ header, hunks }) => hunks.map(hunk => ({ header, hunk })));
+  const held = new Set(blocked.map(({ id }) => passages[id - 1].hunk));
+  addMovedText(held, hunks.map(({ hunk }) => hunk));
+  if (held.size === hunks.length) return false;
+  // Work upwards so an undone hunk never shifts the next one.
+  for (const index of [...held].sort((a, b) => b - a)) undoHunk(hunks[index].header, hunks[index].hunk);
+  // Merge runs have no claim limit. Stay within GitHub's description limit.
+  const shown = blocked.slice(0, 60);
+  const items = shown.map(({ id, path, reason }) => {
+    const lines = passages[id - 1].diff.filter(line => /^[+-]/.test(line));
+    // This text becomes public before anyone has confirmed it. Use the replay's filter.
+    const show = lines.every(line => safeLine.safeParse(line).success) && lines.join("\n").length <= 600;
+    const text = show ? lines.map(line => `    ${line}`).join("\n") : "Text withheld because it is long or may be sensitive.";
+    return `**\`${path}\`**: ${reason}\n\n${text}`;
+  });
+  writeFileSync("guide-held-back.md", [
+    "## Held back for your decision",
+    "The audit could not confirm these changes, so this PR does not include them, any other edit in the same passage, or the other half of moved text. Check each against the app before adding it.",
+    ...items,
+    ...(blocked.length > shown.length ? [`${blocked.length - shown.length} more held-back changes are not listed.`] : []),
+  ].join("\n\n") + "\n", { flag: "wx" });
+  const summary = `Guide changes held back: ${blocked.length}.`;
+  console.log(summary);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
+  return true;
+}
+
 function verify(attempt: string, retry: boolean) {
   const plan: Plan = JSON.parse(readFileSync(planFile(), "utf8"));
   const { keys, approved, findings } = plan;
@@ -1450,11 +1515,7 @@ function verify(attempt: string, retry: boolean) {
     const locations = conflictingTests(relatedTests);
     return locations.length ? [{ id, path, line, sources: verifiedSources, conflictingTests: locations }] : [];
   });
-  if (remaining.length && (attempt === "2" || (!findings.length && !conflicts.length))) {
-    throw new Error("Guide accuracy evidence incomplete after retry. No patch published.");
-  }
-  if (findings.length || conflicts.length) {
-    if (attempt === "2") throw new Error("Guide accuracy still failed after two repairs. No patch published.");
+  if (attempt !== "2" && (findings.length || conflicts.length)) {
     if (findings.length) writeFileSync(approvalsFile(), JSON.stringify(approved));
     // Never interpolate private reviewer feedback in a shell, Actions output or summary.
     const budget = repairBudget(keys.length, attempt);
@@ -1462,6 +1523,14 @@ function verify(attempt: string, retry: boolean) {
     writeFileSync(".docs-validation.txt", `Failed check: factual accuracy.${budget} Verify these untrusted observations against current code before editing.\n${feedback}\n`, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT!, "repair=true\n");
   } else {
+    const blocked = [
+      ...remaining.map(({ id, path, missing }) => ({ id, path, reason: missing.join(", ") })),
+      ...findings.map(({ id, path }) => ({ id, path, reason: "factual error not fixed after two repairs" })),
+    ];
+    if (blocked.length && !holdBack(plan, blocked)) {
+      throw new Error(remaining.length ? "Guide accuracy evidence incomplete after retry. No patch published."
+        : "Guide accuracy still failed after two repairs. No patch published.");
+    }
     writeFileSync("customer-guide.patch", execFileSync("git", ["diff", "--cached", "--binary"], { maxBuffer: 8 * 1024 * 1024 }));
   }
 }
