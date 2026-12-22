@@ -8,12 +8,12 @@ import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, t
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
-import { orderLineCents } from "@/lib/mgr/order-view";
+import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
-const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().describe("Units of the SKU on this line") })).min(1);
+const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1);
 const readRoles = ["admin", "sales", "warehouse"] as const;
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -143,7 +143,7 @@ defineCommand({
   compensation: "Reverse by raising the line with adjust_order_lines, then picking it again.",
   roles: [...warehouseRoles],
   input: z.object({
-    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative(),
+    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted, to two decimal places"),
     reason: z.string().trim().min(1).describe("Why the line came up short"), resolution: z.literal("adjust_down"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_short_pick", {
@@ -168,7 +168,7 @@ defineCommand({
   })),
 });
 
-const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().describe("Units of the SKU counted as picked") })).min(1);
+const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked, to two decimal places") })).min(1);
 
 defineCommand({
   name: "record_pick", description: "Record picked quantities per line after any pending put-back; order becomes picked once all lines are counted",
@@ -361,14 +361,14 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit), keg deposits, events, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source",
+  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source",
   roles: [...readRoles],
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [order, lines, events, shipment, deposits] = await Promise.all([
       unwrap(ctx.db.from("orders").select("*, customers(name), sale_channels(name), ship_tos(label, country, city, state)")
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
-      completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit))", { count: "exact" })
+      completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit), format_volume:format_volumes(bbl_per_unit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Order history", start => ctx.db.from("order_events").select("*", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
@@ -382,12 +382,19 @@ defineQuery({
     // to this order's SKUs in bounded batches so PostgREST's row cap cannot turn
     // an omitted balance into a false zero on the confirmation screen.
     const skuIds = [...new Set(lines.map((line: { sku_id: string }) => line.sku_id))];
-    const [atp, sourceOnHand] = await Promise.all([
+    // A SKU an adjustment removed is on no line now, so the history needs its name read here.
+    const removedSkuIds = adjustedSkuIds(events).filter(id => !skuIds.includes(id));
+    const [eventSkus, atp, sourceOnHand] = await Promise.all([
+      inChunks(removedSkuIds, async batch => (await unwrap(ctx.db.from("skus").select("id, name, brands(name, alias), formats(name)").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId).in("sku_id", batch))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("on_hand").select("sku_id, qty").eq("brewery_id", ctx.breweryId)
         .eq("location_id", order.from_location_id).in("sku_id", batch))) ?? []),
     ]);
-    return { order, lines, events, shipment, atp, sourceOnHand, deposits };
+    return {
+      order, events, eventSkus, shipment, atp, sourceOnHand, deposits,
+      // Undefined for a format with no volume yet, which the ledger preview leaves blank.
+      lines: lines.map(line => ({ ...line, bbl_per_unit: line.skus?.format_volume?.bbl_per_unit ?? undefined })),
+    };
   },
 });
 

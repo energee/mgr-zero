@@ -2,7 +2,7 @@
 import { formatDate } from "@/lib/date-format";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
 import { docNo } from "./doc-no";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type PickLineView = {
@@ -52,11 +52,13 @@ export type PickSnapshot = {
   sourceOnHand?: { sku_id: string; qty: number }[];
 };
 
-/** A count Pick can save: a typed decimal from 0 to ordered. A blank is not 0
+/** A count Pick can save: a typed decimal from 0 to ordered, to two places. A blank is not 0
  *  (#433) and record_pick refuses more than ordered (#471). */
 function countError(value: string, ordered: number): string | undefined {
-  if (isNumber(value) && Number(value) >= 0 && Number(value) <= ordered) return undefined;
-  return numberNotationError(value) ?? `Enter a count from 0 to ${ordered}.`;
+  const count = Number(value);
+  if (!isNumber(value) || count < 0 || count > ordered) return numberNotationError(value) ?? `Enter a count from 0 to ${ordered}.`;
+  if (!hasAtMostTwoDecimals(count)) return "Enter at most two decimal places.";
+  return undefined;
 }
 
 /** Where Done picking goes (#1503): on to Ship (Complete transfer for a

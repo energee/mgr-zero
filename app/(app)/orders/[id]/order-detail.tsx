@@ -34,7 +34,7 @@ type SkuRow = { id: string; name: string; brands: { name: string; alias: string 
 
 export async function OrderDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getOrderPageData(id);
-  const { order, lines, events, atp, deposits, shipment } = snapshot as { order: Order; lines: OrderLine[]; events: OrderEvent[]; atp: Atp[]; deposits: OrderSnapshot["deposits"]; shipment: { deliveries: { outcome: DeliveryOutcome | null }[]; invoices: NonNullable<OrderSnapshot["invoice"]>[] } | null };
+  const { order, lines, events, eventSkus, atp, deposits, shipment } = snapshot as { order: Order; lines: OrderLine[]; events: OrderEvent[]; eventSkus: OrderSnapshot["eventSkus"]; atp: Atp[]; deposits: OrderSnapshot["deposits"]; shipment: { deliveries: { outcome: DeliveryOutcome | null }[]; invoices: NonNullable<OrderSnapshot["invoice"]>[] } | null };
   const canSell = canRun(ctx, "confirm_order"), canFulfill = canRun(ctx, "record_pick");
   // Lines change in place where adjust_order_lines may run: Admin or Sales, confirmed or picked.
   const editable = canSell && orderAllows("adjust_order_lines", order.status);
@@ -50,7 +50,7 @@ export async function OrderDetail({ id }: { id: string }) {
     order.kind === "wholesale" && canRun(ctx, "get_order_email_status") ? runCommand("get_order_email_status", { orderId: id }, ctx) as Promise<OrderSnapshot["emailStatuses"]> : Promise.resolve(undefined),
   ]);
   const actorNames = Object.fromEntries([...buyers.map((u) => [u.userId, u.email] as const), ...team.map((m) => [m.userId, m.name] as const)]);
-  const model = toOrderViewProps({ order, lines, events, atp, locations, deliveryOutcome: shipment?.deliveries[0]?.outcome ?? null, invoice: shipment?.invoices[0] ?? null, backHref: "/orders", timeZone: brewery.timeZone, cogs, deposits, actorNames, emailStatuses });
+  const model = toOrderViewProps({ order, lines, events, eventSkus, atp, locations, deliveryOutcome: shipment?.deliveries[0]?.outcome ?? null, invoice: shipment?.invoices[0] ?? null, backHref: "/orders", timeZone: brewery.timeZone, cogs, deposits, actorNames, emailStatuses });
   if (!canSell) model.confirmHref = undefined;
   if (!canRun(ctx, "update_draft_order")) model.editHref = undefined;
   if (!canFulfill) model.putBackHref = undefined;
