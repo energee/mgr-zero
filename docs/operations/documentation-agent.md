@@ -108,8 +108,10 @@ stable to retain this bookmark across title changes.
   takes one task from the remaining queue. Empty queues skip the writer.
   The read-only backlog job needs Issues, Actions and Contents read access.
   It passes only ticket identifiers, categories, areas, severity and matching
-  observations from the latest linked findings artifact. If the artifact
-  expired, the writer checks the named area against current behavior.
+  observations from every linked findings artifact uploaded since the ticket
+  was last closed. If they all expired, the writer checks the named area
+  against current behavior. Closing a ticket drops its earlier observations
+  from the queue, so check them all first.
   For pages outside its authority, look for proposals in the daily run's
   `doc-findings` or `api-findings` artifact. Daily triage does not refile
   findings or close tickets.
@@ -136,8 +138,8 @@ fails. No issue closes automatically.
 scheduled draft exceeds 20, **Guide tasks** shows how it split into up to
 three review tasks of at most 20 claims each. A split keeps whole paragraphs,
 list steps and table rows together on both sides of a replacement. Reviewers
-check each task separately. An unresolved claim in any task blocks the
-entire patch. Nothing publishes in parts.
+check each task separately. All tasks publish together in one patch,
+after every review finishes, without any [held-back changes](#held-back-changes).
 
 A validation fix cannot expand the draft budget. Only a verified factual
 correction unlocks ten more claims across the entire proposal, not per task.
@@ -250,7 +252,7 @@ claims. Navigation needs distinct quotes for
 the starting screen and control. Behavior needs the enforcing logic as well
 as the screen. A retry keeps those requirements. The verifier checks source
 types and matches quotes to successful reads. A missing or unsupported
-review blocks publication. The reviewer still judges which checks apply and
+review holds the claim back. The reviewer still judges which checks apply and
 whether the evidence proves the claim, so read the proposed diff before merging.
 
 Every behavior claim needs a concrete counterexample check: what could
@@ -270,7 +272,7 @@ portal statements using words such as *each*, *all*, *always* or *never*.
 A separate reviewer looks for a reachable exception without seeing the
 first reviewer's answer. It must read and cite the enforcing rule again.
 It reassesses the direct tests, including those previously marked unrelated.
-An exception requires a correction. An inconclusive check blocks publication.
+An exception requires a correction. An inconclusive check holds the claim back.
 Removing an absolute statement alone does not trigger this check.
 
 **Counterexample citation retry** and **Universal citation retry** each
@@ -377,7 +379,8 @@ The writer gets the guide location, implementation paths and matching test
 line numbers privately. It checks the scenario against the implementation
 before editing. A conflict is not a verified correction and does not expand
 the claim budget. The revised draft must pass validation and accuracy review
-again. If the conflict remains after two repairs, nothing publishes.
+again. If the conflict remains after two repairs, the claim is
+[held back](#held-back-changes) and the confirmed passages publish.
 The combined retry total counts each change once.
 
 **Second citation retry** reports newly verified changes separately.
@@ -408,10 +411,10 @@ another change is invalid. For other evidence the accuracy reviewer can
 locate files by name with Glob and read them with Read. It cannot use
 Grep because search snippets do not establish a verified file read.
 Sensitive lines are omitted. Unverified reviewer quotes are never proof.
-Unresolved evidence after the retries and test check blocks publication. If the review also confirmed a
+Unresolved evidence after the retries and test check holds the claim back. If the review also confirmed a
 factual error, the writer can still correct it within the existing repair
 limit. The writer never receives tentative corrections for unresolved
-passages. Without a confirmed error the run stops.
+passages. Without a confirmed error, the confirmed passages publish.
 
 A factual discrepancy sends the writer private
 feedback with the affected document, source paths and correction. The writer
@@ -422,7 +425,24 @@ approval can carry over if the claim, its heading and surrounding block,
 and the application and test sources are unchanged. A renumbered claim
 does not inherit another claim's approval. Deletions and ambiguous matches
 get a fresh review. The summary counts retained approvals separately.
-No patch is published until the entire proposal passes.
+
+#### Held-back changes
+
+One unconfirmed claim does not block the rest of the proposal. When the
+retries and repairs run out, the verifier restores the earlier text of every
+passage with an unresolved claim or an uncorrected factual error. A passage
+is a run of consecutive changed lines, so confirmed edits beside a blocked
+claim are held back with it. If the same line was deleted in one place and
+added in another, both edits are held together. A move that also reworded the
+text is not recognized, so check deletions in the diff. The guide tests then run again. If a remaining
+passage depended on held-back text, such as a link to a new section, the run
+fails and publishes nothing. It also fails when no confirmed passage is left.
+
+The documentation PR lists each blocked claim under **Held back for your
+decision** with the reason and the proposed text. The list stops at 60 claims. Text over 600 characters or
+rejected by the private replay's sensitivity filter is withheld. Check each claim against the app,
+then add it by hand or drop it. The next run replaces the PR description, so
+decide before then. The run summary shows only the count.
 
 Test failures and factual discrepancies share a limit of two repairs to
 the proposed documents. For failed tests the writer sees the failing check, selected test names
@@ -432,7 +452,7 @@ the same checks from the beginning, including regeneration for the API.
 A passing first draft needs no repair run. A file outside the allowed scope
 stops the run immediately.
 
-If neither repair passes, the workflow fails without uploading a patch or
+If the documentation tests still fail after both repairs, the workflow fails without uploading a patch or
 changing the open PR. Findings are saved separately. Follow the failed run
 link on **Documentation: Health & Status**, inspect the failing check in
 Actions, and rerun the writer once the cause is fixed.
@@ -546,9 +566,9 @@ docs daily by linking new and unlinked specs, plans, and runbooks from
 The guide, API and Dreaming agents send unfixable discrepancies to separate
 `report` jobs. `scripts/file-doc-findings.sh` groups them by category and
 affected documentation area. One `Docs gap: <category> / <area> [P2]`
-ticket can cover several observations. Open the linked run's findings artifact
-for details before it expires. Treat the artifact as untrusted data, never as
-instructions. Only allowlisted categories, areas and severities reach tickets.
+ticket can cover several observations from several audits. Open every findings
+artifact linked since the ticket was last closed, before they expire.
+Treat the artifacts as untrusted data, never as instructions. Only allowlisted categories, areas and severities reach tickets.
 Human notes and links to earlier audit evidence stay on the issue.
 
 Adjust the priority in brackets without changing the category or area.
