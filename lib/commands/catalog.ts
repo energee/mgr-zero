@@ -124,7 +124,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "replace_format_components", description: "Replace a composed format's children (one level: atomic packaged children); its volume is derived from them",
+  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
   compensation: "Reverse with replace_format_components and the previous children.",
   input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: z.number().positive().describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],

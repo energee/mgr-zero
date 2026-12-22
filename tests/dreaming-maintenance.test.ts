@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
-import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
+import { advance, dashboard, outstanding, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics, reconcile } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
 import { effort, model } from "../scripts/dreaming/catalog.mjs";
@@ -441,6 +441,34 @@ it("does not count targeted single-rule checks as a full audit", () => {
   expect(dashboard(plan, result, {})).toContain("0/1");
 });
 
+it("retains reviewed aliases without counting a fix or suppressing fresh evidence", () => {
+  const records = [finding, { ...finding, id: "second", concept: "price-display" },
+    { ...finding, id: "other", issue: 12 }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const result = advance(plan, [], { ...empty, records }, {}, []);
+  const review = (duplicates: Record<string, string>) =>
+    reconcile(".", result, plan, { head: plan.head, fixes: {}, duplicates }, "owner/repo", () => { throw Error("not a fix"); });
+  expect(() => review({ second: finding.id, other: finding.id })).toThrow(/duplicate/);
+  expect(() => review({ second: finding.id, [finding.id]: "second" })).toThrow(/duplicate/);
+  expect(outstanding(result.state)).toHaveLength(3);
+  review({ second: finding.id });
+  expect(outstanding(result.state).map((row: { id: string }) => row.id)).toEqual([finding.id, "other"]);
+  expect(result.resolved).toEqual([]);
+  expect(result.state.records[1]).toMatchObject({ status: "duplicate", duplicateOf: finding.id });
+  const fresh = advance(plan, [{ ...finding, id: "second" }], result.state, {}, []);
+  expect(outstanding(fresh.state)).toHaveLength(3);
+  expect(fresh.current[0]).not.toHaveProperty("duplicateOf");
+});
+
+it("keeps reviewed links valid if a new audit assigns a source-based ID", () => {
+  const records = [finding, { ...finding, id: "second" }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const current = { ...finding, id: "source", conceptId: finding.id };
+  const result = advance(plan, [current], { ...empty, records }, {}, []);
+  const review = { head: plan.head, duplicates: { second: finding.id }, fixes: { [finding.id]: [1] } };
+  reconcile(".", result, plan, review, "owner/repo", () => { throw Error("current finding"); });
+  expect(outstanding(result.state)).toMatchObject([{ id: "source", status: "verified" }]);
+  expect(result.state.records).toContainEqual(expect.objectContaining({ id: "second", duplicateOf: "source" }));
+  expect(result.resolved).toEqual([]);
+});
 it("credits reviewed fixes only on the checked tree and keeps fresh evidence actionable", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dreaming-fix-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();

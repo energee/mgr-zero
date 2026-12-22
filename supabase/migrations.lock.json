@@ -346,5 +346,9 @@
   "20261219173030_qbo_push_tax_review_result.sql": "9080f31f6d04a399eec243328e6599fae41f33b221f5f7a99f415cf8d1cf7672",
   "20261220164235_trace_brew_turn_ingredients.sql": "3755a18d4d867269714ae3e33aa57d59e3b3f41474b465cf85f024e549bea697",
   "20261220164236_first_brew_turn_filing_guard.sql": "69c170b2bf3ef9202dfffab625d126fea54fb997c60194c0415411a1b3e6c5e2",
-  "20261220164237_complete_batch_brew_ingredients.sql": "88c1290309bc0e579de9c23deaab52c6da681c50b89ab88e1b912d55d7c1e7d5"
+  "20261220164237_complete_batch_brew_ingredients.sql": "88c1290309bc0e579de9c23deaab52c6da681c50b89ab88e1b912d55d7c1e7d5",
+  "20261222060001_menu_item_format_price.sql": "cf050e4d000f15215b570e6589360a3d80aecf48cb2c9fede76af7b162270dcb",
+  "20261222060002_composed_volume_lock.sql": "fa739c19395d4fa41d2f7681ff968376f9ba24f3da0ecdc40e78f8d2f399d7be",
+  "20261222060003_contract_identity.sql": "9d8554ce49c26ee68650be189687dba944aaa4ebd85739062d3df760d1bf3bc3",
+  "20261222060004_portal_no_payment_due.sql": "f17beefb4e92fd4ae47f4369b50b9b0898a5e25a80d15990c864056771ad4da4"
 }

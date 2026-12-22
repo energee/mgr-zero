@@ -46,6 +46,7 @@ export function advance(plan, findings, previous, feedback, approved) {
   const eligible = [];
   const current = [];
   const added = new Set();
+  const renamed = new Map();
   const resolved = previous.records.filter(r => r.status !== 'resolved' && feedback[r.id] === 'resolved');
   for (const f of findings) {
     if (restricted(f)) continue;
@@ -62,7 +63,10 @@ export function advance(plan, findings, previous, feedback, approved) {
       if (!copy.issue) records.delete(key);
     }
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
-    if (prior && prior.id !== id) records.delete(prior.id);
+    if (prior && prior.id !== id) {
+      records.delete(prior.id);
+      renamed.set(prior.id, id);
+    }
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
@@ -82,9 +86,12 @@ export function advance(plan, findings, previous, feedback, approved) {
     current.push(record);
     if (f.streak === 3 && !record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
   }
+  if (renamed.size) {
+    for (const row of records.values()) if (renamed.has(row.duplicateOf)) row.duplicateOf = renamed.get(row.duplicateOf);
+  }
   const coverage = { ...previous.coverage };
   if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
-  return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage,
+  return { eligible, current, suspended, added, resolved, renamed, state: { records: [...records.values()], coverage,
     ...(previous.recalculated && { recalculated: previous.recalculated }) } };
 }
 

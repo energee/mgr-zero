@@ -149,6 +149,13 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     requireValue(plan.targets.every((path) => inspected.has(path)), `${label} did not inspect every target`);
     list(artifact[field], `${label}.${field}`);
   }
+  function sourceSite({ path, line, quote }) {
+    const text = quote.trim();
+    const lines = blobs.get(path);
+    let ordinal = 0;
+    for (let i = 0; i < line - 1; i++) if (lines[i].trim() === text) ordinal++;
+    return JSON.stringify([path, text, ordinal]);
+  }
   const ids = new Set();
   const candidates = investigation.findings.map((finding) => {
     object(finding, ["rule", "concept", "paths", "title", "impact", "expected", "evidence", "fix", "risk", "acceptance", "sensitive"], "finding");
@@ -171,13 +178,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     const sourceId = anchor.sites && identity(anchor.legacy);
     // The ordinal of identical lines distinguishes separate sites in a pinned
     // file without orphaning issue links when unrelated lines move above them.
-    const sites = anchor.sites?.map(({ path, line, quote }) => {
-      const text = quote.trim();
-      const lines = blobs.get(path);
-      let ordinal = 0;
-      for (let i = 0; i < line - 1; i++) if (lines[i].trim() === text) ordinal++;
-      return JSON.stringify([path, text, ordinal]);
-    });
+    const sites = anchor.sites?.map(sourceSite);
     const primary = finding.evidence.slice(0, 2);
     const copies = sites && rules[finding.rule].minimumEvidence === 2 &&
       primary.every(site => anchor.sites.includes(site)) && sortedPaths.every(path => primary.some(site => site.path === path))
@@ -234,6 +235,10 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     const checked = site => verdict.evidence.some(e => e.path === site.path && e.line === site.line);
     const checkedCopies = finding.copyId && finding.evidence.slice(0, 2).every(checked);
     const [first, second, policy] = finding.evidence;
+    // Ordered, unlike copies: the faulty operation and the result it produces.
+    // Refutation and supporting context cannot substitute for either site.
+    const behavior = !finding.rule.startsWith("DUP-") && second && finding.paths.includes(first.path)
+      && [first, second].every(site => site.quote.trim().length >= 12 && checked(site));
     if (confidence === 3 && finding.rule.startsWith("DUP-") && second
         && (permissionList(first.quote) || permissionList(second.quote))) {
       // A third matching list cannot establish a shared policy.
@@ -244,6 +249,9 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
       ...finding,
+      ...(behavior && { behaviorId: createHash("sha256").update(JSON.stringify([
+        "behavior", finding.rule, finding.paths, sourceSite(first), sourceSite(second),
+      ])).digest("hex") }),
       ...(finding.copyId && { checkedCopies }),
       ...(finding.rule.startsWith("DUP-") && { duplicateProof: {
         sites: finding.evidence.map(({ path, line }) => ({ path, line })),
@@ -261,14 +269,16 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
   const counts = new Map();
   const withheld = new Set();
   for (const f of assessed) {
-    if (f.copyId) counts.set(f.copyId, (counts.get(f.copyId) ?? 0) + 1);
+    const key = f.copyId ?? f.behaviorId;
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
     if (f.sensitive || f.severity === "P0") {
       withheld.add(f.id);
-      if (f.copyId) withheld.add(f.copyId);
+      if (key) withheld.add(key);
     }
   }
   for (const f of assessed) {
-    if (withheld.has(f.id) || withheld.has(f.copyId)) f.sensitive = true;
+    if (withheld.has(f.id) || withheld.has(f.copyId ?? f.behaviorId)) f.sensitive = true;
+    if (f.behaviorId && counts.get(f.behaviorId) > 1) delete f.behaviorId;
     if (f.checkedCopies && counts.get(f.copyId) === 1) {
       f.id = f.copyId;
       f.sourceIds.push(...f.priorCopyIds);

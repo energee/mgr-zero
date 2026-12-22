@@ -165,6 +165,10 @@ For remediation, use an accepted issue as the handoff to a separate human-review
 
 ## Verify merged fixes
 
+For non-duplication rules the auditor compares the faulty operation and its consequence, in that order. Both lines must be pinned, substantive and directly verified. The rule, affected files, trimmed source and occurrence of each line must match. Ambiguous pairs retain their concept IDs. Agreement based on renamed concepts alone earns no filing credit.
+
+Older records do not retain quotes. Review the archived public investigations and verdicts before grouping them. In `resolutions`, include `"duplicates":{"OLDER_ID":"KEPT_ID"}` alongside `head` and `fixes` (use `{}` for no fixes). Use full IDs and retain the latest verified example. A duplicate stays in history with its original ID. It is not a fix or a confirmation. A fresh sighting reopens the question.
+
 A closed issue stays outstanding until reviewed. Check the original failure against the current default-branch commit and run the relevant regression tests. A quiet audit, a closed issue or a change to the same file is not proof. Only submit public records whose fix you verified.
 
 Fetch `origin/dreaming/metrics` and find the full ID in `git show origin/dreaming/metrics:state.json`. For a manual live audit, pass `-f resolutions='{"head":"FULL_CHECKED_SHA","fixes":{"FULL_FINDING_ID":[123]}}'` to `gh workflow run dreaming-maintenance.yml`. Include every contributing PR. Several IDs may share a PR. Never submit private evidence.

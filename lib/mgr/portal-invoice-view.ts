@@ -36,7 +36,7 @@ export type PortalInvoiceViewModel = {
   payable: boolean;
   kind: "invoice" | "credit_memo";
   issued: string;
-  status: "Credit" | "Credit balance" | "Paid" | "Unpaid" | "Settled" | "Voided" | "Deleted" | "Written off" | "Review";
+  status: "Credit" | "Credit balance" | "Paid" | "Unpaid" | "Settled" | "No payment due" | "Voided" | "Deleted" | "Written off" | "Review";
   breweryName: string;
   breweryPhone: string | null;
   lines: PortalInvoiceLineView[];
@@ -44,7 +44,7 @@ export type PortalInvoiceViewModel = {
   order?: { title: string; href: string };
 };
 
-const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Deleted", written_off: "Written off", credit_memo: "Credit", review: "Review", settled: "Settled", credit_balance: "Credit balance" } as const satisfies Record<BuyerInvoiceState, PortalInvoiceViewModel["status"]>;
+const STATUS = { unpaid: "Unpaid", paid: "Paid", voided: "Voided", deleted: "Deleted", written_off: "Written off", credit_memo: "Credit", review: "Review", settled: "Settled", credit_balance: "Credit balance", no_payment_due: "No payment due" } as const satisfies Record<BuyerInvoiceState, PortalInvoiceViewModel["status"]>;
 
 /** The one status word a buyer reads for an invoice: the invoice list, the
  *  invoice page and the order page all ask here, so they cannot disagree.
@@ -57,6 +57,7 @@ export function portalInvoiceStatus(invoice: Parameters<typeof buyerInvoiceState
 export const portalInvoiceStatusTone = {
   Paid: "ok",
   Settled: "ok",
+  "No payment due": "ok",
   Unpaid: "w",
   Review: "w",
   Voided: "",
@@ -76,6 +77,7 @@ export type PortalInvoiceSnapshot = {
     due_on: string | null;
     paid_at: string | null;
     settled_without_payment?: boolean;
+    no_payment_due?: boolean;
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;

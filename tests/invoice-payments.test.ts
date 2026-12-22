@@ -7,6 +7,7 @@ import { z } from "zod";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { PAYMENT_METHODS } from "@/lib/mgr/enums";
+import { commerceWorkflow } from "@/lib/mgr/commerce-workflow";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "@/lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps, type PortalInvoicesSnapshot } from "@/lib/mgr/portal-invoices-view";
 import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/portal-order-view";
@@ -262,6 +263,43 @@ describe("portal settlement status", () => {
       expect(ledger.data).toEqual([]);
     };
   }
+
+  it.each([0, -500])("shows No payment due for a ledger-owned invoice priced at %i cents", async (price) => {
+    const f = await localInvoice({}, price);
+    const check = await buyerInvoice(f);
+    await check("No payment due");
+    const staff = await runCommand("get_invoice", { invoiceId: f.invoiceId }, f.sales);
+    expect(commerceWorkflow("get_invoice", staff)?.state).toBe("no_payment_due");
+  });
+
+  it.each([
+    { patch: { qbo_invoice_id: "external-zero" }, status: "Unpaid" },
+    { patch: { paid_at: "2026-10-20T00:00:00Z", qbo_sync_status: "not_synced" }, status: "Paid" },
+    { patch: { qbo_remote_state: "voided" }, status: "Voided" },
+    { patch: { qbo_remote_state: "deleted" }, status: "Deleted" },
+    { patch: {}, status: "Written off" },
+    { patch: { qbo_accountant_drift: true }, status: "Review" },
+    { patch: { qbo_invoice_id: "external-settled", qbo_balance_cents: 0 }, status: "Settled" },
+    { patch: { qbo_invoice_id: "external-credit", qbo_balance_cents: -500 }, status: "Credit balance" },
+  ])("preserves $status on a zero-total invoice with $patch", async ({ patch, status }) => {
+    const f = await localInvoice(patch, 0);
+    if (status === "Written off") {
+      await admin.from("invoices").update({ written_off_at: "2026-10-20T00:00:00Z", written_off_reason: "Bad debt", written_off_by: f.staffId })
+        .eq("id", f.invoiceId).throwOnError();
+    }
+    const check = await buyerInvoice(f);
+    await check(status);
+  });
+
+  it.each(["pending", "pushed"] as const)("does not infer a zero balance after a %s QuickBooks push", async (status) => {
+    const f = await localInvoice({}, 0);
+    const check = await buyerInvoice(f);
+    await pushOf(f, status);
+    if (status === "pushed") {
+      await admin.from("invoices").update({ qbo_invoice_id: null }).eq("id", f.invoiceId).throwOnError();
+    }
+    await check("Unpaid");
+  });
 
   it.each([
     { cash: 0, creditQty: 2, status: "Settled" },

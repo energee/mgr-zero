@@ -16,6 +16,8 @@ Before calling a submission link missing, search the entire sample by field, com
 
 Verify each formatting claim against its own branch and active callers. A numeric value and a missing-value label can have different reachability. Do not make a numeric duplication verdict depend on proving an unrelated label path.
 
+For non-DUP claims, check whether the first two investigation citations actually demonstrate the faulty operation and its result. Cite both in direct verdict evidence only when they do. Cite your independent proof separately. Do not echo context lines just to obtain a match.
+
 For a rejection, first establish the allowed domain from source. Rejecting a supported operation is different from letting an invalid edit reach a later constraint. Trace the actual stored value and the transaction outcome before claiming bad data persisted.
 
 For an edit, substitute the stored and proposed values separately into each guard. Check a legal edit against both the claimed failing state and a neighboring state where it can succeed. A counterexample refutes only claims that include its state. Check a documented API result directly even if a screen only displays a derived value.
