@@ -118,8 +118,8 @@ defineQuery({
 
 defineCommand({
   name: "upsert_material_contract",
-  description: "Create or edit a purchasing commitment for one material with one vendor; releases are ordered against it all year, and it never gates ordering; endsOn cannot precede startsOn",
-  compensation: "Reverse an edit with upsert_material_contract and the previous values, or remove an unused new contract with delete_material_contract.",
+  description: "Create or edit a purchasing commitment. Once linked to a purchase order, changing vendor or material returns a conflict (409). A contract never gates ordering. endsOn cannot precede startsOn.",
+  compensation: "Restore previous values with upsert_material_contract. If a purchase order now locks the vendor or material, end the contract and create a new one instead. Delete unused contracts with delete_material_contract.",
   input: z.object({
     id: z.string().uuid().optional().describe("The contract to edit; omit to create one"),
     vendorId: z.string().uuid(),

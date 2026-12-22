@@ -274,7 +274,7 @@ defineQuery({
 const MENU_ITEM_MISSING = new Set(["Menu is not configured", "Menu item not found"]);
 
 defineQuery({
-  name: "get_pos_menu_item", description: "Read one beer's derived poured-format menu item and its location-specific price source",
+  name: "get_pos_menu_item", description: "Read one poured menu item with its channel price (formatPriceCents), effective location price (priceCents) and price source",
   input: z.object({ posLocationId, formatId: z.string().uuid(), brandId: z.string().uuid() }), roles: [...menuRoles],
   handler: async (ctx, input) => {
     try {

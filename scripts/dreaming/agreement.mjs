@@ -155,15 +155,24 @@ export function compare(pairs, plan, previous) {
   const runNumber = plan.runNumber ?? 0;
   requireValue(Number.isSafeInteger(runNumber) && runNumber >= 0, 'invalid audit run');
   if (runNumber) requireValue(runNumber >= (prior?.runNumber ?? 0), 'stale audit run');
-  const grouped = new Map();
-  for (const [batch, pair] of pairs.entries()) {
+  // Preserve an exact concept match (including dissent) when the two
+  // independently checked sites aren't consistent across the whole audit.
+  const anchors = new Map();
+  for (const pair of pairs) {
     for (const findings of pair) {
-      for (const finding of findings) {
-        requireValue(!finding.sensitive && finding.severity !== 'P0', 'expected assessed nonrestricted findings');
+      for (const { id, behaviorId, sensitive, severity } of findings) {
+        requireValue(!sensitive && severity !== 'P0', 'expected assessed nonrestricted findings');
+        if (!anchors.has(id)) anchors.set(id, behaviorId);
+        else if (anchors.get(id) !== behaviorId) anchors.set(id, undefined);
       }
     }
+  }
+  const grouped = new Map();
+  for (const [batch, pair] of pairs.entries()) {
     reconcile(pair).forEach((findings, side) => {
-      for (const finding of findings) {
+      for (const original of findings) {
+        const anchor = anchors.get(original.id);
+        const finding = anchor ? { ...original, id: anchor, conceptId: original.id } : original;
         let group = grouped.get(finding.id);
         if (!group) {
           group = { observations: [], sides: [new Set(), new Set()] };
@@ -216,7 +225,8 @@ export function compare(pairs, plan, previous) {
     const assessment = hash([...assessments].sort());
     const last = old.get(fingerprint);
     let streak = 0;
-    const ambiguous = observations.some(f => f.reconciled || (f.copyId && f.id !== f.copyId));
+    const ambiguous = observations.some(f => f.reconciled || (f.copyId && f.id !== f.copyId)
+      || (f.behaviorId && f.concept !== first.concept));
     if (runNumber && !historyLimited && agreedPair && !ambiguous && finding.verdict === 'confirmed'
         && finding.confidence === 'C3' && severity !== 'P4') {
       const carried = last?.[1] === assessment ? last[2] : 0;

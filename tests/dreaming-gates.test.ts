@@ -146,6 +146,34 @@ describe("dreaming evidence gates", () => {
     expect(assess(input.plan, input.investigation, input.verification, { cwd })[0].id).not.toBe(first.id);
   });
 
+  it("matches renamed operations only with direct proof of the same operation and consequence", () => {
+    const input = fixture();
+    const plan = { ...input.plan, blobs: { "source.js": head }, runNumber: 1 };
+    const candidate = input.investigation.findings[0];
+    const proof = input.verification.verdicts[0];
+    const effect = { path: "source.js", line: 2, quote: "export const second = total;" };
+    candidate.evidence.push(effect);
+    proof.evidence.push(effect);
+    const review = () => assess(plan, input.investigation, input.verification, { cwd });
+    const left = review();
+    candidate.concept = "row-cost";
+    candidate.evidence.push(...proof.refutation.evidence);
+    const right = review();
+    const result = compare([[left, right]], plan);
+    expect(result.stats).toMatchObject({ total: 1, both: 1 });
+    expect(result.findings[0].streak).toBe(0);
+    expect(compare([[right, []]], { ...plan, runNumber: 2 }, result.comparison).stats.repeatability.repeated).toBe(1);
+    proof.evidence.pop();
+    proof.refutation.evidence.push(effect);
+    expect(compare([[left, review()]], plan).stats.both).toBe(0);
+    proof.evidence.push(effect);
+    candidate.evidence.reverse();
+    expect(compare([[left, review()]], plan).stats.both).toBe(0);
+    candidate.evidence.reverse();
+    input.investigation.findings.push({ ...candidate, concept: "another-cost" });
+    input.verification.verdicts.push({ ...proof, finding: 1 });
+    expect(compare([[left, review()]], plan).stats).toMatchObject({ both: 0, total: 3 });
+  });
   it.each(["investigation", "verification"] as const)("rejects incomplete target inspection in %s", (artifact) => {
     const input = fixture();
     input[artifact].inspected = [];

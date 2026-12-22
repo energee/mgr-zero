@@ -31,6 +31,7 @@ export type PortalInvoicesSnapshot = {
     due_on: string | null;
     paid_at: string | null;
     settled_without_payment?: boolean;
+    no_payment_due?: boolean;
     qbo_remote_state?: "live" | "voided" | "deleted";
     qbo_balance_cents?: number | null;
     qbo_total_cents?: number | null;

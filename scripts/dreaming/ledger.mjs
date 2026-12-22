@@ -35,7 +35,9 @@ export function advance(plan, findings, previous, feedback, approved) {
   }));
   // A fourth copy makes a former trio ambiguous. Retain links for each original pair.
   const trios = new Map();
+  const concepts = new Map();
   for (const record of records.values()) {
+    if (record.conceptId) concepts.set(record.conceptId, record);
     for (const pair of record.pairIds ?? []) trios.set(pair, record);
   }
   const rejected = new Map();
@@ -46,6 +48,7 @@ export function advance(plan, findings, previous, feedback, approved) {
   const eligible = [];
   const current = [];
   const added = new Set();
+  const renamed = new Map();
   const resolved = previous.records.filter(r => r.status !== 'resolved' && feedback[r.id] === 'resolved');
   for (const f of findings) {
     if (restricted(f)) continue;
@@ -62,11 +65,20 @@ export function advance(plan, findings, previous, feedback, approved) {
       if (!copy.issue) records.delete(key);
     }
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
-    if (prior && prior.id !== id) records.delete(prior.id);
+    // A citation edit or missing proof changes the behavior hash, not the
+    // original issue. Only follow an alias while the old record still exists.
+    const conceptId = f.behaviorId === id ? f.conceptId : id;
+    const alias = concepts.get(conceptId);
+    if (!prior && alias && records.has(alias.id)) prior = alias;
+    if (prior && prior.id !== id) {
+      records.delete(prior.id);
+      renamed.set(prior.id, id);
+    }
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
       ...(f.pairIds && { pairIds: f.pairIds }),
+      ...(f.behaviorId === id && { conceptId }),
       ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     const lastVerifiedHead = verified(f) ? plan.head : prior?.lastVerifiedHead;
@@ -82,9 +94,12 @@ export function advance(plan, findings, previous, feedback, approved) {
     current.push(record);
     if (f.streak === 3 && !record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
   }
+  if (renamed.size) {
+    for (const row of records.values()) if (renamed.has(row.duplicateOf)) row.duplicateOf = renamed.get(row.duplicateOf);
+  }
   const coverage = { ...previous.coverage };
   if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
-  return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage,
+  return { eligible, current, suspended, added, resolved, renamed, state: { records: [...records.values()], coverage,
     ...(previous.recalculated && { recalculated: previous.recalculated }) } };
 }
 

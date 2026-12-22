@@ -21,8 +21,29 @@ export function loadMetrics(cwd, parent = snapshot(cwd)) {
 export function reconcile(cwd, result, plan, review, repo, pull, closed = new Set()) {
   if (review.head !== plan.head) throw new Error('Resolution review is for a different checkout');
   const records = new Map(result.state.records.map(row => [row.id, row]));
+  // A current sighting may have upgraded its legacy ID during advance().
+  for (const [old, id] of result.renamed) records.set(old, records.get(id));
   const changes = new Map();
   const pending = [];
+  // Historic records have no quotes. Require an explicit reviewed mapping;
+  // never infer an alias from similar names or retroactively count agreement.
+  const duplicates = review.duplicates ?? {};
+  const aliases = [];
+  for (const [id, target] of Object.entries(duplicates)) {
+    const row = records.get(id);
+    const canonical = records.get(target);
+    if (!row || !canonical || row === canonical || row.rule !== canonical.rule
+        || !row.paths.some(path => canonical.paths.includes(path))
+        || row.issue || Object.hasOwn(duplicates, target) || Object.hasOwn(review.fixes, id)) {
+      throw new Error(`Invalid duplicate review for ${id}`);
+    }
+    if (result.current.includes(row) || row.status !== 'verified' || canonical.status !== 'verified'
+        || row.severity !== canonical.severity || row.lastSeen > canonical.lastSeen) {
+      console.warn(`::warning::Skipped duplicate ${id}: fresh evidence or conflicting decision`);
+      continue;
+    }
+    aliases.push({ row, canonical });
+  }
   for (const [id, prs] of Object.entries(review.fixes)) {
     const row = records.get(id);
     if (!row || !Array.isArray(prs) || !prs.length || !prs.every(n => Number.isSafeInteger(n) && n > 0)) {
@@ -63,6 +84,11 @@ export function reconcile(cwd, result, plan, review, repo, pull, closed = new Se
     pending.push({ row, prs: [...new Set(prs)] });
   }
   // Commit the batch only after all submitted links have been checked.
+  for (const { row, canonical } of aliases) {
+    row.status = 'duplicate';
+    row.duplicateOf = canonical.id;
+    if (row.firstSeen < canonical.firstSeen) canonical.firstSeen = row.firstSeen;
+  }
   for (const { row, prs } of pending) {
     if (row.status !== 'resolved') result.resolved.push(row);
     row.status = 'resolved';

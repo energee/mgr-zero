@@ -421,7 +421,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Replace a composed format's children (one level: atomic packaged children); its volume is derived from them
+Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.
 
 | Field | Type | Required |
 | --- | --- | --- |
