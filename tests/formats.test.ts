@@ -154,6 +154,16 @@ describe("format_components", () => {
       .toEqual({ bbl_per_unit: 0.012 });
   });
 
+  it("accepts the first derived volume after packaging materials are assigned, then locks it", async () => {
+    const child = await runCommand("upsert_format", { name: "First fill child", basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
+    const parent = await runCommand("upsert_format", { name: "First fill case", basis: "packaged", packageType: "can" }, ctx) as { id: string };
+    const material = await seedMaterial(ctx.breweryId, { name: "First fill tray", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: parent.id, lines: [{ materialId: material, qtyPerUnit: 1 }] }, ctx);
+    await expect(runCommand("replace_format_components", { formatId: parent.id, components: [{ childFormatId: child.id, qty: 6 }] }, ctx))
+      .resolves.toMatchObject({ bbl_per_unit: 0.012 });
+    await expect(runCommand("replace_format_components", { formatId: parent.id, components: [] }, ctx)).rejects.toThrow(/in use/);
+  });
+
   it("allows unused contents to change, but packaging materials also lock their derived volume", async () => {
     const child = await runCommand("upsert_format", { name: "Unused contents child", basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
     const parent = await runCommand("create_composed_format", { name: "Unused contents parent", packageType: "can", components: [{ childFormatId: child.id, qty: 6 }] }, ctx) as { id: string };

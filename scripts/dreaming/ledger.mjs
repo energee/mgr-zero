@@ -35,7 +35,9 @@ export function advance(plan, findings, previous, feedback, approved) {
   }));
   // A fourth copy makes a former trio ambiguous. Retain links for each original pair.
   const trios = new Map();
+  const concepts = new Map();
   for (const record of records.values()) {
+    if (record.conceptId) concepts.set(record.conceptId, record);
     for (const pair of record.pairIds ?? []) trios.set(pair, record);
   }
   const rejected = new Map();
@@ -63,6 +65,11 @@ export function advance(plan, findings, previous, feedback, approved) {
       if (!copy.issue) records.delete(key);
     }
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
+    // A citation edit or missing proof changes the behavior hash, not the
+    // original issue. Only follow an alias while the old record still exists.
+    const conceptId = f.behaviorId === id ? f.conceptId : id;
+    const alias = concepts.get(conceptId);
+    if (!prior && alias && records.has(alias.id)) prior = alias;
     if (prior && prior.id !== id) {
       records.delete(prior.id);
       renamed.set(prior.id, id);
@@ -71,6 +78,7 @@ export function advance(plan, findings, previous, feedback, approved) {
     const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
       ...(f.pairIds && { pairIds: f.pairIds }),
+      ...(f.behaviorId === id && { conceptId }),
       ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
     const lastVerifiedHead = verified(f) ? plan.head : prior?.lastVerifiedHead;

@@ -86,7 +86,8 @@ function issueBody(finding, head, repo) {
     return `- [${safeText(path)}:${line}](${url})`;
   }).join("\n");
   return [
-    [finding.id, ...(finding.pairIds ?? [])].map(id => `<!-- dreaming:finding:${id} -->`).join("\n"),
+    [finding.id, ...(finding.pairIds ?? []), ...(finding.behaviorId === finding.id ? [finding.conceptId] : [])]
+      .map(id => `<!-- dreaming:finding:${id} -->`).join("\n"),
     `Rule: ${safeText(finding.rule)} · Concept: ${safeText(finding.concept)} · Confidence: ${safeText(finding.confidence)}`,
     `## Impact\n${safeText(finding.impact)}`,
     `## Expected behavior\n${safeText(finding.expected)}`,
