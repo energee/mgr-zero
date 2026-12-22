@@ -456,7 +456,8 @@ it("credits reviewed fixes only on the checked tree and keeps fresh evidence act
     const fix = revision("a.ts");
     const head = revision("other.ts");
     const row = { ...finding, status: "verified", firstSeen: plan.date };
-    const records = [row, { ...row, id: "linked", issue: 7, status: "closed" }];
+    const records = [row, { ...row, id: "linked", issue: 7, status: "confirmed" }];
+    const closed = new Set([7]);
     const result = advance(plan, [], { ...empty, records }, {}, []);
     const review = { head, fixes: { [row.id]: [42], linked: [42] } };
     const repo = "example/demo";
@@ -469,8 +470,9 @@ it("credits reviewed fixes only on the checked tree and keeps fresh evidence act
     expect(() => reconcile(cwd, result, checked, review, repo, () => ({ mergedAt: null }))).toThrow(/not merged/);
     expect(() => reconcile(cwd, result, checked, review, repo, pull(head))).toThrow(/finding path/);
     expect(() => reconcile(cwd, result, { ...plan, head: base }, { ...review, head: base }, repo, pull(fix))).toThrow();
-    expect(() => reconcile(cwd, result, checked, { head, fixes: { linked: [42] } }, repo, pull(fix, "other"))).toThrow(/closing PR/);
-    reconcile(cwd, result, checked, review, repo, pull(fix));
+    expect(() => reconcile(cwd, result, checked, review, repo, pull(fix, "other"), closed)).toThrow(/closing PR/);
+    expect(result.resolved).toHaveLength(0);
+    reconcile(cwd, result, checked, review, repo, pull(fix), closed);
     expect(result.resolved).toHaveLength(2);
     expect(result.state.records[0]).toMatchObject({ status: "resolved", resolution: { head, prs: [42] } });
     const next = advance(checked, [], result.state, {}, []);
@@ -480,6 +482,8 @@ it("credits reviewed fixes only on the checked tree and keeps fresh evidence act
     reconcile(cwd, again, checked, review, repo, pull(fix));
     expect(again.current.map(row => row.status)).toEqual(["verified", "regressed"]);
     expect(again.resolved).toHaveLength(0);
+    const quiet = advance(checked, [], again.state, {}, []);
+    expect(() => reconcile(cwd, quiet, checked, review, repo, pull(fix), closed)).toThrow(/predates/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 

@@ -18,17 +18,25 @@ export function loadMetrics(cwd, parent = snapshot(cwd)) {
 
 // A maintainer verifies the behavior. Check the submitted links against the
 // audited tree, not the model's prose or the PR title, before recording credit.
-export function reconcile(cwd, result, plan, review, repo, pull) {
+export function reconcile(cwd, result, plan, review, repo, pull, closed = new Set()) {
   if (review.head !== plan.head) throw new Error('Resolution review is for a different checkout');
   const records = new Map(result.state.records.map(row => [row.id, row]));
   const changes = new Map();
+  const pending = [];
   for (const [id, prs] of Object.entries(review.fixes)) {
     const row = records.get(id);
     if (!row || !Array.isArray(prs) || !prs.length || !prs.every(n => Number.isSafeInteger(n) && n > 0)) {
       throw new Error('Expected a known finding and merged PR numbers');
     }
     // A fresh sighting or a contrary maintainer decision wins over the request.
-    if (result.current.includes(row) || row.status !== (row.issue ? 'closed' : 'verified')) continue;
+    if (row.resolution) continue;
+    const eligible = row.issue
+      ? closed.has(row.issue) && ['closed', 'confirmed', 'regressed', 'resolved'].includes(row.status)
+      : row.status === 'verified';
+    if (result.current.includes(row) || !eligible) {
+      console.warn(`::warning::No resolution credit for ${id}: current finding or ineligible status (${row.status})`);
+      continue;
+    }
     for (const number of prs) {
       if (!changes.has(number)) {
         const { mergedAt, mergeCommit, closingIssuesReferences } = pull(number);
@@ -38,10 +46,13 @@ export function reconcile(cwd, result, plan, review, repo, pull) {
         const paths = git(cwd, ['diff', '--no-renames', '--name-only', '-z', `${sha}^1`, sha]).split('\0');
         const issues = closingIssuesReferences.filter(({ repository }) =>
           `${repository.owner.login}/${repository.name}`.toLowerCase() === repo.toLowerCase());
-        changes.set(number, { paths, date: mergedAt.slice(0, 10), issues: issues.map(issue => issue.number) });
+        changes.set(number, { paths, sha, date: mergedAt.slice(0, 10), issues: issues.map(issue => issue.number) });
       }
       const change = changes.get(number);
-      if (change.date < row.firstSeen) throw new Error(`PR #${number} predates the finding`);
+      if (change.date < row.lastSeen || (row.lastVerifiedHead &&
+          git(cwd, ['merge-base', change.sha, row.lastVerifiedHead]) === change.sha)) {
+        throw new Error(`PR #${number} predates the latest sighting`);
+      }
       if (!row.paths.some(path => change.paths.includes(path))) {
         throw new Error(`PR #${number} did not touch a finding path`);
       }
@@ -49,9 +60,13 @@ export function reconcile(cwd, result, plan, review, repo, pull) {
     if (row.issue && !prs.some(number => changes.get(number).issues.includes(row.issue))) {
       throw new Error(`No matching closing PR for issue #${row.issue}`);
     }
+    pending.push({ row, prs: [...new Set(prs)] });
+  }
+  // Commit the batch only after all submitted links have been checked.
+  for (const { row, prs } of pending) {
+    if (row.status !== 'resolved') result.resolved.push(row);
     row.status = 'resolved';
-    row.resolution = { prs: [...new Set(prs)], head: plan.head, date: plan.date };
-    result.resolved.push(row);
+    row.resolution = { prs, head: plan.head, date: plan.date };
   }
 }
 

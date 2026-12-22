@@ -30,7 +30,7 @@ Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/
 
 The dashboard refreshes after each scheduled or manual run, including failures. A failed attempt is not a clean audit. The severity table shows changes from the last snapshot at or before each cutoff. A dash means no sample. Coverage counts matching file versions, with full read receipts shown separately. High-risk coverage follows the selected scope. Benchmark scores are separate from live reviewer agreement.
 
-The latest findings show confirmation streaks and issue links. Verified but unfiled findings stay outstanding until adjudicated. Expand the outstanding list for older findings or follow the last five saved audits. Both finding tables show at most 40 rows. A resolved finding seen again prompts review without reopening the issue. Reopened counts compare closed and reported statuses across the last two snapshots. Bot-created counts include only linked issues with a Dreaming marker.
+The latest findings show confirmation streaks and issue links. Verified but unfiled findings stay outstanding until adjudicated. Expand the outstanding list for older findings or follow the last five saved audits. Each list shows at most 40 rows. A label-only resolution seen again prompts review. A verified fix seen again at high confidence returns to the backlog without reopening GitHub issues. Reopened counts compare closed or verified fixes with reported issues in the next snapshot. Bot-created counts include only linked issues with a Dreaming marker.
 
 Use comments for maintainer notes. The bot owns the issue body. It preserves existing text outside the markers and checks for concurrent changes, but GitHub issue edits are not atomic. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
 
@@ -169,7 +169,7 @@ A closed issue stays outstanding until reviewed. Check the original failure agai
 
 Fetch `origin/dreaming/metrics` and find the full ID in `git show origin/dreaming/metrics:state.json`. For a manual live audit, pass `-f resolutions='{"head":"FULL_CHECKED_SHA","fixes":{"FULL_FINDING_ID":[123]}}'` to `gh workflow run dreaming-maintenance.yml`. Include every contributing PR. Several IDs may share a PR. Never submit private evidence.
 
-The report checks the exact checkout, merged ancestry and affected files. For a linked issue, a listed PR must also reference its closure. Current sightings and conflicting decisions block credit. The dashboard counts verified findings separately from distinct PRs and links to the reviewed commit. A verified recurrence or reopened issue returns to the backlog. This does not edit issues or enable filing.
+The report checks the exact checkout, merged ancestry and affected files. A fix must follow the last sighting. For a linked issue, the issue must be closed and a listed PR must reference its closure. Current sightings and conflicting decisions block credit. Invalid evidence rejects the batch and fails the job, but the audit is saved. The dashboard counts verified findings separately from distinct PRs and links to the reviewed commit. This does not edit issues or enable filing.
 
 ## Local run and historical replay
 

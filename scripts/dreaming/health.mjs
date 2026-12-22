@@ -216,6 +216,7 @@ export function health(options) {
       const links = prs.map(n => `[#${n}](${base}/pull/${n})`).join(', ');
       lines.push(`- **${row.severity}** ${row.concept.replaceAll('-', ' ')}${row.issue ? ` · #${row.issue}` : ''} · ${links} · [checked ${date}](${base}/commit/${head})`);
     }
+    if (fixed.length > 40) lines.push(`Plus ${fixed.length - 40} more in the metrics branch.`);
     lines.push('', '</details>');
   }
   const decisions = [...issues.values()];

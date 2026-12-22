@@ -69,6 +69,8 @@ export function advance(plan, findings, previous, feedback, approved) {
       ...(f.pairIds && { pairIds: f.pairIds }),
       ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
+    const lastVerifiedHead = verified(f) ? plan.head : prior?.lastVerifiedHead;
+    if (lastVerifiedHead) record.lastVerifiedHead = lastVerifiedHead;
     if (prior?.resolution && prior.status === 'resolved') {
       if (verified(f)) record.status = prior.issue ? 'regressed' : 'verified';
       else {

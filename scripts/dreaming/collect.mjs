@@ -332,7 +332,7 @@ export function collect({ profile, coverage = {}, records = [], production, date
   const reach = Object.fromEntries(inventory.map((path) => [path, 0]));
   for (const link of links) reach[link.to]++;
   const observations = Object.fromEntries(inventory.map((path) => [path, 0]));
-  const active = records.filter(record => !['closed', 'resolved', 'intentional', 'duplicate', 'false-positive'].includes(record.status));
+  const active = records.filter(record => !['resolved', 'intentional', 'duplicate', 'false-positive'].includes(record.status));
   for (const record of active) for (const path of new Set(record.paths || [])) if (known.has(path)) observations[path]++;
   const maximum = (values) => Object.values(values).reduce((max, value) => Math.max(max, value), 1);
   const maxDefects = maximum(defects), maxChurn = maximum(churn), maxReach = maximum(reach), maxObservations = maximum(observations);

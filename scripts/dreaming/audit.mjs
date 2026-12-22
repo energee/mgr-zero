@@ -102,13 +102,20 @@ if (command === 'matrix') {
   const { findings, restricted: totals, observations, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  const labels = write ? feedback({ repo, records: previous.records, gh }) : {};
+  const closed = new Set();
+  const labels = write ? feedback({ repo, records: previous.records, gh, closed }) : {};
   const approved = (env.DREAMING_ISSUE_RULES || '').split(',').map(s => s.trim()).filter(Boolean);
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
   if (write && env.DREAMING_RESOLUTIONS) {
-    reconcile(cwd, result, plan, JSON.parse(env.DREAMING_RESOLUTIONS), repo, number =>
-      JSON.parse(gh('pr', 'view', String(number), '--repo', repo, '--json', 'mergedAt,mergeCommit,closingIssuesReferences')));
+    try {
+      reconcile(cwd, result, plan, JSON.parse(env.DREAMING_RESOLUTIONS), repo, number =>
+        JSON.parse(gh('pr', 'view', String(number), '--repo', repo, '--json', 'mergedAt,mergeCommit,closingIssuesReferences')), closed);
+    } catch (error) {
+      // Review input is independent of audit evidence. Save the audit and fail the job.
+      console.error('Resolution batch rejected:', error instanceof SyntaxError ? 'invalid JSON' : error.message);
+      process.exitCode = 1;
+    }
   }
   if (write) result.state.runNumber = runNumber;
   if (rotation.production) result.state.production = rotation.production;

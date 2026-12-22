@@ -258,6 +258,18 @@ describe("dreaming explicit issue feedback", () => {
     expect(feedback({ repo, records, gh })).toEqual({ f8: "reported" });
   });
 
+  it("keeps recurrence evidence despite stale labels and reports closure separately from confirmation", () => {
+    const gh = client({ issues: [
+      { number: 7, state: "CLOSED", labels: confirmed },
+      { number: 8, state: "CLOSED", labels: [{ name: "dreaming: resolved" }] },
+      { number: 9, state: "CLOSED" },
+    ] });
+    const closed = new Set<number>();
+    const records = [{ issue: 7, id: "fix" }, { issue: 8, id: "a", status: "regressed" }, { issue: 9, id: "b", status: "regressed" }];
+    expect(feedback({ repo, records, gh, closed })).toEqual({ fix: "confirmed" });
+    expect(closed).toEqual(new Set([7, 8, 9]));
+  });
+
   it("fetches feedback in one list call for multiple linked issues", () => {
     const gh = client({ issues: [
       { number: 7, state: "OPEN", labels: [{ name: "dreaming: confirmed" }] },
