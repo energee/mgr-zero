@@ -98,6 +98,6 @@ export function toPickViewProps({ order, lines, locations, backHref, sourceOnHan
     title: `Pick · ${source}`,
     subtitle: `${order.customers?.name ?? "Taproom transfer"}${order.requested_ship_date ? ` · ships ${formatDate(order.requested_ship_date)}` : ""}`,
     lines: views,
-    reason: submitReason(views.some((l) => l.error) ? ["a count from 0 to the ordered quantity on every line"] : []),
+    reason: submitReason(views.some((l) => l.error) ? ["a count from 0 to the ordered quantity (at most two decimals) on every line"] : []),
   };
 }

@@ -52,7 +52,7 @@ export function newTransferReason(i: { fromId: string; toId: string; fromBinId: 
   if (!i.toId) missing.push("a To location");
   else if (i.toId === i.fromId) missing.push("a To location other than the From location");
   else if (!i.toBinId) missing.push("a To location that has a bin");
-  if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) missing.push("a SKU with a quantity above zero on each line");
+  if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) missing.push("a SKU with a quantity above zero (at most two decimals) on each line");
   return submitReason(missing);
 }
 

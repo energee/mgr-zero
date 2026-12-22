@@ -191,6 +191,8 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
   // model's setup step instead (#997). Its link, if any, comes from the caller.
   const mapped = Boolean(model.selectedLocationId);
   const packaged = model.packaged ?? [];
+  const unpublishedPackages = packaged.filter(row => !row.publishes);
+  const packageRow = (row: (typeof packaged)[number]) => <div key={row.key}>{E.row(row.label, row.detail, "", row.publishes ? "ok" : "w")}</div>;
   const mappingRow = (row: PosVariationRow) => {
     const key = `${row.externalItemId}:${row.externalVariationId}`;
     return <VariationMappingRow key={`${key}:${row.target}`} row={row} targets={targets} busy={busy} saving={busy && savingKey === key} onSave={onMap} />;
@@ -215,7 +217,12 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
     </details>}
     {packaged.length > 0 && <>
       {E.ttl("Packages")}
-      {packaged.map(row => <div key={row.key}>{E.row(row.label, row.detail, "", row.publishes ? "ok" : "w")}</div>)}
+      {packaged.filter(row => row.publishes).map(packageRow)}
+      {/* Every active case SKU is here, stocked or not, so these collapse as the pours do. */}
+      {unpublishedPackages.length > 0 && <details className="rounded border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{unpublishedPackages.length} without a price or stock</summary>
+        <div className="mt-3">{unpublishedPackages.map(packageRow)}</div>
+      </details>}
     </>}
     {model.binName && <Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>}
     {notice}

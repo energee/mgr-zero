@@ -48,9 +48,9 @@ it.each([
   expect(event.stopPropagation).toHaveBeenCalledOnce();
   // Save draft names what is still needed at once; the line's own field error
   // waits until the user leaves its quantity (#1121, #1122; tests/form-feedback.test.ts).
-  expect(view.props.reason).toBe("Still needed: a SKU with a quantity above zero on each line.");
+  expect(view.props.reason).toBe("Still needed: a SKU with a quantity above zero (at most two decimals) on each line.");
   const html = renderToStaticMarkup(view);
-  const reasonId = html.match(/<p id="([^"]+)"[^>]*>Still needed: a SKU with a quantity above zero on each line\.<\/p>/)?.[1];
+  const reasonId = html.match(/<p id="([^"]+)"[^>]*>Still needed: a SKU with a quantity above zero \(at most two decimals\) on each line\.<\/p>/)?.[1];
   expect(reasonId).toBeTruthy();
   expect(html).toMatch(new RegExp(`<button[^>]*type="submit"[^>]*disabled=""[^>]*aria-describedby="${reasonId}"`));
 });
@@ -58,7 +58,7 @@ it.each([
 it("asks to complete the only row without offering nonexistent clearing or Remove actions", () => {
   const view = render([{ skuId: "sku-1", qty: "" }]).props.children;
   const html = renderToStaticMarkup(view);
-  expect(html).toContain("Still needed: a SKU with a quantity above zero on each line.");
+  expect(html).toContain("Still needed: a SKU with a quantity above zero (at most two decimals) on each line.");
   expect(html).not.toContain('clear the line');
   expect(html).not.toContain('remove the line');
   expect(html).not.toContain(">Remove<");

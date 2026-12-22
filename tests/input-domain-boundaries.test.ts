@@ -25,10 +25,15 @@ describe("typed decimal notation", () => {
     expect(waterPpmError(value)).toBeDefined();
   });
 
-  it.each(["0.5", "1.5", "12.345", ".25", "1."])("preserves legal ordinary fractional input %s", value => {
+  it.each(["0.5", "1.5", "12.34", ".25", "1."])("preserves legal ordinary fractional input %s", value => {
     expect(isNumber(value)).toBe(true);
     expect(isCompleteLine({ skuId: "sku", qty: value })).toBe(true);
     expect(orderLineError({ skuId: "sku", qty: value }, 0, 1)).toEqual({});
+  });
+
+  it("reads a third decimal as a number, but not as an order quantity", () => {
+    expect(isNumber("12.345")).toBe(true);
+    expect(isCompleteLine({ skuId: "sku", qty: "12.345" })).toBe(false);
   });
 
   it("uses the actual order-line numeric(12,2) storage bound", () => {
