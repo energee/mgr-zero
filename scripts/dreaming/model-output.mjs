@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { effort, model } from './catalog.mjs';
 import { citations } from './citations.mjs';
 import { outcomes } from './gates.mjs';
 
@@ -46,5 +47,6 @@ const verdicts = array(object({
   sensitive,
 }));
 
+console.log(`reviewer=--model ${model} --effort ${effort}`);
 console.log(`investigation=${JSON.stringify(object({ ...envelope, findings }))}`);
 console.log(`verification=${JSON.stringify(object({ ...envelope, verdicts }))}`);

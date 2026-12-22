@@ -7,6 +7,7 @@ import { parse } from "yaml";
 import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
 import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
+import { effort, model } from "../scripts/dreaming/catalog.mjs";
 import { rollingDetection, summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
 import { scenarios, snapshot } from "../scripts/dreaming/corpus.mjs";
@@ -500,6 +501,15 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     save("verification.json", { ...envelope, inspected: [], verdicts: [verdict] });
     expect(() => run("node", script, "bundle")).toThrow(/did not inspect/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+it("runs every reviewer on the recorded model and effort, never a moving alias", () => {
+  const source = readFileSync("scripts/dreaming/review/action.yml", "utf8");
+  const calls = parse(source).runs.steps.filter((step: { uses?: string }) => step.uses?.includes("claude-code-action"));
+  expect(calls).toHaveLength(2);
+  for (const call of calls) expect(call.with.claude_args).toMatch(/^\$\{\{ steps\.schema\.outputs\.reviewer \}\} /);
+  const output = execFileSync(process.execPath, ["scripts/dreaming/model-output.mjs"], { encoding: "utf8" });
+  expect(output).toContain(`reviewer=--model ${model} --effort ${effort}\n`);
+  expect(model).toMatch(/^claude-[a-z]+-\d/);
 });
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));
