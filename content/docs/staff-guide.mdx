@@ -98,7 +98,7 @@ Forms tell you what they need. On New order, Ship order, Complete transfer, New 
 
 If stock cannot load after you choose a location in **Record movement** or **Repack**, the form shows the failure message without a technical error prefix. If no message is available, it says **The request did not finish. Try again.**
 
-Quantity corrections sit directly below the quantity control, not under a neighbouring SKU. Order and transfer quantities must be above zero; fractional quantities are allowed, with at most two decimal places. **Planned barrels** accepts fractional barrels and stores three decimal places. A value below 0.0005 would store as zero, so it is marked at the field and keeps **Schedule batch** unavailable. **Set taproom par** and **Set standing allocation** allow zero or a positive fractional quantity; **Packages to repack** must be above zero. These quantities store two decimal places. PO lines keep visible **Quantity** and **Unit cost ($)** labels, with each correction under its own control; material quantities may be fractional and costs cannot be negative.
+Quantity corrections sit directly below the quantity control, not under a neighbouring SKU. Order and transfer quantities must be above zero and whole, unless an Admin [allows fractional quantities](#fractional-quantities). **Planned barrels** accepts fractional barrels and stores three decimal places. A value below 0.0005 would store as zero, so it is marked at the field and keeps **Schedule batch** unavailable. **Set taproom par** and **Set standing allocation** allow zero or a positive fractional quantity; **Packages to repack** must be above zero. These quantities store two decimal places. PO lines keep visible **Quantity** and **Unit cost ($)** labels, with each correction under its own control; material quantities may be fractional and costs cannot be negative.
 
 Other fields give their own corrections after you leave them. Brand **ABV %** accepts 0–99.99, including 5.55, and stores two decimal places. Price-group **Position** uses whole numbers from 1 to 2,147,483,647; **Cost ceiling** cannot be negative and dollar amounts round to cents. A vendor's optional **Email** and an invited staff member's or portal user's required **Email** must be valid email addresses, with at most 64 characters before the @ and 254 in total. Vendor **Lead time** uses whole business days, from 0 to 2,147,483,647. Water-profile **pH** must be between 0 and 14. Correct invalid entries before saving.
 
@@ -622,7 +622,7 @@ An order can become `cancelled` any time before shipping. The Orders screen list
 
 Orders list actions follow your role. Sales and Admin see **Finish** on drafts and **Confirm** on submitted orders. Warehouse and Admin see **Pick**, **Ship** (**Complete transfer** for a taproom transfer), and **Put back**. Each verb opens the page that does that step: Confirm opens the review, Pick the Pick page, Ship the Ship page, and Put back the restock page. The Pick sheet and Today rows open the same pages. An order with no action for your role, and every shipped or cancelled order with no beer to put back, has no button: select its order number to open it.
 
-Order-line quantities must be above zero and no greater than 9,999,999,999.99; editing a draft requires at least 0.01. Fractions are allowed, with at most two decimal places; a third is marked under the quantity and must be corrected before saving. Pick and short-pick counts follow the same limit.
+Order-line quantities must be above zero and no greater than 9,999,999,999.99; editing a draft requires at least 0.01. Quantities are whole units unless an Admin [allows fractional quantities](#fractional-quantities). A third decimal place is always marked under the quantity and must be corrected before saving. Pick and short-pick counts follow the same rules.
 
 ### Create an order
 
@@ -1749,6 +1749,17 @@ Changing vendors updates items still assigned to the old vendor. **None** clears
 ### Portal fulfillment warehouse [#portal-fulfillment-warehouse]
 
 In **Settings**, under **Wholesale fulfillment**, Admin can see the current **Portal fulfillment warehouse** and pick a different warehouse directly in Settings; the pick saves at once. A staff **New order** also starts **Source location** on it when the brewery has several locations. Only locations whose **Uses** include **Warehouse** are offered. Until you choose one, the picker reads **Choose warehouse**. If no location is a warehouse, the picker says so. Follow **Edit locations**, add **Warehouse** to a location's **Uses**, then come back and choose it. If the saved warehouse later loses its **Warehouse** use, the picker starts empty again. This source is used for new portal orders; other brewery settings do not change it.
+
+### Fractional quantities [#fractional-quantities]
+
+**Allow fractional quantities** on Settings, under **Sales and fulfillment**, is for Admin. It starts off, and flipping it saves at once.
+
+| Setting | Orders, picks, short picks and shipments |
+| --- | --- |
+| Off | Whole units only. Saving a fraction is refused with a message that names the SKU. |
+| On | Cases and other packages take up to two decimal places, such as **2.5**. |
+
+Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved. You can still adjust, pick and ship a confirmed order at the fraction it has. A draft needs whole quantities the next time you save it.
 
 ### Pallet settings [#pallet-settings]
 

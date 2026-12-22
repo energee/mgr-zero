@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConfirmDeliveryView } from "@/components/mgr/views/confirm-delivery";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
-import { DB, admin, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, priceSku, sql } from "./helpers";
+import { DB, admin, allowFractionalOrders, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, priceSku, sql } from "./helpers";
 import { runCommand, type StaffRole } from "@/lib/commands/registry";
 import type { TodayItem } from "@/lib/commands/today";
 import type { WorkRow } from "@/lib/commands/landings";
@@ -22,6 +22,7 @@ let exportCustomerId: string;
 
 beforeAll(async () => {
   b = await makeBrewery();
+  allowFractionalOrders(b.id);
   adminCtx = await makeStaffCtx(b.id, "admin");
   ({ id: whId, binId: whBinId } = await seedLocation(b.id));
   ({ id: storageId, binId: storageBinId } = await seedLocation(b.id, { name: "Storage", uses: ["storage"] }));

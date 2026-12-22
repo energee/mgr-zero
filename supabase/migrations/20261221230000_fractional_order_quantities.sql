@@ -1,0 +1,70 @@
+-- Orders take whole units unless an Admin allows fractions in Settings (owner
+-- decision 2026-12-21). Kegs are always whole. The customer portal already takes
+-- whole units only.
+alter table public.breweries add column fractional_order_quantities boolean not null default false;
+
+create function public.set_fractional_order_quantities(p_brewery uuid, p_enabled boolean, p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_replay jsonb;
+begin
+  perform private.assert_staff(p_brewery, array['admin']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'set_fractional_order_quantities', p_request_id,
+    jsonb_build_object('brewery', p_brewery, 'enabled', p_enabled));
+  if v_replay is not null then return v_replay; end if;
+  update public.breweries set fractional_order_quantities = p_enabled where id = p_brewery;
+  return private.complete_command_request(p_request_id, jsonb_build_object('enabled', p_enabled));
+end $$;
+revoke all on function public.set_fractional_order_quantities(uuid, boolean, uuid) from public, anon, authenticated, service_role;
+grant execute on function public.set_fractional_order_quantities(uuid, boolean, uuid) to authenticated;
+
+-- Refuses a fraction the brewery does not allow. p_known is the quantity the
+-- line already has: a fraction equal to it passes, so an order saved before the
+-- setting was turned off can still be adjusted, picked and shipped.
+create function private.assert_whole_order_qty(p_sku uuid, p_qty numeric, p_known numeric) returns void
+language plpgsql set search_path = '' as $$
+declare v_sku record;
+begin
+  if p_qty is null or p_qty = trunc(p_qty) or p_qty = p_known then return; end if;
+  select s.name, f.package_type = 'keg' as is_keg, b.fractional_order_quantities as allowed into v_sku
+  from public.skus s
+  join public.formats f on f.id = s.format_id and f.brewery_id = s.brewery_id
+  join public.breweries b on b.id = s.brewery_id
+  where s.id = p_sku;
+  if v_sku.is_keg then raise exception '%: enter whole kegs.', v_sku.name; end if;
+  if not v_sku.allowed then
+    raise exception '%: enter whole units. An Admin can allow fractional quantities in Settings.', v_sku.name;
+  end if;
+end $$;
+revoke all on function private.assert_whole_order_qty(uuid, numeric, numeric) from public, anon, authenticated, service_role;
+-- Only service_role writes order_lines directly; everyone else goes through the definer commands.
+grant execute on function private.assert_whole_order_qty(uuid, numeric, numeric) to service_role;
+
+-- Every ordered and shipped quantity passes through here, whichever command
+-- writes it. qty_picked is not checked here, because restoring staged beer
+-- writes counts that were already accepted; record_pick checks it below.
+create function private.check_order_line_whole() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- Imported history is inserted as already shipped and keeps what was sold.
+  if tg_op = 'INSERT' and exists (select 1 from public.orders where id = new.order_id and status = 'shipped') then return new; end if;
+  -- An adjustment inserts over the existing line, so its quantity is read from
+  -- the table rather than from OLD.
+  perform private.assert_whole_order_qty(new.sku_id, new.qty_ordered,
+    (select qty_ordered from public.order_lines where order_id = new.order_id and sku_id = new.sku_id));
+  perform private.assert_whole_order_qty(new.sku_id, new.qty_shipped, new.qty_picked);
+  return new;
+end $$;
+revoke all on function private.check_order_line_whole() from public, anon, authenticated, service_role;
+create trigger order_lines_whole_qty before insert or update of qty_ordered, qty_shipped on public.order_lines
+  for each row execute function private.check_order_line_whole();
+
+do $$
+declare
+  definition text := pg_get_functiondef('private.record_pick_impl(uuid,jsonb)'::regprocedure);
+  old_text text := $old$    update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$old$;
+  new_text text := $new$    perform private.assert_whole_order_qty((select sku_id from public.order_lines where id = pk.line_id), pk.qty, v_ordered);
+    update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$new$;
+begin
+  if position(old_text in definition) = 0 then raise exception 'record_pick quantity patch did not match'; end if;
+  execute replace(definition, old_text, new_text);
+end $$;
