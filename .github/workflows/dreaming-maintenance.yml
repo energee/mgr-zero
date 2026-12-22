@@ -17,6 +17,9 @@ on:
       rule:
         description: 'Optional single rule, e.g. REG-001'
         type: string
+      resolutions:
+        description: 'Reviewed public fixes only: JSON with the checked head and finding IDs mapped to merged PR numbers'
+        type: string
 
 concurrency:
   group: dreaming-maintenance
@@ -242,6 +245,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,6 +270,7 @@ jobs:
           AUDIT_RULE: ${{ inputs.rule }}
           DREAMING_ISSUE_RULES: ${{ vars.DREAMING_ISSUE_RULES }}
           DREAMING_ACK_RUN: ${{ vars.DREAMING_ACK_RUN }}
+          DREAMING_RESOLUTIONS: ${{ inputs.resolutions }}
         run: node scripts/dreaming/audit.mjs publish "$RUNNER_TEMP/review" >> "$GITHUB_STEP_SUMMARY"
 
   calibration:
