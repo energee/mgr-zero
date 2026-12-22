@@ -17,14 +17,14 @@ end $$;
 revoke all on function public.set_fractional_order_quantities(uuid, boolean, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.set_fractional_order_quantities(uuid, boolean, uuid) to authenticated;
 
--- Refuses a fraction the brewery does not allow. p_known is the quantity the
--- line already has: a fraction equal to it passes, so an order saved before the
--- setting was turned off can still be adjusted, picked and shipped.
-create function private.assert_whole_order_qty(p_sku uuid, p_qty numeric, p_known numeric) returns void
+-- Refuses a fraction the brewery does not allow. p_known holds the quantities the
+-- line already has: a fraction equal to one of them passes, so an order saved
+-- before the setting was turned off can still be adjusted, picked and shipped.
+create function private.assert_whole_order_qty(p_sku uuid, p_qty numeric, p_known numeric[]) returns void
 language plpgsql set search_path = '' as $$
 declare v_sku record;
 begin
-  if p_qty is null or p_qty = trunc(p_qty) or p_qty = p_known then return; end if;
+  if p_qty is null or p_qty = trunc(p_qty) or p_qty = any(p_known) then return; end if;
   select s.name, f.package_type = 'keg' as is_keg, b.fractional_order_quantities as allowed into v_sku
   from public.skus s
   join public.formats f on f.id = s.format_id and f.brewery_id = s.brewery_id
@@ -35,9 +35,9 @@ begin
     raise exception '%: enter whole units. An Admin can allow fractional quantities in Settings.', v_sku.name;
   end if;
 end $$;
-revoke all on function private.assert_whole_order_qty(uuid, numeric, numeric) from public, anon, authenticated, service_role;
+revoke all on function private.assert_whole_order_qty(uuid, numeric, numeric[]) from public, anon, authenticated, service_role;
 -- Only service_role writes order_lines directly; everyone else goes through the definer commands.
-grant execute on function private.assert_whole_order_qty(uuid, numeric, numeric) to service_role;
+grant execute on function private.assert_whole_order_qty(uuid, numeric, numeric[]) to service_role;
 
 -- Every ordered and shipped quantity passes through here, whichever command
 -- writes it. qty_picked is not checked here, because restoring staged beer
@@ -45,13 +45,17 @@ grant execute on function private.assert_whole_order_qty(uuid, numeric, numeric)
 create function private.check_order_line_whole() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  -- Imported history is inserted as already shipped and keeps what was sold.
-  if tg_op = 'INSERT' and exists (select 1 from public.orders where id = new.order_id and status = 'shipped') then return new; end if;
+  if tg_op = 'INSERT' and (
+    -- Imported history is inserted as already shipped and keeps what was sold.
+    exists (select 1 from public.orders where id = new.order_id and status = 'shipped')
+    -- A reorder of refused beer owes exactly what was refused (set below).
+    or current_setting('mgr.reordering_refused', true) = 'on'
+  ) then return new; end if;
   -- An adjustment inserts over the existing line, so its quantity is read from
   -- the table rather than from OLD.
   perform private.assert_whole_order_qty(new.sku_id, new.qty_ordered,
-    (select qty_ordered from public.order_lines where order_id = new.order_id and sku_id = new.sku_id));
-  perform private.assert_whole_order_qty(new.sku_id, new.qty_shipped, new.qty_picked);
+    (select array[qty_ordered, qty_picked] from public.order_lines where order_id = new.order_id and sku_id = new.sku_id));
+  perform private.assert_whole_order_qty(new.sku_id, new.qty_shipped, array[new.qty_picked]);
   return new;
 end $$;
 revoke all on function private.check_order_line_whole() from public, anon, authenticated, service_role;
@@ -62,9 +66,23 @@ do $$
 declare
   definition text := pg_get_functiondef('private.record_pick_impl(uuid,jsonb)'::regprocedure);
   old_text text := $old$    update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$old$;
-  new_text text := $new$    perform private.assert_whole_order_qty((select sku_id from public.order_lines where id = pk.line_id), pk.qty, v_ordered);
+  new_text text := $new$    perform private.assert_whole_order_qty(sku_id, pk.qty, array[qty_ordered, qty_picked])
+      from public.order_lines where id = pk.line_id;
     update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$new$;
 begin
   if position(old_text in definition) = 0 then raise exception 'record_pick quantity patch did not match'; end if;
   execute replace(definition, old_text, new_text);
+end $$;
+
+-- The flag lasts only while the draft's lines are inserted.
+do $$
+declare
+  definition text := pg_get_functiondef('public.reorder_refused_delivery(uuid,uuid)'::regprocedure);
+  old_text text := $old$  result := private.create_order_impl(o.brewery_id,o.kind,o.customer_id,o.ship_to_id,o.from_location_id,
+    o.to_location_id,null,o.po_number,o.note,lines,o.pickup);$old$;
+begin
+  if position(old_text in definition) = 0 then raise exception 'reorder patch did not match'; end if;
+  execute replace(definition, old_text, $new$  perform set_config('mgr.reordering_refused', 'on', true);
+$new$ || old_text || $new$
+  perform set_config('mgr.reordering_refused', 'off', true);$new$);
 end $$;
