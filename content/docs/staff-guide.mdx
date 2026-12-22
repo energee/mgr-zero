@@ -98,6 +98,8 @@ Forms tell you what they need. On New order, Ship order, Complete transfer, New 
 
 If stock cannot load after you choose a location in **Record movement** or **Repack**, the form shows the failure message without a technical error prefix. If no message is available, it says **The request did not finish. Try again.**
 
+While a movement is sending, Close, Escape and clicking outside don't close **Record movement**, so a refusal stays in view. Your browser's Back button still leaves it.
+
 Quantity corrections sit directly below the quantity control, not under a neighbouring SKU. Order and transfer quantities must be above zero; fractional quantities are allowed, with at most two decimal places. **Planned barrels** accepts fractional barrels and stores three decimal places. A value below 0.0005 would store as zero, so it is marked at the field and keeps **Schedule batch** unavailable. **Set taproom par** and **Set standing allocation** allow zero or a positive fractional quantity; **Packages to repack** must be above zero. These quantities store two decimal places. PO lines keep visible **Quantity** and **Unit cost ($)** labels, with each correction under its own control; material quantities may be fractional and costs cannot be negative.
 
 Other fields give their own corrections after you leave them. Brand **ABV %** accepts 0–99.99, including 5.55, and stores two decimal places. Price-group **Position** uses whole numbers from 1 to 2,147,483,647; **Cost ceiling** cannot be negative and dollar amounts round to cents. A vendor's optional **Email** and an invited staff member's or portal user's required **Email** must be valid email addresses, with at most 64 characters before the @ and 254 in total. Vendor **Lead time** uses whole business days, from 0 to 2,147,483,647. Water-profile **pH** must be between 0 and 14. Correct invalid entries before saving.
@@ -382,7 +384,17 @@ The price group's pours are listed under the packaged formats, each with its ser
 
 **Orderable from stock** on **Edit SKU** is on by default: portal buyers can order the SKU from packaged stock. Switch it off to keep the SKU's stock off the portal without deactivating it; staff orders are unchanged, and a [release](#releases) still offers it to buyers.
 
-An active packaged SKU appears in wholesale ordering when the beer's price group has a price for the buyer's [sale channel](#pricing) and either **Orderable from stock** is on or an open [release](#releases) is available to that buyer. Planned-batch releases appear on **Pre-order**. Eligible packages are grouped under the beer name, with its alias muted under it. Buyers do not see warehouse counts. Set a [Portal fulfillment warehouse](#portal-fulfillment-warehouse) before buyers can submit orders.
+A package appears on a buyer's wholesale Shop, under **Order now**, when all of these are true:
+
+- The SKU is active.
+- It has a price on the buyer's [sale channel](#pricing) for the beer's price group and package format.
+- **Orderable from stock** is on, or the SKU has an open [release](#releases) from packaged stock that the buyer can see. A customer's **Release delay** can hold back a new release.
+
+An active, priced package with an open release from a planned batch that the buyer can see is listed under **Pre-order**, even with **Orderable from stock** off.
+
+Buyers can't save or submit new orders until a [portal fulfillment warehouse](#portal-fulfillment-warehouse) is set.
+
+Shop groups packages under the beer name, with any alias muted under it. Buyers don't see warehouse counts.
 
 **Batch package share (%)** on **Edit SKU** is the share of a batch's beer volume normally packaged into this SKU. Create the SKU first, then edit it to set a percentage above 0 and at most 100. A share outside that range is named under the field once you leave it, and **Save SKU** stays unavailable with a *Still needed* line. All package shares for one brand, including inactive SKUs, must total no more than 100%; they need not use the whole batch. Leave the field blank to remove its projection. Only active SKUs with a share create projected demand on [Planning](#purchasing).
 
@@ -745,6 +757,8 @@ An empty **Draft** filter says **No draft orders**, or **No draft orders for** f
 Admin and Sales also see a separate **Cost and margin** section on a shipped order, below the keg charges and apart from the price summary: what the beer it shipped cost, and the margin on it. Cost is the per-package cost frozen when each shipped lot was packaged (see [Inventory](#inventory)); beer that came back through a credit memo or a checked-in refusal is taken out of both cost and revenue. Revenue is the shipped quantity at the order line prices, rounded to cents for each SKU before adding the lines, so an order whose invoice is deferred to delivery already shows its margin. Margin is a percent of that revenue. A shipped unit with no cost (opening-balance stock, historical runs, or a lot with no receipt cost) is counted but not priced: the line then reads *N units without cost, margin withheld*, and the cost shown is only the costed part. Warehouse does not see the line.
 
 Shipping asks for each line's actual **source bin and lot**. When exactly one recorded bin and lot holds a line's whole picked quantity, the page starts with that source filled in; a transfer with only one destination bin also starts with that bin chosen. Check it, and change it if the beer came from somewhere else. Otherwise select **Add source** for every bin/lot used. Each new source quantity starts at what the line still needs: the edited shipped quantity minus its other sources. Choose the actual bin and lot, then adjust the source quantity if needed. The sources must sum to the shipped quantity, with each bin and lot chosen only once; zero lines have no sources. **Ship order** stays disabled until each source has a bin and lot and a positive quantity. The reason beside the button names what to complete, or shows both the current source total and the shipped quantity to match. A line with no recorded stock in any bin at the ship-from location says so, instead of asking for a source it cannot offer. Untracked legacy stock is labeled explicitly. A selected source must have enough stock when the shipment commits. An internal transfer also requires its destination bin before **Complete transfer** becomes available and preserves the same lot on both legs. Shipping keeps one invoice line per order line even when several sources supplied it. On-delivery shipping moves the beer once; delivery confirmation creates only the invoice.
+
+Before you ship or complete a transfer, the page lists the beer volume each line removes. A line whose format has no beer volume yet shows no figure.
 
 After shipping, the confirmation shows the recorded quantities and links to the invoice when one exists. For **On delivery** orders, the invoice is deferred until delivery. Once issued, it appears here marked **invoiced at delivery**. Refreshing the page keeps the recorded confirmation.
 
