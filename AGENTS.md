@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Multi-tenant brewery operations SaaS: Next.js App Router + Supabase (Postgres,
 Auth, RLS). Pre-release: hosted Supabase and Vercel projects exist, but the
-release is not signed off (`docs/operations/release-readiness-2026-09-18.md`).
+release is not signed off (`docs/operations/pilot-gate-status.md`).
 Any deploy or hosted-infra change is ask-first (Authority below). Read this
 file, then follow the routes below just in time — don't preload everything.
 
