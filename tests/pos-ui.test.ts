@@ -120,6 +120,8 @@ describe("POS UI truth", () => {
     expect(menu).toContain("Hazy · Four Pack");
     expect(menu).toContain("$16.00 · 12 in stock");
     expect(menu).toContain("No price · 0 in stock");
+    expect(menu).toMatch(/<details[^>]*>\s*<summary[^>]*>1 without a price or stock<\/summary>[\s\S]*Pils · Four Pack[\s\S]*<\/details>/);
+    expect(menu.indexOf("Hazy · Four Pack")).toBeLessThan(menu.indexOf("<details"));
     // A menu with only packages still has something to publish.
     expect(menu).not.toMatch(/<button[^>]*disabled=""[^>]*>Publish changes/);
   });

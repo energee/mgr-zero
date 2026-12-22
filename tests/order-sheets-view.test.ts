@@ -150,7 +150,7 @@ describe("Pick view", () => {
       const model = counted(count);
       expect(model.lines[0].error, count).toBe(count === "1e1" ? numberNotationError(count) : "Enter a count from 0 to 5.");
       expect(model.lines[0].tone, count).not.toBe("w");
-      expect(model.reason, count).toBe("Still needed: a count from 0 to the ordered quantity on every line.");
+      expect(model.reason, count).toBe("Still needed: a count from 0 to the ordered quantity (at most two decimals) on every line.");
     }
     expect(counted("1.999").lines[0].error).toBe("Enter at most two decimal places.");
     for (const count of ["0", "5"]) {
@@ -163,7 +163,7 @@ describe("Pick view", () => {
   it("draws the count error under the field and the reason beside a disabled Done picking (#1484)", () => {
     const markup = html(createElement(PickView, { model: counted("-1"), quantities: { [hazy.id]: "-1" }, onQuantity: () => {} }));
     expect(markup).toContain("Enter a count from 0 to 5.");
-    expect(markup).toContain("Still needed: a count from 0 to the ordered quantity on every line.");
+    expect(markup).toContain("Still needed: a count from 0 to the ordered quantity (at most two decimals) on every line.");
     expect(markup).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
     expect(markup).not.toContain(">Short<");
   });
