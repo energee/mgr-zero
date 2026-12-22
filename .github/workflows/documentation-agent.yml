@@ -591,12 +591,25 @@ jobs:
         env: *accuracy
         run: bun scripts/guide-accuracy.ts retry 2
 
+      # Removing a passage can break a link from one that stays. Runner output may
+      # quote the guide, so keep it out of the log.
+      - name: Recheck the guide without held-back changes
+        if: hashFiles('guide-held-back.md') != ''
+        run: |
+          if ! { bunx vitest run --config vitest.mdx.config.mts tests/mdx-safety.test.ts &&
+            bunx vitest run --project pure tests/docs.test.ts tests/guide-anchors.test.ts; } > "$RUNNER_TEMP/held-back.log" 2>&1; then
+            echo '::error::The guide fails validation without its held-back changes. No patch published.'
+            exit 1
+          fi
+
       - name: Save the updated guide
         if: steps.validate.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: customer-guide
-          path: customer-guide.patch
+          path: |
+            customer-guide.patch
+            guide-held-back.md
           if-no-files-found: error
 
       - name: Retain encrypted unresolved guide claims
@@ -714,6 +727,9 @@ jobs:
           extra=$(git diff --name-only HEAD^ HEAD | grep -v '^content/docs/' | sed 's/.*/- `&`/' || true)
           if [ -n "$extra" ]; then
             body=$(printf '%s\n\n**Also edits, to integrate newly added docs:**\n%s' "$body" "$extra")
+          fi
+          if [ -f guide-held-back.md ]; then
+            body=$(printf '%s\n\n%s' "$body" "$(cat guide-held-back.md)")
           fi
           if [ -n "$open_pr" ]; then
             gh pr edit "$open_pr" --base dev --title "docs: refresh customer field manual" --body "$body"
