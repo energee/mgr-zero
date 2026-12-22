@@ -38,7 +38,8 @@ if [ "$operation" = prepare ]; then
     # Daily triage can still review a ticket against dev and save a validated
     # artifact. Detect conflicts before applying any part of the pending PR.
     if [ "${DAILY:-false}" = true ]; then
-      git merge-tree --write-tree HEAD "$sha" >/dev/null || {
+      # Match the path-based patch below: a moved page is a delete/edit conflict.
+      git merge-tree --write-tree -X no-renames HEAD "$sha" >/dev/null || {
         status=$?
         [ "$status" = 1 ] || exit "$status"
         message="Pending documentation PR #${open%%:*} conflicts with dev. Daily triage will use dev and save any validated correction as an artifact only. Resolve the PR conflict before publishing."

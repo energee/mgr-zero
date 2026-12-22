@@ -2182,13 +2182,15 @@ describe("documentation agent workflow", () => {
   });
 
   it.each([
-    ["documentation-agent", "documentation/user-guide", guides[1], guides[2]],
-    ["http-api-agent", "docs/http-api", "content/docs/api/orders.mdx", "content/docs/api/team.mdx"],
-  ])("%s keeps daily triage on clean dev without publishing over a conflicting PR", (file, branch, path, other) => {
+    ["documentation-agent", "edit", "documentation/user-guide", guides[1], guides[2]],
+    ["documentation-agent", "rename", "documentation/user-guide", "docs/setup.md", guides[2]],
+    ["http-api-agent", "edit", "docs/http-api", "content/docs/api/orders.mdx", "content/docs/api/team.mdx"],
+  ])("%s keeps daily triage on clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
     const root = mkdtempSync(join(tmpdir(), "docs-conflict-"));
     try {
       const repo = join(root, "repo");
       mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+      mkdirSync(join(repo, "docs"));
       git(repo, "init", "-b", "dev");
       git(repo, "config", "core.hooksPath", "/dev/null");
       git(repo, "config", "user.email", "fixture@example.invalid");
@@ -2230,8 +2232,9 @@ describe("documentation agent workflow", () => {
       expect(publishAfterEdit()).toBe(true);
 
       git(repo, "reset", "--hard", "HEAD");
-      writeFileSync(join(repo, path), "New instructions on dev\n");
-      git(repo, "commit", "-am", "Overlapping correction");
+      if (change === "rename") git(repo, "mv", path, "docs/install.md");
+      else writeFileSync(join(repo, path), "New instructions on dev\n");
+      git(repo, "commit", "-am", "Overlapping change");
       rmSync(output);
       const conflict = prepare("17 11 * * *");
       expect(conflict.status, conflict.stderr).toBe(0);
