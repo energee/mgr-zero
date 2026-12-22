@@ -477,7 +477,7 @@ function testReads({ successful }: Transcript, tests: ReturnType<typeof testImpo
 }
 
 // Only the verifier sees the first answer. A citation retry cannot reverse it.
-type ChallengeDecision = { verdict: "accurate" | "incorrect"; outcomes: string[] };
+type ChallengeDecision = { verdict: "accurate" | "incorrect"; outcomes: string[]; universal: boolean };
 const retryableChallengeGaps = new Set([
   "quote mismatch", "missing source read", "unverified excerpt reference", "missing behavior implementation",
   "test relevance not established", "missing related test assertion",
@@ -534,7 +534,7 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
     const confirmed = new Set(verifiedSources);
     const rendered = new Set<string>();
     const assertions = new Set<string>();
-    const independent = change.missing?.includes(independentCheck);
+    const independent = priorChallenge?.universal ?? change.missing?.includes(independentCheck) ?? false;
     const requireFreshRule = independent || Boolean(change.challenges?.length);
     let freshRule = false;
     for (const [index, source] of sources.entries()) {
@@ -611,22 +611,24 @@ export function accuracyFindings(changes: Change[], transcript: Transcript, test
     if (factsComplete && correction !== undefined && !correction.trim()) throw new ReviewFailure("missing correction");
     if (missing.size) {
       const pendingDecision = factsComplete ? { sources, correction } : undefined;
-      const challenges = row.counterexamples.filter(item => item.outcome === "inconclusive")
-        .map(({ kind, scenario }) => ({ kind, scenario: scenario.trim() }));
-      // Never replay partial or sensitive scenarios. Keep the original gap
-      // on this claim without invalidating independent reviews in the batch.
-      const safe = challenges.every(({ scenario }) => scenario && excerpt(scenario) === scenario);
-      // A matched, conclusive scenario can lack a usable citation. Never retry
-      // a different scenario, an undecided verdict or a test-only gap here.
       const reasons = [...missing];
+      const citationGap = (independent || outcomes) && !priorChallenge && !factsComplete
+        && reasons.every(reason => retryableChallengeGaps.has(reason));
+      // An independent reviewer chooses its own exceptions. Freeze all of them
+      // for a citation repair, not just the first example of each risk.
+      const challenges = row.counterexamples.filter(item => (independent && citationGap) || item.outcome === "inconclusive")
+        .map(({ kind, scenario }) => ({ kind, scenario: scenario.trim() }));
+      const safe = challenges.length > 0 && challenges.every(({ scenario }) => scenario && excerpt(scenario) === scenario);
+      let replay = safe ? challenges : undefined;
       let recite: ChallengeDecision | undefined;
-      if (outcomes && !priorChallenge && !factsComplete && row.verdict !== "incomplete"
-        && reasons.every(reason => retryableChallengeGaps.has(reason))) {
-        recite = { verdict: row.verdict, outcomes };
+      if (citationGap && row.verdict !== "incomplete") {
+        if (outcomes) replay = change.challenges;
+        else if (safe) outcomes = row.counterexamples.map(item => item.outcome);
+        if (outcomes) recite = { verdict: row.verdict, outcomes, universal: independent };
       }
       outstanding.set(id, {
         recite, missing: reasons, checks: [...required], evidence, relatedTests: candidates,
-        challenges: safe && challenges.length ? challenges : undefined,
+        challenges: replay,
         verifiedSources: [...confirmed], verifiedRendering: renderingCount, pendingDecision,
       });
       continue;
@@ -1204,9 +1206,10 @@ export function reviewGuide(plan: Plan, attempt: string, retry: boolean, meter?:
   type Unresolved = Claim & { missing: string[]; relatedTests: TestLead[] };
   const citationRepairs = new Map<number, { claim: Claim; decision: ChallengeDecision }>();
   type Pass = "initial pass" | "citation retry" | "final citation retry"
-    | "counterexample review" | "counterexample citation retry" | typeof independentCheck;
+    | "counterexample review" | "counterexample citation retry" | typeof independentCheck | "universal citation retry";
   function assess(pending: Claim[], pass: Pass) {
-    const challenge = pass === "counterexample review" || pass === "counterexample citation retry";
+    const reciting = pass === "counterexample citation retry" || pass === "universal citation retry";
+    const challenge = pass === "counterexample review" || reciting;
     const final = pass === "final citation retry" || challenge || pass === independentCheck;
     const remaining: Unresolved[] = [];
     const phase = `Guide review round ${Number(attempt) + 1}, ${pass}`;
@@ -1232,7 +1235,7 @@ the actual enforcing rule. Use a fresh Read and cite that rule even if verifiedS
 Report the observed result. Contradiction requires incorrect and a correction. If still uncertain,
 return inconclusive. Recheck all listed risks; never replace the scenario with an easier example.`;
       }
-      const prior = pass === "counterexample citation retry" ? citationRepairs.get(batch[0].id)!.decision : undefined;
+      const prior = reciting ? citationRepairs.get(batch[0].id)!.decision : undefined;
       const repair = prior ? "Fix the listed citations. Read the source again. Copy an exact contiguous quote without line numbers or ellipses, and assess each outstanding test." : "";
       const prompt = process.env.REVIEW_PROMPT! + (final ? `\n${instruction} ${repair} ${focus}\n${testPlan(batch)}` : "");
       const result = reviewBatch(batch, label, reviewSchema(batch), prompt,
@@ -1252,7 +1255,6 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
         if (!gap) continue;
         const { evidence, recite, ...state } = gap;
         const next = { ...change, ...state };
-        if (recite) next.challenges = change.challenges;
         const independent = next.missing.includes(independentCheck);
         // A first reviewer can miss the very exception a test demonstrates.
         // Keep its path, not the prior assessment or instruction to skip it.
@@ -1302,6 +1304,24 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
     pendingTests.set(change.id, { ...change, pendingDecision, relatedTests });
     return false;
   }
+  function reviewExceptions(group: Claim[], kind: "counterexample" | "universal") {
+    if (!group.length) return [];
+    const unresolved = assess(group, kind === "universal" ? independentCheck : "counterexample review");
+    if (citationRepairs.size) {
+      const claims = Array.from(citationRepairs.values(), entry => entry.claim);
+      const gaps = assess(claims, `${kind} citation retry`);
+      citationRepairs.clear();
+      unresolved.push(...gaps);
+      const label = kind === "universal" ? "Universal" : "Counterexample";
+      const recovery = `${label} citation retry: ${claims.length - gaps.length}/${claims.length} changes verified.`;
+      console.log(recovery);
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
+    }
+    const summary = `Guide ${kind} review: ${group.length - unresolved.length}/${group.length} changes verified.`;
+    console.log(summary);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
+    return unresolved.filter(needsFacts);
+  }
   const pending = retry ? changes.filter(needsCitations) : changes;
   let remaining = pending.length ? assess(pending, retry ? "citation retry" : "initial pass") : [];
   if (retry) {
@@ -1314,28 +1334,8 @@ return inconclusive. Recheck all listed risks; never replace the scenario with a
       remaining = remaining.filter(needsCitations);
     }
     remaining.push(...withheld);
-    if (challenges.length) {
-      const unresolved = assess(challenges, "counterexample review");
-      if (citationRepairs.size) {
-        const claims = Array.from(citationRepairs.values(), entry => entry.claim);
-        const gaps = assess(claims, "counterexample citation retry");
-        unresolved.push(...gaps);
-        const recovery = `Counterexample citation retry: ${claims.length - gaps.length}/${claims.length} changes verified.`;
-        console.log(recovery);
-        appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${recovery}\n\n`);
-      }
-      remaining.push(...unresolved.filter(needsFacts));
-      const summary = `Guide counterexample review: ${challenges.length - unresolved.length}/${challenges.length} changes verified.`;
-      console.log(summary);
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
-    }
-    if (universals.length) {
-      const unresolved = assess(universals, independentCheck);
-      remaining.push(...unresolved.filter(needsFacts));
-      const summary = `Guide universal review: ${universals.length - unresolved.length}/${universals.length} changes verified.`;
-      console.log(summary);
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${summary}\n\n`);
-    }
+    remaining.push(...reviewExceptions(challenges, "counterexample"));
+    remaining.push(...reviewExceptions(universals, "universal"));
     if (pendingTests.size) {
       // A test refuting the draft corroborates a rejection, not an approval.
       // Reconcile only after the blind reviewer has supplied its own evidence.
