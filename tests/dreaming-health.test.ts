@@ -97,6 +97,17 @@ it('separates current-blob coverage, paired confirmations, linked issues and sco
   expect(text).not.toContain('NaN');
 });
 
+it('distinguishes verified records from distinct fixing PRs and label-only decisions', () => {
+  const resolution = { head: run.head, date: run.date, prs: [72] };
+  const row = { ...finding, status: 'resolved', resolution };
+  const records = [row, { ...row, issue: 7 }, { ...finding, issue: 8, status: 'resolved' }];
+  const text = health({ ...base, latest: { state: { records }, run } });
+  expect(text).toContain('Verified resolutions: 2 findings across 1 merged PR');
+  expect(text).toContain('#7 · [#72](https://github.com/example/demo/pull/72)');
+  expect(text).toContain(`/commit/${run.head}`);
+  expect(text).toContain('Outstanding across all audits (0)');
+});
+
 it('warns about returned findings without treating a closed issue as resolved or a missing sample as zero', () => {
   const row = { ...finding, issue: 31, status: 'resolved', confidence: 'C3' };
   const state = { records: [row, { ...row, status: 'regressed', issue: 32 }, { ...row, status: 'closed', issue: 33 }] };
@@ -105,7 +116,8 @@ it('warns about returned findings without treating a closed issue as resolved or
   expect(text).toContain('Recheck resolved findings seen again: #31');
   expect(text).toContain('Marked regressed: #32');
   expect(text).toContain('1 marked resolved');
-  expect(text).toContain('P2 | 1 | — | ↓ 1');
+  expect(text).toContain('P2 | 2 | — | → 0');
+  expect(text).toContain('#33 · closed, awaiting verification');
   expect(() => health({ ...base, latest: { state, run: { ...run, approved: ['@everyone'] } }, week: undefined, month: undefined })).toThrow();
 });
 
