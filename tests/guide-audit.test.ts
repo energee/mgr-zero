@@ -132,6 +132,19 @@ describe("guide accuracy review", () => {
     expect(verify("Each address shows a city.", account.path, "incorrect").findings).toHaveLength(1);
   });
 
+  it("withholds the entire universal citation retry if one exception is sensitive", () => {
+    const claim = { ...changes[0], missing: ["independent universal review"] };
+    const counterexamples = ["Operator without access", "Wrong password"].map(scenario => ({
+      kind: "permissions", scenario, observed: "Control hidden", outcome: "consistent",
+    }));
+    const reviews = [{ ...row, counterexamples, evidence: [...row.evidence, { path: "lib/settings.ts", quote: "unmatched source" }] }];
+    const transcript = auditTranscript([...reads, ...read("lib/settings.ts", "export const enabled = true;"), { ...result(), structured_output: { reviews } }]);
+    const gap = accuracyFindings([claim], transcript, new Map(), true).outstanding.get(row.id);
+    expect(gap?.missing).toContain("quote mismatch");
+    expect(gap?.recite).toBeUndefined();
+    expect(gap?.challenges).toBeUndefined();
+  });
+
   it("requires a concrete counterexample for each risk and refuses an approval that contradicts the observed outcome", () => {
     const cases = [{ ...changes[0], checks: ["behavior" as const], risks: ["permissions" as const, "configuration" as const] }];
     const setup = { kind: "configuration", scenario: "Already connected, configuration absent", observed: "Admin still sees Map", outcome: "contradiction" };

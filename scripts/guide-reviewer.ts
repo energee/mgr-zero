@@ -63,6 +63,9 @@ function rejectedTools(messages: Messages, tools: Set<string> | undefined) {
   return [...rejected];
 }
 
+// Exact IDs: the installed CLI decides what the bare aliases mean.
+const MODEL_IDS = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
+
 export type ReviewMeter = { model: "sonnet" | "opus"; calls: number; costUsd: number | null };
 
 export function readReview(prompt: string, schema: string, meter?: ReviewMeter) {
@@ -79,7 +82,7 @@ export function readReview(prompt: string, schema: string, meter?: ReviewMeter) 
       "--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       "--settings", ".github/claude-ci-settings.json", "--setting-sources", "user",
       "--permission-mode", "dontAsk", "--tools", "Read,Glob", "--allowedTools", "Read,Glob,StructuredOutput",
-      "--model", meter?.model ?? "sonnet", "--effort", "high", "--json-schema", schema,
+      "--model", MODEL_IDS[meter?.model ?? "sonnet"], "--effort", "high", "--json-schema", schema,
       // --bare disables OAuth. Exclude skills and external tools explicitly.
       "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disallowedTools", "mcp__*",
     ], { input: prompt, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 });

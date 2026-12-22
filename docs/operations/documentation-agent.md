@@ -273,12 +273,13 @@ It reassesses the direct tests, including those previously marked unrelated.
 An exception requires a correction. An inconclusive check blocks publication.
 Removing an absolute statement alone does not trigger this check.
 
-**Counterexample citation retry** runs once when the reviewer answered
-the original case but could not substantiate its source citation. The
-next reviewer gets the same scenario and outstanding tests, not the prior
-answer. It must read and cite the enforcing rule again. A changed verdict
-or scenario outcome, a different example or another failed citation
-blocks approval. The counterexample total counts the claim only once.
+**Counterexample citation retry** and **Universal citation retry** each
+give a reviewer one chance to fix a source citation after reaching a
+conclusion. Only affected claims go back. The next reviewer gets the same
+scenarios and outstanding tests, not the prior answer. It must read and
+cite the enforcing rule again. A changed verdict or scenario outcome,
+a substituted example or another failed citation blocks approval.
+Each review total counts the claim only once.
 
 A test that imports a screen or rule may exercise a different behavior.
 The reviewer compares the scenario, action and assertion to each claim.

@@ -1,5 +1,10 @@
 export const catalogVersion = 1;
 
+// Every reviewer runs on this exact model and effort. Audits record both, and
+// changing either restarts the rolling calibration score.
+export const model = 'claude-sonnet-5-6';
+export const effort = 'high';
+
 // IDs and versions are durable identity inputs. Change a rule's version when its
 // meaning changes; add a new ID rather than reusing an unrelated retired ID.
 export const rules = Object.freeze(Object.fromEntries([

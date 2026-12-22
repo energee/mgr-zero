@@ -127,13 +127,16 @@ if (failing) {
 const reviews = ${JSON.stringify(reviews)}.filter(review => ids.includes(review.id));
 const files = ${JSON.stringify(files)};
 const citationRetry = ${JSON.stringify(citationRetry)};
-if (citationRetry && batch[0].challenges) {
+if (citationRetry && (batch[0].challenges || batch[0].missing?.includes("independent universal review"))) {
   const row = reviews[0];
+  if (batch[0].missing?.includes("independent universal review") || batch[0].challenges?.length === 2) {
+    row.counterexamples.push({ kind: "permissions", scenario: "Admin without sync access", observed: "No retry control", outcome: "consistent" });
+  }
   const repeat = require("node:fs").existsSync("../bad-quote");
   if (!repeat || citationRetry === "repeat") {
     appendFileSync("../bad-quote", "retry");
     row.evidence = [{ path: "lib/settings.ts", quote: "private unmatched quote" }];
-  } else if (citationRetry === "substitute") row.counterexamples[0].scenario = "Admin";
+  } else if (citationRetry === "substitute") row.counterexamples.at(-1).scenario = "Admin";
   else if (citationRetry === "reverse") {
     row.verdict = "accurate";
     row.correction = "";
@@ -1057,7 +1060,7 @@ describe("targeted accuracy evidence retry", () => {
         expect(last.stdout).toContain(`Guide universal review: ${Number(verified)}/1 changes verified`);
         expect(existsSync(join(repo, "customer-guide.patch"))).toBe(outcome === "consistent" || late);
         expect(existsSync(join(repo, ".docs-validation.txt"))).toBe(outcome === "contradiction");
-        expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toHaveLength(late || hasTest ? 3 : 2);
+        expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toHaveLength(late || hasTest || outcome === "no fresh read" ? 3 : 2);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
@@ -1097,8 +1100,9 @@ describe("targeted accuracy evidence retry", () => {
       }
     });
 
-  it.each(["recover", "repeat", "substitute", "reverse", "changed outcome", "no fresh read", "correction", "unread test"] as const)(
-    "allows one blind citation repair for the same counterexample: %s", citationRetry => {
+  for (const kind of ["counterexample", "universal"]) {
+    const cases = ["recover", "repeat", "substitute", "reverse", "changed outcome", "no fresh read", "correction", "unread test"] as const;
+    it.each(cases)(`allows one blind citation repair for the same ${kind} check: %s`, citationRetry => {
       const root = mkdtempSync(join(tmpdir(), "guide-recite-"));
       try {
         const repo = settingsReviewRepo(root);
@@ -1107,13 +1111,17 @@ describe("targeted accuracy evidence retry", () => {
         }
         git(repo, "add", ".");
         const baseline = git(repo, "write-tree");
-        writeFileSync(join(repo, guides[1]), "## Settings [#settings]\n\nOnly admins can retry sync.\n");
+        const universal = kind === "universal";
+        const claim = universal ? "Every admin can retry sync." : "Only admins can retry sync.";
+        writeFileSync(join(repo, guides[1]), `## Settings [#settings]\n\n${claim}\n`);
         git(repo, "add", guides[1]);
         const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", baseline], {
           cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
         });
         expect(prepare.status, prepare.stderr).toBe(0);
-        const first = reviewGuide(repo, 0, "", { refs: ["C1-ui1"], incompleteId: 1, challenge: "inconclusive" });
+        const first = reviewGuide(repo, 0, "", universal
+          ? { refs: ["C1-ui1", "C1-rule1"], challenge: "consistent" }
+          : { refs: ["C1-ui1"], incompleteId: 1, challenge: "inconclusive" });
         expect(first.status, first.stderr).toBe(0);
         const incorrect = ["reverse", "changed outcome", "correction"].includes(citationRetry);
         const last = reviewGuide(repo, 0, incorrect ? "Private correction" : "", {
@@ -1128,17 +1136,20 @@ describe("targeted accuracy evidence retry", () => {
         expect(calls).toHaveLength(citationRetry === "unread test" ? 4 : 3);
         if (citationRetry === "unread test") expect(last.stdout).toContain("Guide test-only review: 0/1 changes verified");
         const input = readFileSync(join(root, "recitation"), "utf8");
-        expect(JSON.parse(input)[0].challenges).toEqual([{ kind: "permissions", scenario: "Operator is not an admin" }]);
+        const scenarios = [{ kind: "permissions", scenario: "Operator is not an admin" }];
+        if (universal) scenarios.push({ kind: "permissions", scenario: "Admin without sync access" });
+        expect(JSON.parse(input)[0].challenges).toEqual(scenarios);
         expect(input).not.toMatch(/unmatched quote|Private correction|contradiction|consistent|verdict/);
         const report = readFileSync(join(root, "summary"), "utf8");
-        expect(report).toContain(`Counterexample citation retry: ${Number(resolved)}/1 changes verified`);
-        expect(report).toContain(`Guide counterexample review: ${Number(resolved)}/1 changes verified`);
+        const label = universal ? "Universal" : "Counterexample";
+        expect(report).toContain(`${label} citation retry: ${Number(resolved)}/1 changes verified`);
+        expect(report).toContain(`Guide ${kind} review: ${Number(resolved)}/1 changes verified`);
         expect(report + last.stdout + last.stderr).not.toMatch(/unmatched quote|Private correction|Operator is not an admin/);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
-    },
-  );
+    });
+  }
 
   it("follows a literal command to its staged handler, latest public RPC and named test case without approving hints", () => {
     const root = mkdtempSync(join(tmpdir(), "guide-dispatch-"));

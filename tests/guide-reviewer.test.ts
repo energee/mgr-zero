@@ -122,7 +122,7 @@ describe("native guide reviewer", () => {
     readReview("pending only", schema, meter);
     expect(meter).toMatchObject({ costUsd: 1, calls: 2 });
     const { args } = JSON.parse(readFileSync(join(home, "invocation.json"), "utf8"));
-    expect(args[args.indexOf("--model") + 1]).toBe("opus");
+    expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-6");
     fakeCli(stream([success]));
     readReview("unmetered", schema, meter);
     expect(meter.costUsd).toBeNull();
@@ -140,7 +140,7 @@ describe("native guide reviewer", () => {
       "--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       "--settings", ".github/claude-ci-settings.json", "--setting-sources", "user",
       "--permission-mode", "dontAsk", "--tools", "Read,Glob", "--allowedTools", "Read,Glob,StructuredOutput",
-      "--model", "sonnet", "--effort", "high", "--json-schema", schema,
+      "--model", "claude-sonnet-5-6", "--effort", "high", "--json-schema", schema,
       "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disallowedTools", "mcp__*",
     ]);
     expect(invocation.env.HOME).toBe(home);
