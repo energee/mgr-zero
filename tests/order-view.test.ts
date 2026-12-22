@@ -199,6 +199,13 @@ describe("Order view loop", () => {
       .toBe("Pils · 16 oz case 10 to Pils · 16 oz case 7 (customer cut)");
   });
 
+  it("names a SKU the order no longer has from the names get_order returns for its history", () => {
+    const events = orderPickedRestock.events.map(event => event.event === "lines_adjusted"
+      ? { ...event, payload: { ...event.payload, before: { gone: 5 } } } : event);
+    const eventSkus = [{ id: "gone", name: "Old", brands: { name: "Stout" }, formats: { name: "Sixtel" } }];
+    expect(toOrderViewProps({ ...orderPickedRestock, events, eventSkus }).events.at(-1)?.detail).toMatch(/^Stout · Sixtel 5 to /);
+  });
+
   it("names a change after confirm by its reason code, then its note", () => {
     const detail = (payload: Record<string, unknown>) => toOrderViewProps({ ...orderPickedRestock, events: orderPickedRestock.events.map(event => event.event === "lines_adjusted"
       ? { ...event, payload: { ...event.payload, ...payload } } : event) }).events.at(-1)?.detail;

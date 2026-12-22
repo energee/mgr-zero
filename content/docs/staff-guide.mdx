@@ -98,7 +98,7 @@ Forms tell you what they need. On New order, Ship order, Complete transfer, New 
 
 If stock cannot load after you choose a location in **Record movement** or **Repack**, the form shows the failure message without a technical error prefix. If no message is available, it says **The request did not finish. Try again.**
 
-Quantity corrections sit directly below the quantity control, not under a neighbouring SKU. Order and transfer quantities must be above zero; fractional quantities are allowed and stored to two decimal places. **Planned barrels** accepts fractional barrels and stores three decimal places. A value below 0.0005 would store as zero, so it is marked at the field and keeps **Schedule batch** unavailable. **Set taproom par** and **Set standing allocation** allow zero or a positive fractional quantity; **Packages to repack** must be above zero. These quantities store two decimal places. PO lines keep visible **Quantity** and **Unit cost ($)** labels, with each correction under its own control; material quantities may be fractional and costs cannot be negative.
+Quantity corrections sit directly below the quantity control, not under a neighbouring SKU. Order and transfer quantities must be above zero; fractional quantities are allowed, with at most two decimal places. **Planned barrels** accepts fractional barrels and stores three decimal places. A value below 0.0005 would store as zero, so it is marked at the field and keeps **Schedule batch** unavailable. **Set taproom par** and **Set standing allocation** allow zero or a positive fractional quantity; **Packages to repack** must be above zero. These quantities store two decimal places. PO lines keep visible **Quantity** and **Unit cost ($)** labels, with each correction under its own control; material quantities may be fractional and costs cannot be negative.
 
 Other fields give their own corrections after you leave them. Brand **ABV %** accepts 0–99.99, including 5.55, and stores two decimal places. Price-group **Position** uses whole numbers from 1 to 2,147,483,647; **Cost ceiling** cannot be negative and dollar amounts round to cents. A vendor's optional **Email** and an invited staff member's or portal user's required **Email** must be valid email addresses, with at most 64 characters before the @ and 254 in total. Vendor **Lead time** uses whole business days, from 0 to 2,147,483,647. Water-profile **pH** must be between 0 and 14. Correct invalid entries before saving.
 
@@ -622,7 +622,7 @@ An order can become `cancelled` any time before shipping. The Orders screen list
 
 Orders list actions follow your role. Sales and Admin see **Finish** on drafts and **Confirm** on submitted orders. Warehouse and Admin see **Pick**, **Ship** (**Complete transfer** for a taproom transfer), and **Put back**. Each verb opens the page that does that step: Confirm opens the review, Pick the Pick page, Ship the Ship page, and Put back the restock page. The Pick sheet and Today rows open the same pages. An order with no action for your role, and every shipped or cancelled order with no beer to put back, has no button: select its order number to open it.
 
-Order-line quantities must be above zero and no greater than 9,999,999,999.99; editing a draft requires at least 0.01. Fractions are allowed, and saved quantities are rounded to two decimal places.
+Order-line quantities must be above zero and no greater than 9,999,999,999.99; editing a draft requires at least 0.01. Fractions are allowed, with at most two decimal places; a third is marked under the quantity and must be corrected before saving. Pick and short-pick counts follow the same limit.
 
 ### Create an order
 
@@ -1927,7 +1927,7 @@ Navigation hides what your role cannot open, but a bookmarked address still land
 
 ## Menu [#menu]
 
-**Menu** (More; Admin and Warehouse) turns one mapped Square location into a menu of poured beers. A beer appears only when its bin holds active packaged keg stock. To set it up:
+**Menu** (More; Admin and Warehouse) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. To set it up:
 
 1. Pick the mapped Square location.
 2. Choose its **MGR bin** and **Sales channel**. **Publish changes** appears once a bin is chosen.
@@ -1935,6 +1935,8 @@ Navigation hides what your role cannot open, but a bookmarked address still land
 4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. **Reset to format price** empties the field. Select **Save and publish** to remove the saved override and use the **Format price**.
 5. On the same item, tick **Publish on website** to show that row on the public taproom feed. You need stock in the selected menu bin and a format price or saved override to turn it on. You can still turn it off if either is missing.
 6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
+
+**Packages** lists the smaller packages that active case SKUs sell as: a case of six four-packs is listed as its four-pack. Each row shows the package’s price on the menu’s sales channel and how many the menu’s bin holds. **Publish changes** sends the packages that have a price and stock. The rest are collapsed under a count, such as **3 without a price or stock**. Set a missing price in [Price groups](#pricing); a package has no price override or website setting here.
 
 The menu offers the poured formats on each stocked brand’s price group. Each beer has its own row for a shared pour, so its override and website publication apply to that beer only. Stock in another bin or location never makes a row available; hand-entered availability and Square’s physical count are not used. Clearing an override follows later channel-price changes again. Each location keeps its own selections and overrides.
 

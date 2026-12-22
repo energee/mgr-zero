@@ -190,6 +190,9 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
   // With no mapped location there is nothing to configure or list: show the
   // model's setup step instead (#997). Its link, if any, comes from the caller.
   const mapped = Boolean(model.selectedLocationId);
+  const packaged = model.packaged ?? [];
+  const unpublishedPackages = packaged.filter(row => !row.publishes);
+  const packageRow = (row: (typeof packaged)[number]) => <div key={row.key}>{E.row(row.label, row.detail, "", row.publishes ? "ok" : "w")}</div>;
   const mappingRow = (row: PosVariationRow) => {
     const key = `${row.externalItemId}:${row.externalVariationId}`;
     return <VariationMappingRow key={`${key}:${row.target}`} row={row} targets={targets} busy={busy} saving={busy && savingKey === key} onSave={onMap} />;
@@ -212,7 +215,16 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
       <summary className="cursor-pointer text-sm font-medium">{model.excluded.length} need attention</summary>
       <div className="mt-3">{model.excluded.map(item => <div key={`${item.brandId}:${item.formatId}`}>{item.href ? E.nav(item.label, item.reason ?? "Unavailable", "w", undefined, item.href) : E.row(item.label, item.reason ?? "Unavailable", E.status("Off register", "w"), "w")}</div>)}</div>
     </details>}
-    {model.binName && <Button disabled={busy || model.items.length + model.excluded.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>}
+    {packaged.length > 0 && <>
+      {E.ttl("Packages")}
+      {packaged.filter(row => row.publishes).map(packageRow)}
+      {/* Every active case SKU is here, stocked or not, so these collapse as the pours do. */}
+      {unpublishedPackages.length > 0 && <details className="rounded border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{unpublishedPackages.length} without a price or stock</summary>
+        <div className="mt-3">{unpublishedPackages.map(packageRow)}</div>
+      </details>}
+    </>}
+    {model.binName && <Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>}
     {notice}
     <CommandFormMessage error={error ?? null} />
     {model.externalItems.length > 0 && <>

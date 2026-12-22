@@ -156,6 +156,8 @@ export type PosMenuModel = {
   channelName?: string;
   items: PosMenuItem[];
   excluded: PosMenuItem[];
+  /** Case stock sold as its child package (a case as six four-packs). Priced in Price groups; no item page. */
+  packaged?: { key: string; label: string; detail: string; publishes: boolean }[];
   /** Square items MGR did not publish that have sold; the page fills this from `list_pos_variations({ selling: true })`. */
   externalItems: PosVariationRow[];
   message?: string;
@@ -209,6 +211,10 @@ export function toPosMenuModel(snapshot: PosMenuSnapshot, locations: { externalL
     selectedLocationId, locationName: snapshot?.location?.name ?? selected?.name ?? "Square location",
     binName: snapshot?.bin?.name, channelName: snapshot?.channel?.name,
     items: (snapshot?.items ?? []).map(item), excluded: (snapshot?.excluded ?? []).map(item),
+    packaged: (snapshot?.packaged ?? []).map(row => ({
+      key: `${row.brandId}:${row.formatId}`, label: `${row.brand} · ${row.format}`,
+      detail: `${price(row.priceCents)} · ${row.qty} in stock`, publishes: row.available && row.priceCents !== null,
+    })),
     externalItems: [],
     message: selected && !snapshot ? "Choose an MGR bin and sales channel before publishing." : undefined,
   };

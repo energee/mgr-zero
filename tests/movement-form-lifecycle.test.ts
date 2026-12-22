@@ -28,6 +28,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => location.pathname,
   useSearchParams: () => new URLSearchParams(location.search),
 }));
+const command = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/commands/client", async original => ({ ...await original<object>(), command }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery-a", useCommandContext: () => ({ actorId: "actor-a", breweryId: "brewery-a" }) }));
 import { MovementForm } from "@/app/(app)/inventory/movement-form";
 
@@ -125,4 +127,28 @@ it("chooses the SKU each newer deep link names in a form already mounted (#1507)
   dialog().props.onOpenChange(false);
   navigate("/inventory?recordMovement=1&skuId=unknown");
   expect(sku()).toBe("");
+});
+
+it("a close while the movement is being recorded keeps the form and its URL, so a refusal is still seen", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) });
+  Object.assign(window, { dispatchEvent: () => true });
+  let refuse: (error: Error) => void = () => {};
+  command.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+  navigate("/inventory?recordMovement=1&skuId=s1");
+  const dialog = () => {
+    state.cursor = 0;
+    return MovementForm({
+      skus: [{ id: "s1", label: "Hazy · Keg", bblPerUnit: 0.5 }], locations: [{ id: "l1", name: "Warehouse", uses: [] }], bins: [{ id: "b1", location_id: "l1", name: "Cold" }],
+      channels: [], onHand: [], skusHref: null, initial: { skuId: "s1", locationId: "l1", binId: "b1", qty: 2, type: "production_in" },
+    }) as Dialog & { props: { children: ReactElement<{ onSubmit: (event: unknown) => void }> } };
+  };
+  dialog();
+  dialog().props.children.props.onSubmit({ preventDefault() {}, stopPropagation() {} });
+  await vi.waitFor(() => expect(command).toHaveBeenCalledOnce());
+  dialog().props.onOpenChange(false);
+  expect(url.search).toBe("?recordMovement=1&skuId=s1");
+  expect(dialog().props.open).toBe(true);
+  refuse(new Error("Not enough stock"));
+  await vi.waitFor(() => { dialog().props.onOpenChange(false); expect(url.search).toBe(""); });
 });

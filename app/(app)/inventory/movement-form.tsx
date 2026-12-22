@@ -184,6 +184,8 @@ export function MovementForm({
 
   function changeOpen(open: boolean) {
     if (!ownsCurrentUrl()) return;
+    // The URL shows this form, so leaving it mid-send would hide a refusal (setOpen refuses that close too).
+    if (!open && form.busy) return;
     form.setOpen(open);
     if (!open) {
       leave();

@@ -13,6 +13,9 @@ export function stepQuantity(value: string, direction: -1 | 1, min = -Infinity, 
 export const isNumber = (s: string) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) && Number.isFinite(Number(s));
 export const isPositive = (s: string) => Number(s) > 0;
 
+/** SKU quantities are stored as numeric(12,2): a third decimal would be rounded away. */
+export const hasAtMostTwoDecimals = (qty: number) => Math.round(qty * 100) / 100 === qty;
+
 /** Check the typed notation before converting it: Number("1e3") loses that distinction. */
 export function numberNotationError(value: string): string | undefined {
   return /[eE]/.test(value) ? "Enter a decimal number, not exponent notation (for example, 1000 instead of 1e3)." : undefined;

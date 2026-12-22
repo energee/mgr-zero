@@ -135,6 +135,8 @@ export type OrderSnapshot = {
     payload: Record<string, unknown>;
     created_at: string;
   }[];
+  /** SKUs an adjustment mentions that are on no line now, for the history's names. */
+  eventSkus?: (NonNullable<BrandedSku> & { id: string })[];
   atp: { sku_id: string; qty: number }[];
   /** get_order_cogs, passed only for roles that may run it. */
   cogs?: OrderCogs;
@@ -147,12 +149,26 @@ export type OrderSnapshot = {
 };
 
 
-function lineChange(entries: unknown, skuNames: Map<string, string>): string {
-  if (!entries) return "—";
-  const arr = Array.isArray(entries)
+/** One side of a lines_adjusted event as [SKU ID, quantity] pairs: `lines` is a list, `before` an object keyed by SKU. */
+function skuQuantities(entries: unknown): (readonly [string, number])[] {
+  if (!entries) return [];
+  return Array.isArray(entries)
     ? (entries as { sku_id: string; qty: number }[]).map((l) => [l.sku_id, l.qty] as const)
     : Object.entries(entries as Record<string, number>);
-  return arr.map(([skuId, qty]) => `${skuNames.get(skuId) ?? "line"} ${qty}`).join(", ");
+}
+
+/** Every SKU the order's line adjustments mention, on the order now or not. */
+export function adjustedSkuIds(events: { event: string; payload: unknown }[]): string[] {
+  const mentioned = events.filter((e) => e.event === "lines_adjusted").flatMap((e) => {
+    const { before, lines } = e.payload as { before?: unknown; lines?: unknown };
+    return [...skuQuantities(before), ...skuQuantities(lines)];
+  });
+  return [...new Set(mentioned.map(([skuId]) => skuId))];
+}
+
+function lineChange(entries: unknown, skuNames: Map<string, string>): string {
+  if (!entries) return "—";
+  return skuQuantities(entries).map(([skuId, qty]) => `${skuNames.get(skuId) ?? "line"} ${qty}`).join(", ");
 }
 
 function lineWarning(picked: number | null, ordered: number, atp?: number): string | undefined {
@@ -250,9 +266,9 @@ function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | 
 
 /** Map a get_order payload onto OrderView's model. Inventory frames pass a
  *  fixture snapshot through this same function. */
-export function toOrderViewProps({ order, lines, events, atp, locations, deliveryOutcome, invoice, backHref, timeZone, cogs, deposits, actorNames, emailStatuses }: OrderSnapshot): OrderViewModel {
+export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, locations, deliveryOutcome, invoice, backHref, timeZone, cogs, deposits, actorNames, emailStatuses }: OrderSnapshot): OrderViewModel {
   const atpMap = new Map(atp.map((a) => [a.sku_id, Number(a.qty)]));
-  const skuNames = new Map(lines.map((l) => [l.sku_id, lineLabel(l.skus).name]));
+  const skuNames = new Map([...eventSkus.map((sku) => [sku.id, lineLabel(sku).name] as const), ...lines.map((l) => [l.sku_id, lineLabel(l.skus).name] as const)]);
   const lineNames = new Map(lines.map((l) => [l.id, lineLabel(l.skus).name]));
   const source = order.from_location_id ? locations?.find((l) => l.id === order.from_location_id)?.name : undefined;
   const state = shownState(order.status, order.needs_restock, deliveryOutcome ?? null, Boolean(order.pickup), order.kind);

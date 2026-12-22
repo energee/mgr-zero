@@ -1,6 +1,7 @@
 // lib/mgr/repack-view.ts — the Repack sheet's model. Derive both legs from the parent composition.
 // `lots` are the finished-goods lots the cases come out of (#613); the
 // four-packs keep the picked one.
+import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type RepackOption = { id: string; name: string };
@@ -26,7 +27,7 @@ export function repackQuantityError(qty: string): string | undefined {
   const value = Number(qty);
   if (!qty.trim() || !Number.isFinite(value) || value <= 0) return "Enter a quantity above zero.";
   if (value > 9999999999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
-  if (Math.round(value * 100) / 100 !== value) return "Enter a quantity with at most two decimal places.";
+  if (!hasAtMostTwoDecimals(value)) return "Enter a quantity with at most two decimal places.";
 }
 
 /** Multiply the ledger's two decimals by the composition's six without binary

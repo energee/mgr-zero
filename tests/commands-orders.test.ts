@@ -110,6 +110,33 @@ describe("order commands", () => {
     expect(await runCommand("cancel_order", { orderId: created.order_id, reason }, adminCtx, execution)).toEqual(result);
   });
 
+  it("rejects a quantity with a third decimal, which the line would round", async () => {
+    const lines = [{ skuId, qty: 1.999 }];
+    await expect(runCommand("create_order", { kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines }, adminCtx)).rejects.toMatchObject({ code: "invalid_input" });
+    const orderId = crypto.randomUUID(), lineId = crypto.randomUUID();
+    await expect(runCommand("record_pick", { orderId, picks: [{ lineId, qty: 1.999 }] }, adminCtx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(runCommand("resolve_short_pick", { orderId, lineId, qtyPicked: 1.999, reason: "short", resolution: "adjust_down" }, adminCtx)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("get_order gives each line its barrels per unit, and names a SKU only the history mentions", async () => {
+    const other = await seedCatalog(b.id, { product: "Removed", sku: "Removed case", bblPerUnit: 0.0645 });
+    await priceSku(b.id, { saleChannelId: sql(`select sale_channel_id from public.customers where id='${customerId}'`)[0], brandId: other.brandId, formatId: other.formatId, cents: 3600 });
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId, qty: 5 }, { skuId: other.skuId, qty: 3 }],
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    await runCommand("confirm_order", { orderId }, adminCtx);
+    const read = () => runCommand("get_order", { orderId }, adminCtx) as Promise<{ lines: { id: string; sku_id: string; qty_ordered: number; bbl_per_unit: number }[]; eventSkus: { id: string; brands: { name: string } }[] }>;
+    const before = await read();
+    expect(before.lines.map(line => Number(line.bbl_per_unit))).toEqual([0.0645, 0.0645]);
+    expect(before.eventSkus).toEqual([]);
+    await runCommand("adjust_order_lines", {
+      orderId, expectedLines: Object.fromEntries(before.lines.map(line => [line.id, Number(line.qty_ordered)])),
+      lines: [{ skuId, qty: 5 }], reasonCode: "customer_request",
+    }, adminCtx);
+    expect((await read()).eventSkus).toEqual([expect.objectContaining({ id: other.skuId, brands: expect.objectContaining({ name: "Removed" }) })]);
+  });
+
   it("list_orders filters by status", async () => {
     const { rows } = await runCommand("list_orders", { status: "confirmed" }, adminCtx) as { rows: { status: string }[] };
     expect(rows.every(r => r.status === "confirmed")).toBe(true);
@@ -254,9 +281,13 @@ describe("adjustment reasons", () => {
 
   it("words a change in stored quantities, so a three-place quantity reads as its two-place line", async () => {
     const orderId = await orderAt("confirmed");
-    await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "damaged", lines: [{ skuId, qty: 2.555 }] }, adminCtx);
+    // The command refuses a third decimal; events written before it did still hold one, as this direct RPC writes.
+    const adjust = () => adminCtx.db.rpc("adjust_order_lines", {
+      p_order: orderId, p_expected_lines: orderLineBaseline(orderId), p_lines: [{ sku_id: skuId, qty: 2.555 }], p_reason_code: "damaged", p_reason: null, p_request_id: crypto.randomUUID(),
+    });
+    expect((await adjust()).error).toBeNull();
     // Re-sending the same 2.555 changes nothing, so it is not listed as a -0.005 change.
-    await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "damaged", lines: [{ skuId, qty: 2.555 }] }, adminCtx);
+    expect((await adjust()).error).toBeNull();
     const { rows } = await runCommand("list_order_changes", {}, adminCtx) as { rows: { order_id: string; changes: { delta: number }[] }[] };
     expect(rows.filter(r => r.order_id === orderId).map(r => r.changes.map(c => c.delta))).toEqual([[], [-2.44]]);
   });
