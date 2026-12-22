@@ -141,15 +141,19 @@ entire patch. Nothing publishes in parts.
 
 A validation fix cannot expand the draft budget. Only a verified factual
 correction unlocks ten more claims across the entire proposal, not per task.
-A corrected task can contain up to 30 claims. Factual repair feedback gives the current count,
-remaining space and the affected guide line when available. If the first
-repair exceeds the limit, the writer gets the exact overage and current
-line ranges changed by that repair, largest increases first. It can use
-its last repair to shorten those passages without dropping conditions. If
-a draft cannot split safely, a draft of 21–30 claims goes back for consolidation.
-Larger unsplittable drafts and final attempts over budget stop before review.
-Merge-triggered drafts stay scoped to
-their originating PR. The rolling guide PR keeps previous verified edits.
+A corrected task can contain up to 30 claims. Factual repair feedback gives
+the current count, remaining space and affected guide line when available.
+
+If the draft cannot split safely, the writer gets one attempt to shorten it
+to 20 claims, even when it starts above 30. The writer receives the exact
+overage and the changed line ranges, largest increases first. It must keep
+required conditions and unrelated work intact. This uses one of the two
+existing repairs. If the first repair introduces an overage instead, the
+writer can use the last repair to shorten it. A second overage or an
+over-budget final attempt stops before review. Nothing is published.
+
+Merge-triggered drafts stay scoped to their originating PR.
+The rolling guide PR keeps previous verified edits.
 
 Each manual or weekly guide audit also checks older changes. The sample
 rotates on Monday UTC. It skips the most recent eight days as of Monday,

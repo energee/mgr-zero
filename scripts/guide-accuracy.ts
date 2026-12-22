@@ -224,10 +224,14 @@ function repairBudget(count: number, attempt: string, limit = claimLimit()) {
   if (!limit) return "";
   if (count <= limit) return ` ${count}/${limit} changed claims. Replace in place; at most ${limit - count} additional claims.`;
   const problem = `Guide task exceeds the ${limit}-claim limit (${count}).`;
-  if (attempt === "2" || (attempt === "0" && count > repairLimit)) {
+  // Both validation and accuracy preparation can request the first repair.
+  // Share one consolidation across them, without spending the factual allowance.
+  const consolidation = join(process.env.RUNNER_TEMP!, "guide-consolidation-requested");
+  if (attempt === "2" || existsSync(consolidation)) {
     throw new Error(`${problem} No patch published; split the task before review.`);
   }
-  return `${problem} Reduce the changed-claim count by at least ${count - limit}.`;
+  writeFileSync(consolidation, "", { flag: "wx" });
+  return `${problem} Reduce the changed-claim count by at least ${count - limit}. This is the only consolidation attempt.`;
 }
 
 // Compare the first repair to the draft it edited, not to the rolling PR.
