@@ -222,7 +222,7 @@ In-page tabs share a high-contrast outlined track. The selected tab has a neutra
 
 Text fields, dropdowns, and outlined choice chips have contrasting borders in both light and dark appearance. An off switch keeps a visible track and thumb, so it does not disappear into the page.
 
-Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work, not every kind available to you. Multiple roles combine their usual work.
+Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work. Multiple roles combine their usual work.
 
 - **Sales:** order tasks.
 - **Brewer:** overdue readings.
@@ -231,7 +231,7 @@ Select **Queue** to return to work in motion. **All tasks** shows your roles' us
 
 Only Admin and Warehouse can see purchase orders.
 
-Choose a specific filter to see that kind, including rows left out of **All tasks**. For example, Sales can choose **Deliveries** to review open routes. The browser remembers the filter on this device. A taproom transfer is an order. Stock transfers and packaging runs have their own lists, not queue filters. On a phone, customer or supplier, state and date wrap beneath the record number. With large text, the action moves below the record.
+Choose a filter to see just that kind of work. You see filters only for lists your roles can open. The browser remembers the filter on this device. A taproom transfer is an order. Stock transfers and packaging runs have their own lists, not queue filters. On a phone, customer or supplier, state and date wrap beneath the record number. With large text, the action moves below the record.
 
 When Work has no rows at all, Admin and Sales can select **New order** beneath the empty queue message. The same action appears beneath **No orders yet** on the unfiltered Orders list. Both open the New order form; a filter with no matches does not offer this extra action.
 
@@ -1963,9 +1963,9 @@ Navigation hides what your role cannot open, but a bookmarked address still land
 5. On the same item, tick **Publish on website** to show that row on the public taproom feed. You need stock in the selected menu bin and a format price or saved override to turn it on. You can still turn it off if either is missing.
 6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
 
-Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Retiring the mapping removes that location's menu, its price overrides and its website publication choices. The old public menu address stops working.
+Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Retiring the mapping removes that location's menu, its price overrides and its website publication choices. The old public menu address stops working. If your website uses it, arrange the switch with the website maintainer first. Menu does not display the replacement address. After setup, an Admin or Warehouse member can get the new `publicId` through the [get_pos_menu API](/docs/api/team#get_pos_menu) for the website maintainer.
 
-To correct either setting, ask an Admin to open **Square locations**, expand **Retire mapping**, and confirm **Retire mapping**. [Map the Square location again](#pos). Return to Menu, choose the correct bin and sales channel, and select **Configure menu**. Restore your price overrides and publication choices. Point any website that used the old menu to the new public address.
+To correct either setting, ask an Admin to open **Square locations**, expand **Retire mapping**, then select **Retire mapping**. This acts immediately, without a confirmation dialog. [Map the Square location again](#pos). Return to Menu, choose the correct bin and sales channel, and select **Configure menu**. Restore your price overrides and publication choices, and have the website maintainer replace the old address.
 
 **Packages** lists the smaller packages that active case SKUs sell as: a case of six four-packs is listed as its four-pack. Each row shows the package’s price on the menu’s sales channel and how many the menu’s bin holds. **Publish changes** sends the packages that have a price and stock. The rest are collapsed under a count, such as **3 without a price or stock**. Set a missing price in [Price groups](#pricing); a package has no price override or website setting here.
 
