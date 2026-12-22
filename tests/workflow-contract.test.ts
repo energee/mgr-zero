@@ -350,6 +350,7 @@ describe("production-readiness workflow contract", () => {
     ["passed", 0], ["not registered", 8], ["lookup failed", 1], ["watch failed", 4],
     ["wrong head", 4], ["pending", 4], ["cancelled", 4], ["missing test", 4], ["skipped test", 4],
     ["other check failed", 4], ["infra retry", 0],
+    ["review failed", 4], ["review cannot run", 0], ["review cannot run, other failed", 4],
   ] as const)("gates the actual merge on the pushed head's CI: %s", (scenario, exit) => {
     const script = readFileSync("scripts/land-pr.sh", "utf8");
     const result = spawnSync("bash", ["-c", `
@@ -379,6 +380,7 @@ describe("production-readiness workflow contract", () => {
       ${script.slice(script.indexOf('echo "pushed $head"'))}
     `], { encoding: "utf8", env: {
       ...process.env, scenario, n: "42", b: "topic", target: "origin/dev", head: "abc123", do_merge: "--merge",
+      edits_review: String(scenario.startsWith("review cannot run")),
       RUN: JSON.stringify({
         headSha: scenario === "wrong head" ? "old" : "abc123",
         conclusion: scenario === "pending" ? null : scenario === "cancelled" ? "cancelled" : "success",
@@ -386,7 +388,10 @@ describe("production-readiness workflow contract", () => {
       }),
       PR: JSON.stringify({
         state: "OPEN", isCrossRepository: false, headRefName: "topic", baseRefName: "dev",
-        statusCheckRollup: [{ name: scenario === "other check failed" ? "other" : "Vercel", conclusion: "FAILURE" }],
+        statusCheckRollup: [
+          { name: scenario.includes("other") ? "other" : "Vercel", conclusion: "FAILURE" },
+          { name: "claude-review", conclusion: scenario.startsWith("review") ? "FAILURE" : "SUCCESS" },
+        ],
       }),
     } });
     expect(result.status, result.stderr).toBe(exit);
