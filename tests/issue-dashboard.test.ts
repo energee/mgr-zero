@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueDashboard } from "../scripts/issue-dashboard";
 
 const repo = "example/brewery";
-const spec = { id: "health", title: "Documentation — Health & Status" };
+const spec = { id: "health", title: "Documentation: Health & Status" };
 const start = "<!-- issue-dashboard:health:start -->";
 const end = "<!-- issue-dashboard:health:end -->";
 const block = (generated: string) => `${start}\n${generated}\n${end}`;

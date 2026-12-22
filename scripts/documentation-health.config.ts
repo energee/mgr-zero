@@ -1,5 +1,5 @@
 // Keep workflow names, audit evidence, triage policy and maintenance branches here.
-export const dashboard = { id: "documentation-health", title: "Documentation — Health & Status" };
+export const dashboard = { id: "documentation-health", title: "Documentation: Health & Status" };
 export const workflows = {
   guides: { file: "documentation-agent.yml", name: "documentation agent" },
   api: { file: "http-api-agent.yml", name: "http api agent" },
