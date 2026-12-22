@@ -16,9 +16,9 @@ type Workflow = {
   on: { pull_request: { branches: string[] } };
   jobs: {
     backlog: { if: string };
-    maintain: { if: string; steps: Step[] };
+    maintain: { if: string; steps: Step[]; outputs: Record<string, string> };
     report: { steps: Step[] };
-    publish: { steps: Step[] };
+    publish: { if: string; steps: Step[] };
   };
 };
 const source = readFileSync(".github/workflows/documentation-agent.yml", "utf8");
@@ -2178,6 +2178,76 @@ describe("documentation agent workflow", () => {
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
+    }
+  });
+
+  it.each([
+    ["documentation-agent", "edit", "documentation/user-guide", guides[1], guides[2]],
+    ["documentation-agent", "rename", "documentation/user-guide", "docs/setup.md", guides[2]],
+    ["http-api-agent", "edit", "docs/http-api", "content/docs/api/orders.mdx", "content/docs/api/team.mdx"],
+  ])("%s keeps daily triage on clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
+    const root = mkdtempSync(join(tmpdir(), "docs-conflict-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs/api"), { recursive: true });
+      mkdirSync(join(repo, "docs"));
+      git(repo, "init", "-b", "dev");
+      git(repo, "config", "core.hooksPath", "/dev/null");
+      git(repo, "config", "user.email", "fixture@example.invalid");
+      git(repo, "config", "user.name", "Fixture");
+      writeFileSync(join(repo, path), "Original instructions\n");
+      writeFileSync(join(repo, other), "Unchanged on dev\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-m", "Original");
+      git(repo, "switch", "-c", branch);
+      writeFileSync(join(repo, path), "Pending correction\n");
+      writeFileSync(join(repo, other), "Independent pending correction\n");
+      git(repo, "commit", "-am", "Pending");
+      const tip = git(repo, "rev-parse", "HEAD");
+      git(repo, "update-ref", `refs/remotes/origin/${branch}`, tip);
+      git(repo, "switch", "dev");
+      writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}:dev\n`, { mode: 0o755 });
+      const { maintain, publish } = load(readFileSync(`.github/workflows/${file}.yml`, "utf8")).jobs;
+      const pending = maintain.steps.find(step => step.id === "pending")!;
+      const daily = new Function("github", `return (${pending.env!.DAILY.slice(3, -2)});`);
+      const output = join(root, "output");
+      const summary = join(root, "summary");
+      const prepare = (schedule: string) => spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", branch], {
+        cwd: repo, encoding: "utf8", env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root,
+          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, DAILY: String(daily({ event: { schedule } })) },
+      });
+      const canPublish = new Function("needs", "cancelled", `return (${publish.if});`);
+      function publishAfterEdit() {
+        const outputs = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => line.split("=")));
+        const steps = { pending: { outputs }, validate: { outputs: { changed: "true" } } };
+        const job = Object.fromEntries(["changed", "publishable"].map(key => [
+          key, new Function("steps", `return (${maintain.outputs[key].slice(3, -2)});`)(steps),
+        ]));
+        return canPublish({ maintain: { result: "success", outputs: job } }, () => false);
+      }
+
+      const clean = prepare("17 11 * * *");
+      expect(clean.status, clean.stderr).toBe(0);
+      expect(readFileSync(join(repo, other), "utf8")).toBe("Independent pending correction\n");
+      expect(publishAfterEdit()).toBe(true);
+
+      git(repo, "reset", "--hard", "HEAD");
+      if (change === "rename") git(repo, "mv", path, "docs/install.md");
+      else writeFileSync(join(repo, path), "New instructions on dev\n");
+      git(repo, "commit", "-am", "Overlapping change");
+      rmSync(output);
+      const conflict = prepare("17 11 * * *");
+      expect(conflict.status, conflict.stderr).toBe(0);
+      expect(git(repo, "status", "--porcelain")).toBe("");
+      expect(readFileSync(output, "utf8")).toContain(`tree=${git(repo, "rev-parse", "HEAD^{tree}")}\n`);
+      expect(readFileSync(summary, "utf8")).toContain("#33");
+      expect(publishAfterEdit()).toBe(false);
+
+      rmSync(output);
+      expect(prepare("0 10 * * 1").status).not.toBe(0);
+      expect(existsSync(output)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
