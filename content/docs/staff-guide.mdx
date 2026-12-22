@@ -1065,13 +1065,13 @@ A confirmed outcome cannot be edited or undone. Beer wrongly marked refused cann
 
 - For accepted, invoiced beer, Admin or Sales opens the invoice and selects **Return**. Follow [Return beer and correct the invoice](#return-beer-and-correct-the-invoice).
 - For refused beer on an **Invoice on delivery** shipment, Warehouse or Admin uses [Check in refused beer](#check-in-refused-beer).
-- For refused beer on an **Invoice now** shipment, Admin or Sales opens the completed stop, selects **Check in refused beer**, then **Return and credit**.
+- For refused beer on an **Invoice now** shipment, Admin or Sales selects **Return and credit** on the refusal task in **Today** or under **Orders** in **Work**. This opens the invoice's return form for that stop.
 
 ### Check in refused beer [#check-in-refused-beer]
 
 *Warehouse and Admin check in refused beer from an Invoice on delivery shipment. An Invoice now shipment uses the invoice's Return and credit form for Admin and Sales instead.*
 
-1. On the route, select **Check in** beside a stop marked **awaiting check-in**, or open the completed stop and follow its check-in link. The task remains reachable after the route returns.
+1. On the route, select **Check in** beside a stop marked **awaiting check-in**. If you're still on the completed stop, select **Check in refused beer**. The task remains reachable after the route returns.
 2. On **Check in ·** followed by the customer name, review each SKU's **Outstanding refused** quantity and its original **Shipped source**, shown by lot and bin. **Confirm delivery** takes you back to the stop.
 3. Choose **Return location**. It starts on the shipped-from location only when every shipped source agrees. For each source being received, choose a **Destination bin** at that location. With a single source, its received quantity starts at the outstanding amount it can cover; the bin starts selected only when the location has one bin. Check these defaults against what physically came back.
 4. Enter **Received quantity** against each original source, not just a total for the line. A source cannot exceed what it shipped, and the sources together cannot exceed **Outstanding refused**. For a case split across two half-case sources, enter **0.5** against each. Non-keg quantities accept two decimal places; kegs must be whole. For damaged beer, turn on that source's **Damaged** switch, labeled **Post received quantity as loss**.
