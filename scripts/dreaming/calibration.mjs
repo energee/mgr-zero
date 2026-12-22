@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { boundaries } from './boundaries.mjs';
 import { prepare, scenarios, snapshot, trials } from './corpus.mjs';
+import { effort, model } from './catalog.mjs';
 import { compare } from './agreement.mjs';
 import { assess } from './gates.mjs';
 import { meter, reconcilePin } from './pinned.mjs';
@@ -204,7 +205,7 @@ if (import.meta.main) {
     console.log(`[View calibration](${url})`);
   } else {
     const temp = mkdtempSync(join(RUNNER_TEMP, 'calibration-'));
-    const fingerprint = createHash('sha256');
+    const fingerprint = createHash('sha256').update(JSON.stringify([model, effort]));
     const rows = scenarios.map(({ name, severity, control }, i) => ({ name, severity, control, scores: score(process.argv[2], temp, i, fingerprint) }));
     const incomplete = rows.some(row => row.scores.includes(null));
     if (incomplete) writeFileSync(join(RUNNER_TEMP, 'incomplete'), 'Missing trial artifacts');

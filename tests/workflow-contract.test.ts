@@ -285,7 +285,7 @@ describe("production-readiness workflow contract", () => {
       "claude_args"
     );
 
-    expect(claudeArgs).toContain("--model opus");
+    expect(claudeArgs).toContain("--model claude-opus-5-6 --effort high ");
     expect(claudeArgs.match(/--allowedTools "([^"]*)"/)?.[1].split(",")).toEqual([
       "Read", "Grep", "Glob",
       "Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh pr comment:*)",
