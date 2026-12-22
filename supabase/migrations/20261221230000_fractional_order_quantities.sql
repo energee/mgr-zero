@@ -20,7 +20,9 @@ grant execute on function public.set_fractional_order_quantities(uuid, boolean, 
 -- Refuses a fraction the brewery does not allow. p_known holds the quantities the
 -- line already has: a fraction equal to one of them passes, so an order saved
 -- before the setting was turned off can still be adjusted, picked and shipped.
-create function private.assert_whole_order_qty(p_sku uuid, p_qty numeric, p_known numeric[]) returns void
+-- Another brewery's SKU is not looked up, so its name never reaches the message;
+-- the line's foreign key then refuses it.
+create function private.assert_whole_order_qty(p_brewery uuid, p_sku uuid, p_qty numeric, p_known numeric[]) returns void
 language plpgsql set search_path = '' as $$
 declare v_sku record;
 begin
@@ -29,15 +31,15 @@ begin
   from public.skus s
   join public.formats f on f.id = s.format_id and f.brewery_id = s.brewery_id
   join public.breweries b on b.id = s.brewery_id
-  where s.id = p_sku;
+  where s.id = p_sku and s.brewery_id = p_brewery;
   if v_sku.is_keg then raise exception '%: enter whole kegs.', v_sku.name; end if;
   if not v_sku.allowed then
     raise exception '%: enter whole units. An Admin can allow fractional quantities in Settings.', v_sku.name;
   end if;
 end $$;
-revoke all on function private.assert_whole_order_qty(uuid, numeric, numeric[]) from public, anon, authenticated, service_role;
+revoke all on function private.assert_whole_order_qty(uuid, uuid, numeric, numeric[]) from public, anon, authenticated, service_role;
 -- Only service_role writes order_lines directly; everyone else goes through the definer commands.
-grant execute on function private.assert_whole_order_qty(uuid, numeric, numeric[]) to service_role;
+grant execute on function private.assert_whole_order_qty(uuid, uuid, numeric, numeric[]) to service_role;
 
 -- Every ordered and shipped quantity passes through here, whichever command
 -- writes it. qty_picked is not checked here, because restoring staged beer
@@ -53,9 +55,9 @@ begin
   ) then return new; end if;
   -- An adjustment inserts over the existing line, so its quantity is read from
   -- the table rather than from OLD.
-  perform private.assert_whole_order_qty(new.sku_id, new.qty_ordered,
+  perform private.assert_whole_order_qty(new.brewery_id, new.sku_id, new.qty_ordered,
     (select array[qty_ordered, qty_picked] from public.order_lines where order_id = new.order_id and sku_id = new.sku_id));
-  perform private.assert_whole_order_qty(new.sku_id, new.qty_shipped, array[new.qty_picked]);
+  perform private.assert_whole_order_qty(new.brewery_id, new.sku_id, new.qty_shipped, array[new.qty_picked]);
   return new;
 end $$;
 revoke all on function private.check_order_line_whole() from public, anon, authenticated, service_role;
@@ -66,7 +68,7 @@ do $$
 declare
   definition text := pg_get_functiondef('private.record_pick_impl(uuid,jsonb)'::regprocedure);
   old_text text := $old$    update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$old$;
-  new_text text := $new$    perform private.assert_whole_order_qty(sku_id, pk.qty, array[qty_ordered, qty_picked])
+  new_text text := $new$    perform private.assert_whole_order_qty(brewery_id, sku_id, pk.qty, array[qty_ordered, qty_picked])
       from public.order_lines where id = pk.line_id;
     update public.order_lines set qty_picked = pk.qty where id = pk.line_id and order_id = p_order;$new$;
 begin

@@ -97,6 +97,16 @@ describe("fractional order quantities", () => {
     expect(await suggested()).toEqual([3]);
   });
 
+  it("never name another brewery's SKU in the refusal", async () => {
+    const foreign = await seedCatalog((await makeBrewery()).id, { sku: "Secret case" });
+    const error = await runCommand("create_order", {
+      kind: "taproom_transfer", fromLocationId: warehouseId, toLocationId: (await seedLocation(brewery.id, { name: "Taproom", uses: ["taproom"] })).id,
+      lines: [{ skuId: foreign.skuId, qty: 2.5 }],
+    }, ctx).catch((caught: Error) => caught) as Error;
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).not.toContain("Secret case");
+  });
+
   it("can be turned on only by an Admin", async () => {
     const sales = await makeStaffCtx(brewery.id, "sales");
     await expect(runCommand("set_fractional_order_quantities", { enabled: true }, sales)).rejects.toMatchObject({ code: "permission_denied" });

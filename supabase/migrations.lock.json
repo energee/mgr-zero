@@ -347,5 +347,5 @@
   "20261220164235_trace_brew_turn_ingredients.sql": "3755a18d4d867269714ae3e33aa57d59e3b3f41474b465cf85f024e549bea697",
   "20261220164236_first_brew_turn_filing_guard.sql": "69c170b2bf3ef9202dfffab625d126fea54fb997c60194c0415411a1b3e6c5e2",
   "20261220164237_complete_batch_brew_ingredients.sql": "88c1290309bc0e579de9c23deaab52c6da681c50b89ab88e1b912d55d7c1e7d5",
-  "20261221230000_fractional_order_quantities.sql": "9db54ad50d061ec828d68a8161354d349081893a38dfa38f75cd3e45230f887f"
+  "20261221230000_fractional_order_quantities.sql": "2f30f75b4357970e3e1502e7c9301d332c5436fa3ec1d5bf70b9cdecff8e24f9"
 }
