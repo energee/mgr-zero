@@ -990,7 +990,9 @@ The route list keeps **Resume**, **Return**, **Assign**, and **Add to route** be
 
 **Depart route** needs a saved plan with at least one stop. If you have unsaved changes, the button stays unavailable and a note says **Save the route plan before departing.** Departure marks every transfer stop *in transit* and closes the builder. The plan is locked, but an open stop that was not attempted can still be released for a later route.
 
-Only the assigned driver or an Admin may depart, confirm or release a stop, or return the route. With no driver assigned, only an Admin can do these things. Another Warehouse member may see the stop on Today, but the stop page explains the restriction instead of offering **Delivered**. A stop cannot be confirmed before its route departs, and it does not appear on Today until then.
+Only the assigned driver or an Admin may depart, confirm or release a stop, or return the route. With no driver assigned, only an Admin can do these things. A stop cannot be confirmed before departure.
+
+Once the route departs and its delivery date arrives, **Today** shows the next open stop to the assigned driver and Admin. If no driver is assigned, all Warehouse members see that row. For a Warehouse member who is neither the driver nor an Admin, the stop page explains the restriction instead of offering **Delivered**.
 
 On **Work**, **Assign** means the route needs a driver. **Add stops** means it has a driver but no stops. Select **Depart** to open the route and choose **Depart route**. **Resume** means a departed route still has open stops. **Return** appears for the driver or Admin when every stop has an outcome. **View route** lets you inspect a route you cannot run. If **Return route** is unavailable, the reason appears below the button.
 
