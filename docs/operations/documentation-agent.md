@@ -2,7 +2,7 @@
 
 ## Follow documentation health
 
-Open [Documentation — Health & Status](https://github.com/energee/mgr-zero/issues/2108) in the pinned row. Bookmark
+Open [Documentation: Health & Status](https://github.com/energee/mgr-zero/issues/2108) in the pinned row. Bookmark
 the issue or click **Subscribe** to follow its discussion. Refresh the bookmark
 for new figures: edits to the report do not post a notification comment.
 Add context under **Maintainer notes**, outside the two `issue-dashboard`
@@ -429,7 +429,7 @@ stops the run immediately.
 
 If neither repair passes, the workflow fails without uploading a patch or
 changing the open PR. Findings are saved separately. Follow the failed run
-link on **Documentation — Health & Status**, inspect the failing check in
+link on **Documentation: Health & Status**, inspect the failing check in
 Actions, and rerun the writer once the cause is fixed.
 
 A validated combined patch is applied three-way to fresh `dev`.
