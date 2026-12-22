@@ -136,8 +136,8 @@ fails. No issue closes automatically.
 scheduled draft exceeds 20, **Guide tasks** shows how it split into up to
 three review tasks of at most 20 claims each. A split keeps whole paragraphs,
 list steps and table rows together on both sides of a replacement. Reviewers
-check each task separately. An unresolved claim in any task blocks the
-entire patch. Nothing publishes in parts.
+check each task separately. All tasks publish together in one patch,
+after every review finishes, without any [held-back changes](#held-back-changes).
 
 A validation fix cannot expand the draft budget. Only a verified factual
 correction unlocks ten more claims across the entire proposal, not per task.
