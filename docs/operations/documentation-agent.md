@@ -377,7 +377,8 @@ The writer gets the guide location, implementation paths and matching test
 line numbers privately. It checks the scenario against the implementation
 before editing. A conflict is not a verified correction and does not expand
 the claim budget. The revised draft must pass validation and accuracy review
-again. If the conflict remains after two repairs, nothing publishes.
+again. If the conflict remains after two repairs, the claim is
+[held back](#held-back-changes) and the confirmed passages publish.
 The combined retry total counts each change once.
 
 **Second citation retry** reports newly verified changes separately.
