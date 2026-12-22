@@ -115,6 +115,11 @@ stable to retain this bookmark across title changes.
   For pages outside its authority, look for proposals in the daily run's
   `doc-findings` or `api-findings` artifact. Daily triage does not refile
   findings or close tickets.
+  If the pending guide or API PR conflicts with `dev`, daily triage checks
+  the ticket against `dev` alone. The run summary names the blocked PR.
+  Look for validated corrections in the `customer-guide` or `http-api-reference`
+  artifact. The PR stays untouched. Resolve the conflict before the next
+  daily pass so the writer can include the pending edits again.
 - **Monday at 10:00 UTC:** both writers check for whole missing workflows,
   even on unchanged `dev`. The read-only guide audit splits the inventory
   into six passes. Sales checks customers, pricing and orders. Fulfillment
@@ -214,8 +219,9 @@ file means coverage is unknown. Missing evidence stops publication.
 Diagnostics omit paths, tool inputs, file contents and model prose. Coverage
 shows which sources were inspected, not that the instructions are correct.
 
-Each pass carries forward the open PR's pending edits. Only new edits trigger
-publication. The guide writer checks MDX safety, guide content and help
+Except for daily triage with a conflicting PR, each pass carries forward
+the open PR's pending edits. Only new edits trigger publication.
+The guide writer checks MDX safety, guide content and help
 links even without edits. A broken baseline fails without spending repair
 calls on an empty proposal. The API writer tests the regenerated reference against the
 command registry and checks links and examples. PR CI repeats these checks

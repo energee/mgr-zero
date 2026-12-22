@@ -97,7 +97,10 @@ command, run this before calling the work done.
 `.github/workflows/http-api-agent.yml` runs this prompt after every merge to
 `dev` (skipped when the PR body says `API: none`), weekly, on demand and
 for daily triage. Edit only prose in `content/docs/api/*.mdx` and the findings
-file below. You have no shell. Keep unrelated pending edits from the open PR.
+file below. You have no shell. Keep unrelated pending edits in the checkout.
+If the pending API PR conflicts with `dev`, daily triage starts from `dev`
+alone. A correction may already exist in that PR, so the workflow saves
+the proposal for review without publishing it.
 
 On a merge, write instructions for newly available operations, including
 who can call them, prerequisites, results, errors and safe retries. On a
