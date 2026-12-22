@@ -252,6 +252,12 @@ describe("dreaming explicit issue feedback", () => {
     expect(feedback({ repo, records, gh })).toEqual({ a: "reported" });
   });
 
+  it("retains verified fixes across closed snapshots but rechecks reopened issues", () => {
+    const gh = client({ issues: [{ number: 7, state: "CLOSED" }, { number: 8, state: "OPEN" }] });
+    const records = [7, 8].map(issue => ({ issue, id: `f${issue}`, status: "resolved", resolution: { prs: [9] } }));
+    expect(feedback({ repo, records, gh })).toEqual({ f8: "reported" });
+  });
+
   it("fetches feedback in one list call for multiple linked issues", () => {
     const gh = client({ issues: [
       { number: 7, state: "OPEN", labels: [{ name: "dreaming: confirmed" }] },

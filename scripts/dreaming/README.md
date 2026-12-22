@@ -163,6 +163,14 @@ Apply one `dreaming:` feedback label per linked issue: `dreaming: confirmed`, `d
 
 For remediation, use an accepted issue as the handoff to a separate human-reviewed fix. Reproduce the failure first, change the established owner, verify all callers and protect the behavior with a regression test. Prefer a reviewed deterministic check when a defect class repeats. The auditor has no remediation credentials.
 
+## Verify merged fixes
+
+A closed issue stays outstanding until reviewed. Check the original failure against the current default-branch commit and run the relevant regression tests. A quiet audit, a closed issue or a change to the same file is not proof. Only submit public records whose fix you verified.
+
+Fetch `origin/dreaming/metrics` and find the full ID in `git show origin/dreaming/metrics:state.json`. For a manual live audit, pass `-f resolutions='{"head":"FULL_CHECKED_SHA","fixes":{"FULL_FINDING_ID":[123]}}'` to `gh workflow run dreaming-maintenance.yml`. Include every contributing PR. Several IDs may share a PR. Never submit private evidence.
+
+The report checks the exact checkout, merged ancestry and affected files. For a linked issue, a listed PR must also reference its closure. Current sightings and conflicting decisions block credit. The dashboard counts verified findings separately from distinct PRs and links to the reviewed commit. A verified recurrence or reopened issue returns to the backlog. This does not edit issues or enable filing.
+
 ## Local run and historical replay
 
 Run in a clean disposable checkout. Use an absolute path to the toolkit when auditing a different repository. These commands never publish:

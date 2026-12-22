@@ -16,6 +16,45 @@ export function loadMetrics(cwd, parent = snapshot(cwd)) {
   return parent ? JSON.parse(git(cwd, ['show', `${parent}:state.json`])) : { records: [], coverage: {} };
 }
 
+// A maintainer verifies the behavior. Check the submitted links against the
+// audited tree, not the model's prose or the PR title, before recording credit.
+export function reconcile(cwd, result, plan, review, repo, pull) {
+  if (review.head !== plan.head) throw new Error('Resolution review is for a different checkout');
+  const records = new Map(result.state.records.map(row => [row.id, row]));
+  const changes = new Map();
+  for (const [id, prs] of Object.entries(review.fixes)) {
+    const row = records.get(id);
+    if (!row || !Array.isArray(prs) || !prs.length || !prs.every(n => Number.isSafeInteger(n) && n > 0)) {
+      throw new Error('Expected a known finding and merged PR numbers');
+    }
+    // A fresh sighting or a contrary maintainer decision wins over the request.
+    if (result.current.includes(row) || row.status !== (row.issue ? 'closed' : 'verified')) continue;
+    for (const number of prs) {
+      if (!changes.has(number)) {
+        const { mergedAt, mergeCommit, closingIssuesReferences } = pull(number);
+        const sha = mergeCommit?.oid;
+        if (!mergedAt || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(`PR #${number} is not merged`);
+        git(cwd, ['merge-base', '--is-ancestor', sha, plan.head]);
+        const paths = git(cwd, ['diff', '--no-renames', '--name-only', '-z', `${sha}^1`, sha]).split('\0');
+        const issues = closingIssuesReferences.filter(({ repository }) =>
+          `${repository.owner.login}/${repository.name}`.toLowerCase() === repo.toLowerCase());
+        changes.set(number, { paths, date: mergedAt.slice(0, 10), issues: issues.map(issue => issue.number) });
+      }
+      const change = changes.get(number);
+      if (change.date < row.firstSeen) throw new Error(`PR #${number} predates the finding`);
+      if (!row.paths.some(path => change.paths.includes(path))) {
+        throw new Error(`PR #${number} did not touch a finding path`);
+      }
+    }
+    if (row.issue && !prs.some(number => changes.get(number).issues.includes(row.issue))) {
+      throw new Error(`No matching closing PR for issue #${row.issue}`);
+    }
+    row.status = 'resolved';
+    row.resolution = { prs: [...new Set(prs)], head: plan.head, date: plan.date };
+    result.resolved.push(row);
+  }
+}
+
 // No checkout, working index, merge or force push.
 export function saveMetrics(cwd, state, report, run) {
   const parent = snapshot(cwd);

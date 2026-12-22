@@ -10,7 +10,7 @@ import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
-import { loadMetrics, saveMetrics } from './metrics.mjs';
+import { loadMetrics, reconcile, saveMetrics } from './metrics.mjs';
 
 const { env } = process;
 const cwd = process.cwd();
@@ -106,6 +106,10 @@ if (command === 'matrix') {
   const approved = (env.DREAMING_ISSUE_RULES || '').split(',').map(s => s.trim()).filter(Boolean);
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
+  if (write && env.DREAMING_RESOLUTIONS) {
+    reconcile(cwd, result, plan, JSON.parse(env.DREAMING_RESOLUTIONS), repo, number =>
+      JSON.parse(gh('pr', 'view', String(number), '--repo', repo, '--json', 'mergedAt,mergeCommit,closingIssuesReferences')));
+  }
   if (write) result.state.runNumber = runNumber;
   if (rotation.production) result.state.production = rotation.production;
   if (stats) {

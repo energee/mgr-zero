@@ -170,8 +170,9 @@ export function feedback({ repo, records, gh }) {
     const issue = byNumber.get(record.issue);
     const decision = decisions(issue);
     if (decision) result[record.id] = decision;
-    else if (issue.state.toUpperCase() === "CLOSED") result[record.id] = "closed";
-    else if (record.status === "closed") result[record.id] = "reported";
+    else if (issue.state.toUpperCase() === "CLOSED") {
+      if (!record.resolution) result[record.id] = "closed";
+    } else if (record.status === "closed" || record.resolution) result[record.id] = "reported";
   }
   return result;
 }
