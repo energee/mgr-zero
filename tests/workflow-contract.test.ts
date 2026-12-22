@@ -371,16 +371,18 @@ describe("production-readiness workflow contract", () => {
               jq -r "\${@: -1}" <<< "$RUN"
             fi ;;
           "run rerun") scenario=passed ;;
+          "pr diff") echo "$CHANGED" ;;
           "pr view") jq -r "\${@: -1}" <<< "$PR" ;;
           "pr merge") echo "merged $*" ;;
           *) return 1 ;;
         esac
       }
       ${script.slice(script.indexOf("dev_head()"), script.indexOf("b=$(dev_head)"))}
+      ${script.slice(script.indexOf("edits_review=false"), script.indexOf('if [ "$do_merge" != --sync-only ]'))}
       ${script.slice(script.indexOf('echo "pushed $head"'))}
     `], { encoding: "utf8", env: {
       ...process.env, scenario, n: "42", b: "topic", target: "origin/dev", head: "abc123", do_merge: "--merge",
-      edits_review: String(scenario.startsWith("review cannot run")),
+      CHANGED: scenario.startsWith("review cannot run") ? ".github/workflows/claude-code-review.yml" : "scripts/land-pr.sh",
       RUN: JSON.stringify({
         headSha: scenario === "wrong head" ? "old" : "abc123",
         conclusion: scenario === "pending" ? null : scenario === "cancelled" ? "cancelled" : "success",
