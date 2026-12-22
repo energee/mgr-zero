@@ -413,11 +413,16 @@ describe("daily documentation triage", () => {
 
   it("routes work by ownership and urgency and exposes only the matching private observations", () => {
     const issues = [issue(2, "staff"), issue(3, "portal", "P0"), issue(4, "api"), issue(5, "operations", "P3")];
-    const guides = backlog(repo, "guides", issues, id => ({ created: "2026-12-20T10:00:00Z", items: id === "77" ? [] : [
-      { category: "missing", area: "staff", detail: `Describe order recovery ${id}` },
-      { category: "outdated", area: "staff", detail: "Unrelated" },
-      { category: "missing", area: "api", detail: "Wrong audience" },
-    ] }));
+    const ids: string[] = [];
+    const guides = backlog(repo, "guides", issues, id => {
+      ids.push(id);
+      return { created: "2026-12-20T10:00:00Z", items: [
+        { category: "missing", area: "staff", detail: `Describe order recovery ${id}` },
+        { category: "outdated", area: "staff", detail: "Unrelated" },
+        { category: "missing", area: "api", detail: "Wrong audience" },
+      ] };
+    });
+    expect(ids).toEqual(["1", "2"]);
     expect(guides.map(g => [g.number, g.details])).toEqual([[3, []], [2, ["Describe order recovery 1", "Describe order recovery 2"]], [5, []]]);
     expect(JSON.stringify(guides)).not.toContain("Private notes");
     expect(backlog(repo, "api", issues, () => undefined)).toEqual([
