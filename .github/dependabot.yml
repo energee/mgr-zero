@@ -2,7 +2,10 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     target-branch: dev
-    directory: /
+    # "/" covers .github/workflows only, not a composite action kept elsewhere.
+    directories:
+      - /
+      - /scripts/dreaming/review
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

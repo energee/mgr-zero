@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe } from './agreement.mjs';
 import { checked, combined, groups } from './live.mjs';
 import { privateTags, seal } from './triage.mjs';
-import { catalogVersion, rules } from './catalog.mjs';
+import { catalogVersion, effort, model, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
 import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
@@ -132,7 +132,7 @@ if (command === 'matrix') {
   if (write) saveMetrics(cwd, result.state, report, {
     run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
     leads: { duplicates: plan.evidence.duplicates.length, conflicts: plan.evidence.conflicts.length, recentFixes: plan.evidence.recentFixes.length },
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
+    scoped: Boolean(env.AUDIT_SCOPE), model, effort, catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
   });
   if (Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Check the encrypted triage artifacts or investigate locally.');
