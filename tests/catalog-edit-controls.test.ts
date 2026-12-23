@@ -25,7 +25,9 @@ it("keeps an omitted UPC and distinguishes a blank clear from a replay", async (
   const kept = await runCommand("update_sku", input, ctx, execution);
   expect(kept).toMatchObject({ active: false, upc: "012345678905" });
   await expect(runCommand("update_sku", { ...input, upc: "" }, ctx, execution)).rejects.toThrow(/different payload/);
-  expect(await runCommand("update_sku", { ...input, upc: "" }, ctx)).toMatchObject({ upc: null });
+  const clear = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+  expect(await runCommand("update_sku", { ...input, upc: "" }, ctx, clear)).toMatchObject({ upc: null });
+  await expect(runCommand("update_sku", input, ctx, clear)).rejects.toThrow(/different payload/);
   expect(await runCommand("update_sku", input, ctx, execution)).toEqual(kept);
   expect(await runCommand("update_sku", { skuId, active: true }, ctx)).toMatchObject({ upc: null });
 });

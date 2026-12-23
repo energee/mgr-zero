@@ -88,6 +88,7 @@ it("replays successful pre-upgrade SKU requests when no pool change was requeste
     values('${ctx.userId}','${ctx.breweryId}','${updateId}','update_sku',
     extensions.digest(jsonb_build_object('brewery','${ctx.breweryId}'::uuid,'id','${skuId}'::uuid,'active',true,'upc',null)::text,'sha256'),'{}')`);
   expect(await runCommand("update_sku", { skuId, active: true }, ctx, { requestId: updateId, correlationId: updateId })).toEqual({});
+  expect(await runCommand("update_sku", { skuId, active: true, upc: "" }, ctx, { requestId: updateId, correlationId: updateId })).toEqual({});
 });
 
 it("derives per-fill rental source and refuses keg formats without a fleet size", async () => {
