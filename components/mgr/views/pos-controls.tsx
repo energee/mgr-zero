@@ -37,9 +37,9 @@ export function useExactCommand(actionTarget?: string): ExactCommand {
     clear: () => { setAttempt(null); setResult(null); action.setError(null); } };
 }
 
-export function PosRouteSheet({ title, backHref, children }: { title: string; backHref: string; children: ReactNode }) {
+export function PosRouteSheet({ title, backHref, busy, children }: { title: string; backHref: string; busy?: boolean; children: ReactNode }) {
   const router = useRouter();
-  return <CommandForm open onOpenChange={open => { if (!open) router.push(backHref); }} title={title}><div className="flex flex-col gap-2">{children}</div></CommandForm>;
+  return <CommandForm open onOpenChange={open => { if (!open && !busy) router.push(backHref); }} title={title}><div className="flex flex-col gap-2">{children}</div></CommandForm>;
 }
 
 export function SquareConnectControl({ configured, reconnect = false, blockedReason }: { configured: boolean; reconnect?: boolean; blockedReason?: string }) {
@@ -153,8 +153,8 @@ export function PosMenuControl({ model, bins, channels, targets }: {
     onPublish={() => void publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch")} />;
 }
 
-export function PosItemControl({ posLocationId, brandId, formatId, item }: {
-  posLocationId: string; brandId: string; formatId: string;
+export function PosItemControl({ posLocationId, brandId, formatId, item, backHref }: {
+  posLocationId: string; brandId: string; formatId: string; backHref: string;
   item: Parameters<typeof PosItemView>[0]["item"];
 }) {
   const command = useCommandAction(), publication = useExactCommand(`${posLocationId}:${brandId}`);
@@ -166,12 +166,15 @@ export function PosItemControl({ posLocationId, brandId, formatId, item }: {
   if (publication.blocked) blockedReason = publication.pending
     ? "Resolve the saved Square publication before changing this item. Retry the exact attempt below; its price snapshot is already frozen."
     : "Checking for a saved Square publication before editing.";
-  return <PosItemView item={item} busy={command.busy || publication.busy} error={command.error ?? publication.error}
-    blockedReason={blockedReason}
-    notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />}
-    onSave={async value => {
-      if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }))
-        await publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch");
-    }}
-    onWebsite={published => command.run("set_pos_website_publication", { posLocationId, formatId, brandId, published }, undefined, { target: menuItem })} />;
+  const busy = command.busy || publication.busy;
+  return <PosRouteSheet title={`${item.brand} · ${item.format}`} backHref={backHref} busy={busy}>
+    <PosItemView item={item} busy={busy} error={command.error ?? publication.error}
+      blockedReason={blockedReason}
+      notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />}
+      onSave={async value => {
+        if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }))
+          await publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch");
+      }}
+      onWebsite={published => command.run("set_pos_website_publication", { posLocationId, formatId, brandId, published }, undefined, { target: menuItem })} />
+  </PosRouteSheet>;
 }

@@ -82,7 +82,7 @@ describe("Square reconciliation", () => {
     };
     action.blocked = true;
     const item = { brand: "Hazy", format: "Pint", sources: "Keg", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
-    const view = capture(() => PosItemControl({ posLocationId: "square-location", brandId: "brand", formatId: "pint", item }));
+    const view = capture(() => PosItemControl({ posLocationId: "square-location", brandId: "brand", formatId: "pint", item, backHref: "/menu" })).props.children;
     expect(view.type).toBe(PosItemView);
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save and publish/);

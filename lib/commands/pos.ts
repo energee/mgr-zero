@@ -80,12 +80,19 @@ type PosSale = {
   source_order_id: string | null; source_line_id: string | null;
 };
 type NamedRelation = { name: string } | { name: string }[] | null;
-type PosExpectation = { sale_id: string; expected_bbl: number | null; serving_ounces: number | null; formats: NamedRelation; skus: NamedRelation; locations: NamedRelation };
+type PosTarget = { sku_id: string | null; skus: NamedRelation; formats: NamedRelation };
+type PosExpectation = PosTarget & { sale_id: string; expected_bbl: number | null; serving_ounces: number | null; locations: NamedRelation };
 type PosSaleLocation = { connection_id: string; external_location_id: string; external_name: string | null };
 type PosCatalogVariation = { connection_id: string; external_variation_id: string; external_item_name: string | null; external_variation_name: string | null };
 type PosMapping = { connection_id: string; external_variation_id: string; ignored: boolean };
 type PosOrderVersion = { connection_id: string; external_order_id: string; source_version: number };
 const relatedName = (relation: NamedRelation) => Array.isArray(relation) ? relation[0]?.name : relation?.name;
+
+function mappingLabel(target: PosTarget) {
+  // Packaged sales retain both the SKU and its format for volume calculations.
+  const name = relatedName(target.sku_id ? target.skus : target.formats);
+  return name ? `${target.sku_id ? "SKU" : "Pour"} · ${name}` : null;
+}
 
 async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
   if (!rows.length) return [];
@@ -143,8 +150,7 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
         : expectation ? "mapped" : mapping?.ignored ? "ignored" : "queued",
       expectedBbl: expectation?.expected_bbl == null ? null : Number(expectation.expected_bbl),
       servingOunces: expectation?.serving_ounces == null ? null : Number(expectation.serving_ounces),
-      mappingLabel: relatedName(expectation?.formats ?? null) ? `Pour · ${relatedName(expectation?.formats ?? null)}`
-        : relatedName(expectation?.skus ?? null) ? `SKU · ${relatedName(expectation?.skus ?? null)}` : mapping?.ignored ? "Ignored" : null,
+      mappingLabel: expectation ? mappingLabel(expectation) : mapping?.ignored ? "Ignored" : null,
     };
   });
 }
@@ -203,8 +209,7 @@ defineQuery({
       return { externalItemId: row.external_item_id, externalVariationId: row.external_variation_id,
         itemName: row.external_item_name, variationName: row.external_variation_name, available: row.available,
         disposition: mapping?.ignored ? "ignored" : mapping ? "mapped" : "queued", skuId: mapping?.sku_id ?? null, formatId: mapping?.format_id ?? null,
-        mappingLabel: mapping?.ignored ? "Ignored" : mapping?.sku_id && mapping.skus ? `SKU · ${mapping.skus.name}`
-          : mapping?.format_id && mapping.formats ? `Pour · ${mapping.formats.name}` : null };
+        mappingLabel: mapping?.ignored ? "Ignored" : mapping ? mappingLabel(mapping) : null };
     });
   },
 });

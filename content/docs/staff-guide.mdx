@@ -1974,7 +1974,7 @@ In **Recent Square facts**, the dot tells you only whether the entry is mapped. 
 | **unsupported** | The Square source data cannot be interpreted as beer consumption, such as an unlinked or custom-amount refund. | Review **Source identity**, **Quantity** and **Source revisions**. Retrying the same data or mapping the item cannot fix unsupported source data. |
 | **removed** | Square removed this source line from the order. | Review the retained **Source revisions**. Do not record an inventory reversal for the Square sync. |
 
-On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. Beside it, the page shows the saved **SKU ·** or **Pour ·** mapping, **Ignored**, or the mapping status above. **Current** and **History** identify revisions separately.
+On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. If a mapping was saved, **SKU ·** names the packaged item and **Pour ·** names the serving format. Otherwise, the page shows **Ignored** or the mapping status above. **Current** and **History** identify revisions separately.
 
 **Source revisions** lists the sales and returns MGR kept for the whole order. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
 
@@ -2076,6 +2076,8 @@ Once locations are mapped, **Menu** opens the first mapped location by default. 
 To open one pour, select its **Brand · Format** row, including a row under **N need attention**. The item sheet shows **Brand**, **Format**, **Pours from**, **Serving**, **Format price** and **Availability** as read-only facts. Serving is ounces, or **Defined by format** when no ounce amount is recorded. **Format price** always shows the price on this menu's sales channel, even when a location override is saved. **No format price** means an empty override has no price to follow; a saved override can still price the pour. Set the pour's price in [Price groups](#pricing), or enter a **Price override** and save it.
 
 Availability comes from the configured bin, not a manual setting. With no stock, **Pours from** says **No stocked keg in this menu bin** and **Availability** says **Off register · no selected-bin stock**. The override and website controls remain on the item; stock that bin to make it available. The **Menu** back link returns to the same Square location.
+
+The menu item stays open while MGR saves a price or website change or publishes to Square. Wait for the result before closing the editor.
 
 ### Map items sold outside MGR
 
