@@ -7,8 +7,7 @@ app/layout.tsx           tokens, fonts, theme boot (app/globals.css)
 ├─ (app)/   86 pages     staff; layout mounts AppShell + brewery provider
 ├─ (auth)/  10 pages     login, accept, invitations, reset, create-brewery, portal/login
 ├─ (portal)/ 8 pages     customer shop/cart, orders, invoices, account, coming-up, not-found catch-all
-├─ (docs)/docs/[[...slug]]  Fumadocs over content/docs/*.mdx
-└─ (frames)/screens/frame/[s]  one inventory screen full-viewport, static
+└─ (docs)/docs/[[...slug]]  Fumadocs over content/docs/*.mdx
 ```
 
 ## Staff areas, (app)/ (pages)
@@ -38,16 +37,9 @@ Missing ids: `lib/mgr/not-found.ts` `orNotFound()`.
 components/ui/           31  shadcn primitives (CLI-managed)
 components/mgr/          48  top-level files: app-shell, command-form, e.tsx (E.* vocab),
                              search-palette, composer-conversation, me-sheet, qty
-components/mgr/views/   170  shared screen drawings (live pages + inventory)
+components/mgr/views/   170  shared screen drawings for live pages
 lib/mgr/*-view.ts       119  pure payload adapters for those views
-lib/mgr/fixtures/        46  inventory snapshots
 ```
-
-## Screen inventory (source of truth for screens)
-`components/mgr/screens.tsx` (3352 lines) → `/docs/screens`,
-`/docs/screens-explore` (`screen-explorer.tsx`), `/docs/integrations` (`venue.tsx`).
-Taps: `lib/mgr/screen-links.ts`. Route anchors: `lib/mgr/screen-routes.ts`.
-Personas: `lib/mgr/demo-personas.ts`, `components/mgr/demo-screens.tsx`.
 
 ## Client state
 - Server data: @tanstack/react-query (`components/mgr/query-provider.tsx`, `lib/commands/query-cache.ts`)

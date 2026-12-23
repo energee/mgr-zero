@@ -130,6 +130,34 @@ automatically; call `prune_chat_integration_logs` before hosted traffic
 
 Start at the route. For example, the purchase-order page reads authorized data and hands it to the form. The form owns input state, submission, navigation and recovery. A saved draft survives a failed send. The view renders the actual options, values and actions. Put calculations shared between callers in the domain model; keep stock changes in transactional commands. Test the result or failure at its owner, then inspect the real seeded page on phone and desktop. Use small typed test inputs, not a parallel UI.
 
+## Choosing a screen control
+
+Look here before writing markup for a staff or portal screen. `E` is
+`components/mgr/e.tsx`; bare names are in `components/mgr/` or its `views/`.
+If nothing fits, say what you checked before adding a control.
+
+| You need | Use | Not |
+| --- | --- | --- |
+| Page title with a create button | `E.hd(title, action)`; `E.back(parent, title, action, href)` when the page has a parent | A hand-written `<h1>` or a size override |
+| Section heading | `E.group` (16px) for a page section, `E.ttl` (14px muted) for a list or field group | A raw `<h2>` with its own size |
+| List of records to compare and sort | `RecordTable` | `E.row` with facts joined into one string |
+| List of tasks to act on, in the query's order | `QueueTable` | `RecordTable` |
+| Search, sort or filter above a list | `ListControls`; `ScopePick` for a filter alone | Client state, or filtering in the page |
+| A document's read-only facts | `FactsGrid`; `E.fld` for one label and value | A two-column table |
+| Link row to another page | `E.nav` | `E.row` wrapped in a link |
+| Create or edit form | `CommandForm`, opened by `sheetTrigger` (ghost Edit on a row, Add beside the list) | A new Sheet or Dialog |
+| Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` for the "Still needed" text | A disabled button with no reason |
+| Verb that cannot be undone | `IrreversibleSubmit` | A primary button |
+| Delete, remove, disconnect | `ConfirmDeleteControl` | A destructive button that runs on one tap |
+| Pick one from a list | `E.pick`; `E.searchPick` when the list is long | A native select |
+| Pick one of a few, or several | `E.chips`, `E.picks` | A hand-built `ToggleGroup` |
+| Setting that is on or off | `E.row` with `E.sw` | A checkbox or Yes/No chips |
+| Text, date or number field | `E.edit(label, value, type)`; `Qty` for a quantity with a unit, `VolumeField`, `TimeWindowField` | `Input` with its own label |
+| Document or record state | `E.status(label, tone)` | A coloured word |
+| Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
+| Caution or consequence | `E.note` (amber), `E.info` (blue); `E.help` beside the title for what a page is for | `E.info` for a routine fact |
+| Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
+
 ## Iron rules
 
 Each rule names what enforces it. If a rule is only enforced by prose, that is
