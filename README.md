@@ -370,7 +370,7 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 ## Deployment
 
 Work PRs squash into `dev`. Bots, Actions and `scripts/land-pr.sh <pr> --merge`
-target `dev` only. On explicit request, an agent may open a `dev` → `main`
+target `dev` only. On explicit request, a local agent may open a `dev` → `main`
 release PR, but must not merge it or enable auto-merge. Only a human
 administrator may merge it manually. Only `main` triggers automatic Vercel
 deployments. PRs still run CI.

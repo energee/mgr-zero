@@ -71,10 +71,11 @@ Each one has cost a revert or a rework here before.
     restate it in one line first. A request to explain gets an explanation,
     not a code change.
 16. **Work PRs target `dev`. Only humans merge releases.** Start work branches
-    from `origin/dev`. The only exception to targeting `dev`: when a user
-    explicitly asks, an agent may open a release PR from `dev` to `main`
-    (`gh pr create --base main --head dev`). Stop after opening it. Agents
-    and automation must never push to `main`, merge into `main`, or enable
+    from `origin/dev`. On explicit user request, a local agent may open a
+    release PR from `dev` to `main` (`gh pr create --base main --head dev`)
+    and must stop there. Bots and GitHub Actions, including the `@claude`
+    workflow, still target `dev` only. Agents and automation must never
+    push to `main`, merge into `main`, or enable
     auto-merge on a PR targeting `main`, even with administrator credentials.
     Only a human administrator may manually merge the release PR. That merge
     deploys production.

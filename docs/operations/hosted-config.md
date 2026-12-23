@@ -34,7 +34,7 @@ token: GitHub cannot distinguish its requests from the administrator's.
    Create Deployment**, enter `dev`, and confirm **Preview**. Record the SHA
    and URL so reviewers know which changes they tested.
 3. **Open the release PR.** Run `gh pr create --base main --head dev`.
-   On explicit user request, an agent may open this PR and must stop there.
+   On explicit user request, a local agent may open this PR and must stop there.
    Agents must never push to `main`, merge into it or enable auto-merge.
 4. **Release manually as a human administrator.** Check the final SHA against
    any preview and follow the [release checklist](release-checklist.md).
