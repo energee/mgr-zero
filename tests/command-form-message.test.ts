@@ -6,7 +6,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { E } from "@/components/mgr/e";
+
+it("marks the shared action row, so the form's body can hold it on screen as it does E.pin", () => {
+  for (const row of [createElement(CommandFormFooter, null, "Save"), E.pin("Save")]) expect(renderToStaticMarkup(row)).toMatch(/data-pin="true"[^>]*>Save</);
+});
 
 describe("CommandFormMessage", () => {
   it("routes the shared pointer Close control through the controlled form boundary", () => {

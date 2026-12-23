@@ -38,7 +38,7 @@ export function ShipToView({
       )}
       {E.row("Default ship-to", "This ship-to is selected first on new orders.", E.sw(model.isDefault, "Default ship-to", controls.isDefault), model.isDefault ? "ok" : "")}
       {messages}
-      {footer !== undefined ? footer : E.submit("Save ship-to", { submitting, reason: shipToReason(model), className: "w-full md:w-fit md:self-end" })}
+      {footer !== undefined ? footer : E.pin(E.submit("Save ship-to", { submitting, reason: shipToReason(model) }))}
     </>
   );
 }
