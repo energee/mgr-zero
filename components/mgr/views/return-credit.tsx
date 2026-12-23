@@ -66,6 +66,6 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
     {sources}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : <IrreversibleSubmit label="Return shipment" className="w-full md:w-fit md:self-end" submitting={submitting} reason={blockedReason} />}
+    {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Return shipment" submitting={submitting} reason={blockedReason} />)}
   </>;
 }

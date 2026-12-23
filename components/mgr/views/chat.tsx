@@ -113,7 +113,7 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
       <TimezonePicker id={`${id}-timezone`} label="My timezone" value={timezone} onChange={setTimezone} disabled={busy} />
       <CommandFormMessage error={quietError("timezone")} />
       <p className="text-sm text-muted-foreground">Clear both times to follow the brewery quiet hours. For a custom window, choose different start and end times; it can run overnight.</p>
-      {E.submit("Save my quiet hours", { submitting: busy, disabled: !quiet.success, reason: quietReason })}
+      {E.pin(E.submit("Save my quiet hours", { submitting: busy, disabled: !quiet.success, reason: quietReason }))}
       <SettingsSaveStatus saved={!busy && chatSettingIsSaved(savedQuiet, { name: "set_personal_quiet_hours", start, end, timezone })} error={error} />
     </form>}
     <CommandFormMessage error={error} />
@@ -134,7 +134,7 @@ export function ChatQuietHoursView({ start, end, initial = { start, end }, timez
       <p className="text-sm text-muted-foreground">Clear both times to turn off brewery quiet hours.</p>
     </div></details>
     <CommandFormMessage error={quiet.error?.issues[0]?.message} />
-    {E.submit("Save brewery quiet hours", { submitting: busy, disabled: !quiet.success, reason })}
+    {E.pin(E.submit("Save brewery quiet hours", { submitting: busy, disabled: !quiet.success, reason }))}
     <SettingsSaveStatus saved={!busy && chatSettingIsSaved(saved, { name: "set_brewery_quiet_hours", ...value })} error={error} />
   </form>;
 }
@@ -156,7 +156,7 @@ export function ChatSettingsFieldsView({ installation, timezone, start, end, cha
         <SettingsSaveStatus saved={!busy && chatSettingIsSaved(saved, { name: "set_notification_destination", channel })} error={error} />
       </div> : <>
         {channels && E.note(chatChannelsWorkflow(channels).recovery!)}
-        <Button variant="outline" disabled={busy || !configured} onClick={onLoadChannels}>Load private channels</Button>
+        {E.pin(<Button variant="outline" disabled={busy || !configured} onClick={onLoadChannels}>Load private channels</Button>)}
       </>}
       {E.note("Only active private channels with MGR added and sharing turned off are eligible. MGR checks again when you save and before delivery.")}
     </section>}
@@ -181,13 +181,13 @@ export function ChatDeliveryView({ enabled, busy = false, error, onDisable }: { 
 export function ChatConnectionView({ configured = true, reauthorize = false, busy = false, error, onConnect }: { configured?: boolean; reauthorize?: boolean; busy?: boolean; error?: string | null; onConnect?: () => void }) {
   return <div className="flex flex-col gap-3">
     {!configured && E.note("Slack isn’t available for your brewery yet. Ask MGR support to turn it on, then connect here.")}
-    <Button disabled={!configured || busy} onClick={onConnect}>{busy ? "Opening Slack…" : reauthorize ? "Reauthorize Slack" : "Connect Slack"}</Button>
+    {E.pin(<Button disabled={!configured || busy} onClick={onConnect}>{busy ? "Opening Slack…" : reauthorize ? "Reauthorize Slack" : "Connect Slack"}</Button>)}
     <CommandFormMessage error={error} />
   </div>;
 }
 
 export function ChatDisableView({ busy = false, error, onDisable }: { busy?: boolean; error?: string | null; onDisable?: () => void }) {
-  return <div className="flex flex-col gap-3"><Button variant="outline" disabled={busy} onClick={onDisable}>Disable integration</Button><CommandFormMessage error={error} /></div>;
+  return <div className="flex flex-col gap-3">{E.pin(<Button variant="outline" disabled={busy} onClick={onDisable}>Disable integration</Button>)}<CommandFormMessage error={error} /></div>;
 }
 
 /** Slack health. The raw queue states are listed only once Slack is connected (#1509). */

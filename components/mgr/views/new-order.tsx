@@ -145,9 +145,9 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       </details>
       {E.info("Order number is assigned when you save the draft.")}
     </div>
-    {footer !== undefined ? <>{messages}{footer}</> : E.pin(<>
+    {footer !== undefined ? <>{messages}{footer}</> : <div className="flex shrink-0 flex-col gap-2 border-t bg-background pt-3">
       {messages}
-      {E.submit("Save draft", { submitting, disabled, reason })}
-    </>, "shrink-0 border-t bg-background pt-3 md:flex-col")}
+      {E.pin(E.submit("Save draft", { submitting, disabled, reason }))}
+    </div>}
   </div>;
 }

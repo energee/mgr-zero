@@ -100,8 +100,7 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
     </Fragment>)}
     {error && E.status(error, "w")}
     {invalid && E.status(invalid, "w")}
-    {/* Full width on a phone and right-aligned on the desk, as E.btn draws a lone verb. */}
-    <IrreversibleSubmit label="Check in refused beer" type="button" reason={reason} submitting={busy} disabled={disabled || Boolean(invalid)} onClick={submit} className="w-full md:w-fit md:self-end" />
+    {E.pin(<IrreversibleSubmit label="Check in refused beer" type="button" reason={reason} submitting={busy} disabled={disabled || Boolean(invalid)} onClick={submit} />)}
     </fieldset>
   </>;
 }

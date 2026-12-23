@@ -3,8 +3,7 @@
 import { useId, type ReactNode } from "react";
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
-import type { BinViewModel } from "@/lib/mgr/bin-view";
-import { submitReason } from "@/lib/mgr/submit-reason";
+import { binReason, type BinViewModel } from "@/lib/mgr/bin-view";
 import { ConfirmDeleteControl } from "./confirm-delete";
 
 /** What delete_bin refuses (supabase/migrations/20260923220000_delete_bin_keeps_pos_menu.sql):
@@ -39,8 +38,7 @@ export function BinView({
       {E.edit("Bin name", model.name, "text", undefined, { id: `${id}-name`, onChange: controls.name, required: Boolean(controls.name), error: model.nameError })}
       {E.info(<>Don’t add a bin for each tap. Taps are managed on the <Link href={model.tapBoardHref ?? "#"}>Tap board</Link>.</>)}
       {messages}
-      {!model.name.trim() && <p className="text-sm text-muted-foreground">{submitReason(["a bin name"])}</p>}
-      {footer !== undefined ? footer : E.btn("Save bin", !model.name.trim() || model.nameError ? "p disabled" : "p")}
+      {footer !== undefined ? footer : E.pin(E.submit("Save bin", { reason: binReason(model.name), disabled: Boolean(model.nameError) }))}
       {removal ? <section aria-label="Remove bin" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
         <div>
           <h2 className="text-sm font-medium">Remove bin</h2>

@@ -62,7 +62,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
         })}
       </FieldGroup>
       {messages}
-      {footer !== undefined ? footer : E.submit("Save vessel", { submitting, reason })}
+      {footer !== undefined ? footer : E.pin(E.submit("Save vessel", { submitting, reason }))}
       {/* Apart from Save, under its own rule, as on Contract and License (#1481). */}
       {remove && <section aria-label="Delete vessel" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
         <div>
