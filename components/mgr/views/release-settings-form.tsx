@@ -30,7 +30,7 @@ export function ReleaseSettingsFormView({ initial, shares = [], onSave, busy = f
   );
   return <form noValidate onSubmit={(event) => { event.preventDefault(); if (!busy && !reason) onSave?.(values); }}>
     <FieldSet className="min-w-0" disabled={busy}>
-      <FieldLegend><h2 className="font-heading text-xl font-semibold">Releases</h2></FieldLegend>
+      <FieldLegend><h3 className="font-semibold">Releases</h3></FieldLegend>
       <div className="grid gap-4 @min-[24rem]:grid-cols-2">
         {number("openPct", "Open to wholesale (%)", "The share of a planned batch the release form offers by default. The rest covers the taprooms and a short yield.", { min: 1, max: 100 })}
         {number("orderByDays", "Ordering closes (days before ship)", "The order-by date the release form suggests.", { min: 0, max: 60 })}
@@ -47,7 +47,7 @@ export function ReleaseSettingsFormView({ initial, shares = [], onSave, busy = f
       <CommandFormFooter className="@min-[24rem]:flex-row @min-[24rem]:items-center @min-[24rem]:justify-end">{E.submit("Save releases", { submitting: busy, reason })}</CommandFormFooter>
     </FieldSet>
     {shares.length ? <section aria-label="Customer limits" className="mt-4 flex flex-col gap-1">
-      {E.group("Customer limits")}
+      <h4 className="text-sm font-medium">Customer limits</h4>
       {shares.map((row) => <Fragment key={row.customer_id}>{E.row(row.customer_name, releaseShareLine(row))}</Fragment>)}
     </section> : null}
   </form>;

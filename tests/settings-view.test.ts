@@ -112,6 +112,17 @@ describe("Settings save readiness (#1316)", () => {
     expect(directory).toContain("Personal preferences are under Me.");
   });
 
+  it("nests each form's heading under its Settings section", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, { model: { ...settingsDemo, hasFiledReports: true } }));
+    const headings = [...html.matchAll(/<h([1-6])[^>]*>([^<]+)</g)].map(([, level, text]) => `${level} ${text}`);
+    expect(headings).toEqual([
+      "1 Settings", "2 People and setup", "2 Brewery", "2 Connections",
+      "2 Details and production", "3 Brewery details", "3 Gravity unit", "3 Correct reporting basis", "4 Reporting basis history",
+      "2 Sales and fulfillment", "3 Releases", "4 Customer limits", "3 Pallets", "4 Keg layers", "3 Wholesale fulfillment",
+      "2 AI and agents", "3 Ask MGR", "3 Agents", "3 Material suggestions", "2 Tenancy",
+    ]);
+  });
+
   it("uses native section anchors and returns focus to each directory entry", () => {
     const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
     for (const section of ["details", "sales", "connections", "ai", "tenancy"]) {
