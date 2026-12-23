@@ -64,6 +64,16 @@ describe("QuickBooks invoice presentation", () => {
       .toEqual({ detail: "not pushed", actions: [] });
   });
 
+  it.each([
+    [0, 10000, "credit balance in QuickBooks · $5.00"],
+    [6000, 10000, "credit balance in QuickBooks · $5.00 · $60.00 cash received"],
+    [0, null, "credit balance in QuickBooks · $5.00"],
+  ] as const)("shows an invoice credit instead of money due with %s cash and %s total", (cashCollectedCents, totalCents, detail) => {
+    expect(qboInvoicePresentation({ kind: "invoice", roles: ["sales"], connected: true, syncStatus: "pushed",
+      localPaidCents: 0, remoteState: "live", totalCents, balanceCents: -500, cashCollectedCents }))
+      .toEqual({ detail, actions: [] });
+  });
+
   it("distinguishes a partial payment from a merely pushed invoice", () => {
     expect(qboInvoicePresentation({ kind: "invoice", roles: ["sales"], connected: true, syncStatus: "pushed", localPaidCents: 0, remoteState: "live", totalCents: 10000, balanceCents: 4000, cashCollectedCents: 6000 }))
       .toEqual({ detail: "partially paid in QuickBooks · $60.00 cash received · $40.00 due", actions: [] });

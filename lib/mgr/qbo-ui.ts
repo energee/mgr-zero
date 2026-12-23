@@ -94,6 +94,10 @@ export function qboInvoicePresentation(input: {
   if (input.accountantDrift) return { detail: "edited in QuickBooks · review there", actions: [] };
   if (input.syncStatus === "pushed") {
     const cash = input.cashCollectedCents ?? 0;
+    if (input.kind === "invoice" && typeof input.balanceCents === "number" && input.balanceCents < 0) {
+      const credit = `credit balance in QuickBooks · ${money(-input.balanceCents)}`;
+      return { detail: cash > 0 ? `${credit} · ${money(cash)} cash received` : credit, actions: [] };
+    }
     if (input.balanceCents === 0) {
       if (cash > 0 && typeof input.totalCents === "number" && cash >= input.totalCents) {
         return { detail: "paid in QuickBooks", actions: [], paidStatusShown: true };
