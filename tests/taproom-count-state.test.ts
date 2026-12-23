@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { packageName } from "@/lib/mgr/brand-lines";
 import {
   beginCorrectionAttempt,
   beginCountAttempt,
@@ -21,7 +22,6 @@ import {
   updateCountDisposition,
   worksheetOrder,
   worksheetGroups,
-  packageName,
   countOutcome,
   savedLineDetail,
 } from "@/lib/mgr/taproom-count-state";
@@ -384,8 +384,8 @@ it("groups worksheet rows under one heading per brand, brands by name, each row 
 });
 
 it("names a bucket by its package under a brand heading, and in full when the SKU is not named for the brand", () => {
-  expect(packageName({ brandName: "Hazy", skuName: "Hazy · Sixtel (one-way)" })).toBe("Sixtel (one-way)");
-  expect(packageName({ brandName: "Hazy IPA", skuName: "Hazy · ½ bbl keg" })).toBe("Hazy · ½ bbl keg");
+  expect(packageName("Hazy", "Hazy · Sixtel (one-way)")).toBe("Sixtel (one-way)");
+  expect(packageName("Hazy IPA", "Hazy · ½ bbl keg")).toBe("Hazy · ½ bbl keg");
 });
 
 it("says what a saved count found in plain words", () => {

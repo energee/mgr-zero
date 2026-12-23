@@ -25,7 +25,9 @@ export const BREW_DAY_STAGES = ["mash", "boil", "whirlpool"] as const satisfies 
 export const isBrewDayStage = (stage: string): stage is (typeof BREW_DAY_STAGES)[number] => (BREW_DAY_STAGES as readonly string[]).includes(stage);
 /** One ingredient line as the editor holds it: strings until the sheet is saved. */
 export type IngredientLine = { materialId: string; perBblQty: string; stage: IngredientStage; timingMinutes: string };
-export const lineReady = (l: IngredientLine) => l.materialId !== "" && Number(l.perBblQty) > 0 && (l.timingMinutes === "" || Number.isInteger(Number(l.timingMinutes)));
+/** A typed amount in plain notation above zero. */
+export const isAmount = (s: string) => isNumber(s) && isPositive(s);
+export const lineReady = (l: IngredientLine) => l.materialId !== "" && isAmount(l.perBblQty) && (l.timingMinutes === "" || Number.isInteger(Number(l.timingMinutes)));
 
 /** Fermentation and dry-hop additions are timed in whole days from the start of fermentation; the rest in minutes (#1478).
  *  Stored as minutes either way (timing_minutes). */
@@ -67,7 +69,7 @@ export function ingredientReason(fields: IngredientFields, limits: TimingLimits)
   const stage = sentenceCase(fields.stage).toLowerCase();
   return submitReason([
     ...(!fields.materialId ? ["a material"] : []),
-    ...(!(Number(fields.perBblQty) > 0) ? ["a quantity per barrel above zero"] : []),
+    ...(!isAmount(fields.perBblQty) ? ["a quantity per barrel above zero"] : []),
     ...(range ? [range.days ? `${stage} day from 0 to ${range.max}` : `${stage} timing from 0 to ${range.max} minutes`] : []),
   ]);
 }
@@ -185,24 +187,23 @@ export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.na
 /** A schedule temperature in plain notation within the reading range (25 to 212 °F), as the schema requires (#1478). */
 const scheduleTempOk = (s: string) => !numberNotationError(s) && isNumber(s) && Number(s) >= READING_BOUNDS.tempF.min && Number(s) <= READING_BOUNDS.tempF.max;
 const TEMP_NEED = `a temperature from ${READING_BOUNDS.tempF.min} to ${READING_BOUNDS.tempF.max} °F`;
-const durationOk = (s: string) => !numberNotationError(s) && isNumber(s) && isPositive(s);
 export const mashStepReason = (f: MashStepFields) => submitReason([
   ...(f.name.trim() ? [] : ["a step name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
-  ...(durationOk(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
+  ...(isAmount(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
 ]);
 export type FermentationStageFields = { name: string; kind: string; tempF: string; days: string };
 export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });
 export const stageReason = (f: FermentationStageFields) => submitReason([
   ...(f.name.trim() ? [] : ["a stage name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
-  ...(durationOk(f.days) ? [] : ["a duration above zero"]),
+  ...(isAmount(f.days) ? [] : ["a duration above zero"]),
 ]);
 export type WaterAdditionFields = { materialId: string; qty: string; unit: string; stage: string };
 export const toAdditionFields = (a?: WaterAddition): WaterAdditionFields => ({ materialId: a?.materialId ?? "", qty: a ? String(a.qty) : "", unit: a?.unit ?? "g", stage: a?.stage ?? "mash" });
 export const additionReason = (f: WaterAdditionFields) => submitReason([
   ...(f.materialId ? [] : ["a material"]),
-  ...(isPositive(f.qty) ? [] : ["an amount above zero"]),
+  ...(isAmount(f.qty) ? [] : ["an amount above zero"]),
 ]);
 
 /** A profile option the Water screen can compute from. */

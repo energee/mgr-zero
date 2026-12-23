@@ -47,7 +47,7 @@ import { submitReason } from "./submit-reason";
 import type { RecipeCostTable } from "./recipe-cost-view";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
-  ingredientTiming, isBrewDayStage, lineReady, materialLookup, optionalNumber, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
+  ingredientTiming, isBrewDayStage, isAmount, lineReady, materialLookup, optionalNumber, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
 } from "./recipe-process-view";
 /** A line's per-bbl amount with its material's pack: its size (base units per pack), base unit and pack word (hasPack says whether it has one). */
@@ -229,8 +229,8 @@ export function versionToDraft(s: RecipeSnapshot): RecipeDraft | null {
   };
 }
 
-/** A percent field's text is usable when it is above 0 and at most 100. */
-export const validPercent = (s: string) => Number(s) > 0 && Number(s) <= 100;
+/** A percent field's text is usable when it is plain notation above 0 and at most 100. */
+export const validPercent = (s: string) => isNumber(s) && Number(s) > 0 && Number(s) <= 100;
 
 /** A typed optional process number: blank, or plain notation that passes `ok`. */
 const optionalOk = (s: string | undefined, ok: (n: number) => boolean) =>
@@ -261,6 +261,8 @@ export function draftBlocker(input: {
   const needs: [boolean, string][] = [
     [input.name !== undefined && input.name.trim() === "", "a recipe name"],
     [!input.lines.some(lineReady), "an ingredient with a quantity per bbl"],
+    // versionInput sends only ready lines, so one whose quantity is not usable must block the save, not vanish from it.
+    [input.lines.some(lineReady) && !input.lines.every((l) => isAmount(l.perBblQty)), "a quantity per bbl above zero for every ingredient"],
     [!final && input.mashSchedule.length === 0, "a mash step"],
     [!final && !validPercent(input.efficiency), "brewhouse efficiency from 0 to 100%"],
     [!final && !validPercent(input.attenuation), "yeast attenuation from 0 to 100%"],

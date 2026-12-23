@@ -75,17 +75,17 @@ it("clears the persisted share with null and resets unsaved state when reopening
   expect(viewOf(sheet).props.model.batchSharePercent).toBe("37.5");
 });
 
-it.each(["0", "-1", "101", "invalid"])("withholds Save SKU with a reason for invalid share %s", value => {
+it.each(["0", "0.001", "-1", "101", "invalid"])("withholds Save SKU with a reason for invalid share %s", value => {
   (shareControl(edit()).props.onChange as (value: string) => void)(value);
   const sheet = edit();
   const footer = viewOf(sheet).props.footer;
-  expect(elements(footer).some(node => node.props.reason === "Still needed: a batch package share above 0% and at most 100%.")).toBe(true);
+  expect(elements(footer).some(node => node.props.reason === "Still needed: a batch package share from 0.01% to 100%.")).toBe(true);
   expect(submit(sheet).preventDefault).toHaveBeenCalledOnce();
   expect(state.sent).toEqual([]);
 });
 
 it("shows the share error under the field once the field is left", () => {
-  const message = "Enter a share above 0% and at most 100%, or clear it.";
+  const message = "Enter a share from 0.01% to 100%, or clear it.";
   const shown = () => drawn(edit()).some(node => node.props.children === message);
   (shareControl(edit()).props.onChange as (value: string) => void)("101");
   expect(shown()).toBe(false);

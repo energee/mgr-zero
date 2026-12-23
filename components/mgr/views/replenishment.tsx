@@ -5,6 +5,7 @@ import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
+import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import type { ReplenishmentAllocation, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { compareSortValues } from "@/lib/mgr/table-sort";
 import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
@@ -38,6 +39,7 @@ function TransferQuantity({ skuId, sku, value, canEdit, onQuantity }: {
     id,
     hideLabel: true,
     disabled: !canEdit,
+    error: hasAtMostTwoDecimals(Number(value)) ? undefined : "Enter at most two decimal places.",
     min: 0,
     step: "any",
     onChange: (qty) => { if (canEdit) onQuantity?.(skuId, qty); },

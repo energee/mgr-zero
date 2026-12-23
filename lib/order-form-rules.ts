@@ -82,14 +82,21 @@ export function orderLineErrors(lines: { skuId: string; qty: string }[]): string
   return lines.flatMap((line, index) => Object.values(orderLineError(line, index, lines.length)));
 }
 
+/** The correction for a line whose SKU an earlier line already has: an order
+ *  holds each SKU once. A stock transfer may repeat one, so orderLineError
+ *  does not check it. Shared by New order and Edit draft. */
+export function repeatedSkuError(lines: { skuId: string }[], index: number): string | undefined {
+  const { skuId } = lines[index]!;
+  if (!skuId || lines.findIndex(line => line.skuId === skuId) === index) return undefined;
+  return `Line ${index + 1}: this SKU is already on another line. Combine its quantities or remove this line.`;
+}
+
 /** Edit draft's corrections per line: a saved draft's SKU must still be
  *  offered and appear once, and its quantity must be one an order line takes. */
 export function draftLineErrors(lines: { skuId: string; qty: string }[], skuIds: string[]): LineErrors[] {
   return lines.map((line, index) => {
     const n = index + 1;
-    let sku: string | undefined;
-    if (!skuIds.includes(line.skuId)) sku = `Line ${n}: choose an available SKU.`;
-    else if (lines.findIndex((other) => other.skuId === line.skuId) !== index) sku = `Line ${n}: this SKU is already on another line. Combine its quantities or remove this line.`;
+    const sku = skuIds.includes(line.skuId) ? repeatedSkuError(lines, index) : `Line ${n}: choose an available SKU.`;
     return {
       ...(sku ? { sku } : {}),
       ...(isOrderQty(line.qty) ? {} : { qty: lineQtyError(line.qty, n, `Line ${n}: enter a quantity from 0.01 to 9,999,999,999.99.`) }),
@@ -102,6 +109,16 @@ export function isUnavailableSku(skuId: string, availableSkuIds: string[]): bool
   return Boolean(skuId) && !availableSkuIds.includes(skuId);
 }
 
+/** What the lines still need before an order can be saved, in words for
+ *  submitReason. A blank line is ignored. Shared by New order and Edit draft. */
+export function orderLineNeeds(lines: { skuId: string; qty: string }[], availableSkuIds?: string[]): string[] {
+  const needs: string[] = [];
+  if (!lines.some(isCompleteLine) || orderLineErrors(lines).length > 0) needs.push("a SKU with a quantity above zero (at most two decimals) on each line");
+  if (lines.some((_, index) => repeatedSkuError(lines, index))) needs.push("each SKU on only one line");
+  if (availableSkuIds !== undefined && lines.some(line => isUnavailableSku(line.skuId, availableSkuIds))) needs.push("an available SKU on each line");
+  return needs;
+}
+
 export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadiness {
   const needs: string[] = [];
   if (i.kind === "wholesale") {
@@ -111,9 +128,7 @@ export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadine
   // create_order refuses a transfer to its own source (transfer_distinct_locations).
   else if (i.toLocationId === i.fromLocationId) needs.push("a destination other than the source");
   if (!i.fromLocationId) needs.push("a source location");
-  if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) needs.push("a SKU with a quantity above zero (at most two decimals) on each line");
-  const availableSkuIds = i.availableSkuIds;
-  if (availableSkuIds !== undefined && i.lines.some(line => isUnavailableSku(line.skuId, availableSkuIds))) needs.push("an available SKU on each line");
+  needs.push(...orderLineNeeds(i.lines, i.availableSkuIds));
 
   // A transfer names no customer, so it never asks for one or links Customers.
   // Only an admin can add a location (/locations offers Sales no Add), so a

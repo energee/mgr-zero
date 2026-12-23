@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
+import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
 export type FormatRow = { id: string; qty: string; onBreak?: "consumed" | "return_to_stock" };
 export function FormatRowsView({ kind, rows, options, valid, onChange, confirmClear, onConfirmClear, disabled, addHref }: {
@@ -27,7 +28,7 @@ export function FormatRowsView({ kind, rows, options, valid, onChange, confirmCl
           ...options.map(option => ({ value: option.id, label: option.name, disabled: rows.some((r, n) => n !== index && r.id === option.id) })),
         ], { required: true, disabled, onChange: id => update(index, { id }), displayValue: options.find(option => option.id === row.id)?.name })}
         <div className="flex items-end gap-3">
-          <div className="min-w-0 flex-1">{E.edit(`Quantity ${index + 1}`, row.qty, "number", undefined, { required: true, disabled, min: 0.000001, step: "any", onChange: qty => update(index, { qty }) })}</div>
+          <div className="min-w-0 flex-1">{E.edit(`Quantity ${index + 1}`, row.qty, "number", undefined, { required: true, disabled, min: FORMAT_QTY_MIN, step: "any", onChange: qty => update(index, { qty }) })}</div>
           {E.btn("Remove", "ghost", undefined, () => { onChange(rows.filter((_, n) => n !== index)); onConfirmClear(false); })}
         </div>
         {bom && E.pick(`When unpacked ${index + 1}`, row.onBreak ?? "consumed", [{ value: "consumed", label: "Used up" }, { value: "return_to_stock", label: "Return to stock" }], { disabled, onChange: onBreak => update(index, { onBreak: onBreak as FormatRow["onBreak"] }), displayValue: row.onBreak === "return_to_stock" ? "Return to stock" : "Used up" })}
@@ -35,6 +36,6 @@ export function FormatRowsView({ kind, rows, options, valid, onChange, confirmCl
       {E.btn(`Add ${bom ? "material" : "component"}`, options.length === 0 ? "g disabled" : "g", undefined, () => { onChange([...rows, { id: "", qty: "", onBreak: "consumed" }]); onConfirmClear(false); })}
       {rows.length === 0 && options.length > 0 && <label className="flex items-start gap-2"><input type="checkbox" checked={confirmClear} onChange={event => onConfirmClear(event.target.checked)} />{bom ? "Clear all tracked packaging materials for this format." : "Clear all components. This format will have no volume and cannot hold stock."}</label>}
     </fieldset>
-    {!valid && rows.length > 0 && E.info("Choose a different item for each row and enter a positive quantity.", "alert")}
+    {!valid && rows.length > 0 && E.info("Choose a different item for each row and enter a quantity of at least 0.000001.", "alert")}
   </>;
 }

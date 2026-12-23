@@ -8,6 +8,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ChatHealth, ChatLinkIntent, ChatPreferences, ChatLinkedPerson, SlackBotSettings } from "@/lib/commands/chat";
 import type { ChatSettingSave } from "@/lib/mgr/chat-save-feedback";
 import { ChatConnectionView, ChatDisableView, ChatDisconnectView, ChatLinkedPeopleView, ChatLinkConsentView, ChatSettingsFieldsView, ChatDeliveryView, ChatPersonalPreferencesView } from "@/components/mgr/views/chat";
+import { PosRouteSheet as ChatRouteSheet } from "@/components/mgr/views/pos-controls";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
@@ -106,9 +107,9 @@ export function ChatLinkConsent({ proof, intent }: { proof: string; intent: Chat
 export function ChatDisconnect({ installationId, cleanupPending = false }: { installationId: string; cleanupPending?: boolean }) {
   const action = useCommandAction(), router = useRouter();
   const [pending, setPending] = useState(cleanupPending);
-  return <ChatDisconnectView cleanupPending={pending} busy={action.busy} error={action.error} onDisconnect={() => void action.run("disconnect_chat_installation", { installationId }, (data) => {
+  return <ChatRouteSheet title="Disconnect Slack" backHref="/settings/chat" busy={action.busy}><ChatDisconnectView cleanupPending={pending} busy={action.busy} error={action.error} onDisconnect={() => void action.run("disconnect_chat_installation", { installationId }, (data) => {
       if ((data as { credentialDeleted: boolean }).credentialDeleted) router.push("/settings/chat"); else setPending(true);
-    })} />;
+    })} /></ChatRouteSheet>;
 }
 
 export function ChatLinkedPeople({ people, timeZone }: { people: ChatLinkedPerson[]; timeZone: string }) {

@@ -15,6 +15,9 @@
 /** The material_category enum: a material's type on Materials on hand. */
 export const MATERIAL_CATEGORIES = ["malt", "hop", "yeast", "adjunct", "chemical", "packaging", "other"] as const;
 
+/** The uom enum: the units a material is counted and bought in. */
+export const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
+
 /** The word one purchase unit of a material is sold by (the materials.pack_name check): a recipe line of whole packs
  *  reads "23 bags". A material without one reads its pack as a size, "× 55 lb". */
 export const PACK_NAMES = ["bag", "sack", "box", "bottle", "pitch", "pail", "drum", "tote"] as const;
@@ -22,6 +25,9 @@ export type PackName = (typeof PACK_NAMES)[number];
 
 /** Every staff role, in the database enum's display order. */
 export const STAFF_ROLES = ["admin", "sales", "warehouse", "brewer", "taproom"] as const;
+
+/** The package_type enum, in the order Shop lists a brand's packages. The Format form keeps its own order. */
+export const PACKAGE_TYPES = ["keg", "can", "bottle"] as const;
 
 // Kegs (lib/commands/taproom.ts).
 export const KEG_SIZES = ["half_bbl", "quarter_bbl", "sixth_bbl", "fifty_l", "thirty_l", "twenty_l"] as const;
