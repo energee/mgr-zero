@@ -34,6 +34,12 @@ describe("brew actual confirmation", () => {
       expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.333") }))).not.toContain("Enter knockout barrels");
     }
   });
+  it("says what an added turn's knockout still needs, and shows the baseline once it is set", () => {
+    const page = (initialBbl: string) => renderToStaticMarkup(createElement(BrewDayView, { model: { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }], initialBbl, brewedOn: "2026-10-01", addingTurn: true, actuals: [] } }));
+    expect(page("")).toContain("Still needed: knockout barrels above zero.");
+    expect(page("21")).toContain("Still needed: at most 20 bbl into FV.");
+    expect(page("10")).not.toContain("Still needed");
+  });
   it("accepts exact four-decimal source splits without floating point overspend", () => {
     const model: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }], initialBbl: "2", brewedOn: "2026-10-01", sources: [{ ...source, qty: 0.3 }], actuals: [
       { key: "1", source: "m/l/b/lot", stage: "mash", qty: "0.1" }, { key: "2", source: "m/l/b/lot", stage: "boil", qty: "0.2" },

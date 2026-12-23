@@ -10,10 +10,11 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, knockoutNeeds, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
+import { submitReason } from "@/lib/mgr/submit-reason";
 import { CellarPlan } from "./brew-prep";
 import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
 
@@ -84,9 +85,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const errors = processErrors(value.process ?? {});
   const currentRecords = currentBrewRecords(model.records ?? []);
   const reconciling = value.records?.find(record => record.id === value.correctionRecordId)?.ingredients_pending;
-  let knockoutBaseline: ReactNode = "Shows once this turn can be recorded";
-  if (value.correctionRecordId) knockoutBaseline = `${value.initialBbl} bbl · recorded turn`;
-  else if (ready) knockoutBaseline = <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
+  const knockoutBaseline = value.correctionRecordId ? `${value.initialBbl} bbl · recorded turn`
+    : submitReason(knockoutNeeds(value)) ?? <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
   const header = <>
     {E.back("Batches", model.title, undefined, model.backHref)}
     {model.planned && E.fld(model.cancelled ? "Cancelled" : "Planned", model.planned)}
