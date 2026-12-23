@@ -41,6 +41,10 @@ export type BatchPackagingRun = {
   lot_code: string | null; packaged_on: string | null;
   formats: { format: string; qty_planned: number; qty_actual: number | null; bbl: number | null }[];
 };
+export type BatchLossHistory = {
+  baselineBbl: number;
+  losses: { id: string; on: string; vesselName: string; kind: "transfer" | "completion"; bbl: number }[];
+};
 export type BrewDayViewModel = {
   sources?: BrewMaterialSource[];
   actuals?: BrewActualDraft[];
@@ -49,6 +53,7 @@ export type BrewDayViewModel = {
   plan?: BrewPlan;
   records?: BrewRecordView[];
   packagingRuns?: (BatchPackagingRun & { href: string })[];
+  lossHistory?: BatchLossHistory;
   correctionRecordId?: string;
   correctionReason?: string;
   backHref?: string;

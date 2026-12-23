@@ -172,6 +172,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   transferredOn: { meaning: "The day the beer moved, when it was not today." },
   addedOn: { meaning: "The day the material went in; left out means today." },
   completedOn: { meaning: "The day the batch's tanks were emptied, when it was not today." },
+  lostOn: { meaning: "The day the remaining beer was lost and its tank emptied, when it was not today." },
   occupancyId: { meaning: "One stay of a batch in a vessel.", entity: "occupancy" },
   fromOccupancyId: { meaning: "The occupancy the beer moves out of.", entity: "occupancy" },
   capacityBbl: { meaning: "How much the vessel holds.", unit: "bbl" },

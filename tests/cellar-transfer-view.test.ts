@@ -16,6 +16,29 @@ describe("cellar transfer preview", () => {
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record transfer");
   });
+  it("requires an explicit choice for the current remainder, including splits and partial losses", () => {
+    const transfer = { ...cellarTransferPlannedBatch, keepBbl: null };
+    for (const toBatchId of ["", "b-0420", NEW_BATCH]) {
+      const model = { ...transfer, toBatchId, newBrandId: "fruited" };
+      expect(transferReason(model)).toContain("remainder");
+      expect(transferReason({ ...model, keepBbl: 9.8 })).toBeNull();
+      expect(transferSubmission({ ...model, keepBbl: 9.8 }).input.lossBbl).toBeUndefined();
+      expect(transferReason({ ...model, loss: "9.8" })).toBeNull();
+      expect(transferSubmission({ ...model, loss: "9.8" }).input.lossBbl).toBe(9.8);
+      expect(transferReason({ ...model, loss: "2", keepBbl: 9.8 })).toContain("remainder");
+      expect(transferReason({ ...model, loss: "2", keepBbl: 7.8 })).toBeNull();
+    }
+  });
+  it("does not prompt for an empty source, and explains how to handle a backdated loss", () => {
+    const model = { ...cellarTransferPils, keepBbl: null, volume: "3", on: "2026-09-02" };
+    const empty = { ...model, occupancies: [{ ...model.occupancies[0], bbl: 3 }] };
+    expect(transferReason(empty)).toBeNull();
+    const render = (value: typeof model) => renderToStaticMarkup(createElement(CellarTransferView, { model: value }));
+    expect(render(empty)).not.toContain("What happens to the remainder");
+    expect(render(model)).toContain("Record remaining loss");
+    expect(transferReason({ ...model, keepBbl: 9.8 })).toBeNull();
+    expect(transferReason({ ...model, loss: "9.8" })).toContain("no loss");
+  });
   it("never treats an untransferred remainder as loss", () => {
     expect(transferPreview(12.8, "3", "")).toEqual({ moving: 3, loss: 0, remainder: 9.8, valid: true });
     expect(transferPreview(12.8, "3", "2")).toEqual({ moving: 3, loss: 2, remainder: 7.8, valid: true });
@@ -98,7 +121,7 @@ describe("cellar transfer preview", () => {
     expect(transferReason({ ...cellarTransferPils, volume: "3.5" })).toBe("Still needed: at most 3 bbl into BT1.");
     expect(transferReason({ ...cellarTransferPils, volume: "3" })).toBeNull();
     expect(transferReason({ ...cellarTransferPils, toId: "bt2", volume: "10.5" })).toBe("Still needed: at most 10 bbl into BT2.");
-    expect(transferReason({ ...cellarTransferPils, toId: "bt2", volume: "10" })).toBeNull();
+    expect(transferReason({ ...cellarTransferPils, toId: "bt2", volume: "10", keepBbl: 2.8 })).toBeNull();
   });
   it("says no other vessel exists, with Add a vessel for an admin and Ask Admin otherwise (#1481)", () => {
     const only = { ...cellarTransferPils, toId: "", vessels: [{ id: "fv1", name: "FV1", capacity_bbl: 15 }] };
@@ -162,7 +185,7 @@ describe("cellar transfer preview", () => {
     expect(transferReason({ ...cellarTransferPils, on: "2026-09-09" })).toBe("Still needed: a transfer date no later than today.");
     expect(transferReason({ ...cellarTransferPils, on: "" })).toBe("Still needed: a transfer date no later than today.");
     expect(transferReason({ ...cellarTransferPils, on: "2026-09-02", loss: "0.5" })).toBe("Still needed: no loss on a transfer dated before today.");
-    expect(transferReason({ ...cellarTransferPils, loss: "0.5" })).toBeNull();
+    expect(transferReason({ ...cellarTransferPils, loss: "0.5", keepBbl: 9.3 })).toBeNull();
   });
   it("clears the chosen batch when the destination changes to a tank that holds beer", () => {
     expect(destinationChange(cellarTransferPlannedBatch, "bt1")).toEqual({ toId: "bt1", toBatchId: "" });

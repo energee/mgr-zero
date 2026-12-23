@@ -6172,6 +6172,9 @@ isOneToOne: false
 "record_brew_day":
 { Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json
                            },
+"record_cellar_loss":
+{ Args: { "p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on"?: string,"p_request_id": string }; Returns: Json
+                           },
 "record_cellar_transfer":
 { Args: { "p_brewery": string,"p_from_occupancy": string,"p_loss_bbl": number,"p_on"?: string,"p_request_id": string,"p_to_batch"?: string,"p_to_vessel": string,"p_volume_bbl": number }; Returns: Json
                            },
