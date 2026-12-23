@@ -30,7 +30,8 @@ describe("Reattribute loss shared form", () => {
     const sample = htmlOf({ target: "sample" });
     expect(sample).toContain("Destination state");
     expect(sample).toContain('pattern="[A-Z]{2}"');
-    expect(sample).toContain("Still needed: a two-letter destination state.");
+    expect(sample).toContain("Still needed: a US destination state.");
+    expect(htmlOf({ target: "sample", state: "ZZ" })).toContain("Still needed: a US destination state.");
     const valid = htmlOf({ target: "sample", state: "PA" });
     expect(valid).not.toContain("Still needed:");
     expect(valid).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Save reattribution/);

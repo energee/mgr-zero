@@ -8,6 +8,7 @@ import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { PAYMENT_METHODS } from "@/lib/mgr/enums";
 import { commerceWorkflow } from "@/lib/mgr/commerce-workflow";
+import { toInvoiceListRow, type InvoiceListRecord } from "@/lib/mgr/invoices-view";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "@/lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps, type PortalInvoicesSnapshot } from "@/lib/mgr/portal-invoices-view";
 import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/portal-order-view";
@@ -592,10 +593,15 @@ describe("start_qbo_push and local payments", () => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    // get_invoice gives the page the same answer, so it offers no push that would be refused.
+    const salePaid = async () => (await runCommand("get_invoice", { invoiceId: memo.invoiceId }, f.sales) as { creditedSalePaid: boolean }).creditedSalePaid;
+    expect(await salePaid()).toBe(false);
     const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
+    expect(await salePaid()).toBe(true);
     expect((await startPush(memo)).error?.message).toMatch(creditRefused);
     expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
     expect((await voidRpc(f, paymentId)).error).toBeNull();
+    expect(await salePaid()).toBe(false);
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 
@@ -726,9 +732,11 @@ describe("record_invoice_payment and void_invoice_payment commands", () => {
 });
 
 describe("list_invoices and get_invoice carry the ledger", () => {
-  type ListRow = { id: string; local_paid_cents: number; has_pending_qbo_push: boolean; was_pushed_to_qbo: boolean };
-  const listRow = async (f: Fixture, ctx: Ctx = f.sales) =>
-    ((await runCommand("list_invoices", {}, ctx)) as { rows: ListRow[] }).rows.find(row => row.id === f.invoiceId)!;
+  const listRow = async (f: Fixture, ctx: Ctx = f.sales) => {
+    // The command registry erases the register's row type.
+    const page = await runCommand("list_invoices", {}, ctx) as { rows: InvoiceListRecord[] };
+    return page.rows.find(row => row.id === f.invoiceId)!;
+  };
   const detail = async (f: Fixture, ctx: Ctx = f.sales) => (await runCommand("get_invoice", { invoiceId: f.invoiceId }, ctx)) as
     { invoice: Record<string, unknown>; lines: { skus: Record<string, unknown> }[]; payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
 
@@ -786,6 +794,17 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     const others = await ins("invoices", { brewery_id: f.breweryId, customer_id: otherCustomer, kind: "invoice" });
     pay({ ...f, invoiceId: others.id }, 1000, "other");
     expect(await method()).toBe("ach");
+  });
+
+  it("keeps a mixed settlement closed after a company switch removes its cash breakdown (Q4)", async () => {
+    const f = await localInvoice({ paid_at: "2026-10-20T12:00:00Z", qbo_balance_cents: 0, qbo_cash_collected_cents: 4800 });
+    await pushOf(f, "pushed");
+    const row = async () => toInvoiceListRow(await listRow(f), ["sales"], true, "UTC");
+    expect((await row()).payment).toBe("Settled / $48.00 cash received");
+    await changeRealm(f);
+    expect(await row()).toMatchObject({
+      payment: "Paid", balance: { cents: null, value: null }, overdue: false, paymentBalanceCents: null,
+    });
   });
 
   it("reports a pending push, and a push to a previous QuickBooks company", async () => {

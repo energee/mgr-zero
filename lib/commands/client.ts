@@ -52,7 +52,7 @@ export async function command(breweryId: string, name: string, input: unknown, r
   const validStatus = res.status >= 200 && res.status < 300;
   if ((!signal && (!json?.ok || !validStatus)) || (validStatus && json?.ok && json.requestId)) notifyDataChanged(breweryId);
   // Proxies and gateways can answer with HTML or an empty body; only trust the envelope.
-  // A lapsed session answers 401: the Session expired screen (login) takes over; queued writes are Program 15.
+  // A lapsed session answers 401: the sign-in page says the session expired; queued writes are Program 15.
   // ponytail: the transport navigates because no shell-level session handler exists yet; a typed
   // SessionExpired the app shell catches is the upgrade path once one does
   if (res.status === 401) {

@@ -28,6 +28,11 @@ import { BrandPage, type BrandRow, type SellsReads } from "./brand-page";
 import { releaseDefaultsOf, type ReleaseBatchRow, type ReleaseRow } from "@/lib/mgr/release-view";
 import { breweryDate } from "@/lib/date-format";
 
+/** The reads app/(app)/pricing/page.tsx runs; a role must pass them all or it
+ *  lands on No access. Keep in step with that page; tests/main214-page-assembly.test.ts
+ *  fails when the two differ for any staff role. */
+export const PRICING_READS = ["list_sale_channels", "list_price_groups", "list_formats", "list_channel_prices", "list_price_group_barcodes"];
+
 /** The brand's reads for the page, its metadata and the brand sheet within one request.
  *  Sends a role that may not save a brand to No access; null when a saved id matches no brand
  *  (the page then renders not-found.tsx, the brand sheet stays closed). */
@@ -90,7 +95,7 @@ export async function BrandDetail({ id }: { id: string }) {
       canManageFormats={canRun(ctx, "upsert_format")}
       label={label}
       mayTrackLabels={canRun(ctx, "track_brand_labels")}
-      canPrice={["list_sale_channels", "list_price_groups", "list_formats", "list_channel_prices", "list_price_group_barcodes"].every(name => canRun(ctx, name))}
+      canPrice={PRICING_READS.every(name => canRun(ctx, name))}
     />
   );
 }

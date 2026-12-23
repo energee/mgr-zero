@@ -1,7 +1,8 @@
 // lib/mgr/record-movement-view.ts — view-model for the shared Record movement sheet.
+import type { MovementKind } from "@/lib/commands/movement-input";
 import { formatVolume } from "@/lib/volume";
 import { sentenceCase } from "@/lib/mgr/labels";
-import { MOVEMENT_KIND_LABELS, type MovementFieldErrors, type MovementType } from "@/lib/movement-form";
+import { MOVEMENT_KIND_LABELS, type MovementFieldErrors } from "@/lib/movement-form";
 
 export const MOVEMENT_CHANNEL_OPTIONS = ["Wholesale", "Taproom", "DTC", "Export"];
 
@@ -41,7 +42,7 @@ export type RecordMovementViewModel = {
 };
 
 export type RecordMovementSnapshot = {
-  kind: MovementType;
+  kind: MovementKind;
   sku: string;
   location: string;
   locationOptions: string[];

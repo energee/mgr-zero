@@ -8,10 +8,10 @@ import type { EmptyState } from "./empty-state";
 import { formatDate, formatMonthDay } from "@/lib/date-format";
 import { money } from "./money";
 import { BEER_LB_PER_BBL, DEFAULT_PALLET_RULES, palletCount, palletFit, palletHint, palletLoad, type PalletFitGroup, type PalletLine, type PalletRules } from "./pallet-fit";
-import { lineLabel, type LineLabel } from "./brand-lines";
+import { lineLabel, packageName, type LineLabel } from "./brand-lines";
 import { brandTagline, type PortalBrand } from "./brand-reference-view";
 import { plural } from "./plural";
-import { KEG_SIZES } from "./enums";
+import { KEG_SIZES, PACKAGE_TYPES } from "./enums";
 import { bbl, SHARE_FLOOR_PCT } from "./release-view";
 
 /** One open release of a SKU, as portal_catalog returns it. */
@@ -217,12 +217,6 @@ export type ShopViewModel = {
 
 /** The id a Shop brand heading carries, so a link can scroll to it. Slugs the name because the catalog groups by brand name. */
 export const brandAnchor = (product: string) => `brand-${product.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
-
-/** Package label under a brand title: strip a duplicated `Brand · ` prefix. */
-export function packageName(product: string, name: string): string {
-  const prefix = `${product} · `;
-  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
-}
 
 /** A cart line named brand first ("Hazy IPA · ½ bbl keg") from the SKU name, for a line with no format name. */
 function cartLineName(product: string, name: string): string {
@@ -490,7 +484,6 @@ function suggestedNote(suggested: ShopSuggestion[]): string {
   return `Based on your recent orders${latest ? `, the latest on ${formatMonthDay(latest)}` : ""}, with your newest orders counting most, and rounded up to full layers when that is close.`;
 }
 
-const PACKAGE_TYPES = ["keg", "can", "bottle"];
 /** Where a package sits under its brand, so every brand lists them alike: kegs largest first, then cans, then bottles. */
 function packageRank(item: ShopCatalogItem): number {
   const at = (list: readonly string[], value?: string | null) => { const index = list.indexOf(value ?? ""); return index < 0 ? list.length : index; };

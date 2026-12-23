@@ -65,7 +65,7 @@ export function SkuView({
       {locked ? E.row("Orderable from stock", "portal buyers can order it from packaged stock",
         E.sw(model.portalFromStock, "Orderable from stock", controls.portalFromStock)) : null}
       {fields}
-      {E.edit("UPC (optional)", model.upc, "text", undefined, { id: "sku-upc", onChange: controls.upc, onBlur: () => touched.touch(UPC), error: touched.shown(UPC) ? upcError(model.upc) : undefined })}
+      {E.edit("UPC · optional", model.upc, "text", undefined, { id: "sku-upc", onChange: controls.upc, onBlur: () => touched.touch(UPC), error: touched.shown(UPC) ? upcError(model.upc) : undefined })}
       {model.showKegPool ? E.pick("Keg pool", model.kegPool ?? "", model.kegPoolOptions ?? [{ value: "", label: "None" }], { id: "sku-keg-pool", onChange: controls.kegPool, "aria-describedby": "sku-keg-pool-help", description: <FieldDescription id="sku-keg-pool-help">Wholesale orders charge this pool&apos;s deposit per keg. None charges no deposit.</FieldDescription> }) : null}
       {/* A new SKU has no share yet: the field appears on Edit SKU. */}
       {model.batchSharePercent !== undefined ? <div className="flex min-w-0 flex-col gap-2">
