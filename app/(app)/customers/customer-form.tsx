@@ -107,7 +107,7 @@ export function CustomerForm({
 
   const stateReason = customerStateReason({ country, state });
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={isEdit ? "Edit customer" : "New customer"} trigger={<Button variant={isEdit ? "outline" : "default"} size={isEdit ? "sm" : "default"}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={isEdit ? "Edit customer" : "New customer"} trigger={<Button variant={isEdit ? "outline" : "default"} size="sm">
           {isEdit ? "Edit" : "New customer"}
         </Button>}>
         <form noValidate onSubmit={event => {

@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -27,7 +27,7 @@ export function BarcodeForm({ priceGroupId, groupName, formatId, format, upc }: 
   });
   return E.row(`UPC · ${format}`, upc || "none",
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={`${groupName} · ${format}`}
-      trigger={<Button variant="outline" size="sm">{upc ? "Edit" : "Add"}<span className="sr-only"> UPC · {format}</span></Button>}>
+      trigger={upc ? editTrigger(`UPC · ${format}`) : <Button variant="outline" size="sm">Add<span className="sr-only"> UPC · {format}</span></Button>}>
       <form onSubmit={(event) => { if (reason) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-4">
         {E.edit("UPC (blank clears it)", value, "text", undefined, { id: `upc-${priceGroupId}-${formatId}`, onChange: setValue, onBlur: () => setLeft(true), error: left ? error : undefined })}
         <CommandFormMessage error={form.error} />

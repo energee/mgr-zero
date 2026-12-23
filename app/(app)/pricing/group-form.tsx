@@ -43,7 +43,7 @@ export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGr
       title={groupId ? "Edit price group" : "New price group"}
       trigger={groupId
         ? <Button variant="link" size="sm" className="px-0 font-medium">{model.name}</Button>
-        : <Button>New price group</Button>}
+        : <Button size="sm">New price group</Button>}
     >
       <form noValidate onSubmit={event => {
         setValidationAttempted(true);

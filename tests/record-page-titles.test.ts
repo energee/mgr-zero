@@ -170,7 +170,7 @@ describe("missing-record browser metadata", () => {
 
 describe("successful record metadata", () => {
   it.each([
-    ["cellar/vessels/[id]", "list_vessels", "New vessel", "Cellar"],
+    ["cellar/vessels/[id]", "list_vessels", "Add vessel", "Cellar"],
     ["catalog/brands/[id]", "list_brands", "New brand", "Saved record"],
   ])("distinguishes creation and saved records at %s", async (route, primary, creationTitle, savedTitle) => {
     const { bindings } = requestBindings();

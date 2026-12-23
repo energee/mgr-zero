@@ -175,7 +175,7 @@ export const vesselFv3: VesselDetailViewModel = {
 };
 
 export const vesselNew: VesselDetailViewModel = {
-  title: "New vessel",
+  title: "Add vessel",
   name: "",
   type: "Fermenter",
   typeOptions: ["Fermenter", "Brite", "Barrel", "Kettle", "Other"],

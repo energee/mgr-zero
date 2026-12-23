@@ -12,6 +12,7 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { RECORD_LINK, RecordTable } from "@/components/mgr/views/record-table";
@@ -50,7 +51,7 @@ export function FinishedGoodsView({
   // A reader who may do none of them gets a bare title, not an empty action row.
   // On a phone the buttons share lines instead of taking one each.
   const actions = createAction || countHref || addSkuHref
-    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{createAction}{countHref && E.btn("Record taproom count", "g", countHref)}{addSkuHref && E.btn("Add SKU in Catalog", "g", addSkuHref)}</div>
+    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{createAction}{countHref && <Button variant="outline" size="sm" asChild><Link href={countHref}>Record taproom count</Link></Button>}{addSkuHref && <Button variant="outline" size="sm" asChild><Link href={addSkuHref}>Add SKU in Catalog</Link></Button>}</div>
     : undefined;
   return (
     <>

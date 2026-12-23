@@ -180,10 +180,14 @@ export function CommandForm({
 export const asTrigger = (node: React.ReactNode) =>
   isValidElement(node) && node.type === Button ? node : <button type="button" className="block w-full text-left">{node}</button>;
 
-/** The row-or-add trigger every registry sheet shares: ghost Edit on a row, outline add beside the list.
- *  `name` is the row's label, so a list of Edit buttons reads "Edit CA license" to assistive tech. */
+/** A row's Edit, the same ghost button in every list. `name` is the row's
+ *  label, so a list of Edit buttons reads "Edit CA license" to assistive tech. */
+export const editTrigger = (name?: string) =>
+  <Button variant="ghost" size="sm" aria-label={name ? `Edit ${name}` : undefined}>Edit</Button>;
+
+/** The row-or-add trigger every registry sheet shares: editTrigger on a row, outline add beside the list. */
 export function sheetTrigger(edit: boolean, add: string, name?: string) {
-  return edit ? <Button variant="ghost" size="sm" aria-label={name ? `Edit ${name}` : undefined}>Edit</Button> : <Button variant="outline" size="sm">{add}</Button>;
+  return edit ? editTrigger(name) : <Button variant="outline" size="sm">{add}</Button>;
 }
 
 export function CommandFormFooter({ className, ...props }: React.ComponentProps<"div">) {

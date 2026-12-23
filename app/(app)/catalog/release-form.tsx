@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { EditReleaseView, ReleaseView } from "@/components/mgr/views/release";
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-form";
@@ -53,7 +53,7 @@ export function EditReleaseForm({ release }: { release: ReleaseRow }) {
   const command = updateReleaseCommand(release, qty, ordersCloseOn, wholesaleBbl);
   const sheet = useCommandForm(command.name, { build: () => command.input, reset });
   return (
-    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={<Button variant="outline" size="sm">Edit</Button>}>
+    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={editTrigger(`release of ${release.sku_name}`)}>
       <form onSubmit={(event) => { if (command.reason) { event.preventDefault(); return; } void sheet.submit(event); }} className="flex flex-col gap-4">
         <EditReleaseView qty={qty} ordersCloseOn={ordersCloseOn} confirmed={release.confirmed}
           pool={wholesaleBbl === undefined ? undefined : { wholesaleBbl, plannedBbl: release.planned_bbl }}

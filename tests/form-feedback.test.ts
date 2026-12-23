@@ -453,7 +453,7 @@ describe("line errors in the views", () => {
     expect(other).not.toContain("Add a SKU");
   });
 
-  it("New contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
+  it("Add contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
     const markup = html(createElement(ContractView, { model: { ...contractEdit, vendorId: "", vendorOptions: [], materialId: "", materialOptions: [] } }));
     const vendorEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No vendors yet\. Close this form and choose Add vendor\.<\/p>/)?.[1];
     const materialEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No materials yet\./)?.[1];
@@ -499,8 +499,8 @@ describe("live forms withhold their submit with the reason", () => {
     withheld(html(createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" })), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
   });
 
-  it("New vessel, with no name or capacity (#1116)", () => {
-    const model = { title: "New vessel", name: "", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "" };
+  it("Add vessel, with no name or capacity (#1116)", () => {
+    const model = { title: "Add vessel", name: "", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "" };
     withheld(html(createElement(VesselForm, { model })), "Still needed: a name and a valid capacity.");
   });
 

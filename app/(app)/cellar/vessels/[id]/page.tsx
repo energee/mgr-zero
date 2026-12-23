@@ -29,7 +29,7 @@ const getVesselPageData = cache(async function getVesselPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // Brewers read a vessel; adding and editing one is admin work.
-  requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "New vessel" : "Vessel detail");
+  requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail");
   if (id === "new") return { brewery, ctx, vessel: null };
   const vessels = await runPageQuery("list_vessels", { retired: true }, ctx) as Vessel[];
   const vessel = vessels.find(vessel => vessel.id === id);
@@ -40,7 +40,7 @@ const getVesselPageData = cache(async function getVesselPageData(id: string) {
 export default async function VesselPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, vessel } = await getVesselPageData(id);
-  if (!vessel) return <VesselForm model={{ title: "New vessel", backHref: "/cellar", name: "", type: "Fermenter", typeOptions: VESSEL_TYPES, capacity: "" }} />;
+  if (!vessel) return <VesselForm model={{ title: "Add vessel", backHref: "/cellar", name: "", type: "Fermenter", typeOptions: VESSEL_TYPES, capacity: "" }} />;
   const [occupancies, unit] = await Promise.all([
     runPageQuery("list_occupancies", {}, ctx), runPageQuery("get_gravity_unit", {}, ctx),
   ]) as [Occupancy[], { effective: GravityUnit }];

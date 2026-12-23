@@ -7,8 +7,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
-import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, sheetTrigger } from "@/components/mgr/command-form";
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { ContractView } from "@/components/mgr/views/contract";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -44,7 +43,6 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
     onSuccess: () => toast.success("Contract saved"),
     target: contract?.id,
   });
-  const trigger = contract ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm" variant="outline">Add contract</Button>;
   const model = {
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
@@ -69,7 +67,7 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
   };
 
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "New contract"} trigger={trigger}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "Add contract"} trigger={sheetTrigger(!!contract, "Add contract", contract && `contract ${contract.contract_no || contract.material_name}`)}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">
         <ContractView
           model={model}

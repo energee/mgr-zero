@@ -72,9 +72,7 @@ describe("Pick sheet view loop", () => {
     ];
     const model = toPickSheetViewProps({ orders }, ["sales"]);
     const warehouse = toPickSheetViewProps({ orders }, ["warehouse"]);
-    expect(model.groups[0]!.rows.map((row) => [row.verb, row.actionHref])).toEqual([
-      [undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined],
-    ]);
+    expect(model.groups[0]!.rows.every((row) => row.action === undefined)).toBe(true);
     expect(model.groups[0]!.rows.map((row) => [row.title, row.detail, row.href])).toEqual(
       warehouse.groups[0]!.rows.map((row) => [row.title, row.detail, row.href]),
     );
@@ -88,9 +86,14 @@ describe("Pick sheet view loop", () => {
     const orders = pickSheet.orders.map((o, i) => i === 1 ? { ...o, status: "picked" } : i === 2 ? { ...o, status: "picked", needs_restock: true } : o);
     const model = toPickSheetViewProps({ orders }, roles);
     const id = (n: number) => `/orders/00000000-0000-4000-8000-00000000023${n}`;
-    expect(model.groups[0]!.rows.map((r) => [r.verb, r.actionHref])).toEqual([["Pick", `${id(1)}/pick`], ["Ship", `${id(2)}/ship`], ["Put back", `${id(4)}/restock`]]);
+    // Each verb keeps the tone Today, Work and Orders draw it in.
+    expect(model.groups[0]!.rows.map((r) => r.action)).toEqual([
+      { verb: "Pick", tone: "info", href: `${id(1)}/pick` },
+      { verb: "Ship", tone: "info", href: `${id(2)}/ship` },
+      { verb: "Put back", tone: "attention", href: `${id(4)}/restock` },
+    ]);
     const transfer = toPickSheetViewProps({ orders: [{ ...pickSheet.orders[0]!, status: "picked", kind: "taproom_transfer" }] }, roles);
-    expect(transfer.groups[0]!.rows.map((r) => [r.verb, r.actionHref])).toEqual([["Complete transfer", `${id(1)}/complete`]]);
+    expect(transfer.groups[0]!.rows.map((r) => r.action)).toEqual([{ verb: "Complete transfer", tone: "info", href: `${id(1)}/complete` }]);
     const markup = html(model, { linkRows: true });
     expect(markup).toMatch(/<a[^>]*href="\/orders\/00000000-0000-4000-8000-000000000232\/ship"/);
     expect(markup).not.toMatch(/>Open</);
