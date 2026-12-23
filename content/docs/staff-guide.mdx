@@ -824,11 +824,11 @@ The **Payment** and **Accounting** columns use these labels:
 | **Partially paid** | Payment | The balance is above zero and some cash has been received, in QuickBooks or as payments recorded in MGR. |
 | **Settled / $480.00 cash received** | Payment | The balance is zero, cash was received, and the cash is less than the total. |
 | **Settled / no cash payment recorded** | Payment | The balance is zero and no cash was received, such as a credit-only closure. |
-| **Paid** | Payment | The balance is zero and cash covers the total, payments recorded in MGR cover the total, or the invoice predates the books opening. |
+| **Paid** | Payment | The balance is zero and cash covers the total, payments recorded in MGR cover the total, or the invoice predates the books opening. An invoice already marked paid keeps that label after a QuickBooks company change, with its balance blank. |
 | **No payment due** | Payment | An invoice QuickBooks never received whose total is $0.00 or less. It takes no payment and is never overdue. |
 | **Credit balance** | Payment | The balance is below zero. When the balance comes from QuickBooks, Admin and Sales see the credit as a positive amount under **QuickBooks and accounting** on the invoice, separate from any cash received. If the invoice was edited in QuickBooks, that section says to review it there instead. |
 | **Credit memo** | Payment | The row is a credit memo, which has no payment status. |
-| **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
+| **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
 | **Voided** | Payment | QuickBooks voided the invoice. |
 | **Written off** | Payment | MGR wrote the invoice off. |
 | **Needs mapping** | Accounting | A failed push that Admin or Sales can fix from the invoice. |
