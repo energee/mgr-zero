@@ -162,6 +162,14 @@ describe("Monthly compliance view", () => {
     expect(html).not.toContain("Live figures are generated");
   });
 
+  it.each([
+    [[], "All of this loss was packaged later. Nothing is left to reattribute."],
+    [monthlyComplianceAugust.losses[0].allocations, "All of this loss was packaged later or reattributed. Existing allocations stay in history."],
+  ])("does not call packaged beer reattributed (%#)", (allocations, reason) => {
+    const loss = { ...monthlyComplianceAugust.losses[0], recovered_bbl: "0.03741935", remaining_bbl: "0.00000000", allocations };
+    expect(toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [loss] }).losses[0].reason).toBe(reason);
+  });
+
   it("explains a fully reattributed loss and disables its inventory action", () => {
     const loss = { ...monthlyComplianceAugust.losses[0], remaining_bbl: "0.00000000" };
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [loss] });

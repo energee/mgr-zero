@@ -194,7 +194,7 @@ const positiveBblNumber = z.number().finite().positive()
 const exactPositiveBbl = z.union([positiveBblText, positiveBblNumber]);
 
 defineQuery({
-  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); nothing is stored; refused for a period that starts before the books opened",
+  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
   roles: [...ROLES], input: period,
   handler: (ctx, i) => unwrap(ctx.db.rpc("generate_compliance_report", { p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd })) as Promise<Report>,
 });
@@ -207,12 +207,12 @@ export type LossAllocation = {
  * Non-completion losses post while the batch is open (closed_at null). */
 export type LossReview = {
   adjustment_id: string; batch_id: string; batch_no: number; closed_at: string | null; kind: "completion" | "transfer";
-  original_bbl: string; remaining_bbl: string; allocations: LossAllocation[];
+  original_bbl: string; recovered_bbl?: string; remaining_bbl: string; allocations: LossAllocation[];
 };
 
 defineQuery({
   name: "get_loss_review",
-  description: "List generic cellar losses (batch completion, cellar transfer and remaining-tank losses) posted in a period with exact original, allocated, and remaining BBL",
+  description: "List generic cellar losses (batch completion, cellar transfer and remaining-tank losses) posted in a period with exact original, recovered through packaging, allocated, and remaining BBL",
   roles: [...ROLES],
   input: z.object({ periodStart: isoDate, periodEnd: isoDate }),
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_loss_review", {

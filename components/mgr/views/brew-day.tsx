@@ -29,7 +29,8 @@ function LossHistory({ baselineBbl, losses }: BatchLossHistory) {
     lost += loss.bbl;
     const yieldPct = baselineBbl > 0 ? `${Math.round((baselineBbl - lost) * 1000 / baselineBbl) / 10}%` : "Unavailable";
     const type = loss.kind === "completion" ? "Completion · batch-wide" : "Transfer";
-    rows.push({ key: loss.id, cells: [formatDate(loss.on), loss.vesselName, type, bblExact(loss.bbl, 8), yieldPct] });
+    const original = loss.originalBbl !== undefined && loss.originalBbl !== loss.bbl ? ` (was ${bblExact(loss.originalBbl, 8)})` : "";
+    rows.push({ key: loss.id, cells: [formatDate(loss.on), loss.vesselName, type, bblExact(loss.bbl, 8) + original, yieldPct] });
   }
   return <>
     {E.ttl("Loss history")}

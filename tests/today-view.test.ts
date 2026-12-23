@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TodayView } from "../components/mgr/views/today";
-import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
+import { todayActions, todayWorkflow, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
 import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
 
@@ -34,6 +34,25 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("routes an emptied tank to packaging reconciliation without inventing an overdue time", () => {
+    const pending = {
+      ...item("released", null, "packaging_pending"),
+      detail: "B-0416 · emptied Oct 7, 2026 · 10.125 bbl awaiting reconciliation",
+      href: "/packaging#pending-reconciliation",
+    };
+    const { rows } = toTodayViewProps({ items: [pending] });
+    expect(rows[0]).toMatchObject({
+      state: "Packaging pending", verb: "Reconcile packaging", tone: "attention",
+      warning: true, icon: "package", href: pending.href, detail: pending.detail,
+    });
+    expect(rows[0].overdue).toBeUndefined();
+    expect(todayWorkflow([pending, { ...pending, subjectId: "another" }])).toMatchObject({
+      actions: [{ command: "list_late_packaging_sources", label: "Review pending packaging" }],
+    });
+    const markup = renderToStaticMarkup(createElement(TodayView, { model: { rows }, linkRows: true }));
+    expect(markup).toContain('href="/packaging#pending-reconciliation"');
+    expect(markup).toContain("Packaging pending");
+  });
   it("names the step that opens for a picked transfer without relabeling wholesale shipments", () => {
     const picked = { ...item("o1", null, "ship_due"), subjectType: "order" as const, detail: "ship due · no ship date" };
     const { rows } = toTodayViewProps({ items: [

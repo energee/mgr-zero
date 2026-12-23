@@ -10,10 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: false, setOpen() {}, submitting: false, error: null, submit() {} }) }));
 vi.mock("@/components/mgr/command-form", async (original) => {
   const real = await original<typeof import("@/components/mgr/command-form")>();
-  return { ...real, CommandForm: (props: { trigger: unknown }) => createElement("div", null, props.trigger as never) };
+  return { ...real, CommandForm: (props: { title: string; trigger: unknown; children: unknown; footer: unknown }) =>
+    createElement("div", null, ...(props.title === "Emptied — packaging pending" ? [props.children as never, props.footer as never] : [props.trigger as never])) };
 });
 import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import { CellarAdditionForm } from "@/app/(app)/cellar/cellar-addition-form";
+import { CellarReleaseForm } from "@/app/(app)/cellar/cellar-release-form";
 import { cellarAdditionCitra, cellarTransferPils } from "./fixtures/production";
 
 const off = (verb: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${verb}</button>`);
@@ -26,14 +28,29 @@ describe("cellar action triggers (#1115)", () => {
     expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", disabled: false }))).not.toMatch(off("Transfer"));
   });
 
-  it("offers remaining loss on the map and the source tank, not the destination or an empty tank", () => {
+  it("offers tank actions before any transfer, but not for an empty tank", () => {
     const render = (fromId?: string, rows = occupancies) => renderToStaticMarkup(createElement(CellarTransferForm, {
       occupancies: rows, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", fromId,
     }));
     expect(render()).toContain("More transfer actions");
     expect(render(occupancies[0].occupancy_id)).toContain("More transfer actions");
-    expect(render(occupancies[2].occupancy_id)).not.toContain("More transfer actions");
+    expect(render(occupancies[2].occupancy_id)).toContain("More transfer actions");
     expect(render(undefined, [{ ...occupancies[0], bbl: 0 }])).not.toContain("More transfer actions");
+  });
+
+  it("requires confirmation of the exact released balance and explains the pending work", () => {
+    const markup = renderToStaticMarkup(createElement(CellarReleaseForm, {
+      source: { ...occupancies[2], bbl: 10.125, has_transfer_out: false },
+      today: "2026-09-08", onClose() {},
+    }));
+    expect(markup).toContain("10.125 bbl");
+    expect(markup).toContain("physically empty");
+    expect(markup).toContain("does not record loss or add packaged inventory");
+    expect(markup).toContain("before completing the batch or filing a report covering this date");
+    expect(markup).toContain('href="/packaging#pending-reconciliation"');
+    expect(markup).toContain("Emptied on");
+    expect(markup).toContain('value="2026-09-08"');
+    expect(markup).toMatch(off("Release tank — packaging pending"));
   });
 
   it("turns Addition off when the map says no tank holds beer", () => {
