@@ -1,21 +1,19 @@
 # Dreaming maintenance
 
-2026-12-23 · `4a16365aa7cd3e37b4f61b8cc1d15d9720b170f2` · all rules
+2026-12-23 · `00ba7bdfacdf767e29226c3cffc5a0d79a1cd718` · all rules
 
-Inspected 20 targets. Last full audit: 662/907 files, 579/736 high risk.
-Confirmed / adjudicated: 15/15. Rules suspended: none.
+Inspected 20 targets. Last full audit: 661/907 files, 20/20 high risk.
+Confirmed / adjudicated: 16/16. Rules suspended: none.
 
 | Severity | This run | First seen | Verified | Restricted | Newly resolved | Outstanding issues |
 |---|---:|---:|---:|---:|---:|---:|
 | P0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P2 | 9 | 8 | 8 | 1 | 0 | 0 |
-| P3 | 21 | 17 | 19 | 2 | 0 | 0 |
-| P4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P2 | 0 | 0 | 0 | 0 | 1 | 0 |
+| P3 | 13 | 3 | 13 | 0 | 0 | 0 |
+| P4 | 6 | 2 | 6 | 0 | 0 | 0 |
 
-Full reviews with read receipts: 657/907 current files. Older inspection counts include self-reports.
-
-Restricted counts include unconfirmed reports. Only unambiguous, independently verified P3 duplicate pairs count once. Details are withheld.
+Full reviews with read receipts: 656/907 current files. Older inspection counts include self-reports.
 
 Private triage pending: P2 · run 51286641190-1.
 
@@ -28,44 +26,35 @@ Private triage pending: P2 · run 51286641190-1.
 - P2 C3 CON-005 · sku-upc-omission · resolved · verified 2026-12-23 via #2332 · last seen 2026-12-22
 - P2 C3 CON-008 · square-sale-mapping-label · resolved · verified 2026-12-23 via #2343 · last seen 2026-12-23
 - P2 C3 CON-009 · contract-material-options · resolved · verified 2026-12-23 via #2349 · last seen 2026-12-23
-- P2 C3 CON-009 · material-lot-list-completeness · verified · last seen 2026-12-23
-- P2 C3 CON-009 · compliance-registry-completeness · verified · last seen 2026-12-23
-- P2 C3 REL-001 · material-lot-picker-completeness · verified · last seen 2026-12-23
-- P2 C3 REL-001 · compliance-registry-completeness · verified · last seen 2026-12-23
-- P2 C3 CON-002 · packaging-count-precision · verified · last seen 2026-12-23
-- P2 C3 CON-003 · work-queue-due-order · verified · last seen 2026-12-23
-- P2 C3 DUP-005 · packaging-lot-code · verified · last seen 2026-12-23
-- P2 C3 REL-001 · chat-delivery-outcome-recording · verified · last seen 2026-12-23
+- P2 C3 CON-004 · purged-paid-invoice-status · resolved · verified 2026-12-23 via #2352 · last seen 2026-12-23
 - P3 C3 CON-005 · order-line-quantity-scale · resolved · verified 2026-12-22 via #2310 · last seen 2026-12-17
-- P3 C3 DUP-004 · brewery-cola-permit-read · verified · last seen 2026-12-23
 - P3 C3 DUP-002 · keg-sizes · resolved #2166 · verified 2026-12-22 via #2266 · last seen 2026-12-18
 - P3 C3 DUP-002 · sale-channel-tax-treatments · resolved #2167 · verified 2026-12-22 via #2269 · last seen 2026-12-19
 - P3 C3 DUP-002 · notification-reason-list · resolved #2165 · verified 2026-12-22 via #2265 · last seen 2026-12-19
 - P3 C3 DUP-001 · keg-size-and-tax-treatment-enums · resolved · verified 2026-12-22 via #2266, #2269 · last seen 2026-12-17
 - P3 C3 DUP-002 · keg-size-and-tax-treatment-lists · resolved · verified 2026-12-22 via #2266, #2269 · last seen 2026-12-17
 - P3 C3 DUP-004 · brand-price-group-lookup · resolved · verified 2026-12-22 via #2293 · last seen 2026-12-17
-- P3 C3 DUP-002 · material-unit-list · verified · last seen 2026-12-23
 - P3 C3 CON-005 · order-quantity-two-decimals · resolved · verified 2026-12-22 via #2310 · last seen 2026-12-18
-- P3 C3 CON-002 · purchase-order-quantity-precision · verified · last seen 2026-12-23
-- P3 C3 DUP-005 · portal-new-order-input · verified · last seen 2026-12-23
-- P3 C3 CON-002 · material-order-quantity-precision · verified · last seen 2026-12-23
-- P3 C3 CON-002 · packaging-unit-count-sum · verified · last seen 2026-12-23
-- P3 C3 CON-002 · brew-turn-volume-sum · verified · last seen 2026-12-23
-- P3 C3 CON-005 · add-brew-turn-availability · verified · last seen 2026-12-23
-- P3 C3 CON-005 · knockout-barrels-precision · verified · last seen 2026-12-23
-- P3 C3 CON-005 · loss-reattribution-destination-state · verified · last seen 2026-12-23
-- P3 C3 DUP-002 · compliance-package-class-labels · verified · last seen 2026-12-23
-- P3 C3 ARC-008 · customer-view-inventory-fallbacks · verified · last seen 2026-12-23
-- P3 C3 DUP-003 · route-title · verified · last seen 2026-12-23
-- P3 C3 DUP-005 · loss-bbl-amount-validation · verified · last seen 2026-12-23
-- P3 C3 CON-002 · batch-confirmed-knockout-volume · verified · last seen 2026-12-23
-- P3 C3 CON-002 · portal-order-fractional-quantities · verified · last seen 2026-12-23
-- P3 C3 CON-004 · portal-invoice-status-tone · verified · last seen 2026-12-23
-- P3 C3 DOC-001 · api-error-catalog · verified · last seen 2026-12-23
-- P3 C3 DOC-001 · api-error-catalogue · verified · last seen 2026-12-23
+- P3 C3 DUP-005 · location-name-validation · verified · last seen 2026-12-23
+- P3 C3 CON-005 · ship-to-label-required · verified · last seen 2026-12-23
+- P3 C3 CON-002 · pick-sheet-total-precision · verified · last seen 2026-12-23
+- P3 C3 CON-008 · square-sale-revision-identity · verified · last seen 2026-12-23
+- P3 C3 CON-005 · state-license-kind · verified · last seen 2026-12-23
+- P3 C3 CON-008 · state-license-kind-display · verified · last seen 2026-12-23
+- P3 C3 CON-002 · contract-quantity-storage-precision · verified · last seen 2026-12-23
+- P3 C3 CON-005 · credit-memo-push-eligibility · verified · last seen 2026-12-23
+- P3 C3 CON-005 · pour-serving-size-bounds · verified · last seen 2026-12-23
+- P3 C3 CON-005 · qbo-credit-memo-push-eligibility · verified · last seen 2026-12-23
+- P3 C3 CON-005 · contract-quantity-precision · verified · last seen 2026-12-23
+- P3 C3 CON-004 · pos-sale-expected-consumption-status · verified · last seen 2026-12-23
+- P3 C3 CON-002 · refused-quantity-total-precision · verified · last seen 2026-12-23
+- P4 C3 DUP-003 · count-noun-pluralization · verified · last seen 2026-12-23
+- P4 C3 DUP-003 · keg-count-pluralization · verified · last seen 2026-12-23
+- P4 C3 ARC-008 · new-order-snapshot-adapter · verified · last seen 2026-12-23
+- P4 C3 ARC-008 · new-order-inventory-adapter · verified · last seen 2026-12-23
+- P4 C3 ARC-008 · pick-sheet-fixture-date-chips · verified · last seen 2026-12-23
+- P4 C3 ARC-008 · materials-on-hand-header-slot · verified · last seen 2026-12-23
 
-P3: 3 private reports grouped into 2 findings. Alerts are counted separately.
+Blind agreement (public): 19 unique; both in the same group 2, A only 9, B only 8, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability vs last comparable run: 7 repeated, 12 added, 16 missing; 7 unchanged assessments, 0 changed. Persistence (consecutive blind confirmations): 1 at 1/3, 0 at 2/3, 0 at 3/3.
 
-Blind agreement (public): 27 unique; both in the same group 8, A only 11, B only 8, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability: no comparable history. Persistence (consecutive blind confirmations): 6 at 1/3, 0 at 2/3, 0 at 3/3.
-
-Issue rules: DUP-002
+Shadow mode — no issue creation
