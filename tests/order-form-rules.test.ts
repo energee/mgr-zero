@@ -48,6 +48,13 @@ describe("orderFormReadiness", () => {
     expect(isUnavailableSku(line.skuId, [line.skuId])).toBe(false);
   });
 
+  it("blocks a SKU on two lines, which an order cannot hold", () => {
+    const base = { kind: "wholesale" as const, customerId: "c1", shipToId: "s1", fromLocationId: "l1", toLocationId: "", lines: [line], catalog };
+    expect(orderFormReadiness({ ...base, lines: [line, { skuId: line.skuId, qty: "2" }] }))
+      .toMatchObject({ submittable: false, reason: "Still needed: each SKU on only one line." });
+    expect(orderFormReadiness({ ...base, lines: [line, { skuId: "sku-2", qty: "2" }] }).submittable).toBe(true);
+  });
+
   it("taproom transfer needs to-location instead of customer and ship-to", () => {
     const base = { kind: "taproom_transfer" as const, customerId: "", shipToId: "", fromLocationId: "l1", toLocationId: "l2", lines: [line], catalog };
     expect(orderFormReadiness(base).submittable).toBe(true);

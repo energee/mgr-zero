@@ -4,7 +4,7 @@ import { useId, type ReactNode } from "react";
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { binReason, type BinViewModel } from "@/lib/mgr/bin-view";
-import { ConfirmDeleteControl } from "./confirm-delete";
+import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 
 /** What delete_bin refuses (supabase/migrations/20260923220000_delete_bin_keeps_pos_menu.sql):
  *  the last bin, a bin with any recorded movement, and a bin a POS menu uses. */
@@ -39,13 +39,7 @@ export function BinView({
       {E.info(<>Don’t add a bin for each tap. Taps are managed on the <Link href={model.tapBoardHref ?? "#"}>Tap board</Link>.</>)}
       {messages}
       {footer !== undefined ? footer : E.pin(E.submit("Save bin", { reason: binReason(model.name), disabled: Boolean(model.nameError) }))}
-      {removal ? <section aria-label="Remove bin" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Remove bin</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Only an unused bin, never the last one, can be removed.</p>
-        </div>
-        <div className="shrink-0 self-start">{removal}</div>
-      </section> : null}
+      {removal && <DeleteSection title="Remove bin" rule="Only an unused bin, never the last one, can be removed.">{removal}</DeleteSection>}
     </>
   );
 }

@@ -9,7 +9,7 @@ import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { SearchPick } from "@/components/mgr/search-pick";
-import { orderLineError, type LineErrors } from "@/lib/order-form-rules";
+import { orderLineError, repeatedSkuError, type LineErrors } from "@/lib/order-form-rules";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { pastShipDateWarning, type NewOrderViewModel, type OrderOption } from "@/lib/mgr/new-order-view";
@@ -84,7 +84,12 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
     };
   }, []);
   const touched = useTouchedLines(!controls.lineQty);
-  const lineErrors = model.lines.map((line, index) => touched.shown(index) ? orderLineError({ skuId: line.skuId ?? line.name, qty: String(line.qty) }, index, model.lines.length) : {});
+  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty) }));
+  const lineErrors = entered.map((line, index): LineErrors => {
+    if (!touched.shown(index)) return {};
+    const repeated = repeatedSkuError(entered, index);
+    return { ...orderLineError(line, index, entered.length), ...(repeated ? { sku: repeated } : {}) };
+  });
   const skus = model.skus ?? model.lines.map(line => ({ id: line.name, label: line.name }));
   const source = model.sources.find(option => typeof option !== "string" && option.id === model.source);
   const sourceLabel = typeof source === "object" ? source.label : model.source;
@@ -120,9 +125,8 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
         return <div key={index}>
           {E.row(
             <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
-            line.atp == null ? "" : `${line.atp} available at ${sourceLabel}`,
+            "",
             <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
-            line.warning ? "w" : "",
           )}
           <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />
           {line.skuError && <p id={unavailableId} role="alert" className="text-sm text-destructive">{line.skuError}</p>}

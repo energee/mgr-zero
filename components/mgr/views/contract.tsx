@@ -12,6 +12,7 @@ import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { contractDateError, contractSubmitReason, type ContractViewModel } from "@/lib/mgr/contract-view";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
+import { DeleteSection } from "./confirm-delete";
 
 type Controls = Partial<Record<
   "vendorId" | "materialId" | "quantity" | "starts" | "ends" | "unitCost" | "contractNo",
@@ -89,13 +90,7 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
       {E.edit("Contract number · optional", model.contractNo, "text", undefined, controls.contractNo && { onChange: controls.contractNo })}
       {messages}
       {footer !== undefined ? footer : E.submit("Save contract", { reason: contractSubmitReason(model) })}
-      {remove ? <section aria-label="Delete contract" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Delete contract</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Only a contract with no purchase orders can be deleted. Set an end date instead.</p>
-        </div>
-        <div className="shrink-0 self-start">{remove}</div>
-      </section> : null}
+      {remove && <DeleteSection title="Delete contract" rule="Only a contract with no purchase orders can be deleted. Set an end date instead.">{remove}</DeleteSection>}
     </>
   );
 }

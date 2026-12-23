@@ -6,7 +6,6 @@ import { NewOrderView } from "@/components/mgr/views/new-order";
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { newOrderDraft } from "./fixtures/orders";
-import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 
 function fieldContaining(markup: string, label: string): string | undefined {
@@ -22,7 +21,7 @@ function fieldContaining(markup: string, label: string): string | undefined {
 
 describe("Oct 23 field corrections", () => {
   it("keeps an order quantity correction inside its quantity field, not under the SKU", () => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), lines: [{ name: "SKU", skuId: "s", qty: "-3", warning: false }] };
+    const model = { ...newOrderDraft, lines: [{ name: "SKU", skuId: "s", qty: "-3" }] };
     const markup = renderToStaticMarkup(createElement(NewOrderView, { model }));
     const field = fieldContaining(markup, "Line 1 quantity");
     expect(field).toContain('aria-invalid="true"');
