@@ -1061,6 +1061,22 @@ defineCommand({
   })),
 });
 
+defineCommand({
+  name: "record_cellar_loss",
+  description: "Record all beer remaining in an open source tank after a cellar transfer as loss and end only that occupancy, keeping the batch and its other tanks open. confirmInTankBbl must match its current positive volume, and no started packaging run may draw from it. With lostOn the loss and emptied tank are dated on that earlier brewery-local day",
+  compensation: "Cannot be undone; the tank stay never reopens, but reattribute_loss can reclassify its loss.",
+  input: z.object({
+    occupancyId: z.string().uuid(),
+    confirmInTankBbl: z.number().positive().describe("All beer still in this tank being written off, equal to its current in_tank_bbl, in bbl"),
+    lostOn: isoDate.optional().describe("The day the remaining beer was lost, when it was not today: not in the future, not before the tank held the beer, and not before a later reading, transfer, adjustment, addition, brew turn or packaged lot"),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_cellar_loss", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_request_id: execution.requestId, p_on: i.lostOn,
+  })),
+});
+
 // schedule_batch and record_cellar_transfer with toBatchId in one step (#1970):
 // the batch is planned for the day and the barrels of the transfer that starts it.
 defineCommand({

@@ -26,6 +26,16 @@ describe("cellar action triggers (#1115)", () => {
     expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", disabled: false }))).not.toMatch(off("Transfer"));
   });
 
+  it("offers remaining loss on the map and the source tank, not the destination or an empty tank", () => {
+    const render = (fromId?: string, rows = occupancies) => renderToStaticMarkup(createElement(CellarTransferForm, {
+      occupancies: rows, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", fromId,
+    }));
+    expect(render()).toContain("More transfer actions");
+    expect(render(occupancies[0].occupancy_id)).toContain("More transfer actions");
+    expect(render(occupancies[2].occupancy_id)).not.toContain("More transfer actions");
+    expect(render(undefined, [{ ...occupancies[0], bbl: 0 }])).not.toContain("More transfer actions");
+  });
+
   it("turns Addition off when the map says no tank holds beer", () => {
     expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies: [], materials, lotsByMaterial, today: "2026-09-08", disabled: true }))).toMatch(off("Addition"));
     expect(renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials, lotsByMaterial, today: "2026-09-08", disabled: false }))).not.toMatch(off("Addition"));

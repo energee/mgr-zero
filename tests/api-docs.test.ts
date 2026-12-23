@@ -102,6 +102,7 @@ describe("HTTP API reference", () => {
     // price, location, customer) but belongs to the area that owns the flow.
     expect(areaOf("count_customers_missing_portal_email")).toBe("customers");
     expect(areaOf("get_brand_recipe_cost")).toBe("catalog");
+    expect(areaOf("record_cellar_loss")).toBe("production");
     expect(areaOf("set_pos_price_override")).toBe("team");
     expect(areaOf("list_pos_locations")).toBe("team");
     expect(areaOf("set_pos_location_mapping")).toBe("team");

@@ -586,7 +586,8 @@ defineQuery({
 // same open occupancies. Every related lookup is bounded by ids, not row count.
 async function readOccupancies(ctx: Ctx) {
   const occupied = await completeRows("Open tanks", start => ctx.db.from("occupancy_volumes")
-    .select("occupancy_id, vessel_id, batch_id, started_at, bbl", { count: "exact" })
+    .select("occupancy_id, vessel_id, batch_id, started_at, bbl, outgoing:transfers!transfers_from_occupancy_id_brewery_id_fkey(id)", { count: "exact" })
+    .limit(1, { referencedTable: "outgoing" })
     .eq("brewery_id", ctx.breweryId).is("ended_at", null)
     .order("started_at").order("occupancy_id").range(start, start + PAGE_SIZE - 1));
   const [vessels, batches] = await Promise.all([
@@ -611,6 +612,7 @@ async function readOccupancies(ctx: Ctx) {
       brand_name: intended ? brands.get(intended) ?? null : null,
       started_at: row.started_at!,
       bbl: Number(row.bbl),
+      has_transfer_out: row.outgoing.length > 0,
     };
   });
   return { occupancies, briteIds: new Set(vessels.filter(vessel => vessel.kind === "brite").map(vessel => vessel.id)) };
