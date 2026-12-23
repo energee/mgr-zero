@@ -15,7 +15,11 @@ import { periodLabel, periodRange } from "@/lib/compliance-period";
 import { basePickOptions, recipeCopyState, recipePageTitle } from "@/lib/mgr/recipe-view";
 import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
-import { docNo } from "@/lib/mgr/doc-no";
+import { docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
+import { nameWithAlias } from "@/lib/mgr/labels";
+import { routeTitle } from "@/app/(app)/routes/labels";
+import { toPostedReceiptViewProps } from "@/lib/mgr/receipt-view";
+import { purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { breweryDate } from "@/lib/date-format";
@@ -60,7 +64,7 @@ function requestBindings() {
   };
   const ctx = { roles: ["admin"], userId: "actor", breweryId: "brewery" };
   const bindings: Record<string, unknown> = {
-    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
+    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, poNo, runNo, trfNo, nameWithAlias, routeTitle, toPostedReceiptViewProps, purchaseOrderCorrectionIssue, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
     getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }),
     buildContext: async () => ctx,
     getPortalContext: async () => ({ customer: { customerId: "customer" }, ctx }),
@@ -170,13 +174,13 @@ describe("missing-record browser metadata", () => {
 
 describe("successful record metadata", () => {
   it.each([
-    ["cellar/vessels/[id]", "list_vessels", "New vessel", "Cellar"],
-    ["catalog/brands/[id]", "list_brands", "New brand", "Saved record"],
+    ["cellar/vessels/[id]", "list_vessels", "New vessel", "Saved record"],
+    ["catalog/brands/[id]", "list_brands", "New brand", "Saved record · Series 7"],
   ])("distinguishes creation and saved records at %s", async (route, primary, creationTitle, savedTitle) => {
     const { bindings } = requestBindings();
     const query = bindings.runCommand as (name: string) => Promise<unknown>;
     // A list_brands row carries its SKUs, which the brand page reads for its releases.
-    const read = async (name: string) => name === primary ? [{ id: MISSING, name: "Saved record", skus: [] }] : query(name);
+    const read = async (name: string) => name === primary ? [{ id: MISSING, name: "Saved record", ...(primary === "list_brands" && { alias: "Series 7" }), skus: [] }] : query(name);
     const reading = { ...bindings, runCommand: read, runPageQuery: read };
     const body = route in DETAIL_BODY ? DETAIL_BODY[route] : undefined;
     const page = loadPage(`app/(app)/${route}/page.tsx`, body ? { ...reading, ...loadPage(`app/(app)/${body[0]}`, reading) } : reading);
@@ -186,6 +190,7 @@ describe("successful record metadata", () => {
 
   it.each([
     ["catalog/formats/[id]", "get_format_composition", { format: { id: MISSING, name: "Half barrel" } }, "Half barrel"],
+    ["catalog/formats/[id]", "get_format_composition", { format: { id: MISSING, name: "Pint", basis: "poured", price_groups: { name: "Core" } } }, "Core · Pint"],
     ["catalog/brands/[id]/skus", "list_brands", [{ id: MISSING, name: "Cedar pale", skus: [], pours: [] }], "Cedar pale · SKUs"],
   ])("names %s after its catalog record", async (route, primary, row, title) => {
     const { bindings } = requestBindings();
@@ -231,6 +236,50 @@ describe("successful record metadata", () => {
     const reading = { ...bindings, runPageQuery: read };
     const page = loadPage("app/(app)/orders/[id]/page.tsx", { ...reading, ...loadPage("app/(app)/orders/order-data.ts", reading) });
     expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "ORD-0246" });
+  });
+
+  // Each title is the heading its page draws, from the read the page already makes.
+  const RECEIPT = { id: "receipt", received_on: "2026-12-20", receipt_lines: [] };
+  const PO = { id: MISSING, po_no: 3, vendor: { name: "Fictional Hop Supply" }, status: "sent", lines: [], receipts: [RECEIPT], correction_receipt: RECEIPT };
+  const STOP = { stop_no: 2, routes: { name: "North loop" } };
+  it.each([
+    ["packaging/[id]", "get_packaging_run", { run: { run_no: 1 }, outputs: [], lot: null }, {}, "RUN-0001"],
+    ["purchase-orders/[id]", "get_purchase_order", PO, {}, "PO-0003 · Fictional Hop Supply"],
+    ["purchase-orders/[id]", "get_purchase_order", { ...PO, vendor: null }, { receipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
+    ["purchase-orders/[id]", "get_purchase_order", PO, { correctReceipt: "receipt" }, "PO-0003 · correct receipt"],
+    // A correction that is refused shows the posted receipt instead, and so does its tab.
+    ["purchase-orders/[id]", "get_purchase_order", { ...PO, status: "cancelled" }, { correctReceipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
+    ["purchase-orders/[id]/edit", "get_purchase_order", PO, {}, "Edit PO-0003"],
+    ["transfers/[id]", "get_stock_transfer", { transfer: { transfer_no: 4 } }, {}, "TRF-0004"],
+    ["routes/[id]", "list_routes", { routes: [{ name: null, delivery_date: "2026-12-23" }] }, {}, "Route · Dec 23, 2026"],
+    ["compliance/material-lots/[id]", "trace_material_lot", { lot: { code: "CIT-26" } }, {}, "CIT-26"],
+    ["work/deliveries/[id]", "get_delivery_stop", { delivery: STOP, lines: [], invoice: null, signers: [] }, {}, "North loop · Stop 2"],
+    ["settings/pos/sales/[id]", "get_pos_sale", { sale: { factKind: "return", externalOrderId: "SQ-9" }, revisions: [] }, {}, "Square return SQ-9"],
+  ] as const)("names %s after its record from %s (%#)", async (route, primary, row, searchParams, title) => {
+    const { bindings } = requestBindings();
+    const query = bindings.runCommand as (name: string) => Promise<unknown>;
+    const read = async (name: string) => name === primary ? row : query(name);
+    const page = loadPage(`app/(app)/${route}/page.tsx`, { ...bindings, runCommand: read, runPageQuery: read, canRun: () => false });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve(searchParams) })).toEqual({ title });
+  });
+
+  it("names a customer's keg balance after the customer", async () => {
+    const { bindings } = requestBindings();
+    const reading = { ...bindings, runPageQuery: async () => ({ customer: { id: MISSING, name: "Ridgeline Tap Room" }, shipTos: [] }) };
+    const page = loadPage("app/(app)/kegs/customers/[customerId]/page.tsx", { ...reading, ...loadPage("app/(app)/customers/customer-data.ts", reading) });
+    expect(await page.generateMetadata({ params: Promise.resolve({ customerId: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title: "Ridgeline Tap Room" });
+  });
+
+  it.each([
+    ["portal", "portal_order", {}, "Order now"],
+    ["portal/orders/[id]", "portal_order", { order: { order_no: 246 } }, "ORD-0246"],
+    ["portal/invoices/[id]", "portal_invoice", { invoice: { kind: "invoice", invoice_no: 207 } }, "INV-0207"],
+    ["portal/invoices/[id]", "portal_invoice", { invoice: { kind: "credit_memo", invoice_no: 208 } }, "CM-0208"],
+  ])("names %s for the buyer (%#)", async (route, primary, row, title) => {
+    const { bindings } = requestBindings();
+    const query = bindings.runCommand as (name: string) => Promise<unknown>;
+    const page = loadPage(`app/(portal)/${route}/page.tsx`, { ...bindings, runCommand: async (name: string) => name === primary ? row : query(name) });
+    expect(await page.generateMetadata({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve({}) })).toEqual({ title });
   });
 
   it("names a batch by its number and brand, not its section", async () => {

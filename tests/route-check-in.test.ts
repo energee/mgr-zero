@@ -9,13 +9,12 @@ import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { runCommand, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import "@/lib/commands/all";
-import { formatDate } from "@/lib/date-format";
 import { formatTime } from "@/lib/time-window";
 import { isUuid } from "@/lib/uuid";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, type Route, type RouteList, type Stop } from "@/app/(app)/routes/labels";
+import { driverLabel, routeTitle, type Route, type RouteList, type Stop } from "@/app/(app)/routes/labels";
 import { driverRouteA, returnRouteA } from "./fixtures/delivery";
 
 const ROUTE_ID = "afffffff-ffff-4fff-8fff-ffffffffffff";
@@ -52,7 +51,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   const ctx: Ctx = { db: null as unknown as Ctx["db"], userId: "driver", breweryId: "brewery", roles };
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
   const bindings = {
-    cache, isUuid, orNotFound, refusedReturnHref, formatDate, formatTime, driverLabel, routeReturnPolicy, deliveryOutcomeLabel,
+    cache, isUuid, orNotFound, refusedReturnHref, formatTime, driverLabel, routeTitle, routeReturnPolicy, deliveryOutcomeLabel,
     E, DriverRouteView, driverBlock,
     getActiveBrewery: async () => ({ id: ctx.breweryId, timeZone: "UTC" }),
     buildContext: async () => ctx,
