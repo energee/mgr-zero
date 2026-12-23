@@ -14,7 +14,6 @@ import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import "@/lib/commands/all";
 import { money } from "@/lib/mgr/money";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
-import { navTitle } from "@/lib/mgr/nav";
 import type { KegSize } from "@/lib/mgr/keg-fleet-view";
 import { canReturnKegs, KEG_RETURN_POOL_RECOVERY } from "@/lib/mgr/supply-workflow";
 import { KegEventForm } from "../../event-form";
@@ -29,8 +28,8 @@ async function getCustomerData(customerId: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ customerId: string }> }) {
   const { customerId } = await params;
-  await getCustomerData(customerId);
-  return { title: navTitle("/kegs/customers") };
+  const { customer } = await getCustomerData(customerId);
+  return { title: customer.name };
 }
 
 type Balance = {

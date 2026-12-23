@@ -12,7 +12,6 @@ import { orNotFound } from "@/lib/mgr/not-found";
 import { breweryDate } from "@/lib/date-format";
 import { poNo } from "@/lib/mgr/doc-no";
 import { dollarsInput } from "@/lib/mgr/money";
-import { navTitle } from "@/lib/mgr/nav";
 import type { LabelPrices, PoContract } from "@/lib/mgr/new-po-view";
 import { NewPoForm, type PoMaterial } from "../../new-po-form";
 import "@/lib/commands/all";
@@ -28,18 +27,18 @@ const getEditPoData = cache(async function getEditPoData(id: string) {
   const ctx = await buildContext(brewery.id);
   requirePagePermission(ctx, "update_purchase_order", "Edit PO");
   const po = await orNotFound(runPageQuery("get_purchase_order", { poId: id }, ctx)) as Po;
-  return { brewery, ctx, po };
+  return { brewery, ctx, po, title: `Edit ${poNo(po.po_no)}` };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getEditPoData(id);
-  return { title: navTitle("/purchase-orders") };
+  const { title } = await getEditPoData(id);
+  return { title };
 }
 
 export default async function EditPurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { brewery, ctx, po } = await getEditPoData(id);
+  const { brewery, ctx, po, title } = await getEditPoData(id);
   if (po.status !== "draft") redirect(`/purchase-orders/${po.id}`);
   const [vendors, materials, brewerySettings] = await Promise.all([
     runPageQuery("list_vendors_and_contracts", {}, ctx) as Promise<Vendor[]>,
@@ -54,7 +53,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   return <NewPoForm vendors={choosable.map(({ id, name, lead_time_days }) => ({ id, name, lead_time_days }))}
     contracts={vendors.flatMap(vendor => vendor.contracts)} materials={materials} today={breweryDate(brewery.timeZone)} labelPrices={labelPrices}
     draft={{
-      id: po.id, title: `Edit ${poNo(po.po_no)}`, vendorId: po.vendor_id, expectedOn: po.expected_on ?? "",
+      id: po.id, title, vendorId: po.vendor_id, expectedOn: po.expected_on ?? "",
       lines: po.lines.map(line => ({ materialId: line.material_id, qty: String(line.qty_ordered), cost: dollarsInput(line.unit_cost_cents), lot: line.expected_lot_code ?? "" })),
     }} />;
 }

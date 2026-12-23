@@ -22,15 +22,14 @@ import { labelBreakNote, type LabelPrices } from "@/lib/mgr/new-po-view";
 import { purchaseOrderClosure, purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
 import { ReceiveForm, ReceiptBillAdapter, type PoLine } from "./po-actions";
-import { navTitle } from "@/lib/mgr/nav";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ receipt?: string; correctReceipt?: string }> };
 
 export async function generateMetadata({ params, searchParams }: Props) {
   const { id } = await params;
   const { receipt, correctReceipt } = await searchParams;
-  await getPurchaseOrderPageData(id, receipt, correctReceipt);
-  return { title: navTitle("/purchase-orders") };
+  const { title } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
+  return { title };
 }
 
 type Po = {
@@ -62,13 +61,15 @@ const getPurchaseOrderPageData = cache(async function getPurchaseOrderPageData(i
     });
     if (!receiptModel) notFound();
   }
-  return { ctx, po, receiptModel };
+  // The page heading, which the browser tab repeats.
+  const title = receiptModel?.title ?? `${poNo(po.po_no)} · ${correctReceipt && po.correction_receipt ? "correct receipt" : po.vendor?.name ?? "—"}`;
+  return { ctx, po, receiptModel, title };
 });
 
 export default async function PurchaseOrderPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { receipt, correctReceipt } = await searchParams;
-  const { ctx, po, receiptModel } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
+  const { ctx, po, receiptModel, title } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
   if (correctReceipt && po.correction_receipt) {
     const correctionIssue = purchaseOrderCorrectionIssue(po);
     if (correctionIssue) {
@@ -81,7 +82,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     ]) as [Location[], Bin[]];
     return <ReceiveForm key={correctReceipt} poId={po.id} correctionReceiptId={correctReceipt}
       lines={po.correction_lines} locations={locations} bins={bins} onHand={[]} today={po.correction_receipt.received_on}
-      model={{ title: `${poNo(po.po_no)} · correct receipt`, state: "correction", locationId: po.correction_receipt.location_id ?? "", binId: po.correction_receipt.bin_id ?? "", status: `Received ${formatDate(po.correction_receipt.received_on)}`, backHref: receiptHref(`/purchase-orders/${po.id}`, correctReceipt) }} />;
+      model={{ title, state: "correction", locationId: po.correction_receipt.location_id ?? "", binId: po.correction_receipt.bin_id ?? "", status: `Received ${formatDate(po.correction_receipt.received_on)}`, backHref: receiptHref(`/purchase-orders/${po.id}`, correctReceipt) }} />;
   }
   if (receiptModel) return <ReceiptBillAdapter model={receiptModel} />;
   // Receive starts on the bin holding the most of the PO's first open material.
@@ -95,8 +96,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   ]) as [Location[], Bin[], string, OnHand[], LabelPrices | null];
   const lineById = new Map(po.lines.map(line => [line.id, line]));
   return <ReceiveForm key={`${po.status}:${po.receipts.length}`} poId={po.id} lines={po.lines} locations={locations} bins={bins} onHand={onHand} today={today} model={{
-    title: `${poNo(po.po_no)} · ${po.vendor?.name ?? "—"}`,
-    backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
+    title, backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
     closure: purchaseOrderClosure(po.status, po.receipts.length),
     history: po.receipts.map(receipt => ({
