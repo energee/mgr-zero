@@ -42,14 +42,13 @@ export function CustomerTaxTreatmentField({ value, controls }: { value: string; 
 type CustomerAccountValues = Pick<CustomerEditValues, "name" | "alias" | "type" | "country" | "state">;
 
 /** The create dialog and detail page bind the same account fields to their own controller. */
-export function CustomerAccountFields({ values, controls, nameLabel = "Customer name" }: {
+export function CustomerAccountFields({ values, controls }: {
   values: CustomerAccountValues;
   controls: Record<keyof CustomerAccountValues, FieldControls>;
-  nameLabel?: string;
 }) {
   const aliasHelpId = controls.alias.id ? `${controls.alias.id}-help` : undefined;
   return <>
-    {E.edit(nameLabel, values.name, "text", undefined, { ...controls.name, required: true })}
+    {E.edit("Customer name", values.name, "text", undefined, { ...controls.name, required: true })}
     <div className="flex min-w-0 flex-col gap-2">
       {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, "aria-describedby": aliasHelpId })}
       <FieldDescription id={aliasHelpId}>{CUSTOMER_ALIAS_HELP}</FieldDescription>
