@@ -121,8 +121,8 @@ export function PublicationResult({ action, onRetry, onCorrected }: { action: Ex
   return <div className="flex flex-col gap-2">
     <div role="status">{E.polite(notice?.tone === "success" ? text : null)}</div>
     {notice && notice.tone !== "success" && E.note(text, "alert")}
-    {notice?.retry && <Button variant="outline" disabled={action.busy} onClick={onRetry}>Retry exact attempt</Button>}
-    {notice && (status === "rejected" || status === "superseded") && <Button variant="outline" disabled={action.busy} onClick={onCorrected}>Start corrected attempt</Button>}
+    {notice?.retry && E.pin(<Button variant="outline" disabled={action.busy} onClick={onRetry}>Retry exact attempt</Button>)}
+    {notice && (status === "rejected" || status === "superseded") && E.pin(<Button variant="outline" disabled={action.busy} onClick={onCorrected}>Start corrected attempt</Button>)}
   </div>;
 }
 

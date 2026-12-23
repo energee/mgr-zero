@@ -41,6 +41,6 @@ export function ShipView({ model, sources, footer, tape, invoiceTiming, quantiti
     {sources}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : <IrreversibleSubmit label="Ship order" reason={reason} submitting={submitting} busy="Shipping…" className="w-full md:w-fit md:self-end" />}
+    {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Ship order" reason={reason} submitting={submitting} busy="Shipping…" />)}
   </>;
 }
