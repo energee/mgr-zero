@@ -320,7 +320,7 @@ export const E = {
       ))}
     </ToggleGroup>
   ),
-  /** Commit; CommandForm lifts this out of the scroll region so the verb stays on the phone.
+  /** Commit; inside a CommandForm the row sticks to the foot of the scroll (PINNED_ROW), so the verb stays on screen.
    *  Stacked on the phone, right-aligned on the desk — same as CommandFormFooter.
    *  `className` adjusts the row for one form (READING_PIN). */
   pin: (t: React.ReactNode, className?: string) => (

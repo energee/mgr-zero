@@ -205,7 +205,7 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
           </> : null}
           {action.pending ? <CommandFormMessage tone="warning">An earlier request is unresolved. Inputs are preserved and frozen; retry unchanged to recover its result.</CommandFormMessage> : null}
           <CommandFormMessage error={action.error} />
-          <IrreversibleSubmit type="button" label={retry ? "Retry unchanged packaging" : submitLabel} reason={retry ? null : saveReason} disabled={action.busy || reviewing || (action.blocked && !retry)} onClick={submit} />
+          {E.pin(<IrreversibleSubmit type="button" label={retry ? "Retry unchanged packaging" : submitLabel} reason={retry ? null : saveReason} disabled={action.busy || reviewing || (action.blocked && !retry)} onClick={submit} />)}
         </div>
       </CommandForm>)}
   </div>;
