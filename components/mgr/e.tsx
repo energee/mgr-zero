@@ -312,9 +312,10 @@ export const E = {
   /** A forward arrow read as "to"; null draws it decorative (aria-hidden). */
   arrow: (label: string | null = "to") => <DirectionIcon label={label} />,
   /** One choice of a few, drawn borderless (the owner rejects bordered controls); the chosen chip
-   *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page. */
+   *  takes the primary fill (BRIGHT_ON), since the default bg-muted wash barely shows on the page.
+   *  With `on` at -1 nothing is chosen yet. */
   chips: (arr: string[], on = 0, controls?: { onChange: (index: number) => void; disabled?: boolean; label?: string }) => (
-    <ToggleGroup type="single" {...(controls ? { value: arr[on], onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
+    <ToggleGroup type="single" {...(controls ? { value: arr[on] ?? "", onValueChange: (value: string) => { if (value) controls.onChange(arr.indexOf(value)); }, disabled: controls.disabled, "aria-label": controls.label } : { defaultValue: arr[on] })} size="sm" className="flex-wrap justify-start">
       {arr.map((c) => (
         <ToggleGroupItem key={c} value={c} className={BRIGHT_ON}>{c}</ToggleGroupItem>
       ))}
@@ -406,12 +407,12 @@ export const E = {
     fieldGrid(fields, fields.length === 3 ? "grid-cols-3" : "grid-cols-2"),
   /** Several picked values at once: a location is often a taproom and storage
    *  and a warehouse, so the control has to admit more than one answer. Picked
-   *  values fill bright (#493): the outline on-state alone reads as faint grey.
+   *  values fill bright (#493), and like E.chips the options have no border.
    *  `description` is drawn under the group; pass its id as aria-describedby. */
   picks: (label: string, values: string[], options: (string | { value: string; label: string })[], controls?: { onChange?: (values: string[]) => void; disabled?: boolean; "aria-invalid"?: boolean; "aria-describedby"?: string; description?: ReactNode }) => (
     <Field data-disabled={controls?.disabled} data-invalid={controls?.["aria-invalid"]}>
       <FieldLabel>{label}</FieldLabel>
-      <ToggleGroup type="multiple" {...(controls?.onChange ? { value: values, onValueChange: controls.onChange } : { defaultValue: values })} disabled={controls?.disabled} aria-describedby={controls?.["aria-describedby"]} variant="outline" size="sm" aria-label={label} className="flex-wrap justify-start">
+      <ToggleGroup type="multiple" {...(controls?.onChange ? { value: values, onValueChange: controls.onChange } : { defaultValue: values })} disabled={controls?.disabled} aria-describedby={controls?.["aria-describedby"]} size="sm" aria-label={label} className="flex-wrap justify-start">
         {options.map(o => typeof o === "string" ? <ToggleGroupItem key={o} value={o} aria-invalid={controls?.["aria-invalid"]} className={BRIGHT_ON}>{o}</ToggleGroupItem> : <ToggleGroupItem key={o.value} value={o.value} aria-invalid={controls?.["aria-invalid"]} className={BRIGHT_ON}>{o.label}</ToggleGroupItem>)}
       </ToggleGroup>
       {controls?.description}

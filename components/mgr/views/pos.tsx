@@ -254,7 +254,8 @@ export function PosItemView({ item, price, busy, blockedReason, error, notice, o
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
     </form>
     {blockedReason && E.note(blockedReason)}
-    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || websiteBlocked} /></label>
+    {E.row("Publish on website", "Shows this row on the public taproom feed.", E.sw(website, "Publish on website",
+      next => { if (onWebsite) void reconcileBooleanChange(website, next, onWebsite, setWebsite); }, !onWebsite || busy || Boolean(blockedReason) || websiteBlocked))}
     {websiteBlocked && availability.recovery && E.note(availability.recovery)}
     {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
     {notice}<CommandFormMessage error={error ?? null} />
