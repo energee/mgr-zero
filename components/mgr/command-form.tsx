@@ -105,8 +105,9 @@ function dragDialog(down: React.PointerEvent<HTMLElement>) {
 /** A body whose form draws its own action row (`data-pin`: E.pin, CommandFormFooter) holds that row at the foot of the
  *  scroll, drawn like the `footer` prop's bar, so the commit verb is on screen however long the form is. The row stops
  *  at the end of its form, so a Delete section after it scrolls into view under it. The scroll padding keeps a field
- *  reached with Tab clear of the row. */
-const PINNED_ROW = "scroll-pb-28 **:data-pin:sticky **:data-pin:-bottom-1 **:data-pin:z-10 **:data-pin:-mx-4 **:data-pin:border-t **:data-pin:bg-popover **:data-pin:px-4 **:data-pin:pt-2 **:data-pin:pb-1";
+ *  reached with Tab, and a new error, clear of the row. It is larger on a phone, where touch-sized buttons and a
+ *  "Still needed" line stack to about 180px. */
+const PINNED_ROW = "scroll-pb-28 max-md:scroll-pb-48 **:data-pin:sticky **:data-pin:-bottom-1 **:data-pin:z-10 **:data-pin:-mx-4 **:data-pin:border-t **:data-pin:bg-popover **:data-pin:px-4 **:data-pin:pt-2 **:data-pin:pb-1";
 
 export function CommandForm({
   open,
