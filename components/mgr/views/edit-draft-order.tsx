@@ -8,6 +8,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
 import { LineErrorMessages, lineErrorIds, OrderSkuPicker, OrderQuantity, PickupSwitch } from "./new-order";
 import { draftLineErrors } from "@/lib/order-form-rules";
+import { pastShipDateWarning } from "@/lib/mgr/new-order-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 export type EditDraftOrderModel = {
@@ -17,6 +18,8 @@ export type EditDraftOrderModel = {
   shipToId: string;
   shipTos: { id: string; label: string }[];
   requestedShipDate: string;
+  /** The brewery's day (breweryDate), so a past Requested ship warns. */
+  today?: string;
   poNumber: string;
   pickup: boolean;
   lines: { skuId: string; qty: string }[];
@@ -42,6 +45,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
   const [poNumber, setPoNumber] = useState(model.poNumber);
   const [pickup, setPickup] = useState(model.pickup);
   const [lines, setLines] = useState(model.lines);
+  const dateWarning = pastShipDateWarning(requestedShipDate, model.today);
   const errorPrefix = useId();
   const touched = useTouchedLines(!onSave);
   const lineErrors = draftLineErrors(lines, model.skus.map(sku => sku.id));
@@ -60,6 +64,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
     {E.fld(model.kind === "wholesale" ? "Customer" : "Kind", model.customer)}
     {model.kind === "wholesale" && E.pick("Ship-to", shipToId, model.shipTos.map(option => ({ value: option.id, label: option.label })), { onChange: setShipToId, disabled: busy, required: true })}
     {E.edit("Requested ship", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
+    {dateWarning && E.note(dateWarning)}
     {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
     {model.kind === "wholesale" && <PickupSwitch on={pickup} onChange={setPickup} disabled={busy} />}
     {lines.map((line, index) => {

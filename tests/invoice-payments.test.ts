@@ -593,10 +593,15 @@ describe("start_qbo_push and local payments", () => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    // get_invoice gives the page the same answer, so it offers no push that would be refused.
+    const salePaid = async () => (await runCommand("get_invoice", { invoiceId: memo.invoiceId }, f.sales) as { creditedSalePaid: boolean }).creditedSalePaid;
+    expect(await salePaid()).toBe(false);
     const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
+    expect(await salePaid()).toBe(true);
     expect((await startPush(memo)).error?.message).toMatch(creditRefused);
     expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
     expect((await voidRpc(f, paymentId)).error).toBeNull();
+    expect(await salePaid()).toBe(false);
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 

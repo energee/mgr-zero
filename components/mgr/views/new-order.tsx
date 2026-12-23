@@ -9,7 +9,7 @@ import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { SearchPick } from "@/components/mgr/search-pick";
-import { orderLineError, type LineErrors } from "@/lib/order-form-rules";
+import { orderLineError, repeatedSkuError, type LineErrors } from "@/lib/order-form-rules";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { pastShipDateWarning, type NewOrderViewModel, type OrderOption } from "@/lib/mgr/new-order-view";
@@ -84,7 +84,12 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
     };
   }, []);
   const touched = useTouchedLines(!controls.lineQty);
-  const lineErrors = model.lines.map((line, index) => touched.shown(index) ? orderLineError({ skuId: line.skuId ?? line.name, qty: String(line.qty) }, index, model.lines.length) : {});
+  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty) }));
+  const lineErrors = entered.map((line, index): LineErrors => {
+    if (!touched.shown(index)) return {};
+    const repeated = repeatedSkuError(entered, index);
+    return { ...orderLineError(line, index, entered.length), ...(repeated ? { sku: repeated } : {}) };
+  });
   const skus = model.skus ?? model.lines.map(line => ({ id: line.name, label: line.name }));
   const source = model.sources.find(option => typeof option !== "string" && option.id === model.source);
   const sourceLabel = typeof source === "object" ? source.label : model.source;
