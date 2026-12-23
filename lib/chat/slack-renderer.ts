@@ -2,7 +2,7 @@
 // Pure functions: no provider calls, no tenant reads. Every operational
 // button is an MGR deep link; integration buttons carry only an opaque intent
 // id. Text is clipped to Slack's block limits.
-import { NOTIFICATION_REASON_LABEL, type PortableAction, type PortableNotification } from "./contracts";
+import { NOTIFICATION_REASON_LABEL, PERSONAL_NOTIFICATION_REASONS, type PortableAction, type PortableNotification } from "./contracts";
 
 type Block = Record<string, unknown>;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -108,7 +108,7 @@ export function renderSlackPreferences(intentId: string, quiet?: { start: string
     title: { type: "plain_text", text: "Notification preferences" }, submit: { type: "plain_text", text: "Save" }, close: { type: "plain_text", text: "Cancel" },
     blocks: [
       section("Choose a reason to mute or unmute. Quiet hours apply to all your chat reminders. Today is always current."),
-      field("reason", "Notification reason", { type: "static_select", options: Object.entries(NOTIFICATION_REASON_LABEL).map(([value, label]) => option(label, value)) }),
+      field("reason", "Notification reason", { type: "static_select", options: PERSONAL_NOTIFICATION_REASONS.map(reason => option(NOTIFICATION_REASON_LABEL[reason], reason)) }),
       field("enabled", "Delivery for this reason", { type: "static_select", options: [option("Enabled", "true"), option("Muted", "false")] }),
       field("start", "Quiet hours start (HH:MM)", { type: "plain_text_input", ...(quiet?.start ? { initial_value: quiet.start.slice(0,5) } : {}) }, true),
       field("end", "Quiet hours end (HH:MM)", { type: "plain_text_input", ...(quiet?.end ? { initial_value: quiet.end.slice(0,5) } : {}) }, true),
