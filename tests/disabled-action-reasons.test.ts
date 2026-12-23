@@ -121,7 +121,7 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
       lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 3, qty_picked: 3, qty_shipped: null, skus: { name: skuName } }],
       locations: [{ id: "w", name: "Warehouse" }],
     } as ShippingSnapshot;
-    const reason = describedButton(html(createElement(ShipForm, { snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Ship order");
+    const reason = describedButton(html(createElement(ShipForm, { timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Ship order");
     expect(reason).toContain(skuName);
   });
 
@@ -132,7 +132,7 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
       lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 3, qty_picked: 3, qty_shipped: null, skus: { name: skuName } }],
       locations: [{ id: "w", name: "Warehouse" }, { id: "t", name: "Taproom" }],
     } as ShippingSnapshot;
-    const reason = describedButton(html(createElement(ShipForm, { snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Complete transfer");
+    const reason = describedButton(html(createElement(ShipForm, { timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Complete transfer");
     expect(reason).toContain(skuName);
   });
 

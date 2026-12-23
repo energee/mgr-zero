@@ -49,7 +49,7 @@ export function MovementForm({
   skus: { id: string; label: string; bblPerUnit: number | null }[];
   locations: { id: string; name: string; uses: string[] }[];
   bins: { id: string; location_id: string; name: string }[];
-  channels: { id: string; name: string }[];
+  channels: { id: string; name: string; system_code: string | null }[];
   /** get_bin_on_hand rows: a chosen SKU starts on the bin holding the most of it. */
   onHand: { sku_id: string; location_id: string; bin_id: string; qty: number | string }[];
   /** Catalog, for a user who may create a SKU (create_sku); null otherwise. */
@@ -84,8 +84,8 @@ export function MovementForm({
   const [destState, setDestState] = useState(initial?.destState ?? "");
   const [type, setType] = useState<MovementType | "">((initial?.type as MovementType | undefined) ?? "");
   // A hand-entered movement is a taproom event far more often than not, so
-  // Taproom is preselected when the brewery still has that seeded channel.
-  const defaultChannelId = (channels.find((c) => c.name === "Taproom") ?? channels[0])?.id ?? "";
+  // the system Taproom channel is preselected. Its name can be edited, so it is found by system_code.
+  const defaultChannelId = (channels.find((c) => c.system_code === "taproom") ?? channels[0])?.id ?? "";
   const [saleChannelId, setSaleChannelId] = useState(initial?.saleChannelId ?? defaultChannelId);
   const [note, setNote] = useState(initial?.note ?? "");
   // A Finished goods row's Record movement soft-navigates into this mounted

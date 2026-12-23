@@ -729,6 +729,25 @@ describe("MGR bot", () => {
     }
   });
 
+  it("leaves no proposal behind when the direct worker cannot reply", async () => {
+    const { breweryId, settings, age, pending } = await setup(true);
+    await settings(true, channel, false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const posts = interceptProviders([
+      { name: "propose_command", input: { name: "create_location", input: { name: "West", uses: ["warehouse"] } } },
+      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: "adding West as a warehouse." } },
+      { name: "mark_slack_message_handled", input: {} },
+    ]);
+    await deliver(); age();
+    await processSlackThread(root);
+    const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+    expect(run.status).toBe("failed");
+    expect(run.events).toContainEqual(expect.objectContaining({ error: "conflict" }));
+    expect(sql(`select count(*) from public.agent_proposals where brewery_id='${breweryId}'`)).toEqual(["0"]);
+    expect(posts).toEqual([]);
+    expect(await pending()).toHaveLength(1);
+  });
+
   it.each([".", "!", "?", "…"])("runs one agent for the burst and posts a pending proposal with clean punctuation: %s", async ending => {
     const { breweryId, age, pending } = await setup(true);
     await deliver(); await deliver({ ts: reply, thread_ts: root, text: "Call it West" }); age();
