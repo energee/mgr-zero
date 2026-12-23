@@ -61,7 +61,8 @@ function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packag
           key: run.id, href: run.href,
           cells: [runNo(run.run_no), date && formatDate(date), status,
             !closed && quantities ? `Planned: ${quantities}` : quantities,
-            bbl === undefined ? null : formatVolume(bbl), run.lot_code],
+            // A tenth of a barrel, as Packaging prints the same run; under one barrel a tenth would hide it.
+            bbl === undefined ? null : bbl < 1 ? formatVolume(bbl) : bblExact(bbl, 1), run.lot_code],
         };
       })}
     />}
