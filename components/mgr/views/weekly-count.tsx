@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
+import type { ScopeOption } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import { packageName } from "@/lib/mgr/brand-lines";
 import { varianceBbl } from "@/lib/mgr/taproom-variance-view";
@@ -17,7 +17,7 @@ import { countBrandComparison, countLocked, countQuantityError, countSubmitReaso
 import type { TaproomCorrectionState } from "@/lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
-import { noTaproomLocations } from "@/components/mgr/views/taproom-empty";
+import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 const bbl = (value: number | null) => value === null ? "unavailable" : varianceBbl(value);
 
@@ -46,10 +46,7 @@ export type WeeklyCountViewModel = {
 export function WeeklyCountView({ model, draft, correction, onWorksheet }: { model: WeeklyCountViewModel; draft?: ReactNode; correction?: ReactNode; onWorksheet?: () => void }) {
   return <>
     <div className="contents print:hidden">
-      {E.back("Beer", "Weekly count", (model.boardHref || model.varianceHref) && <div className="flex flex-wrap gap-3 text-sm">{model.boardHref && <Link className="underline" href={model.boardHref}>Tap board</Link>}{model.varianceHref && <Link className="underline" href={model.varianceHref}>Variance by brand</Link>}</div>, model.backHref)}
-      {/* One taproom is named, not offered as a pick with a single option. */}
-      {model.locations.length > 1 ? <ScopePick label="Location" value={model.location} options={model.locations} />
-        : model.locations.length === 1 && <p className="text-sm text-muted-foreground">{model.locations[0].label}</p>}
+      <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} locations={model.locations} location={model.location} />
     </div>
     {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
       {!model.receipt && (draft !== undefined ? draft : model.draft && <WeeklyCountDraftView state={model.draft} roles={model.roles} lotLabels={model.lotLabels} timeZone={model.timeZone} />)}

@@ -1,18 +1,14 @@
 import { plural } from "@/lib/mgr/plural";
-import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { TabBar } from "@/components/mgr/qty";
-import { ScopePick } from "@/components/mgr/scope-pick";
-import { noTaproomLocations } from "@/components/mgr/views/taproom-empty";
+import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
 import { VARIANCE_WEEK_TABS, varianceBbl as bbl, varianceReason as reason, type TaproomVarianceViewModel } from "@/lib/mgr/taproom-variance-view";
 
 export function TaproomVarianceView({ model }: { model: TaproomVarianceViewModel }) {
   const report = model.report;
   return <>
-    {E.back("Beer", "Variance by brand", undefined, model.backHref)}
-    {(model.countHref || model.boardHref) && <div className="flex flex-wrap gap-3 text-sm">{model.countHref && <Link className="underline" href={model.countHref}>Weekly count</Link>}{model.boardHref && <Link className="underline" href={model.boardHref}>Tap board</Link>}</div>}
-    {model.locations && <ScopePick label="Location" value={model.location ?? ""} options={model.locations} />}
+    <TaproomHeader title="Variance by brand" backHref={model.backHref} countHref={model.countHref} boardHref={model.boardHref} locations={model.locations} location={model.location} />
     <TabBar names={[...VARIANCE_WEEK_TABS]} on={model.weeks === 12 ? 1 : 0} cls="w-full" hrefs={model.weekHrefs} label="Report window" />
     {!report ? noTaproomLocations(model.locationsHref) : <>
       {report.rows.length === 0 ? E.blank(report.reason === "no_completed_periods" ? "No completed count periods in this window" : "No comparable brand totals yet") : E.tbl(["Brand", "Expected", "Actual", "Destroyed", "Variance"], report.rows.map(row => [row.brand_name, bbl(row.expected_bbl), bbl(row.actual_bbl), bbl(row.destroyed_bbl), bbl(row.variance_bbl)]), ["l", "r", "r", "r", "r"])}

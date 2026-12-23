@@ -42,7 +42,7 @@ import {
 import { workWarehouse } from "./fixtures/work";
 import { taproomBeerView, toBeerViewProps } from "../lib/mgr/beer-view";
 import { toMoreViewProps } from "../lib/mgr/more-view";
-import { canOpen, STAFF_NAV } from "../lib/mgr/nav";
+import { canOpen, navAbout, STAFF_NAV } from "../lib/mgr/nav";
 import { searchEmptyMessage } from "../lib/mgr/search-palette-state";
 import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
 import { filterWorkRows, toWorkViewProps, workEmpty, workFromQuery } from "../lib/mgr/work-view";
@@ -224,6 +224,9 @@ describe("Beer view", () => {
   it("maps taproom navigation and returned stock without an alternate JSX list", () => {
     const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7 }]);
     expect(model.navs.map(row => row.title)).toEqual(["Weekly count", "Tap board", "Variance by brand"]);
+    // The words the rest of the app uses for the same pages.
+    expect(model.navs.map(row => row.detail)).toEqual(model.navs.map(row => navAbout(row.title)));
+    expect(toBeerViewProps(beerOverview).navs.find(row => row.key === "variance")?.detail).toBe(navAbout("Variance by brand"));
     expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7" }]);
   });
 
