@@ -222,7 +222,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. On completion, closed_at is set, writeOffBbl is the loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history
+One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. For active and completed batches, lossHistory gives the adjusted baselineBbl and original losses (id, on, vesselName, kind, bbl) in effective date order. A completion loss covers the whole batch, not just the tank it was posted to. On completion, closed_at is set, writeOffBbl is the completion loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history
 
 | Field | Type | Required |
 | --- | --- | --- |

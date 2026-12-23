@@ -26,7 +26,7 @@ import { isUuid } from "@/lib/uuid";
 // the batch (batchLabel), not the Batches section.
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { batchBrandOptions, batchRecipeOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BatchPackagingRun, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
+import { batchBrandOptions, batchRecipeOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BatchLossHistory, type BatchPackagingRun, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
@@ -70,14 +70,14 @@ const getBatchPageData = cache(async function getBatchPageData(id: string) {
   // Confirm the batch exists before its dependent RPCs can fail independently.
   const day = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as {
     batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null;
-    packagedBbl: number | null; packagingBrandIds: string[];
+    packagedBbl: number | null; packagingBrandIds: string[]; lossHistory: BatchLossHistory | null;
   };
   return { brewery, ctx, ...day };
 });
 
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
-  const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds } = await getBatchPageData(id);
+  const { brewery, ctx, batch, occupancy, startedFrom, writeOffBbl, packagedBbl, packagingBrandIds, lossHistory } = await getBatchPageData(id);
   const phase = batchPhase(batch, Boolean(occupancy));
   const recorded = phase === "active" || phase === "completed";
   // set_batch_brand refuses a cancelled batch, so it offers no pick; batchBrandOptions narrows the rest.
@@ -129,6 +129,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
     today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: occupancy?.vessel_name, vesselHref: occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined, vessels,
     initialBbl, brewedOn,
+    lossHistory: lossHistory ?? undefined,
     packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats }) => ({
       id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats, href: `/packaging/${id}`,
     })),

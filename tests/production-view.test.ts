@@ -603,14 +603,34 @@ describe("Finished records keep their facts (#1480)", () => {
     expect(src("app/(app)/packaging/[id]/page.tsx")).toMatch(/latest && hasPackagingMaterials\(latest\)/);
   });
 
+  it("shows cumulative yield from the adjusted baseline, without rounding prior losses or using planned volume", () => {
+    const losses = [
+      { id: "a", on: "2026-12-15", vesselName: "FV1", kind: "transfer" as const, bbl: 4.5 },
+      { id: "b", on: "2026-12-17", vesselName: "BT2", kind: "transfer" as const, bbl: 0.5 },
+      { id: "c", on: "2026-12-18", vesselName: "BT3", kind: "completion" as const, bbl: 17 },
+    ];
+    const render = (baselineBbl: number) => htmlOf(createElement(BrewDayView, {
+      model: { ...brewDayHazy, recorded: true, lossHistory: { baselineBbl, losses } },
+    }));
+    const history = render(22);
+    expect(history).toMatch(/Dec 15, 2026[^]*?FV1[^]*?4\.5 bbl[^]*?79\.5%/);
+    expect(history).toMatch(/Dec 17, 2026[^]*?BT2[^]*?0\.5 bbl[^]*?77\.3%/);
+    expect(history).toMatch(/Completion · batch-wide[^]*?17 bbl[^]*?>0%</);
+    const unavailable = render(0);
+    expect(unavailable).toContain("Unavailable");
+    expect(unavailable).not.toMatch(/NaN|Infinity/);
+    const empty = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, lossHistory: { baselineBbl: 0, losses: [] } } }));
+    expect(empty).toContain("No losses recorded.");
+  });
+
   it("a completed batch says when it completed and what it wrote off, not that cellar work continues", () => {
     const completed = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: 1.25, packagedBbl: 8.75 } } }));
     expect(completed).toMatch(/Completed<[^]*?Oct 26, 2026/);
     expect(completed).toMatch(/Packaged<[^]*?8.75 bbl/);
-    expect(completed).toMatch(/Written off as loss<[^]*?1.25 bbl/);
+    expect(completed).toMatch(/Loss at completion<[^]*?1.25 bbl/);
     expect(completed).not.toContain("Already brewed.");
     const belowThreshold = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: null, packagedBbl: 0 } } }));
-    expect(belowThreshold).toMatch(/Written off as loss<[^]*?None/);
+    expect(belowThreshold).toMatch(/Loss at completion<[^]*?None/);
     expect(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true } }))).toContain("Already brewed.");
   });
 

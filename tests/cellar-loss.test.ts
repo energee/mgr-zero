@@ -102,6 +102,31 @@ describe("record remaining cellar beer as loss", () => {
     expect(sql(`select bbl from volume_adjustments where id='${done.adjustmentId}'`, true).map(Number)).toEqual([-8]);
   });
 
+  it("shows original losses in effective order across tanks, through reclassification and completion", async () => {
+    const source = await brew(22);
+    const day = () => runCommand("get_brew_day", { batchId: source.batchId }, brewer);
+    expect(await day()).toMatchObject({ lossHistory: { baselineBbl: 22, losses: [] }, packagedBbl: null });
+    const moved = await move(source, 17.5);
+    const destination = await tank();
+    await runCommand("record_cellar_transfer", {
+      fromOccupancyId: moved.to_occupancy.id, toVesselId: destination.id, volumeBbl: 17, lossBbl: 0.5,
+    }, brewer);
+    // Enter the earlier loss last, after the receiving tank has also emptied.
+    const earlier = await recordLoss(source.occupancyId, 4.5, "2026-09-03");
+    await runCommand("reattribute_loss", { adjustmentId: earlier.adjustmentId, bbl: 1, classification: "destruction" }, owner);
+    const nameOf = (occupancyId: string) => sql(`select v.name from vessel_occupancies o join vessels v on v.id=o.vessel_id where o.id='${occupancyId}'`, true)[0];
+    const transfers = [
+      { id: earlier.adjustmentId, on: "2026-09-03", vesselName: nameOf(source.occupancyId), kind: "transfer", bbl: 4.5 },
+      { vesselName: nameOf(moved.to_occupancy.id), kind: "transfer", bbl: 0.5 },
+    ];
+    expect(await day()).toMatchObject({ lossHistory: { baselineBbl: 22, losses: transfers }, writeOffBbl: null, packagedBbl: null });
+    const done = await runCommand("complete_batch", { batchId: source.batchId, confirmInTankBbl: 17 }, brewer) as { adjustmentId: string };
+    expect(await day()).toMatchObject({
+      writeOffBbl: 17, packagedBbl: 0,
+      lossHistory: { baselineBbl: 22, losses: [...transfers, { id: done.adjustmentId, kind: "completion", bbl: 17 }] },
+    });
+  });
+
   it("conserves a split batch without completing either beer", async () => {
     const source = await brew();
     const next = await runCommand("schedule_batch", {
@@ -112,6 +137,10 @@ describe("record remaining cellar beer as loss", () => {
       toBatchId: next.id, volumeBbl: 8, lossBbl: 0, transferredOn: "2026-09-02",
     }, brewer) as Transfer;
     await recordLoss(source.occupancyId);
+    expect(await runCommand("get_brew_day", { batchId: source.batchId }, brewer))
+      .toMatchObject({ lossHistory: { baselineBbl: 2, losses: [{ bbl: 2 }] } });
+    expect(await runCommand("get_brew_day", { batchId: next.id }, brewer))
+      .toMatchObject({ lossHistory: { baselineBbl: 8, losses: [] } });
     expect(await runCommand("get_batch_completion_preview", { batchId: source.batchId }, brewer))
       .toMatchObject({ baselineBbl: 2, attributedBbl: 2, residualBbl: 0, inTankBbl: 0 });
     expect(await runCommand("get_batch_completion_preview", { batchId: next.id }, brewer))
