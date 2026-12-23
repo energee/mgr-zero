@@ -27,6 +27,7 @@ import type { ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
 import { ScheduleRunForm } from "./schedule-run-form";
 import { RepackForm, type RepackParent } from "./repack-form";
 import { LabelOrderButton } from "./label-order-button";
+import { LatePackaging } from "./late-packaging";
 import type { LabelNeedRow } from "@/lib/commands/purchasing";
 import { canOpen, navTitle } from "@/lib/mgr/nav";
 import { breweryDate } from "@/lib/date-format";
@@ -60,6 +61,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const { occupancies, ready } = tanks;
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
+    pending={<LatePackaging ctx={ctx} brands={brands} skus={skus} locations={canRepack ? locations : undefined} bins={canRepack ? bins : undefined} />}
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`, undefined, { needs: labelNeeds, canOrder: canRun(ctx, "draft_label_order") })} pagination={page.pagination}
     labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} title={row.title} late={row.late} />}
     ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}

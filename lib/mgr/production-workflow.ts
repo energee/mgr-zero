@@ -3,7 +3,7 @@ import { fermentationState, type RecentGravity } from "./batches-view";
 import { recipeCopyState } from "./recipe-view";
 
 type BatchLifecycle = { cancelled_at: string | null; closed_at: string | null; brewed_on: string | null };
-type RunLifecycle = { cancelled_at: string | null; closed_at: string | null; started_at: string | null };
+type RunLifecycle = { cancelled_at: string | null; closed_at: string | null; started_at: string | null; packaging_pending?: boolean };
 
 /** An open occupancy also proves a batch has started, including transfer-started batches. */
 export function batchPhase(batch: BatchLifecycle, occupied = false) {
@@ -103,6 +103,10 @@ function brewDayWorkflow(batch: BatchLifecycle, occupied?: boolean): WorkflowDec
 }
 
 function packagingRunWorkflow(run: RunLifecycle & { occupancy_id: string | null }): WorkflowDecision {
+  if (run.packaging_pending) return {
+    state: "packaging_pending",
+    recovery: "An admin or brewer must reconcile the original tank stay from Pending packaging reconciliation.",
+  };
   const state = packagingPhase(run, Boolean(run.occupancy_id));
   if (state === "cancelled") return { state };
   if (state === "closed") return {

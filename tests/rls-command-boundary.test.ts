@@ -45,6 +45,46 @@ beforeAll(async () => {
 });
 
 describe("staff command database boundary", () => {
+  it.each(["sales", "warehouse", "taproom"] as const)("refuses %s at both late-packaging authorization boundaries", async role => {
+    const ctx = contexts()[role];
+    const occupancyId = crypto.randomUUID(), brandId = crypto.randomUUID();
+    const packagedOn = "2026-10-01";
+    const outputs = [{ skuId, qtyActual: 1 }];
+    const rpcOutputs = [{ sku_id: skuId, qty_actual: 1 }];
+    const preview = { occupancyId, brandId, outputs, packagedOn };
+    const cases = [
+      {
+        name: "release_tank_for_packaging",
+        input: { occupancyId, emptiedOn: packagedOn, confirmInTankBbl: 1 },
+        args: { p_brewery: brewery.id, p_occupancy: occupancyId, p_on: packagedOn, p_confirm_in_tank_bbl: 1, p_request_id: crypto.randomUUID() },
+      },
+      {
+        name: "list_late_packaging_sources",
+        input: {},
+        args: { p_brewery: brewery.id, p_batch: null },
+      },
+      {
+        name: "get_late_packaging_plan",
+        input: preview,
+        args: { p_brewery: brewery.id, p_occupancy: occupancyId, p_loss: null, p_brand: brandId, p_outputs: rpcOutputs, p_packaged_on: packagedOn },
+      },
+      {
+        name: "record_late_packaging",
+        input: { ...preview, locationId, binId, lotCode: "AUTH-CHECK", reason: "Final counts", reviewKey: "reviewed", actuals: [] },
+        args: {
+          p_brewery: brewery.id, p_occupancy: occupancyId, p_loss: null, p_brand: brandId, p_outputs: rpcOutputs, p_packaged_on: packagedOn,
+          p_location: locationId, p_bin: binId, p_lot_code: "AUTH-CHECK", p_best_by: null, p_reason: "Final counts",
+          p_review_key: "reviewed", p_actuals: [], p_confirm_loss_bbl: null, p_request_id: crypto.randomUUID(),
+        },
+      },
+    ];
+    for (const entry of cases) {
+      await expect(runCommand(entry.name, entry.input, ctx)).rejects.toMatchObject({ code: "permission_denied" });
+      const result = await rawDatabase(ctx.db).rpc(entry.name, entry.args);
+      expect(result.error?.code, entry.name).toBe("42501");
+    }
+  });
+
   it("denies raw brand inserts to every staff role", async () => {
     const adminRaw = await adminCtx.db.from("brands")
       .insert({ brewery_id: brewery.id, name: "admin raw brand" });

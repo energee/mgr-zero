@@ -5,6 +5,7 @@
 // beside its close day; when its tank is left with a small heel, it prompts the
 // admin or brewer to Complete batch (heelPrompt). get_packaging_run is the read.
 import { cache, type ReactNode } from "react";
+import { E } from "@/components/mgr/e";
 import { ChangePlan } from "../../plan-actions";
 import { hasPackagingMaterials, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 import { ClosePackagingRunView } from "@/components/mgr/views/close-packaging-run";
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 type Run = {
   id: string; run_no: number; brand_id: string; occupancy_id: string | null; planned_on: string;
   cancelled_at: string | null; started_at: string | null; closed_at: string | null; bbl_drawn: number | null; note: string | null;
-  brand_name: string | null; vessel_name: string | null;
+  brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
 type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
 type Location = { id: string; name: string };
@@ -49,6 +50,11 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const { brewery, ctx, data } = await getPackagingRunPageData(id);
   const { run, outputs, lot } = data;
+  if (run.packaging_pending) return <>
+    {E.hd(runNo(run.run_no))}
+    {E.info("This tank was emptied. An admin or brewer must reconcile the final package counts before the batch can be completed.")}
+    {E.link("Back to Packaging", "/packaging#pending-reconciliation")}
+  </>;
   const phase = packagingPhase(run, Boolean(run.occupancy_id));
   const picking = phase === "needs_source";
   const closing = phase === "started";

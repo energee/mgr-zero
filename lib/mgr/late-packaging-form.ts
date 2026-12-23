@@ -1,0 +1,40 @@
+import type { LatePackagingSource } from "./late-packaging";
+import { hasAtMostTwoDecimals } from "./quantity-input";
+import { packageQtyError, plannedDrawBbl, type ScheduleRunData } from "./schedule-packaging-run-view";
+import { submitReason } from "./submit-reason";
+
+export type LatePackagingDraft = { brandId: string; packagedOn: string; qty: Record<string, string> };
+
+/** An unposted residual needs review, but only an existing loss root can be acknowledged as reclassified loss. */
+export function latePackagingConfirmationReason(source: Pick<LatePackagingSource, "lossId">, reason: string, reviewed: boolean, confirmLoss: boolean): string | null {
+  if (!reason.trim()) return "Enter a reason for this packaging record.";
+  if (!reviewed) return "Confirm the updated loss and yield preview.";
+  if (source.lossId && !confirmLoss) return "Explicitly confirm the previously recorded loss being reclassified.";
+  return null;
+}
+
+/** Validate the package counts before asking the server for its authoritative loss, yield and material preview. */
+export function latePackagingDraft(source: LatePackagingSource, draft: LatePackagingDraft, skus: ScheduleRunData["skus"]) {
+  const selected = skus.filter(sku => sku.brand_id === draft.brandId);
+  const invalid = selected.some(sku => packageQtyError(draft.qty[sku.id] ?? "", sku.formats?.package_type === "keg"));
+  const outputs = selected.filter(sku => Number(draft.qty[sku.id]) > 0).map(sku => ({ skuId: sku.id, qtyActual: Number(draft.qty[sku.id]) }));
+  const addedBbl = plannedDrawBbl(outputs.map(output => ({
+    qty: output.qtyActual,
+    bblPerUnit: selected.find(sku => sku.id === output.skuId)?.format_volume?.bbl_per_unit ?? undefined,
+  })));
+  const reason = submitReason([
+    ...(draft.brandId ? [] : ["a brand"]),
+    ...(outputs.length ? [] : ["at least one positive package count"]),
+    ...(invalid ? ["valid package counts (whole numbers for kegs)"] : []),
+    ...(outputs.some(output => !hasAtMostTwoDecimals(output.qtyActual)) ? ["package counts with at most two decimal places"] : []),
+    ...(addedBbl === undefined || !Number.isFinite(addedBbl) ? ["a known volume for every package"] : []),
+    ...(addedBbl !== undefined && addedBbl > source.availableBbl + 1e-8 ? ["package counts within the available source volume"] : []),
+    ...(draft.packagedOn ? [] : ["a packaged-on date"]),
+    ...(source.kind === "pending" && draft.packagedOn !== source.endedOn ? ["packaging dated on the day the vessel was emptied"] : []),
+    ...(source.kind !== "pending" && (draft.packagedOn < source.startedOn || draft.packagedOn > source.endedOn) ? ["a packaging date within the original stay"] : []),
+  ]);
+  return {
+    input: { occupancyId: source.occupancyId, lossId: source.lossId ?? undefined, brandId: draft.brandId, outputs, packagedOn: draft.packagedOn },
+    addedBbl, reason,
+  };
+}

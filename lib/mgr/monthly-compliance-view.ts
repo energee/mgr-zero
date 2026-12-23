@@ -104,7 +104,11 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
       source: loss,
       key: loss.adjustment_id,
       title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-      detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+      detail: [
+        `Recorded ${bblExact(Number(loss.original_bbl), 8)}`,
+        Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
+        `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+      ].filter(Boolean).join(" · "),
       reason: lossFullyAllocated(loss) ? FULLY_ALLOCATED_LOSS : undefined,
       allocations: loss.allocations.map((allocation) => ({
         key: allocation.id,

@@ -2267,14 +2267,14 @@ isOneToOne: false
                   ]
                 },"packaging_runs": {
                   Row: {
-                    "batch_id": string | null,"bbl_drawn": number | null,"brand_id": string,"brewery_id": string,"cancelled_at": string | null,"closed_at": string | null,"created_at": string,"created_by": string,"id": string,"note": string | null,"occupancy_id": string | null,"planned_on": string,"run_no": number | null,"started_at": string | null
+                    "batch_id": string | null,"bbl_drawn": number | null,"brand_id": string,"brewery_id": string,"cancelled_at": string | null,"closed_at": string | null,"created_at": string,"created_by": string,"id": string,"late_physical_draw_bbl": number | null,"note": string | null,"occupancy_id": string | null,"planned_on": string,"run_no": number | null,"started_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_id"?: string | null,"bbl_drawn"?: number | null,"brand_id": string,"brewery_id": string,"cancelled_at"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by": string,"id"?: string,"note"?: string | null,"occupancy_id"?: string | null,"planned_on": string,"run_no"?: number | null,"started_at"?: string | null
+                    "batch_id"?: string | null,"bbl_drawn"?: number | null,"brand_id": string,"brewery_id": string,"cancelled_at"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by": string,"id"?: string,"late_physical_draw_bbl"?: number | null,"note"?: string | null,"occupancy_id"?: string | null,"planned_on": string,"run_no"?: number | null,"started_at"?: string | null
                   }
                   Update: {
-                    "batch_id"?: string | null,"bbl_drawn"?: number | null,"brand_id"?: string,"brewery_id"?: string,"cancelled_at"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"note"?: string | null,"occupancy_id"?: string | null,"planned_on"?: string,"run_no"?: number | null,"started_at"?: string | null
+                    "batch_id"?: string | null,"bbl_drawn"?: number | null,"brand_id"?: string,"brewery_id"?: string,"cancelled_at"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string,"id"?: string,"late_physical_draw_bbl"?: number | null,"note"?: string | null,"occupancy_id"?: string | null,"planned_on"?: string,"run_no"?: number | null,"started_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -3967,14 +3967,14 @@ isOneToOne: false
                   ]
                 },"vessel_occupancies": {
                   Row: {
-                    "batch_id": string,"brewery_id": string,"created_at": string,"ended_at": string | null,"id": string,"initial_bbl": number,"started_at": string,"vessel_id": string
+                    "batch_id": string,"brewery_id": string,"created_at": string,"ended_at": string | null,"id": string,"initial_bbl": number,"packaging_pending_on": string | null,"started_at": string,"vessel_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_id": string,"brewery_id": string,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"initial_bbl"?: number,"started_at"?: string,"vessel_id": string
+                    "batch_id": string,"brewery_id": string,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"initial_bbl"?: number,"packaging_pending_on"?: string | null,"started_at"?: string,"vessel_id": string
                   }
                   Update: {
-                    "batch_id"?: string,"brewery_id"?: string,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"initial_bbl"?: number,"started_at"?: string,"vessel_id"?: string
+                    "batch_id"?: string,"brewery_id"?: string,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"initial_bbl"?: number,"packaging_pending_on"?: string | null,"started_at"?: string,"vessel_id"?: string
                   }
                   Relationships: [
                     {
@@ -4063,14 +4063,14 @@ isOneToOne: false
                   ]
                 },"volume_adjustments": {
                   Row: {
-                    "affects_occupancy": boolean,"at": string,"bbl": number,"brewery_id": string,"created_at": string,"created_by": string,"dest_state": string | null,"id": string,"note": string | null,"occupancy_id": string,"occurred_on": string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id": string | null,"reclassification_leg": string | null,"removal_class": Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy": boolean,"at": string,"bbl": number,"brewery_id": string,"created_at": string,"created_by": string,"dest_state": string | null,"id": string,"note": string | null,"occupancy_id": string,"occurred_on": string | null,"packaging_run_id": string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id": string | null,"reclassification_leg": string | null,"recovered_loss_id": string | null,"removal_class": Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "affects_occupancy"?: boolean,"at"?: string,"bbl": number,"brewery_id": string,"created_at"?: string,"created_by": string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id": string,"occurred_on"?: string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy"?: boolean,"at"?: string,"bbl": number,"brewery_id": string,"created_at"?: string,"created_by": string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id": string,"occurred_on"?: string | null,"packaging_run_id"?: string | null,"reason": Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"recovered_loss_id"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
                   }
                   Update: {
-                    "affects_occupancy"?: boolean,"at"?: string,"bbl"?: number,"brewery_id"?: string,"created_at"?: string,"created_by"?: string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id"?: string,"occurred_on"?: string | null,"reason"?: Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
+                    "affects_occupancy"?: boolean,"at"?: string,"bbl"?: number,"brewery_id"?: string,"created_at"?: string,"created_by"?: string,"dest_state"?: string | null,"id"?: string,"note"?: string | null,"occupancy_id"?: string,"occurred_on"?: string | null,"packaging_run_id"?: string | null,"reason"?: Database["public"]['Enums']["volume_adjustment_reason"],"reclassification_id"?: string | null,"reclassification_leg"?: string | null,"recovered_loss_id"?: string | null,"removal_class"?: Database["public"]['Enums']["cellar_removal_class"] | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null
                   }
                   Relationships: [
                     {
@@ -4092,10 +4092,34 @@ isOneToOne: false
       referencedRelation: "vessel_occupancies"
       referencedColumns: ["id","brewery_id"]
     },{
+      foreignKeyName: "volume_adjustments_packaging_run_fk"
+      columns: ["packaging_run_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "packaging_run_requirements"
+      referencedColumns: ["run_id","brewery_id"]
+    },{
+      foreignKeyName: "volume_adjustments_packaging_run_fk"
+      columns: ["packaging_run_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "packaging_run_yields"
+      referencedColumns: ["run_id","brewery_id"]
+    },{
+      foreignKeyName: "volume_adjustments_packaging_run_fk"
+      columns: ["packaging_run_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "packaging_runs"
+      referencedColumns: ["id","brewery_id"]
+    },{
       foreignKeyName: "volume_adjustments_reclassification_fk"
       columns: ["reclassification_id","brewery_id"]
 isOneToOne: false
       referencedRelation: "volume_adjustment_reclassifications"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "volume_adjustments_recovered_loss_fk"
+      columns: ["recovered_loss_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "volume_adjustments"
       referencedColumns: ["id","brewery_id"]
     }
                   ]
@@ -5765,6 +5789,9 @@ isOneToOne: false
 "get_keg_report_aging":
 { Args: { "p_brewery": string }; Returns: Json
                            },
+"get_late_packaging_plan":
+{ Args: { "p_brand": string,"p_brewery": string,"p_loss": string,"p_occupancy": string,"p_outputs": Json,"p_packaged_on": string }; Returns: Json
+                           },
 "get_loss_review":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: Json
                            },
@@ -5929,6 +5956,9 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_customer": string }; Returns: {
               "created_at": string,"email": string,"user_id": string
             }[]
+                           },
+"list_late_packaging_sources":
+{ Args: { "p_batch"?: string,"p_brewery": string }; Returns: Json
                            },
 "list_my_invitations":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -6205,6 +6235,9 @@ isOneToOne: false
 "record_keg_event":
 { Args: { "p_bin": string,"p_brewery": string,"p_customer": string,"p_keg_size": Database["public"]['Enums']["keg_size"],"p_location": string,"p_note": string,"p_pool": string,"p_qty": number,"p_reason": Database["public"]['Enums']["keg_event_reason"],"p_request_id": string }; Returns: Json
                            },
+"record_late_packaging":
+{ Args: { "p_actuals": Json,"p_best_by": string,"p_bin": string,"p_brand": string,"p_brewery": string,"p_confirm_loss_bbl": number,"p_location": string,"p_loss": string,"p_lot_code": string,"p_occupancy": string,"p_outputs": Json,"p_packaged_on": string,"p_reason": string,"p_request_id": string,"p_review_key": string }; Returns: Json
+                           },
 "record_material_count":
 { Args: { "p_bin": string,"p_brewery": string,"p_counted_on": string,"p_lines": Json,"p_location": string,"p_request_id": string,"p_revision"?: string }; Returns: Json
                            },
@@ -6264,6 +6297,9 @@ isOneToOne: false
                            },
 "release_sku":
 { Args: { "p_batch": string,"p_brewery": string,"p_lines": Json,"p_orders_close_on": string,"p_request_id": string,"p_ships_from": string,"p_wholesale_bbl"?: number }; Returns: Json
+                           },
+"release_tank_for_packaging":
+{ Args: { "p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on": string,"p_request_id": string }; Returns: Json
                            },
 "reorder_refused_delivery":
 { Args: { "p_order": string,"p_request_id": string }; Returns: Json

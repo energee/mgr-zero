@@ -207,12 +207,12 @@ export type LossAllocation = {
  * Non-completion losses post while the batch is open (closed_at null). */
 export type LossReview = {
   adjustment_id: string; batch_id: string; batch_no: number; closed_at: string | null; kind: "completion" | "transfer";
-  original_bbl: string; remaining_bbl: string; allocations: LossAllocation[];
+  original_bbl: string; recovered_bbl?: string; remaining_bbl: string; allocations: LossAllocation[];
 };
 
 defineQuery({
   name: "get_loss_review",
-  description: "List generic cellar losses (batch completion, cellar transfer and remaining-tank losses) posted in a period with exact original, allocated, and remaining BBL",
+  description: "List generic cellar losses (batch completion, cellar transfer and remaining-tank losses) posted in a period with exact original, recovered through packaging, allocated, and remaining BBL",
   roles: [...ROLES],
   input: z.object({ periodStart: isoDate, periodEnd: isoDate }),
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_loss_review", {

@@ -44,6 +44,7 @@ import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-for
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
 import { batchPhase } from "@/lib/mgr/production-workflow";
+import { LatePackaging } from "../../packaging/late-packaging";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -141,5 +142,5 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.
   const actions = <>{brand}{recipePick}{occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}</>;
   // The recipe in the key: a picked recipe brings a new plan, which the form's state would otherwise keep.
-  return <RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} />;
+  return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} />{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
 }

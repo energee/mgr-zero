@@ -102,10 +102,11 @@ function LabelRows({ rows, labelAction }: { rows: LabelRowView[]; labelAction?: 
 }
 
 /** `labelAction` draws Create label order for a Labels row the member may order; the page passes it as Planning passes its draft button. */
-export function PackagingRunsView({ model, ready = [], actions, workHrefs, pagination, labelAction }: { model: PackagingRunsViewModel; ready?: ReadyTankRowView[]; actions?: ReactNode; workHrefs?: Record<string, string>; pagination?: HistoryNavigationProps; labelAction?: (row: LabelRowView) => ReactNode }) {
+export function PackagingRunsView({ model, ready = [], actions, workHrefs, pagination, labelAction, pending }: { model: PackagingRunsViewModel; ready?: ReadyTankRowView[]; actions?: ReactNode; workHrefs?: Record<string, string>; pagination?: HistoryNavigationProps; labelAction?: (row: LabelRowView) => ReactNode; pending?: ReactNode }) {
   return <>
     {E.hd("Packaging", actions !== undefined ? actions : E.btn("Schedule run"))}
     <WorkKindTabs chips={model.workChips} current={model.workChips[4]} hrefs={workHrefs} />
+    {pending}
     {model.empty && ready.length === 0 && (pagination?.currentPage ?? 1) === 1 ? E.blank(model.empty) : <>
       {ready.length > 0 && <>{E.ttl("Ready to package")}<ReadyTable rows={ready} /></>}
       {model.labels.length > 0 && <LabelRows rows={model.labels} labelAction={labelAction} />}

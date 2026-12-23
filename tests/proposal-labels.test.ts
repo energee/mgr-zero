@@ -93,6 +93,7 @@ describe("labelProposal", () => {
   it("resolves the generic id and the ambiguous lotId by command", async () => {
     expect(await row("upsert_brand", { id: brandId, name: "Renamed" }, "id")).toMatchObject({ value: "Hazy IPA" });
     expect(await row("record_batch_addition", { lotId: materialLotId }, "lotId")).toMatchObject({ value: "MALT-77" });
+    expect(await row("record_late_packaging", { actuals: [{ lotId: materialLotId }] }, "actuals[0].lotId")).toMatchObject({ value: "MALT-77" });
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 

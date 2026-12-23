@@ -88,6 +88,35 @@ describe("HTTP API reference", () => {
     expect(AREA("taproom")).toContain("Full lot history remains outside this projection");
   });
 
+  it("publishes late packaging with its reviewed payload and brewer-only staff roles", () => {
+    const names = ["release_tank_for_packaging", "list_late_packaging_sources", "get_late_packaging_plan", "record_late_packaging"];
+    for (const name of names) {
+      expect(areaOf(name)).toBe("packaging");
+      expect(apiOperations().find(operation => operation.name === name)).toMatchObject({ roles: "admin, brewer" });
+      const schema = getCommandDefinition(name)!.input;
+      expect(schema.safeParse(sampleInput(schema)).success).toBe(true);
+    }
+    const fields = Object.fromEntries(fieldsOf(getCommandDefinition("record_late_packaging")!.input).map(field => [field.name, field]));
+    expect(fields.actuals.required).toBe(true);
+    expect(fields.reviewKey.required).toBe(true);
+    expect(fields.lossId.required).toBe(false);
+    expect(fields.confirmLossBbl.required).toBe(false);
+    expect(fields.bblDrawn).toBeUndefined();
+  });
+
+  it("refuses incomplete or invalid late packaging counts before running a write", () => {
+    const schema = getCommandDefinition("record_late_packaging")!.input;
+    const input = sampleInput(schema);
+    const missingActuals = { ...input };
+    delete missingActuals.actuals;
+    expect(schema.safeParse(missingActuals).success).toBe(false);
+    expect(schema.safeParse({ ...input, reason: " " }).success).toBe(false);
+    expect(schema.safeParse({ ...input, reviewKey: "" }).success).toBe(false);
+    expect(schema.safeParse({ ...input, outputs: [] }).success).toBe(false);
+    expect(schema.safeParse({ ...input, outputs: [{ skuId: "00000000-0000-4000-8000-000000000000", qtyActual: -1 }] }).success).toBe(false);
+    expect(schema.safeParse({ ...input, confirmLossBbl: -1 }).success).toBe(false);
+  });
+
   it("documents provisioning as authenticated pre-tenant and omits brewery from its example", () => {
     const operation = apiOperations().find(o => o.name === "provision_brewery");
     expect(operation).toMatchObject({ scope: "pretenant", roles: "authenticated pre-tenant" });

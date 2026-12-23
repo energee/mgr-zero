@@ -193,6 +193,10 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
 
   // Packaging
   runId: { meaning: "A packaging run.", entity: "packaging_run" },
+  emptiedOn: { meaning: "The day the tank was physically emptied, before its final packaging counts were recorded." },
+  lossId: { meaning: "The exact original cellar loss being reclassified as additional packaging; omit for pending reconciliation.", entity: "volume_adjustment" },
+  confirmLossBbl: { meaning: "The remaining volume on the selected loss reviewed before recording additional packaging; required when lossId is supplied.", unit: "bbl" },
+  reviewKey: { meaning: "The review key returned by get_late_packaging_plan for the exact source, date, quantities and materials being saved." },
   startedAt: { meaning: "When the run started, as a timestamp." },
   packagedOn: { meaning: "The day the beer was packaged." },
   lotCode: { meaning: "The readable code of the lot." },

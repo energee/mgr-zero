@@ -982,24 +982,35 @@ async function startedFrom(ctx: Ctx, batchId: string) {
   return { batch_id: source.id, batch_no: source.batch_no, brand_name: source.intended_brand_id ? brands.get(source.intended_brand_id) ?? null : null, bbl: start.bbl, at: start.at };
 }
 
-/** Original losses only, including ended tank stays. Reclassification changes the reporting class, not the volume lost.
- *  Use the same effective day as report_cellar_removals; ties keep posting order. */
+/** Keep each original loss traceable while showing its net unrecovered volume.
+ *  Reclassification changes the class, not the total lost. Dates match report_cellar_removals. */
 async function batchLosses(ctx: Ctx, batchId: string, completionId: string | null) {
-  const adjustments = await completeRows("Batch losses", start => ctx.db.from("volume_adjustments")
-    .select("id, bbl, occurred_on, created_at, breweries(timezone), vessel_occupancies!inner(vessels(name))", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).eq("vessel_occupancies.batch_id", batchId)
-    .eq("reason", "loss").eq("removal_class", "loss").lt("bbl", 0).is("reclassification_id", null)
-    .order("created_at").order("id").range(start, start + PAGE_SIZE - 1));
+  const [adjustments, recoveries] = await Promise.all([
+    completeRows("Batch losses", start => ctx.db.from("volume_adjustments")
+      .select("id, bbl, occurred_on, created_at, breweries(timezone), vessel_occupancies!inner(vessels(name))", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("vessel_occupancies.batch_id", batchId)
+      .eq("reason", "loss").eq("removal_class", "loss").lt("bbl", 0).is("reclassification_id", null)
+      .order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
+    completeRows("Batch loss recoveries", start => ctx.db.from("volume_adjustments")
+      .select("id, recovered_loss_id, bbl, vessel_occupancies!inner(batch_id)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("vessel_occupancies.batch_id", batchId)
+      .not("recovered_loss_id", "is", null).order("id").range(start, start + PAGE_SIZE - 1)),
+  ]);
+  const recovered = new Map<string, number>();
+  for (const row of recoveries) {
+    recovered.set(row.recovered_loss_id!, (recovered.get(row.recovered_loss_id!) ?? 0) + row.bbl);
+  }
   const losses: BatchLossHistory["losses"] = adjustments.map(row => ({
     id: row.id, on: row.occurred_on ?? breweryDate(row.breweries.timezone, new Date(row.created_at)),
-    vesselName: row.vessel_occupancies.vessels.name, bbl: -row.bbl,
+    vesselName: row.vessel_occupancies.vessels.name, originalBbl: -row.bbl,
+    bbl: Number((-row.bbl - (recovered.get(row.id) ?? 0)).toFixed(8)),
     kind: row.id === completionId ? "completion" : "transfer",
   }));
   return losses.sort((a, b) => a.on.localeCompare(b.on));
 }
 
 defineQuery({
-  name: "get_brew_day", description: "One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. For active and completed batches, lossHistory gives the adjusted baselineBbl and original losses (id, on, vesselName, kind, bbl) in effective date order. A completion loss covers the whole batch, not just the tank it was posted to. On completion, closed_at is set, writeOffBbl is the completion loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history",
+  name: "get_brew_day", description: "One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. For active and completed batches, lossHistory gives the adjusted baselineBbl and losses (id, on, vesselName, kind, originalBbl, net bbl) in effective date order. Original loss roots remain traceable after additional packaging reduces their net volume. A completion loss covers the whole batch, not just the tank it was posted to. On completion, closed_at is set, writeOffBbl is the net completion loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const batch = await unwrap(ctx.db.from("batches")
