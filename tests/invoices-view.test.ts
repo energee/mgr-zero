@@ -194,7 +194,14 @@ describe("an invoice whose balance MGR's payment ledger owns (#1045)", () => {
     expect(zero.overdue).toBe(false);
   });
 
-  it("keeps an invoice pushed to a previous QuickBooks company unknown (Q4)", () => {
+  it("keeps a paid invoice Paid after a QuickBooks company change without inventing a balance (Q4)", () => {
+    const paid = row({ was_pushed_to_qbo: true, paid_at: "2026-09-30T04:00:00Z" });
+    expect(paid).toMatchObject({
+      payment: "Paid", balance: { cents: null, value: null }, overdue: false, paymentBalanceCents: null,
+    });
+  });
+
+  it("keeps an unmarked invoice pushed to a previous QuickBooks company unknown (Q4)", () => {
     const purged = row({ was_pushed_to_qbo: true });
     expect(purged.payment).toBe("Payment status unavailable");
     // An unknown balance says nothing rather than "Unavailable" on every row (#1516); never $0.00.
