@@ -29,7 +29,7 @@ export type BrewPlanIngredient = { id: string; material_id: string; materialName
  *  before the brand was carried lacks recipeBrand and reads by its name. */
 export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { recipe_id?: string; version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
     mash_temp_f?: number | null; target_mash_ph?: number | null; pre_boil_bbl?: number | null; boil_minutes?: number | null;
-    whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
+    whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; whirlpool_rest_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
   ingredients?: BrewPlanIngredient[];
   waterAdditions?: BrewWaterAddition[] };
 /** A pinned plan's water addition (recipe_water_additions): an absolute amount in its own unit (g, mL or oz) and stage

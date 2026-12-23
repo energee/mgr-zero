@@ -202,13 +202,14 @@ describe("timeline ingredients pending", () => {
 
 describe("brewTargets", () => {
   const version = { version: 1, mash_schedule: [{ name: "Protein", tempF: 122, minutes: 15 }, { name: "Sacc", tempF: 152, minutes: 45 }],
-    mash_temp_f: 152, target_mash_ph: 5.3, pre_boil_bbl: 25, boil_minutes: 60, whirlpool_temp_f: 180, whirlpool_minutes: 20, knockout_temp_f: 66 };
+    mash_temp_f: 152, target_mash_ph: 5.3, pre_boil_bbl: 25, boil_minutes: 60, whirlpool_temp_f: 180, whirlpool_minutes: 20, whirlpool_rest_minutes: 15, knockout_temp_f: 66 };
   it("reads each stage's target from the pinned version", () => {
-    expect(brewTargets({ version })).toEqual({ mash: "152 °F · 60 min · pH 5.3", lauter: "pre-boil 25 bbl", boil: "60 min", whirlpool: "180 °F · 20 min", knockout: "66 °F" });
+    expect(brewTargets({ version })).toEqual({ mash: "152 °F · 60 min · pH 5.3", lauter: "pre-boil 25 bbl", boil: "60 min", whirlpool: "180 °F · 20 min · 15 min rest", knockout: "66 °F" });
   });
   it("omits what the version leaves blank, and a stage with nothing set", () => {
     const sparse = { mash_schedule: [], mash_temp_f: null, target_mash_ph: 5.3, pre_boil_bbl: null, boil_minutes: null, whirlpool_temp_f: null, whirlpool_minutes: 20, knockout_temp_f: null };
     expect(brewTargets({ version: sparse })).toEqual({ mash: "pH 5.3", whirlpool: "20 min" });
+    expect(brewTargets({ version: { whirlpool_rest_minutes: 15 } })).toEqual({ whirlpool: "15 min rest" });
     expect(brewTargets({})).toEqual({});
   });
 });
