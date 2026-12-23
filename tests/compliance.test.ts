@@ -624,7 +624,7 @@ describe("file_compliance_report", () => {
 });
 
 describe("material lot recall (#817)", () => {
-  async function shippedBrew(viaTransfer: boolean) {
+  async function shippedBrew(viaTransfer: boolean, ingredientsPending = false) {
     const brewery = await makeBrewery();
     const owner = await makeStaffCtx(brewery.id, "admin");
     const cat = await seedCatalog(brewery.id, { product: "Recall pale", sku: "Recall keg", packageType: "keg", bblPerUnit: 0.5 });
@@ -636,7 +636,8 @@ describe("material lot recall (#817)", () => {
     const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 10, intendedBrandId: cat.brandId }, owner) as { id: string };
     const actual = { materialId, stage: "boil", locationId: location.id, binId: location.binId, lotId: materialLot.id, qty: 2 };
     const turn = (brewedOn: string) => runCommand("record_brew_day", {
-      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn, actuals: [actual],
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn,
+      ...(ingredientsPending ? { ingredientsPending: true } : { actuals: [actual] }),
     }, owner) as Promise<{ occupancy: { id: string }; record: { id: string } }>;
     const brewed = await turn("2026-10-01");
     const second = await turn("2026-10-02");
@@ -687,6 +688,56 @@ describe("material lot recall (#817)", () => {
     const lateTrace = await runCommand("trace_material_lot", { materialLotId: lateLot.id }, owner) as { lots: unknown[] };
     expect(lateTrace.lots).toEqual([]);
     expect((await runCommand("trace_lot", { lotId: lot.id }, owner) as { ingredients: { lot_id: string }[] }).ingredients.map(row => row.lot_id)).not.toContain(lateLot.id);
+  });
+
+  it.each([false, true])("warns about pending shipped brew turns without assigning supplier-lot use (transfer: %s)", async viaTransfer => {
+    const { brewery, owner, materialLot, batch, actual, brewed, second, lot, order } = await shippedBrew(viaTransfer, true);
+    const materialTrace = () => runCommand("trace_material_lot", { materialLotId: materialLot.id }, owner) as Promise<{
+      pending_turns: { id: string; batch_id: string; turn: number }[];
+      used: { qty: number }[]; batches: { id: string }[]; lots: { id: string }[]; recipients: { id: string }[]; on_hand: number;
+    }>;
+    const finishedTrace = () => runCommand("trace_lot", { lotId: lot.id }, owner) as Promise<{
+      pending_turns: { id: string; batch_id: string; turn: number }[]; ingredients: { lot_id: string; qty: number }[];
+    }>;
+    const pending = [
+      expect.objectContaining({ id: brewed.record.id, batch_id: batch.id, turn: 1 }),
+      expect.objectContaining({ id: second.record.id, batch_id: batch.id, turn: 2 }),
+    ];
+    expect(await materialTrace()).toMatchObject({ pending_turns: pending, used: [], batches: [], lots: [], recipients: [], on_hand: 20 });
+    expect(await finishedTrace()).toMatchObject({ pending_turns: pending, ingredients: [] });
+
+    // Another pending batch is a brewery-wide gap, not evidence of this lot's use.
+    const otherVessel = await runCommand("upsert_vessel", { name: "Unrelated pending", kind: "fermenter", capacityBbl: 5 }, owner) as { id: string };
+    const otherBatch = await runCommand("schedule_batch", { plannedOn: "2026-10-03", plannedBbl: 1 }, owner) as { id: string };
+    const other = await runCommand("record_brew_day", { batchId: otherBatch.id, vesselId: otherVessel.id, initialBbl: 1, brewedOn: "2026-10-03", ingredientsPending: true }, owner) as { record: { id: string } };
+    expect((await materialTrace()).pending_turns.map(turn => turn.id)).toEqual([brewed.record.id, second.record.id, other.record.id]);
+    expect((await finishedTrace()).pending_turns.map(turn => turn.id)).toEqual([brewed.record.id, second.record.id]);
+
+    const sales = await makeStaffCtx(brewery.id, "sales");
+    expect(await runCommand("trace_material_lot", { materialLotId: materialLot.id }, sales)).toMatchObject({ pending_turns: pending.concat(expect.objectContaining({ id: other.record.id })), lots: [], recipients: [] });
+    const warehouse = await makeStaffCtx(brewery.id, "warehouse");
+    const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
+    for (const ctx of [warehouse, foreign]) {
+      for (const name of ["trace_material_lot", "trace_lot_sources"] as const) {
+        const args = name === "trace_material_lot" ? { p_brewery: brewery.id, p_material_lot: materialLot.id } : { p_brewery: brewery.id, p_lot: lot.id };
+        expect((await ctx.db.rpc(name, args)).error?.code).toBe("42501");
+      }
+    }
+    await expect(runCommand("trace_material_lot", { materialLotId: materialLot.id }, foreign)).rejects.toMatchObject({ status: 404, message: "material lot not found" });
+    expect((await owner.db.rpc("trace_material_lot", { p_brewery: brewery.id, p_material_lot: crypto.randomUUID() })).error?.code).toBe("MG404");
+
+    await runCommand("correct_brew_record", { recordId: brewed.record.id, reason: "Brew sheet located", initialBbl: 5, actuals: [actual] }, owner);
+    expect(await materialTrace()).toMatchObject({
+      pending_turns: [expect.objectContaining({ id: second.record.id }), expect.objectContaining({ id: other.record.id })],
+      used: [expect.objectContaining({ qty: 2 })], lots: [{ id: lot.id }], recipients: [{ id: order.order_id }], on_hand: 18,
+    });
+    expect(await finishedTrace()).toMatchObject({ pending_turns: [expect.objectContaining({ id: second.record.id })], ingredients: [expect.objectContaining({ lot_id: materialLot.id, qty: 2 })] });
+
+    await runCommand("correct_brew_record", { recordId: second.record.id, reason: "Confirmed no ingredients used", initialBbl: 5, actuals: [], confirmEmpty: true }, owner);
+    expect((await finishedTrace()).pending_turns).toEqual([]);
+    expect((await materialTrace()).pending_turns.map(turn => turn.id)).toEqual([other.record.id]);
+    await runCommand("correct_brew_record", { recordId: other.record.id, reason: "Confirmed no ingredients used", initialBbl: 1, actuals: [], confirmEmpty: true }, owner);
+    expect(await materialTrace()).toMatchObject({ pending_turns: [], lots: [{ id: lot.id }], recipients: [{ id: order.order_id }], on_hand: 18 });
   });
 
   it.each([false, true])("traces a post-shipment correction to the original turns (transfer: %s)", async viaTransfer => {
@@ -778,14 +829,17 @@ describe("trace_lot", () => {
     const [sourceTank, intermediateTank, receivingTank, lateTank] = await Promise.all([
       vessel("TRACE-SOURCE"), vessel("TRACE-INTERMEDIATE"), vessel("TRACE-RECEIVING"), vessel("TRACE-LATE"),
     ]);
-    const brew = async (vesselId: string) => {
+    const brew = async (vesselId: string, ingredientsPending = false) => {
       const batch = await runCommand("schedule_batch", { plannedOn: "2025-11-01", plannedBbl: 15, intendedBrandId: cat.brandId }, brewer) as { id: string };
-      const result = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId, initialBbl: 15, brewedOn: "2025-11-01" }, brewer) as { occupancy: { id: string } };
-      return { batchId: batch.id, occupancyId: result.occupancy.id };
+      const result = await runCommand("record_brew_day", {
+        ...(ingredientsPending ? { ingredientsPending: true } : { actuals: [], confirmEmpty: true }),
+        batchId: batch.id, vesselId, initialBbl: 15, brewedOn: "2025-11-01",
+      }, brewer) as { occupancy: { id: string }; record: { id: string } };
+      return { batchId: batch.id, occupancyId: result.occupancy.id, recordId: result.record.id };
     };
-    const source = await brew(sourceTank.id);
+    const source = await brew(sourceTank.id, true);
     const receiving = await brew(receivingTank.id);
-    const late = await brew(lateTank.id);
+    const late = await brew(lateTank.id, true);
     const transfer = (fromOccupancyId: string, toVesselId: string, volumeBbl: number) =>
       runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId, volumeBbl, lossBbl: 0 }, brewer) as Promise<{
         transfer: { id: string; bbl: number; at: string };
@@ -806,8 +860,10 @@ describe("trace_lot", () => {
 
     const trace = await runCommand("trace_lot", { lotId: lot!.id }, owner) as {
       batches: { id: string }[];
+      pending_turns: { id: string; batch_id: string }[];
       transfers: { id: string; bbl: number; at: string }[];
     };
+    expect(trace.pending_turns).toEqual([expect.objectContaining({ id: source.recordId, batch_id: source.batchId })]);
     expect(trace.batches.map(batch => batch.id).sort()).toEqual([source.batchId, receiving.batchId].sort());
     expect(trace.transfers.map(row => row.id).sort()).toEqual([first.transfer.id, second.transfer.id, returned.transfer.id, repeated.transfer.id].sort());
     expect(Number(trace.transfers.find(row => row.id === first.transfer.id)?.bbl)).toBe(10);
@@ -830,6 +886,9 @@ describe("trace_lot", () => {
     const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
     expect((await foreign.db.rpc("trace_lot_sources", { p_brewery: brewery.id, p_lot: lot!.id })).error?.code).toBe("42501");
     expect((await owner.db.rpc("trace_lot_sources", { p_brewery: brewery.id, p_lot: crypto.randomUUID() })).error?.code).toBe("MG404");
+
+    await runCommand("correct_brew_record", { recordId: source.recordId, reason: "Confirmed no ingredients used", initialBbl: 15, actuals: [], confirmEmpty: true }, brewer);
+    expect(await runCommand("trace_lot", { lotId: lot!.id }, owner)).toMatchObject({ pending_turns: [] });
 
     // Equal-time historical legs exercise cycles without enumerating every path.
     sql(`insert into public.transfers(brewery_id,from_occupancy_id,to_occupancy_id,bbl,at,created_by)

@@ -12,8 +12,8 @@ import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 
 export type TodayItem = {
-  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending";
-  subjectType: "order" | "delivery" | "occupancy" | "invoice";
+  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending";
+  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record";
   subjectId: string;
   sourceVersion: string;
   safeLabel: string;
@@ -37,7 +37,7 @@ type Row = {
 
 defineQuery({
   name: "get_today",
-  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)",
+  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)",
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),

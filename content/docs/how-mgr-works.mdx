@@ -245,11 +245,13 @@ Planned → Active → Completed, or Cancelled.
 
 | Step | What moves it |
 | --- | --- |
-| To active | Brewer records brew day. This freezes the plan, takes ingredients from stock and fills the tank. |
+| To active | Brewer records brew day. This freezes the plan and fills the tank. Confirmed ingredients come out of stock unless the brewer marks them pending. |
 | To cancelled | Brewer cancels the plan, only before brew day. It moves no stock. |
 | To completed | Brewer completes the batch, which closes it and every tank it still holds. |
 
-Saving pulls on Prep moves no stock. Brew day is refused if the tank is occupied, the volume exceeds capacity, or stock is short.
+Saving pulls on Prep moves no stock. Brew day is refused if the tank is occupied or the volume exceeds capacity. MGR checks stock when you record ingredient use.
+
+**Ingredients pending** lets you start fermentation readings before the ingredient amounts are known. Today lists the turn until you reconcile it on the batch. This is different from confirming that no ingredients were used.
 
 Completion is refused while a packaging run for the batch is open. MGR then works out what is unaccounted for: the baseline (knockout, adjusted for blends in and out), less packaged volume, less loss already attributed. A remainder of at least 0.05 bbl or 0.5% of the baseline, whichever is larger, posts as one loss. Beer still in a tank at that size needs an explicit confirmation, because it is written off. Admin or Sales can later reassign part of that loss to samples, taproom or destruction.
 

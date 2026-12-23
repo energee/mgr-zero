@@ -356,7 +356,7 @@ type LotRow = {
 type LotMovement = { id: string; type: string; qty: number; bbl: number; sku_id: string; bin_id: string; ref: string | null; source_movement_id: string | null; created_at: string; skus: { name: string } | null; bins: { name: string } | null; locations: { name: string } | null };
 
 defineQuery({
-  name: "trace_lot", description: "One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, every ledger movement that names the lot, and units still on hand; membership is not a proportional share",
+  name: "trace_lot", description: "One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, unreconciled ingredient turns in those batches, every ledger movement that names the lot, and units still on hand; membership is not a proportional share",
   roles: [...ROLES],
   input: z.object({ lotId: z.string().uuid().describe("The finished-goods lot to trace") }),
   handler: async (ctx, i) => {
@@ -412,7 +412,7 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {

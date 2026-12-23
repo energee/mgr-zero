@@ -1,8 +1,12 @@
 // tests/brew-prep-view.test.ts — the brew prep pull list and the brew-day
 // timeline's pure rules (lib/mgr/brew-prep-view.ts).
 import { describe, expect, it } from "vitest";
-import { anyPulled, brewIngredients, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, processErrors, pullDetail, pullTone, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import type { BrewMaterialSource, BrewPlan, BrewPull } from "@/lib/mgr/brew-day-view";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
+import { beginRecovery, finishRecovery } from "@/lib/commands/recovery";
+import { anyPulled, brewIngredients, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, pullDetail, pullTone, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
 
 const chit: BrewIngredient = startAtPlan({ key: "chit", name: "Chit Malt", materialId: "chit", stage: "mash", plan: 220, unit: "lb", packSize: 50, source: null });
 const hops: BrewIngredient = startAtPlan({ key: "ns", name: "Nelson", materialId: "ns", stage: "whirlpool", plan: 44, unit: "lb", packSize: 44, source: { lot: "NS-1", bin: "Freezer / F1", materialId: "ns", locationId: "freezer", binId: "f1", lotId: "ns-1" } });
@@ -129,6 +133,70 @@ describe("timeline", () => {
     expect(anyPulled(sourced)).toBe(true);
     expect(anyPulled({ ...sourced, ingredients: [{ ...hops, packs: "0", loose: "" }] })).toBe(false);
     expect(anyPulled({ ...sourced, ingredients: [] })).toBe(false);
+  });
+});
+
+describe("timeline ingredients pending", () => {
+  const pending = { ...timeline, ingredientsPending: true, ingredients: [{ ...chit, packs: "unknown", confirmed: false }], sources: [], process: { knockoutTempF: "66", boilMinutes: "60" } };
+
+  it("records without confirming, validating or posting recipe, Prep or water prefills", () => {
+    expect(timelineReason(pending)).toBeNull();
+    expect(currentStage(pending)).toBe("knockout");
+    const withPrefills = { ...pending, ingredients: [...sourced.ingredients, { ...hops, key: "water", water: true as const }] };
+    expect(timelineRecordPayload(withPrefills, "bat-1")).toEqual(["record_brew_day", {
+      initialBbl: 22, ingredientsPending: true, process: { knockoutTempF: 66, boilMinutes: 60 },
+      batchId: "bat-1", vesselId: "fv1", brewedOn: "2026-10-22",
+    }]);
+    expect(timelineRecordPayload(pending, "bat-1")[1]).not.toHaveProperty("actuals");
+    expect(timelineRecordPayload(pending, "bat-1")[1]).not.toHaveProperty("confirmEmpty");
+    expect(timelineReason({ ...pending, ingredientsPending: false })).not.toBeNull();
+  });
+
+  it("still requires valid knockout and process, and never accepts a simultaneous zero confirmation", () => {
+    const invalid: Partial<BrewTimelineViewModel>[] = [
+      { initialBbl: "" }, { initialBbl: "26" }, { initialBbl: "1e1" }, { brewedOn: "2026-02-30" },
+      { vesselId: "" }, { process: { knockoutTempF: "300" } }, { process: { targetMashPh: "3.9" } }, { confirmEmpty: true },
+    ];
+    for (const patch of invalid) expect(timelineReason({ ...pending, ...patch })).not.toBeNull();
+    expect(timelineReason({ ...sourced, confirmEmpty: true })).not.toBeNull();
+  });
+
+  it("keeps knockout and observations editable without presenting prefills as confirmed use or zero", () => {
+    const html = renderToStaticMarkup(createElement(BrewTimelineView, { model: pending, error: "Save refused" }));
+    expect(html).toContain("Ingredient quantities are unknown");
+    expect(html).toContain("saved Prep pulls");
+    expect(html).toContain("Packages closed before reconciliation remain uncosted.");
+    expect(html).toContain('value="22"');
+    expect(html).toContain('value="66"');
+    expect(html).toContain("Save refused");
+    expect(html).not.toContain("Confirm all");
+    expect(html).not.toContain("Confirm no ingredients used");
+    expect(html).not.toContain("Chit Malt");
+    expect(html).not.toContain("of 1 confirmed");
+  });
+
+  it("retries the exact pending payload across both brew forms and refuses a mode change or correction while unresolved", () => {
+    const stored = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    };
+    const context = { actorId: "brewer", breweryId: "brewery" };
+    const [name, input] = timelineRecordPayload(pending, "bat-1");
+    const first = beginRecovery(storage, context, "/batches/bat-1", name, input, { requestId: "first", target: "bat-1", exclusiveTarget: true });
+    const [retryName, retryInput] = brewRecordPayload({ ...pending, actuals: [{ key: "draft", source: "", stage: "mash", qty: "unknown" }] }, "bat-1");
+    const retry = beginRecovery(storage, context, "/batches/bat-1", retryName, retryInput, { target: "bat-1", exclusiveTarget: true });
+    expect(retry.resumed).toBe(true);
+    expect(retry.attempt.requestId).toBe("first");
+    expect(retry.attempt.input).not.toHaveProperty("actuals");
+    expect(retry.attempt.input).not.toHaveProperty("confirmEmpty");
+
+    const [normalName, normalInput] = timelineRecordPayload(sourced, "bat-1");
+    expect(() => beginRecovery(storage, context, "/batches/bat-1", normalName, normalInput, { target: "bat-1", exclusiveTarget: true })).toThrow("Retry saved request");
+    expect(() => beginRecovery(storage, context, "/batches/bat-1", "correct_brew_record", { recordId: "record" }, { target: "bat-1", exclusiveTarget: true })).toThrow("Retry saved request");
+    finishRecovery(storage, first.attempt);
+    expect(beginRecovery(storage, context, "/batches/bat-1", normalName, normalInput, { requestId: "next", target: "bat-1", exclusiveTarget: true }).resumed).toBe(false);
   });
 });
 

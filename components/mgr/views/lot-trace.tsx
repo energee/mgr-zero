@@ -26,6 +26,10 @@ export function LotTraceView({
       {E.fld("Tank · batch", model.tankBatch)}
       {E.fld("Drawn", model.drawn)}
       {E.ttl("Ingredients")}
+      {model.pendingTurns.length > 0 && <>
+        {E.note("Ingredient trace incomplete. These member-batch turns have unreconciled ingredient use. Missing material lots and quantities are unknown; reconcile the turns before relying on this ingredient list.")}
+        {model.pendingTurns.map(row => <Fragment key={row.key}>{E.fld(row.title, row.detail ?? "")}</Fragment>)}
+      </>}
       {model.ingredients.length ? model.ingredients.map(row => <Fragment key={row.key}>{row.tracked ? E.nav(row.title, row.detail, "", undefined, row.href) : E.fld(row.title, row.detail ?? "")}</Fragment>) : E.blank("No recorded ingredient lots")}
       {E.ttl("Member batches")}
       {model.memberBatches.map(row => <Fragment key={row.key}>{E.nav(row.title, row.detail, "", undefined, row.href)}</Fragment>)}
