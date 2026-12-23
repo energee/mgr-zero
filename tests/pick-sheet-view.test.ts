@@ -55,7 +55,11 @@ describe("Pick sheet view loop", () => {
     const orders = pickSheet.orders.map((o, i) => i === 1 ? { ...o, repick_since: "2026-09-02T14:00:00.000Z" } : o);
     const rows = toPickSheetViewProps({ orders }, ["warehouse"]).groups[0]!.rows;
     expect(rows.map((r) => r.changedAfterPick)).toEqual([undefined, true, undefined]);
-    expect(html(toPickSheetViewProps({ orders }, ["warehouse"]))).toContain("changed after pick");
+    for (const role of ["warehouse", "sales"]) {
+      const markup = html(toPickSheetViewProps({ orders }, [role]), { linkRows: true });
+      expect(markup).toContain("changed after pick");
+      expect(markup).toContain("Count only the added or raised lines.");
+    }
     expect(html()).not.toContain("changed after pick");
   });
 
