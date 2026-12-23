@@ -11,6 +11,7 @@
 import { apiOperations, areaOf, operationsInArea, API_AREAS, type ApiAreaSlug, type ApiOperation } from "@/lib/mgr/api-operations";
 import { fieldsOf, sampleInput } from "@/lib/mgr/api-schema";
 import { API_ERRORS } from "@/lib/mgr/api-errors";
+import { STAFF_ROLES } from "@/lib/mgr/enums";
 
 /** The MDX comments one area's generated operations sit between; prose outside is yours. */
 export const opsStart = (key: string) => `{/* ops:${key} */}`;
@@ -64,7 +65,7 @@ export function renderErrors(): string {
   ].join("\n") + "\n";
 }
 
-const ROLES = ["admin", "sales", "warehouse", "brewer", "taproom", "customer"] as const;
+const ROLES = [...STAFF_ROLES, "customer"];
 
 /** Which role may call which available operation, one row per operation. */
 export function renderRoleMatrix(): string {

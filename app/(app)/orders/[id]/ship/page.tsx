@@ -19,7 +19,7 @@ const getShipPageData = cache(async function getShipPageData(id: string) {
   const ctx = await buildContext(brewery.id);
   requirePagePermission(ctx, "ship_order");
   const { snapshot } = await getOrderPageData(id);
-  return { ctx, snapshot: snapshot as Snapshot };
+  return { ctx, brewery, snapshot: snapshot as Snapshot };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function ShipPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, snapshot } = await getShipPageData(id);
+  const { ctx, brewery, snapshot } = await getShipPageData(id);
   const { order, lines, events, shipment } = snapshot;
   const locations = await runPageQuery("list_locations", {}, ctx) as ShippingSnapshot["locations"];
   if (order.kind !== "wholesale") redirect(`/orders/${order.id}`);
@@ -52,5 +52,5 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);
   const available = await getOrderShipSources(id);
-  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} />;
+  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} />;
 }

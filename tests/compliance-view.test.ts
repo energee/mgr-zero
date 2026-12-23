@@ -124,6 +124,11 @@ describe("Licenses", () => {
     for (const picker of pickers) expect(picker).toContain("disabled");
   });
 
+  it("shows a stored kind the Add license choices do not offer", () => {
+    const html = htmlOf(createElement(LicenseView, { model: { state: "PA", kind: "manufacturer" }, locked: true }));
+    expect(html).toMatch(/<button\b[^>]*aria-label="Kind"[^>]*>(?:<[^>]*>)*manufacturer</);
+  });
+
   it("names missing or invalid license identity without requiring optional details (#1262)", () => {
     expect(licenseSubmitReason({ state: "", kind: "brewery" })).toBe("Still needed: a state.");
     for (const state of ["123", "P", "PAA", "ZZ"]) {

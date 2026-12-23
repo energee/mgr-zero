@@ -28,7 +28,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { MaterialView, ALPHA_KINDS, EXTRACT_KINDS } from "@/components/mgr/views/material";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { MATERIAL_CATEGORIES, type PackName } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, UOMS, type PackName } from "@/lib/mgr/enums";
 import { fieldsForKind } from "@/lib/mgr/material-view";
 import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 export type Material = {
@@ -40,7 +40,6 @@ export type Material = {
 };
 type Option = { id: string; name: string };
 
-const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"];
 /** Add material's starting Base unit, Purchase unit and Lot-tracked; the kind fills only what still holds them. */
 const ADD_FIELDS = { unit: "lb", purchaseUnit: "lb", lotTracked: false };
 

@@ -25,7 +25,7 @@ export function CancelOrderControl({ trigger, busy = false, error, onOpenChange,
     setTouched(false);
     if (!next) setReason("");
   }
-  return <CommandForm open={open} onOpenChange={changeOpen} title="Cancel order" trigger={trigger}>
+  return <CommandForm open={open} onOpenChange={next => { if (!busy) changeOpen(next); }} title="Cancel order" trigger={trigger}>
     <form noValidate className="flex flex-col gap-4" onSubmit={async event => {
       event.preventDefault();
       event.stopPropagation();

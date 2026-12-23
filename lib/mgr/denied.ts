@@ -4,15 +4,16 @@
 // role and sends the visitor to deniedHref() with what was refused and the
 // roles that would satisfy it. deniedCopy() is what that page then prints.
 import { permissionDeniedWorkflow } from "./administration-workflow";
+import { sentenceCase, staffRolesLabel } from "./labels";
 
 export type Denied = { resource: string; roles: readonly string[]; needs: readonly string[] };
 
 /** The three lines the Permission denied screen prints. */
 export function deniedCopy({ resource, roles, needs }: Denied) {
-  const list = needs.length ? needs.join(" or ") : "another role";
+  const list = needs.length ? needs.map(sentenceCase).join(" or ") : "Another role";
   return {
     note: `You do not have access to ${resource}.`,
-    signedInAs: roles.join(", "),
+    signedInAs: staffRolesLabel(roles),
     needs: list,
     hint: permissionDeniedWorkflow(needs).recovery,
   };

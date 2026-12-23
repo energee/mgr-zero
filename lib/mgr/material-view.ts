@@ -10,7 +10,7 @@ export type MaterialViewModel = {
    * field: "44" for a 44 lb hop box. Not the base unit itself; that is `unit`. */
   baseUnits: string;
   purchaseUnit: string;
-  purchaseUnitOptions: string[];
+  purchaseUnitOptions: readonly string[];
   /** The word one purchase unit is sold by, the "Sold by" pick: "bag", one of PACK_NAMES. Empty means none picked.
    * A recipe line of whole packs reads in it ("23 bags"). */
   soldBy: string;
@@ -19,7 +19,7 @@ export type MaterialViewModel = {
   soldBySaved?: boolean;
   /** The base unit recipes and counts use, the "Base unit" field: "lb". */
   unit: string;
-  unitOptions: string[];
+  unitOptions: readonly string[];
   defaultVendorId?: string;
   defaultVendorOptions: { id: string; label: string }[];
   /** SG-style (1.037 = 37 PPG); asked on malt and adjunct only, where recipe

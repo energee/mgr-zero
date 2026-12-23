@@ -1,4 +1,5 @@
-// Shared saved-draft editor; staff supplies authorized save effects.
+// Shared saved-draft editor; staff supplies authorized save effects. It reads like
+// New order: the same section headings, field names, past-date warning and reasons beside Save draft.
 // A line it cannot save marks its SKU or quantity after blur (#1121).
 "use client";
 
@@ -7,7 +8,9 @@ import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
 import { LineErrorMessages, lineErrorIds, OrderSkuPicker, OrderQuantity, PickupSwitch } from "./new-order";
-import { draftLineErrors } from "@/lib/order-form-rules";
+import { draftLineErrors, isBlankLine, orderLineNeeds } from "@/lib/order-form-rules";
+import { pastShipDateWarning } from "@/lib/mgr/new-order-view";
+import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 export type EditDraftOrderModel = {
@@ -17,6 +20,8 @@ export type EditDraftOrderModel = {
   shipToId: string;
   shipTos: { id: string; label: string }[];
   requestedShipDate: string;
+  /** Today in the brewery's time zone, YYYY-MM-DD; a date before it warns. */
+  today?: string;
   poNumber: string;
   pickup: boolean;
   lines: { skuId: string; qty: string }[];
@@ -44,24 +49,28 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
   const [lines, setLines] = useState(model.lines);
   const errorPrefix = useId();
   const touched = useTouchedLines(!onSave);
-  const lineErrors = draftLineErrors(lines, model.skus.map(sku => sku.id));
-  const ready = lines.length > 0 && lineErrors.every(errors => !errors.sku && !errors.qty)
-    && (model.kind !== "wholesale" || model.shipTos.some(shipTo => shipTo.id === shipToId));
+  const skuIds = model.skus.map(sku => sku.id);
+  const lineErrors = draftLineErrors(lines, skuIds);
+  const needs: string[] = [];
+  if (model.kind === "wholesale" && !model.shipTos.some(shipTo => shipTo.id === shipToId)) needs.push("a ship-to");
+  needs.push(...orderLineNeeds(lines, skuIds));
+  // Saving sends every line, so unlike New order an empty one withholds it.
+  if (lines.length > 1 && lines.some(isBlankLine)) needs.push("each empty line filled in or removed");
+  const reason = submitReason(needs);
+  const dateWarning = pastShipDateWarning(requestedShipDate, model.today);
   function updateLine(index: number, patch: Partial<EditDraftOrderModel["lines"][number]>) {
     setLines(previous => previous.map((line, i) => i === index ? { ...line, ...patch } : line));
   }
   return <form className="contents" onSubmit={event => {
     event.preventDefault();
-    if (!ready || busy) return;
+    if (reason || busy) return;
     onSave?.({ shipToId: model.kind === "wholesale" ? shipToId : undefined, requestedShipDate: requestedShipDate || null, poNumber, pickup: model.kind === "wholesale" ? pickup : undefined, lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
   }}>
     {E.back("Order", "Edit draft", undefined, model.backHref)}
     {E.fld("Order", model.title)}
     {E.fld(model.kind === "wholesale" ? "Customer" : "Kind", model.customer)}
     {model.kind === "wholesale" && E.pick("Ship-to", shipToId, model.shipTos.map(option => ({ value: option.id, label: option.label })), { onChange: setShipToId, disabled: busy, required: true })}
-    {E.edit("Requested ship", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
-    {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
-    {model.kind === "wholesale" && <PickupSwitch on={pickup} onChange={setPickup} disabled={busy} />}
+    {E.group("Beer")}
     {lines.map((line, index) => {
       const errors = touched.shown(index) ? lineErrors[index] : {};
       const ids = lineErrorIds(`${errorPrefix}-${index}`, errors);
@@ -73,10 +82,16 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
     </div>;
     })}
     <Button type="button" variant="ghost" className="w-fit" disabled={busy} onClick={() => setLines(previous => [...previous, { skuId: "", qty: "" }])}>Add line</Button>
-    {!ready && E.info("Choose an available SKU once and a quantity of at least 0.01 for every line, or remove the invalid line.")}
+    {E.group("Fulfillment")}
+    {model.kind === "wholesale" && <PickupSwitch on={pickup} onChange={setPickup} disabled={busy} />}
+    {E.edit("Requested ship date", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
+    {dateWarning && E.note(dateWarning)}
+    {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
     {E.info("Saving keeps this order a draft and refreshes line prices. Submit from the order when ready.")}
-    <CommandFormMessage error={error} />
     {E.sp()}
-    <Button type="submit" className="w-full md:w-fit md:self-end" disabled={busy || !ready}>{busy ? "Saving..." : "Save draft"}</Button>
+    {E.pin(<>
+      <CommandFormMessage error={error} />
+      {E.submit("Save draft", { submitting: busy, reason })}
+    </>)}
   </form>;
 }
