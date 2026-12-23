@@ -16,6 +16,7 @@ import { basePickOptions, recipeCopyState, recipePageTitle } from "@/lib/mgr/rec
 import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
+import { nameWithAlias } from "@/lib/mgr/labels";
 import { routeTitle } from "@/app/(app)/routes/labels";
 import { toPostedReceiptViewProps } from "@/lib/mgr/receipt-view";
 import { purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
@@ -63,7 +64,7 @@ function requestBindings() {
   };
   const ctx = { roles: ["admin"], userId: "actor", breweryId: "brewery" };
   const bindings: Record<string, unknown> = {
-    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, poNo, runNo, trfNo, routeTitle, toPostedReceiptViewProps, purchaseOrderCorrectionIssue, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
+    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, poNo, runNo, trfNo, nameWithAlias, routeTitle, toPostedReceiptViewProps, purchaseOrderCorrectionIssue, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
     getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }),
     buildContext: async () => ctx,
     getPortalContext: async () => ({ customer: { customerId: "customer" }, ctx }),
@@ -174,12 +175,12 @@ describe("missing-record browser metadata", () => {
 describe("successful record metadata", () => {
   it.each([
     ["cellar/vessels/[id]", "list_vessels", "New vessel", "Saved record"],
-    ["catalog/brands/[id]", "list_brands", "New brand", "Saved record"],
+    ["catalog/brands/[id]", "list_brands", "New brand", "Saved record · Series 7"],
   ])("distinguishes creation and saved records at %s", async (route, primary, creationTitle, savedTitle) => {
     const { bindings } = requestBindings();
     const query = bindings.runCommand as (name: string) => Promise<unknown>;
     // A list_brands row carries its SKUs, which the brand page reads for its releases.
-    const read = async (name: string) => name === primary ? [{ id: MISSING, name: "Saved record", skus: [] }] : query(name);
+    const read = async (name: string) => name === primary ? [{ id: MISSING, name: "Saved record", ...(primary === "list_brands" && { alias: "Series 7" }), skus: [] }] : query(name);
     const reading = { ...bindings, runCommand: read, runPageQuery: read };
     const body = route in DETAIL_BODY ? DETAIL_BODY[route] : undefined;
     const page = loadPage(`app/(app)/${route}/page.tsx`, body ? { ...reading, ...loadPage(`app/(app)/${body[0]}`, reading) } : reading);
