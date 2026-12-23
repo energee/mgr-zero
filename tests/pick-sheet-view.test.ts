@@ -51,6 +51,16 @@ describe("Pick sheet view loop", () => {
     expect(cells).toEqual(["Case", "", "Half"]);
   });
 
+  it("totals two-decimal quantities of one SKU exactly", () => {
+    const [a, b] = pickSheet.orders;
+    const line = a!.order_lines[0]!;
+    const model = toPickSheetViewProps({ orders: [
+      { ...a!, order_lines: [{ ...line, qty_ordered: 1.1 }] },
+      { ...b!, order_lines: [{ ...line, qty_ordered: 2.2 }] },
+    ] }, ["warehouse"]);
+    expect(model.groups[0]!.totals.map(t => t.qty)).toEqual([3.3]);
+  });
+
   it("marks a row whose order was changed after pick (#811)", () => {
     const orders = pickSheet.orders.map((o, i) => i === 1 ? { ...o, repick_since: "2026-09-02T14:00:00.000Z" } : o);
     const rows = toPickSheetViewProps({ orders }, ["warehouse"]).groups[0]!.rows;

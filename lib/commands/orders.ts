@@ -9,6 +9,7 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
@@ -240,7 +241,7 @@ defineQuery({
     const skuNames = new Map(skus.map(sku => [sku.id, sku.name]));
     const orderLines = new Map<string, { orderId: string; orderNo: number }>();
     for (const line of lines) if (line.orders) orderLines.set(line.id, { orderId: line.order_id, orderNo: line.orders.order_no });
-    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, (m.get(r.sku_id) ?? 0) + Number(r.qty)), new Map<string, number>());
+    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, fromTicks(toTicks(m.get(r.sku_id) ?? 0) + toTicks(Number(r.qty)))), new Map<string, number>());
     const onHandBySku = sum(onHand), allocatedBySku = sum(allocs);
     const reservationsBySku = new Map<string, typeof allocs>();
     for (const allocation of allocs) {
@@ -598,7 +599,7 @@ defineQuery({
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand))) };
     });
   },
 });

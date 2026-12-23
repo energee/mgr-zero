@@ -1,6 +1,7 @@
 // lib/replenishment-form.ts — the pure rules behind the Replenishment page's
 // forms: what Set taproom par / Set standing allocation and Create
 // replenishment order still need, and which order lines are sent.
+import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 /** Matches the quantity columns' numeric(12,2) range, without banning the
@@ -21,11 +22,13 @@ export function replenishmentQuantityReason(skuId: string, qty: string): string 
   return submitReason(missing);
 }
 
-/** A replenishment order needs a source location and at least one positive line. */
+/** A replenishment order needs a source location and at least one positive line.
+ *  The command refuses a line with more than two decimals. */
 export function replenishReason(fromLocationId: string, lines: ReturnType<typeof replenishmentLines>): string | null {
   const missing: string[] = [];
   if (!fromLocationId) missing.push("a location to send from");
   if (lines.length === 0) missing.push("a transfer quantity above zero");
+  if (!lines.every(line => hasAtMostTwoDecimals(line.qty))) missing.push("transfer quantities with at most two decimal places");
   return submitReason(missing);
 }
 
