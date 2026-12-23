@@ -1,6 +1,7 @@
 import type { Filing, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
 import { destinationStateTotals } from "./destination-state-export";
 import { money } from "./money";
+import { US_STATE_CODES } from "./enums";
 import { sentenceCase } from "./labels";
 import { bblExact, bblFixed } from "@/lib/volume";
 import { formatDate } from "@/lib/date-format";
@@ -144,7 +145,7 @@ export function lossReviewReason(amount: string, remaining: string, target: Loss
   if (amountUnits === null) missing.push("a positive amount with up to eight decimal places");
   else if (remainingUnits === null || amountUnits > remainingUnits) missing.push(`an amount no greater than the remaining ${bblExact(Number(remaining), 8)}`);
   if (!target) missing.push("a target");
-  if (target === "sample" && !/^[A-Z]{2}$/.test(state)) missing.push("a two-letter destination state");
+  if (target === "sample" && !US_STATE_CODES.some(code => code === state)) missing.push("a US destination state");
   return submitReason(missing);
 }
 

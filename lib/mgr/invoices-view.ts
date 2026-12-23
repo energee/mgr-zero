@@ -76,7 +76,11 @@ function paymentFact(inv: InvoiceListRecord, { current, state, ledgerOwned }: In
     if (inv.total_cents <= 0 && state === "paid") return "No payment due";
     return sentenceCase(state);
   }
-  if (inv.qbo_balance_cents == null) return "Payment status unavailable";
+  if (inv.qbo_balance_cents == null) {
+    // A company switch clears the remote identity and balance but preserves paid_at.
+    if (current === "paid" && inv.was_pushed_to_qbo && inv.qbo_invoice_id == null) return "Paid";
+    return "Payment status unavailable";
+  }
   if (inv.qbo_balance_cents === 0) {
     if (state === "paid") return "Paid";
     return inv.qbo_cash_collected_cents > 0
