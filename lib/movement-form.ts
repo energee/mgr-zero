@@ -6,7 +6,7 @@ import type { BinMoveStock } from "./commands/inventory";
 import { movementInput } from "./commands/movement-input";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
-import { numberNotationError } from "@/lib/mgr/quantity-input";
+import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-input";
 
 /** The staff-facing movement kinds, in the staff guide's order. sale_removal and
  *  taproom_transfer come from order flows, so they are not entered here. */
@@ -37,7 +37,7 @@ const QTY_ENTER = "Enter a quantity above zero, with at most two decimal places.
 const QTY_TOO_LARGE = "Enter a quantity of at most 9,999,999,999.99.";
 
 function qtyError(qty: number): string | undefined {
-  if (!Number.isFinite(qty) || qty <= 0 || Math.round(qty * 100) / 100 !== qty) return QTY_ENTER;
+  if (!Number.isFinite(qty) || qty <= 0 || !hasAtMostTwoDecimals(qty)) return QTY_ENTER;
   if (!movementInput.shape.qty.safeParse(qty).success) return QTY_TOO_LARGE;
   return undefined;
 }

@@ -49,6 +49,17 @@ function run(gh: Gh, findings = [finding()], records: { id: string; issue: numbe
 afterEach(() => vi.unstubAllEnvs());
 
 describe("dreaming issue publishing", () => {
+  it("finds an issue filed by behavior after the operation's source changes", () => {
+    const gh = client();
+    const row = { ...finding(), behaviorId: finding().id, conceptId: "a".repeat(64) };
+    run(gh, [row]);
+    const create = writes(gh)[0];
+    const body = create[create.indexOf("--body") + 1];
+    const later = client({ issues: [{ number: 27, body, author: bot }] });
+    expect(run(later, [finding(row.conceptId)])).toEqual({ [row.conceptId]: 27 });
+    expect(writes(later)).toEqual([]);
+  });
+
   it("searches closed and open issues by marker and keywords before creating a severity-labelled issue", () => {
     const gh = client();
     expect(run(gh)).toEqual({ [finding().id]: 100 });
@@ -250,6 +261,24 @@ describe("dreaming explicit issue feedback", () => {
     const gh = client({ issues: [{ number: 7, state: "OPEN", labels: [] }, { number: 8, state: "OPEN", labels: [] }] });
     const records = [{ id: "a", issue: 7, status: "closed" }, { id: "b", issue: 8, status: "intentional" }];
     expect(feedback({ repo, records, gh })).toEqual({ a: "reported" });
+  });
+
+  it("retains verified fixes across closed snapshots but rechecks reopened issues", () => {
+    const gh = client({ issues: [{ number: 7, state: "CLOSED" }, { number: 8, state: "OPEN" }] });
+    const records = [7, 8].map(issue => ({ issue, id: `f${issue}`, status: "resolved", resolution: { prs: [9] } }));
+    expect(feedback({ repo, records, gh })).toEqual({ f8: "reported" });
+  });
+
+  it("keeps recurrence evidence despite stale labels and reports closure separately from confirmation", () => {
+    const gh = client({ issues: [
+      { number: 7, state: "CLOSED", labels: confirmed },
+      { number: 8, state: "CLOSED", labels: [{ name: "dreaming: resolved" }] },
+      { number: 9, state: "CLOSED" },
+    ] });
+    const closed = new Set<number>();
+    const records = [{ issue: 7, id: "fix" }, { issue: 8, id: "a", status: "regressed" }, { issue: 9, id: "b", status: "regressed" }];
+    expect(feedback({ repo, records, gh, closed })).toEqual({ fix: "confirmed" });
+    expect(closed).toEqual(new Set([7, 8, 9]));
   });
 
   it("fetches feedback in one list call for multiple linked issues", () => {

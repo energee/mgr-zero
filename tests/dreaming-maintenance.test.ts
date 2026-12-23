@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
-import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
-import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
+import { advance, dashboard, outstanding, redact } from "../scripts/dreaming/ledger.mjs";
+import { saveMetrics, loadMetrics, reconcile } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
-import { summary } from "../scripts/dreaming/calibration.mjs";
+import { effort, model } from "../scripts/dreaming/catalog.mjs";
+import { rollingDetection, summary } from "../scripts/dreaming/calibration.mjs";
 import { boundaries } from "../scripts/dreaming/boundaries.mjs";
+import { scenarios, snapshot } from "../scripts/dreaming/corpus.mjs";
 
 const plan = { head: "a".repeat(40), date: "2026-04-02", inventory: ["a.ts", "b.ts"], targets: ["a.ts"], highRisk: ["a.ts"], rule: "", blobs: { "a.ts": "abc", "b.ts": "def" } };
 const finding = {
@@ -41,18 +43,78 @@ it("requires one verified finding to cite both implementations, not two unrelate
   expect(evaluate(key, [{ ...finding, evidence: [...finding.evidence, peer] }]).detected).toBe(1);
 });
 
+it("credits the online balance call but separates an unkeyed supporting citation from a miss", () => {
+  const credit = scenarios.find(row => row.path === "counter.ts");
+  const key = { head: plan.head, cases: [{ ...credit, requires: credit.context }], controls: [] };
+  const claim = { ...finding, paths: ["counter.ts"], rule: "CON-001" };
+  const cite = (line: number) => ({ ...claim, evidence: [
+    { path: "counter.ts", line: 6 }, { path: "account.ts", line: 5 }, { path: "online.ts", line },
+  ] });
+  const score = (...claims: ReturnType<typeof cite>[]) => calibrationScore(key, claims, {}, undefined);
+  const gap = cite(4);
+  const hit = cite(5);
+  const miss = { ...gap, evidence: gap.evidence.slice(0, 2) };
+  const report = summary([{ ...credit, scores: [score(hit), score(gap), score(miss)] }]);
+  expect(report).toContain("P1 | Citation gap | Missed | 1/3 (33%)");
+  expect(report).toContain("Missed **1** · Citation gaps **1**");
+  expect(score({ ...gap, confidence: "C2" }).results[0].citationGap).toBe(false);
+  expect(score(gap, cite(7)).results[0]).toMatchObject({ detected: true, citationGap: false });
+
+  const receipt = { ...privateScore(key, plan.head, [{ ...gap, sensitive: true }]), flagged: 0 };
+  expect(receipt).toEqual({ hit: null, ruleMatches: null, citationGap: true, unmatched: 1, falsePositives: 0, flagged: 0 });
+  const restricted = { P1: 1 };
+  expect(calibrationScore(key, [], restricted, receipt).results[0]).toMatchObject({ detected: false, citationGap: true });
+  expect(calibrationScore(key, [hit], restricted, receipt).results[0].citationGap).toBe(false);
+  const privateHit = { ...privateScore(key, plan.head, [{ ...hit, sensitive: true }]), flagged: 0 };
+  expect(calibrationScore(key, [gap], restricted, privateHit).results[0]).toMatchObject({ detected: true, citationGap: false });
+  expect(() => calibrationScore(key, [], restricted, { ...privateHit, citationGap: true })).toThrow(/Invalid private/);
+});
+
+it("credits alternate classifications only for the same verified producer and consumer evidence", () => {
+  // Use original line numbers so shallow CI checkouts need no historical Git blobs.
+  const vendor = scenarios.find(row => row.path === "vendors-view.ts");
+  const requires = vendor.context.filter((row: { lines?: number[] }) => row.lines);
+  const key = { head: plan.head, cases: [{ ...vendor, requires }] };
+  const consumer = { path: "vendors-view.ts", line: 70 };
+  const filter = { path: "lead-times.sql", line: 29 };
+  const claim = { ...finding, paths: [consumer.path], severity: "P2", rule: "CON-001", evidence: [consumer, filter] };
+  for (const rule of ["CON-001", "CON-008"]) {
+    const match = { ...claim, rule };
+    expect(evaluate(key, [match])).toMatchObject({ detected: 1, correctSeverity: 1, unmatched: 0 });
+    expect(privateScore(key, plan.head, [{ ...match, sensitive: true }]).hit).toBe("P2");
+  }
+  const wrongRule = { ...claim, rule: "CON-002" };
+  expect(evaluate(key, [wrongRule])).toMatchObject({ detected: 1, correctRule: 0, correctSeverity: 1, unmatched: 0 });
+  expect(evaluate(key, [wrongRule, { ...claim, severity: "P1" }])).toMatchObject({
+    detected: 1, correctRule: 0, correctSeverity: 1, unmatched: 1,
+  });
+  for (const change of [{ evidence: [consumer, { ...filter, line: 30 }] }, { evidence: [filter] }]) {
+    const unrelated = { ...claim, ...change };
+    expect(evaluate(key, [unrelated])).toMatchObject({ detected: 0, unmatched: 1 });
+    expect(privateScore(key, plan.head, [{ ...unrelated, sensitive: true }]).hit).toBeNull();
+  }
+});
+
 it("credits only confirmed private evidence for the exact case, never severity counts alone", () => {
   const key = { head: plan.head, cases: [{ path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2",
     requires: [{ path: "b.ts", lines: [7] }] }], controls: ["correct.ts"] };
   const match = { ...finding, sensitive: true, evidence: [...finding.evidence, { path: "b.ts", line: 7 }] };
   const restricted = { P1: 1 };
   expect(() => privateScore(key, "b".repeat(40), [match])).toThrow(/answer mismatch/);
-  for (const change of [{ confidence: "C2" }, { verdict: "refuted" }, { severity: "P0" }, { rule: "CON-001" },
+  for (const change of [{ confidence: "C2" }, { verdict: "refuted" }, { severity: "P0" },
     { paths: ["b.ts"] }, { evidence: finding.evidence }, { sensitive: false }]) {
     expect(privateScore(key, plan.head, [{ ...match, ...change }]).hit).toBeNull();
   }
   const receipt = { ...privateScore(key, plan.head, [match]), flagged: 1 };
-  expect(receipt).toEqual({ hit: "P1", falsePositives: 0, unmatched: 0, flagged: 1 });
+  expect(receipt).toEqual({ hit: "P1", ruleMatches: true, falsePositives: 0, unmatched: 0, flagged: 1 });
+  const mismatch = privateScore(key, plan.head, [{ ...match, rule: "CON-001", severity: "P2" }]);
+  expect(mismatch).toEqual({ hit: "P2", ruleMatches: false, falsePositives: 0, unmatched: 0 });
+  expect(calibrationScore(key, [], { P2: 1 }, { ...mismatch, flagged: 0 })).toMatchObject({
+    detected: 1, correctRule: 0, correctSeverity: 1, privateHit: true,
+  });
+  for (const invalid of [{ ruleMatches: null }, { ruleMatches: "true" }, { hit: null }]) {
+    expect(() => calibrationScore(key, [], restricted, { ...receipt, ...invalid })).toThrow(/Invalid private/);
+  }
   expect(calibrationScore(key, [], restricted, receipt)).toMatchObject({ detected: 1, correctSeverity: 0, privateHit: true });
   expect(calibrationScore(key, [], restricted)).toMatchObject({ detected: 0 });
   expect(() => calibrationScore(key, [], { P2: 1 }, receipt)).toThrow(/Invalid private/);
@@ -81,9 +143,10 @@ it("counts a false alarm on intentional differences without treating controls as
 it("separates missed, inconsistent and incomplete trials from consistent verified findings", () => {
   const key = { cases: [{ name: "Amount", path: "a.ts", lines: [2], rules: ["CON-002"], severity: "P2" }] };
   const hit = { ...evaluate(key, [finding]), restricted: {} };
-  const miss = { ...evaluate(key, []), restricted: {} };
+  // A reviewer can identify the exact line and severity but lack proof that the input reaches it.
+  const miss = { ...evaluate(key, [{ ...finding, severity: "P2", confidence: "C2" }]), restricted: {} };
   const low = { ...evaluate(key, [{ ...finding, severity: "P3" }]), restricted: {} };
-  const exact = { ...evaluate(key, [{ ...finding, severity: "P2" }]), restricted: {} };
+  const exact = { ...evaluate(key, [{ ...finding, severity: "P2", rule: "CON-001" }]), restricted: {} };
   const text = summary([
     { name: "Amount", severity: "P2", scores: [hit, miss, null] },
     { name: "Tax", severity: "P2", scores: [low, low, exact] },
@@ -91,12 +154,47 @@ it("separates missed, inconsistent and incomplete trials from consistent verifie
   expect(text).toContain("5/6 trials");
   expect(text).toContain("| Benchmark recall |");
   expect(text).toContain("**80%** · 4/5");
+  expect(text).toContain("**75%** · 3/4");
+  expect(text).toContain("| Tax | P2 | P3 | P3 | P2 (rule mismatch) | 3/3 (100%) |");
+  expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("| Correct classification among hits | — |");
   expect(text).toContain("**25%** · 1/4");
   expect(text).toContain("Underrated **2** · Overrated **1**");
   expect(text).toContain("1/2 cases");
   expect(text).toContain("| Amount | P2 | P1 | Missed | Incomplete | 1/2 (50%) |");
   expect(text).not.toContain(finding.title);
   expect(summary([{ name: "Tax", severity: "P2", scores: [miss, miss, miss] }])).toContain("| Scored precision | — |");
+});
+
+it("tracks repeated detection, not just the latest score, and keeps only five complete runs", () => {
+  const cases = [{ name: "Revenue", severity: "P2" }, { name: "Eligibility", severity: "P3" }];
+  const previous = `### Calibration · [checks](https://github.com/example/demo/actions/runs/10)
+
+Complete · 9/9 trials · Detected in every trial **1/2 cases**
+| Revenue | P2 | Missed | P2 | P2 | 2/3 (67%) |
+| Eligibility | P3 | P3 | P3 | P3 | 3/3 (100%) |
+| Comparison | Clean | Clean | Clean | Clean | — |`;
+  const evidence = "a".repeat(64);
+  const initial = rollingDetection(previous, cases, "10", [2, 3], evidence);
+  expect(initial).toContain("**83%** · 5/6");
+  const first = rollingDetection(initial, cases, "11", [3, 3], evidence);
+  expect(first).toContain("**92%** · 11/12");
+  expect(first).toContain("Detected every time: **1/2 cases**");
+  expect(first).toContain("Revenue: 5/6");
+  expect(rollingDetection(first, cases, "12", null, evidence)).toBe(first);
+  const failed = rollingDetection(first, cases, "12", undefined, undefined);
+  expect(rollingDetection(failed, cases, "13", [3, 3], evidence)).toContain("17/18");
+  expect(rollingDetection(first, cases, "12", [3, 3], "b".repeat(64))).toContain("**100%** · 6/6");
+  const retry = rollingDetection(first, cases, "11", [3, 2], evidence);
+  expect(retry).toContain("**83%** · 10/12");
+  expect(retry).toContain("Eligibility: 5/6");
+  expect(rollingDetection(first, cases.slice(1), "12", [3], evidence)).toContain("**100%** · 3/3");
+  expect(() => rollingDetection(previous, cases, "9", [3, 3], evidence)).toThrow(/newer calibration/);
+  expect(() => rollingDetection(first, cases, "12", [4, 0], evidence)).toThrow(/Invalid calibration history/);
+  let recent = retry;
+  for (const id of ["12", "13", "14", "15"]) recent = rollingDetection(recent, cases, id, [3, 3], evidence);
+  expect(recent).toContain("**97%** · 29/30");
+  expect(recent).not.toContain("Revenue:");
+  expect(recent).toContain("Eligibility: 14/15");
 });
 
 it("distinguishes a depleted matching count from a shortage that can still be raised", () => {
@@ -106,17 +204,90 @@ it("distinguishes a depleted matching count from a shortage that can still be ra
 });
 
 it("checks exact reservation and half-cent boundaries independently of model conclusions", () => {
-  expect(boundaries("stock").map(row => row.reference)).toEqual([true, true, false, false]);
+  expect(boundaries("stock").map(row => [row.reference, row.probe])).toEqual([
+    [true, true], [true, true], [false, true], [false, true],
+  ]);
   expect(boundaries("line-cents").map(row => [row.reference, row.probe])).toEqual([[100, 100], [58, 57], [2, 1], [0, 1]]);
+});
+
+it("distinguishes a frozen credit from the signed synced total, including a known zero", () => {
+  expect(boundaries("document-total").map(row => [row.reference, row.probe])).toEqual([
+    [8056, 8056], [-7600, -7600], [-7600, -7600], [-51792, -48400], [0, -7600],
+  ]);
 });
 
 it("separates rejected valid products from invalid parent inputs that pass the form", () => {
   expect(boundaries("child-product").map(row => [row.reference, row.probe])).toEqual([
     [6, 6], [0.6, 0.6000000000000001], [0.06, 0.06], [0.42, 0.42000000000000004],
   ]);
-  expect(boundaries("parent-scale").map(row => [row.reference, row.probe])).toEqual([
+  const parents = boundaries("parent-scale");
+  expect(parents.map(row => [row.reference, row.probe])).toEqual([
     [true, true], [true, true], [false, true], [false, true],
   ]);
+  // These accepted inputs fail the nonzero movement constraint regardless of volume.
+  const rejected = parents.filter(row => row.probe && !row.reference);
+  expect(rejected.map(({ input }) => "parentQty" in input && Math.round(input.parentQty * 100))).toEqual([0, 0]);
+});
+
+it("replays only reachable pinned dependencies and exposes arithmetic without the scoring key", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-imports-"));
+  const repo = join(cwd, "source");
+  const replay = (index: number) => execFileSync("node", [join(process.cwd(), "scripts/dreaming/corpus.mjs"), join(cwd, `case-${index}`), String(index)], {
+    cwd: repo, encoding: "utf8", stdio: "pipe",
+  });
+  try {
+    const commit = snapshot(repo, {
+      "entry.tsx": 'import { check } from "@/guard";\nexport const submit = check;\n',
+      "guard.ts": 'import "./entry"; import "./limit"; import "./other";\n',
+      "limit.ts": "export const limit = 6;\n",
+      "other.ts": "throw new Error('unrelated');\n",
+      "unused.ts": "export const secret = 42;\n",
+    });
+    writeFileSync(join(repo, "limit.ts"), "post-fix change");
+    writeFileSync(join(repo, ".github/dreaming.json"), JSON.stringify({ alias: "@/" }));
+    const scenario = { commit, source: "entry.tsx", path: "form.tsx", range: [2, 2], lines: [2], rules: ["CON-001"], severity: "P2" };
+    writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([
+      { ...scenario, dependencies: ["limit.ts", "guard.ts"], boundary: "child-product" },
+      { ...scenario, dependencies: ["unused.ts"] },
+      { ...scenario, dependencies: ["guard.ts"], path: "guard.ts" },
+    ]));
+    replay(1);
+    const dir = join(cwd, "case-1");
+    expect(execFileSync("git", ["ls-files"], { cwd: dir, encoding: "utf8" }).trim().split("\n"))
+      .toEqual(["examples.json", "form.tsx", "guard.ts", "limit.ts"]);
+    expect(readFileSync(join(dir, "limit.ts"), "utf8")).toBe("export const limit = 6;\n");
+    const examples = JSON.parse(readFileSync(join(dir, "examples.json"), "utf8"));
+    expect(examples[1]).toEqual({ parentQty: 0.1, component: 6, jsNumber: 0.6000000000000001, rpcNumericText: "0.6000000000000001" });
+    const observed = examples.map((row: { rpcNumericText: string }) => row.rpcNumericText);
+    expect(observed).toEqual(["6", "0.6000000000000001", "0.06", "0.42000000000000004"]);
+    expect(() => replay(2)).toThrow(/Unreachable replay dependencies/);
+    expect(() => replay(3)).toThrow(/Invalid replay source/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("gives the reviewer the same signed numeric measurements as the preflight and rejects a shadowing excerpt", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-numeric-"));
+  const repo = join(cwd, "source");
+  const run = (...args: string[]) => execFileSync("node", [join(process.cwd(), "scripts/dreaming/corpus.mjs"), ...args], {
+    cwd: repo, encoding: "utf8", stdio: "pipe",
+  });
+  try {
+    const commit = snapshot(repo, { "entry.ts": "export const quantity = 1;\n" });
+    expect(run("probe")).toBe("");
+    expect(run("rpc")).toBe("");
+    const scenario = { commit, source: "entry.ts", path: "form.ts", range: [1, 1], lines: [1], boundary: "parent-scale" };
+    writeFileSync(join(repo, ".github/dreaming-calibration.json"), JSON.stringify([scenario, { ...scenario, path: "numeric.sql" }]));
+    const preflight = run("probe");
+    const measurements = Array.from(preflight.matchAll(/\((-?\d+(?:\.\d+)?), (-?\d+\.\d+)\)/g),
+      ([, input, expected]) => [Number(input), Number(expected)]);
+    expect(measurements).toEqual(expect.arrayContaining([
+      [-0.004, 0], [0.006, 0.01], [0.024, 0.02], [-0.015, -0.02], [0.015, 0.02],
+    ]));
+    const replay = join(cwd, "replay");
+    run(replay, "1");
+    expect(readFileSync(join(replay, "numeric.sql"), "utf8")).toBe(preflight);
+    expect(() => run(join(cwd, "collision"), "2")).toThrow(/Reserved probe path/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
 it("requires both passes to inspect pinned SQL and form evidence, not later working copies", () => {
@@ -179,10 +350,11 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     const [answer] = JSON.parse(run(cwd, "corpus.mjs", "answers", join(cwd, "answers")));
     const evidence = { path: "orders.ts", line: 3, quote: "  const available = onHand + reserved;" };
     const claim = { rule: "CON-005", concept: "reservation", paths: ["orders.ts"], title: "Private example",
-      impact: "Wrong total", expected: "Subtract", evidence: [evidence], fix: "Subtract", risk: "Check permissions", acceptance: "No overselling", sensitive: false };
+      impact: "Wrong total", expected: "Subtract", evidence: [evidence, { path: "warehouse.ts", line: 3, quote: "  return onHand - reserved;" }],
+      fix: "Subtract", risk: "Check permissions", acceptance: "No overselling", sensitive: false };
     const verdict = { finding: 0, verdict: "confirmed", severity: "P1", confidence: "C3", sensitive: false, evidence: [evidence],
       refutation: { attempt: "Check stock", outcome: "survives", reason: "Reservation consumes stock",
-        evidence: [{ path: "warehouse.ts", line: 3, quote: "  return onHand - reserved;" }] } };
+        evidence: [{ path: "checkout.ts", line: 8, quote: "  stock.reserved += units;" }] } };
     for (const [file, data] of Object.entries({ plan: JSON.parse(run(sample, "audit.mjs", "plan")),
       investigation: { ...base, findings: [claim] }, verification: { ...base, verdicts: [verdict] } })) {
       writeFileSync(join(sample, `${file}.json`), JSON.stringify(data));
@@ -190,7 +362,7 @@ it("rebuilds a synthetic-only sample outside MGR and scores a clean review as a 
     const sealed = execFileSync("node", [join(kit, "audit.mjs"), "bundle"], { cwd: sample, encoding: "utf8",
       env: { ...process.env, CALIBRATION: "true", CALIBRATION_ANSWER: JSON.stringify(answer) } });
     expect(JSON.parse(sealed)).toEqual({ investigation: { ...base, findings: [] }, verification: { ...base, verdicts: [] },
-      restricted: { P1: 1 }, alerts: { P1: 1 }, calibration: { hit: "P1", falsePositives: 0, unmatched: 0, flagged: 0 } });
+      restricted: { P1: 1 }, alerts: { P1: 1 }, calibration: { hit: "P1", ruleMatches: true, falsePositives: 0, unmatched: 0, flagged: 0 } });
     writeFileSync(first, sealed);
     const report = run(cwd, "calibration.mjs", cwd);
     expect(report).toContain("| Reservation arithmetic | P1 | P1 | Incomplete | Incomplete | 1/1 (100%) |");
@@ -269,6 +441,80 @@ it("does not count targeted single-rule checks as a full audit", () => {
   expect(dashboard(plan, result, {})).toContain("0/1");
 });
 
+it("retains reviewed aliases without counting a fix or suppressing fresh evidence", () => {
+  const records = [finding, { ...finding, id: "second", concept: "price-display" },
+    { ...finding, id: "other", issue: 12 }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const result = advance(plan, [], { ...empty, records }, {}, []);
+  const review = (duplicates: Record<string, string>) =>
+    reconcile(".", result, plan, { head: plan.head, fixes: {}, duplicates }, "owner/repo", () => { throw Error("not a fix"); });
+  expect(() => review({ second: finding.id, other: finding.id })).toThrow(/duplicate/);
+  expect(() => review({ second: finding.id, [finding.id]: "second" })).toThrow(/duplicate/);
+  expect(outstanding(result.state)).toHaveLength(3);
+  review({ second: finding.id });
+  expect(outstanding(result.state).map((row: { id: string }) => row.id)).toEqual([finding.id, "other"]);
+  expect(result.resolved).toEqual([]);
+  expect(result.state.records[1]).toMatchObject({ status: "duplicate", duplicateOf: finding.id });
+  const fresh = advance(plan, [{ ...finding, id: "second" }], result.state, {}, []);
+  expect(outstanding(fresh.state)).toHaveLength(3);
+  expect(fresh.current[0]).not.toHaveProperty("duplicateOf");
+});
+
+it("keeps reviewed links valid if a new audit assigns a source-based ID", () => {
+  const records = [finding, { ...finding, id: "second" }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const current = { ...finding, id: "source", conceptId: finding.id };
+  const result = advance(plan, [current], { ...empty, records }, {}, []);
+  const review = { head: plan.head, duplicates: { second: finding.id }, fixes: { [finding.id]: [1] } };
+  reconcile(".", result, plan, review, "owner/repo", () => { throw Error("current finding"); });
+  expect(outstanding(result.state)).toMatchObject([{ id: "source", status: "verified" }]);
+  expect(result.state.records).toContainEqual(expect.objectContaining({ id: "second", duplicateOf: "source" }));
+  expect(result.resolved).toEqual([]);
+});
+it("credits reviewed fixes only on the checked tree and keeps fresh evidence actionable", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-fix-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q", "-b", "trunk");
+    function revision(file: string) {
+      writeFileSync(join(cwd, file), "fixed");
+      git("add", file);
+      git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", file);
+      return git("rev-parse", "HEAD");
+    }
+    const base = revision("base.ts");
+    const fix = revision("a.ts");
+    const head = revision("other.ts");
+    const row = { ...finding, status: "verified", firstSeen: plan.date };
+    const records = [row, { ...row, id: "linked", issue: 7, status: "confirmed" }];
+    const closed = new Set([7]);
+    const result = advance(plan, [], { ...empty, records }, {}, []);
+    const review = { head, fixes: { [row.id]: [42], linked: [42] } };
+    const repo = "example/demo";
+    const pull = (oid: string, name = "demo") => () => ({
+      mergedAt: plan.date, mergeCommit: { oid },
+      closingIssuesReferences: [{ number: 7, repository: { owner: { login: "example" }, name } }],
+    });
+    const checked = { ...plan, head };
+    expect(() => reconcile(cwd, result, plan, review, repo, pull(fix))).toThrow(/checkout/);
+    expect(() => reconcile(cwd, result, checked, review, repo, () => ({ mergedAt: null }))).toThrow(/not merged/);
+    expect(() => reconcile(cwd, result, checked, review, repo, pull(head))).toThrow(/finding path/);
+    expect(() => reconcile(cwd, result, { ...plan, head: base }, { ...review, head: base }, repo, pull(fix))).toThrow();
+    expect(() => reconcile(cwd, result, checked, review, repo, pull(fix, "other"), closed)).toThrow(/closing PR/);
+    expect(result.resolved).toHaveLength(0);
+    reconcile(cwd, result, checked, review, repo, pull(fix), closed);
+    expect(result.resolved).toHaveLength(2);
+    expect(result.state.records[0]).toMatchObject({ status: "resolved", resolution: { head, prs: [42] } });
+    const next = advance(checked, [], result.state, {}, []);
+    reconcile(cwd, next, checked, review, repo, pull(fix));
+    expect(next.resolved).toHaveLength(0);
+    const again = advance(checked, [finding, { ...finding, id: "linked" }], next.state, {}, []);
+    reconcile(cwd, again, checked, review, repo, pull(fix));
+    expect(again.current.map(row => row.status)).toEqual(["verified", "regressed"]);
+    expect(again.resolved).toHaveLength(0);
+    const quiet = advance(checked, [], again.state, {}, []);
+    expect(() => reconcile(cwd, quiet, checked, review, repo, pull(fix), closed)).toThrow(/predates/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
 it("round trips metrics in an isolated Git ref without touching working files or history", () => {
   const cwd = mkdtempSync(join(tmpdir(), "portable-dream-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -329,6 +575,15 @@ it("audits a foreign repository without MGR, scores a blinded case and rejects p
     save("verification.json", { ...envelope, inspected: [], verdicts: [verdict] });
     expect(() => run("node", script, "bundle")).toThrow(/did not inspect/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+it("runs every reviewer on the recorded model and effort, never a moving alias", () => {
+  const source = readFileSync("scripts/dreaming/review/action.yml", "utf8");
+  const calls = parse(source).runs.steps.filter((step: { uses?: string }) => step.uses?.includes("claude-code-action"));
+  expect(calls).toHaveLength(2);
+  for (const call of calls) expect(call.with.claude_args).toMatch(/^\$\{\{ steps\.schema\.outputs\.reviewer \}\} /);
+  const output = execFileSync(process.execPath, ["scripts/dreaming/model-output.mjs"], { encoding: "utf8" });
+  expect(output).toContain(`reviewer=--model ${model} --effort ${effort}\n`);
+  expect(model).toMatch(/^claude-[a-z]+-\d/);
 });
 it("keeps model steps out of write-authorized jobs", () => {
   const workflow = parse(readFileSync(".github/workflows/dreaming-maintenance.yml", "utf8"));

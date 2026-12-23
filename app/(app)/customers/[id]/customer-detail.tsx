@@ -4,6 +4,7 @@
 // kegs, orders and invoices. The drawing is CustomerDetailForm (CustomerView).
 import { CustomerDetailForm } from "../customer-detail-form";
 import { toCustomerViewProps } from "@/lib/mgr/customer-view";
+import { canOpen } from "@/lib/mgr/nav";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { getCustomerPageData } from "../customer-data";
@@ -63,7 +64,7 @@ export async function CustomerDetail({ id }: { id: string }) {
       addShipTo: canWrite ? <ShipToForm customerId={customer.id} customerCountry={customer.country} shipTos={shipTos} /> : null,
       portalUsers: canWrite ? <InviteForm customerId={customer.id} /> : null,
       revokePortalUser: Object.fromEntries(portalUsers.map(u => [u.userId, <DeleteCommandButton key={u.userId} control={RevokePortalUserControl} command="revoke_customer_user" input={{ customerId: customer.id, userId: u.userId }} name={u.email} redirect={`/customers/${customer.id}`} />])),
-      kegHref: `/kegs/customers/${customer.id}`,
+      kegHref: canOpen(brewery.roles, "/kegs") ? `/kegs/customers/${customer.id}` : undefined,
       ordersHref: `/orders?customerId=${customer.id}`,
       invoicesHref: invoicesHref(customer.id, "unpaid"),
       // canWrite is create_order's roles (admin, sales).

@@ -100,7 +100,7 @@ describe("post-merge documentation maintainer", () => {
     expect(jobs.report.permissions.issues).toBe("write");
     expect(source).toContain('scripts/file-doc-findings.sh "$RUNNER_TEMP/doc-findings.jsonl"');
     // Cross-document integration needs the same tier as dreaming.
-    expect(source).toContain("claude_args: '--model sonnet ");
+    expect(source).toContain("claude_args: '--model claude-sonnet-5-6 ");
     // A run whose guide edits fail validation still reports what it found.
     expect(source).toContain("if: always() && needs.maintain.outputs.findings == 'true'");
   });

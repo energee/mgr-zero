@@ -369,9 +369,11 @@ fixtures and deliberate invalid/private requests; its results remain unknown.
 
 ## Deployment
 
-Bots, Actions and `scripts/land-pr.sh <pr> --merge` target `dev` only. Work PRs
-squash into `dev`. A human administrator releases `dev` to `main` by manually
-merging a PR. Only `main` triggers automatic Vercel deployments. PRs still run CI.
+Work PRs squash into `dev`. Bots, Actions and `scripts/land-pr.sh <pr> --merge`
+target `dev` only. On explicit request, a local agent may open a `dev` → `main`
+release PR, but must not merge it or enable auto-merge. Only a human
+administrator may merge it manually. Only `main` triggers automatic Vercel
+deployments. PRs still run CI.
 See [branch setup, manual previews and
 releases](docs/operations/hosted-config.md#git-deployments).
 
@@ -429,11 +431,9 @@ and `bun audit --prod --json` during dependency and release reviews.
 
 The owner-approved #1667 overrides pin `fast-uri` 3.1.9,
 `systeminformation` 5.33.16, and `follow-redirects` 1.16.2 within their parents'
-compatible ranges, alongside the existing KaTeX pin. After the redirect patch
-on 2026-11-01, the full audit exits 1 for development-tooling `deepmerge` and
-`minimatch`; the production audit exits 0 with `{}`. This is not an
-advisory-free or release-ready claim. Exact prerequisites, pin review policy,
-and the declined hosted-install gate are in the
+compatible ranges, alongside the existing KaTeX pin. Audit results are specific
+to a lockfile and advisory database. Record fresh results for each release.
+Exact prerequisites, pin review policy, and the declined hosted-install gate are in the
 [release checklist](docs/operations/release-checklist.md#dependency-hygiene--2026-10-30-1667).
 
 `agent-browser` 0.39.1's
@@ -490,7 +490,7 @@ Operator procedures live in `docs/operations/`:
 - [E2E runners](docs/operations/e2e-runners.md) — `bun run test:e2e` and the mobile command-surface regression.
 - [Outside agents on hosted](docs/operations/agent-hosted-setup.md) — signing keys, access token hook, OAuth server, checks, and how to undo.
 - [Dreaming maintenance](scripts/dreaming/README.md) — read-only repository audit: install in another repository, follow the pinned dashboard, run calibration without filing issues.
-- [Documentation health and maintenance](docs/operations/documentation-agent.md) — follow the pinned **Documentation — Health & Status** issue, investigate audit failures, and triage guide, API and Dreaming findings.
+- [Documentation health and maintenance](docs/operations/documentation-agent.md) — follow the pinned **Documentation: Health & Status** issue, investigate audit failures, and triage guide, API and Dreaming findings.
 
 ## Design evidence
 

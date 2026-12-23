@@ -37,6 +37,18 @@ function cli(root: string, plan: unknown, execution: unknown) {
   return spawnSync("node", [script, join(root, "execution.json")], { cwd: root, encoding: "utf8" });
 }
 
+it("requires the full calibration index, including payload lines between the input and validator", () => {
+  const path = "citations.jsonl";
+  const { root } = fixture({ [path]: "field\nbuilder\nvalidator\n" });
+  const verify = (messages: unknown[]) => {
+    writeFileSync(join(root, "execution.json"), JSON.stringify(messages));
+    return spawnSync("node", [script, "execution.json", "--index"], { cwd: root, encoding: "utf8" });
+  };
+  const edges = [...read("first", path, "field", { limit: 1 }), ...read("last", path, "validator", { offset: 3 })];
+  expect(verify(edges).stderr).toContain("READ_INCOMPLETE");
+  expect(verify([...edges, ...read("middle", path, "builder", { offset: 2, limit: 1 })]).status).toBe(0);
+});
+
 it("emits only assigned relative paths for paired successful source reads", () => {
   const { root, plan } = fixture({ "a.ts": source, "nested/b.ts": "export const answer = 42;\n" });
   const messages = [

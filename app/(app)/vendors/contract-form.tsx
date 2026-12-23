@@ -73,7 +73,10 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
         <ContractView
           model={model}
           controls={controls}
-          messages={<CommandFormMessage error={form.error} />}
+          messages={<>
+            {contract && <p className="text-sm text-muted-foreground">Once a contract is on a purchase order, keep its vendor and material. You can still edit quantity, cost, dates and contract number. Set an end date and add a new contract for a different vendor or material.</p>}
+            <CommandFormMessage error={form.error} />
+          </>}
           footer={
             <CommandFormFooter>
               {E.submit("Save contract", { submitting: form.submitting, reason })}

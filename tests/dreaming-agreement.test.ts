@@ -36,6 +36,19 @@ function partitionFixture() {
 }
 
 describe('blind audit agreement', () => {
+  it('retains the issue and decision when a verified site changes or disappears', () => {
+    const linked = { ...finding(), issue: 12, status: 'intentional', firstSeen: '2026-01-01' };
+    let state = { records: [linked], coverage: {} };
+    for (const behaviorId of ['first', 'edited', undefined, 'restored']) {
+      const row = finding('a', { behaviorId });
+      const result = compare(assessedPairs([row], [row]), plan);
+      const next = advance({ ...plan, date: '2026-12-22' }, result.findings, state, {}, ['CON-002']);
+      expect(next.state.records).toMatchObject([{ issue: 12, status: 'intentional', firstSeen: '2026-01-01' }]);
+      expect(next.added.size).toBe(0);
+      state = next.state;
+    }
+  });
+
   it('requires three distinct comparable blind confirmations before offering an issue', () => {
     const run = (runNumber: number, previous?: unknown, rule = '') =>
       compare(assessedPairs(), { ...plan, runNumber, rule }, previous);

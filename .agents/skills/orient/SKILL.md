@@ -28,5 +28,7 @@ Then continue, unless a red flag is present. On one, stop, name it, and ask:
 - The task edits files and `pwd` is the repository root, not a worktree under
   `.agents/worktrees/<branch>`.
 - The PR is merged or closed: a push reaches no one.
-- The work PR base is not `dev`. Releases to `main` are human-only.
+- The work PR base is not `dev`. On explicit user request, a local agent may
+  open a `dev` → `main` release PR and must stop there. Only a human
+  administrator may merge it.
 - The branch or worktree name plainly does not match the task.

@@ -113,6 +113,58 @@ function submitWithLostResponse() {
   });
 }
 
+describe("weekly suggested cart navigation", () => {
+  const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
+  function remount(input: ComponentProps<typeof Cart> = digest) {
+    hooks.values = []; hooks.effects = [];
+    return render(input);
+  }
+
+  it("keeps unedited quantities and releases through Order now, Pre-order and reload without sending a request", () => {
+    expect(render(digest).shop.props.quantities).toEqual({ [laterId]: "4" });
+    expect(working()).toMatchObject({ qty: { [laterId]: "4" }, offers: { [laterId]: releaseId } });
+    for (const input of [{ ...digest, section: undefined, autoSuggest: false }, { ...digest, autoSuggest: false }, digest]) {
+      expect(remount(input).shop.props.quantities).toEqual({ [laterId]: "4" });
+      expect(working()?.offers).toEqual({ [laterId]: releaseId });
+    }
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it("does not top up an existing cart or resurrect a removed suggestion, even on a digest reload", () => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2" } }, items);
+    expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2" });
+    render(digest).shop.props.controls!.suggest!("2026-12-20");
+    expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "4" });
+    render(digest).shop.props.controls!.quantity!(laterId, "");
+    render(digest).shop.props.controls!.quantity!(stockId, "");
+    render(digest);
+    expect(remount(digest).shop.props.quantities).toEqual({});
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["actorId", "customerId", "breweryId"] as const)("does not share the prefill with a different %s", key => {
+    render(digest);
+    const other = { ...scope, [key]: "00000000-0000-4000-8000-000000000099" };
+    expect(remount({ ...digest, scope: other, autoSuggest: false }).shop.props.quantities).toEqual({});
+    expect(remount(digest).shop.props.quantities).toEqual({ [laterId]: "4" });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["draft", "reorder", "pending"] as const)("leaves a %s and the separate working cart untouched", source => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "7" } }, items);
+    const initial = { fields, draftId: source === "draft" ? orderId : null, removed: [] };
+    if (source === "pending") {
+      session.setItem(portalAttemptKey(scope), JSON.stringify({
+        scope, fields, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),
+        input: { ...fields, expectedIdentity: { actorId: scope.actorId, customerId: scope.customerId } },
+      }));
+    }
+    expect(render({ ...digest, initial: source === "pending" ? undefined : initial }).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+});
+
 describe("portal cart draft retry", () => {
   it.each(["new", "edited", "offline"].flatMap(source => [null, "2026-12-15", "2026-12-21", "clear"].map(date => ({ source, date }))))
   ("preserves the buyer's date through a mixed draft ($source, $date)", async ({ source, date }) => {

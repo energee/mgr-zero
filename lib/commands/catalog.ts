@@ -1,11 +1,12 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
-import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES } from "./registry";
+import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
-import { BRAND_SORTS } from "@/lib/mgr/enums";
+import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
+import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 
 /** A UPC/EAN/GTIN barcode: 8, 12, 13 or 14 digits. "" clears it. */
 const upc = z.string().trim().regex(UPC_PATTERN, UPC_MESSAGE);
@@ -58,7 +59,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_sku", description: "Edit a SKU's active state, optional UPC, keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
+  name: "update_sku", description: "Edit a SKU's active state, UPC (omit to keep, blank to clear), keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
   compensation: "Reverse with update_sku and the previous values.",
   input: z.object({
     skuId: z.string().uuid(), active: z.boolean(), upc: upc.optional(), kegPoolId: z.string().uuid().nullable().optional(),
@@ -67,14 +68,15 @@ defineCommand({
   }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_sku", {
-    p_brewery: ctx.breweryId, p_id: i.skuId, p_active: i.active, p_upc: i.upc || null, p_request_id: execution.requestId, p_keg_pool: i.kegPoolId ?? null, p_clear_keg_pool: i.kegPoolId === null,
+    p_brewery: ctx.breweryId, p_id: i.skuId, p_active: i.active, p_request_id: execution.requestId,
+    p_upc: i.upc || null, p_keep_upc: i.upc === undefined,
+    p_keg_pool: i.kegPoolId ?? null, p_clear_keg_pool: i.kegPoolId === null,
     p_batch_share: i.batchShare ?? null, p_clear_batch_share: i.batchShare === null, p_portal_from_stock: i.portalFromStock ?? null,
   })),
 });
 
 // Formats (§16.2): the physical shape, and the only place bbl_per_unit is
 // typed. A poured format holds no stock and carries no package facts.
-const KEG_SIZES = ["half_bbl", "quarter_bbl", "sixth_bbl", "fifty_l", "thirty_l", "twenty_l"] as const;
 defineCommand({
   name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
   compensation: "Reverse with delete_format while the format is unused.",
@@ -124,7 +126,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "replace_format_components", description: "Replace a composed format's children (one level: atomic packaged children); its volume is derived from them",
+  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
   compensation: "Reverse with replace_format_components and the previous children.",
   input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: z.number().positive().describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],
@@ -143,19 +145,21 @@ defineCommand({
   })),
 });
 
+async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | null> {
+  const brand = await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", brandId).maybeSingle());
+  return brand?.price_group_id ?? null;
+}
+
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
   input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom"],
   handler: async (ctx, i) => {
-    const groupId = i.brandId
-      ? ((await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", i.brandId).maybeSingle())) as { price_group_id: string | null } | null)?.price_group_id
-      : undefined;
-    // A brand with no price group has no pours.
-    if (i.brandId && !groupId) return [];
+    const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
+    if (groupId === null) return [];
     const [formats, volumes] = await Promise.all([completeRows("Format list", start => {
       let q = ctx.db.from("formats").select("*, price_groups(name), components:format_components!format_components_parent_format_id_brewery_id_fkey(parent_format_id, child_format_id, qty)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
       if (i.basis) q = q.eq("basis", i.basis);
-      if (i.brandId) q = q.eq("price_group_id", groupId!);
+      if (groupId) q = q.eq("price_group_id", groupId);
       return q.range(start, start + PAGE_SIZE - 1);
     }), completeRows("Format list", start => {
       let q = ctx.db.from("format_volumes").select("id, bbl_per_unit", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("id");
@@ -240,8 +244,6 @@ defineCommand({
 // so shipping never looks one up by name and every row renames alike. A
 // channel anything references is held by a foreign key, and the system
 // Taproom channel is never deleted (#1207).
-const TAX_TREATMENTS = ["taxable", "export", "vessel_supplies", "research", "transfer_in_bond"] as const;
-
 defineQuery({
   name: "list_sale_channels", description: "Sale channels with their tax treatment, one-way keg fee in cents and pallets (whether their orders ship on pallets), alphabetical; in_use says a record references the channel, and system_code 'taproom' marks the system Taproom channel",
   input: z.object({}), roles: ["admin", "sales", "warehouse"],
@@ -331,11 +333,8 @@ defineQuery({
   roles: ["admin", "sales"],
   input: z.object({ brandId: z.string().uuid().optional() }),
   handler: async (ctx, i) => {
-    const groupId = i.brandId
-      ? ((await unwrap(ctx.db.from("brands").select("price_group_id").eq("id", i.brandId).maybeSingle())) as { price_group_id: string | null } | null)?.price_group_id
-      : undefined;
-    // A brand with no price group has no group barcodes.
-    if (i.brandId && !groupId) return [];
+    const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
+    if (groupId === null) return [];
     return completeRows("Barcode list", start => {
       let q = ctx.db.from("price_group_barcodes").select("price_group_id, format_id, upc", { count: "exact" }).eq("brewery_id", ctx.breweryId);
       if (groupId) q = q.eq("price_group_id", groupId);

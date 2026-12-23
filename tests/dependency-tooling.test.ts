@@ -66,7 +66,7 @@ describe("approved tooling dependency patches (#1667)", () => {
 });
 
 type DependabotGroup = { patterns: string[]; "update-types"?: string[] };
-type DependabotUpdate = { "package-ecosystem": string; groups?: Record<string, DependabotGroup> };
+type DependabotUpdate = { "package-ecosystem": string; directories?: string[]; groups?: Record<string, DependabotGroup> };
 
 describe("Dependabot grouping", () => {
   const config = parse(readFileSync(".github/dependabot.yml", "utf8")) as { updates: DependabotUpdate[] };
@@ -84,5 +84,11 @@ describe("Dependabot grouping", () => {
 
   it("groups every GitHub Actions bump into one PR", () => {
     expect(groupsFor("github-actions").map(([, group]) => group.patterns)).toEqual([["*"]]);
+  });
+
+  // "/" covers only .github/workflows and a root action.yml, so a composite action's pins went stale.
+  it("checks the Dreaming composite action's pins too", () => {
+    const actions = config.updates.find(update => update["package-ecosystem"] === "github-actions");
+    expect(actions?.directories).toEqual(["/", "/scripts/dreaming/review"]);
   });
 });

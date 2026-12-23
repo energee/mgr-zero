@@ -188,7 +188,7 @@ export function CustomerView({
             {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
             {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
             {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
-            {E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref)}
+            {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
           </section>
         </div>
       </div>

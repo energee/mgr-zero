@@ -6,10 +6,10 @@ import { z } from "zod";
 import { defineCommand, defineQuery, unwrap, STAFF_ROLES, CommandError, type StaffRole } from "./registry";
 import { sha256 } from "@/lib/hash";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
-import { PERSONAL_NOTIFICATION_REASONS } from "@/lib/chat/contracts";
+import { notificationReasonSchema, PERSONAL_NOTIFICATION_REASONS, type NotificationReason } from "@/lib/chat/contracts";
 import { notificationQuietHoursSchema, personalQuietHoursSchema, quietHoursWindowSchema } from "@/lib/chat/quiet-hours";
 
-const REASONS = ["submitted_order", "pick_due", "restock_due", "delivery_next", "fermentation_reading_overdue", "invoice_question", "operations_digest"] as const;
+const reason = notificationReasonSchema.describe("The notification reason this setting applies to");
 
 export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean };
 
@@ -60,7 +60,7 @@ defineCommand({
   name: "set_notification_preference",
   description: "Mute/unmute one notification reason for yourself and optionally override your quiet hours (chat delivery only; MGR Today is unaffected)",
   compensation: "Reverse with set_notification_preference and the previous setting.",
-  input: z.object({ reason: z.enum(REASONS).describe("The notification reason this setting applies to"), enabled: z.boolean(), quietHours: notificationQuietHoursSchema.nullable().optional() }),
+  input: z.object({ reason, enabled: z.boolean(), quietHours: notificationQuietHoursSchema.nullable().optional() }),
   roles: STAFF_ROLES,
   handler: async (ctx, i, execution) => {
     if (onlyRoles(ctx.roles, ["taproom"]) && i.quietHours !== undefined) throw new CommandError("permission denied", 403, "permission_denied");
@@ -89,7 +89,7 @@ defineCommand({
   name: "set_notification_destination",
   description: "Provide reason + personalDestinationId to choose your verified personal destination, or as admin provide installationId + externalDestinationId for the private operations channel",
   compensation: "Reverse with set_notification_destination and the previous destination.",
-  input: z.union([z.object({ reason: z.enum(REASONS).describe("The notification reason this setting applies to"), personalDestinationId: z.string().uuid() }), z.object({ installationId: z.string().uuid(), externalDestinationId: z.string().min(1) })]),
+  input: z.union([z.object({ reason, personalDestinationId: z.string().uuid() }), z.object({ installationId: z.string().uuid(), externalDestinationId: z.string().min(1) })]),
   roles: STAFF_ROLES,
   handler: async (ctx, i, execution) => {
     if ("personalDestinationId" in i) return await unwrap(ctx.db.rpc("set_personal_notification_destination", {
@@ -168,7 +168,7 @@ export type ChatHealth = {
 /** One person's chat preferences. `installationActive` and `breweryQuietHours`
  *  come from get_staff_chat_installation, so non-admin staff can read them
  *  while chat_installations stays admin-only. */
-export type ChatPreferences = { preferences: { reason: typeof REASONS[number]; enabled: boolean; personalDestinationId?: string | null }[]; destinations?: { id: string; external_destination_id: string }[]; quietStart: string | null; quietEnd: string | null; timezone: string; link: { id: string; external_user_id: string } | null;
+export type ChatPreferences = { preferences: { reason: NotificationReason; enabled: boolean; personalDestinationId?: string | null }[]; destinations?: { id: string; external_destination_id: string }[]; quietStart: string | null; quietEnd: string | null; timezone: string; link: { id: string; external_user_id: string } | null;
   installationActive: boolean; breweryQuietHours: { start: string; end: string; timezone: string } | null };
 export type ChatLinkIntent = { brewery: string; mgrIdentity: string; slackIdentity: string; workspace: string; expiresAt: string };
 export type ChatLinkedPerson = { id: string; name: string; roles: StaffRole[]; slackIdentity: string; linkedAt: string };
@@ -209,7 +209,7 @@ defineQuery({ name: "list_chat_channels", agentHidden: true, description: "List 
   input: z.object({ installationId: z.string().uuid() }), roles: ["admin"],
   handler: async (ctx, i) => (await import("@/lib/chat/jobs")).listChatChannels(ctx, i.installationId),
 });
-defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin explicit administrator consent to install Slack with the three required scopes",
+defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin administrator consent to install Slack with the required permissions",
   compensation: "Nothing changes until consent finishes; reverse a finished install with disconnect_chat_installation.",
   input: z.object({}), roles: ["admin"],
   handler: async (ctx, _i, execution) => {

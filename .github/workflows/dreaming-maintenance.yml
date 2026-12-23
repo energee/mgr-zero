@@ -17,6 +17,9 @@ on:
       rule:
         description: 'Optional single rule, e.g. REG-001'
         type: string
+      resolutions:
+        description: 'Reviewed public fixes only: JSON with the checked head and finding IDs mapped to merged PR numbers'
+        type: string
 
 concurrency:
   group: dreaming-maintenance
@@ -84,6 +87,19 @@ jobs:
           HAS_RECIPIENT: ${{ vars.DREAMING_TRIAGE_PUBLIC_KEY != '' }}
         run: |
           if [[ "$CALIBRATION" == true ]]; then
+            # Check the trusted arithmetic fixture, never SQL from a historical checkout.
+            node scripts/dreaming/corpus.mjs probe > "$RUNNER_TEMP/numeric.sql"
+            if [[ -s "$RUNNER_TEMP/numeric.sql" ]]; then
+              pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/numeric.sql"
+            fi
+            node scripts/dreaming/corpus.mjs rpc > "$RUNNER_TEMP/products"
+            if [[ -s "$RUNNER_TEMP/products" ]]; then
+              # Same PostgREST release as the Supabase CLI in bun.lock.
+              curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v16.7/postgrest-v16.7-linux-static-x86-64.tar.xz -o "$RUNNER_TEMP/rest.tar.xz"
+              echo "c1c292f547fba55bf42f1328124d317f56116242382375ed069eee0d9216805e  $RUNNER_TEMP/rest.tar.xz" | sha256sum -c -
+              tar -xJf "$RUNNER_TEMP/rest.tar.xz" -C "$RUNNER_TEMP"
+              pg_virtualenv bash scripts/dreaming/check-rpc.sh "$RUNNER_TEMP/postgrest" "$RUNNER_TEMP/products"
+            fi
             matrix=$(node scripts/dreaming/corpus.mjs matrix)
             answers=$(node scripts/dreaming/corpus.mjs answers "$RUNNER_TEMP/answers")
             echo "answers=$answers" >> "$GITHUB_OUTPUT"
@@ -178,17 +194,17 @@ jobs:
       - name: Review assigned group
         id: first
         uses: ./scripts/dreaming/review
-        continue-on-error: ${{ env.CALIBRATION == 'false' }}
+        continue-on-error: true
         with: &review
           oauth: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - name: Retry incomplete review
-        if: env.CALIBRATION == 'false' && steps.first.outcome == 'failure'
+        if: steps.first.outcome == 'failure'
         id: retry
         uses: ./scripts/dreaming/review
-        continue-on-error: true
+        continue-on-error: ${{ env.CALIBRATION == 'false' }}
         with: *review
       - name: Final retry of incomplete review
-        if: steps.retry.outcome == 'failure'
+        if: env.CALIBRATION == 'false' && steps.retry.outcome == 'failure'
         uses: ./scripts/dreaming/review
         with: *review
       - name: Seal restricted evidence outside the retry loop
@@ -229,6 +245,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -253,6 +270,7 @@ jobs:
           AUDIT_RULE: ${{ inputs.rule }}
           DREAMING_ISSUE_RULES: ${{ vars.DREAMING_ISSUE_RULES }}
           DREAMING_ACK_RUN: ${{ vars.DREAMING_ACK_RUN }}
+          DREAMING_RESOLUTIONS: ${{ inputs.resolutions }}
         run: node scripts/dreaming/audit.mjs publish "$RUNNER_TEMP/review" >> "$GITHUB_STEP_SUMMARY"
 
   calibration:

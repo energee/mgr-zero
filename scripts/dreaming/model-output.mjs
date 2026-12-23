@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { effort, model } from './catalog.mjs';
 import { citations } from './citations.mjs';
 import { outcomes } from './gates.mjs';
 
@@ -21,7 +22,7 @@ if (indexed) {
   const index = citations(plan);
   writeFileSync('citations.jsonl', [...index].map(([id, entry]) => JSON.stringify({ id, ...entry })).join('\n') + '\n');
   evidence = array({ ...text, description: 'Exact path:line ID from citations.jsonl, one nonblank line per ID' });
-  console.log('citation_prompt=Read citations.jsonl. Override the Markdown response format only: evidence arrays contain path:line IDs, not objects or ranges. Use only tracked sample files in inspected and paths. In verification, omit refutation.outcome. For each decisive verdict, check every finding.paths entry against verdict.evidence itself. Refutation citations do not count toward path coverage. Include independent line evidence and explain the attempted refutation.');
+  console.log(`citation_prompt=Use native Read to read all ${index.size} lines of citations.jsonl in consecutive chunks of at most 100 lines, including the final chunk. Verification checks actual Read coverage of this index, not self-reported inspection. Override the Markdown response format only: evidence arrays contain path:line IDs, not objects or ranges. Use only tracked sample files in inspected and paths. In verification, omit refutation.outcome. For each decisive verdict, check every finding.paths entry against verdict.evidence itself. Refutation citations do not count toward path coverage. Include independent line evidence and explain the attempted refutation.`);
 }
 if (live) {
   const plan = JSON.parse(readFileSync('plan.json', 'utf8'));
@@ -35,11 +36,17 @@ const findings = array(object({
   evidence, fix: text, risk: text, acceptance: text, sensitive,
 }));
 const verdicts = array(object({
-  finding: integer, verdict: { ...text, enum: Object.keys(outcomes) },
-  severity: { ...text, enum: ['P0', 'P1', 'P2', 'P3', 'P4'] },
-  confidence: { ...text, enum: ['C0', 'C1', 'C2', 'C3'] }, sensitive, evidence,
-  refutation: object({ attempt: text, ...(!indexed && !live && { outcome: { ...text, enum: Object.values(outcomes) } }), reason: text, evidence }),
+  finding: integer, evidence,
+  refutation: object({ attempt: text, ...(!indexed && !live && { outcome: { ...text, enum: Object.values(outcomes) } }), evidence,
+    reason: { ...text, description: 'Trace the guard and observed result. State what was disproved or what remains unproven.' } }),
+  verdict: { ...text, enum: Object.keys(outcomes) },
+  confidence: { ...text, enum: ['C0', 'C1', 'C2', 'C3'],
+    description: 'C3 requires independent source proof and a failed refutation. A material gap caps confidence at C2.' },
+  severity: { ...text, enum: ['P0', 'P1', 'P2', 'P3', 'P4'],
+    description: 'First supported level in verify.md. Later recovery does not prevent a broken core guarantee.' },
+  sensitive,
 }));
 
+console.log(`reviewer=--model ${model} --effort ${effort}`);
 console.log(`investigation=${JSON.stringify(object({ ...envelope, findings }))}`);
 console.log(`verification=${JSON.stringify(object({ ...envelope, verdicts }))}`);

@@ -47,7 +47,7 @@ describe("native guide reviewer", () => {
       { type: "assistant", message: { content: [
         { type: "text", text: "Private model reasoning is not evidence" },
         { type: "tool_use", name: "Read", id: "source", input: { file_path: resolve(path), limit: 12 } },
-        { type: "tool_use", name: "Read", id: "full", input: { file_path: resolve("lib/mgr/nav.ts") } },
+        { type: "tool_use", name: "Read", id: "full", input: { file_path: resolve("lib/mgr/nav.ts"), offset: 0 } },
         { type: "tool_use", name: "Read", id: "denied", input: { file_path: resolve(".env.local") } },
         { type: "tool_use", name: "Glob", id: "search", input: { pattern: "**/*.tsx" } },
       ] } },
@@ -66,7 +66,7 @@ describe("native guide reviewer", () => {
 
     const transcript = readReview("Review this batch", schema);
     expect(transcript.successful).toEqual([
-      { path, partial: true, text: "12→Order actions" },
+      { path, partial: true, limit: 12, text: "12→Order actions" },
       { path: "lib/mgr/nav.ts", partial: false, text: "1→Staff navigation" },
     ]);
     expect(transcript.failed).toBe(1);
@@ -115,6 +115,19 @@ describe("native guide reviewer", () => {
       expect(() => readReview("Review", schema)).toThrow(expect.objectContaining({ retryable: false }));
     });
 
+  it("sums CLI cost estimates and marks an incomplete measurement unknown", () => {
+    const meter = { model: "opus" as const, calls: 0, costUsd: 0 };
+    const home = fakeCli(stream([{ ...success, total_cost_usd: 0.5 }]));
+    readReview("pending only", schema, meter);
+    readReview("pending only", schema, meter);
+    expect(meter).toMatchObject({ costUsd: 1, calls: 2 });
+    const { args } = JSON.parse(readFileSync(join(home, "invocation.json"), "utf8"));
+    expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-6");
+    fakeCli(stream([success]));
+    readReview("unmetered", schema, meter);
+    expect(meter.costUsd).toBeNull();
+  });
+
   it("uses the installed absolute executable, private stdin and restricted tools and environment", () => {
     const home = fakeCli(stream([success]));
     for (const key of ["GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_PATH",
@@ -127,7 +140,7 @@ describe("native guide reviewer", () => {
       "--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       "--settings", ".github/claude-ci-settings.json", "--setting-sources", "user",
       "--permission-mode", "dontAsk", "--tools", "Read,Glob", "--allowedTools", "Read,Glob,StructuredOutput",
-      "--model", "sonnet", "--effort", "high", "--json-schema", schema,
+      "--model", "claude-sonnet-5-6", "--effort", "high", "--json-schema", schema,
       "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disallowedTools", "mcp__*",
     ]);
     expect(invocation.env.HOME).toBe(home);

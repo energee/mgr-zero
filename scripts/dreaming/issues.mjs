@@ -86,7 +86,8 @@ function issueBody(finding, head, repo) {
     return `- [${safeText(path)}:${line}](${url})`;
   }).join("\n");
   return [
-    [finding.id, ...(finding.pairIds ?? [])].map(id => `<!-- dreaming:finding:${id} -->`).join("\n"),
+    [finding.id, ...(finding.pairIds ?? []), ...(finding.behaviorId === finding.id ? [finding.conceptId] : [])]
+      .map(id => `<!-- dreaming:finding:${id} -->`).join("\n"),
     `Rule: ${safeText(finding.rule)} · Concept: ${safeText(finding.concept)} · Confidence: ${safeText(finding.confidence)}`,
     `## Impact\n${safeText(finding.impact)}`,
     `## Expected behavior\n${safeText(finding.expected)}`,
@@ -155,7 +156,7 @@ export function publish({ findings, records, head, repo, limit, gh }) {
   return result;
 }
 
-export function feedback({ repo, records, gh }) {
+export function feedback({ repo, records, gh, closed = new Set() }) {
   validateRepo(repo);
   const linked = records.filter(record => record.issue);
   if (!linked.length) return {};
@@ -169,8 +170,15 @@ export function feedback({ repo, records, gh }) {
     }
     const issue = byNumber.get(record.issue);
     const decision = decisions(issue);
-    if (decision) result[record.id] = decision;
-    else if (issue.state.toUpperCase() === "CLOSED") result[record.id] = "closed";
+    const isClosed = issue.state.toUpperCase() === "CLOSED";
+    if (isClosed) closed.add(record.issue);
+    // A stale label or unchanged closure cannot undo a subsequent review or recurrence.
+    const compatible = !decision || decision === "confirmed" || decision === "resolved";
+    if (record.status === "regressed" && compatible) continue;
+    if (record.resolution && compatible) {
+      if (!isClosed) result[record.id] = "reported";
+    } else if (decision) result[record.id] = decision;
+    else if (isClosed) result[record.id] = "closed";
     else if (record.status === "closed") result[record.id] = "reported";
   }
   return result;

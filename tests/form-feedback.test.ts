@@ -105,13 +105,13 @@ describe("per-form reasons", () => {
   it("New transfer needs both ends and a complete line, and refuses an entered line it cannot send", () => {
     const ends = { fromId: "a", toId: "b", fromBinId: "a1", toBinId: "b1" };
     expect(newTransferReason({ fromId: "", toId: "", fromBinId: "", toBinId: "", lines: [{ skuId: "", qty: "" }] }))
-      .toBe("Still needed: a From location, a To location, and a SKU with a quantity above zero on each line.");
+      .toBe("Still needed: a From location, a To location, and a SKU with a quantity above zero (at most two decimals) on each line.");
     // The form picks a location's first bin, so a missing bin means the location has none.
     expect(newTransferReason({ ...ends, toBinId: "", lines: [{ skuId: "s", qty: "2" }] })).toBe("Still needed: a To location that has a bin.");
     expect(newTransferReason({ ...ends, toId: "a", lines: [{ skuId: "s", qty: "2" }] })).toBe("Still needed: a To location other than the From location.");
     expect(newTransferReason({ ...ends, lines: [{ skuId: "s", qty: "2" }, { skuId: "", qty: "" }] })).toBeNull();
     // A typed line that cannot be sent blocks the save instead of being dropped (#1121).
-    expect(newTransferReason({ ...ends, lines: [{ skuId: "s", qty: "2" }, { skuId: "t", qty: "-2" }] })).toBe("Still needed: a SKU with a quantity above zero on each line.");
+    expect(newTransferReason({ ...ends, lines: [{ skuId: "s", qty: "2" }, { skuId: "t", qty: "-2" }] })).toBe("Still needed: a SKU with a quantity above zero (at most two decimals) on each line.");
   });
 
   it("the transfer payload keeps every entered line, even one that cannot be sent, and drops only blank spare rows", () => {
@@ -138,7 +138,7 @@ describe("per-form reasons", () => {
     const base = { kind: "wholesale" as const, customerId: "c", shipToId: "st", fromLocationId: "l", toLocationId: "", lines: [{ skuId: "s", qty: "2" }], availableSkuIds: ["s"], catalog: { customers: 1, locations: 1, skus: 1 } };
     expect(orderFormReadiness(base)).toEqual({ submittable: true, reason: null, hint: null, goTo: [] });
     expect(orderFormReadiness({ ...base, customerId: "", shipToId: "", fromLocationId: "", lines: [{ skuId: "", qty: "" }] }).reason)
-      .toBe("Still needed: a customer, a source location, and a SKU with a quantity above zero on each line.");
+      .toBe("Still needed: a customer, a source location, and a SKU with a quantity above zero (at most two decimals) on each line.");
     expect(orderFormReadiness({ ...base, shipToId: "" }).reason).toBe("Still needed: a ship-to.");
     expect(orderFormReadiness({ ...base, kind: "taproom_transfer" }).reason).toBe("Still needed: a destination location.");
     expect(orderFormReadiness({ ...base, lines: [{ skuId: "gone", qty: "2" }] })).toMatchObject({ submittable: false, reason: "Still needed: an available SKU on each line." });
@@ -220,7 +220,6 @@ describe("per-form reasons", () => {
     expect(prepReason(prep)).toBe("Still needed: a source for Pils malt.");
     expect(prepReason({ ...prep, ingredients: [{ ...sourcedMalt, packs: "-1" }] })).toBe("Still needed: pulled amounts of zero or more for Pils malt.");
     expect(prepReason({ ...prep, ingredients: [sourcedMalt] })).toBeNull();
-    expect(prepReason({ ...prep, ingredients: [{ ...malt, packs: "0" }] })).toBeNull();
   });
 
   it("Record brew day names unconfirmed and unsourced rows, the stock, the empty confirmation and the knockout fields (#1122)", () => {

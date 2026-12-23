@@ -13,7 +13,9 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string; model: BrewDayViewModel; actions?: ReactNode }) {
   const [values, setValues] = useState(model);
   const { busy, error, run } = useCommandAction();
-  return <BrewDayView model={{ ...model, ...values, packagingRuns: model.packagingRuns, completion: model.completion }} busy={busy} error={error} actions={actions}
+  // A cellar save refreshes the tank and histories. Only an open turn editor needs local values.
+  const view = values.recorded ? model : { ...values, completion: model.completion };
+  return <BrewDayView model={view} busy={busy} error={error} actions={actions}
     onChange={patch => setValues(current => ({ ...current, ...patch }))}
     onRecord={() => { void run(...brewRecordPayload(values, batchId)); }}
   />;

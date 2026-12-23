@@ -22,6 +22,8 @@ Portal invoice results expose legacy `paid_at` only as a confirmation/state mark
 
 `settled_without_payment` is `true` for a credit-only closure: credit memos alone cover the invoice, no cash payment is recorded in MGR, and QuickBooks holds no copy of the invoice. It is `false` otherwise, including for a written-off invoice or one with a pending or pushed QuickBooks push. The field appears on each invoice in `portal_invoices`, on `portal_invoice`, and on the invoice inside `portal_order`'s shipment. Show `Settled` when it is `true`.
 
+`no_payment_due` appears in the same three responses. It is `true` for a live, no-charge invoice managed by MGR with no payments or credits applied. Show **No payment due**, not **Paid** or **Unpaid**. A credit balance or accounting review takes precedence. A missing QuickBooks balance alone does not mean there is nothing to pay.
+
 {/* ops:portal */}
 
 ## get_portal_account [#get_portal_account]

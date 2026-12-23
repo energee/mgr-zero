@@ -155,6 +155,7 @@ describe("Portal invoice view", () => {
   }[] = [
     { status: "Paid", tone: "ok", invoice: { paid_at: "2026-09-10T12:00:00Z", qbo_balance_cents: 0 } },
     { status: "Settled", tone: "ok", invoice: { qbo_remote_state: "live", qbo_balance_cents: 0 } },
+    { status: "No payment due", tone: "ok", invoice: { no_payment_due: true, total_cents: 0, qbo_balance_cents: null } },
     { status: "Unpaid", tone: "w", invoice: { qbo_balance_cents: 94800 } },
     { status: "Review", tone: "w", invoice: { qbo_accountant_drift: true, qbo_balance_cents: 94800 } },
     { status: "Voided", tone: "", invoice: { qbo_remote_state: "voided", paid_at: "2026-09-10T12:00:00Z", qbo_balance_cents: 0 } },
@@ -235,6 +236,19 @@ describe("Portal invoice view", () => {
     expect(model.paid).toBe(true);
     expect(model.paidOn).toBeUndefined();
     expect(model.lines).toHaveLength(2);
+  });
+
+  it("shows no-charge status without a due reminder or payment request", () => {
+    const model = toPortalInvoiceViewProps({
+      ...portalInvoiceUnpaid,
+      invoice: { ...portalInvoiceUnpaid.invoice, total_cents: 0, qbo_balance_cents: null, no_payment_due: true },
+    });
+    const html = htmlOf(createElement(PortalInvoiceView, { model, paymentAction: "/portal/invoices/zero/pay" }));
+    expect(html).toContain("No payment due");
+    expect(html).not.toContain("Oct 3, 2026");
+    expect(html).not.toContain("Pay invoice");
+    expect(html).not.toContain("how to pay");
+    expect(html).toContain("Ask about this invoice");
   });
 
   it("makes an invoice edited in QuickBooks review-only", () => {

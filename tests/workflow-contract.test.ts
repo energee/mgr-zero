@@ -285,7 +285,7 @@ describe("production-readiness workflow contract", () => {
       "claude_args"
     );
 
-    expect(claudeArgs).toContain("--model opus");
+    expect(claudeArgs).toContain("--model claude-opus-5-6 --effort high ");
     expect(claudeArgs.match(/--allowedTools "([^"]*)"/)?.[1].split(",")).toEqual([
       "Read", "Grep", "Glob",
       "Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh pr comment:*)",
@@ -350,6 +350,7 @@ describe("production-readiness workflow contract", () => {
     ["passed", 0], ["not registered", 8], ["lookup failed", 1], ["watch failed", 4],
     ["wrong head", 4], ["pending", 4], ["cancelled", 4], ["missing test", 4], ["skipped test", 4],
     ["other check failed", 4], ["infra retry", 0],
+    ["review failed", 4], ["review cannot run", 0], ["review cannot run, other failed", 4],
   ] as const)("gates the actual merge on the pushed head's CI: %s", (scenario, exit) => {
     const script = readFileSync("scripts/land-pr.sh", "utf8");
     const result = spawnSync("bash", ["-c", `
@@ -370,15 +371,18 @@ describe("production-readiness workflow contract", () => {
               jq -r "\${@: -1}" <<< "$RUN"
             fi ;;
           "run rerun") scenario=passed ;;
+          "pr diff") echo "$CHANGED" ;;
           "pr view") jq -r "\${@: -1}" <<< "$PR" ;;
           "pr merge") echo "merged $*" ;;
           *) return 1 ;;
         esac
       }
       ${script.slice(script.indexOf("dev_head()"), script.indexOf("b=$(dev_head)"))}
+      ${script.slice(script.indexOf("edits_review=false"), script.indexOf('if [ "$do_merge" != --sync-only ]'))}
       ${script.slice(script.indexOf('echo "pushed $head"'))}
     `], { encoding: "utf8", env: {
       ...process.env, scenario, n: "42", b: "topic", target: "origin/dev", head: "abc123", do_merge: "--merge",
+      CHANGED: scenario.startsWith("review cannot run") ? ".github/workflows/claude-code-review.yml" : "scripts/land-pr.sh",
       RUN: JSON.stringify({
         headSha: scenario === "wrong head" ? "old" : "abc123",
         conclusion: scenario === "pending" ? null : scenario === "cancelled" ? "cancelled" : "success",
@@ -386,7 +390,10 @@ describe("production-readiness workflow contract", () => {
       }),
       PR: JSON.stringify({
         state: "OPEN", isCrossRepository: false, headRefName: "topic", baseRefName: "dev",
-        statusCheckRollup: [{ name: scenario === "other check failed" ? "other" : "Vercel", conclusion: "FAILURE" }],
+        statusCheckRollup: [
+          { name: scenario.includes("other") ? "other" : "Vercel", conclusion: "FAILURE" },
+          { name: "claude-review", conclusion: scenario.startsWith("review") ? "FAILURE" : "SUCCESS" },
+        ],
       }),
     } });
     expect(result.status, result.stderr).toBe(exit);

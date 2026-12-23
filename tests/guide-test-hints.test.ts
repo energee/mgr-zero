@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { guideTestHints, testImports } from "../scripts/guide-test-hints";
+import { guideSectionHints, testImports } from "../scripts/guide-test-hints";
 
 type Hint = { source: string; tests: string[] };
 type Query = [string, string];
@@ -28,10 +28,10 @@ function file(root: string, path: string, text = "export {};\n"): void {
 
 function hints(root: string, tests: [string, string[]][], queries: Query[]): Hint[][] {
   const result = spawnSync("bun", ["--eval", [
-    `import { guideTestHints } from ${JSON.stringify(script)};`,
+    `import { guideSectionHints } from ${JSON.stringify(script)};`,
     'const { tests, queries } = JSON.parse(await Bun.stdin.text());',
-    'const suggest = guideTestHints(new Map(tests.map(([source, paths]) => [source, new Set(paths)])));',
-    'console.log(JSON.stringify(queries.map(([path, anchor]) => suggest(path, anchor))));',
+    'const suggest = guideSectionHints(new Map(tests.map(([source, paths]) => [source, new Set(paths)])));',
+    'console.log(JSON.stringify(queries.map(([path, anchor]) => suggest(path, anchor).testHints)));',
   ].join("\n")], { cwd: root, env, encoding: "utf8", input: JSON.stringify({ tests, queries }) });
   if (result.status !== 0) throw new Error(result.stderr || "Guide hints subprocess failed");
   return JSON.parse(result.stdout);
@@ -152,8 +152,8 @@ describe("initial guide test hints", () => {
   it("bounds suggestions while preserving another mapped page and preferring specifically named tests", () => {
     const root = repo();
     const sources = Array.from({ length: 12 }, (_, i) => `components/setting-${i.toString().padStart(2, "0")}`);
-    file(root, "app/(app)/settings/page.tsx", sources.map((source, i) => `import { Setting${i} } from "@/${source}";`).join("\n"));
-    file(root, "app/(app)/settings/pos/page.tsx", 'import { Square } from "@/components/square";');
+    file(root, "app/(app)/settings/pos/page.tsx", sources.map((source, i) => `import { Setting${i} } from "@/${source}";`).join("\n"));
+    file(root, "app/(app)/settings/pos/locations/page.tsx", 'import { Square } from "@/components/square";');
     sources.push("components/square");
     const index: [string, string[]][] = sources.map(source => {
       file(root, `${source}.tsx`);
@@ -163,7 +163,7 @@ describe("initial guide test hints", () => {
     });
     for (const test of ["a", "b", "c"]) file(root, `tests/${test}.test.ts`);
     stage(root);
-    const [result, cached] = hints(root, index, [[staff, "settings"], [staff, "settings"]]);
+    const [result, cached] = hints(root, index, [[staff, "pos"], [staff, "pos"]]);
     expect(result).toHaveLength(8);
     expect(result).toContainEqual({ source: "components/square.tsx", tests: ["tests/square.test.ts", "tests/a.test.ts", "tests/b.test.ts"] });
     expect(result.every(row => row.tests.length === 3)).toBe(true);
@@ -171,9 +171,9 @@ describe("initial guide test hints", () => {
   });
 
   it("finds actual portal account and Square setup UI/model tests without generic command coverage", () => {
-    const suggest = guideTestHints(testImports());
-    const account = suggest(portal, "account");
-    const square = suggest(staff, "pos");
+    const suggest = guideSectionHints(testImports());
+    const account = suggest(portal, "account").testHints;
+    const square = suggest(staff, "pos").testHints;
     expect(account).toEqual(expect.arrayContaining([
       { source: "components/mgr/views/portal-account.tsx", tests: expect.arrayContaining(["tests/portal-account-view.test.ts"]) },
       { source: "lib/mgr/portal-account-view.ts", tests: expect.arrayContaining(["tests/portal-account-view.test.ts"]) },

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSyncActions } from "@/components/mgr/views/pos";
 import { classifyCommandFailure } from "@/lib/commands/client";
-import { isTerminalPublication, publicationNotice, readPublicationOutcome, reconcileBooleanChange, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, toPosMenuSetup, toPosVariationRow } from "@/lib/mgr/pos-view";
+import { isTerminalPublication, publicationNotice, readPublicationOutcome, reconcileBooleanChange, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, toPosMenuModel, toPosMenuSetup, toPosVariationRow } from "@/lib/mgr/pos-view";
 import { navFor, shippedNav, STAFF_NAV } from "@/lib/mgr/nav";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
 
@@ -105,6 +105,25 @@ describe("POS UI truth", () => {
     expect(menu.indexOf("Hazy · pint")).toBeLessThan(menu.indexOf("<details"));
     const none = renderToStaticMarkup(createElement(PosMenuView, { model: { ...model, excluded: [] } }));
     expect(none).not.toContain("need attention");
+  });
+
+  it("lists the packages Publish changes sends from case stock, with price, stock and a missing price", () => {
+    const pack = { brandId: "hazy", skuId: "hazy-case", formatId: "four", brand: "Hazy", format: "Four Pack", qty: 12, priceCents: 1600, available: true };
+    const model = toPosMenuModel({ bin: { name: "Cold" }, items: [], excluded: [],
+      packaged: [pack, { ...pack, brandId: "pils", brand: "Pils", qty: 0, priceCents: null, available: false }] },
+      [{ externalLocationId: "L1", name: "Taproom" }], "L1");
+    expect(model.packaged).toEqual([
+      { key: "hazy:four", label: "Hazy · Four Pack", detail: "$16.00 · 12 in stock", publishes: true },
+      { key: "pils:four", label: "Pils · Four Pack", detail: "No price · 0 in stock", publishes: false },
+    ]);
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { model }));
+    expect(menu).toContain("Hazy · Four Pack");
+    expect(menu).toContain("$16.00 · 12 in stock");
+    expect(menu).toContain("No price · 0 in stock");
+    expect(menu).toMatch(/<details[^>]*>\s*<summary[^>]*>1 without a price or stock<\/summary>[\s\S]*Pils · Four Pack[\s\S]*<\/details>/);
+    expect(menu.indexOf("Hazy · Four Pack")).toBeLessThan(menu.indexOf("<details"));
+    // A menu with only packages still has something to publish.
+    expect(menu).not.toMatch(/<button[^>]*disabled=""[^>]*>Publish changes/);
   });
 
   it("renders the sync action for a connected Square account", () => {

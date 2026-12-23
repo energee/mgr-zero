@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { describe } from './agreement.mjs';
 import { checked, combined, groups } from './live.mjs';
 import { privateTags, seal } from './triage.mjs';
-import { catalogVersion, rules } from './catalog.mjs';
+import { catalogVersion, effort, model, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
 import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
-import { loadMetrics, saveMetrics } from './metrics.mjs';
+import { loadMetrics, reconcile, saveMetrics } from './metrics.mjs';
 
 const { env } = process;
 const cwd = process.cwd();
@@ -102,10 +102,21 @@ if (command === 'matrix') {
   const { findings, restricted: totals, observations, alerts, stats, comparison } = write || statSync(input).isDirectory()
     ? combined(plan, input, read, previous.comparison) : checked(plan, read(input));
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  const labels = write ? feedback({ repo, records: previous.records, gh }) : {};
+  const closed = new Set();
+  const labels = write ? feedback({ repo, records: previous.records, gh, closed }) : {};
   const approved = (env.DREAMING_ISSUE_RULES || '').split(',').map(s => s.trim()).filter(Boolean);
   if (approved.some(id => !Object.hasOwn(rules, id))) throw new Error('Unknown publication rule');
   const result = advance(plan, findings, previous, labels, approved);
+  if (write && env.DREAMING_RESOLUTIONS) {
+    try {
+      reconcile(cwd, result, plan, JSON.parse(env.DREAMING_RESOLUTIONS), repo, number =>
+        JSON.parse(gh('pr', 'view', String(number), '--repo', repo, '--json', 'mergedAt,mergeCommit,closingIssuesReferences')), closed);
+    } catch (error) {
+      // Review input is independent of audit evidence. Save the audit and fail the job.
+      console.error('Resolution batch rejected:', error instanceof SyntaxError ? 'invalid JSON' : error.message);
+      process.exitCode = 1;
+    }
+  }
   if (write) result.state.runNumber = runNumber;
   if (rotation.production) result.state.production = rotation.production;
   if (stats) {
@@ -132,7 +143,7 @@ if (command === 'matrix') {
   if (write) saveMetrics(cwd, result.state, report, {
     run, date, head: plan.head, rule, targets: plan.targets, stats, coverage, suspended: result.suspended,
     leads: { duplicates: plan.evidence.duplicates.length, conflicts: plan.evidence.conflicts.length, recentFixes: plan.evidence.recentFixes.length },
-    scoped: Boolean(env.AUDIT_SCOPE), model: 'sonnet', catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
+    scoped: Boolean(env.AUDIT_SCOPE), model, effort, catalogVersion, parser: plan.evidence.parser, approved, restricted: totals, observations, alerts, findings: result.current,
   });
   if (Object.values(alerts).some(Boolean)) {
     console.error('Restricted findings require private triage. Check the encrypted triage artifacts or investigate locally.');

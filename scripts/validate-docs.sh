@@ -67,6 +67,9 @@ failed() {
       n >= 12 { exit }
     ' "$log"
   } > "$feedback"
+  if [ "$writer" = guides ]; then
+    bun scripts/guide-accuracy.ts budget "$baseline" "$attempt" "${before:-$baseline}"
+  fi
   if [ "$attempt" = 2 ]; then
     echo '::error::Documentation still failed validation after two repairs. No patch published.'
     exit 1
@@ -92,7 +95,7 @@ bunx vitest run --project pure "${tests[@]}" > "$log" 2>&1 || failed 'Documentat
 if [ -s "$paths" ]; then
   if [ "$writer" = guides ]; then
     # Only a verified accuracy review can generate the guide patch.
-    bun scripts/guide-accuracy.ts prepare "$baseline"
+    bun scripts/guide-accuracy.ts prepare "$baseline" "$attempt" "${before:-$baseline}"
   else
     git diff --cached --binary > api-reference.patch
   fi

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialOrderChoices, isUnavailableSku, orderFormReadiness, orderQtyError, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
+import { draftLineErrors, initialOrderChoices, isUnavailableSku, orderFormReadiness, orderLineError, orderQtyError, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
 
 const catalog = { customers: 1, locations: 1, skus: 1 };
 const line = { skuId: "sku-1", qty: "12" };
@@ -156,6 +156,15 @@ describe("orderQtyError", () => {
   });
 
   it("accepts a positive quantity, however far it is over stock", () => {
-    for (const qty of ["1", "0.5", "999"]) expect(orderQtyError(qty)).toBeUndefined();
+    for (const qty of ["1", "0.5", "999", "2.55", "1.500"]) expect(orderQtyError(qty)).toBeUndefined();
+  });
+
+  it("refuses a third decimal, which the order line would round away", () => {
+    expect(orderQtyError("1.999")).toBe("Enter at most two decimal places.");
+    expect(orderQtyError("0.001")).toBe("Enter at most two decimal places.");
+    const lines = [{ skuId: "s", qty: "1.999" }];
+    expect(orderLineError(lines[0], 0, 1)).toEqual({ qty: "Line 1: enter a quantity with at most two decimal places." });
+    expect(draftLineErrors(lines, ["s"])[0].qty).toBe("Line 1: enter a quantity with at most two decimal places.");
+    expect(orderFormReadiness({ kind: "wholesale", customerId: "c", shipToId: "st", fromLocationId: "l", toLocationId: "", lines, catalog }).submittable).toBe(false);
   });
 });

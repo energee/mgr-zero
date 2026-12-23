@@ -1,3 +1,38 @@
+# Environment approval
+
+**Preview is not approved for Slack or chat delivery.** Do not install an app,
+link users, register callbacks, run a worker or point a scheduler at Preview.
+Production is the only hosted target for approved channel-bot work. The
+notifications app and scheduled notification delivery remain outside the pilot.
+Configured credentials are not evidence of approval or use.
+
+Before any Preview enablement:
+
+1. Review Vercel variable **names and targets only**, including branch-specific
+   records. Do not export values. With owner approval, remove Preview access to
+   shared Slack OAuth and signing credentials, the Chat SDK encryption key and
+   the chat job secret. Retire unused Preview chat-state credentials separately.
+   Preserve Production targets. Do not change the shared `APP_URL` without
+   checking the other services that use it.
+2. For an approved test, require separate non-production Slack apps, workspace,
+   bot and worker credentials, signing and encryption keys, job secrets and an
+   isolated chat-state database. Use a Preview-only origin. Verify the OAuth
+   redirect, events and interactivity URLs in Slack and the channel bot's
+   separate webhook. None may point across environments.
+3. Check each scheduler's destination and credential scope. The
+   [hosted jobs workflow](../../.github/workflows/hosted-jobs.yml) sends
+   Slack agent recovery to the Production `MGR_URL`. Do not redirect it to
+   Preview. Check notification scan, delivery and cleanup schedules separately.
+4. Recheck existing deployments as well as project settings. Removing a target
+   does not change an already deployed function. With approval, retire stale
+   deployments or replace them with isolated ones. Verify callbacks and jobs
+   using only synthetic traffic and non-production resources. Never send a
+   Production secret to Preview to test rejection.
+
+Record the redacted scope decision and evidence on
+[#311](https://github.com/energee/mgr-zero/issues/311) before enabling anything.
+If isolation is unverified, leave Preview disabled.
+
 # MGR channel bot
 
 Use a **separate Slack app** from the notification app below. Its bot token belongs
@@ -281,9 +316,9 @@ How an operator configures the Slack app, its Chat SDK database login, and secre
 Slack setup uses `APP_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
 `SLACK_SIGNING_SECRET`, `CHAT_SDK_ENCRYPTION_KEY`, `CHAT_STATE_DATABASE_URL`,
 and `CHAT_JOB_SECRET`. Keep all but `APP_URL` server-only. `APP_URL` is the
-public HTTPS origin used for OAuth, events, and interactivity callbacks; use an
-owned preview or tunnel origin, not localhost, an IP address, or a reserved
-placeholder domain.
+public HTTPS origin used for OAuth, events, and interactivity callbacks.
+Use the approved environment's own origin, not localhost, an IP address,
+a reserved placeholder domain or another environment's host.
 
 Create the Chat SDK login interactively as a database administrator. It is a
 login member of only the migration-owned `mgr_chat_sdk` role and defaults to

@@ -50,8 +50,8 @@ and the screen render is checked by eye in step 4.
 2. **Switch → command.** In the same module, `sellsAsCommand(row, on)`
    returns one of:
    - `create_sku { brandId, formatId }` when there is no SKU yet;
-   - `update_sku { skuId, active }` otherwise. `update_sku` replaces `upc` on
-     every save, so the call sends the row's current `upc`.
+   - `update_sku { skuId, active }` otherwise. Omitting `upc` keeps the saved
+     barcode, even if someone changed it after the switch was loaded.
 
    Test: the same file. It covers new on, re-on, off, and that the UPC is
    kept.

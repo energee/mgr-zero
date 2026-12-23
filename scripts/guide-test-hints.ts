@@ -4,6 +4,7 @@ import { guideHrefFor } from "../lib/mgr/guide-anchors";
 import { importPath } from "./guide-coverage";
 
 type Hint = { source: string; tests: string[] };
+type Section = { testHints: Hint[]; sources: string[] };
 
 function* trackedImports(paths: string[]) {
   const result = spawnSync("git", [
@@ -16,6 +17,68 @@ function* trackedImports(paths: string[]) {
     const [file, match] = line.split("\0");
     if (match) yield [file, importPath(file, match.split(/["']/)[1])] as const;
   }
+}
+
+// Commands invoked by name don't import the handler. Find their test call
+// sites and latest public RPC definitions without copying source into prompts.
+export function dispatchLocations(blobs: Map<string, string>, migrations: Set<string>) {
+  type Location = { path: string; line: number };
+  const queries = new Map<string, Location>();
+  const cases = new Map<string, Location[]>();
+  const result = spawnSync("git", [
+    "grep", "--cached", "--no-textconv", "-znIioE",
+    String.raw`^[[:space:]]*create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+("?(public|private)"?\.)?"?[a-z_0-9]+"?[[:space:]]*\(|runCommand\([[:space:]]*["'][a-z_0-9]+["']`,
+    "--", "supabase/migrations/*.sql", "tests/*.test.ts", "tests/*.test.tsx",
+  ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (result.status !== 0 && result.status !== 1) throw new Error("Cannot inspect staged guide dispatches");
+  for (const row of result.stdout.split("\n")) {
+    const [path, number, match] = row.split("\0");
+    if (!match) continue;
+    const line = Number(number);
+    if (migrations.has(path)) {
+      const name = match.replaceAll('"', "").match(/\bfunction\s+(?:public\.)?((?:private\.)?[a-z_0-9]+)\s*\($/i)?.[1];
+      if (name) queries.set(name.toLowerCase(), { path, line });
+    } else if (blobs.has(path) && safePath(path)) {
+      const name = match.match(/["']([a-z_0-9]+)["']$/)?.[1];
+      if (!name) continue;
+      const hits = cases.get(name) ?? [];
+      if (hits.length < 2 && !hits.some(hit => hit.path === path)) hits.push({ path, line });
+      cases.set(name, hits);
+    }
+  }
+  // Only inspect selected wrappers from the regular staged migration index.
+  // A location points the reviewer to a definition, never proves the claim.
+  const sql = new Map<string, string[]>();
+  function delegates(rpc: Location) {
+    let lines = sql.get(rpc.path);
+    if (!lines) {
+      lines = execFileSync("git", ["cat-file", "blob", `:${rpc.path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
+      sql.set(rpc.path, lines);
+    }
+    const calls = new Set<string>();
+    let tag: string | undefined;
+    for (let i = rpc.line - 1; i < lines.length; i++) {
+      let text = lines[i].split("--", 1)[0];
+      if (!tag) {
+        if (i >= rpc.line && /^\s*create\b/i.test(text)) break;
+        const open = text.match(/\$\w*\$/);
+        if (!open) continue;
+        tag = open[0];
+        text = text.slice(open.index! + tag.length);
+      }
+      const end = text.indexOf(tag);
+      if (end >= 0) text = text.slice(0, end);
+      for (const match of text.matchAll(/\b(private\.[a-z_0-9]+)\s*\(/gi)) {
+        const name = match[1].toLowerCase();
+        if (queries.has(name) && !/secret|token|credential|_command_request(?:_for)?$/.test(name)) calls.add(name);
+      }
+      if (end >= 0) break;
+    }
+    return [...calls].sort((a, b) => Number(b.endsWith("_impl")) - Number(a.endsWith("_impl")))
+      .slice(0, 3).map(name => ({ name, ...queries.get(name)! }));
+  }
+  return { queries, cases, delegates };
 }
 
 // The evidence gate checks every direct match, not just the suggested tests.
@@ -43,14 +106,13 @@ function safePath(path: string): boolean {
     && !/token|secret|credential|(?:^|\/)env(?:\/|\.)|\.d\.ts$/i.test(path);
 }
 
-/** Suggest a small set of tracked tests behind pages mapped to this heading.
- * Read only the staged tree; never expose source text or follow a symlink. */
-export function guideTestHints(tests: Map<string, Set<string>>): (path: string, anchor: string) => Hint[] {
+/** Find staged tests and implementation paths behind the pages mapped to a heading. */
+export function guideSectionHints(tests: Map<string, Set<string>>): (path: string, anchor: string) => Section {
   let files: Set<string> | undefined;
   const pages = new Map<string, string[]>();
   const subpages = new Map<string, string[]>();
   const imports = new Map<string, string[]>();
-  const hints = new Map<string, Hint[]>();
+  const hints = new Map<string, Section>();
 
   function index(): Set<string> {
     if (files) return files;
@@ -73,8 +135,7 @@ export function guideTestHints(tests: Map<string, Set<string>>): (path: string, 
       const mapped = pages.get(href) ?? [];
       mapped.push(file);
       pages.set(href, mapped);
-      // A subpage can inherit a broad help link but have its own guide
-      // heading, e.g. /settings/pos inherits #settings and also has #pos.
+      // A subpage can inherit its parent's help link but have its own guide heading.
       const subpage = `${href.split("#")[0]}#${basename(route)}`;
       const matches = subpages.get(subpage) ?? [];
       matches.push(file);
@@ -114,7 +175,7 @@ export function guideTestHints(tests: Map<string, Set<string>>): (path: string, 
   }
 
   return (path, anchor) => {
-    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return [];
+    if (!/^content\/docs\/(?:staff|portal)-guide\.mdx$/.test(path) || !/^[\w-]+$/.test(anchor)) return { testHints: [], sources: [] };
     const href = `${path.slice("content".length, -4)}#${anchor}`;
     const cached = hints.get(href);
     if (cached) return cached;
@@ -149,7 +210,14 @@ export function guideTestHints(tests: Map<string, Set<string>>): (path: string, 
         if (selected.size === 8) break;
       }
     }
-    const result = [...selected.values()];
+    // A rule can govern a screen without having its own direct test.
+    const sources = new Set<string>();
+    for (const pageImports of reachable) {
+      for (const source of pageImports.keys()) {
+        if (/^(?:(?:app|components)\/.+\.tsx?|lib\/.+\.ts)$/.test(source)) sources.add(source);
+      }
+    }
+    const result = { testHints: [...selected.values()], sources: [...sources] };
     hints.set(href, result);
     return result;
   };

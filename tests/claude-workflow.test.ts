@@ -17,3 +17,7 @@ it("adds no co-author trailer to the bot's commits", () => {
   expect(JSON.parse(action.settings as string).attribution).toEqual({ commit: "", pr: "" });
   expect(action.claude_args).toContain("Never add a Co-authored-by trailer");
 });
+
+it("names its model, since the action's own default lags behind", () => {
+  expect(inputs("anthropics/claude-code-action@").claude_args).toMatch(/^--model claude-sonnet-5-6 --effort high /);
+});

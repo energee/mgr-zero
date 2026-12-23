@@ -7,7 +7,7 @@ import { additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-
 import { CellarAdditionView } from "@/components/mgr/views/cellar-addition";
 
 const base: CellarAdditionViewModel = {
-  occupancies: [{ occupancy_id: "o1", vessel_id: "v1", vessel_name: "FV2", brand_name: "Hazy IPA", batch_no: 416, bbl: 14.6 }],
+  occupancies: [{ occupancy_id: "o1", vessel_id: "v1", vessel_name: "FV2", brand_name: "Hazy IPA", batch_no: 416, bbl: 14.6, has_transfer_out: false }],
   materials: [{ id: "m1", name: "Citra", category: "hop", base_uom: "lb", lot_tracked: true }, { id: "m2", name: "Gypsum", category: "other", base_uom: "g", lot_tracked: false }],
   lotsByMaterial: { m1: [{ lot_id: "l1", lot_code: "L-0790", qty: 40, received_on: null }] },
   occupancyId: "o1", materialId: "m1", lotId: "", stage: "dry_hop", qty: "18", on: "2026-09-08", today: "2026-09-08",

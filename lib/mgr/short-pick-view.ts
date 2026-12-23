@@ -1,5 +1,6 @@
 // lib/mgr/short-pick-view.ts — view-model for one Short pick line.
 import { docNo } from "./doc-no";
+import { hasAtMostTwoDecimals } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type ShortPickViewModel = {
@@ -39,6 +40,7 @@ export function shortPickNeeds(ordered: number, counted: string, reason: string)
   const count = counted === "" ? NaN : Number(counted);
   const missing: string[] = [];
   if (!(count > 0)) missing.push("a count above zero");
+  else if (!hasAtMostTwoDecimals(count)) missing.push("a count with at most two decimal places");
   else if (count >= ordered) missing.push(`a count below the ${ordered} ordered`);
   if (!reason.trim()) missing.push("a reason");
   return submitReason(missing);

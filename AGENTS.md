@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Multi-tenant brewery operations SaaS: Next.js App Router + Supabase (Postgres,
 Auth, RLS). Pre-release: hosted Supabase and Vercel projects exist, but the
-release is not signed off (`docs/operations/release-readiness-2026-09-18.md`).
+release is not signed off (`docs/operations/pilot-gate-status.md`).
 Any deploy or hosted-infra change is ask-first (Authority below). Read this
 file, then follow the routes below just in time — don't preload everything.
 
@@ -70,10 +70,15 @@ Each one has cost a revert or a rework here before.
 15. **Don't guess between two readings.** If a request reads two ways,
     restate it in one line first. A request to explain gets an explanation,
     not a code change.
-16. **Agents and automation target `dev` only.** Start work branches from
-    `origin/dev`. Never push, merge or enable auto-merge to `main`, even with
-    an administrator's credentials. A human administrator releases `dev` to
-    `main` manually by PR. That merge deploys production.
+16. **Work PRs target `dev`. Only humans merge releases.** Start work branches
+    from `origin/dev`. On explicit user request, a local agent may open a
+    release PR from `dev` to `main` (`gh pr create --base main --head dev`)
+    and must stop there. Bots and GitHub Actions, including the `@claude`
+    workflow, still target `dev` only. Agents and automation must never
+    push to `main`, merge into `main`, or enable
+    auto-merge on a PR targeting `main`, even with administrator credentials.
+    Only a human administrator may manually merge the release PR. That merge
+    deploys production.
 17. **Don't chain a check with a commit or push.** Never put a test, lint, or
     grep in one command with `git commit` or `git push`; run checks as
     separate steps and gate on their exit codes. (Failing tests were pushed

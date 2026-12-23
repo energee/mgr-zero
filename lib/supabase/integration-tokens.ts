@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { MATERIAL_CATEGORIES } from "@/lib/mgr/enums";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
 import type { QboTokens, QboTaxInput, QboTaxDecision } from "@/lib/qbo";
+import type { QboPushResult } from "@/lib/mgr/qbo-ui";
 import type { SuggestionOutcomes, TypeSafeKeyStatus } from "@/lib/mgr/settings-view";
 
 export type IntegrationProvider = "qbo" | "square";
@@ -736,7 +737,7 @@ export async function finishQboPush(ctx: Ctx, input: {
   });
   if (error?.code === "MG409") throw new CommandError(error.message, 409, "conflict");
   if (error) throw new Error("QuickBooks push reconciliation failed");
-  return data as { pushId: string; status: "pushed" | "push_failed"; remoteId: string | null };
+  return data as QboPushResult;
 }
 
 export async function finishQboReceiptBill(ctx: Ctx, input: {

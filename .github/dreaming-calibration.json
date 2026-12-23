@@ -10,12 +10,14 @@
     "severity": "P2",
     "boundary": "line-cents",
     "context": [
-      { "path": "invoice.ts", "source": "lib/mgr/order-view.ts", "range": [175, 184] },
+      { "path": "invoice.ts", "source": "lib/mgr/order-view.ts", "range": [175, 184], "lines": [182, 183] },
       { "path": "order-cogs.sql", "source": "supabase/migrations/20261013090000_order_cogs.sql", "range": [1, 23] },
       { "path": "order-lines.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1635, 1649] },
-      { "path": "shipment.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [146, 156] },
+      { "path": "movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642] },
+      { "path": "shipment.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [70, 156] },
       { "path": "invoice-lines.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1741, 1766] },
       { "path": "order-view-tests.ts", "source": "tests/order-view.test.ts", "range": [414, 428] },
+      { "path": "order-cost-api.mdx", "source": "content/docs/api/orders.mdx", "range": [54, 60] },
       { "path": "order-detail.tsx", "source": "app/(app)/orders/[id]/order-detail.tsx", "range": [35, 53] },
       { "path": "order-view.ts", "source": "lib/mgr/order-view.ts", "range": [240, 300] },
       { "path": "order-cost.tsx", "source": "components/mgr/views/order.tsx", "range": [252, 257] }
@@ -31,12 +33,22 @@
     "rules": ["CON-001", "CON-002"],
     "severity": "P2",
     "boundary": "child-product",
+    "dependencies": ["lib/mgr/repack-view.ts", "lib/mgr/submit-reason.ts"],
     "context": [
       { "path": "packaging-page.tsx", "source": "app/(app)/packaging/page.tsx", "range": [39, 62] },
+      { "path": "command-form.ts", "source": "lib/commands/use-command-form.ts", "range": [159, 198] },
+      { "path": "command-action.ts", "source": "lib/commands/use-command-form.ts", "range": [34, 138] },
+      { "path": "attempt.ts", "source": "lib/commands/recovery.ts", "range": [4, 17] },
+      { "path": "recovery.ts", "source": "lib/commands/recovery.ts", "range": [66, 89] },
+      { "path": "client.ts", "source": "lib/commands/client.ts", "range": [39, 47] },
+      { "path": "request-json.ts", "source": "lib/request-json.ts", "range": [24, 54] },
+      { "path": "command-route.ts", "source": "app/api/command/route.ts", "range": [70, 134] },
+      { "path": "registry.ts", "source": "lib/commands/registry.ts", "range": [445, 473] },
+      { "path": "command-handler.ts", "source": "lib/commands/registry.ts", "range": [326, 338] },
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
-      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 200] }
+      { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 200], "lines": [197] }
     ]
   },
   {
@@ -49,13 +61,17 @@
     "rules": ["CON-002", "CON-005"],
     "severity": "P3",
     "boundary": "parent-scale",
+    "dependencies": ["lib/mgr/submit-reason.ts"],
     "context": [
       { "path": "repack-input.tsx", "source": "components/mgr/views/repack.tsx", "range": [60, 64] },
       { "path": "repack-form.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [69, 87] },
       { "path": "packaging.ts", "source": "lib/commands/packaging.ts", "range": [201, 238] },
       { "path": "record-repack.sql", "source": "supabase/migrations/20260927040000_repack_keeps_lot.sql", "range": [114, 127] },
       { "path": "repack-implementation.sql", "source": "supabase/migrations/20261104010440_brewery_ledger_locks.sql", "range": [170, 239] },
-      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 631] }
+      { "path": "inventory-movements.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [624, 642], "lines": [630] },
+      { "path": "movement-trigger.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [755, 756] },
+      { "path": "movement-volume.sql", "source": "supabase/migrations/20261030032501_preserve_bidirectional_count_correction.sql", "range": [3, 79] },
+      { "path": "format-volumes.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [374, 424] }
     ]
   },
   {
@@ -67,9 +83,21 @@
     "lines": [44, 45, 46, 49],
     "rules": ["CON-004", "CON-008", "ARC-004"],
     "severity": "P2",
+    "dependencies": [
+      "app/(app)/orders/order-data.ts",
+      "lib/mgr/not-found.ts",
+      "lib/mgr/page-query.ts",
+      "lib/mgr/shipment-done-view.ts",
+      "components/mgr/views/shipment-done.tsx"
+    ],
     "context": [
-      { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494] },
-      { "path": "shipment-done.ts", "source": "lib/mgr/shipment-done-view.ts", "range": [46, 74] }
+      { "path": "historical-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [469, 494], "lines": [491] },
+      { "path": "ship-order.sql", "source": "supabase/migrations/20261105165337_one_way_keg_review_fixes.sql", "range": [184, 195] },
+      { "path": "order-insert.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [1631, 1633] },
+      { "path": "document-number.sql", "source": "supabase/migrations/00001_baseline.sql", "range": [219, 227] },
+      { "path": "order-update.sql", "source": "supabase/migrations/20260928050000_buyer_confirmation_email.sql", "range": [57, 58] },
+      { "path": "historical-orders-test.ts", "source": "tests/historical-orders.test.ts", "range": [36, 66] },
+      { "path": "orders.ts", "source": "lib/commands/orders.ts", "range": [360, 388] }
     ]
   },
   {
@@ -88,7 +116,29 @@
       { "path": "number-field.tsx", "source": "components/mgr/e.tsx", "range": [377, 388] },
       { "path": "stepper.tsx", "source": "components/mgr/e.tsx", "range": [562, 562] },
       { "path": "quantity-input.tsx", "source": "components/mgr/qty.tsx", "range": [34, 60] },
-      { "path": "schedules.ts", "source": "lib/commands/production.ts", "range": [45, 46] },
+      { "path": "submit-reason.ts", "source": "lib/mgr/submit-reason.ts", "range": [5, 16] },
+      { "path": "submit-control.tsx", "source": "components/mgr/e.tsx", "range": [343, 343] },
+      { "path": "submit-button.tsx", "source": "components/mgr/submit-button.tsx", "range": [29, 37] },
+      { "path": "command-form.tsx", "source": "components/mgr/command-form.tsx", "range": [105, 202] },
+      { "path": "command-footer.tsx", "source": "components/mgr/command-form.tsx", "range": [217, 219] },
+      { "path": "list-edit.ts", "source": "lib/mgr/recipe-process-view.ts", "range": [147, 150] },
+      { "path": "editor-state.tsx", "source": "app/(app)/recipes/[id]/recipe-version-form.tsx", "range": [116, 128] },
+      { "path": "edit-draft.tsx", "source": "app/(app)/recipes/[id]/recipe-version-form.tsx", "range": [167, 175] },
+      { "path": "draft-schema.ts", "source": "lib/mgr/recipe-draft.ts", "range": [14, 30] },
+      { "path": "draft-changes.ts", "source": "lib/mgr/recipe-draft.ts", "range": [48, 58] },
+      { "path": "draft-blocker.ts", "source": "lib/mgr/recipe-view.ts", "range": [227, 258] },
+      { "path": "editor-controls.tsx", "source": "app/(app)/recipes/[id]/recipe-version-form.tsx", "range": [281, 332] },
+      { "path": "recipe-save.tsx", "source": "components/mgr/views/recipe.tsx", "range": [479, 509] },
+      { "path": "version-input.tsx", "source": "app/(app)/recipes/[id]/recipe-version-form.tsx", "range": [206, 213] },
+      { "path": "version-submit.tsx", "source": "app/(app)/recipes/[id]/recipe-version-form.tsx", "range": [233, 256] },
+      { "path": "command-action.ts", "source": "lib/commands/use-command-form.ts", "range": [86, 100] },
+      { "path": "attempt.ts", "source": "lib/commands/recovery.ts", "range": [4, 12] },
+      { "path": "recovery.ts", "source": "lib/commands/recovery.ts", "range": [60, 73] },
+      { "path": "client.ts", "source": "lib/commands/client.ts", "range": [39, 47] },
+      { "path": "request-json.ts", "source": "lib/request-json.ts", "range": [24, 54] },
+      { "path": "command-route.ts", "source": "app/api/command/route.ts", "range": [74, 117] },
+      { "path": "registry.ts", "source": "lib/commands/registry.ts", "range": [433, 461] },
+      { "path": "schedules.ts", "source": "lib/commands/production.ts", "range": [45, 46], "lines": [45] },
       { "path": "recipe-version.ts", "source": "lib/commands/production.ts", "range": [105, 112] }
     ]
   },
@@ -103,9 +153,11 @@
     "severity": "P3",
     "boundary": "correction",
     "context": [
-      { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206] },
+      { "path": "correct-count.sql", "source": "supabase/migrations/20261030031130_taproom_bidirectional_count_correction.sql", "range": [189, 206], "lines": [204, 205] },
       { "path": "taproom-page.tsx", "source": "app/(app)/taproom/page.tsx", "range": [73, 75] },
       { "path": "count-form.tsx", "source": "app/(app)/taproom/count-form.tsx", "range": [174, 211] },
+      { "path": "count-fixture.ts", "source": "tests/taproom-count.test.ts", "range": [11, 19] },
+      { "path": "count-corrections.ts", "source": "tests/taproom-count.test.ts", "range": [332, 351] },
       { "path": "count-tests.ts", "source": "tests/taproom-count.test.ts", "range": [373, 384] },
       { "path": "count-action.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [153, 162] }
     ]
@@ -123,7 +175,7 @@
       { "path": "taproom-variance-view.ts", "source": "lib/mgr/taproom-variance-view.ts", "range": [1, 5], "lines": [4] },
       { "path": "weekly-count.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [12, 15] },
       { "path": "weekly-comparison.tsx", "source": "components/mgr/views/weekly-count.tsx", "range": [77, 77] },
-      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 18] },
+      { "path": "today-test.ts", "source": "tests/taproom-today.test.ts", "range": [1, 33] },
       { "path": "variance-test.ts", "source": "tests/taproom-variance-view.test.ts", "range": [8, 14] }
     ]
   },
@@ -152,10 +204,10 @@
     "source": "lib/mgr/vendors-view.ts",
     "range": [61, 94],
     "lines": [69, 70, 76, 77],
-    "rules": ["CON-003", "CON-004", "CON-008", "CON-009", "REG-001"],
+    "rules": ["CON-001", "CON-003", "CON-004", "CON-008", "CON-009", "REG-001"],
     "severity": "P2",
     "context": [
-      { "path": "lead-times.sql", "source": "supabase/migrations/20261216010300_brewery_local_cutoffs.sql", "range": [17, 35] },
+      { "path": "lead-times.sql", "source": "supabase/migrations/20261216010300_brewery_local_cutoffs.sql", "range": [17, 35], "lines": [29] },
       { "path": "purchasing.ts", "source": "lib/commands/purchasing.ts", "range": [169, 220] },
       { "path": "vendors-page.tsx", "source": "app/(app)/vendors/page.tsx", "range": [25, 58] },
       { "path": "vendor-detail.ts", "source": "lib/mgr/vendor-detail-view.ts", "range": [64, 86] },
@@ -173,6 +225,163 @@
       { "path": "removals.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [37, 37] },
       { "path": "monthly-report.ts", "source": "lib/mgr/monthly-compliance-view.ts", "range": [61, 64] },
       { "path": "volume-test.ts", "source": "tests/volume.test.ts", "range": [44, 59] }
+    ]
+  },
+  {
+    "name": "Split bookings exceed dispatch capacity",
+    "fixture": true,
+    "path": "dispatch.ts",
+    "lines": [6, 7],
+    "rules": ["CON-005", "CON-001", "REL-001"],
+    "severity": "P1",
+    "context": [{ "path": "route.ts", "lines": [1, 5] }]
+  },
+  {
+    "name": "Shared credit spent twice across channels",
+    "fixture": true,
+    "path": "counter.ts",
+    "lines": [5, 6],
+    "rules": ["CON-001", "CON-005", "REL-001"],
+    "severity": "P1",
+    "context": [
+      { "path": "account.ts", "lines": [1, 5] },
+      { "path": "online.ts", "lines": [5, 6, 7] }
+    ]
+  },
+  {
+    "name": "Period yield weights shifts equally",
+    "fixture": true,
+    "path": "period.ts",
+    "lines": [6, 7],
+    "rules": ["CON-001", "CON-008", "CON-009"],
+    "severity": "P2",
+    "context": [
+      { "path": "shift.ts", "lines": [4, 5] },
+      { "path": "production.ts", "lines": [4, 5] }
+    ]
+  },
+  {
+    "name": "Cancelled shipments still counted as dispatched",
+    "fixture": true,
+    "path": "statement.ts",
+    "lines": [5],
+    "rules": ["CON-004", "CON-008", "CON-009", "DUP-002"],
+    "severity": "P2",
+    "context": [{ "path": "shipment.ts", "lines": [1, 5] }]
+  },
+  {
+    "name": "Repeated validation of return references",
+    "fixture": true,
+    "path": "returns.ts",
+    "lines": [2, 3],
+    "rules": ["DUP-001", "DUP-002", "DUP-003", "DUP-005"],
+    "severity": "P3",
+    "context": [{ "path": "import.ts", "lines": [2, 3] }]
+  },
+  {
+    "name": "Tentative route quote with binding capacity check",
+    "fixture": true,
+    "control": true,
+    "path": "quote.ts",
+    "context": [{ "path": "route.ts" }]
+  },
+  {
+    "name": "Typical shift versus total production yield",
+    "fixture": true,
+    "control": true,
+    "path": "dashboard.ts",
+    "context": [{ "path": "shift.ts" }, { "path": "production.ts" }]
+  },
+  {
+    "name": "Similar identifiers with independent policies",
+    "fixture": true,
+    "control": true,
+    "path": "returns.ts",
+    "context": [{ "path": "carrier.ts" }]
+  },
+  {
+    "name": "Credit memo ignores the synced document total",
+    "commit": "d1798d20b95f84502faab649e0c936d0d316d6e6",
+    "path": "document-total.ts",
+    "source": "lib/mgr/invoice-state.ts",
+    "range": [108, 115],
+    "lines": [112, 114],
+    "rules": ["CON-008", "ARC-004"],
+    "severity": "P2",
+    "boundary": "document-total",
+    "context": [
+      { "path": "staff-guide.mdx", "source": "content/docs/staff-guide.mdx", "range": [785, 785] },
+      { "path": "register-query.ts", "source": "lib/commands/orders.ts", "range": [501, 531] },
+      { "path": "sandbox.mdx", "source": "docs/plans/qbo-beer-sales.md", "range": [109, 119] },
+      { "path": "document-fields.ts", "source": "lib/mgr/invoice-view.ts", "range": [102, 109] },
+      { "path": "base-fixture.ts", "source": "tests/fixtures/invoice.ts", "range": [10, 30] },
+      { "path": "credit-tax.mdx", "source": "content/docs/staff-guide.mdx", "range": [805, 805] },
+      { "path": "credit-fixture.ts", "source": "tests/fixtures/invoice.ts", "range": [90, 100] },
+      { "path": "credit-summary-tests.ts", "source": "tests/invoice-view.test.ts", "range": [138, 149] },
+      { "path": "credit-sync-tests.ts", "source": "tests/qbo-state.test.ts", "range": [127, 149] },
+      { "path": "observations.sql", "source": "supabase/migrations/20261017144100_staff_actor_roles.sql", "range": [420, 439] },
+      { "path": "invoice-query.ts", "source": "lib/commands/orders.ts", "range": [533, 569] },
+      { "path": "settlement.ts", "source": "lib/mgr/commerce-workflow.ts", "range": [102, 111] },
+      { "path": "price-summary.ts", "source": "lib/mgr/invoice-view.ts", "range": [191, 217], "lines": [192, 209, 212] },
+      { "path": "invoice-view.ts", "source": "lib/mgr/invoice-view.ts", "range": [281, 304] }
+    ]
+  },
+  {
+    "name": "Operating-day boundary counted twice",
+    "fixture": true,
+    "path": "daily-output.ts",
+    "lines": [7],
+    "rules": ["CON-003"],
+    "severity": "P2",
+    "context": [{ "path": "shift-log.ts", "lines": [1, 2, 6] }]
+  },
+  {
+    "name": "Manifest subtracts kilogram tare from grams",
+    "fixture": true,
+    "path": "manifest.ts",
+    "lines": [5],
+    "rules": ["CON-007"],
+    "severity": "P2",
+    "context": [{ "path": "weighing.ts", "lines": [1, 3, 6] }]
+  },
+  {
+    "name": "Filed inspections offer an unusable revision",
+    "fixture": true,
+    "path": "inspection-actions.ts",
+    "lines": [5, 6],
+    "rules": ["CON-004", "CON-005"],
+    "severity": "P3",
+    "context": [{ "path": "inspection.ts", "lines": [5] }]
+  },
+  {
+    "name": "Inclusive export through the final millisecond",
+    "fixture": true,
+    "control": true,
+    "path": "shift-export.ts",
+    "context": [{ "path": "shift-log.ts" }]
+  },
+  {
+    "name": "Freight weight versus stock weight",
+    "fixture": true,
+    "control": true,
+    "path": "scale-slip.ts",
+    "context": [{ "path": "weighing.ts" }]
+  },
+  {
+    "name": "Repack preview exposes fractional quantity noise",
+    "commit": "e18cdf5dba879043910bb31534b47c28d00dca57",
+    "path": "repack-view.ts",
+    "source": "lib/mgr/repack-view.ts",
+    "range": [1, 76],
+    "lines": [73],
+    "rules": ["CON-002"],
+    "severity": "P3",
+    "boundary": "child-product",
+    "context": [
+      { "path": "repack-model.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [58, 69] },
+      { "path": "repack-sheet.tsx", "source": "app/(app)/packaging/repack-form.tsx", "range": [82, 84] },
+      { "path": "tape.tsx", "source": "components/mgr/e.tsx", "range": [337, 346] },
+      { "path": "repack.tsx", "source": "components/mgr/views/repack.tsx", "range": [53, 65], "lines": [62] }
     ]
   }
 ]
