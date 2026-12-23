@@ -8,6 +8,7 @@ import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { PAYMENT_METHODS } from "@/lib/mgr/enums";
 import { commerceWorkflow } from "@/lib/mgr/commerce-workflow";
+import { toInvoiceListRow, type InvoiceListRecord } from "@/lib/mgr/invoices-view";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "@/lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps, type PortalInvoicesSnapshot } from "@/lib/mgr/portal-invoices-view";
 import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/portal-order-view";
@@ -726,9 +727,11 @@ describe("record_invoice_payment and void_invoice_payment commands", () => {
 });
 
 describe("list_invoices and get_invoice carry the ledger", () => {
-  type ListRow = { id: string; local_paid_cents: number; has_pending_qbo_push: boolean; was_pushed_to_qbo: boolean };
-  const listRow = async (f: Fixture, ctx: Ctx = f.sales) =>
-    ((await runCommand("list_invoices", {}, ctx)) as { rows: ListRow[] }).rows.find(row => row.id === f.invoiceId)!;
+  const listRow = async (f: Fixture, ctx: Ctx = f.sales) => {
+    // The command registry erases the register's row type.
+    const page = await runCommand("list_invoices", {}, ctx) as { rows: InvoiceListRecord[] };
+    return page.rows.find(row => row.id === f.invoiceId)!;
+  };
   const detail = async (f: Fixture, ctx: Ctx = f.sales) => (await runCommand("get_invoice", { invoiceId: f.invoiceId }, ctx)) as
     { invoice: Record<string, unknown>; lines: { skus: Record<string, unknown> }[]; payments: unknown[]; localPaidCents: number; hasPendingPush: boolean; wasPushedToQbo: boolean };
 
@@ -786,6 +789,17 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     const others = await ins("invoices", { brewery_id: f.breweryId, customer_id: otherCustomer, kind: "invoice" });
     pay({ ...f, invoiceId: others.id }, 1000, "other");
     expect(await method()).toBe("ach");
+  });
+
+  it("keeps a mixed settlement closed after a company switch removes its cash breakdown (Q4)", async () => {
+    const f = await localInvoice({ paid_at: "2026-10-20T12:00:00Z", qbo_balance_cents: 0, qbo_cash_collected_cents: 4800 });
+    await pushOf(f, "pushed");
+    const row = async () => toInvoiceListRow(await listRow(f), ["sales"], true, "UTC");
+    expect((await row()).payment).toBe("Settled / $48.00 cash received");
+    await changeRealm(f);
+    expect(await row()).toMatchObject({
+      payment: "Paid", balance: { cents: null, value: null }, overdue: false, paymentBalanceCents: null,
+    });
   });
 
   it("reports a pending push, and a push to a previous QuickBooks company", async () => {
