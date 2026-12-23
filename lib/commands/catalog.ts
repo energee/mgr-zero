@@ -59,7 +59,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_sku", description: "Edit a SKU's active state, optional UPC, keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
+  name: "update_sku", description: "Edit a SKU's active state, UPC (omit to keep, blank to clear), keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
   compensation: "Reverse with update_sku and the previous values.",
   input: z.object({
     skuId: z.string().uuid(), active: z.boolean(), upc: upc.optional(), kegPoolId: z.string().uuid().nullable().optional(),
@@ -68,7 +68,9 @@ defineCommand({
   }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_sku", {
-    p_brewery: ctx.breweryId, p_id: i.skuId, p_active: i.active, p_upc: i.upc || null, p_request_id: execution.requestId, p_keg_pool: i.kegPoolId ?? null, p_clear_keg_pool: i.kegPoolId === null,
+    p_brewery: ctx.breweryId, p_id: i.skuId, p_active: i.active, p_request_id: execution.requestId,
+    p_upc: i.upc || null, p_keep_upc: i.upc === undefined,
+    p_keg_pool: i.kegPoolId ?? null, p_clear_keg_pool: i.kegPoolId === null,
     p_batch_share: i.batchShare ?? null, p_clear_batch_share: i.batchShare === null, p_portal_from_stock: i.portalFromStock ?? null,
   })),
 });

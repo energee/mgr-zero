@@ -1189,6 +1189,8 @@ Each pool row shows the kegs each bin holds per size, so 36 in the taproom and 4
 
 ### Customer keg balance
 
+Admin and Warehouse staff can open **Customer keg balance** from the customer's **Customer activity** section.
+
 **Customer keg balance** lists, for one customer, the kegs out per pool and size and the deposit held for them: deposits invoiced less deposits refunded on credit memos (zero when no deposit was ever invoiced). An invoice or credit memo that is **Written off**, or voided or deleted in QuickBooks, no longer counts, and neither does a refund of a deposit whose invoice no longer counts. Kegs out is shipped minus returned minus lost. Refunding a deposit can check in empty kegs in the same step. A refund without check-in and a separate physical return can still disagree. Once a deposit on a row has been refunded, the row is flagged when the kegs on deposit differ from the kegs out plus the kegs lost at that customer, and reads, for example, **4 out · 3 on deposit**. A lost keg keeps its deposit, so it is not a mismatch. Shipping charges the deposit and posts its **Shipped** event. A row with no refund is never flagged as a deposit mismatch. A deposit still held with no keg out is listed too. Record the missing keg event in Keg fleet, or refund the deposit with **Return** on the invoice that charged it, and the flag clears. It shows **No kegs currently out** once everything is back, without the note about returns.
 
 You can still review a customer’s balance for a keg pool that is out of service. You cannot record a shell return against that pool. Put the pool back in service on Keg fleet before recording the return.

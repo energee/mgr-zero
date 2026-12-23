@@ -6590,7 +6590,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_orders_close_on": string,"p_qty": number,"p_release": string,"p_request_id": string,"p_wholesale_bbl"?: number }; Returns: Json
                            },
 "update_sku":
-{ Args: { "p_active": boolean,"p_batch_share"?: number,"p_brewery": string,"p_clear_batch_share"?: boolean,"p_clear_keg_pool"?: boolean,"p_id": string,"p_keg_pool"?: string,"p_portal_from_stock"?: boolean,"p_request_id": string,"p_upc": string }; Returns: Json
+{ Args: { "p_active": boolean,"p_batch_share"?: number,"p_brewery": string,"p_clear_batch_share"?: boolean,"p_clear_keg_pool"?: boolean,"p_id": string,"p_keep_upc"?: boolean,"p_keg_pool"?: string,"p_portal_from_stock"?: boolean,"p_request_id": string,"p_upc": string }; Returns: Json
                            },
 "update_staff_role":
 { Args: { "p_brewery": string,"p_request_id": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_user": string }; Returns: Json
