@@ -11,16 +11,17 @@ import { featureRequest, fileFeatureRequest } from "./feature-requests";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { operationsFor } from "./operations";
 import { runSlackClaude } from "./slack-claude";
-import { slackAgentToken } from "./slack-grant";
+import { slackAgentToken, slackGrantConfig, type SlackGrantConfig } from "./slack-grant";
 import { slackRoutineConfig, type SlackRoutineConfig } from "./slack-routine";
 
 const operation = z.strictObject({ name: z.string(), input: z.record(z.string(), z.unknown()).optional() });
 
 export async function processSlackThread(thread?: string) {
-  const { SLACK_MGR_BREWERY_ID: breweryId, ANTHROPIC_API_KEY: apiKey, SLACK_AGENT_CLIENT_ID: clientId } = process.env;
+  const breweryId = process.env.SLACK_MGR_BREWERY_ID;
   const routine = slackRoutineConfig();
-  if (!breweryId || !mgrBotConfig(breweryId)?.agentConfigured || routine === null) return;
-  if (routine === undefined && (!apiKey || !clientId)) return;
+  if (!breweryId || !mgrBotConfig(breweryId) || routine === null) return;
+  const grant = routine ? undefined : slackGrantConfig();
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   // A follow-up's own wakeup may have lost the claim to an active run.
   // Drain ready batches until another 110s run would risk the route deadline
   // (300s including debounce for Slack, 240s for recovery).
@@ -38,9 +39,10 @@ export async function processSlackThread(thread?: string) {
       const accepted = await processRoutineBatch(routine, claim.id);
       if (thread || !accepted) return;
     } else {
+      if (!grant || !apiKey) return;
       const run = await claimSlackRun(breweryId, thread);
       if (!run) return;
-      await processBatch(breweryId, clientId!, apiKey!, run);
+      await processBatch(breweryId, grant, apiKey, run);
     }
   }
 }
@@ -86,7 +88,7 @@ async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
   return Boolean(await recordSlackRun(runId, { httpStatus, receipt: "missing_session_id" }));
 }
 
-async function processBatch(breweryId: string, clientId: string, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
+async function processBatch(breweryId: string, grant: SlackGrantConfig, apiKey: string, run: NonNullable<RpcResults["claim_slack_run"]>) {
   const signal = AbortSignal.timeout(110_000);
   let indicator: typeof run.indicator;
   const audit = async (entry?: Record<string, unknown>) => {
@@ -94,10 +96,10 @@ async function processBatch(breweryId: string, clientId: string, apiKey: string,
     if (!await recordSlackRun(run.id, entry)) throw new Error("Slack run cancelled");
   };
   try {
-    const ctx = await buildContextFromBearer(breweryId, await slackAgentToken(breweryId));
-    if (!ctx.breweryId || ctx.agent?.clientId !== clientId) throw new Error("Wrong Slack agent grant");
+    const ctx = await buildContextFromBearer(breweryId, await slackAgentToken(breweryId, grant));
+    if (!ctx.breweryId || ctx.agent?.clientId !== grant.clientId) throw new Error("Wrong Slack agent grant");
     requireSlackAgent(ctx);
-    await audit({ actorId: ctx.userId, clientId });
+    await audit({ actorId: ctx.userId, clientId: grant.clientId });
     // Like the routine's batch read, status is not an additional agent tool call.
     if (run.indicator) {
       indicator = run.indicator;
