@@ -28,7 +28,7 @@ describe("Work task layout (#1259)", () => {
   it.each(["Pick", "Replenishment"])("uses the sidebar heading, Work back link, and selected navigation on %s", (title) => {
     const workHrefs = workHrefsFor(["warehouse"]);
     const view = title === "Pick"
-      ? createElement(PickSheetView, { model: toPickSheetViewProps({ orders: [] }), backHref: "/work", workHrefs, filters: null })
+      ? createElement(PickSheetView, { model: toPickSheetViewProps({ orders: [] }, ["warehouse"]), backHref: "/work", workHrefs, filters: null })
       : createElement(ReplenishmentView, { model: replenishment, fromLocationId: "", qtys: {}, workHrefs });
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
