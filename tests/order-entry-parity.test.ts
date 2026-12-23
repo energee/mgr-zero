@@ -2,6 +2,7 @@ import { assert } from "vitest";
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import { Select, SelectItem } from "@/components/ui/select";
 import { ShipToView } from "@/components/mgr/views/ship-to";
@@ -13,6 +14,7 @@ import { toPickViewProps } from "@/lib/mgr/pick-view";
 import { toShortPickViewProps } from "@/lib/mgr/short-pick-view";
 import { orderPick, orderShortPick } from "./fixtures/order-sheets";
 import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
+import { editDraftOrder } from "./fixtures/edit-draft-order";
 import { newOrderDraft } from "./fixtures/orders";
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown> & { children?: ReactNode }>[] {
@@ -92,8 +94,8 @@ describe("shared order-entry controls", () => {
     const field = (label: string) => nodes.find(element => element.props["aria-label"] === label)!;
     const stateField = nodes.find(element => element.type === UsStateField)!;
     expect(stateField.props.controls).toMatchObject({ onChange: state, required: true });
-    expect(field("Address 2 (optional)").props.required).toBe(false);
-    invoke(field("Address 2 (optional)"), "onChange", { target: { value: "" } });
+    expect(field("Address 2 · optional").props.required).toBe(false);
+    invoke(field("Address 2 · optional"), "onChange", { target: { value: "" } });
     expect(address2).toHaveBeenCalledWith("");
     invoke(field("Default ship-to"), "onCheckedChange", false);
     expect(isDefault).toHaveBeenCalledWith(false);
@@ -123,6 +125,32 @@ describe("staff order entry hierarchy", () => {
     const html = renderToStaticMarkup(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), po: "PO-572" } }));
     expect(html).toMatch(/<details open=""><summary[^>]*>Customer PO and note/);
     expect(html).toContain("PO-572");
+  });
+});
+
+describe("Edit draft reads like New order", () => {
+  const render = (patch: Partial<typeof editDraftOrder> = {}, busy = false) =>
+    renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, today: "2026-10-12", ...patch }, busy }));
+
+  it("uses New order's headings, order and date label", () => {
+    const order = [">Ship-to<", ">Beer<", ">Fulfillment<", ">Pickup<", ">Requested ship date<", ">Customer PO<"];
+    const at = order.map(text => render().indexOf(text));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("warns about a past ship date and still saves", () => {
+    const past = render({ requestedShipDate: "2026-10-05" });
+    expect(past).toContain("This requested ship date is in the past for your brewery. You can still save the order.");
+    expect(past).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+    expect(render()).not.toContain("in the past");
+  });
+
+  it("pins Save draft, says beside it what is still needed, and shows the shared busy label", () => {
+    expect(render()).toMatch(/data-pin="true"[\s\S]*>Save draft</);
+    expect(render({ shipTos: [] })).toContain("Still needed: a ship-to.");
+    expect(render({ lines: [{ skuId: "", qty: "" }] })).toMatch(/Still needed: an available SKU[^<]*on each line\./);
+    expect(render({}, true)).toMatch(/<button[^>]*type="submit"[^>]*>Saving…</);
   });
 });
 

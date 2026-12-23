@@ -658,7 +658,7 @@ describe("SKU view", () => {
     expect(html).toMatch(/>Save SKU</);
     expect(html).toMatch(/Active/);
     expect(html).toContain("00810123450127");
-    expect(html).toMatch(/UPC \(optional\)/);
+    expect(html).toContain("UPC · optional");
     expect(html).toMatch(/aria-label="Format"/);
     expect(html).not.toMatch(/→/);
   });

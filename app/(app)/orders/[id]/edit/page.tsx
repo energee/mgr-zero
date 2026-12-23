@@ -7,6 +7,7 @@ import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { getOrderPageData } from "../../order-data";
 import { toSkuOptions } from "@/lib/order-form-rules";
 import { docNo } from "@/lib/mgr/doc-no";
+import { breweryDate } from "@/lib/date-format";
 import { EditDraftForm } from "../edit-draft-form";
 import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
@@ -31,7 +32,7 @@ type Sku = { id: string; name: string; brands: { name: string; alias: string | n
 
 export default async function EditDraftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, snapshot } = await getEditPageData(id);
+  const { brewery, ctx, snapshot } = await getEditPageData(id);
   const { order, lines } = snapshot as { order: Draft; lines: Line[] };
   const away = stepRedirect("update_draft_order", order);
   if (away) redirect(away);
@@ -40,6 +41,6 @@ export default async function EditDraftPage({ params }: { params: Promise<{ id: 
   const skus = toSkuOptions(skuRows);
   return <EditDraftForm orderId={order.id} model={{ title: docNo("ORD", order.order_no, "Order"), kind: order.kind,
     customer: order.customers?.name ?? "Taproom transfer", shipToId: order.ship_to_id ?? "", shipTos: customer?.shipTos ?? [],
-    requestedShipDate: order.requested_ship_date ?? "", poNumber: order.po_number ?? "", pickup: order.pickup, skus,
+    requestedShipDate: order.requested_ship_date ?? "", today: breweryDate(brewery.timeZone), poNumber: order.po_number ?? "", pickup: order.pickup, skus,
     lines: lines.map(line => ({ skuId: line.sku_id, qty: String(line.qty_ordered) })), backHref: `/orders/${order.id}` }} />;
 }
