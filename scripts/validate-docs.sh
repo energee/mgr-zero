@@ -15,6 +15,26 @@ case "$writer" in
   *) exit 1 ;;
 esac
 
+stage_proposal() {
+  git add -A
+  # On PR events claude-code-action refreshes these paths from origin/dev,
+  # which can advance after checkout or between the draft and a repair.
+  local config=(.claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky)
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --cached --quiet HEAD -- "${config[@]}"; then
+    git diff --cached --quiet refs/remotes/origin/dev -- "${config[@]}" || {
+      echo 'Agent configuration differs from the trusted dev restoration.' >&2
+      exit 1
+    }
+    # Leave the action's trusted working files in place, never in the patch.
+    git reset -q HEAD -- "${config[@]}"
+  fi
+}
+
+if [ "$attempt" = stage ]; then
+  stage_proposal
+  exit 0
+fi
+
 if [ "$attempt" = 0 ]; then
   git diff --cached --no-renames --name-only "$baseline" > "$paths"
 else
@@ -22,7 +42,7 @@ else
   # edits from another author are not an invitation to edit their files.
   rm -f "$feedback"
   before=$(git write-tree)
-  git add -A
+  stage_proposal
   git diff --cached --no-renames --name-only "$before" > "$RUNNER_TEMP/repair-paths"
   if [ "$writer" = guides ] && [ ! -s "$RUNNER_TEMP/repair-paths" ]; then
     echo 'Guide repair made no changes. No patch published.' >&2

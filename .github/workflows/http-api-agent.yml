@@ -124,7 +124,8 @@ jobs:
             echo "findings=true" >> "$GITHUB_OUTPUT"
           fi
           rm -f .api-agent-findings.jsonl
-          git add -A
+          git show HEAD:scripts/validate-docs.sh > "$RUNNER_TEMP/validate-docs.sh"
+          bash "$RUNNER_TEMP/validate-docs.sh" api stage
           changed=$(git diff --cached --no-renames --name-only "${BASELINE:-HEAD}")
           if [ -z "$changed" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -136,7 +137,6 @@ jobs:
             echo "$changed"
             exit 1
           fi
-          cp scripts/validate-docs.sh "$RUNNER_TEMP/validate-docs.sh"
           bash "$RUNNER_TEMP/validate-docs.sh" api 0
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
