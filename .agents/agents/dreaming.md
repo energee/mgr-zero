@@ -93,6 +93,8 @@ together:
   citing the file; MEMORY.md stays a ledger of decisions, not a changelog.
 - Look past the window too: an older spec, plan, or runbook that no agent doc
   links to is missed documentation. Link it the same way.
+- A plan in `docs/plans/` needs no link of its own: the `AGENTS.md` plan row
+  covers the whole folder. Do not list plan names there.
 - A file whose first line says it is generated needs no link and no report.
 
 Specs and plans stay read-only (Flag, never fix). Where two of them say the
