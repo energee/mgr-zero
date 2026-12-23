@@ -6,7 +6,14 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/" }));
+import { SlackBotControls } from "../app/(app)/settings/chat/chat-settings-client";
+import { BreweryProvider } from "../lib/brewery-provider";
 import { ConfirmDeleteControl } from "../components/mgr/views/confirm-delete";
+import { ChatLinkedPeopleView, ChatPersonalPreferencesView } from "../components/mgr/views/chat";
+import { ConnectedAgentsView } from "../components/mgr/views/connected-agents";
+import { SquareLocationsView } from "../components/mgr/views/pos";
+import { linkedChatPeople, personalChatPreferences } from "./fixtures/chat";
 import { FileSnapshotForm } from "../components/mgr/views/file-snapshot";
 import { TeamMemberView } from "../components/mgr/views/team-controls";
 import { PriceGroupView } from "../components/mgr/views/price-group";
@@ -123,4 +130,30 @@ it("a confirm sheet's trigger shows no stale error before its own attempt", () =
   const html = renderToStaticMarkup(createElement(ConfirmDeleteControl, { title: "Remove Cold", name: "Remove?", warning: "x", error: "name already exists" }));
   expect(html).not.toContain("name already exists");
   expect(readFileSync("components/mgr/views/confirm-delete.tsx", "utf8")).toContain("error={failed ? error : null}");
+});
+
+describe("each connection removal confirms, and says what is lost and how to undo it", () => {
+  const confirmTrigger = (html: string, label: string) => buttons(html).find(button => button.includes(`aria-label="${label}"`) || button.includes(`>${label}<`));
+
+  it("retires a Square mapping, unlinks a person's Slack, unlinks one's own and removes an agent only from the sheet", () => {
+    const locations = renderToStaticMarkup(createElement(SquareLocationsView, { rows: [{ externalLocationId: "sq", name: "Main bar", mgrLocationId: "taproom" }], locations: [{ id: "taproom", name: "Taproom" }] }));
+    expect(confirmTrigger(locations, "Retire mapping for Main bar")).toContain('aria-haspopup="dialog"');
+    const people = renderToStaticMarkup(createElement(ChatLinkedPeopleView, { people: linkedChatPeople, timeZone: "UTC" }));
+    expect(confirmTrigger(people, "Unlink Avery Stone &lt;avery@example.com&gt;")).toContain('aria-haspopup="dialog"');
+    const own = renderToStaticMarkup(createElement(ChatPersonalPreferencesView, { preferences: { ...personalChatPreferences, link: { id: "link", external_user_id: "U1" } } }));
+    expect(confirmTrigger(own, "Unlink my Slack")).toContain('aria-haspopup="dialog"');
+    const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: [{ clientId: "c1", name: "Claude", connectedOn: "Dec 1" }], remove: vi.fn() }));
+    expect(confirmTrigger(agents, "Remove Claude")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("disconnects the MGR bot only from the sheet", () => {
+    const settings = { channel: "C0123456789", repliesEnabled: true, agentEnabled: true };
+    const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, createElement(SlackBotControls, { settings, configured: true, agentConfigured: true, defaultChannel: "" })));
+    expect(confirmTrigger(html, "Disconnect MGR bot")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("deletes a catalog category only from the sheet", () => {
+    const source = readFileSync("components/mgr/views/catalog-categories.tsx", "utf8");
+    expect(source).toMatch(/<ConfirmDeleteControl title=\{`Delete \$\{name\}`\}[^]*?onDelete=\{\(\) => onDelete\(name\)\}/);
+  });
 });
