@@ -181,6 +181,8 @@ describe("per-form reasons", () => {
   it("a replenishment order needs a source location and a positive line", () => {
     expect(replenishReason("", [])).toBe("Still needed: a location to send from and a transfer quantity above zero.");
     expect(replenishReason("w", [{ skuId: "s", qty: 1 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1.25 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1 }, { skuId: "t", qty: 1.234 }])).toBe("Still needed: transfer quantities with at most two decimal places.");
   });
 
   it("Save vessel needs a name and a capacity above zero (#1116)", () => {
