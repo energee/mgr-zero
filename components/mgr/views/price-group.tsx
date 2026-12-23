@@ -5,7 +5,7 @@ import { E } from "@/components/mgr/e";
 import { FieldDescription } from "@/components/ui/field";
 import { priceGroupFieldErrors, type PriceGroupViewModel } from "@/lib/mgr/price-group-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
-import { ConfirmDeleteControl } from "./confirm-delete";
+import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 
 export type { PriceGroupViewModel };
 
@@ -27,8 +27,8 @@ export function DeletePriceGroupControl({ group, ...rest }: ConfirmProps & { gro
 
 type Controls = Partial<Record<"name" | "position" | "costCeiling", (value: string) => void>>;
 
-export function PriceGroupView({ model, controls = {}, validationAttempted = false, back, messages, footer, addPour, renderPour, renderBarcode, nameError }: {
-  model: PriceGroupViewModel; controls?: Controls; validationAttempted?: boolean; back?: ReactNode; messages?: ReactNode; footer?: ReactNode; addPour?: ReactNode;
+export function PriceGroupView({ model, controls = {}, validationAttempted = false, back, messages, footer, remove, addPour, renderPour, renderBarcode, nameError }: {
+  model: PriceGroupViewModel; controls?: Controls; validationAttempted?: boolean; back?: ReactNode; messages?: ReactNode; footer?: ReactNode; remove?: ReactNode; addPour?: ReactNode;
   /** Live: the save's refusal of the name, such as a duplicate. */
   nameError?: string;
   renderPour?: (pour: { id: string; name: string; ounces: string }) => ReactNode;
@@ -79,7 +79,8 @@ export function PriceGroupView({ model, controls = {}, validationAttempted = fal
         </>
       )}
       {messages}
-      {footer !== undefined ? footer : E.row("Remove price group", model.removeDetail ?? "", <DeletePriceGroupControl group={model.name} />, "w")}
+      {footer}
+      {remove && <DeleteSection title="Delete price group" rule="Only a group with no brands, prices or pours can be deleted.">{remove}</DeleteSection>}
     </>
   );
 }

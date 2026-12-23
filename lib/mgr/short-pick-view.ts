@@ -1,6 +1,6 @@
 // lib/mgr/short-pick-view.ts — view-model for one Short pick line.
 import { docNo } from "./doc-no";
-import { hasAtMostTwoDecimals } from "./quantity-input";
+import { fromTicks, hasAtMostTwoDecimals, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type ShortPickViewModel = {
@@ -51,7 +51,7 @@ export function toShortPickViewProps({ order, line, locations }: ShortPickSnapsh
   const name = line.skus?.name ?? "Line";
   const ordered = Number(line.qty_ordered);
   const counted = Number(line.qty_picked ?? 0);
-  const missing = Math.max(0, ordered - counted);
+  const missing = Math.max(0, fromTicks(toTicks(ordered) - toTicks(counted)));
   const loc = locations.find((l) => l.id === order.from_location_id)?.name ?? "—";
   const who = order.customers?.name ?? "Taproom transfer";
   return {

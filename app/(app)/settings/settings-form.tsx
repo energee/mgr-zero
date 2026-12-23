@@ -20,7 +20,6 @@ export function SettingsForm({ brewery, vendors, hasFiledReports = false }: { br
     onSave={(v) => {
       if (action.busy || brewerySettingsReason(v, initial)) return;
       const defaults = breweryOperatingDefaultsCommand(v);
-      if (!defaults.valid) return;
       // The books-opened date (frozen after any filed snapshot) has its own command,
       // so it runs only when changed, after the basics save. The label fields ride
       // with the operating defaults, also only when one of them changed.

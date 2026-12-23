@@ -123,7 +123,7 @@ export function RecipeNumbersSheet({ values, onChange, suggestions, batchOnly, t
 export function RecipeNameSheet({ name, branded, note, onSave, busy, error, trigger }: { name: string; branded: boolean; note: string; onSave: (values: { name: string; note: string }) => Promise<boolean>; busy: boolean; error?: string | null; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ name, note });
-  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (o) setValues({ name, note }); }} title={branded ? "Recipe description" : "Recipe name"} trigger={asTrigger(trigger)}>
+  return <CommandForm open={open} onOpenChange={(o) => { if (busy) return; setOpen(o); if (o) setValues({ name, note }); }} title={branded ? "Recipe description" : "Recipe name"} trigger={asTrigger(trigger)}>
     <RecipeNameView values={values} branded={branded} onChange={setValues} busy={busy} error={error}
       onSave={() => void onSave(values).then((saved) => { if (saved) setOpen(false); })} />
   </CommandForm>;
@@ -142,7 +142,7 @@ export function NewBrandSheet({ open, onOpenChange, abv, onCreated }: { open: bo
     onCreated(id);
     close(false);
   });
-  return <CommandForm open={open} onOpenChange={close} title="New brand">
+  return <CommandForm open={open} onOpenChange={(o) => { if (!action.busy) close(o); }} title="New brand">
     <NewBrandView values={values} abv={abv === undefined ? undefined : `${abv}%`} onChange={setValues} onSave={save} busy={action.busy} error={action.error} />
   </CommandForm>;
 }

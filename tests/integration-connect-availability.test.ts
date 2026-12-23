@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { createElement, type ComponentProps } from "react";
+import { createElement, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InvoicesView } from "@/components/mgr/views/invoices";
 import { AccountingView, QboConnectionView } from "@/components/mgr/views/accounting";
@@ -14,6 +14,9 @@ vi.mock("next/navigation", () => ({
   redirect: (href: string) => { throw new Error(`redirect:${href}`); },
 }));
 vi.mock("@/lib/commands/all", () => ({}));
+// A dialog's portal draws nothing on the server, so forms are drawn in place.
+vi.mock("@/components/mgr/command-form", async original => ({ ...await original<object>(),
+  CommandForm: ({ trigger, children }: { trigger?: ReactNode; children: ReactNode }) => createElement("div", null, trigger, children) }));
 vi.mock("@/lib/brewery", () => {
   const brewery = { id: "brewery", roles: ["admin"], timeZone: "UTC" };
   return { getActiveBrewery: async () => brewery, requireAdminContext: async () => ({ brewery, ctx: {} }) };
@@ -47,9 +50,7 @@ it("returns a bookmarked Square locations page to setup until the seller reconne
   state.connectionId = "previous-connection";
   await expect(SquareLocationsPage()).rejects.toThrow("redirect:/settings/pos");
   state.connected = true;
-  const page = await SquareLocationsPage();
-  const control = page.props.children[1].props.children;
-  const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, control));
+  const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, await SquareLocationsPage()));
   expect(html).toContain("Main bar");
   expect(html).toContain("Retire mapping");
 });

@@ -23,6 +23,11 @@ order that is below zero. Setting a standing allocation returns
 SKU below zero; a release never warns. These are soft warnings. The write still
 succeeds, because the brewery, not the API, decides whether to oversell.
 
+An order holds each SKU once. `create_order`, `update_draft_order`,
+`create_replenishment_order` and `adjust_order_lines` refuse `lines` that repeat a
+`skuId` with `invalid_input` and "Give each SKU one line". Combine the quantities
+into one line.
+
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line
 IDs to their `qty_ordered` values from the order you reviewed. Take each `id` and
 `qty_ordered` from the `lines` that `get_order` returns, with the IDs exactly as it
@@ -335,7 +340,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -760,7 +765,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -769,6 +774,7 @@ Ship a picked order (refused while any line has no picked count): movements + al
 | `carrier` | string | no |
 | `tracking` | string | no |
 | `invoiceTiming` | now or on_delivery | no |
+| `shippedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

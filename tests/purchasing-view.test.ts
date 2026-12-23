@@ -147,7 +147,9 @@ describe("Purchase orders", () => {
     expect(html).toContain("45 lb remaining after this receipt");
     expect(html).toContain("Previously received");
     expect(html).toContain("Received this time (lb)");
-    expect(html).toContain("Lot code · Required");
+    // app/globals.css adds "(required)" to a required field's label, so the label does not say it too.
+    expect(html).toContain(">Lot code<");
+    expect(html).toMatch(/<input(?=[^>]*id="receipt-hops-lot")(?=[^>]*required="")/);
     expect(html).toContain('href="#receipt-hops-lot"');
     expect(receiveReason(model)).toContain("a lot code for Cascade");
   });

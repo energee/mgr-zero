@@ -31,7 +31,7 @@ export function PalletRulesFormView({ initial, sizes, onSave, busy = false, erro
   );
   return <form noValidate onSubmit={(event) => { event.preventDefault(); if (!busy && !reason) onSave?.(values); }}>
     <FieldSet className="min-w-0" disabled={busy}>
-      <FieldLegend><h2 className="font-heading text-xl font-semibold">Pallets</h2></FieldLegend>
+      <FieldLegend><h3 className="font-semibold">Pallets</h3></FieldLegend>
       <FieldDescription>The customer portal uses these to tell a buyer how many pallets an order needs and what else fits. Nothing here blocks an order.</FieldDescription>
       <div className="grid gap-4 @min-[24rem]:grid-cols-2">
         {number("maxLb", "Most a pallet carries (lb)", "Beer and packaging together. A unit weighs its beer plus its format's packaging weight.", { min: 1, max: 10000 })}
@@ -39,7 +39,7 @@ export function PalletRulesFormView({ initial, sizes, onSave, busy = false, erro
         {number("palletHeightIn", "Empty pallet height (in)", "The pallet itself. It is taken off the tallest loaded pallet to get the room for kegs and cases.", { min: 0, max: 24, step: 0.1 })}
       </div>
       <section aria-label="Keg layers" className="flex flex-col gap-3">
-        {E.group("Keg layers")}
+        <h4 className="text-sm font-medium">Keg layers</h4>
         <FieldDescription>Each option is one way a single layer of kegs can load, such as 6 half kegs and 6 sixtels. List as many options as you use. A pallet stacks at most two keg layers, each loaded one of these ways, and cases wherever height is left. With no options, each keg format&apos;s pallet fit is a layer.</FieldDescription>
         {/* An option is a heading row (name and Remove) over one count per size: stacked full width on a phone, side by side on desk. */}
         {values.kegLayers.map((row, index) => <div key={index} role="group" aria-label={`Keg layer option ${index + 1}`} className="flex flex-col gap-2">

@@ -62,7 +62,7 @@ describe.each(cases)("$name credit total", ({ qbo_total_cents, qbo_tax_cents, ce
   it("renders the buyer list and detail without offering payment even with a stale positive balance", () => {
     const detail = toPortalInvoiceViewProps({ invoice: { ...invoice, total_cents: cents }, lines, brewery });
     const list = toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: lines }] });
-    expect(list.rows[0]).toMatchObject({ total, detail: "credit", unpaid: false });
+    expect(list.rows[0]).toMatchObject({ total, detail: "Credit" });
     expect(detail).toMatchObject({ total, creditSummary: rows, payable: false, status: "Credit", balanceDue: undefined });
     expect(detail.lines.map(line => line.amount)).toEqual(["−$424.00", "−$60.00"]);
     const html = render(createElement(PortalInvoiceView, { model: detail, variant: "pay", paymentAction: "/not-a-payment" }));

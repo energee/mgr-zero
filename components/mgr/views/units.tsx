@@ -17,7 +17,7 @@ export function GravityUnitControls({ model, part, busy = false, onBrewery, onMi
 }) {
   const brewery = part === "brewery";
   return <>
-    {E.ttl("Gravity unit")}
+    {brewery ? <h3 className="mt-2 font-semibold">Gravity unit</h3> : E.ttl("Gravity unit")}
     {brewery
       ? E.chips(model.breweryOptions, model.breweryIndex, onBrewery ? { onChange: index => onBrewery(GRAVITY_UNITS[index]), disabled: busy, label: "Brewery gravity unit" } : undefined)
       : E.chips(model.mineOptions, model.mineIndex, onMine ? { onChange: index => onMine(MINE_UNITS[index]), disabled: busy, label: "Your gravity unit" } : undefined)}

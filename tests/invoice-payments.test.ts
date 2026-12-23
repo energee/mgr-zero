@@ -249,10 +249,10 @@ describe("portal settlement status", () => {
       const list = await runCommand("portal_invoices", {}, ctx) as { rows: PortalInvoicesSnapshot["invoices"] };
       const detail = await runCommand("portal_invoice", { invoiceId: f.invoiceId }, ctx) as PortalInvoiceSnapshot;
       const linkedOrder = await runCommand("portal_order", { orderId: order.id }, ctx) as PortalOrderSnapshot;
-      expect(toPortalInvoicesViewProps({ invoices: list.rows }).rows.find(row => row.key === f.invoiceId)?.detail.split(" · ")[0]).toBe(status.toLowerCase());
+      expect(toPortalInvoicesViewProps({ invoices: list.rows }).rows.find(row => row.key === f.invoiceId)?.detail.split(" · ")[0]).toBe(status);
       expect(toPortalInvoiceViewProps(detail)).toMatchObject({ status, paid: status === "Paid", payable: false, paidOn: undefined });
       expect(toPortalOrderViewProps({ ...linkedOrder, timeZone: "America/New_York" }).invoice).toMatchObject({
-        detail: status.toLowerCase(), paid: status === "Paid",
+        detail: status, paid: status === "Paid",
       });
       for (const invoice of [list.rows.find(row => row.id === f.invoiceId)!, detail.invoice, linkedOrder.shipment!.invoices[0]]) {
         for (const hidden of ["local_paid_cents", "local_credit_cents", "invoice_payments", "invoice_payment_voids", "qbo_invoice_id", "has_pending_qbo_push", "was_pushed_to_qbo"]) {
@@ -593,10 +593,15 @@ describe("start_qbo_push and local payments", () => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    // get_invoice gives the page the same answer, so it offers no push that would be refused.
+    const salePaid = async () => (await runCommand("get_invoice", { invoiceId: memo.invoiceId }, f.sales) as { creditedSalePaid: boolean }).creditedSalePaid;
+    expect(await salePaid()).toBe(false);
     const { paymentId } = (await record(f, { p_amount_cents: 5000 })).data as { paymentId: string };
+    expect(await salePaid()).toBe(true);
     expect((await startPush(memo)).error?.message).toMatch(creditRefused);
     expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
     expect((await voidRpc(f, paymentId)).error).toBeNull();
+    expect(await salePaid()).toBe(false);
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 

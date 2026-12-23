@@ -242,6 +242,8 @@ describe("Channel view", () => {
     expect(model.oneWayKegFee).toBe("10.00");
     const html = htmlOf(createElement(ChannelView, { model }));
     expect(html).toContain("One-way keg fee ($)");
+    // Drafts keep the captured fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
+    expect(html).toContain("A saved draft keeps its fee until it is saved again or its buyer submits it.");
     expect(html).toMatch(/Blank or 0 means no fee/);
   });
 
