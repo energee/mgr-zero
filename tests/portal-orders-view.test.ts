@@ -196,10 +196,22 @@ describe("Order detail view", () => {
     expect(html).not.toMatch(/→/);
   });
 
-  it("puts the status word beside the title, as the staff order does, and the shipped day in the facts", () => {
+  it("puts the status word beside the title, as the staff order does", () => {
     const html = htmlOf(createElement(PortalOrderView, { model: toPortalOrderViewProps(portalOrderShipped) }));
     expect(html).toMatch(/<h1[^>]*>(?:(?!<\/h1>)[\s\S])*ORD-0225(?:(?!<\/h1>)[\s\S])*Shipped/);
     expect(html).not.toContain(">Status<");
+  });
+
+  it.each([
+    ["draft", "Requested"], ["submitted", "Requested"], ["cancelled", "Requested"], ["confirmed", "Ships"], ["picked", "Ships"], ["shipped", "Shipped"],
+  ])("draws one date on a %s order, named %s", (status, label) => {
+    const html = htmlOf(createElement(PortalOrderView, { model: toPortalOrderViewProps({
+      ...portalOrderShipped, timeZone: "America/New_York",
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-09-10" },
+      shipment: status === "shipped" ? { ...portalOrderShipped.shipment!, shipped_at: "2026-09-11T16:00:00Z" } : null,
+    }) }));
+    const dates = [...html.matchAll(/<dt[^>]*>(Requested|Ships|Shipped)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map(([, name, day]) => [name, day]);
+    expect(dates).toEqual([[label, status === "shipped" ? "Sep 11, 2026" : "Sep 10, 2026"]]);
   });
 
   it("the footer slot replaces the unlabeled Reorder button", () => {

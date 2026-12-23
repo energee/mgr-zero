@@ -45,8 +45,9 @@ export type PortalOrderViewModel = {
   preOrder?: string;
   shipTo?: string;
   po?: string;
-  /** The order's date is the buyer's request until the brewery confirms it, then the day it ships. */
+  /** An order shows one date. The buyer's requested day, on a draft, placed or cancelled order. */
   requested?: string;
+  /** That day once the brewery has confirmed the order, until it ships. */
   ships?: string;
   /** The day it shipped, in the brewery's zone. */
   shipped?: string;
@@ -138,7 +139,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     preOrder: opening === status ? undefined : opening,
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
-    requested: confirmed ? undefined : date,
+    requested: confirmed || order.status === "shipped" ? undefined : date,
     ships: confirmed ? date : undefined,
     shipped: shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined,
     note: order.note ?? undefined,
