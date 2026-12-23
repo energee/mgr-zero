@@ -51,7 +51,7 @@ function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packag
       sortable={false}
       rows={runs.toSorted((a, b) => (b.packaged_on ?? b.planned_on).localeCompare(a.packaged_on ?? a.planned_on)).map(run => {
         const closed = Boolean(run.closed_at);
-        // The query leaves cancelled runs out and lists only runs drawing on this batch's tanks.
+        // The query leaves cancelled runs out. An unstarted run reads the same word with or without a tank, so the source does not matter here.
         const status = PACKAGING_STATE[packagingPhase({ ...run, cancelled_at: null }, true)];
         const date = closed ? run.packaged_on : run.planned_on;
         const quantities = run.formats.map(output => {
