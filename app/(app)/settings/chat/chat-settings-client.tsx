@@ -47,7 +47,7 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
         {connected && <ConfirmDeleteControl title="Disconnect MGR bot" busy={action.busy} error={action.error} busyLabel="Disconnecting…"
           onDelete={() => save({ connected: false, channel: "", repliesEnabled: false, agentEnabled: false })}
           name={<>Disconnect the MGR bot from <strong>{saved.channel}</strong>? It stops reading the channel and replying, and automatic Claude work is cancelled.</>}
-          warning="To undo, connect the bot again and turn its switches back on. It will not read messages sent while it was disconnected." />}
+          warning={configured ? "To undo, connect the bot again. Its switches start off, and it will not read messages sent while it was disconnected." : "The bot is not configured for this brewery, so it cannot be connected again here."} />}
       </div>
     </>}
     {connected && <>
