@@ -102,6 +102,46 @@ it('retries unread and out-of-range citations privately, without sharing proof a
   } finally { clean(); }
 });
 
+it.each(['confirmed', 'refuted'])('retries a %s verdict missing direct evidence without sharing private proof', verdict => {
+  const repo = fixture(2);
+  const { cwd, audit, save, clean } = repo;
+  try {
+    const { step, outputs } = liveReview(repo);
+    const plan = { ...JSON.parse(audit('plan', '0')), targets: ['0.ts'] };
+    save('plan.json', plan);
+    const base = { version: 1, head: plan.head, inspected: plan.targets };
+    const first = { path: '0.ts', line: 2, quote: 'return round(price) * 1;' };
+    const other = { path: '1.ts', line: 2, quote: 'return round(price) * 2;' };
+    const finding = { rule: 'CON-002', concept: 'rounding', paths: ['0.ts', '1.ts'], title: 'Private rounding claim',
+      impact: 'Wrong total', expected: 'Round at checkout', evidence: [first, other], fix: 'Round later',
+      risk: 'Check credits', acceptance: 'Checkout matches', sensitive: true };
+    const review = { finding: 0, verdict, severity: 'P2', confidence: 'C3', sensitive: true,
+      evidence: verdict === 'confirmed' ? [first] : [],
+      refutation: { attempt: 'Check both paths', reason: 'Private counterexample',
+        evidence: verdict === 'confirmed' ? [other] : [],
+        outcome: verdict === 'confirmed' ? 'survives' : 'refuted' } };
+    save('investigation.json', { ...base, findings: [finding] });
+    save('verification.json', { ...base, verdicts: [review] });
+    expect(() => audit('validate')).toThrow(/independently check every finding path/);
+    const hints = () => JSON.parse(readFileSync(join(cwd, 'plan.json'), 'utf8')).readAgain;
+    step('Start a fresh review');
+    expect(hints()).toEqual([]);
+    const receipts = join(process.cwd(), 'scripts/dreaming/receipts.mjs');
+    repo.run('node', receipts, '--prepare', 'verification.json');
+    expect(hints()).toEqual(verdict === 'confirmed'
+      ? [{ path: '1.ts', line: 2 }]
+      : [{ path: '0.ts', line: 2 }, { path: '1.ts', line: 2 }]);
+    expect(readFileSync(outputs, 'utf8')).not.toContain('1.ts');
+    save('investigation.json', { ...base, findings: [finding] });
+    save('verification.json', { ...base, verdicts: [{
+      ...review, evidence: [first, other], refutation: { ...review.refutation, evidence: [other] },
+    }] });
+    audit('validate');
+    repo.run('node', receipts, '--prepare', 'verification.json');
+    expect(hints()).toEqual([]);
+  } finally { clean(); }
+});
+
 it('discards incomplete review data and publishes Git-checked citations from the replacement pair', () => {
   const repo = fixture(1);
   const { cwd, audit, save, clean } = repo;
