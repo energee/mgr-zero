@@ -15,6 +15,7 @@ function from(table: string) {
     select: () => query, order: () => query, limit: () => query, range: () => query,
     eq: (column: string, value: unknown) => { if (!column.includes(".")) rows = rows.filter(row => row[column] === value); return query; },
     in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query; },
+    gt: (column: string, value: number) => { rows = rows.filter(row => (row[column] as number) > value); return query; },
     is: () => query,
     single: async () => ({ data: rows[0] ?? null, error: null }),
     maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),

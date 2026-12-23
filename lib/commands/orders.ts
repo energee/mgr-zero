@@ -550,10 +550,10 @@ defineQuery({
  *  in MGR. start_qbo_push refuses a new push of its credit memo. */
 async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
   const lines = await inChunks(creditedLineIds, async batch => (await unwrap(ctx.db.from("invoice_lines")
-    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch))) ?? []);
-  const sales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
-    .select("local_paid_cents").eq("brewery_id", ctx.breweryId).in("invoice_id", batch))) ?? []);
-  return sales.some(sale => sale.local_paid_cents! > 0);
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []);
+  const paidSales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []);
+  return paidSales.length > 0;
 }
 
 defineQuery({
