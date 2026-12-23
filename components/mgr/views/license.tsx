@@ -6,6 +6,12 @@ import { UsStateField } from "@/components/mgr/us-state-field";
 import { licenseSubmitReason, type LicenseViewModel } from "@/lib/mgr/license-view";
 import { RegistryDate, RegistryInput, RegistrySelect } from "@/components/mgr/views/registry-fields";
 
+const KINDS = [
+  { value: "brewery", label: "Brewery" },
+  { value: "supplier", label: "Supplier" },
+  { value: "direct to consumer", label: "Direct to consumer" },
+];
+
 type Controls = Partial<Record<"state" | "kind" | "licenseNo" | "expiresOn", (value: string) => void>>;
 
 export function LicenseView({ model, controls = {}, locked = false, messages, footer, submitting = false, onCancel, remove }: {
@@ -13,15 +19,13 @@ export function LicenseView({ model, controls = {}, locked = false, messages, fo
   submitting?: boolean; onCancel?: () => void;
   remove?: ReactNode;
 }) {
+  // An older license, or one saved outside this form, can have another kind; list it so the field is not blank.
+  const kinds = !model.kind || KINDS.some(kind => kind.value === model.kind) ? KINDS : [...KINDS, { value: model.kind, label: model.kind }];
   return (
     <>
       {E.cols(
         <UsStateField value={model.state} controls={{ onChange: controls.state, disabled: locked }} />,
-        <RegistrySelect label="Kind" value={model.kind} onChange={controls.kind} disabled={locked} options={[
-          { value: "brewery", label: "Brewery" },
-          { value: "supplier", label: "Supplier" },
-          { value: "direct to consumer", label: "Direct to consumer" },
-        ]} />,
+        <RegistrySelect label="Kind" value={model.kind} onChange={controls.kind} disabled={locked} options={kinds} />,
       )}
       {E.cols(
         <RegistryInput label="License number · optional" value={model.licenseNo ?? ""} onChange={controls.licenseNo} />,

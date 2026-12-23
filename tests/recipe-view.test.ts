@@ -243,6 +243,12 @@ describe("draftBlocker", () => {
     expect(draftBlocker(none)).toBe("Still needed: a recipe name, an ingredient with a quantity per bbl, a mash step, brewhouse efficiency from 0 to 100%, and yeast attenuation from 0 to 100%.");
     expect(draftBlocker({ ...none, name: "Pale", lines: [line], mashSchedule: mash, efficiency: "75" })).toBe("Still needed: yeast attenuation from 0 to 100%.");
     expect(draftBlocker({ ...ready, efficiency: "101" })).toBe("Still needed: brewhouse efficiency from 0 to 100%.");
+    expect(draftBlocker({ ...ready, efficiency: "7e1" })).toBe("Still needed: brewhouse efficiency from 0 to 100%.");
+    expect(draftBlocker({ ...ready, attenuation: "7e1" })).toBe("Still needed: yeast attenuation from 0 to 100%.");
+  });
+  it("names a chosen ingredient that versionInput would leave out, as a kept draft may hold one", () => {
+    expect(draftBlocker({ ...ready, lines: [line, { ...line, materialId: "oats", perBblQty: "1e1" }] })).toBe("Still needed: a quantity per bbl above zero for every ingredient.");
+    expect(draftBlocker({ ...ready, lines: [line, { ...line, materialId: "oats", perBblQty: "10" }] })).toBeNull();
   });
   it("names an out-of-range process number before the version is cut (#1478)", () => {
     expect(draftBlocker({ ...ready, numbers: { preBoil: "-1" } })).toBe("Still needed: a pre-boil volume above zero.");

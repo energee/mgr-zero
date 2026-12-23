@@ -8,11 +8,12 @@ import type { PalletFitGroup } from "@/lib/mgr/pallet-fit";
 /** More units than this read from the text alone; the bar would be hairlines. */
 const MAX_SEGMENTS = 12;
 
-export function PalletFitBlock({ groups }: { groups: PalletFitGroup[] }) {
+/** `headingClass` sizes the heading like its neighbors: the portal's are small, the staff Order page's are not. */
+export function PalletFitBlock({ groups, headingClass = "text-sm font-medium text-muted-foreground" }: { groups: PalletFitGroup[]; headingClass?: string }) {
   if (!groups.length) return null;
   return (
     <section aria-label="Layers" className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium text-muted-foreground">Layers</h2>
+      <h2 className={headingClass}>Layers</h2>
       <ul className="flex flex-col gap-2.5">
         {groups.map((group) => {
           const units = group.full + (group.remainder ? 1 : 0);

@@ -1,6 +1,5 @@
 "use client";
 
-import { formatDateTime } from "@/lib/date-format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { command, type CommandFailureDetail } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -18,7 +17,6 @@ import {
   submitAndRefreshTapBoard,
   tapBoardCommand,
   TAP_BOARD_POLL_MS,
-  tapLabel,
   type TapBoardSnapshot,
   type TapBoardState,
   type TapHistory,
@@ -28,11 +26,6 @@ import {
 
 import { TapBoardView, type TapSku, type TapBoardNavigation } from "@/components/mgr/views/tap-board";
 export type { TapSku } from "@/components/mgr/views/tap-board";
-
-function closingFact(history: TapHistory[], interval: TapInterval | null, timeZone: string) {
-  const closed = interval && history.find((row) => row.id === interval.id);
-  return closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${closed.closed_by_label || "staff"}. Review the board before acting.` : null;
-}
 
 /** `timeZone` is breweries.timezone, passed from the server page so SSR and hydration print the same times (#442). */
 export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navigation }: { breweryId: string; locationId: string; initial: TapBoardSnapshot; skus: TapSku[]; timeZone: string; navigation: TapBoardNavigation }) {
@@ -111,14 +104,15 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
       let snapshot: TapBoardSnapshot | null = null;
       if (status === 409 && submitted.interval) {
         message = writeFailure?.message ?? "This keg was already closed. Reload the board before acting.";
-        try {
-          snapshot = await loadLatest();
-          if (snapshot) message = closingFact(snapshot.history, submitted.interval, timeZone) ?? message;
-        }
+        try { snapshot = await loadLatest(); }
         catch { /* keep the safe conflict copy returned by the close command */ }
       }
-      setState(current => failTapBoardAttempt(snapshot ? replaceTapBoardSnapshot(current, snapshot) : current,
-        writeFailure?.kind === "definitive" ? status : null, message, retrying, code));
+      setState(current => {
+        const latest = snapshot ? replaceTapBoardSnapshot(current, snapshot) : current;
+        // The sheet's Already swapped row then says who closed this keg and when.
+        const closed = status === 409 && latest.snapshot.history.some(row => row.id === submitted.interval?.id);
+        return failTapBoardAttempt(latest, writeFailure?.kind === "definitive" ? status : null, closed ? "Your change was not saved." : message, retrying, code);
+      });
       return;
     }
     setState((current) => completeTapBoardAttempt(current, result.snapshot, result.refreshError));

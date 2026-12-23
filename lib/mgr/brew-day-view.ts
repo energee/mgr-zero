@@ -140,13 +140,27 @@ export function processErrors(process: Record<string, string>): Record<string, s
   }));
 }
 
-/** A new turn needs an exact vessel, valid date and positive barrels within the vessel's capacity. */
+/** What typed knockout barrels still need to be recorded on any brew form, or undefined when they are ready: plain
+ *  notation above zero, to the three decimals record_brew_day and correct_brew_record store. */
+function knockoutBblNeed(typed: string): string | undefined {
+  const bbl = Number(typed);
+  if (!isNumber(typed) || bbl <= 0) return "knockout barrels above zero";
+  if (Math.round(bbl * 1000) / 1000 !== bbl) return "knockout barrels with at most three decimal places";
+}
+
+/** What to show under a Knockout barrels field; a blank one is not marked. */
+export function knockoutBblError(typed: string): string | undefined {
+  const need = typed.trim() && knockoutBblNeed(typed);
+  return numberNotationError(typed) ?? (need ? `Enter ${need}.` : undefined);
+}
+
+/** A new turn needs an exact vessel, valid date and recordable barrels within the vessel's capacity. */
 export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessels" | "initialBbl" | "brewedOn">): string[] {
   const vessel = model.vessels.find(item => item.id === model.vesselId);
-  const bbl = Number(model.initialBbl);
+  const bbl = Number(model.initialBbl), bblNeed = knockoutBblNeed(model.initialBbl);
   return [
     ...(vessel ? [] : ["a knockout vessel"]),
-    ...(isNumber(model.initialBbl) && bbl > 0 ? [] : ["knockout barrels above zero"]),
+    ...(bblNeed ? [bblNeed] : []),
     ...(vessel && bbl > Number(vessel.capacity_bbl) ? [`at most ${Number(vessel.capacity_bbl)} bbl into ${vessel.name}`] : []),
     ...(isoDate.safeParse(model.brewedOn).success ? [] : ["a brew date"]),
   ];
@@ -156,7 +170,7 @@ export function canRecordBrewDay(model: BrewDayViewModel) {
   // Corrections keep the recorded date and need no open occupancy, even after completion.
   if (model.recorded || model.cancelled || Object.keys(processErrors(model.process ?? {})).length) return false;
   if (model.correctionRecordId) {
-    if (!model.correctionReason?.trim() || model.ingredientsPending || !isNumber(model.initialBbl) || Number(model.initialBbl) <= 0 || !isoDate.safeParse(model.brewedOn).success) return false;
+    if (!model.correctionReason?.trim() || model.ingredientsPending || knockoutBblNeed(model.initialBbl) || !isoDate.safeParse(model.brewedOn).success) return false;
   } else if (model.completion || knockoutNeeds(model).length) return false;
   // Draft ingredient amounts (including recipe and Prep prefills) never post in pending mode.
   if (model.ingredientsPending) return !model.confirmEmpty;
