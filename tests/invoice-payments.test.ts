@@ -248,10 +248,10 @@ describe("portal settlement status", () => {
       const list = await runCommand("portal_invoices", {}, ctx) as { rows: PortalInvoicesSnapshot["invoices"] };
       const detail = await runCommand("portal_invoice", { invoiceId: f.invoiceId }, ctx) as PortalInvoiceSnapshot;
       const linkedOrder = await runCommand("portal_order", { orderId: order.id }, ctx) as PortalOrderSnapshot;
-      expect(toPortalInvoicesViewProps({ invoices: list.rows }).rows.find(row => row.key === f.invoiceId)?.detail.split(" · ")[0]).toBe(status.toLowerCase());
+      expect(toPortalInvoicesViewProps({ invoices: list.rows }).rows.find(row => row.key === f.invoiceId)?.detail.split(" · ")[0]).toBe(status);
       expect(toPortalInvoiceViewProps(detail)).toMatchObject({ status, paid: status === "Paid", payable: false, paidOn: undefined });
       expect(toPortalOrderViewProps({ ...linkedOrder, timeZone: "America/New_York" }).invoice).toMatchObject({
-        detail: status.toLowerCase(), paid: status === "Paid",
+        detail: status, paid: status === "Paid",
       });
       for (const invoice of [list.rows.find(row => row.id === f.invoiceId)!, detail.invoice, linkedOrder.shipment!.invoices[0]]) {
         for (const hidden of ["local_paid_cents", "local_credit_cents", "invoice_payments", "invoice_payment_voids", "qbo_invoice_id", "has_pending_qbo_push", "was_pushed_to_qbo"]) {

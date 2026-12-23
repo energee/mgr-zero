@@ -46,17 +46,15 @@ describe("Invoice history view", () => {
     expect(model.rows[0]).toMatchObject({
       title: "INV-1042",
       // The status word stays beside the date: the guide promises the word, not only a colour.
-      detail: "unpaid · due Oct 3, 2026",
+      detail: "Unpaid · due Oct 3, 2026",
       total: "$948.00",
-      unpaid: true,
       tone: "w",
       href: "/portal/invoices/00000000-0000-4000-8000-000000001042",
     });
     expect(model.rows[1]).toMatchObject({
       title: "INV-1037",
-      detail: "paid",
+      detail: "Paid",
       total: "$980.00",
-      unpaid: false,
       tone: "ok",
     });
   });
@@ -80,9 +78,8 @@ describe("Invoice history view", () => {
     });
     expect(model.rows[0]).toMatchObject({
       title: "CM-0012",
-      detail: "credit",
+      detail: "Credit",
       total: "−$106.00",
-      unpaid: false,
       tone: "",
     });
   });
@@ -101,7 +98,7 @@ describe("Invoice history view", () => {
       invoice_lines: [{ amount_cents: 10000 }],
     };
     expect(toPortalInvoicesViewProps({ invoices: [invoice] }).rows[0])
-      .toMatchObject({ detail: "settled", unpaid: false, tone: "ok" });
+      .toMatchObject({ detail: "Settled", tone: "ok" });
     expect(toPortalInvoiceViewProps({
       invoice: { ...invoice, total_cents: 10000 },
       lines: [],
@@ -109,41 +106,24 @@ describe("Invoice history view", () => {
     })).toMatchObject({ status: "Settled", due: undefined, paid: false, payable: false });
   });
 
-  it("the inventory drawing still offers Pay on the unpaid row", () => {
+  it("draws every row's status and total, with no link until linkRows", () => {
     const html = htmlOf(createElement(PortalInvoicesView, { model: toPortalInvoicesViewProps(portalInvoicesRidgeline) }));
-    expect(html).toMatch(/Invoices/);
-    expect(html).toMatch(/INV-1042/);
-    expect(html).toMatch(/due Oct 3, 2026 · \$948\.00/);
-    expect(html).toMatch(/>Pay</);
-    expect(html).toMatch(/INV-1037/);
-    expect(html).toMatch(/>paid<\/p>/);
-    expect(html).not.toMatch(/paid Aug/);
-    expect(html).toMatch(/\$980\.00/);
-    expect(html).not.toMatch(/href="\/portal\/invoices/);
-    expect(html).not.toMatch(/→/);
+    expect(html).toContain("Unpaid · due Oct 3, 2026 · $948.00");
+    expect(html).toContain("Paid · $980.00");
+    expect(html).not.toContain('href="/portal/invoices');
   });
 
-  it("linkRows turns the unpaid total into the invoice link", () => {
+  it("linkRows makes every row, paid or unpaid, one link to its invoice", () => {
     const html = htmlOf(createElement(PortalInvoicesView, {
       model: toPortalInvoicesViewProps(portalInvoicesRidgeline),
       linkRows: true,
     }));
-    expect(html).toMatch(/href="\/portal\/invoices\/00000000-0000-4000-8000-000000001042"/);
-    expect(html).toMatch(/>\$948\.00</);
-    expect(html).not.toMatch(/>Pay</);
-    expect(html).toMatch(/due Oct 3, 2026/);
-    expect(html).not.toMatch(/due Oct 3, 2026 · \$948\.00/);
-  });
-
-  it("linkRows opens every invoice from its row, as Order history opens orders", () => {
-    const html = htmlOf(createElement(PortalInvoicesView, {
-      model: toPortalInvoicesViewProps(portalInvoicesRidgeline),
-      linkRows: true,
-    }));
-    // The unpaid row's number is a link too, beside its total.
-    expect(html).toMatch(new RegExp(`<a[^>]*href="/portal/invoices/${portalInvoiceUnpaid.invoice.id}"[^>]*>INV-1042</a>`));
-    // A paid row is one link to its invoice, still showing its total.
-    expect(html).toMatch(new RegExp(`<a[^>]*href="/portal/invoices/${portalInvoicePaid.invoice.id}"[^>]*>[\\s\\S]*INV-1037[\\s\\S]*\\$980\\.00[\\s\\S]*?</a>`));
+    const links = html.match(/<a [^>]*href="\/portal\/invoices\/[\s\S]*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(2);
+    expect(links[0]).toContain(portalInvoiceUnpaid.invoice.id);
+    expect(links[0]).toMatch(/INV-1042[\s\S]*\$948\.00/);
+    expect(links[1]).toContain(portalInvoicePaid.invoice.id);
+    expect(links[1]).toMatch(/INV-1037[\s\S]*\$980\.00/);
   });
 });
 
@@ -177,7 +157,7 @@ describe("Portal invoice view", () => {
   it("gives an invoice edited in QuickBooks the same Review state in the list as on its page", () => {
     const invoice = { ...portalInvoiceUnpaid.invoice, qbo_accountant_drift: true, qbo_balance_cents: 94800 };
     const row = toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: portalInvoiceUnpaid.lines }] }).rows[0];
-    expect(row).toMatchObject({ detail: "review", unpaid: true, tone: "w" });
+    expect(row).toMatchObject({ detail: "Review", tone: "w" });
   });
 
   it.each([undefined, "/invoices"])("uses warning tokens on status badges without losing words or links (%s)", (href) => {
@@ -218,6 +198,12 @@ describe("Portal invoice view", () => {
     expect(html).toMatch(/Balance due[\s\S]*\$200\.00/);
     expect(html).toMatch(/Invoice total[\s\S]*\$948\.00/);
     expect(html.indexOf("$200.00")).toBeLessThan(html.indexOf("Ask about this invoice"));
+  });
+
+  it("puts the status beside the title, as the staff invoice does, and nowhere else", () => {
+    const html = htmlOf(createElement(PortalInvoiceView, { model: toPortalInvoiceViewProps(portalInvoiceUnpaid) }));
+    expect(html).toMatch(/<h1[^>]*>(?:(?!<\/h1>)[\s\S])*INV-1042(?:(?!<\/h1>)[\s\S])*Unpaid/);
+    expect(html.match(/>Unpaid</g)).toHaveLength(1);
   });
 
   it("does not invent an outstanding balance when none is supplied", () => {

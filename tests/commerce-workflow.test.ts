@@ -135,7 +135,7 @@ describe("invoice workflow decisions", () => {
     const invoice = { ...portalInvoiceUnpaid.invoice, kind: "credit_memo" as const, qbo_remote_state: "deleted" as const };
     expect(commerceWorkflow("portal_invoice", { invoice })?.state).toBe("deleted");
     expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0])
-      .toMatchObject({ detail: "deleted", unpaid: false, tone: "" });
+      .toMatchObject({ detail: "Deleted", tone: "" });
   });
 
   it("keeps an excess credit visible even after the original payment marked the invoice paid", () => {
@@ -184,7 +184,7 @@ describe("buyer finance and ordering decisions", () => {
     expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, invoice }))
       .toMatchObject({ status: "No payment due", due: undefined, paid: false, payable: false });
     expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0])
-      .toMatchObject({ detail: "no payment due", unpaid: false, tone: "ok" });
+      .toMatchObject({ detail: "No payment due", tone: "ok" });
   });
 
   it("keeps an unknown external balance unpaid even when the document total is zero", () => {
@@ -205,7 +205,7 @@ describe("buyer finance and ordering decisions", () => {
     const invoice = { ...portalInvoiceUnpaid.invoice, qbo_balance_cents: -500 };
     expect(commerceWorkflow("portal_invoice", { invoice })?.state).toBe("credit_balance");
     expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, invoice })).toMatchObject({ status: "Credit balance", payable: false });
-    expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0]).toMatchObject({ detail: "credit balance", unpaid: false, tone: "ok" });
+    expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0]).toMatchObject({ detail: "Credit balance", tone: "ok" });
   });
 
   it.each([
@@ -225,7 +225,7 @@ describe("buyer finance and ordering decisions", () => {
     const invoice = { ...portalInvoiceUnpaid.invoice, qbo_remote_state: "live" as const, qbo_accountant_drift: true, qbo_balance_cents };
     expect(commerceWorkflow("portal_invoice", { invoice })?.state).toBe(expected);
     expect(toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, invoice })).toMatchObject({ status: label, payable: false });
-    expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0].unpaid).toBe(false);
+    expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [] }] }).rows[0].tone).not.toBe("w");
   });
 
   it("still allows a question on a credit memo", () => {
