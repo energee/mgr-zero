@@ -2,7 +2,6 @@
 // available) are in PURCHASE units, so the Contract sheet must label them with
 // the material's purchase unit, never its base unit. #1494: an end date
 // before the start date is refused in the sheet and by the command.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contractBalanceFields, contractDateError, contractSubmitReason, initialContractVendor } from "../lib/mgr/contract-view";
 import { getCommandDefinition } from "@/lib/commands/registry";
@@ -22,12 +21,6 @@ describe("contract balance labels (#465)", () => {
     expect(contractBalanceFields({ qty_received: 3, qty_on_order: 0, qty_available: 7 })).toEqual({
       received: "3 · read-only", onOrder: "0 · read-only", available: "7",
     });
-  });
-
-  it("the Vendors page attaches the material's purchase unit, not its base unit", () => {
-    const page = readFileSync("app/(app)/vendors/page.tsx", "utf8");
-    expect(page).toMatch(/purchase_uom:\s*materials\.find\(/);
-    expect(page).not.toMatch(/base_uom:\s*materials\.find\(/);
   });
 });
 

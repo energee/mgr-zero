@@ -31,7 +31,7 @@ export function initialContractVendor(contract: { vendor_id: string } | undefine
  * base unit (#465). A new contract (undefined) shows blanks.
  */
 export function contractBalanceFields(
-  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string } | undefined,
+  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string | null } | undefined,
 ): Pick<ContractViewModel, "received" | "onOrder" | "available"> {
   const unit = contract?.purchase_uom ? ` ${contract.purchase_uom}` : "";
   return {

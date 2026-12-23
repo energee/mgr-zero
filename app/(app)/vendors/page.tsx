@@ -26,9 +26,9 @@ type Observed = { sent_via: string; n: number; avg_lead_days: number; avg_late_d
 type VendorRow = Vendor & {
   receipt_date_discrepancy: boolean;
   observed: Observed[];
-  contracts: (Contract & { material_name: string | null; qty_received: number; qty_on_order: number; qty_available: number })[];
+  contracts: (Contract & { qty_received: number; qty_on_order: number; qty_available: number })[];
 };
-type Material = { id: string; name: string; purchase_uom: string };
+type Material = { id: string; name: string };
 
 const vendorsParams = z.object({ q: searchQuery });
 
@@ -42,12 +42,7 @@ export default async function VendorsPage({ searchParams }: { searchParams?: Pro
     params.q ? runCommand("list_vendors", {}, ctx) : null,
   ])) as [VendorRow[], Material[], { id: string; name: string }[] | null];
   const options = (allVendors ?? vendors).map((v) => ({ id: v.id, name: v.name }));
-  const contracts = vendors.flatMap((v) => v.contracts.map((c) => ({
-    ...c,
-    vendor_name: v.name,
-    // Balances are in purchase units (like qty_committed), so label them so (#465).
-    purchase_uom: materials.find((material) => material.id === c.material_id)?.purchase_uom,
-  })));
+  const contracts = vendors.flatMap((v) => v.contracts.map((c) => ({ ...c, vendor_name: v.name })));
 
   return (
     <VendorsView

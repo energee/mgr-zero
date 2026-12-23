@@ -51,7 +51,7 @@ describe("vendors, materials, contracts", () => {
     }[];
     expect(vendors.map((v) => v.name)).toEqual(["Fictional Hops Cooperative"]);
     expect(vendors[0].contracts).toEqual([{
-      id: contract.id, vendor_id: vendor.id, material_id: citra.id, material_name: "Citra", contract_no: "Citra 2026", unit_cost_cents: 1250,
+      id: contract.id, vendor_id: vendor.id, material_id: citra.id, material_name: "Citra", purchase_uom: "each", contract_no: "Citra 2026", unit_cost_cents: 1250,
       starts_on: null, ends_on: null, qty_committed: 400, qty_received: 0, qty_on_order: 0, qty_available: 400,
     }]);
 
@@ -60,6 +60,20 @@ describe("vendors, materials, contracts", () => {
 
     // Pickers read the thin list, not the contract report.
     expect(await runCommand("list_vendors", {}, ctx)).toEqual([{ id: vendor.id, name: "Fictional Hops Cooperative", active: true, lead_time_days: 10, qbo_vendor_id: null, qbo_realm_id: null }]);
+  });
+
+  it("keeps the saved contract material and purchase unit when the material leaves the active picker", async () => {
+    const brewery = await makeBrewery();
+    const own = await makeStaffCtx(brewery.id, "warehouse");
+    const vendor = await runCommand("upsert_vendor", { name: "Hop Supply" }, own) as { id: string };
+    const hop = { name: "Citra", category: "hop", baseUom: "g", purchaseUom: "lb", purchaseUomFactor: 453.5924 };
+    const material = await runCommand("upsert_material", hop, own) as { id: string };
+    await runCommand("upsert_material_contract", { vendorId: vendor.id, materialId: material.id, qtyCommitted: 25 }, own);
+    await runCommand("upsert_material", { ...hop, id: material.id, active: false }, own);
+    expect(await runCommand("list_materials", {}, own)).toEqual([]);
+    expect(await runCommand("list_vendors_and_contracts", {}, own)).toMatchObject([{
+      contracts: [{ material_id: material.id, material_name: "Citra", purchase_uom: "lb", qty_available: 25 }],
+    }]);
   });
 
   it("keeps base units per purchase unit to four decimals at the table, so a whole-unit count always converts exactly", async () => {

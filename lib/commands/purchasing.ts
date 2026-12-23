@@ -174,7 +174,7 @@ defineQuery({
   }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
-    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
+    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
     let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("contract_id");
     let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("vendor_id").order("sent_via");
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
@@ -224,8 +224,9 @@ defineQuery({
       contracts: (contractsBy.get(v.id as string) ?? []).map(({ materials, ...c }) => {
         const b = balance.get(c.id as string);
         if (!b) throw new CommandError("Contracts changed while loading. Reload and try again.", 409, "conflict");
+        const material = materials as unknown as { name: string; purchase_uom: string } | null;
         return {
-          ...c, material_name: (materials as unknown as { name: string } | null)?.name ?? null,
+          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null,
           qty_committed: Number(b.qty_committed), qty_received: Number(b.qty_received),
           qty_on_order: Number(b.qty_on_order), qty_available: Number(b.qty_available),
         };

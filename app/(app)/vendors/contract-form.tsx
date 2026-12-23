@@ -17,7 +17,8 @@ import { dollarsInput, toCents } from "@/lib/mgr/money";
 export type Contract = {
   id: string; vendor_id: string; material_id: string; contract_no: string | null; unit_cost_cents: number | null;
   starts_on: string | null; ends_on: string | null; qty_committed: number;
-  qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string;
+  qty_received?: number; qty_on_order?: number; qty_available?: number;
+  material_name: string | null; purchase_uom: string | null;
 };
 type Option = { id: string; name: string };
 
@@ -44,11 +45,15 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
     target: contract?.id,
   });
   const trigger = contract ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm" variant="outline">Add contract</Button>;
+  const materialOptions = materials.map(({ id, name }) => ({ id, label: name }));
+  if (contract?.material_name && !materials.some(m => m.id === contract.material_id)) {
+    materialOptions.push({ id: contract.material_id, label: `${contract.material_name} · inactive` });
+  }
   const model = {
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
     materialId,
-    materialOptions: materials.map(({ id, name }) => ({ id, label: name })),
+    materialOptions,
     quantity: qty,
     ...contractBalanceFields(contract),
     starts: startsOn,
