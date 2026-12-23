@@ -267,6 +267,7 @@ describe("per-form reasons", () => {
     expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "60" })).toBeNull();
     expect(additionReason({ materialId: "", qty: "", unit: "g", stage: "mash" })).toBe("Still needed: a material and an amount above zero.");
     expect(additionReason({ materialId: "gypsum", qty: "5", unit: "g", stage: "mash" })).toBeNull();
+    expect(additionReason({ materialId: "gypsum", qty: "1e1", unit: "g", stage: "mash" })).toBe("Still needed: an amount above zero.");
   });
 
   it("Ship order names each line with a quantity and no source (#1122)", () => {

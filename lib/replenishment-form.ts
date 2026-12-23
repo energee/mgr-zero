@@ -1,13 +1,14 @@
 // lib/replenishment-form.ts — the pure rules behind the Replenishment page's
 // forms: what Set taproom par / Set standing allocation and Create
 // replenishment order still need, and which order lines are sent.
-import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
+import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 /** Matches the quantity columns' numeric(12,2) range, without banning the
  * command's fractional inputs: storage rounds them to two decimal places. */
 export function replenishmentQuantityError(qty: string): string | undefined {
-  if (/[eE]/.test(qty)) return "Enter a decimal number without exponent notation.";
+  const notation = numberNotationError(qty);
+  if (notation) return notation;
   const value = Number(qty);
   if (!qty.trim() || !Number.isFinite(value) || value < 0) return "Enter a quantity of zero or more.";
   if (value > 9999999999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
