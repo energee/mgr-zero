@@ -8,6 +8,7 @@ import { catalogVersion, effort, model, rules } from './catalog.mjs';
 import { collect } from './collect.mjs';
 import { calibrationScore, evaluate, privateScore } from './evaluate.mjs';
 import { assess } from './gates.mjs';
+import { saveRetryHints } from './receipts.mjs';
 import { feedback, publish, safeText } from './issues.mjs';
 import { advance, coverageSummary, dashboard, pendingTriage, redact } from './ledger.mjs';
 import { loadMetrics, reconcile, saveMetrics } from './metrics.mjs';
@@ -55,7 +56,10 @@ if (command === 'matrix') {
 } else if (review) {
   const investigation = read('investigation.json');
   const verification = read('verification.json');
-  const findings = assess(plan, investigation, verification);
+  const liveCheck = command === 'validate' && env.CALIBRATION === 'false' && env.RUNNER_TEMP;
+  const findings = assess(plan, investigation, verification, {
+    onMissingProof: liveCheck ? sites => saveRetryHints('verification.json', sites) : undefined,
+  });
   if (command === 'validate') process.exit(0);
   const bundle = redact(findings, investigation, verification, input ? env.DREAMING_PRIVATE_DECISIONS : '');
   if (env.CALIBRATION === 'true' && !input) {
