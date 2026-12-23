@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
+import { packageName } from "@/lib/mgr/brand-lines";
 import { varianceBbl } from "@/lib/mgr/taproom-variance-view";
 import { taproomCountWorkflow, taproomExpectationWorkflow } from "@/lib/mgr/supply-workflow";
-import { countBrandComparison, countLocked, countQuantityError, countSubmitReason, isShortage, projectionExpectedText, projectionMatchesCountDraft, updateCountDisposition, updateCountQuantity, updateCorrectionQuantity, updateCorrectionReason, packageName, savedLineDetail, worksheetGroups, type TaproomCountState } from "@/lib/mgr/taproom-count-state";
+import { countBrandComparison, countLocked, countQuantityError, countSubmitReason, isShortage, projectionExpectedText, projectionMatchesCountDraft, updateCountDisposition, updateCountQuantity, updateCorrectionQuantity, updateCorrectionReason, savedLineDetail, worksheetGroups, type TaproomCountState } from "@/lib/mgr/taproom-count-state";
 import type { TaproomCorrectionState } from "@/lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
@@ -161,7 +162,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           // On a phone the controls take their own line, so the name and its facts keep the full width.
           // A counted bucket's name goes quiet, so the ones still to count stand out.
           return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:w-full", !quantityError && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
-            {E.row(packageName(line), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
+            {E.row(packageName(line.brandName, line.skuName), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
               {short > 0 && <span aria-label={`${short} short of recorded`} className="text-sm tabular-nums text-muted-foreground">{`−${short}`}</span>}
               <div className="[&_[data-slot=button-group]>*]:min-h-11 [&_[data-slot=button-group]>button]:min-w-11 max-md:[&_[data-slot=button-group]>input]:flex-1">
                 {E.edit("Physical count", line.quantity, "number", undefined, {
@@ -179,7 +180,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
               </div>
               <p id={`${formId}-${row - 1}-status`} className="text-xs text-muted-foreground">{countStatus}</p>
             </div>, short > 0 ? "w" : "")}
-            {short > 0 && E.pick(`Missing ${short} · ${packageName(line)}`, line.disposition ?? "sold", [{ value: "sold", label: "Sold" }, { value: "destroyed", label: "Destroyed" }], { disabled: locked, onChange: value => changeDisposition(line.key, value as "sold" | "destroyed") })}
+            {short > 0 && E.pick(`Missing ${short} · ${packageName(line.brandName, line.skuName)}`, line.disposition ?? "sold", [{ value: "sold", label: "Sold" }, { value: "destroyed", label: "Destroyed" }], { disabled: locked, onChange: value => changeDisposition(line.key, value as "sold" | "destroyed") })}
           </div>;
         })}</Fragment>)}
       </fieldset>

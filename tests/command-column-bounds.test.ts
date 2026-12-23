@@ -12,6 +12,9 @@ type Case = { command: string; path: (string | number)[]; max: number; over: num
 const INT_MAX = 2_147_483_647;
 const CASES: Case[] = [
   { command: "set_channel_price", path: ["unitPriceCents"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
+  { command: "record_historical_order", path: ["lines", 0, "unitPriceCents"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
+  { command: "record_invoice_payment", path: ["amountCents"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
+  { command: "upsert_sale_channel", path: ["oneWayKegFeeCents"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
   { command: "upsert_water_profile", path: ["calciumPpm"], max: 999_999.9, over: 1_000_000, column: "numeric(7,1)" },
   { command: "upsert_water_profile", path: ["bicarbonatePpm"], max: 999_999.9, over: 1_000_000, column: "numeric(7,1)" },
   { command: "upsert_water_profile", path: ["alkalinityPpm"], max: 999_999.9, over: 1_000_000, column: "numeric(7,1)" },

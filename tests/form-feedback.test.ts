@@ -21,7 +21,6 @@ import { RepackView } from "@/components/mgr/views/repack";
 import { repackCase } from "./fixtures/packaging";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import { newOrderDraft } from "./fixtures/orders";
-import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { routeReason } from "@/lib/mgr/route-view";
 import { repackReason } from "@/lib/mgr/repack-view";
 import { replenishmentQuantityReason, replenishReason } from "@/lib/replenishment-form";
@@ -404,7 +403,7 @@ describe("line errors in the views", () => {
   });
 
   it("a drawn order line marks both its SKU picker and its quantity, each linked to its own message", () => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), lines: [{ name: "", skuId: "", qty: "-2", warning: false }] };
+    const model = { ...newOrderDraft, lines: [{ name: "", skuId: "", qty: "-2" }] };
     const markup = html(createElement(NewOrderView, { model }));
     const skuControl = markup.match(/<button[^>]*aria-describedby="[^"]*-line-0-sku-error[^"]*"[^>]*>/)?.[0];
     const quantityControl = markup.match(/<[^>]*aria-label="Line 1 quantity"[^>]*>/)?.[0];
@@ -421,14 +420,14 @@ describe("line errors in the views", () => {
   });
 
   it("a drawn order line that repeats a SKU marks its SKU picker, and only on the repeat", () => {
-    const repeated = { name: "Pils", skuId: "pils", qty: "2", warning: false };
-    const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), lines: [repeated, repeated] } }));
+    const repeated = { name: "Pils", skuId: "pils", qty: "2" };
+    const markup = html(createElement(NewOrderView, { model: { ...newOrderDraft, lines: [repeated, repeated] } }));
     expect(markup).toMatch(/id="[^"]*-line-1-sku-error"[^>]*>Line 2: this SKU is already on another line\. Combine its quantities or remove this line\.</);
     expect(markup).not.toContain("Line 1: this SKU");
   });
 
   it("the Customer picker's empty note is tied to it", () => {
-    const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), customer: "", customers: [] } }));
+    const markup = html(createElement(NewOrderView, { model: { ...newOrderDraft, customer: "", customers: [] } }));
     const emptyId = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No customers yet\./)?.[1];
     expect(emptyId).toBeTruthy();
     expect(markup).toMatch(new RegExp(`aria-describedby="${emptyId}"`));
@@ -441,7 +440,7 @@ describe("line errors in the views", () => {
   });
 
   it.each(["wholesale", "taproom_transfer"] as const)("a live %s order waits for line interaction before marking either field", kind => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), kind, lines: [{ name: "", skuId: "", qty: "-2", warning: false }] };
+    const model = { ...newOrderDraft, kind, lines: [{ name: "", skuId: "", qty: "-2" }] };
     const markup = html(createElement(NewOrderView, { model, controls: { lineQty: () => {} } }));
     expect(markup).not.toMatch(/Line 1:|aria-invalid="true"/);
   });

@@ -16,7 +16,8 @@
 import { classifyCommandFailure, command } from "@/lib/commands/client";
 import { useBrewery } from "@/lib/brewery-provider";
 import type { BinMoveStock } from "@/lib/commands/inventory";
-import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, startingLotId, type MovementType } from "@/lib/movement-form";
+import type { MovementKind } from "@/lib/commands/movement-input";
+import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, startingLotId } from "@/lib/movement-form";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { formatVolume } from "@/lib/volume";
 import { useEffect, useState } from "react";
@@ -82,7 +83,7 @@ export function MovementForm({
   const [qty, setQty] = useState(initial?.qty == null ? "" : String(Math.abs(initial.qty)));
   const [direction, setDirection] = useState<"add" | "remove">((initial?.qty ?? 1) < 0 ? "remove" : "add");
   const [destState, setDestState] = useState(initial?.destState ?? "");
-  const [type, setType] = useState<MovementType | "">((initial?.type as MovementType | undefined) ?? "");
+  const [type, setType] = useState<MovementKind | "">((initial?.type as MovementKind | undefined) ?? "");
   // A hand-entered movement is a taproom event far more often than not, so
   // the system Taproom channel is preselected. Its name can be edited, so it is found by system_code.
   const defaultChannelId = (channels.find((c) => c.system_code === "taproom") ?? channels[0])?.id ?? "";
@@ -153,7 +154,7 @@ export function MovementForm({
     note,
   };
 
-  function onTypeChange(next: MovementType) {
+  function onTypeChange(next: MovementKind) {
     setType(next);
   }
 
