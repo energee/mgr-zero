@@ -6,14 +6,13 @@
 // brew_pulls through save_batch_pulls; nothing here moves stock. Both tabs and
 // the recorded plan sheet list what happens after knockout (cellarPlanRows).
 import { BREW_DAY_STAGES, fermentationStageDetail, ingredientDetail, isBrewDayStage, perBblDisplay } from "./recipe-process-view";
-import { brewDayLines, brewSourceKey, fitsStock, observedProcess, plannedIngredientQty, soleSource, type BrewDayVessel, type BrewMaterialSource, type BrewPlan, type BrewPlanIngredient, type BrewPull, type BrewWaterAddition } from "./brew-day-view";
+import { brewDayLines, brewSourceKey, fitsStock, knockoutNeeds, observedProcess, plannedIngredientQty, processErrors, soleSource, type BrewDayVessel, type BrewMaterialSource, type BrewPlan, type BrewPlanIngredient, type BrewPull, type BrewWaterAddition } from "./brew-day-view";
 import { sentenceCase } from "./labels";
 import { materialSourceKey, type SourceIds } from "./material-source";
 import { fromPacks, splitPacks, withPacks } from "./pack-qty";
-import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
+import { fromTicks, toTicks } from "./quantity-input";
 import { convertUom } from "@/lib/uom";
 import { bblExact } from "@/lib/volume";
-import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { totalMinutes } from "./recipe-schedule";
 import { andList, submitReason } from "./submit-reason";
 
@@ -95,6 +94,8 @@ export type BrewTimelineViewModel = {
   vessels: BrewDayVessel[];
   initialBbl: string;
   brewedOn: string;
+  /** Record knockout and process now; reconcile ingredient use later without confirming zero. */
+  ingredientsPending?: boolean;
   /** The brewer confirmed nothing was pulled: record_brew_day refuses an empty record without it. */
   confirmEmpty?: boolean;
 };
@@ -256,47 +257,8 @@ export const confirmAll = (rows: BrewIngredient[]) => rows.map(row => ({ ...row,
 
 /** The stage a phone opens: the first one still holding an unconfirmed ingredient. */
 export const currentStage = (model: BrewTimelineViewModel): TimelineStage =>
-  timelineStages(model).find(stage => stage.ingredients.some(row => !row.confirmed))?.stage ?? "knockout";
+  model.ingredientsPending ? "knockout" : timelineStages(model).find(stage => stage.ingredients.some(row => !row.confirmed))?.stage ?? "knockout";
 
-const TEMP = "Enter a temperature from 25 to 212 °F.";
-const MINUTES = "Enter whole minutes, zero or more.";
-/** Each process reading's rule, matching record_brew_day's schema (#1476). */
-const PROCESS_RULES: Record<string, { ok: (n: number) => boolean; help: string }> = {
-  mashWaterGal: { ok: n => n > 0, help: "Enter an amount above zero." },
-  targetMashPh: { ok: n => n >= MASH_PH_BOUNDS.min && n <= MASH_PH_BOUNDS.max, help: `Enter a mash pH from ${MASH_PH_BOUNDS.min} to ${MASH_PH_BOUNDS.max}.` },
-  spargeWaterGal: { ok: n => n >= 0, help: "Enter an amount of zero or more." },
-  preBoilBbl: { ok: n => n > 0, help: "Enter an amount above zero." },
-  boilMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
-  whirlpoolMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
-  whirlpoolRestMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
-  whirlpoolTempF: { ok: n => n >= READING_BOUNDS.tempF.min && n <= READING_BOUNDS.tempF.max, help: TEMP },
-  knockoutTempF: { ok: n => n >= READING_BOUNDS.tempF.min && n <= READING_BOUNDS.tempF.max, help: TEMP },
-};
-
-/** What is wrong with each typed process reading, by key; a blank reading was not measured and is fine. One check drives
- *  the field errors and timelineReason, so the form and the record cannot disagree. */
-export function processErrors(process: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(process).flatMap(([key, value]) => {
-    if (!value.trim()) return [];
-    const notation = numberNotationError(value);
-    if (notation) return [[key, notation]];
-    const rule = PROCESS_RULES[key];
-    return rule && (!isNumber(value) || !rule.ok(Number(value))) ? [[key, rule.help]] : [];
-  }));
-}
-
-/** What knockout still needs: a listed vessel, positive barrels within its capacity and a brew date, as record_brew_day
- *  requires. A top-up into a tank already holding beer is checked against what is left by the server. */
-const knockoutNeeds = (model: BrewTimelineViewModel) => {
-  const vessel = model.vessels.find(item => item.id === model.vesselId);
-  const bbl = Number(model.initialBbl);
-  return [
-    ...(vessel ? [] : ["a knockout vessel"]),
-    ...(bbl > 0 && Number.isFinite(bbl) ? [] : ["knockout barrels above zero"]),
-    ...(vessel && bbl > Number(vessel.capacity_bbl) ? [`at most ${Number(vessel.capacity_bbl)} bbl into ${vessel.name}`] : []),
-    ...(model.brewedOn ? [] : ["a brew date"]),
-  ];
-};
 /** Knockout is complete: when the loss-baseline tape shows. */
 export const knockoutReady = (model: BrewTimelineViewModel) => knockoutNeeds(model).length === 0;
 
@@ -313,19 +275,23 @@ export function timelineTone(row: BrewIngredient, sources?: BrewMaterialSource[]
   return isShort(row) || !fits ? "w" : "";
 }
 
-/** Why Record brew day (irreversible) is withheld, or null when it may record: every ingredient confirmed and pullReady, the
- *  pulls together within stock (canRecordBrewDay's rule), something pulled or confirmEmpty, and a valid knockout. */
+/** Pending ingredients bypass only ingredient checks; every mode still needs valid knockout facts and process readings. */
 export const timelineReason = (model: BrewTimelineViewModel) => submitReason([
-  ...(model.ingredients.every(row => row.confirmed) ? [] : ["every ingredient confirmed"]),
-  ...pullNeeds(model.ingredients),
-  ...(fitsStock(stockDraws(model.ingredients), model.sources) ? [] : ["pulls within the stock on hand"]),
-  ...(anyPulled(model) || model.confirmEmpty ? [] : ["a pulled ingredient or Confirm no ingredients used"]),
+  ...(model.ingredientsPending ? [] : [
+    ...(model.ingredients.every(row => row.confirmed) ? [] : ["every ingredient confirmed"]),
+    ...pullNeeds(model.ingredients),
+    ...(fitsStock(stockDraws(model.ingredients), model.sources) ? [] : ["pulls within the stock on hand"]),
+    ...(anyPulled(model) || model.confirmEmpty ? [] : ["a pulled ingredient or Confirm no ingredients used"]),
+  ]),
+  ...(model.confirmEmpty && (model.ingredientsPending || anyPulled(model)) ? ["either ingredient use, confirmed zero, or Ingredients pending—not more than one"] : []),
   ...(Object.keys(processErrors(model.process)).length ? ["process readings in range"] : []),
   ...knockoutNeeds(model),
 ]);
 
-/** record_brew_day input: each line pulled above zero at its exact source; a pulled line with no source throws. */
+/** Pending mode omits actuals and zero confirmation. Otherwise each positive pull needs its exact source. */
 export function timelineRecordPayload(model: BrewTimelineViewModel, batchId: string): [string, Record<string, unknown>] {
+  if (model.ingredientsPending) return ["record_brew_day", { initialBbl: Number(model.initialBbl), ingredientsPending: true, process: observedProcess(model.process),
+    batchId, vesselId: model.vesselId, brewedOn: model.brewedOn }];
   const actuals = model.ingredients.filter(row => pulledQty(row) > 0).map(row => {
     if (!row.source) throw new Error("Choose an exact material source");
     const { materialId, locationId, binId, lotId } = row.source;

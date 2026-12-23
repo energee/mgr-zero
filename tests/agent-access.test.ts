@@ -90,6 +90,14 @@ describe("agent tokens", () => {
     expect(record.error?.message).toBe("agent tokens cannot commit");
   });
 
+  it("does not let an agent skip approval by recording a pending turn directly", async () => {
+    const result = await client(agent.token).rpc("record_brew_day", {
+      p_brewery: breweryId, p_batch: randomUUID(), p_vessel: randomUUID(), p_initial_bbl: 2,
+      p_brewed_on: "2026-10-01", p_ingredients_pending: true, p_request_id: randomUUID(),
+    });
+    expect(result.error).toMatchObject({ code: "42501", message: "agent tokens cannot commit" });
+  });
+
   it("refuses late packaging source reads when the brewery turns agents off", async () => {
     const reader = client(agent.token);
     setAgentsEnabled(breweryId, false);

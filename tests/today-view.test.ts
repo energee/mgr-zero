@@ -34,6 +34,38 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("keeps ingredient reconciliation separate for each turn and opens the batch, not a reading", () => {
+    const pending: TodayItem = {
+      ...item("record-1", null, "ingredients_pending"),
+      subjectType: "brew_record", safeLabel: "B-0416",
+      detail: "Turn 1 · brewed Oct 7, 2026", href: "/batches/batch",
+      recipientRoles: ["admin", "brewer"],
+    };
+    const second = { ...pending, subjectId: "record-2", detail: "Turn 2 · brewed Oct 8, 2026" };
+    const { rows } = toTodayViewProps({ items: [pending, second] });
+    expect(rows.map(row => [row.key, row.detail])).toEqual([
+      ["ingredients_pending:record-1", pending.detail],
+      ["ingredients_pending:record-2", second.detail],
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        title: "B-0416", state: "Ingredients pending", verb: "Reconcile ingredients",
+        href: "/batches/batch", tone: "attention", warning: true, icon: "beer",
+      });
+      expect(row).not.toHaveProperty("dueAt");
+      expect(row).not.toHaveProperty("overdue");
+      expect(row).not.toHaveProperty("orderId");
+    }
+    expect(todayWorkflow([pending, second])).toEqual({
+      state: "work_due", attention: ["ingredients_pending"],
+      actions: [{ command: "get_brew_record", label: "Review brew record" }],
+    });
+    const html = renderToStaticMarkup(createElement(TodayView, { model: { rows }, linkRows: true }));
+    expect(html).toContain('href="/batches/batch"');
+    expect(html).toContain("Ingredients pending");
+    expect(html).toContain("Reconcile ingredients");
+    expect(html).not.toContain("/reading");
+  });
   it("routes an emptied tank to packaging reconciliation without inventing an overdue time", () => {
     const pending = {
       ...item("released", null, "packaging_pending"),

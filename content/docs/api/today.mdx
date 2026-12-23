@@ -9,6 +9,11 @@ overdue, filtered by their roles. `get_today` takes an optional offset-aware ISO
 Pass `occupancyId` to check just that tank occupancy. The result is empty if
 no reading is overdue or the caller cannot see it.
 
+For Admin and Brewer, each outstanding brew turn emits `ingredients_pending`
+with `subjectType: brew_record`, the revision ID as `subjectId` and a batch
+`href`. These reminders stay on Today and Work until the turn is reconciled,
+including after batch completion. They are not sent to chat.
+
 Confirmed orders without a requested ship date emit `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
 dated work. Work and chat read this same projection. An order item carries
@@ -297,7 +302,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -16,6 +16,19 @@ and predicted gravity. `versions` lists all available version numbers, newest
 first. A missing recipe or version returns `404 not_found`; history has the
 same Admin/Brewer and brewery access restrictions as the current recipe.
 
+For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zero,
+an empty array with `confirmEmpty: true`. If usage is unknown, send
+`ingredientsPending: true` and omit `actuals` and `confirmEmpty`. This opens or
+tops up the tank and records the process without deducting materials. Use the
+returned occupancy for readings. Do not send a second brew turn to add ingredients.
+
+`get_brew_record` retains the original `ingredients_pending` flag in history.
+Only a flagged revision with no later record pointing to it through `corrects_id` is outstanding.
+Reconcile with `correct_brew_record` using that `recordId`, a reason, actual
+ingredients and the recorded `initialBbl` and `process`. Use a new request ID
+for reconciliation. An uncertain retry must reuse the same ID and inputs.
+Packages closed while ingredients are pending remain uncosted.
+
 The cellar map is the read behind vessel work: what is in each tank, and for how
 long. Fermentation readings are appended to an open occupancy, a brewed batch,
 or both, and are what an overdue reading notification is measured against. A
@@ -119,7 +132,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Correct a brew turn's ingredients and process after later additions, transfers or packaging using linked material compensation and replacement actuals; volume changes require an open occupancy with sufficient volume and unfiled books
+Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -256,7 +269,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Frozen brew record revisions and their confirmed source-linked material additions
+Frozen brew revisions and source-linked additions. An ingredients_pending revision still needs reconciliation only if no later record corrects it.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -473,7 +486,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a same-batch brew turn with actual ingredient sources and frozen process, opening or topping up its tank
+Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -484,6 +497,7 @@ Record a same-batch brew turn with actual ingredient sources and frozen process,
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `ingredientsPending` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

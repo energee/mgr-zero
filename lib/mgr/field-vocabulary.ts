@@ -184,6 +184,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   initialBbl: { meaning: "The knockout volume this brew turn put in the tank.", unit: "bbl" },
   knockoutBbl: { meaning: "The knockout volume of the historical batch.", unit: "bbl" },
   confirmEmpty: { meaning: "True confirms this brew turn used no ingredients." },
+  ingredientsPending: { meaning: "Record the brew turn without moving ingredient stock. Omit actuals and confirmEmpty, then reconcile with correct_brew_record." },
   confirmInTankBbl: { meaning: "The in-tank volume being written off, matching the completion preview.", unit: "bbl" },
   volumeBbl: { meaning: "The beer moved to the new vessel.", unit: "bbl" },
   lossBbl: { meaning: "The beer lost during the transfer.", unit: "bbl" },

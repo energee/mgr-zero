@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
-import { brewCorrectionModel, brewedAsPlanned, brewPlanActuals, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
+import { brewCorrectionModel, brewedAsPlanned, brewPlanActuals, brewRecordPayload, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 
 describe("brew actual confirmation", () => {
   const source = { material_id: "m", material_name: "Malt", unit: "lb", location_id: "l", location_name: "Brewery", bin_id: "b", bin_name: "Stock", lot_id: "lot", lot_code: "M1", qty: 150 };
@@ -48,6 +48,106 @@ describe("brew actual confirmation", () => {
     expect(correction.sources![0].qty).toBe(0.3);
     expect(model.sources![0].qty).toBe(0.1);
     expect(correction).toMatchObject({ recorded: false, correctionRecordId: "record", plan: { recipe: "Frozen recipe" }, process: { knockoutTempF: "68" } });
+  });
+});
+
+describe("ingredients pending", () => {
+  const pending: BrewRecordView = {
+    id: "pending", turn: 1, initial_bbl: 2, brewed_on: "2026-10-01", created_at: "2026-10-02",
+    correction_reason: null, corrects_id: null, ingredients_pending: true, plan_snapshot: {},
+    process: { knockoutTempF: 68, boilMinutes: 60 }, additions: [],
+  };
+  const model: BrewDayViewModel = {
+    title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }],
+    initialBbl: "2", brewedOn: "2026-10-01", ingredientsPending: true, confirmEmpty: false,
+    actuals: [{ key: "prefill", source: "", stage: "mash", qty: "unknown" }],
+    process: { knockoutTempF: "68", boilMinutes: "60", preBoilBbl: " " },
+  };
+
+  it("records real knockout facts and process without evaluating or posting ingredient prefills", () => {
+    expect(canRecordBrewDay(model)).toBe(true);
+    expect(brewRecordPayload(model, "batch")).toEqual(["record_brew_day", {
+      initialBbl: 2, ingredientsPending: true, process: { knockoutTempF: 68, boilMinutes: 60 },
+      batchId: "batch", vesselId: "v", brewedOn: "2026-10-01",
+    }]);
+    expect(canRecordBrewDay({ ...model, ingredientsPending: false })).toBe(false);
+    expect(canRecordBrewDay({ ...model, confirmEmpty: true })).toBe(false);
+    expect(canRecordBrewDay({ ...model, actuals: [] })).toBe(true);
+  });
+
+  it("does not bypass the vessel, real date, volume, process or lifecycle checks", () => {
+    const invalid: Partial<BrewDayViewModel>[] = [
+      { vesselId: "" }, { initialBbl: "0" }, { initialBbl: "Infinity" }, { initialBbl: "11" }, { initialBbl: "1e1" },
+      { brewedOn: "" }, { brewedOn: "2026-02-30" }, { process: { knockoutTempF: "300" } },
+      { process: { boilMinutes: "1.5" } }, { recorded: true }, { cancelled: true },
+      { completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: null } },
+    ];
+    for (const patch of invalid) expect(canRecordBrewDay({ ...model, ...patch })).toBe(false);
+    const html = renderToStaticMarkup(createElement(BrewDayView, { model, error: "Save was refused" }));
+    expect(html).toContain("Ingredient quantities are unknown");
+    expect(html).toContain("Packages closed before reconciliation remain uncosted.");
+    expect(html).toContain('value="68"');
+    expect(html).toContain("Save was refused");
+    expect(html).not.toContain("Actual quantity");
+    expect(html).not.toContain("Confirm no ingredients used");
+  });
+
+  it("reconciles through a reasoned correction after completion, without preconfirming zero", () => {
+    const completed = { ...model, recorded: true, ingredientsPending: false, records: [pending], vesselId: "", vessels: [],
+      completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: 2 } };
+    const correction = brewCorrectionModel(completed, pending);
+    expect(correction).toMatchObject({ recorded: false, addingTurn: false, ingredientsPending: false, actuals: [], confirmEmpty: false, brewedOn: "2026-10-01", process: { knockoutTempF: "68", boilMinutes: "60" } });
+    expect(canRecordBrewDay(correction)).toBe(false);
+    expect(canRecordBrewDay({ ...correction, correctionReason: "Checked brew sheet" })).toBe(false);
+    expect(canRecordBrewDay({ ...correction, confirmEmpty: true })).toBe(false);
+    const zero = { ...correction, correctionReason: "Checked brew sheet; no ingredients used", confirmEmpty: true };
+    expect(canRecordBrewDay(zero)).toBe(true);
+    expect(brewRecordPayload(zero, "batch")).toEqual(["correct_brew_record", {
+      recordId: "pending", reason: "Checked brew sheet; no ingredients used", initialBbl: 2,
+      actuals: [], confirmEmpty: true, process: { knockoutTempF: 68, boilMinutes: 60 },
+    }]);
+    expect(canRecordBrewDay({ ...zero, ingredientsPending: true })).toBe(false);
+
+    const source = { material_id: "m", material_name: "Malt", unit: "lb", location_id: "l", location_name: "Brewery", bin_id: "b", bin_name: "Stock", lot_id: null, lot_code: null, qty: 10 };
+    const weighed = { ...correction, correctionReason: "Weighed the malt", sources: [source], actuals: [{ key: "m", source: "m/l/b/", stage: "mash" as const, qty: "5" }] };
+    expect(canRecordBrewDay(weighed)).toBe(true);
+    expect(brewRecordPayload(weighed, "batch")[1]).toMatchObject({
+      recordId: "pending", confirmEmpty: false, actuals: [{ materialId: "m", locationId: "l", binId: "b", lotId: null, qty: 5, stage: "mash" }],
+    });
+    expect(canRecordBrewDay({ ...weighed, confirmEmpty: true })).toBe(false);
+    const html = renderToStaticMarkup(createElement(BrewDayView, { model: correction }));
+    expect(html).toContain("Reconcile ingredients");
+    expect(html).toContain("Correction reason");
+    expect(html).toContain("Confirm no ingredients used");
+    expect(html).not.toContain('aria-label="Ingredients pending"');
+  });
+
+  it("offers reconciliation only for current pending revisions, including completed batches", () => {
+    const recorded = { ...model, recorded: true, ingredientsPending: false, records: [pending], completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: 2 } };
+    const currentHtml = renderToStaticMarkup(createElement(BrewDayView, { model: recorded }));
+    expect(currentHtml).toContain("Reconcile ingredients · Turn 1");
+    expect(currentHtml).not.toContain("No ingredients recorded for this turn.");
+    expect(currentHtml).not.toContain("Add brew turn");
+
+    const corrected = { ...pending, id: "reconciled", corrects_id: pending.id, ingredients_pending: false, correction_reason: "Confirmed zero" };
+    const reconciled = { ...recorded, records: [pending, corrected] };
+    const html = renderToStaticMarkup(createElement(BrewDayView, { model: reconciled }));
+    expect(html).toContain("Ingredients were pending on this historical revision");
+    expect(html).not.toContain("Reconcile ingredients · Turn 1");
+    expect(html).not.toContain("Reconcile ingredients for this turn below.");
+    expect(html).toContain("Correct turn 1");
+
+    const secondTurn = { ...pending, id: "turn-2", turn: 2 };
+    const mixedHtml = renderToStaticMarkup(createElement(BrewDayView, { model: { ...recorded, records: [pending, corrected, secondTurn] } }));
+    expect(mixedHtml).not.toContain("Reconcile ingredients · Turn 1");
+    expect(mixedHtml).toContain("Reconcile ingredients · Turn 2");
+  });
+
+  it("does not carry a previous turn's pending mode into a new turn", () => {
+    const next = brewTurnModel({ ...model, recorded: true, records: [pending], plannedBbl: 4, today: "2026-10-04" });
+    expect(next).toMatchObject({ ingredientsPending: false, confirmEmpty: false, initialBbl: "2", brewedOn: "2026-10-04" });
+    expect(canRecordBrewDay(next)).toBe(false);
+    expect(canRecordBrewDay({ ...next, ingredientsPending: true })).toBe(true);
   });
 });
 
