@@ -16,7 +16,7 @@ import { SquareLocationsView } from "../components/mgr/views/pos";
 import { linkedChatPeople, personalChatPreferences } from "./fixtures/chat";
 import { FileSnapshotForm } from "../components/mgr/views/file-snapshot";
 import { TeamMemberView } from "../components/mgr/views/team-controls";
-import { PriceGroupView } from "../components/mgr/views/price-group";
+import { DeletePriceGroupControl, PriceGroupView } from "../components/mgr/views/price-group";
 import { BinView } from "../components/mgr/views/bin";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
 import { priceGroupTwo } from "./fixtures/pricing";
@@ -86,8 +86,8 @@ it("Remove member confirms before revoke_staff", () => {
 
 describe("row deletes go through the confirm sheet", () => {
   it("the Price group and Bin views draw confirm triggers, not one-click verbs", () => {
-    const group = renderToStaticMarkup(createElement(PriceGroupView, { model: { ...toPriceGroupViewProps(priceGroupTwo), pours: [{ id: "p1", name: "14 oz pour", ounces: "14" }] } }));
-    for (const label of ["Remove 14 oz pour", `Delete ${priceGroupTwo.groups.find(g => g.id === priceGroupTwo.groupId)!.name}`]) {
+    const group = renderToStaticMarkup(createElement(PriceGroupView, { model: { ...toPriceGroupViewProps(priceGroupTwo), pours: [{ id: "p1", name: "14 oz pour", ounces: "14" }] }, remove: createElement(DeletePriceGroupControl, { group: "Featured" }) }));
+    for (const label of ["Remove 14 oz pour", "Delete Featured"]) {
       expect(buttons(group).find(button => button.includes(`aria-label="${label}"`))).toContain('aria-haspopup="dialog"');
     }
     const bin = renderToStaticMarkup(createElement(BinView, { model: toBinViewProps(binCold) }));

@@ -102,6 +102,13 @@ function dragDialog(down: React.PointerEvent<HTMLElement>) {
   bar.addEventListener("lostpointercapture", () => bar.removeEventListener("pointermove", move), { once: true });
 }
 
+/** A body whose form draws its own action row (`data-pin`: E.pin, CommandFormFooter) holds that row at the foot of the
+ *  scroll, drawn like the `footer` prop's bar, so the commit verb is on screen however long the form is. The row stops
+ *  at the end of its form, so a Delete section after it scrolls into view under it. The scroll padding keeps a field
+ *  reached with Tab, and a new error, clear of the row. It is larger on a phone, where touch-sized buttons and a
+ *  "Still needed" line stack to about 180px. */
+const PINNED_ROW = "scroll-pb-28 max-md:scroll-pb-48 **:data-pin:sticky **:data-pin:-bottom-1 **:data-pin:z-10 **:data-pin:-mx-4 **:data-pin:border-t **:data-pin:bg-popover **:data-pin:px-4 **:data-pin:pt-2 **:data-pin:pb-1";
+
 export function CommandForm({
   open,
   onOpenChange,
@@ -118,12 +125,13 @@ export function CommandForm({
   /** Omit when the caller controls `open` itself (Tap keg). Either way, closing refocuses the control that had focus when the form opened. */
   trigger?: React.ReactNode;
   title: React.ReactNode;
-  /** Stays on screen; the body scrolls. Quantity sheets put the commit verb here. */
+  /** Stays on screen; the body scrolls. For a verb outside the form it submits, or a body with other saves in it (Edit
+   *  format), whose rows then stay in place. A form that ends in its own action row needs no footer (PINNED_ROW). */
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   // bleed: the dialog body and footer pull out to DialogContent's own padding so a focus ring and the divider reach the edge; the sheet has none to undo.
-  const body = (bleed: string) => <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-1", bleed)}>{children}</div>;
+  const body = (bleed: string) => <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-1", !footer && PINNED_ROW, bleed)}>{children}</div>;
   const foot = (bleed: string) => footer && <div className={cn("shrink-0 border-t px-4 pt-2", bleed)}>{footer}</div>;
   const mobile = useIsMobile();
   const opener = useRef<HTMLElement | null>(null);
@@ -173,7 +181,6 @@ export function CommandForm({
   );
 }
 
-/** Action row at the bottom of a CommandForm body: stacked on phone, right-aligned on desk. */
 /** A drawn row (E.row, E.nav) as a sheet trigger: it is not focusable, so it
  *  gets a button around it; a Button (E.act, E.btn) is one already and nesting
  *  would be invalid. */
@@ -186,9 +193,14 @@ export function sheetTrigger(edit: boolean, add: string, name?: string) {
   return edit ? <Button variant="ghost" size="sm" aria-label={name ? `Edit ${name}` : undefined}>Edit</Button> : <Button variant="outline" size="sm">{add}</Button>;
 }
 
+/** Action row at the bottom of a CommandForm body: stacked on phone, right-aligned on desk. The body pins it (PINNED_ROW). */
 export function CommandFormFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("flex flex-col gap-2 pt-2 md:flex-row md:justify-end", className)} {...props} />;
+  return <div data-pin className={cn("flex flex-col gap-2 pt-2 md:flex-row md:justify-end", className)} {...props} />;
 }
+
+/** Brings a new error into view in its form: with the commit verb pinned, a form can be submitted from the top while its
+ *  message is drawn below the fold. A page's own message never moves the page. */
+const showInForm = (message: HTMLElement | null) => { if (message?.closest('[role="dialog"]')) message.scrollIntoView({ block: "nearest" }); };
 
 /**
  * Submit feedback under a CommandForm body. Errors (`error`, or `tone="error"`
@@ -211,7 +223,7 @@ export function CommandFormMessage({
   if (!content) return null;
   const live = tone === "error" ? { role: "alert" as const } : { role: "status" as const, "aria-live": "polite" as const };
   return (
-    <p {...live} className={cn("text-sm", tone === "error" ? "text-destructive" : "text-warning-foreground", className)}>
+    <p {...live} ref={tone === "error" ? showInForm : undefined} className={cn("text-sm", tone === "error" ? "text-destructive" : "text-warning-foreground", className)}>
       {content}
     </p>
   );

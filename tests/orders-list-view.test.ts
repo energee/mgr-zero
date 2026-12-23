@@ -16,7 +16,6 @@ import { useCommandQuery } from "@/components/mgr/query-provider";
 import { NewOrderView } from "../components/mgr/views/new-order";
 import { OrdersView } from "../components/mgr/views/orders-list";
 import { newOrderDraft, ordersWorkList } from "./fixtures/orders";
-import { toNewOrderViewProps } from "../lib/mgr/new-order-view";
 import { toOrdersListViewProps } from "../lib/mgr/orders-list-view";
 import { ORDER_FILTERS, parseOrderStatus } from "../lib/mgr/order-status";
 
@@ -240,16 +239,8 @@ describe("Orders list view loop", () => {
 });
 
 describe("New order view loop", () => {
-  it("maps the form snapshot onto picks, ATP lines, and Save draft", () => {
-    const model = toNewOrderViewProps(newOrderDraft);
-    expect(model.customer).toBe("Ridgeline Tap Room");
-    expect(model.lines[1]?.warning).toBe(true);
-    expect(model.lines[0]?.qty).toBe(4);
-  });
-
-
   it("uses the date picker and Save draft", () => {
-    const html = renderToStaticMarkup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }));
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model: newOrderDraft }));
     expect(html).toContain('data-slot="popover-trigger"');
     expect(html).toMatch(/>Save draft</);
     expect(html).toMatch(/>Add line</);

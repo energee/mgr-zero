@@ -6,7 +6,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
-import type { Ctx, StaffRole } from "@/lib/commands/registry";
+import { runCommand, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import "@/lib/commands/all";
 import { formatDate } from "@/lib/date-format";
@@ -110,4 +110,27 @@ describe.each(["open stops", "all stops done", "returned"] as const)("route chec
     expect(html).not.toContain("awaiting check-in");
     expect(html).toContain(">Done<");
   });
+});
+
+/** A chainable read that answers every filter with the same rows. */
+function read(rows: unknown[]) {
+  const answer = Promise.resolve({ data: rows, error: null, count: rows.length });
+  const query: unknown = new Proxy({}, { get: (_target, key) => {
+    if (key === "then") return answer.then.bind(answer);
+    if (key === "single") return () => Promise.resolve({ data: rows[0], error: null });
+    return () => query;
+  } });
+  return query;
+}
+
+it("list_routes adds a stop's refused hundredths without a binary remainder", async () => {
+  const tables: Record<string, unknown[]> = {
+    routes: [{ id: ROUTE_ID, name: "North", delivery_date: "2026-10-22", driver_user_id: null }],
+    deliveries: [{ id: "stop", route_id: ROUTE_ID, stop_no: 1, shipments: null, stock_transfers: null }],
+    refused_delivery_returns: [0.1, 0.2].map(outstanding_qty => ({ delivery_id: "stop", outstanding_qty })),
+    staff_brewery: [{ timezone: "America/New_York" }],
+  };
+  const db = { from: (table: string) => read(tables[table] ?? []), rpc: () => read([]) } as unknown as Ctx["db"];
+  const list = await runCommand("list_routes", {}, { db, userId: "user", breweryId: "brewery", roles: ["admin"] }) as RouteList;
+  expect(list.routes[0].stops[0].outstanding_qty).toBe(0.3);
 });

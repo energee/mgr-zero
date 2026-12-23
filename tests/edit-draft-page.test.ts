@@ -1,7 +1,8 @@
 // Execute the draft-edit server adapter to prove permissions, state gates and option scope.
 import { beforeEach, expect, it, vi } from "vitest";
+import { breweryDate } from "@/lib/date-format";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "Pacific/Kiritimati" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
@@ -35,4 +36,7 @@ it("prefills persisted headers and lines, scopes options to the frozen order cha
   expect(result.props.orderId).toBe("order");
   expect(result.props.model).toMatchObject({ shipToId: "ship", requestedShipDate: "2026-10-12", poNumber: "PO42", lines: [{ skuId: "sku", qty: "2" }] });
   expect(query).toHaveBeenCalledWith("list_skus", { saleChannelId: "frozen-channel", active: true }, expect.anything());
+});
+it("passes the brewery's day, so a past requested ship date can warn", async () => {
+  expect((await (await page())({ params })).props.model.today).toBe(breweryDate("Pacific/Kiritimati"));
 });

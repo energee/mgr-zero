@@ -50,6 +50,11 @@ describe("Short pick view", () => {
     expect(model.verb).toBe("Adjust order to 7 cases");
   });
 
+  it("names a two-decimal missing quantity exactly", () => {
+    const model = toShortPickViewProps({ ...orderShortPick, line: { ...orderShortPick.line, qty_ordered: 2, qty_picked: 1.1 } });
+    expect(model.resolveTitle).toBe("Resolve the missing 0.9");
+  });
+
   it("names what Adjust order still needs", () => {
     expect(shortPickNeeds(10, "7", "damaged")).toBeNull();
     // The sheet opens with the count filled and no reason.

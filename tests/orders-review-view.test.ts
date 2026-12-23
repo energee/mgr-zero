@@ -244,6 +244,22 @@ describe("Put back view loop", () => {
     expect(model.restockNote).toMatch(/^Put back 4 Pils/);
   });
 
+  it("names two-decimal staged quantities exactly on the lines and the order note", () => {
+    const line = orderPickedRestock.lines[1]!;
+    const lowered = [{ ...line, qty_picked: 8, qty_ordered: 5.9, qty_shipped: null }];
+    expect(toPutBackViewProps({ ...orderPickedRestockPutBack, lines: lowered }).lines.map((l) => l.staged)).toEqual(["2.1"]);
+    expect(toOrderViewProps({ ...orderPickedRestock, lines: lowered }).restockNote).toMatch(/^Put back 2\.1 Pils/);
+  });
+
+  it("totals two-decimal staged quantities exactly on the button", () => {
+    const line = orderPickedRestock.lines[1]!;
+    const cancelled = toPutBackViewProps({
+      order: { ...orderPickedRestockPutBack.order, status: "cancelled" },
+      lines: [{ ...line, id: "a", qty_picked: 0.1 }, { ...line, id: "b", qty_picked: 0.2 }],
+    });
+    expect(cancelled.verb).toBe("Put back 0.3");
+  });
+
   it("returns to its order, and says plainly when nothing is left to put back", () => {
     const model = toPutBackViewProps({ order: { id: "o", order_no: 240, status: "shipped", needs_restock: false }, lines: [], backHref: "/orders/o" });
     expect(model.backTo).toBe("ORD-0240");

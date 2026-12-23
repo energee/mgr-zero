@@ -246,7 +246,7 @@ export function ChatLinkedPeopleView({ people, timeZone, busy = false, error, on
 export function ChatLinkConsentView({ intent, backHref, busy = false, error, onLink }: { intent?: ChatLinkIntent | null; backHref?: string; busy?: boolean; error?: string | null; onLink?: () => void }) {
   const workflow = chatLinkConsentWorkflow(intent);
   return <>
-    {E.ttl("Link your Slack")}
+    {E.hd("Link your Slack")}
     {intent ? <>
       {E.info(`Slack user ${intent.slackIdentity} in ${intent.workspace} will be linked to ${intent.mgrIdentity} in ${intent.brewery}.`)}
       {E.note(workflow.recovery)}

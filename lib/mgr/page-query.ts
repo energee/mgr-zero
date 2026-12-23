@@ -4,9 +4,10 @@
 import { redirect } from "next/navigation";
 import { canRun, CommandError, getCommandDefinition, runCommand, type Ctx } from "@/lib/commands/registry";
 import { deniedHref } from "./denied";
+import { sentenceCase } from "./labels";
 import { logServerTiming, timeStage, type Stages } from "@/lib/server-timing";
 
-export function requirePagePermission(ctx: Ctx, name: string, resource = name.replace(/^(get|list)_/, "").replace(/_/g, " ")) {
+export function requirePagePermission(ctx: Ctx, name: string, resource = sentenceCase(name.replace(/^(get|list)_/, ""))) {
   const definition = getCommandDefinition(name);
   if (definition && !canRun(ctx, name)) {
     redirect(deniedHref(resource, typeof definition.roles === "string" ? [definition.roles] : definition.roles));

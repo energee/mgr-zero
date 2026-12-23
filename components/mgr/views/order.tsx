@@ -247,7 +247,7 @@ export function OrderView({
         </section>
       ) : null}
 
-      {model.palletFit.length ? <div className="border-t pt-5"><PalletFitBlock groups={model.palletFit} /></div> : null}
+      {model.palletFit.length ? <div className="border-t pt-5"><PalletFitBlock groups={model.palletFit} headingClass={H2} /></div> : null}
 
       {model.costLine ? (
         <section aria-labelledby="order-cost" className="border-t pt-5">
