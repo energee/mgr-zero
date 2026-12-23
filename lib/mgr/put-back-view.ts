@@ -1,5 +1,6 @@
 // lib/mgr/put-back-view.ts — view-model for Put back (staged restock).
 import { docNo } from "./doc-no";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type PutBackLineView = { key: string; name: string; staged: string };
 
@@ -27,7 +28,7 @@ export type StagedLine = { qty_ordered: number; qty_picked: number | null; qty_s
  *  qty_picked to the same kept amount. */
 export function stagedQty(status: string, line: StagedLine): number {
   const kept = status === "cancelled" ? 0 : Number(line.qty_shipped ?? line.qty_ordered);
-  return Math.max(0, Number(line.qty_picked ?? 0) - kept);
+  return Math.max(0, fromTicks(toTicks(Number(line.qty_picked ?? 0)) - toTicks(kept)));
 }
 
 export function toPutBackViewProps({ order, lines, backHref }: PutBackSnapshot): PutBackViewModel {
@@ -39,7 +40,7 @@ export function toPutBackViewProps({ order, lines, backHref }: PutBackSnapshot):
   const staged = lines
     .map((l) => ({ ...l, staged: stagedQty(order.status, l) }))
     .filter((l) => l.staged > 0);
-  const total = staged.reduce((n, l) => n + l.staged, 0);
+  const total = fromTicks(staged.reduce((n, l) => n + toTicks(l.staged), 0));
   return {
     backTo,
     backHref,

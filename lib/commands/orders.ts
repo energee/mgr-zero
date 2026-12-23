@@ -9,6 +9,7 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
@@ -182,7 +183,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short",
+  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day",
   compensation: "Cannot be undone; use return_shipment for sold beer, or create_stock_transfer to bring back a taproom transfer.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({
@@ -191,10 +192,11 @@ defineCommand({
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
       shortReason: z.string().trim().min(1).optional(),
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
+    shippedOn: isoDate.optional().describe("The brewery-local day the beer left; left out means today. Wholesale orders only for an earlier day: not in the future, not before the books opened, after the end of every filed report period, and with the beer on hand that day and every day since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("ship_order", {
     p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
-    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_request_id: execution.requestId,
+    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_shipped_on: i.shippedOn, p_request_id: execution.requestId,
   })),
 });
 
@@ -240,7 +242,7 @@ defineQuery({
     const skuNames = new Map(skus.map(sku => [sku.id, sku.name]));
     const orderLines = new Map<string, { orderId: string; orderNo: number }>();
     for (const line of lines) if (line.orders) orderLines.set(line.id, { orderId: line.order_id, orderNo: line.orders.order_no });
-    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, (m.get(r.sku_id) ?? 0) + Number(r.qty)), new Map<string, number>());
+    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, fromTicks(toTicks(m.get(r.sku_id) ?? 0) + toTicks(Number(r.qty)))), new Map<string, number>());
     const onHandBySku = sum(onHand), allocatedBySku = sum(allocs);
     const reservationsBySku = new Map<string, typeof allocs>();
     for (const allocation of allocs) {
@@ -609,7 +611,7 @@ defineQuery({
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand))) };
     });
   },
 });

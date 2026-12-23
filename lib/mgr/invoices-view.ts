@@ -82,7 +82,7 @@ function paymentFact(inv: InvoiceListRecord, { current, state, ledgerOwned }: In
     return "Payment status unavailable";
   }
   if (inv.qbo_balance_cents === 0) {
-    if (inv.qbo_cash_collected_cents > 0 && inv.qbo_cash_collected_cents >= inv.total_cents) return "Paid";
+    if (state === "paid") return "Paid";
     return inv.qbo_cash_collected_cents > 0
       ? `Settled / ${money(inv.qbo_cash_collected_cents)} cash received`
       : "Settled / no cash payment recorded";
