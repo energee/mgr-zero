@@ -8,8 +8,11 @@ import { toAccountingViewProps } from "@/lib/mgr/accounting-view";
 import { toPosMenuSetup } from "@/lib/mgr/pos-view";
 import { BreweryProvider } from "@/lib/brewery-provider";
 
-const state = vi.hoisted(() => ({ configured: false, connectionId: undefined as string | undefined }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const state = vi.hoisted(() => ({ configured: false, connected: false, connectionId: undefined as string | undefined }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  redirect: (href: string) => { throw new Error(`redirect:${href}`); },
+}));
 vi.mock("@/lib/commands/all", () => ({}));
 vi.mock("@/lib/brewery", () => {
   const brewery = { id: "brewery", roles: ["admin"], timeZone: "UTC" };
@@ -24,15 +27,32 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string) => {
   };
   if (name === "get_qbo_sync_status") return { latest: null, lastSuccess: null, latestFailure: null, retryRequestId: null };
   if (name === "list_invoices") return { rows: [], nextCursor: null, total: 0 };
+  if (name === "list_pos_locations" && state.connectionId) {
+    return [{ externalLocationId: "square", name: "Main bar", mgrLocationId: "warehouse" }];
+  }
   if (["list_pos_locations", "list_sale_channels", "list_pos_variations"].includes(name)) return [];
-  if (name === "get_square_connected") return { connected: false };
+  if (name === "get_square_connected") return { connected: state.connected };
+  if (name === "list_locations") return [{ id: "warehouse", name: "Warehouse" }];
   throw new Error(name);
 } }));
 import InvoicesPage from "@/app/(app)/invoices/page";
 import PosPage from "@/app/(app)/settings/pos/page";
+import SquareLocationsPage from "@/app/(app)/settings/pos/locations/page";
 import MenuPage from "@/app/(app)/menu/page";
 
-beforeEach(() => { state.configured = false; state.connectionId = undefined; });
+beforeEach(() => { state.configured = false; state.connected = false; state.connectionId = undefined; });
+
+it("returns a bookmarked Square locations page to setup until the seller reconnects", async () => {
+  state.configured = true;
+  state.connectionId = "previous-connection";
+  await expect(SquareLocationsPage()).rejects.toThrow("redirect:/settings/pos");
+  state.connected = true;
+  const page = await SquareLocationsPage();
+  const control = page.props.children[1].props.children;
+  const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, control));
+  expect(html).toContain("Main bar");
+  expect(html).toContain("Retire mapping");
+});
 
 it("gates invoice navigation using deployment configuration, not Admin permission", async () => {
   const page = await InvoicesPage({ searchParams: Promise.resolve({}) });

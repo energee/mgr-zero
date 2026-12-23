@@ -28,6 +28,8 @@ const CASES: Case[] = [
   { command: "upsert_vendor", path: ["leadTimeDays"], max: INT_MAX, over: INT_MAX + 1, column: "int" },
   { command: "schedule_packaging_run", path: ["outputs", 0, "qtyPlanned"], max: 9_999_999_999.99, over: 99_999_999_999, column: "numeric(12,2)" },
   { command: "close_packaging_run", path: ["outputs", 0, "qtyActual"], max: 9_999_999_999.99, over: 99_999_999_999, column: "numeric(12,2)" },
+  { command: "get_late_packaging_plan", path: ["outputs", 0, "qtyActual"], max: 9_999_999_999.99, over: 99_999_999_999, column: "numeric(12,2)" },
+  { command: "record_late_packaging", path: ["outputs", 0, "qtyActual"], max: 9_999_999_999.99, over: 99_999_999_999, column: "numeric(12,2)" },
 ];
 
 /** Build a payload holding `value` at `path`; the other fields may be missing — only this path's issues are read. */

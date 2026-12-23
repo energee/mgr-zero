@@ -159,6 +159,9 @@ describe("unwrap maps RPC SQLSTATEs to command errors", () => {
   it("MG409 (request-id reuse) → 409 conflict", async () => {
     await expect(unwrap(failing("MG409"))).rejects.toMatchObject({ status: 409, code: "conflict" });
   });
+  it("MG412 (reviewed packaging plan changed) → 409 stale_plan", async () => {
+    await expect(unwrap(failing("MG412"))).rejects.toMatchObject({ status: 409, code: "stale_plan" });
+  });
   it("MGC01 maps a duplicate channel name separately from request-id reuse", async () => {
     await expect(unwrap(Promise.resolve({ data: null, error: { code: "MGC01", message: "A channel named DTC already exists." } })))
       .rejects.toMatchObject({ status: 409, code: "duplicate_channel_name", message: "A channel named DTC already exists." });

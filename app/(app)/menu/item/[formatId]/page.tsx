@@ -6,7 +6,7 @@ import { dollarsInput, money } from "@/lib/mgr/money";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
-import { PosItemControl, PosRouteSheet } from "@/components/mgr/views/pos-controls";
+import { PosItemControl } from "@/components/mgr/views/pos-controls";
 import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
 
@@ -37,9 +37,9 @@ export default async function PosItemPage({ params, searchParams }: Props) {
   const [{ formatId }, selected] = await Promise.all([params, searchParams]);
   const { location, row } = await getItemData(formatId, selected.location, selected.brand);
   const backHref = `/menu?location=${encodeURIComponent(location.externalLocationId)}`;
-  return <>{E.back("Menu", `${row.brand} · ${row.format}`, undefined, backHref)}<PosRouteSheet title={`${row.brand} · ${row.format}`} backHref={backHref}><PosItemControl posLocationId={location.externalLocationId} brandId={row.brandId} formatId={row.formatId} item={{
+  return <>{E.back("Menu", `${row.brand} · ${row.format}`, undefined, backHref)}<PosItemControl backHref={backHref} posLocationId={location.externalLocationId} brandId={row.brandId} formatId={row.formatId} item={{
     brand: row.brand, format: row.format, sources: row.sources.map(source => `${source.name} · ${source.qty}`).join(" · "),
     serving: row.ounces == null ? "Defined by format" : `${row.ounces} oz`, price: row.formatPriceCents == null ? "No format price" : money(row.formatPriceCents),
     priceCents: row.priceCents, override: dollarsInput(row.priceOverrideCents), websitePublished: Boolean(row.websitePublished), available: Boolean(row.available),
-  }} /></PosRouteSheet></>;
+  }} /></>;
 }

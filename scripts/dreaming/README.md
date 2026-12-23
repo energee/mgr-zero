@@ -51,7 +51,7 @@ Live runs split the selected paths into groups of at most five. Each group gets 
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
 
-If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
+If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. If a confirmed or refuted verdict omits an affected file from its direct evidence, only the next verifier gets a location to recheck in that file. Refutation citations alone do not count. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
 
 `READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
 

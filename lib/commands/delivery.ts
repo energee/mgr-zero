@@ -36,12 +36,12 @@ defineCommand({
 type ShipmentRow = { id: string; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: { label: string } | null } | null };
 type TransferRow = { id: string; transfer_no: number | null; to_location: { name: string } | null };
 type RouteRow = { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; vehicle: string | null; note: string | null; departed_at: string | null; returned_at: string | null };
-export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
+export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
 /** A document a stop can deliver, with its one line of copy: "ORD-0012 · Ridgeline · Dock" / "TRF-0003 · Storage". */
 export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer" };
 
 /** A stop with the document it delivers embedded, so its label never depends on a brewery-wide read. */
-type StopRow = DeliveryRow & { shipments: ShipmentRow | null; stock_transfers: TransferRow | null };
+type StopRow = DeliveryRow & { shipments: (ShipmentRow & { invoice_timing: "now" | "on_delivery" }) | null; stock_transfers: TransferRow | null };
 // Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup.
 const SHIPMENT_LABEL = "orders!inner(order_no, customers(name), ship_tos(label))";
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
@@ -81,7 +81,7 @@ defineQuery({
     ]);
     const routeIds = routes.map((r) => r.id);
     const [deliveries, outstanding] = await Promise.all([inChunks(routeIds, (chunk) => completeRows("Route stops", (start) => ctx.db.from("deliveries")
-      .select(`*, shipments(id, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`, { count: "exact" })
+      .select(`*, shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("route_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<StopRow[]>),
     inChunks(routeIds, (chunk) => completeRows("Route returns", (start) => ctx.db.from("refused_delivery_returns")
       .select("delivery_id, outstanding_qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
@@ -96,7 +96,7 @@ defineQuery({
         ...r,
         driver_email: r.driver_user_id ? emails.get(r.driver_user_id) ?? null : null,
         stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => ({
-          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
+          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, invoice_timing: sh?.invoice_timing ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
         })),
       })),
       anyReturned: returnedRoutes.length > 0,

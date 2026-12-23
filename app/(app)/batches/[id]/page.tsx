@@ -18,6 +18,9 @@ import { isUuid } from "@/lib/uuid";
 // recipe (and the base recipe it starts from, from list_recipes) and draws its
 // Cellar plan, totalled for the barrels transferred in; until it is completed
 // Admin and Brewer can pick its recipe (BatchRecipe → set_batch_recipe, batchRecipeOptions).
+// Late packaging sits under a recorded batch: its released tanks awaiting counts
+// and the losses found packages can reduce. With no tank left to hold it, Complete
+// batch sits among the page's actions.
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
@@ -41,9 +44,11 @@ import { PrepForm } from "./prep-form";
 import { BatchBrand } from "./batch-brand";
 import { BatchRecipe } from "./batch-recipe";
 import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-form";
+import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
 import { batchPhase } from "@/lib/mgr/production-workflow";
+import { LatePackaging } from "../../packaging/late-packaging";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -137,9 +142,11 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     baseRecipe: recipes?.find(recipe => recipe.id === batchRecipe?.base_recipe_id)?.title,
     completion: batch.closed_at ? { on: formatDate(batch.closed_at, brewery.timeZone), writeOffBbl, packagedBbl } : undefined,
   };
-  // A recorded batch still in a tank gets that tank's cellar verbs, so its page is not a dead end (#1508).
+  // A recorded batch still in a tank gets that tank's cellar verbs, so its page is not a dead end (#1508);
+  // an open one with no tank left can still be completed.
+  const completable = phase === "active" && !occupancy && canRun(ctx, "complete_batch");
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.
-  const actions = <>{brand}{recipePick}{occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}</>;
+  const actions = <>{brand}{recipePick}{occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}{completable && <BatchCompletionForm batches={[{ id: batch.id, label: title }]} />}</>;
   // The recipe in the key: a picked recipe brings a new plan, which the form's state would otherwise keep.
-  return <RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} />;
+  return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} />{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
 }

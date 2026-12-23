@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
 const PAGE = "app/(app)/orders/[id]/order-detail.tsx";
@@ -291,24 +292,45 @@ describe("Order view loop", () => {
 
   describe("Cost line (#810 PR2)", () => {
     const shipped = { ...orderPickedRestock, order: { ...orderPickedRestock.order, status: "shipped" as const, needs_restock: false } };
-    const costLine = (cogs?: { cost_cents: number; revenue_cents: number; uncosted_qty: number; margin_pct: number | null }, snapshot: OrderSnapshot = shipped) =>
+    const costLine = (cogs?: OrderCogs, snapshot: OrderSnapshot = shipped) =>
       toOrderViewProps({ ...snapshot, cogs }).costLine;
 
     it("shows cost and margin on a shipped order", () => {
-      expect(costLine({ cost_cents: 150000, revenue_cents: 360000, uncosted_qty: 0, margin_pct: 58.3 })).toBe("$1,500.00 · margin 58.3%");
-      const html = renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps({ ...shipped, cogs: { cost_cents: 150000, revenue_cents: 360000, uncosted_qty: 0, margin_pct: 58.3 } }) }));
+      expect(costLine({ cost_cents: 150000, revenue_cents: 360000, uncosted_qty: 0, margin_pct: 58.3, has_sale_movements: true })).toBe("$1,500.00 · margin 58.3%");
+      const html = renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps({ ...shipped, cogs: { cost_cents: 150000, revenue_cents: 360000, uncosted_qty: 0, margin_pct: 58.3, has_sale_movements: true } }) }));
       expect(html).toContain("$1,500.00 · margin 58.3%");
     });
 
     it.each([[1, "1 unit"], [2, "2 units"], [1.5, "1.5 units"]] as const)("withholds the margin and names %s uncosted units (#1382)", (uncosted_qty, label) => {
-      const line = costLine({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty, margin_pct: null });
+      const line = costLine({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty, margin_pct: null, has_sale_movements: true });
       expect(line).toContain("$10.00");
       expect(line).toMatch(new RegExp(`\\b${label.replace(".", "\\.")}\\b`));
       expect(line).toMatch(/margin.*withheld/i);
     });
 
-    it("says no shipped stock was recorded rather than a $0.00 cost", () => {
-      expect(costLine({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null })).toBe("No shipped stock recorded");
+    it("says no shipped stock was recorded only when sale movements are absent", () => {
+      expect(costLine({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: false })).toBe("No shipped stock recorded");
+    });
+
+    it("shows zero net cost, not missing stock, after a full return or a zero-cost zero-price shipment", () => {
+      expect(costLine({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: true })).toBe("$0.00");
+    });
+
+    it("names uncosted stock even when a real shipment has zero revenue and cost", () => {
+      expect(costLine({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 2, margin_pct: null, has_sale_movements: true })).toBe("$0.00 · 2 units without cost, margin withheld");
+    });
+
+    it("shows cost without a margin for a zero-price shipment and a true zero cost with a margin when there is revenue", () => {
+      expect(costLine({ cost_cents: 1000, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: true })).toBe("$10.00");
+      expect(costLine({ cost_cents: 0, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 100, has_sale_movements: true })).toBe("$0.00 · margin 100%");
+    });
+
+    it("does not display sale cost or margin on a completed taproom transfer, even if supplied", () => {
+      const transfer: OrderSnapshot = { ...shipped, order: { ...shipped.order, kind: "taproom_transfer" },
+        cogs: { cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: false } };
+      const model = toOrderViewProps(transfer);
+      expect(model.costLine).toBeUndefined();
+      expect(renderToStaticMarkup(createElement(OrderView, { model }))).not.toContain("Cost and margin");
     });
 
     it("names the day a shipped order shipped, in the brewery's time zone", () => {
@@ -319,7 +341,7 @@ describe("Order view loop", () => {
 
     it("draws nothing without get_order_cogs data or before the order ships", () => {
       expect(costLine(undefined)).toBeUndefined();
-      expect(costLine({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 95.8 }, orderPickedRestock)).toBeUndefined();
+      expect(costLine({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 95.8, has_sale_movements: true }, orderPickedRestock)).toBeUndefined();
       expect(renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps(shipped) }))).not.toContain("margin");
     });
 

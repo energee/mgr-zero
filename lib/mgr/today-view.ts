@@ -85,6 +85,7 @@ const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "s
   refused_return: ["Check in", "attention"],
   refused_credit: ["Return and credit", "attention"],
   fermentation_reading_overdue: ["Record", "info"],
+  packaging_pending: ["Reconcile packaging", "attention"],
   invoice_question: ["Answer", "info"],
 };
 
@@ -101,13 +102,15 @@ const reviewSubject = {
   invoice: { command: "list_invoice_questions", label: "Review buyer questions" },
 } satisfies Record<TodayItem["subjectType"], { command: string; label: string }>;
 
+const reviewPendingPackaging = { command: "list_late_packaging_sources", label: "Review pending packaging" };
+
 /** Today is a queue, not a single selected record. Review before proposing changes. */
 export function todayWorkflow(items: TodayItem[]): WorkflowDecision {
   if (!items.length) return { state: "nothing_waiting" };
   return {
     state: "work_due",
     attention: [...new Set(items.map(item => item.reason))],
-    actions: [...new Set(items.map(item => reviewSubject[item.subjectType]))],
+    actions: [...new Set(items.map(item => item.reason === "packaging_pending" ? reviewPendingPackaging : reviewSubject[item.subjectType]))],
   };
 }
 
@@ -122,6 +125,7 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
   refused_return: "Refused",
   refused_credit: "Refused",
   fermentation_reading_overdue: "Reading due",
+  packaging_pending: "Packaging pending",
   invoice_question: "Question",
 };
 
@@ -234,7 +238,7 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
         tone,
         href: it.href,
         warning: tone === "attention" || it.reason === "pick_due" || pastDay,
-        icon: SUBJECT_ICON[it.subjectType],
+        icon: it.reason === "packaging_pending" ? "package" : SUBJECT_ICON[it.subjectType],
       };
     }),
   };

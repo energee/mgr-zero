@@ -102,17 +102,31 @@ complete ship-to address. Automatic-tax companies require an explicit choice
 for taxable sales. On manual tax, omitting the choice uses the taxable
 customer's default QuickBooks code if configured. A successful push with
 `taxWarning` has already created the document. Review it before sending.
-After a setup rejection, correct the problem and use
-`newAttemptReason: "corrected"` with a new request ID. An uncertain push must instead reuse the
-original request; MGR checks the saved document before sending it again.
+
+If the invoice or credit memo still has `qbo_sync_status: "push_failed"` in the
+connected company, fix the rejection and use `newAttemptReason: "corrected"`
+with a new request ID. If changing companies reset the status to `pending`,
+remap the document and omit `newAttemptReason` from both the tax preview and
+the new push. Use a fresh request ID for that push.
+
+An uncertain push must instead reuse the original request. MGR checks the
+saved document before sending it again. A pending attempt cannot be redirected
+to another company.
 
 `get_order_cogs` reads one order's cost and margin. Amounts are in cents.
 `cost_cents` is the frozen packaging-close cost of the lots shipped, less units
 returned. `revenue_cents` is the order-line price times units shipped less
 returned, so an order with `on_delivery` invoicing already has revenue. A
 shipped unit with no lot, or whose lot has no cost, counts in `uncosted_qty`. While
-`uncosted_qty` is above zero, or revenue is zero, `margin_pct` is `null`. An
-order that is not found answers 404 `not_found`.
+`uncosted_qty` is above zero, or revenue is zero, `margin_pct` is `null`.
+`has_sale_movements` reports whether sale-removal stock movements exist for the
+order. It stays `true` after every shipped unit is returned, even when cost and
+revenue are both zero. It is `false` for historical orders recorded without
+stock movements and orders that have not shipped. Zero monetary totals alone
+do not mean stock movements are missing: a real shipment may have a zero price,
+a frozen zero cost, or uncosted units. Taproom transfers are not sales and their
+order screen does not request or display sale cost and margin.
+An order that is not found answers 404 `not_found`.
 
 Order and invoice history queries support cursor or numbered paging; see [History paging](/docs/api#history-paging).
 

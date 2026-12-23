@@ -14,7 +14,7 @@ import { sha256 } from "@/lib/hash";
 import { isUuid } from "@/lib/uuid";
 import { CommandError, unwrap, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { paced } from "@/lib/chat/pacing";
-import { assertPortableNotification, NOTIFICATION_REASON_LABEL, type NotificationReason, type PortableNotification, type Occurrence } from "./contracts";
+import { assertPortableNotification, NOTIFICATION_REASON_LABEL, PERSONAL_NOTIFICATION_REASONS, type NotificationReason, type PortableNotification, type Occurrence } from "./contracts";
 import type { ChatProviderTransport, ProviderMessageRef } from "./provider";
 import { issueChatLinkProof } from "./linking";
 import { chatStatePool, chatLifecycleClient } from "./state";
@@ -371,9 +371,17 @@ export async function consumeSlackInteraction(p: SlackInteraction) {
   const intent = isUuid(token) ? token : null;
   const values = p.view?.state?.values ?? {};
   const field = (name: string) => values[name]?.[name]?.selected_option?.value ?? values[name]?.[name]?.value ?? "";
-  const input = action === "mgr_save_preferences" ? {
-    reason: field("reason"), enabled: field("enabled") === "true" ? true : field("enabled") === "false" ? false : null, start: field("start"), end: field("end"), timezone: field("timezone"),
-  } : {};
+  const input: Record<string, Json> = {};
+  if (action === "mgr_save_preferences") {
+    const reason = field("reason");
+    const enabled = field("enabled");
+    // Older dialogs offered the channel digest. Let the receipt handler reject it as an invalid preference.
+    input.reason = PERSONAL_NOTIFICATION_REASONS.find(value => value === reason) ?? null;
+    input.enabled = enabled === "true" ? true : enabled === "false" ? false : null;
+    input.start = field("start");
+    input.end = field("end");
+    input.timezone = field("timezone");
+  }
   return await unwrap(serviceClient().rpc("consume_chat_action_intent", {
     p_receipt: receipt.receipt_id, p_intent: intent, p_action: action, p_input: input,
   })) as { disposition: string; code?: string; intentId?: string; quietHours?: { start: string | null; end: string | null; timezone: string | null } };

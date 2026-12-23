@@ -27,7 +27,7 @@ export function CellarTransferForm({ occupancies, vessels, plannedBatches, brand
     target: "cellar-transfer",
     reset: () => setFields(empty),
   });
-  const sources = occupancies.filter(o => o.has_transfer_out && o.bbl > 0 && (!fromId || o.occupancy_id === fromId));
+  const sources = occupancies.filter(o => o.bbl > 0 && (!fromId || o.occupancy_id === fromId));
   const transfer = <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar transfer" trigger={<Button type="button" variant="outline" disabled={disabled} className="flex-1">Transfer</Button>} footer={E.pin(<CellarTransferFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
     <form id={formId} onSubmit={event => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
       <CellarTransferView model={model} onChange={patch => setFields(current => ({ ...current, ...patch }))} submitting={form.submitting} footer={null} messages={<CommandFormMessage error={form.error} />} />

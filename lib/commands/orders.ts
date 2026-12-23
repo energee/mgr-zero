@@ -333,7 +333,14 @@ defineQuery({
   },
 });
 
-export type OrderCogs = { cost_cents: number; revenue_cents: number; uncosted_qty: number; margin_pct: number | null };
+export type OrderCogs = {
+  cost_cents: number;
+  revenue_cents: number;
+  uncosted_qty: number;
+  margin_pct: number | null;
+  /** True when the order has sale-removal ledger rows, even if every unit was returned. */
+  has_sale_movements: boolean;
+};
 
 defineQuery({
   name: "get_order_cogs", description: "What the shipped beer on one order cost (frozen packaging-close cost of its lots, returns netted out), its revenue at the order-line prices, and the margin percent; margin is null while any shipped unit has no cost",
@@ -356,7 +363,8 @@ defineQuery({
     const uncosted_qty = rows.reduce((n, r) => n + Number(r.uncosted_qty), 0);
     // A partial cost must never read as a full one, so any uncosted unit withholds the margin.
     const margin_pct = uncosted_qty > 0 || revenue_cents <= 0 ? null : Math.round((revenue_cents - cost_cents) / revenue_cents * 1000) / 10;
-    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
+    // The view retains each sale's SKU row after a full return; no rows means no sale stock was recorded.
+    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct, has_sale_movements: costs.length > 0 };
   },
 });
 

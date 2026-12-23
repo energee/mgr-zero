@@ -66,6 +66,41 @@ describe("agent tokens", () => {
     expect((await response.json()).error.code).toBe("agent_not_allowed");
   });
 
+  it("can read pending packaging but cannot release or reconcile a tank directly", async () => {
+    const db = client(agent.token);
+    expect((await db.rpc("list_late_packaging_sources", { p_brewery: breweryId, p_batch: null })).error).toBeNull();
+    const occupancyId = randomUUID();
+    const release = await db.rpc("release_tank_for_packaging", {
+      p_brewery: breweryId, p_occupancy: occupancyId, p_on: "2026-10-01", p_confirm_in_tank_bbl: 1, p_request_id: randomUUID(),
+    });
+    expect(release.error?.code).toBe("42501");
+    expect(release.error?.message).toBe("agent tokens cannot commit");
+    const resolution = await db.rpc("resolve_pending_packaging", {
+      p_brewery: breweryId, p_occupancy: occupancyId, p_on: "2026-10-01", p_confirm_in_tank_bbl: 1,
+      p_action: "loss", p_reason: "No packages", p_request_id: randomUUID(),
+    });
+    expect(resolution.error?.message).toBe("agent tokens cannot commit");
+    const record = await db.rpc("record_late_packaging", {
+      p_brewery: breweryId, p_occupancy: occupancyId, p_loss: null, p_brand: randomUUID(),
+      p_outputs: [{ sku_id: randomUUID(), qty_actual: 1 }], p_packaged_on: "2026-10-01",
+      p_location: randomUUID(), p_bin: randomUUID(), p_lot_code: "AGENT-DENIED", p_best_by: null,
+      p_reason: "Final counts", p_review_key: "reviewed", p_actuals: [], p_confirm_loss_bbl: null, p_request_id: randomUUID(),
+    });
+    expect(record.error?.code).toBe("42501");
+    expect(record.error?.message).toBe("agent tokens cannot commit");
+  });
+
+  it("refuses late packaging source reads when the brewery turns agents off", async () => {
+    const reader = client(agent.token);
+    setAgentsEnabled(breweryId, false);
+    try {
+      const result = await reader.rpc("list_late_packaging_sources", { p_brewery: breweryId, p_batch: null });
+      expect(result.error?.code).toBe("42501");
+    } finally {
+      setAgentsEnabled(breweryId, true);
+    }
+  });
+
   it("cannot commit by calling an RPC directly", async () => {
     const { error } = await client(agent.token).rpc("create_chat_conversation", { p_brewery: breweryId, p_title: "Agent", p_request_id: randomUUID() });
     expect(error?.code).toBe("42501");

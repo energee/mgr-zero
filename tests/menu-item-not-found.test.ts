@@ -61,7 +61,8 @@ describe("menu item page", () => {
   for (const [location, expected] of [[undefined, "L1"], ["L2", "L2"]] as const) {
     it(`opens ${expected} when location is ${String(location)}`, async () => {
       const rendered = await PosItemPage(pageProps(location));
-      expect(rendered.props.children[1].props.children.props).toMatchObject({
+      expect(rendered.props.children[1].props).toMatchObject({
+        backHref: `/menu?location=${expected}`,
         posLocationId: expected, item: { price: "$7.00", priceCents: 650, override: "6.50", available: true },
       });
       expect(query).toHaveBeenCalledWith("get_pos_menu_item", { posLocationId: expected, formatId: FORMAT, brandId: FORMAT }, { breweryId: FORMAT });

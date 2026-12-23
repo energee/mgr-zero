@@ -170,13 +170,18 @@ describe("receipt-first Slack actions", () => {
       const view = open.mock.calls[0][0]!.view as { private_metadata: string };
       expect(view.private_metadata).toMatch(/^[0-9a-f-]{36}$/);
       expect(view.private_metadata).not.toBe(token);
-      const modal = (timezone = "America/New_York") => new URLSearchParams({payload: JSON.stringify({
+      const modal = (timezone = "America/New_York", reason = "invoice_question") => new URLSearchParams({payload: JSON.stringify({
         type: "view_submission", team: {id:teamId}, user: {id:"U-ACTIONS"},
         view: {id:"VTEST",callback_id:"mgr_save_preferences",private_metadata:view.private_metadata,state:{values:{
-          reason:{reason:{selected_option:{value:"invoice_question"}}},enabled:{enabled:{selected_option:{value:"false"}}},
+          reason:{reason:{selected_option:{value:reason}}},enabled:{enabled:{selected_option:{value:"false"}}},
           start:{start:{value:"22:00"}},end:{end:{value:"08:00"}},timezone:{timezone:{value:timezone}},
         }}},
       })}).toString();
+      const digest = await POST(signed(modal("America/New_York", "operations_digest"), {form:true}));
+      expect(await digest.json()).toMatchObject({ response_action: "errors", errors: { reason: expect.any(String) } });
+      const saved = await admin.from("notification_preferences").select("enabled").eq("brewery_id",breweryId).eq("user_id",actorId).eq("reason","operations_digest");
+      expect(saved.error).toBeNull();
+      expect(saved.data).toEqual([]);
       const invalid = await POST(signed(modal("Invalid/Zone"), {form:true}));
       expect(await invalid.text()).toContain("errors");
       const valid = modal();

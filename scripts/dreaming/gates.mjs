@@ -112,7 +112,7 @@ export function trackedFiles(head, cwd) {
 }
 
 /** Validate both untrusted model artifacts against immutable source, then rate every candidate. */
-export function assess(plan, investigation, verification, { cwd = process.cwd() } = {}) {
+export function assess(plan, investigation, verification, { cwd = process.cwd(), onMissingProof } = {}) {
   requireValue(plan && typeof plan === "object", "plan must be an object");
   requireValue(typeof plan.head === "string" && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(plan.head), "plan.head must be a full commit hash");
   const git = (...args) => execFileSync("git", ["--no-replace-objects", ...args], {
@@ -201,6 +201,8 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
   });
   requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
   const verdicts = new Map();
+  const missingProof = new Map();
+  let missingRefutation = false;
   for (const verdict of verification.verdicts) {
     object(verdict, ["finding", "verdict", "severity", "confidence", "sensitive", "evidence", "refutation"], "verdict");
     requireValue(Number.isSafeInteger(verdict.finding) && verdict.finding >= 0 && verdict.finding < candidates.length, "verdict has an unknown finding index");
@@ -217,12 +219,25 @@ export function assess(plan, investigation, verification, { cwd = process.cwd() 
     evidence(verdict.refutation.evidence, "refutation.evidence");
     requireValue(verdict.refutation.outcome === outcomes[verdict.verdict], "verdict conflicts with refutation");
     if (verdict.verdict !== "uncertain") {
-      requireValue(verdict.evidence.length > 0 && verdict.refutation.evidence.length > 0, "decisive verdict needs independent and refutation evidence");
-      const confirmedPaths = new Set(verdict.evidence.map((item) => item.path));
-      requireValue(candidates[verdict.finding].paths.every((path) => confirmedPaths.has(path)), "verification did not independently check every finding path");
+      if (!verdict.refutation.evidence.length) missingRefutation = true;
+      const candidate = candidates[verdict.finding];
+      const missing = new Set(candidate.paths);
+      for (const site of verdict.evidence) missing.delete(site.path);
+      // Every affected path has a pinned investigation citation. Keep one lead
+      // per missed path, never a substitute for the verifier's own evidence.
+      if (missing.size) {
+        for (const site of candidate.evidence) {
+          if (missing.delete(site.path)) missingProof.set(`${site.path}\0${site.line}`, site);
+        }
+      }
     }
     verdicts.set(verdict.finding, verdict);
   }
+  if (missingProof.size) {
+    onMissingProof?.([...missingProof.values()]);
+    throw new Error("Dreaming gate: verification did not independently check every finding path");
+  }
+  requireValue(!missingRefutation, "decisive verdict needs refutation evidence");
   const assessed = candidates.map((finding, index) => {
     const verdict = verdicts.get(index);
     let confidence = Math.min(Number(verdict.confidence[1]), 3);

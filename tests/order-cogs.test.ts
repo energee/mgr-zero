@@ -3,16 +3,15 @@ import { describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCustomer, priceSku } from "./helpers";
 import { costedBatch } from "./costed-batch-fixture";
 import { runCommand } from "@/lib/commands/registry";
+import type { OrderCogs } from "@/lib/commands/orders";
 import "@/lib/commands/all";
 
-type Cogs = { cost_cents: number; revenue_cents: number; uncosted_qty: number; margin_pct: number | null };
-
-/** A costed batch closed into 4 kegs, plus a customer priced at $120 a keg. */
-async function shippable(receiptCost: number | null = 100) {
+/** A batch closed into 4 kegs, plus a customer priced at $120 a keg by default. */
+async function shippable(receiptCost: number | null = 100, unitPriceCents = 12000) {
   const f = await costedBatch(receiptCost);
   const saved = await f.close();
   const customer = await seedCustomer(f.brewery.id);
-  await priceSku(f.brewery.id, { saleChannelId: customer.saleChannelId, brandId: f.catalog.brandId, formatId: f.catalog.formatId, cents: 12000 });
+  await priceSku(f.brewery.id, { saleChannelId: customer.saleChannelId, brandId: f.catalog.brandId, formatId: f.catalog.formatId, cents: unitPriceCents });
   const lot = (await admin.from("lots").select("id").eq("packaging_run_id", saved.runId).single().throwOnError()).data!;
   /** Orders, picks and (when `ship`) ships `qty` kegs from the packaged lot. */
   async function order(qty: number, ship = true) {
@@ -25,7 +24,7 @@ async function shippable(receiptCost: number | null = 100) {
     const shipped = await runCommand("ship_order", { orderId: o.order_id, ship: [{ lineId: line.id, qty, sources: [{ binId: f.location.binId, lotId: lot.id, qty }] }] }, f.ctx) as { invoice_id: string };
     return { orderId: o.order_id, invoiceId: shipped.invoice_id };
   }
-  return { ...f, order, cogs: (orderId: string, ctx = f.ctx) => runCommand("get_order_cogs", { orderId }, ctx) as Promise<Cogs> };
+  return { ...f, order, cogs: (orderId: string, ctx = f.ctx) => runCommand("get_order_cogs", { orderId }, ctx) as Promise<OrderCogs> };
 }
 
 describe("order COGS (#810 PR2)", () => {
@@ -33,7 +32,7 @@ describe("order COGS (#810 PR2)", () => {
     const f = await shippable();
     const { orderId } = await f.order(3);
     // 3 kegs x 500c cost; 3 x $120 revenue; margin (36000 - 1500) / 36000.
-    expect(await f.cogs(orderId)).toEqual({ cost_cents: 1500, revenue_cents: 36000, uncosted_qty: 0, margin_pct: 95.8 });
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 1500, revenue_cents: 36000, uncosted_qty: 0, margin_pct: 95.8, has_sale_movements: true });
   });
 
   it("nets a credited return out of cost and revenue", async () => {
@@ -42,19 +41,44 @@ describe("order COGS (#810 PR2)", () => {
     const movement = (await admin.from("inventory_movements").select("id").eq("ref", orderId).eq("type", "sale_removal").single().throwOnError()).data!.id;
     const invoiceLine = (await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId!).single().throwOnError()).data!.id;
     await runCommand("create_credit_memo", { invoiceId: invoiceId!, locationId: f.location.id, reason: "unsold", lines: [{ invoiceLineId: invoiceLine, qty: 1, sources: [{ movementId: movement, binId: f.location.binId, qty: 1 }] }] }, f.ctx);
-    expect(await f.cogs(orderId)).toEqual({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 95.8 });
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 1000, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 95.8, has_sale_movements: true });
   });
 
-  it("counts lot-less shipped units as uncosted and withholds the margin", async () => {
+  it.each([100, null])("retains sale evidence when every unit is returned (receipt cost %s)", async receiptCost => {
+    const f = await shippable(receiptCost);
+    const { orderId, invoiceId } = await f.order(3);
+    const movement = (await admin.from("inventory_movements").select("id").eq("ref", orderId).eq("type", "sale_removal").single().throwOnError()).data!.id;
+    const invoiceLine = (await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId!).single().throwOnError()).data!.id;
+    await runCommand("create_credit_memo", { invoiceId: invoiceId!, locationId: f.location.id, reason: "unsold", lines: [{ invoiceLineId: invoiceLine, qty: 3, sources: [{ movementId: movement, binId: f.location.binId, qty: 3 }] }] }, f.ctx);
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: true });
+  });
+
+  it.each([
+    { receiptCost: 100, cost: 1000, uncosted: 0 },
+    { receiptCost: 0, cost: 0, uncosted: 0 },
+    { receiptCost: null, cost: 0, uncosted: 2 },
+  ])("keeps real zero-price shipments distinct from missing sale stock ($receiptCost receipt cost)", async ({ receiptCost, cost, uncosted }) => {
+    const f = await shippable(receiptCost, 0);
+    const { orderId } = await f.order(2);
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: cost, revenue_cents: 0, uncosted_qty: uncosted, margin_pct: null, has_sale_movements: true });
+  });
+
+  it("counts shipped units without a frozen lot cost as uncosted and withholds the margin", async () => {
     const f = await shippable(null);
     const { orderId } = await f.order(2);
-    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 24000, uncosted_qty: 2, margin_pct: null });
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 24000, uncosted_qty: 2, margin_pct: null, has_sale_movements: true });
+  });
+
+  it("shows a real zero cost with a margin when shipped beer has revenue", async () => {
+    const f = await shippable(0);
+    const { orderId } = await f.order(2);
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 24000, uncosted_qty: 0, margin_pct: 100, has_sale_movements: true });
   });
 
   it("reports an order that has not shipped as nothing costed", async () => {
     const f = await shippable();
     const { orderId } = await f.order(2, false);
-    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null });
+    expect(await f.cogs(orderId)).toEqual({ cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: false });
   });
 
   it("is readable by Admin and Sales only", async () => {

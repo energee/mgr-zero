@@ -193,6 +193,11 @@ function retryFile(stage) {
   return join(process.env.RUNNER_TEMP, `read-again-${stage}`);
 }
 
+export function saveRetryHints(stage, sites) {
+  const hints = sites.map(({ path, line }) => ({ path, line }));
+  writeFileSync(retryFile(stage), JSON.stringify(hints), { mode: 0o600 });
+}
+
 function review(plan, execution, stage) {
   const response = stage && JSON.parse(readFileSync(stage, 'utf8'));
   try {
@@ -203,7 +208,7 @@ function review(plan, execution, stage) {
     if (error instanceof ReceiptError && error.cause?.length && process.env.CALIBRATION === 'false' && process.env.RUNNER_TEMP) {
       const tracked = trackedFiles(plan.head, process.cwd());
       const hints = error.cause.filter(({ path, line }) => tracked.has(path) && Number.isSafeInteger(line));
-      writeFileSync(retryFile(stage), JSON.stringify(hints), { mode: 0o600 });
+      saveRetryHints(stage, hints);
     }
     throw error;
   }

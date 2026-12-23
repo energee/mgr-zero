@@ -43,7 +43,7 @@ export type BatchPackagingRun = {
 };
 export type BatchLossHistory = {
   baselineBbl: number;
-  losses: { id: string; on: string; vesselName: string; kind: "transfer" | "completion"; bbl: number }[];
+  losses: { id: string; on: string; vesselName: string; kind: "transfer" | "completion"; bbl: number; originalBbl?: number }[];
 };
 export type BrewDayViewModel = {
   sources?: BrewMaterialSource[];
