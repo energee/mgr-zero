@@ -27,6 +27,9 @@ export const PG_INT_MAX = 2_147_483_647;
 /** The largest material quantity material_movements.qty, a numeric(14,4), stores. */
 export const MATERIAL_QTY_MAX = 9_999_999_999.9999;
 
+/** The smallest one above zero: a numeric(14,4) can round anything less to 0. */
+export const MATERIAL_QTY_MIN = 0.0001;
+
 /** Material quantities are numeric with 4 decimals in the database; add and
  *  compare them as integer ten-thousandths so float sums never drift. */
 export const toTicks = (qty: number) => Math.round(qty * 10000);

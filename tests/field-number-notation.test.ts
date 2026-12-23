@@ -60,6 +60,13 @@ it("bounds purchasing and planned-output quantities by their columns (#1482)", (
   expect(contract("4", "21474836.48")).not.toBeNull();
   expect(contract("1e3")).not.toBeNull();
 
+  // A quantity below four decimals would be stored as zero.
+  expect(po("0.0001")).toBeNull();
+  expect(contract("0.0001")).toBeNull();
+  expect(poLineErrors({ qty: "0.00004", cost: "" })).toEqual({ qty: "Enter a quantity of at least 0.0001: quantities are stored to four decimal places." });
+  expect(po("0.00004")).toBe("Still needed: a quantity from 0.0001 to 9,999,999,999.9999 on each line.");
+  expect(contract("0.00004")).toBe("Still needed: a quantity from 0.0001 to 9,999,999,999.9999.");
+
   expect(vendorFieldErrors({ email: "", phone: "", leadDays: "2147483647" })).toEqual({});
   expect(vendorFieldErrors({ email: "", phone: "", leadDays: "2147483648" }).leadDays).toBe("Enter a lead time no greater than 2,147,483,647 business days.");
 

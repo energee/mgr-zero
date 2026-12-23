@@ -66,6 +66,24 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects("upsert_ship_to", "zip", "97201-1234")).toBe(false);
   });
 
+  it.each([
+    ["create_location", "name", "Enter a location name."], ["update_location", "name", "Enter a location name."],
+    ["create_bin", "name", "Enter a bin name."], ["update_bin", "name", "Enter a bin name."],
+    ["upsert_ship_to", "label", "Enter a ship-to label."],
+  ])("%s refuses a %s made only of spaces", (command, field, message) => {
+    const issues = getCommandDefinition(command)!.input.safeParse({ [field]: "   " }).error!.issues;
+    expect(issues.filter(i => i.path[0] === field).map(i => i.message)).toEqual([message]);
+    expect(fieldRejects(command, field, "Cellar")).toBe(false);
+  });
+
+  it("trims a new location's name, but keeps a bin's exact name", () => {
+    const id = crypto.randomUUID();
+    expect(getCommandDefinition("create_location")!.input.parse({ name: " Cellar ", uses: ["warehouse"] })).toMatchObject({ name: "Cellar" });
+    // A repeated request must match the stored one, and an older padded bin can be saved again unchanged.
+    expect(getCommandDefinition("create_bin")!.input.parse({ locationId: id, name: " dry " })).toMatchObject({ name: " dry " });
+    expect(getCommandDefinition("update_bin")!.input.parse({ binId: id, name: " dry " })).toMatchObject({ name: " dry " });
+  });
+
   it("accepts every stock keg size on packaged formats, but not on pours", () => {
     const schema = getCommandDefinition("upsert_format")!.input;
     const keg = { name: "Keg", basis: "packaged", packageType: "keg" };
