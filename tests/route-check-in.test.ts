@@ -6,7 +6,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
-import { canRun, type Ctx, type StaffRole } from "@/lib/commands/registry";
+import type { Ctx, StaffRole } from "@/lib/commands/registry";
+import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import "@/lib/commands/all";
 import { formatDate } from "@/lib/date-format";
 import { formatTime } from "@/lib/time-window";
@@ -51,7 +52,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   const ctx: Ctx = { db: null as unknown as Ctx["db"], userId: "driver", breweryId: "brewery", roles };
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
   const bindings = {
-    cache, isUuid, orNotFound, canRun, formatDate, formatTime, driverLabel, routeReturnPolicy, deliveryOutcomeLabel,
+    cache, isUuid, orNotFound, refusedReturnHref, formatDate, formatTime, driverLabel, routeReturnPolicy, deliveryOutcomeLabel,
     E, DriverRouteView, driverBlock,
     getActiveBrewery: async () => ({ id: ctx.breweryId, timeZone: "UTC" }),
     buildContext: async () => ctx,
