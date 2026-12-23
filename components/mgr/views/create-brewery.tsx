@@ -12,7 +12,7 @@ export function CreateBreweryView({ state = emptyBrewery, action, pending = fals
 }) {
   const id = useId();
   return <>
-    {E.sp()}{E.ttl("Create brewery")}{E.note("You will be the brewery’s first admin.")}
+    {E.sp()}{E.hd("Create brewery")}{E.note("You will be the brewery’s first admin.")}
     <form action={action} onSubmit={action ? undefined : event => event.preventDefault()}>
       {requestId && <input type="hidden" name="requestId" value={requestId} />}
       {actorId && <input type="hidden" name="actorId" value={actorId} />}
