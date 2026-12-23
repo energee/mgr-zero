@@ -23,6 +23,16 @@ describe("brew actual confirmation", () => {
     expect(canRecordBrewDay({ ...model, actuals: [row, { ...row, key: "2" }] })).toBe(false);
     expect(canRecordBrewDay({ ...model, actuals: [{ ...row, source: "" }] })).toBe(false);
   });
+  it("takes knockout barrels to three decimals on an added and a corrected turn, as the server does", () => {
+    const added = (initialBbl: string): BrewDayViewModel => ({ title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }], initialBbl, brewedOn: "2026-10-01", addingTurn: true, actuals: [], confirmEmpty: true });
+    const corrected = (initialBbl: string): BrewDayViewModel => ({ ...added(initialBbl), addingTurn: false, correctionRecordId: "record", correctionReason: "Misread the sight glass" });
+    for (const turn of [added, corrected]) {
+      expect(canRecordBrewDay(turn("10.333"))).toBe(true);
+      expect(canRecordBrewDay(turn("10.3333"))).toBe(false);
+      expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.3333") }))).toContain("Enter knockout barrels with at most three decimal places.");
+      expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.333") }))).not.toContain("Enter knockout barrels");
+    }
+  });
   it("accepts exact four-decimal source splits without floating point overspend", () => {
     const model: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }], initialBbl: "2", brewedOn: "2026-10-01", sources: [{ ...source, qty: 0.3 }], actuals: [
       { key: "1", source: "m/l/b/lot", stage: "mash", qty: "0.1" }, { key: "2", source: "m/l/b/lot", stage: "boil", qty: "0.2" },

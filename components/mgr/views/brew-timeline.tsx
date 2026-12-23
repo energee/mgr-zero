@@ -22,9 +22,10 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { anyPulled, confirmAll, currentStage, isShort, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import { processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
+import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { packs } from "@/lib/mgr/pack-qty";
+import { toTicks } from "@/lib/mgr/quantity-input";
 import { processFields } from "./brew-day";
 import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, REFUSAL, SourcePick } from "./brew-prep";
 
@@ -56,8 +57,9 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
   const reading = (key: string) => <Fragment key={key}>{E.edit(processLabel[key], value.process[key] ?? "", "number", undefined, { id: `${id}-${key}`, error: errors[key], disabled: locked, step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>;
   const ingredient = (row: BrewIngredient) => {
     const choices = sourceChoices(value.sources ?? [], row.materialId);
+    const pulled = pulledQty(row);
     return <div key={row.key} className={ROW_ACTIONS}>
-      {E.row(row.name, <DetailParts text={isShort(row) ? `pulled ${packs(pulledQty(row), row.packSize, row.unit)} · ${pullDetail(row)}` : pullDetail(row)} />,
+      {E.row(row.name, <DetailParts text={toTicks(pulled) === toTicks(row.plan) ? pullDetail(row) : `pulled ${packs(pulled, row.packSize, row.unit)} · ${pullDetail(row)}`} />,
         <div className="flex items-center gap-1 max-md:w-full">
           <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={locked} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
           <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={locked} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
@@ -92,7 +94,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
           {stage.stage === "knockout" ? <>
             {E.cols(
               E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: locked, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
-              E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", disabled: locked, required: true, min: "0", step: "any" }),
+              E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: locked, required: true, min: "0", step: "any" }),
               <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
               ...stage.process.map(reading),
             )}

@@ -6,6 +6,7 @@ import { phoneError } from "@/lib/mgr/phone";
 import type { UnitsViewModel } from "@/lib/mgr/units-view";
 import type { ReleaseSettingsValues, ReleaseShareRow } from "@/lib/mgr/release-settings-view";
 import type { PalletRulesValues } from "@/lib/mgr/pallet-rules-view";
+import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { dollarsInput, optionalMoneyError, toCents } from "@/lib/mgr/money";
 
 export type BrewerySettings = {
@@ -71,7 +72,7 @@ function labelReasons(values: LabelValues): string[] {
   if (optionalMoneyError(values.labelPrice) || (labelVendorId && price === null)) missing.push("a label price per 1,000");
   if ((values.breakQty.trim() === "") !== (values.breakPrice.trim() === "")) missing.push("both the break quantity and its price, or neither");
   else if (qty !== null) {
-    if (!Number.isInteger(qty) || qty < 1) missing.push("a break quantity of 1 or more (whole numbers)");
+    if (numberNotationError(values.breakQty) || !Number.isInteger(qty) || qty < 1) missing.push("a break quantity of 1 or more (whole numbers)");
     if (optionalMoneyError(values.breakPrice) || price === null || breakPrice === null || breakPrice >= price) missing.push("a break price below the label price");
   }
   return missing;
@@ -82,13 +83,9 @@ export function readingDueHoursIsValid(hours: number): boolean {
 }
 
 export function breweryOperatingDefaultsCommand(values: Pick<BrewerySettingsValues, "hours" | "daysToPackage">) {
-  const readingDueHours = Number(values.hours);
-  const daysToPackage = Number(values.daysToPackage);
   return {
     name: "set_brewery_operating_defaults",
-    input: { readingDueHours, daysToPackage },
-    valid: readingDueHoursIsValid(readingDueHours)
-      && Number.isInteger(daysToPackage) && daysToPackage >= 1 && daysToPackage <= 120,
+    input: { readingDueHours: Number(values.hours), daysToPackage: Number(values.daysToPackage) },
   };
 }
 
@@ -99,8 +96,8 @@ export function brewerySettingsReason(values: BrewerySettingsValues, initial: Br
   if (!values.timezone.trim()) missing.push("a timezone");
   if (phoneError(values.phone)) missing.push("a phone number, such as (503) 555-0142");
   const { readingDueHours, daysToPackage } = breweryOperatingDefaultsCommand(values).input;
-  if (!readingDueHoursIsValid(readingDueHours)) missing.push("reading overdue hours from 1 to 168 (whole numbers)");
-  if (!Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
+  if (numberNotationError(values.hours) || !readingDueHoursIsValid(readingDueHours)) missing.push("reading overdue hours from 1 to 168 (whole numbers)");
+  if (numberNotationError(values.daysToPackage) || !Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
   missing.push(...labelReasons(values));
   if (missing.length) return submitReason(missing);
   // The label fields compare as the command values they send (labelSettingsChange); the rest compare here.
