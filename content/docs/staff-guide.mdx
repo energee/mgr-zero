@@ -826,7 +826,7 @@ The **Payment** and **Accounting** columns use these labels:
 | **Settled / no cash payment recorded** | Payment | The balance is zero and no cash was received, such as a credit-only closure. |
 | **Paid** | Payment | The balance is zero and cash covers the total, payments recorded in MGR cover the total, or the invoice predates the books opening. |
 | **No payment due** | Payment | An invoice QuickBooks never received whose total is $0.00 or less. It takes no payment and is never overdue. |
-| **Credit balance** | Payment | The balance is below zero. When the balance comes from QuickBooks, the invoice's QuickBooks detail shows the credit as a positive amount, separate from any cash received. |
+| **Credit balance** | Payment | The balance is below zero. When the balance comes from QuickBooks, Admin and Sales see the credit as a positive amount under **QuickBooks and accounting** on the invoice, separate from any cash received. If the invoice was edited in QuickBooks, that section says to review it there instead. |
 | **Credit memo** | Payment | The row is a credit memo, which has no payment status. |
 | **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
 | **Voided** | Payment | QuickBooks voided the invoice. |
@@ -1952,7 +1952,7 @@ Portal review uses QuickBooks sales tax only with permission to estimate tax, a 
 
 Admin maps customers and vendors on **Settings → Connections → Accounting → Mappings**. Sales cannot open Accounting or Mappings, but can fix a customer mapping from an invoice through **Fix mapping**. Only Admin chooses the shared Beer Sales item, the returnable-keg deposit and refund item, and the one-way keg fee item. A different company needs its own mappings. An invoice with a one-way keg fee line is refused with "map the one-way keg fee item" until that item is set. Credit memos use positive credited quantities and amounts, including refunds through the deposit item and fee credits through the fee item.
 
-If switching QuickBooks companies resets a rejected invoice to pending, finish mapping the connected company and use the normal push. If the invoice still shows **Push failed**, fix the rejection and start a corrected attempt.
+If switching QuickBooks companies resets a rejected invoice or credit memo to pending, finish mapping the connected company and use the normal push. If the document still shows **Push failed**, fix the rejection and start a corrected attempt.
 
 MGR saves the customer, address, email, lines, prices, tax choices, payment options, mappings, company and request ID before sending a document. Several simultaneous actions share one credential renewal. If QuickBooks rejects a credential that appeared current, MGR refreshes it once and retries. An unavailable refresh or an uncertain response leaves the attempt pending. Retry the same action. Once the request completes, the same authorized staff member gets its saved result even if the connection, mappings, catalog or invoice status changed. A disconnected company must be reconnected before recovery. An exact retry cannot switch companies or change a rejected push. Fix a rejected push and start a corrected attempt. Recreate only after sync confirms deletion. Both keep the earlier attempt in history.
 
