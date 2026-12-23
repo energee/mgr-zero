@@ -6,12 +6,12 @@ import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { pickSheet } from "./fixtures/pick-sheet";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 
-const html = (model = toPickSheetViewProps(pickSheet), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
+const html = (model = toPickSheetViewProps(pickSheet, ["warehouse"]), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
   renderToStaticMarkup(createElement(PickSheetView, { model, ...extra }));
 
 describe("Pick sheet view loop", () => {
   it("maps daily_pick_sheet rows onto one ISO date with nav labels and totals", () => {
-    const model = toPickSheetViewProps(pickSheet);
+    const model = toPickSheetViewProps(pickSheet, ["warehouse"]);
     expect(model.empty).toBeUndefined();
     expect(model.groups).toHaveLength(1);
     expect(model.groups[0]?.title).toBe("Sep 3, 2026");
@@ -41,7 +41,7 @@ describe("Pick sheet view loop", () => {
     const model = toPickSheetViewProps({ orders: [
       { ...pickSheet.orders[0]!, order_lines: [line("hazy-half", "Hazy", "Half", 4), line("pils-case", "Pils", "Case", 10), line("hazy-case", "Hazy", "Case", 2)] },
       { ...pickSheet.orders[1]!, order_lines: [line("pils-case", "Pils", "Case", 3)] },
-    ] });
+    ] }, ["warehouse"]);
     expect(model.groups[0]!.totals.map(t => [t.key, t.group, t.name, t.qty])).toEqual([
       ["hazy-case", "Case", "Hazy", 2],
       ["pils-case", "Case", "Pils", 13],
@@ -53,18 +53,39 @@ describe("Pick sheet view loop", () => {
 
   it("marks a row whose order was changed after pick (#811)", () => {
     const orders = pickSheet.orders.map((o, i) => i === 1 ? { ...o, repick_since: "2026-09-02T14:00:00.000Z" } : o);
-    const rows = toPickSheetViewProps({ orders }).groups[0]!.rows;
+    const rows = toPickSheetViewProps({ orders }, ["warehouse"]).groups[0]!.rows;
     expect(rows.map((r) => r.changedAfterPick)).toEqual([undefined, true, undefined]);
-    expect(html(toPickSheetViewProps({ orders }))).toContain("changed after pick");
+    expect(html(toPickSheetViewProps({ orders }, ["warehouse"]))).toContain("changed after pick");
     expect(html()).not.toContain("changed after pick");
   });
 
-  it("every row's verb opens the page that does the work: Pick, Ship, Complete transfer or Put back (#1503)", () => {
+  it("keeps sales-only readers' orders and totals without warehouse action links", () => {
+    const orders = [
+      pickSheet.orders[0]!,
+      { ...pickSheet.orders[1]!, status: "picked" },
+      { ...pickSheet.orders[2]!, status: "picked", needs_restock: true },
+      { ...pickSheet.orders[0]!, id: "transfer", status: "picked", kind: "taproom_transfer" },
+    ];
+    const model = toPickSheetViewProps({ orders }, ["sales"]);
+    const warehouse = toPickSheetViewProps({ orders }, ["warehouse"]);
+    expect(model.groups[0]!.rows.map((row) => [row.verb, row.actionHref])).toEqual([
+      [undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined],
+    ]);
+    expect(model.groups[0]!.rows.map((row) => [row.title, row.detail, row.href])).toEqual(
+      warehouse.groups[0]!.rows.map((row) => [row.title, row.detail, row.href]),
+    );
+    expect(model.groups[0]!.totals).toEqual(warehouse.groups[0]!.totals);
+    const markup = html(model, { linkRows: true });
+    for (const order of orders) expect(markup).toContain(`href="/orders/${order.id}"`);
+    expect(markup).not.toMatch(/href="\/orders\/[^"]+\/(?:pick|ship|complete|restock)"/);
+  });
+
+  it.each([["warehouse"], ["admin"], ["sales", "warehouse"]])("offers fulfillment actions to roles %j", (...roles) => {
     const orders = pickSheet.orders.map((o, i) => i === 1 ? { ...o, status: "picked" } : i === 2 ? { ...o, status: "picked", needs_restock: true } : o);
-    const model = toPickSheetViewProps({ orders });
+    const model = toPickSheetViewProps({ orders }, roles);
     const id = (n: number) => `/orders/00000000-0000-4000-8000-00000000023${n}`;
     expect(model.groups[0]!.rows.map((r) => [r.verb, r.actionHref])).toEqual([["Pick", `${id(1)}/pick`], ["Ship", `${id(2)}/ship`], ["Put back", `${id(4)}/restock`]]);
-    const transfer = toPickSheetViewProps({ orders: [{ ...pickSheet.orders[0]!, status: "picked", kind: "taproom_transfer" }] });
+    const transfer = toPickSheetViewProps({ orders: [{ ...pickSheet.orders[0]!, status: "picked", kind: "taproom_transfer" }] }, roles);
     expect(transfer.groups[0]!.rows.map((r) => [r.verb, r.actionHref])).toEqual([["Complete transfer", `${id(1)}/complete`]]);
     const markup = html(model, { linkRows: true });
     expect(markup).toMatch(/<a[^>]*href="\/orders\/00000000-0000-4000-8000-000000000232\/ship"/);
@@ -72,13 +93,13 @@ describe("Pick sheet view loop", () => {
   });
 
   it("names an empty sheet without inventing rows", () => {
-    const model = toPickSheetViewProps({ orders: [] });
+    const model = toPickSheetViewProps({ orders: [] }, ["warehouse"]);
     expect(model.empty?.title).toBe("Nothing confirmed to pick");
     expect(model.groups).toEqual([]);
   });
 
   it("points an empty sheet to the submitted orders waiting to be confirmed", () => {
-    const empty = toPickSheetViewProps({ orders: [] });
+    const empty = toPickSheetViewProps({ orders: [] }, ["warehouse"]);
     expect(html(empty, { ordersHref: "/orders?status=submitted" })).toMatch(/<a[^>]*href="\/orders\?status=submitted"[^>]*>Orders to confirm<\/a>/);
     const inventory = html(empty);
     expect(inventory).toContain("Orders to confirm");
@@ -91,14 +112,14 @@ describe("Pick sheet view loop", () => {
         { ...pickSheet.orders[0]!, requested_ship_date: "2026-09-02" },
         { ...pickSheet.orders[1]!, requested_ship_date: null },
       ],
-    });
+    }, ["warehouse"]);
     expect(model.groups.map((g) => g.title)).toEqual(["Sep 2, 2026", "Unscheduled"]);
     expect(model.groups[0]?.rows).toHaveLength(1);
     expect(model.groups[1]?.rows[0]?.title).toMatch(/^Al’s Bar ·/);
   });
 
   it("hides the weekday chips when filters is null and links rows when asked", () => {
-    const markup = html(toPickSheetViewProps(pickSheet), { filters: null, linkRows: true });
+    const markup = html(toPickSheetViewProps(pickSheet, ["warehouse"]), { filters: null, linkRows: true });
     expect(markup).not.toMatch(/Thu 9\/3/);
     expect(markup).toMatch(/href="\/orders\/00000000-0000-4000-8000-000000000231\/pick"/);
   });

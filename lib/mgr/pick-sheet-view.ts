@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { plural } from "./plural";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
-import { nextAction, warehouseRoles, type OrderStatus } from "./order-status";
+import { nextAction, type OrderStatus } from "./order-status";
 
 export type PickSheetRowView = {
   key: string;
@@ -62,7 +62,7 @@ export type PickSheetSnapshot = {
  *  words, so the header does not repeat the empty state's title. */
 export const pickSheetPrintReason = (model: PickSheetViewModel): string | null => (model.empty ? "Nothing to print yet." : null);
 
-export function toPickSheetViewProps({ orders }: PickSheetSnapshot): PickSheetViewModel {
+export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: readonly string[]): PickSheetViewModel {
   if (orders.length === 0) {
     return { groups: [], empty: { title: "Nothing confirmed to pick" } };
   }
@@ -75,8 +75,7 @@ export function toPickSheetViewProps({ orders }: PickSheetSnapshot): PickSheetVi
           const total = totals.get(l.sku_id) ?? { skus: l.skus, qty: 0 };
           totals.set(l.sku_id, { ...total, qty: total.qty + Number(l.qty_ordered) });
         }
-        // The pick sheet is warehouse work, so it offers the verbs warehouse roles may run.
-        const next = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, warehouseRoles, o.kind === "taproom_transfer");
+        const next = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, roles, o.kind === "taproom_transfer");
         return {
           key: o.id,
           title: `${o.customers?.name ?? "Transfer"} · ${docNo("ORD", o.order_no, "Order")}`,

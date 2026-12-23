@@ -22,7 +22,7 @@ export default async function PickSheetPage({ searchParams }: { searchParams: Pr
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const orders = (await runCommand("daily_pick_sheet", date ? { date } : {}, ctx)) as Order[];
-  const model = toPickSheetViewProps({ orders });
+  const model = toPickSheetViewProps({ orders }, brewery.roles);
   return (
     <PickSheetView
       model={model}

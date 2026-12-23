@@ -485,7 +485,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("keeps pick, receipt, packaging and delivery work labels distinct", () => {
-    const sheet = markup(createElement(PickSheetView, { model: toPickSheetViewProps(pickSheet) }));
+    const sheet = markup(createElement(PickSheetView, { model: toPickSheetViewProps(pickSheet, ["warehouse"]) }));
     expect(sheet).toMatch(/>Pick</);
     expect(sheet).toMatch(/Thu/);
     const pick = markup(createElement(PickView, { model: toPickViewProps(orderPick) }));

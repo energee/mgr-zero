@@ -1011,6 +1011,11 @@ describe("QuickBooks durable outbound push", () => {
       p_brewery: f.brewery.id, p_invoice: f.invoice.id, p_new_attempt_reason: null, p_request_id: crypto.randomUUID(),
     });
     expect(retarget.error?.code).toBe("MG409");
+    const noFetch = vi.fn<typeof globalThis.fetch>();
+    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, new QboOAuthClient(config, noFetch)))
+      .rejects.toThrow("QuickBooks push already started; retry the saved request");
+    expect(noFetch).not.toHaveBeenCalled();
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${f.invoice.id}'`)).toEqual(["1"]);
   });
 
   it("refuses to resend or finish a pending attempt after a same-realm connection replacement", async () => {
@@ -1265,6 +1270,115 @@ describe("QuickBooks durable outbound push", () => {
     expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "GET", "POST"]);
     expect(String(fetch.mock.calls[0][0])).toBe(String(fetch.mock.calls[2][0]));
     expect(remote.size).toBe(1);
+  });
+
+  it.each([
+    ["invoice", false], ["credit_memo", false], ["invoice", true],
+  ] as const)("pushes a rejected %s after a company change (return to original: %s)", async (kind, returnToOriginal) => {
+    const f = await pushFixture(kind);
+    const rejected = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
+      Fault: { Error: [{ Message: "bad mapping" }] },
+    }, { status: 400 }));
+    const failedRequest = crypto.randomUUID();
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, failedRequest, new QboOAuthClient(config, rejected)))
+      .rejects.toThrow("QuickBooks rejected the invoice");
+    const previous = JSON.parse(sql(`select row_to_json(p)::text from public.qbo_pushes p where invoice_id='${f.invoice.id}'`)[0]);
+
+    const replacementRealm = `replacement-${f.realm}`;
+    const realm = returnToOriginal ? f.realm : replacementRealm;
+    const connectionId = crypto.randomUUID();
+    expect((await admin.from("qbo_connections").update({ id: connectionId, realm_id: replacementRealm })
+      .eq("brewery_id", f.brewery.id)).error).toBeNull();
+    if (returnToOriginal) {
+      expect((await admin.from("qbo_connections").update({ realm_id: realm })
+        .eq("brewery_id", f.brewery.id)).error).toBeNull();
+    }
+    expect(sql(`select qbo_sync_status from public.invoices where id='${f.invoice.id}'`)).toEqual(["pending"]);
+    sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token)
+      values('${f.brewery.id}','qbo','${connectionId}','replacement-access','replacement-refresh')`);
+    expect((await f.ctx.db.rpc("set_qbo_customer_mapping", {
+      p_brewery: f.brewery.id, p_customer: f.customer.customerId, p_qbo_customer_id: "replacement-customer",
+      p_request_id: crypto.randomUUID(),
+    })).error).toBeNull();
+    expect((await admin.from("qbo_connections").update({ qbo_beer_sales_item_id: "replacement-beer" })
+      .eq("id", connectionId)).error).toBeNull();
+
+    const entityType = kind === "invoice" ? "Invoice" : "CreditMemo";
+    const post = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
+      [entityType]: { Id: "replacement-document", SyncToken: "0" },
+    }));
+    const client = new QboOAuthClient(config, post);
+    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, client, "corrected"))
+      .rejects.toThrow("a corrected QuickBooks attempt requires a definitive rejected push");
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client, "corrected"))
+      .rejects.toThrow("a corrected QuickBooks attempt requires a definitive rejected push");
+    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, client)).resolves.toEqual({
+      message: "This customer is tax-exempt in QuickBooks. No sales tax will be requested.",
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${f.invoice.id}'`)).toEqual(["1"]);
+    expect(sql(`select qbo_idempotency_key::text from public.invoices where id='${f.invoice.id}'`))
+      .toEqual([previous.provider_request_id]);
+
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client))
+      .resolves.toMatchObject({ status: "pushed", remoteId: "replacement-document" });
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, init] = post.mock.calls[0];
+    expect(new URL(String(url)).pathname).toBe(`/v3/company/${realm}/${entityType.toLowerCase()}`);
+    expect(new URL(String(url)).searchParams.get("requestid")).not.toBe(previous.provider_request_id);
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      CustomerRef: { value: "replacement-customer" },
+      Line: [{ SalesItemLineDetail: { ItemRef: { value: "replacement-beer" } } }],
+    });
+    const latest = JSON.parse(sql(`select row_to_json(p)::text from public.qbo_pushes p
+      where invoice_id='${f.invoice.id}' and id<>'${previous.id}'`)[0]);
+    expect(latest).toMatchObject({
+      realm_id: realm, connection_id: connectionId, status: "pushed",
+      attempt_reason: "initial", supersedes_push_id: previous.id,
+    });
+    expect(latest.provider_request_id).not.toBe(previous.provider_request_id);
+    expect(latest.finish_request_id).not.toBe(previous.finish_request_id);
+    expect(sql(`select qbo_idempotency_key::text from public.invoices where id='${f.invoice.id}'`))
+      .toEqual([latest.provider_request_id]);
+    expect(JSON.parse(sql(`select row_to_json(p)::text from public.qbo_pushes p where id='${previous.id}'`)[0]))
+      .toEqual(previous);
+    const replayFetch = vi.fn<typeof globalThis.fetch>();
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, failedRequest, new QboOAuthClient(config, replayFetch)))
+      .rejects.toThrow("QuickBooks rejected the invoice");
+    expect(replayFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("requires correction for a rejected push in the same company (connection replaced: %s)", async replaceConnection => {
+    const f = await pushFixture();
+    const rejected = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
+      Fault: { Error: [{ Message: "bad mapping" }] },
+    }, { status: 400 }));
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), new QboOAuthClient(config, rejected)))
+      .rejects.toThrow("QuickBooks rejected the invoice");
+    if (replaceConnection) {
+      expect((await admin.from("qbo_connections").update({ id: crypto.randomUUID() })
+        .eq("brewery_id", f.brewery.id)).error).toBeNull();
+    }
+    const noFetch = vi.fn<typeof globalThis.fetch>();
+    const client = new QboOAuthClient(config, noFetch);
+    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, client)).rejects.toThrow("choose corrected");
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client)).rejects.toThrow("choose corrected");
+    expect(noFetch).not.toHaveBeenCalled();
+    const preview = await f.ctx.db.rpc("start_qbo_push", {
+      p_brewery: f.brewery.id, p_invoice: f.invoice.id, p_new_attempt_reason: "corrected",
+      p_request_id: crypto.randomUUID(), p_preview: true,
+    });
+    expect(preview.error).toBeNull();
+    expect(preview.data).toMatchObject({ realmId: f.realm });
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${f.invoice.id}'`)).toEqual(["1"]);
+    const corrected = await f.ctx.db.rpc("start_qbo_push", {
+      p_brewery: f.brewery.id, p_invoice: f.invoice.id, p_new_attempt_reason: "corrected",
+      p_request_id: crypto.randomUUID(),
+    });
+    expect(corrected.error).toBeNull();
+    expect(corrected.data).toMatchObject({ realmId: f.realm, status: "pending" });
+    expect(sql(`select count(distinct provider_request_id) from public.qbo_pushes where invoice_id='${f.invoice.id}'`))
+      .toEqual(["2"]);
   });
 
   it("only creates a fresh key after a definitive correction or explicit deleted-document recreation", async () => {
