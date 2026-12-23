@@ -106,9 +106,7 @@ defineQuery({
   roles: [...ROLES],
   input: z.object({ name: z.string().optional().describe("Only rows whose fanciful or brand name contains this text") }),
   handler: async (ctx, i): Promise<ColaSearch> => {
-    const brewery = await unwrap(ctx.db.from("breweries").select("ttb_registry_no").eq("id", ctx.breweryId).single());
-    const permit = brewery?.ttb_registry_no?.trim();
-    if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to search COLAs.", 400, "bad_request");
+    const permit = await colaPermit(ctx);
     // A TTB failure is an error, never an empty list: no match and no answer differ.
     const found = await searchColasByPermit(permit).catch((error: unknown) => {
       throw new CommandError(`TTB's COLA registry did not answer: ${error instanceof Error ? error.message : String(error)}`, 502, "upstream_unavailable");
@@ -122,7 +120,7 @@ const colaId = z.string().regex(/^\d{14}$/, "A TTB ID has exactly 14 digits").de
 async function colaPermit(ctx: Ctx): Promise<string> {
   const brewery = await unwrap(ctx.db.from("breweries").select("ttb_registry_no").eq("id", ctx.breweryId).single());
   const permit = brewery?.ttb_registry_no?.trim();
-  if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to retrieve COLA labels.", 400, "bad_request");
+  if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to use TTB's COLA registry.", 400, "bad_request");
   return permit;
 }
 
@@ -159,7 +157,7 @@ defineQuery({
         p_brewery: ctx.breweryId, p_ttb_id: i.ttbId, p_image_url: i.url,
       }));
       permit = savedPermit?.trim() ?? "";
-      if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to retrieve COLA labels.", 400, "bad_request");
+      if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to use TTB's COLA registry.", 400, "bad_request");
     }
     const label = { p_brewery: ctx.breweryId, p_ttb_id: i.ttbId, p_image_url: i.url };
     const stored = await unwrap(ctx.db.rpc("get_stored_cola_label_image", label));

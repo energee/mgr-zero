@@ -134,8 +134,7 @@ export function OrderForm({
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
         lines: lines.map(line => ({ ...line,
           name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),
-          skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined,
-          warning: false })),
+          skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined })),
       }} controls={{
         kind: setKind, customer: value => { setCustomerId(value); setShipToId(defaultShipToId(customers.find(customer => customer.id === value)?.shipTos ?? [])); },
         shipTo: setShipToId, source: setFromLocationId, destination: setToLocationId,
