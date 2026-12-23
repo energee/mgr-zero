@@ -1658,6 +1658,7 @@ describe("documentation validation repairs", () => {
       installMdxValidation(repo, writer);
       git(repo, "init", "-b", "dev");
       writeFileSync(join(repo, page), "original\n");
+      writeFileSync(join(repo, "AGENTS.md"), "merged revision\n");
       git(repo, "add", ".");
       git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
 
@@ -1667,11 +1668,19 @@ describe("documentation validation repairs", () => {
       const checks = steps.slice(validation, upload).filter(step => step.run && !step.id?.startsWith("accuracy_check_"));
       const output = join(root, "output");
       for (const [attempt, text] of [proposal, ...repairs].entries()) {
+        // The PR action fetches dev on every pass and leaves its config unstaged.
+        writeFileSync(join(repo, "AGENTS.md"), `Read docs/new-in-dev-${attempt}.md\n`);
+        writeFileSync(join(repo, "CLAUDE.local.md"), "new configuration\n");
+        git(repo, "add", "AGENTS.md", "CLAUDE.local.md");
+        git(repo, "update-ref", "refs/remotes/origin/dev", git(repo, "write-tree"));
+        git(repo, "reset", "-q", "HEAD", "--", "AGENTS.md", "CLAUDE.local.md");
         writeFileSync(join(repo, page), text);
         writeFileSync(output, "");
         let result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
-          cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+          cwd: repo, env: { ...env, GITHUB_EVENT_NAME: "pull_request", BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
         });
+        expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toBe("merged revision\n");
+        expect(existsSync(join(repo, "CLAUDE.local.md"))).toBe(false);
         const factual = !isApi && ![invalid, "{unsafe}\n", corrected].includes(text);
         if (!isApi && result.status === 0 && !readFileSync(output, "utf8").includes("repair=true")) {
           expect(existsSync(patch)).toBe(false);
@@ -1702,6 +1711,7 @@ describe("documentation validation repairs", () => {
       if (passes) {
         const diff = readFileSync(patch, "utf8");
         expect(diff).toContain(`+${corrected}`);
+        expect(diff).not.toContain("AGENTS.md");
         expect(diff).not.toContain(".docs-validation.txt");
         expect(diff).not.toContain(".docs-guide-review.json");
         if (isApi) {
@@ -2090,7 +2100,7 @@ describe("documentation validation repairs", () => {
     }
   });
 
-  it.each(["tests/docs.test.ts", "scripts/validate-docs.sh", "app/page.tsx", guides[2]])("rejects a repair touching %s before running it", path => {
+  it.each(["tests/docs.test.ts", "scripts/validate-docs.sh", "app/page.tsx", "AGENTS.md", guides[2]])("rejects a repair touching %s before running it", path => {
     checkPublication(repo => {
       writeFileSync(join(repo, guides[1]), "{unsafe}\n");
       writeFileSync(join(repo, ".docs-agent-findings.jsonl"), "original finding\n");
@@ -2098,13 +2108,14 @@ describe("documentation validation repairs", () => {
       const output = join(root, "retry");
       writeFileSync(join(repo, guides[1]), corrected);
       mkdirSync(join(repo, "app"));
+      git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD");
       writeFileSync(join(repo, path), "not an authorized edit\n");
       const run = workflow.jobs.maintain.steps.find(step => step.name === "Recheck the guide after repair")!.run!;
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", run], {
-        cwd: repo, env: { ...env, BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
+        cwd: repo, env: { ...env, GITHUB_EVENT_NAME: "pull_request", BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
       });
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("outside the original proposal");
+      expect(result.stderr).toContain(path === "AGENTS.md" ? "differs from the trusted dev" : "outside the original proposal");
       expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
       expect(readFileSync(join(root, "doc-findings.jsonl"), "utf8")).toBe("original finding\n");
     });

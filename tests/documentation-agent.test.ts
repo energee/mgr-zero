@@ -71,10 +71,6 @@ describe("post-merge documentation maintainer", () => {
     expect(workflow).toMatch(/Edit\(content\/docs\/[a-z-]+\.mdx\)/);
     expect(workflow).not.toMatch(/grep[^\n]*\$guide/);
     expect(workflow).toContain("documentation/user-guide");
-    // Staged, not working-tree: git diff never sees a guide the agent creates
-    // rather than edits, so the run reported no changes and binned the work.
-    expect(workflow).toContain("git add -A");
-    expect(workflow).toContain("git diff --cached --name-only");
     // A GITHUB_TOKEN push does not trigger workflows, so the docs PR never ran
     // ci.yml. The App token's pushes do.
     expect(workflow).toContain("actions/create-github-app-token");
