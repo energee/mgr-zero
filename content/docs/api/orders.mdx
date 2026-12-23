@@ -760,7 +760,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -769,6 +769,7 @@ Ship a picked order (refused while any line has no picked count): movements + al
 | `carrier` | string | no |
 | `tracking` | string | no |
 | `invoiceTiming` | now or on_delivery | no |
+| `shippedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

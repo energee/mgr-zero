@@ -6507,7 +6507,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_location": string,"p_par_qty": number,"p_request_id": string,"p_sku": string }; Returns: Json
                            },
 "ship_order":
-{ Args: { "p_carrier": string,"p_invoice_timing"?: string,"p_order": string,"p_request_id": string,"p_ship": Json,"p_tracking": string }; Returns: Json
+{ Args: { "p_carrier": string,"p_invoice_timing"?: string,"p_order": string,"p_request_id": string,"p_ship": Json,"p_shipped_on"?: string,"p_tracking": string }; Returns: Json
                            },
 "similar_names":
 { Args: { "p_brewery": string,"p_exclude"?: string,"p_kind": string,"p_name": string }; Returns: {

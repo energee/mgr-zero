@@ -3,6 +3,7 @@
 // can validate a proposal against it without pulling in the inventory
 // commands (tests/boundary.test.ts). inventory.ts and preview.ts use it too.
 import { z } from "zod";
+import { US_STATE_CODES } from "@/lib/mgr/enums";
 
 export const movementInput = z.object({
   lotId: z.string().uuid().optional().describe("The finished-goods lot of this stock; omit for stock with no lot"),
@@ -12,7 +13,7 @@ export const movementInput = z.object({
   type: z.enum(["opening_balance", "production_in", "adjustment", "depletion", "return_in",
                 "destruction", "loss", "sample", "festival_removal"]).describe("The kind of movement; it decides the sign of qty and which other fields apply"),
   saleChannelId: z.string().uuid().optional(),
-  destState: z.string().length(2).optional(),
+  destState: z.enum(US_STATE_CODES).optional(),
   note: z.string().optional(),
 });
 export type MovementInput = z.infer<typeof movementInput>;

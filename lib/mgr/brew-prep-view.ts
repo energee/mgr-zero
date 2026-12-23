@@ -314,7 +314,7 @@ export function brewTargets(plan: BrewPlan): BrewTimelineViewModel["targets"] {
     mash: joinParts(withUnit(v.mash_temp_f, "°F"), withUnit(totalMinutes(v.mash_schedule ?? []) || null, "min"), v.target_mash_ph == null ? null : `pH ${v.target_mash_ph}`),
     lauter: joinParts(v.pre_boil_bbl == null ? null : `pre-boil ${v.pre_boil_bbl} bbl`),
     boil: joinParts(withUnit(v.boil_minutes, "min")),
-    whirlpool: joinParts(withUnit(v.whirlpool_temp_f, "°F"), withUnit(v.whirlpool_minutes, "min")),
+    whirlpool: joinParts(withUnit(v.whirlpool_temp_f, "°F"), withUnit(v.whirlpool_minutes, "min"), withUnit(v.whirlpool_rest_minutes, "min rest")),
     knockout: joinParts(withUnit(v.knockout_temp_f, "°F")),
   };
   return Object.fromEntries(Object.entries(targets).filter(([, text]) => text !== undefined));
