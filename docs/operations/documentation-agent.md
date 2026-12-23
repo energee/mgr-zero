@@ -457,9 +457,9 @@ cannot run commands or edit tests or application code. Each repair must pass
 the same checks from the beginning, including regeneration for the API.
 A passing first draft needs no repair run. A file outside the allowed scope
 stops the run immediately. On merged PRs, the Claude action can restore its
-configuration from a newer `dev` during drafting or repair. The writers keep
-that configuration out of the patch only when it matches the fetched `dev`
-copy exactly. Other configuration edits still stop the run.
+configuration from a newer `dev` during drafting or repair. When it matches
+the fetched `dev` copy exactly, the writers put the merged revision's files
+back before validation. Other configuration edits still stop the run.
 
 If the documentation tests still fail after both repairs, the workflow fails without uploading a patch or
 changing the open PR. Findings are saved separately. Follow the failed run

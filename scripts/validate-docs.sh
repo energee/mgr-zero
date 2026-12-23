@@ -20,14 +20,17 @@ stage_proposal() {
   # On PR events claude-code-action refreshes these paths from origin/dev,
   # which can advance after checkout or between the draft and a repair.
   local config=(.claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky)
-  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && ! git diff --cached --quiet HEAD -- "${config[@]}"; then
-    git diff --cached --quiet refs/remotes/origin/dev -- "${config[@]}" || {
-      echo 'Agent configuration differs from the trusted dev restoration.' >&2
-      exit 1
-    }
-    # Leave the action's trusted working files in place, never in the patch.
-    git reset -q HEAD -- "${config[@]}"
-  fi
+  if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then return; fi
+  local restored=$RUNNER_TEMP/restored-config
+  git diff --cached --no-renames --name-only -z HEAD -- "${config[@]}" > "$restored"
+  if [ ! -s "$restored" ]; then return; fi
+  git diff --cached --quiet refs/remotes/origin/dev -- "${config[@]}" || {
+    echo 'Agent configuration differs from the trusted dev restoration.' >&2
+    exit 1
+  }
+  # Validation reads both the index and disk. Newer instructions may link to
+  # files that don't exist at the merged revision under review.
+  git --literal-pathspecs restore --source=HEAD --staged --worktree --pathspec-from-file="$restored" --pathspec-file-nul
 }
 
 if [ "$attempt" = stage ]; then

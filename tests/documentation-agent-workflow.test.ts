@@ -1658,6 +1658,7 @@ describe("documentation validation repairs", () => {
       installMdxValidation(repo, writer);
       git(repo, "init", "-b", "dev");
       writeFileSync(join(repo, page), "original\n");
+      writeFileSync(join(repo, "AGENTS.md"), "merged revision\n");
       git(repo, "add", ".");
       git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
 
@@ -1668,16 +1669,18 @@ describe("documentation validation repairs", () => {
       const output = join(root, "output");
       for (const [attempt, text] of [proposal, ...repairs].entries()) {
         // The PR action fetches dev on every pass and leaves its config unstaged.
-        writeFileSync(join(repo, "AGENTS.md"), `dev revision ${attempt}\n`);
-        git(repo, "add", "AGENTS.md");
+        writeFileSync(join(repo, "AGENTS.md"), `Read docs/new-in-dev-${attempt}.md\n`);
+        writeFileSync(join(repo, "CLAUDE.local.md"), "new configuration\n");
+        git(repo, "add", "AGENTS.md", "CLAUDE.local.md");
         git(repo, "update-ref", "refs/remotes/origin/dev", git(repo, "write-tree"));
-        git(repo, "reset", "-q", "HEAD", "--", "AGENTS.md");
+        git(repo, "reset", "-q", "HEAD", "--", "AGENTS.md", "CLAUDE.local.md");
         writeFileSync(join(repo, page), text);
         writeFileSync(output, "");
         let result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", checks[attempt].run!], {
           cwd: repo, env: { ...env, GITHUB_EVENT_NAME: "pull_request", BASELINE: "HEAD", GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: "utf8",
         });
-        expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toBe(`dev revision ${attempt}\n`);
+        expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toBe("merged revision\n");
+        expect(existsSync(join(repo, "CLAUDE.local.md"))).toBe(false);
         const factual = !isApi && ![invalid, "{unsafe}\n", corrected].includes(text);
         if (!isApi && result.status === 0 && !readFileSync(output, "utf8").includes("repair=true")) {
           expect(existsSync(patch)).toBe(false);
