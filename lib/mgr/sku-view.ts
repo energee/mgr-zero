@@ -68,12 +68,14 @@ export function skuCreateCommand(fields: { brandId: string; formatId: string; na
   return { name: "create_sku", input: { brandId: fields.brandId, formatId: fields.formatId, name: fields.name || undefined, upc: fields.upc || undefined, kegPoolId: fields.kegPoolId }, valid: Boolean(fields.formatId) };
 }
 
-/** Why a batch package share percent is out of range, or undefined; blank clears the share.
- *  0.01% is the smallest share skus.batch_share, a numeric(5,4), stores above zero. */
+/** The smallest batch share (0.01%) that skus.batch_share, a numeric(5,4), stores above zero. */
+export const BATCH_SHARE_MIN = 0.0001;
+
+/** Why a batch package share percent is out of range, or undefined; blank clears the share. */
 export function batchShareError(percent: string): string | undefined {
   if (percent.trim() === "") return undefined;
-  const share = Number(percent);
-  return share >= 0.01 && share <= 100 ? undefined : "Enter a share from 0.01% to 100%, or clear it.";
+  const share = Number(percent) / 100;
+  return share >= BATCH_SHARE_MIN && share <= 1 ? undefined : "Enter a share from 0.01% to 100%, or clear it.";
 }
 
 /** An edit saves one command; `reason` (submitReason) withholds Save SKU while the UPC or share is invalid.

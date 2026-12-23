@@ -7,7 +7,7 @@ import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
-import { ouncesRangeError } from "@/lib/mgr/sku-view";
+import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
 import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
 /** A UPC/EAN/GTIN barcode: 8, 12, 13 or 14 digits. "" clears it. */
@@ -20,6 +20,7 @@ const formatQty = z.number().min(FORMAT_QTY_MIN, "Enter a quantity of at least 0
  *  one MGR stored, and an older padded name can be saved again unchanged. */
 const binName = z.string().regex(/\S/, "Enter a bin name.");
 
+/** Trimmed on create too, as an edit already was. */
 const locationName = z.string().trim().min(1, "Enter a location name.").describe("The location's name");
 
 defineQuery({
@@ -74,7 +75,7 @@ defineCommand({
   compensation: "Reverse with update_sku and the previous values.",
   input: z.object({
     skuId: z.string().uuid(), active: z.boolean(), upc: upc.optional(), kegPoolId: z.string().uuid().nullable().optional(),
-    batchShare: z.number().min(0.0001, "Enter a batch share of at least 0.0001 (0.01%).").max(1).nullable().optional().describe("Fraction of a planned batch's volume for this SKU; omit to keep, null to clear"),
+    batchShare: z.number().min(BATCH_SHARE_MIN, "Enter a batch share of at least 0.0001 (0.01%).").max(1).nullable().optional().describe("Fraction of a planned batch's volume for this SKU; omit to keep, null to clear"),
     portalFromStock: z.boolean().optional().describe("Whether portal buyers can order this SKU from packaged stock; staff ordering is unchanged. Omit to keep"),
   }),
   roles: ["admin", "sales"],
