@@ -1966,6 +1966,8 @@ The page also shows **Last complete sales sync** (or **No complete sales coverag
 
 In **Recent Square facts**, the dot tells you only whether the entry is mapped. A screen reader announces **Current** for mapped entries and **Needs attention** for all others. The revision is listed separately. Open the sale or return to see the mapping or status beside the source fact and read what to do next.
 
+The sale and its **Source revisions** show **SKU** and the packaged item's name for a packaged sale, or **Pour** and the serving format for a pour.
+
 | Mapping status | Meaning | Next step |
 | --- | --- | --- |
 | **mapped** | MGR saved a consumption interpretation for this sale or return. | Review **Expected consumption** and whether the revision is **Current** or **History**. The Square sync did not post stock. |
@@ -2076,6 +2078,8 @@ Once locations are mapped, **Menu** opens the first mapped location by default. 
 To open one pour, select its **Brand · Format** row, including a row under **N need attention**. The item sheet shows **Brand**, **Format**, **Pours from**, **Serving**, **Format price** and **Availability** as read-only facts. Serving is ounces, or **Defined by format** when no ounce amount is recorded. **Format price** always shows the price on this menu's sales channel, even when a location override is saved. **No format price** means an empty override has no price to follow; a saved override can still price the pour. Set the pour's price in [Price groups](#pricing), or enter a **Price override** and save it.
 
 Availability comes from the configured bin, not a manual setting. With no stock, **Pours from** says **No stocked keg in this menu bin** and **Availability** says **Off register · no selected-bin stock**. The override and website controls remain on the item; stock that bin to make it available. The **Menu** back link returns to the same Square location.
+
+The menu item stays open while MGR saves a price or website change or publishes to Square. Wait for the result before closing the editor.
 
 ### Map items sold outside MGR
 
