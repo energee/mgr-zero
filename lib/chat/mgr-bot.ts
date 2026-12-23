@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommandError, type Ctx, unwrap } from "@/lib/commands/registry";
 import { isUuid } from "@/lib/uuid";
+import { slackGrantConfig } from "@/lib/agent/slack-grant";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { finishSlackPost } from "./jobs";
 
@@ -17,7 +18,7 @@ export function mgrBotConfig(breweryId: string) {
   return {
     defaultChannel: SLACK_MGR_CHANNEL_ID,
     agentConfigured: routine === undefined
-      ? Boolean(process.env.ANTHROPIC_API_KEY && process.env.SLACK_AGENT_CLIENT_ID && process.env.SLACK_AGENT_REFRESH_TOKEN)
+      ? Boolean(process.env.ANTHROPIC_API_KEY?.trim() && slackGrantConfig())
       : routine !== null,
   };
 }

@@ -63,6 +63,9 @@ describe("record_historical_order", () => {
     expect(count("allocations", `brewery_id = '${breweryId}'`)).toBe(0);
     expect(count("order_deposit_lines", `order_id = '${r.order_id}'`)).toBe(0);
     expect(count("keg_events", `brewery_id = '${breweryId}'`)).toBe(0);
+    expect(await runCommand("get_order_cogs", { orderId: r.order_id }, owner)).toEqual({
+      cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: false,
+    });
   });
 
   it("queues no buyer email, chat notification, or Today item", async () => {

@@ -9,12 +9,13 @@ import { ReturnRouteView } from "@/components/mgr/views/return-route";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { formatTime } from "@/lib/time-window";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, type RouteList } from "../labels";
+import { driverLabel, type RouteList, type Stop } from "../labels";
 import { RouteForm } from "../route-form";
 import { ReturnRoute } from "../route-run";
 import { navTitle } from "@/lib/mgr/nav";
@@ -53,6 +54,11 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
   const next = openStops[0];
   const driverVehicle = [driverLabel(route), route.vehicle].filter(Boolean).join(" · ");
   const departed = formatTime(route.departed_at, brewery.timeZone);
+  function checkInHref(stop: Stop): string | undefined {
+    if (!stop.outstanding_qty) return;
+    const command = stop.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return";
+    if (canRun(ctx, command)) return `/work/deliveries/${stop.id}/return`;
+  }
   const returnPolicy = routeReturnPolicy(route, openStops.length > 0, ctx);
   const action = route.returned_at ? E.status(`Returned ${formatTime(route.returned_at, brewery.timeZone)}`, "ok") : <ReturnRoute routeId={route.id} open={openStops.length} reason={returnPolicy.blockedBy && returnPolicy.blockedBy !== "open_stops" ? returnPolicy.recovery : undefined} />;
   if (openStops.length === 0) {
@@ -67,7 +73,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
             key: s.id,
             title: `Stop ${s.stop_no} · ${s.label}`,
             outstanding: s.outstanding_qty,
-            returnHref: `/work/deliveries/${s.id}/return`,
+            returnHref: checkInHref(s),
             detail: s.delivered_at ? `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}` : "",
           })),
         }}
@@ -85,9 +91,11 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
         stops: route.stops.map((s) => {
           const isNext = s.id === next?.id;
           if (s.delivered_at) {
-            const done = { key: s.id, title: `Stop ${s.stop_no} · ${s.label}`, detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}` };
+            const outstanding = s.outstanding_qty ? ` · ${s.outstanding_qty} awaiting check-in` : "";
+            const done = { key: s.id, title: `Stop ${s.stop_no} · ${s.label}`, detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}${outstanding}` };
+            const href = checkInHref(s);
             return s.outstanding_qty
-              ? { ...done, trailing: `${s.outstanding_qty} awaiting check-in`, verb: "Check in", href: `/work/deliveries/${s.id}/return`, warning: true }
+              ? { ...done, verb: href ? "Check in" : undefined, href, warning: true }
               : { ...done, trailing: "Done", ok: true };
           }
           return {
