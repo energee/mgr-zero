@@ -49,8 +49,14 @@ const getPurchaseOrderPageData = cache(async function getPurchaseOrderPageData(i
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const po = await orNotFound(runCommand("get_purchase_order", { poId: id, correctionReceiptId: correctReceipt }, ctx)) as Po;
+  const correcting = Boolean(correctReceipt && po.correction_receipt);
+  const correctionIssue = correcting ? purchaseOrderCorrectionIssue(po) : undefined;
   let receiptModel: ReturnType<typeof toPostedReceiptViewProps>;
-  if (receipt && !(correctReceipt && po.correction_receipt)) {
+  if (correctReceipt && correctionIssue) {
+    const posted = toPostedReceiptViewProps(po, correctReceipt, `/purchase-orders/${po.id}`);
+    if (!posted) notFound();
+    receiptModel = { ...posted, info: `${posted.info} ${correctionIssue.recovery}` };
+  } else if (receipt && !correcting) {
     // Warehouse retains receipt access without acquiring admin-only accounting reads or actions.
     const canPost = canRun(ctx, "post_receipt_bill");
     const health = canPost ? await runCommand("get_qbo_connection", {}, ctx) as QboHealth : null;
@@ -62,7 +68,7 @@ const getPurchaseOrderPageData = cache(async function getPurchaseOrderPageData(i
     if (!receiptModel) notFound();
   }
   // The page heading, which the browser tab repeats.
-  const title = receiptModel?.title ?? `${poNo(po.po_no)} · ${correctReceipt && po.correction_receipt ? "correct receipt" : po.vendor?.name ?? "—"}`;
+  const title = receiptModel?.title ?? `${poNo(po.po_no)} · ${correcting ? "correct receipt" : po.vendor?.name ?? "—"}`;
   return { ctx, po, receiptModel, title };
 });
 
@@ -70,13 +76,8 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   const { id } = await params;
   const { receipt, correctReceipt } = await searchParams;
   const { ctx, po, receiptModel, title } = await getPurchaseOrderPageData(id, receipt, correctReceipt);
+  if (receiptModel) return <ReceiptBillAdapter model={receiptModel} />;
   if (correctReceipt && po.correction_receipt) {
-    const correctionIssue = purchaseOrderCorrectionIssue(po);
-    if (correctionIssue) {
-      const posted = toPostedReceiptViewProps(po, correctReceipt, `/purchase-orders/${po.id}`);
-      if (!posted) notFound();
-      return <ReceiptBillAdapter model={{ ...posted, info: `${posted.info} ${correctionIssue.recovery}` }} />;
-    }
     const [locations, bins] = await Promise.all([
       runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx),
     ]) as [Location[], Bin[]];
@@ -84,7 +85,6 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
       lines={po.correction_lines} locations={locations} bins={bins} onHand={[]} today={po.correction_receipt.received_on}
       model={{ title, state: "correction", locationId: po.correction_receipt.location_id ?? "", binId: po.correction_receipt.bin_id ?? "", status: `Received ${formatDate(po.correction_receipt.received_on)}`, backHref: receiptHref(`/purchase-orders/${po.id}`, correctReceipt) }} />;
   }
-  if (receiptModel) return <ReceiptBillAdapter model={receiptModel} />;
   // Receive starts on the bin holding the most of the PO's first open material.
   const firstMaterial = receiveMode(po.status) === "receive" ? po.lines.find(line => line.qty_open > 0)?.material_id : undefined;
   // A draft with a label line reads the brewery's label prices for its break note.

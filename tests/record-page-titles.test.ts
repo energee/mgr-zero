@@ -18,6 +18,7 @@ import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
 import { routeTitle } from "@/app/(app)/routes/labels";
 import { toPostedReceiptViewProps } from "@/lib/mgr/receipt-view";
+import { purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { numberedHistoryPage, pageNumber, pageSize } from "@/lib/mgr/history-page";
 import { breweryDate } from "@/lib/date-format";
@@ -62,7 +63,7 @@ function requestBindings() {
   };
   const ctx = { roles: ["admin"], userId: "actor", breweryId: "brewery" };
   const bindings: Record<string, unknown> = {
-    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, poNo, runNo, trfNo, routeTitle, toPostedReceiptViewProps, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
+    cache, notFound, redirect, orNotFound, orNull, isUuid, navTitle, docNo, poNo, runNo, trfNo, routeTitle, toPostedReceiptViewProps, purchaseOrderCorrectionIssue, periodLabel, periodRange, recipePageTitle, invoiceTitle, invoiceIsCreditable, numberedHistoryPage, pageNumber, pageSize, breweryDate,
     getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }),
     buildContext: async () => ctx,
     getPortalContext: async () => ({ customer: { customerId: "customer" }, ctx }),
@@ -188,6 +189,7 @@ describe("successful record metadata", () => {
 
   it.each([
     ["catalog/formats/[id]", "get_format_composition", { format: { id: MISSING, name: "Half barrel" } }, "Half barrel"],
+    ["catalog/formats/[id]", "get_format_composition", { format: { id: MISSING, name: "Pint", basis: "poured", price_groups: { name: "Core" } } }, "Core · Pint"],
     ["catalog/brands/[id]/skus", "list_brands", [{ id: MISSING, name: "Cedar pale", skus: [], pours: [] }], "Cedar pale · SKUs"],
   ])("names %s after its catalog record", async (route, primary, row, title) => {
     const { bindings } = requestBindings();
@@ -236,14 +238,16 @@ describe("successful record metadata", () => {
   });
 
   // Each title is the heading its page draws, from the read the page already makes.
-  const PO = { id: MISSING, po_no: 3, vendor: { name: "Fictional Hop Supply" }, status: "sent", lines: [], correction_receipt: { id: "receipt" } };
   const RECEIPT = { id: "receipt", received_on: "2026-12-20", receipt_lines: [] };
+  const PO = { id: MISSING, po_no: 3, vendor: { name: "Fictional Hop Supply" }, status: "sent", lines: [], receipts: [RECEIPT], correction_receipt: RECEIPT };
   const STOP = { stop_no: 2, routes: { name: "North loop" } };
   it.each([
     ["packaging/[id]", "get_packaging_run", { run: { run_no: 1 }, outputs: [], lot: null }, {}, "RUN-0001"],
     ["purchase-orders/[id]", "get_purchase_order", PO, {}, "PO-0003 · Fictional Hop Supply"],
-    ["purchase-orders/[id]", "get_purchase_order", { ...PO, vendor: null, receipts: [RECEIPT] }, { receipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
+    ["purchase-orders/[id]", "get_purchase_order", { ...PO, vendor: null }, { receipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
     ["purchase-orders/[id]", "get_purchase_order", PO, { correctReceipt: "receipt" }, "PO-0003 · correct receipt"],
+    // A correction that is refused shows the posted receipt instead, and so does its tab.
+    ["purchase-orders/[id]", "get_purchase_order", { ...PO, status: "cancelled" }, { correctReceipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
     ["purchase-orders/[id]/edit", "get_purchase_order", PO, {}, "Edit PO-0003"],
     ["transfers/[id]", "get_stock_transfer", { transfer: { transfer_no: 4 } }, {}, "TRF-0004"],
     ["routes/[id]", "list_routes", { routes: [{ name: null, delivery_date: "2026-12-23" }] }, {}, "Route · Dec 23, 2026"],
