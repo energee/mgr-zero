@@ -14,7 +14,6 @@ export type PortalInvoicesRowView = {
   detail: string;
   total: string;
   href: string;
-  unpaid: boolean;
   tone: "" | "ok" | "w";
 };
 
@@ -49,17 +48,13 @@ export function toPortalInvoicesViewProps({ invoices }: PortalInvoicesSnapshot):
       const credit = inv.kind === "credit_memo";
       const total = invoiceCurrentTotalCents(inv, inv.invoice_lines.reduce((sum, l) => sum + l.amount_cents, 0));
       const status = portalInvoiceStatus(inv);
-      // Review is still owed: it keeps the row's link to the invoice page, which says why.
-      const unpaid = status === "Unpaid" || status === "Review";
       const due = status === "Unpaid" && inv.due_on ? ` · due ${formatDate(inv.due_on)}` : "";
       return {
         key: inv.id,
         title: docNo(credit ? "CM" : "INV", inv.invoice_no, credit ? "Credit memo" : "Invoice"),
-        // The status word in lower case; an unpaid invoice with a due date adds the date.
-        detail: `${status.toLowerCase()}${due}`,
+        detail: `${status}${due}`,
         total: money(total),
         href: `/portal/invoices/${inv.id}`,
-        unpaid,
         tone: portalInvoiceStatusTone[status],
       };
     }),
