@@ -5,7 +5,6 @@ import { isUuid } from "@/lib/uuid";
 // return_route). Returned: read-only with the return time.
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
-import { ReturnRouteView } from "@/components/mgr/views/return-route";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
@@ -21,7 +20,7 @@ import { ReturnRoute } from "../route-run";
 import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
+import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 
 const getRouteData = cache(async function getRouteData(id: string) {
   if (!isUuid(id)) notFound();
@@ -61,26 +60,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
   }
   const returnPolicy = routeReturnPolicy(route, openStops.length > 0, ctx);
   const action = route.returned_at ? E.status(`Returned ${formatTime(route.returned_at, brewery.timeZone)}`, "ok") : <ReturnRoute routeId={route.id} open={openStops.length} reason={returnPolicy.blockedBy && returnPolicy.blockedBy !== "open_stops" ? returnPolicy.recovery : undefined} />;
-  if (openStops.length === 0) {
-    return (
-      <ReturnRouteView
-        model={{
-          title,
-          backHref: "/routes",
-          driverVehicle,
-          departed,
-          stops: route.stops.map((s) => ({
-            key: s.id,
-            title: `Stop ${s.stop_no} · ${s.label}`,
-            outstanding: s.outstanding_qty,
-            returnHref: checkInHref(s),
-            detail: s.delivered_at ? `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}` : "",
-          })),
-        }}
-        action={action}
-      />
-    );
-  }
+  const canDeliver = !driverBlock(route.driver_user_id, ctx);
   return (
     <DriverRouteView
       model={{
@@ -89,26 +69,19 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
         driverVehicle,
         departed,
         stops: route.stops.map((s) => {
-          const isNext = s.id === next?.id;
+          const stop = { key: s.id, title: `Stop ${s.stop_no} · ${s.label}` };
           if (s.delivered_at) {
-            const outstanding = s.outstanding_qty ? ` · ${s.outstanding_qty} awaiting check-in` : "";
-            const done = { key: s.id, title: `Stop ${s.stop_no} · ${s.label}`, detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}${outstanding}` };
-            const href = checkInHref(s);
-            return s.outstanding_qty
-              ? { ...done, verb: href ? "Check in" : undefined, href, warning: true }
-              : { ...done, trailing: "Done", ok: true };
+            return {
+              ...stop,
+              detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}`,
+              outstanding: s.outstanding_qty,
+              returnHref: checkInHref(s),
+            };
           }
-          return {
-            key: s.id,
-            title: `Stop ${s.stop_no} · ${s.label}`,
-            detail: isNext ? "Next" : "Later",
-            verb: isNext ? "Deliver" : undefined,
-            href: isNext ? `/work/deliveries/${s.id}` : undefined,
-            warning: isNext,
-          };
+          const isNext = s === next;
+          return { ...stop, next: isNext, deliverHref: isNext && canDeliver ? `/work/deliveries/${s.id}` : undefined };
         }),
       }}
-      linkRows
       action={action}
     />
   );

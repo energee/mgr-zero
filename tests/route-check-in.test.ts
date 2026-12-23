@@ -6,14 +6,13 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
-import { ReturnRouteView } from "@/components/mgr/views/return-route";
 import { canRun, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { formatDate } from "@/lib/date-format";
 import { formatTime } from "@/lib/time-window";
 import { isUuid } from "@/lib/uuid";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
+import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
 import { driverLabel, type Route, type RouteList, type Stop } from "@/app/(app)/routes/labels";
 import { driverRouteA, returnRouteA } from "./fixtures/delivery";
@@ -33,7 +32,7 @@ const { outputText } = ts.transpileModule(declarations, {
 type Phase = "open stops" | "all stops done" | "returned";
 type Timing = "now" | "on_delivery";
 
-async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2) {
+async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver") {
   const refused = returnRouteA.stops[1];
   const stop: Stop = {
     id: refused.key, route_id: ROUTE_ID, stop_no: 2, label: refused.title,
@@ -41,7 +40,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
     invoice_timing: invoiceTiming, shipment_id: "shipment", stock_transfer_id: null,
   };
   const route: Route = {
-    id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", driver_email: "sam@example.test",
+    id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: driverId, driver_email: driverId ? "sam@example.test" : null,
     vehicle: "Box truck 2", note: null, departed_at: "2026-09-10T12:10:00Z",
     returned_at: phase === "returned" ? "2026-09-10T15:00:00Z" : null,
     stops: phase === "open stops" ? [stop, {
@@ -53,7 +52,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
   const bindings = {
     cache, isUuid, orNotFound, canRun, formatDate, formatTime, driverLabel, routeReturnPolicy, deliveryOutcomeLabel,
-    E, DriverRouteView, ReturnRouteView,
+    E, DriverRouteView, driverBlock,
     getActiveBrewery: async () => ({ id: ctx.breweryId, timeZone: "UTC" }),
     buildContext: async () => ctx,
     runCommand: async () => list,
@@ -63,6 +62,21 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   new Function("exports", "require", ...Object.keys(bindings), outputText)(page, require, ...Object.values(bindings));
   return renderToStaticMarkup(await page.default({ params: Promise.resolve({ id: ROUTE_ID }) }));
 }
+
+it.each([
+  { roles: ["sales"], assigned: "driver", allowed: false },
+  { roles: ["warehouse"], assigned: "someone-else", allowed: false },
+  { roles: ["warehouse"], assigned: null, allowed: false },
+  { roles: ["warehouse"], assigned: "driver", allowed: true },
+  { roles: ["sales", "warehouse"], assigned: "driver", allowed: true },
+  { roles: ["admin"], assigned: null, allowed: true },
+  { roles: ["admin"], assigned: "someone-else", allowed: true },
+] satisfies { roles: StaffRole[]; assigned: string | null; allowed: boolean }[])("shows Next to $roles with driver $assigned, Deliver allowed=$allowed", async ({ roles, assigned, allowed }) => {
+  const html = await renderRoute(roles, "open stops", "now", 2, assigned);
+  expect(html).toContain(">Next<");
+  expect(html.includes(">Deliver<")).toBe(allowed);
+  expect(html.includes(`href="/work/deliveries/${driverRouteA.stops[0].key}"`)).toBe(allowed);
+});
 
 const permissions: { roles: StaffRole[]; timing: Timing; allowed: boolean }[] = [
   { roles: ["sales"], timing: "on_delivery", allowed: false },
