@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
@@ -19,7 +20,7 @@ export function FormatRowsView({ kind, rows, options, valid, onChange, confirmCl
   const bom = kind === "bom";
   const update = (index: number, patch: Partial<FormatRow>) => onChange(rows.map((row, n) => n === index ? { ...row, ...patch } : row));
   return <>
-    {options.length === 0 ? <p className="text-sm text-muted-foreground">{bom ? "No materials have been added yet. " : "No eligible smaller packages exist yet. "}<a className="underline" href={addHref ?? "#"}>{bom ? "Add a material" : "Create a package format"}</a>, then return here.</p> : <p className="text-sm text-muted-foreground">{bom ? "Materials used for each complete package. Save materials separately from sizing." : "Smaller packages inside this one. Save contents to calculate its volume."}</p>}
+    {options.length === 0 ? <p className="text-sm text-muted-foreground">{bom ? "No materials have been added yet. " : "No eligible smaller packages exist yet. "}<Link className="underline" href={addHref ?? "#"}>{bom ? "Add a material" : "Create a package format"}</Link>, then return here.</p> : <p className="text-sm text-muted-foreground">{bom ? "Materials used for each complete package. Save materials separately from sizing." : "Smaller packages inside this one. Save contents to calculate its volume."}</p>}
     <fieldset disabled={disabled} className="flex flex-col gap-4">
       {rows.map((row, index) => <div key={index} className="flex flex-col gap-2 pb-3" role="group" aria-label={`${bom ? "Material" : "Package"} ${index + 1}`}>
         {E.pick(`${bom ? "Material" : "Package"} ${index + 1}`, row.id, [
