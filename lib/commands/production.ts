@@ -724,7 +724,7 @@ defineQuery({
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_brew_day_plan", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
 });
 defineQuery({
-  name: "get_brew_record", description: "Frozen brew record revisions and their confirmed source-linked material additions",
+  name: "get_brew_record", description: "Frozen brew revisions and source-linked additions. An ingredients_pending revision still needs reconciliation only if no later record corrects it.",
   roles: ["admin", "brewer"], input: z.object({ batchId: z.string().uuid() }),
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_brew_record", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
 });
@@ -733,18 +733,22 @@ defineQuery({
 // Later same-batch turns top up that open tank without moving the first date.
 // A first turn still refuses overlapping occupancies, including backdated ones.
 defineCommand({
-  name: "record_brew_day", description: "Record a same-batch brew turn with actual ingredient sources and frozen process, opening or topping up its tank",
+  name: "record_brew_day", description: "Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.",
   compensation: "Cannot be undone; fix the record with correct_brew_record.",
   input: z.object({
     batchId: z.string().uuid(),
     vesselId: z.string().uuid(),
     initialBbl: z.number().positive(),
     brewedOn: isoDate, actuals: z.array(brewActual).optional(), process: brewProcess.optional(), confirmEmpty: z.boolean().optional(),
+    ingredientsPending: z.boolean().optional(),
+  }).refine(i => !i.ingredientsPending || (i.actuals === undefined && !i.confirmEmpty), {
+    message: "Ingredients pending cannot be combined with actuals or confirmation of zero use.", path: ["ingredientsPending"],
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_brew_day", {
     p_brewery: ctx.breweryId, p_batch: i.batchId, p_vessel: i.vesselId,
     p_actuals: i.actuals && brewActualRows(i.actuals), p_process: i.process, p_confirm_empty: i.confirmEmpty,
+    p_ingredients_pending: i.ingredientsPending,
     p_initial_bbl: i.initialBbl, p_brewed_on: i.brewedOn, p_request_id: execution.requestId,
   })),
 });
@@ -762,7 +766,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "correct_brew_record", description: "Correct a brew turn's ingredients and process after later additions, transfers or packaging using linked material compensation and replacement actuals; volume changes require an open occupancy with sufficient volume and unfiled books",
+  name: "correct_brew_record", description: "Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.",
   compensation: "Reverse by correcting the latest revision again with correct_brew_record.",
   input: z.object({ recordId: z.string().uuid().describe("The brew record to correct"), reason: z.string().trim().min(1).describe("Why the brew record is corrected"), initialBbl: z.number().positive().multipleOf(0.001),
     actuals: z.array(brewActual), process: brewProcess.default({}), confirmEmpty: z.boolean().default(false) }),

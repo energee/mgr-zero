@@ -222,7 +222,7 @@ describe("get_today (registered reader)", () => {
   });
 });
 
-it("shows released tanks only to production roles, not the Reading page or Slack", async () => {
+it("shows pending packaging and ingredient turns only to production roles, not the Reading page or Slack", async () => {
   const tenant = await makeBrewery();
   const [owner, production, salesOnly, warehouseOnly, taproomOnly, mixed, otherTenant] = await Promise.all([
     makeStaffCtx(tenant.id, "admin"), makeStaffCtx(tenant.id, "brewer"),
@@ -237,14 +237,19 @@ it("shows released tanks only to production roles, not the Reading page or Slack
   }, production) as { id: string };
   const brewed = await runCommand("record_brew_day", {
     batchId: batch.id, vesselId: vessel.id, initialBbl: 10.125,
-    brewedOn: "2026-09-01", actuals: [], confirmEmpty: true,
-  }, production) as { occupancy: { id: string } };
+    brewedOn: "2026-09-01", ingredientsPending: true,
+  }, production) as { occupancy: { id: string }; record: { id: string } };
   await runCommand("release_tank_for_packaging", {
     occupancyId: brewed.occupancy.id, emptiedOn: "2026-09-02", confirmInTankBbl: 10.125,
   }, production);
   const now = "2026-09-03T12:00:00Z";
   for (const actor of [owner, production, mixed]) {
-    const [pending] = await today(actor, now);
+    const [ingredients, pending] = await today(actor, now);
+    expect(ingredients).toMatchObject({
+      reason: "ingredients_pending", subjectType: "brew_record", subjectId: brewed.record.id,
+      href: `/batches/${batch.id}`, detail: "Turn 1 · brewed Sep 1, 2026",
+      customerName: null, amountCents: null, dueAt: null, recipientRoles: ["admin", "brewer"],
+    });
     expect(pending).toMatchObject({
       reason: "packaging_pending", subjectType: "occupancy", subjectId: brewed.occupancy.id,
       safeLabel: "Pending FV", href: "/packaging#pending-reconciliation",
@@ -254,6 +259,8 @@ it("shows released tanks only to production roles, not the Reading page or Slack
     expect(pending.detail).toContain("Sep 2, 2026");
     expect(await runCommand("list_work", {}, actor)).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "batches", href: pending.href, verb: "Reconcile packaging" }),
+      expect.objectContaining({ kind: "batches", id: brewed.record.id, href: ingredients.href,
+        verb: "Reconcile ingredients", detail: "Ingredients pending · Turn 1 · brewed Sep 1, 2026" }),
     ]));
   }
   for (const actor of [salesOnly, warehouseOnly, taproomOnly, otherTenant]) expect(await today(actor, now)).toEqual([]);

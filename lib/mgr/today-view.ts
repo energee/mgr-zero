@@ -11,7 +11,7 @@ export type TodayIcon = "package" | "truck" | "route" | "thermo" | "beer" | "tas
 
 export type TodayRowView = {
   key: string;
-  /** The record: an order, invoice or vessel label. */
+  /** The record: an order, invoice, batch or vessel label. */
   title: string;
   /** The order this row is about, live only: tapping the row opens it in the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
@@ -72,6 +72,7 @@ const SUBJECT_ICON: Record<TodayItem["subjectType"], TodayIcon> = {
   delivery: "route",
   occupancy: "thermo",
   invoice: "invoice",
+  brew_record: "beer",
 };
 
 /** The verb and tone each Today reason offers. Today and Work (lib/commands/landings.ts)
@@ -86,6 +87,7 @@ const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "s
   refused_credit: ["Return and credit", "attention"],
   fermentation_reading_overdue: ["Record", "info"],
   packaging_pending: ["Reconcile packaging", "attention"],
+  ingredients_pending: ["Reconcile ingredients", "attention"],
   invoice_question: ["Answer", "info"],
 };
 
@@ -100,6 +102,7 @@ const reviewSubject = {
   delivery: { command: "get_delivery_stop", label: "Review delivery stop" },
   occupancy: { command: "list_occupancies", label: "Review occupied tanks" },
   invoice: { command: "list_invoice_questions", label: "Review buyer questions" },
+  brew_record: { command: "get_brew_record", label: "Review brew record" },
 } satisfies Record<TodayItem["subjectType"], { command: string; label: string }>;
 
 const reviewPendingPackaging = { command: "list_late_packaging_sources", label: "Review pending packaging" };
@@ -126,6 +129,7 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
   refused_credit: "Refused",
   fermentation_reading_overdue: "Reading due",
   packaging_pending: "Packaging pending",
+  ingredients_pending: "Ingredients pending",
   invoice_question: "Question",
 };
 

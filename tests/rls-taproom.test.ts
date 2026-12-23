@@ -414,7 +414,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     cancel_purchase_order: [B,draftPo.id,"Fixture",R()], close_purchase_order_short: [B,sentPo.id,"Fixture",R()],
     receive_purchase_order: [B,sentPo.id,W,BIN,day,[{po_line_id:sentLine.id,qty_counted:1}],R()],
     correct_purchase_receipt: [B,receipt.id,"Wrong count",[{po_line_id:sentLine.id,qty_counted:1}],R(),W,BIN],
-    record_brew_day: [B,plannedBatch.id,emptyVessel.id,2,day,R(),[],{},true],
+    record_brew_day: [B,plannedBatch.id,emptyVessel.id,2,day,R(),null,{},false,true],
     save_batch_pulls: [B,plannedBatch.id,null,[],R()],
     correct_brew_record: [B,R(),"Test correction",1,[],{},true,R()],
     get_brew_day_plan: [B,plannedBatch.id], get_brew_record: [B,plannedBatch.id], record_cellar_transfer: [B,f.occupancy.id,emptyVessel.id,1,0,R(),null,null],

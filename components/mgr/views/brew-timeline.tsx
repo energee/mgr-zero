@@ -22,8 +22,8 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { anyPulled, confirmAll, currentStage, isShort, knockoutReady, processErrors, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import { vesselOptions } from "@/lib/mgr/brew-day-view";
+import { anyPulled, confirmAll, currentStage, isShort, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { packs } from "@/lib/mgr/pack-qty";
 import { processFields } from "./brew-day";
 import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, REFUSAL, SourcePick } from "./brew-prep";
@@ -48,7 +48,7 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
   const id = useId(), [draft, setDraft] = useState(model), [editing, setEditing] = useState<string | null>(null);
   const value = onChange ? model : draft;
   const change = (patch: Partial<BrewTimelineViewModel>) => { setDraft({ ...value, ...patch }); onChange?.(patch); };
-  const patchRow = (key: string, patch: Partial<BrewIngredient>) => change({ ingredients: value.ingredients.map(row => row.key === key ? { ...row, ...patch } : row) });
+  const patchRow = (key: string, patch: Partial<BrewIngredient>) => change({ ingredients: value.ingredients.map(row => row.key === key ? { ...row, ...patch } : row), confirmEmpty: false });
   const vessel = value.vessels.find(item => item.id === value.vesselId);
   const open = currentStage(value), reason = timelineReason(value);
   const errors = processErrors(value.process);
@@ -74,18 +74,20 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
     <PlannedLine planned={model.planned} note={model.note} />
     {brand}
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onRecord?.(); }}>
-      {value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients) }), busy)}</div>}
+      <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
+      {value.ingredientsPending && E.info("Record the real brew date, knockout volume and process now. Ingredient quantities are unknown—not zero. No material use is posted, including recipe quantities or saved Prep pulls. Fermentation readings can continue; reconcile ingredients on this batch later. Packages closed before reconciliation remain uncosted.")}
+      {!value.ingredientsPending && value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients), confirmEmpty: false }), busy)}</div>}
       {timelineStages(value).map(stage => <details key={stage.stage} name={id + "-stage"} open={stage.stage === open || undefined} className={STAGE}>
         <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-x-2 md:cursor-auto md:list-none">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium">{stage.label}</span>
-            {stageProgress(stage.ingredients) && <span className="text-xs text-muted-foreground">{stageProgress(stage.ingredients)}</span>}
+            {!value.ingredientsPending && stageProgress(stage.ingredients) && <span className="text-xs text-muted-foreground">{stageProgress(stage.ingredients)}</span>}
           </span>
           {value.targets[stage.stage] && <span className="text-sm text-muted-foreground">{value.targets[stage.stage]}</span>}
         </summary>
         <div className="mt-2 flex flex-col gap-3">
-          {stage.ingredients.map(ingredient)}
-          {stage.stage === "mash" && (value.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned · add with Correct turn after recording`)}</Fragment>)}
+          {!value.ingredientsPending && stage.ingredients.map(ingredient)}
+          {!value.ingredientsPending && stage.stage === "mash" && (value.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned · add with Correct turn after recording`)}</Fragment>)}
           {stage.stage === "knockout" ? <>
             {E.cols(
               E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
@@ -100,7 +102,7 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
         </div>
       </details>)}
       <section className="rounded border p-3"><CellarPlan rows={value.later} /></section>
-      {!anyPulled(value) && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
+      {!value.ingredientsPending && !anyPulled(value) && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
       <BrewFooter>
         <div className={REFUSAL}><CommandFormMessage error={error} /></div>
         <IrreversibleSubmit label="Record brew day" reason={reason} submitting={busy} busy="Recording…" />

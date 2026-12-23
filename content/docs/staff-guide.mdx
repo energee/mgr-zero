@@ -1432,9 +1432,11 @@ Process readings sit in their stage. All are optional, and a blank one stays unr
 
 Knockout holds the facts you only know at the end of the brew. **Vessel** is the tank it knocked out into, and starts at the tank chosen on Prep. **Knockout barrels** must be above zero, and starts at the planned barrels. **Brewed on** starts at today. Once all three are set, Knockout shows the loss baseline, such as *Knockout 22 bbl → FV-3*. Until then it reads *Choose a vessel, positive barrels and a brew date*.
 
-When nothing is pulled above zero, **Confirm no ingredients used** appears below the stages. Switch it on to record a brew with no ingredients.
+If the ingredient sheet is missing, choose **Ingredients pending** on **Brew day** or **Add brew turn**. Record the vessel, knockout barrels, brew date and any process readings. The tank fills and you can log fermentation readings immediately. No ingredients come out of stock, including any saved Prep pulls. Enter the actual use later on this turn, not as another brew.
 
-**Record brew day** stays disabled until:
+When nothing was actually used, choose **Confirm no ingredients used** instead. This records a confirmed zero and creates no reminder.
+
+With ingredients pending, the vessel, volume, date and process checks still apply. Otherwise, **Record brew day** stays disabled until:
 
 1. every ingredient is confirmed;
 2. every amount is a number at zero or above, and every line pulled above zero has a source;
@@ -1446,7 +1448,7 @@ Until then, the line beside **Record brew day** names what is still needed, such
 
 On a phone, **Edit** and **Confirm** sit on their own line under each ingredient, and **Record brew day** stays at the bottom of the screen. A refusal shows in that same bar, above the button.
 
-**Record brew day** is the step that uses stock. In one step it freezes the plan and actuals, takes the confirmed amounts out of their lots and bins, stamps the brew date and opens the vessel's occupancy. Insufficient stock refuses the whole action. It is refused if the vessel is already occupied, including a backdated day that falls inside a stretch the vessel was full but has since been emptied. A vessel emptied earlier the same day (in the brewery's time zone) can be brewed into with that day's date: the new occupancy starts when the vessel was emptied, not at midnight. It is also refused when the knockout barrels exceed the vessel's **Capacity (bbl)**; the message names the vessel and what it holds.
+**Record brew day** freezes the plan, stamps the brew date and opens the vessel's occupancy. Unless ingredients are pending, it takes confirmed amounts out of their lots and bins. Insufficient stock refuses the whole action. It is refused if the vessel is already occupied, including a backdated day that falls inside a stretch the vessel was full but has since been emptied. A vessel emptied earlier the same day (in the brewery's time zone) can be brewed into with that day's date: the new occupancy starts when the vessel was emptied, not at midnight. It is also refused when the knockout barrels exceed the vessel's **Capacity (bbl)**; the message names the vessel and what it holds.
 
 Both **Record brew day** and **Add brew turn** are refused if any filed report ends on or after **Brewed on**, including a brew before that report's first day. Nothing is recorded or consumed when this happens. See [Compliance](#compliance) for the date boundary, unchanged retries and what to do about a missed historical brew.
 
@@ -1459,6 +1461,10 @@ The recipe's planned water additions are rows too, confirmed and recorded with t
 Brew day has no **Add ingredient**, and you can't swap in a different material.
 
 ### After the brew [#after-the-brew]
+
+**Reconcile ingredients.** Admins and brewers can follow the **Ingredients pending** reminder on Today or open the batch directly. Choose **Reconcile ingredients** for the matching turn. Check the actual quantities, stages, lots and bins, keep the recorded knockout and process readings, and enter the reason. If nothing was used, explicitly confirm zero. Saving posts the actual use once and clears that turn's reminder. A stock shortage leaves the turn pending. Reconciliation still works after a transfer or batch completion.
+
+Reconcile before packaging for accurate costs. If any turn is pending when a run closes, its packages are uncosted. Entering ingredients later does not reprice those packages.
 
 While a brewed batch still holds beer in a tank, its page also offers **Reading**, **Transfer**, **Addition** and **Complete batch** for that tank and batch, beside its brand and recipe controls. **Reading** opens the reading sheet and returns to the batch afterward. Follow [Cellar](#cellar) for the reading, transfer, addition and completion steps.
 
