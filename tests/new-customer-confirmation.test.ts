@@ -1,4 +1,4 @@
-// tests/new-customer-confirmation.test.ts — Create on New customer says the customer
+// tests/new-customer-confirmation.test.ts — Create customer on New customer says the customer
 // was created and offers to open it. A searched Customers list does not show a new
 // customer whose name misses the search, and ship-tos are added on the customer itself.
 import { createElement, type ReactNode } from "react";
@@ -33,7 +33,7 @@ it("toasts Customer created with a way to open it, keeping the search in the add
   expect(seen.push).toHaveBeenCalledWith("/customers?q=bottle&customer=c1", { scroll: false });
 });
 
-it("names its button and its name field as customer detail and the page do", () => {
+it("labels its button Create customer and its first field Customer name", () => {
   const html = renderToStaticMarkup(createElement(CustomerForm, { channels: [{ id: "ch1", name: "Wholesale" }] }));
   expect(html).toContain(">Create customer</button>");
   expect(html).toContain("Customer name");
