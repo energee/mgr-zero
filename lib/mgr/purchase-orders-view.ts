@@ -15,6 +15,8 @@ export type PurchaseOrdersRowView = {
   verb?: string;
   tone?: "info" | "attention";
   warning?: boolean;
+  /** Its expected day has passed (purchaseOrderOverdue): the Overdue badge. */
+  overdue?: boolean;
   href?: string;
 };
 
@@ -69,6 +71,20 @@ export function purchaseOrderNext(status: string): { verb: string; tone: "info" 
   if (mode === "draft") return { verb: "Mark sent", tone: "info" };
   if (mode === "receive") return { verb: "Receive", tone: status === "partially_received" ? "attention" : "info" };
   return undefined;
+}
+
+/** Whether an order still waiting on its vendor is past its expected day, by the brewery's `today`. `verb` is its next
+ *  action (purchaseOrderNext): only a sent or partly received order says Receive. Work judges its rows by it too. */
+export const purchaseOrderOverdue = (verb: string | undefined, expectedOn: string | null, today: string) =>
+  verb === "Receive" && expectedOn !== null && expectedOn < today;
+
+/** One order's row on the list and on its vendor's page; each adds its own title. */
+export function purchaseOrderRow(po: PoStatusFacts & { id: string; lines_open: number }, today: string): Omit<PurchaseOrdersRowView, "title"> {
+  const next = purchaseOrderNext(po.status);
+  return {
+    key: po.id, detail: poListStatus(po), ...next, href: `/purchase-orders/${po.id}`,
+    warning: po.status === "partially_received", overdue: purchaseOrderOverdue(next?.verb, po.expected_on, today),
+  };
 }
 
 export function toPurchaseOrdersViewProps(s: PurchaseOrdersSnapshot): PurchaseOrdersViewModel {

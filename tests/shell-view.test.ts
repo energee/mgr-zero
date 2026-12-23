@@ -276,8 +276,8 @@ describe("Beer view", () => {
   });
 });
 
-/** The Work page's brewery day: Dec 10 in New York. */
-const CLOCK = { timeZone: "America/New_York", today: "2026-12-10" };
+/** The Work page's clock: 8:00 AM on Dec 10 in New York. */
+const CLOCK = { timeZone: "America/New_York", now: new Date("2026-12-10T13:00:00Z") };
 
 describe("Work view", () => {
   it("preserves query identities and role-default filtering without inventing destinations", () => {
@@ -294,9 +294,24 @@ describe("Work view", () => {
     const [late, due] = workFromQuery([{ ...order, dueAt: "2026-11-11T05:00:00Z" }, { ...order, id: "o2", orderId: "o2", dueAt: "2026-12-10T05:00:00Z" }], ["orders"], CLOCK).rows;
     expect(late).toMatchObject({ customer: "Ridgeline Tap Room", overdue: true });
     expect(due?.overdue).toBeUndefined();
-    // A purchase order's or route's due date is not an order's ship day; only order rows are judged.
-    const po = workFromQuery([{ kind: "POs", id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", verb: "Receive", tone: "info", dueAt: "2026-11-01" }], ["POs"], CLOCK).rows[0];
-    expect(po?.overdue).toBeUndefined();
+    // A route's date-only day is not judged.
+    const route = workFromQuery([{ kind: "routes", id: "r1", label: "Route", detail: "2 stops", href: "/routes/r1", verb: "Depart", tone: "info", dueAt: "2026-11-01" }], ["routes"], CLOCK).rows[0];
+    expect(route?.overdue).toBeUndefined();
+  });
+  it("marks a reading Overdue once its due time has passed, as Today does", () => {
+    const reading = { kind: "batches" as const, id: "t1", label: "FV3", detail: "reading due", href: "/cellar/t1/reading", verb: "Record", tone: "info" as const };
+    const overdue = (dueAt: string | null) => workFromQuery([{ ...reading, dueAt }], ["batches"], CLOCK).rows[0].overdue;
+    expect(overdue("2026-12-10T12:30:00Z")).toBe(true);
+    expect(overdue("2026-12-10T13:30:00Z")).toBeUndefined();
+    expect(overdue(null)).toBeUndefined();
+  });
+  it("marks a purchase order Overdue by the Purchase orders list's rule", () => {
+    const po = { kind: "POs" as const, id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", tone: "info" as const };
+    const overdue = (verb: string, dueAt: string | null) => workFromQuery([{ ...po, verb, dueAt }], ["POs"], CLOCK).rows[0].overdue;
+    expect(overdue("Receive", "2026-12-09")).toBe(true);
+    expect(overdue("Receive", "2026-12-10")).toBeUndefined();
+    expect(overdue("Receive", null)).toBeUndefined();
+    expect(overdue("Mark sent", "2026-12-09")).toBeUndefined();
   });
   it("names the chosen chip when it has nothing in motion", () => {
     expect(workEmpty("all").title).toBe("No tasks in your queue");
