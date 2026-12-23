@@ -1966,8 +1966,6 @@ The page also shows **Last complete sales sync** (or **No complete sales coverag
 
 In **Recent Square facts**, the dot tells you only whether the entry is mapped. A screen reader announces **Current** for mapped entries and **Needs attention** for all others. The revision is listed separately. Open the sale or return to see the mapping or status beside the source fact and read what to do next.
 
-The sale and its **Source revisions** show **SKU** and the packaged item's name for a packaged sale, or **Pour** and the serving format for a pour.
-
 | Mapping status | Meaning | Next step |
 | --- | --- | --- |
 | **mapped** | MGR saved a consumption interpretation for this sale or return. | Review **Expected consumption** and whether the revision is **Current** or **History**. The Square sync did not post stock. |
@@ -1976,7 +1974,7 @@ The sale and its **Source revisions** show **SKU** and the packaged item's name 
 | **unsupported** | The Square source data cannot be interpreted as beer consumption, such as an unlinked or custom-amount refund. | Review **Source identity**, **Quantity** and **Source revisions**. Retrying the same data or mapping the item cannot fix unsupported source data. |
 | **removed** | Square removed this source line from the order. | Review the retained **Source revisions**. Do not record an inventory reversal for the Square sync. |
 
-On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. Beside it, the page shows the saved **SKU ·** or **Pour ·** mapping, **Ignored**, or the mapping status above. **Current** and **History** identify revisions separately.
+On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. If a mapping was saved, **SKU ·** names the packaged item and **Pour ·** names the serving format. Otherwise, the page shows **Ignored** or the mapping status above. **Current** and **History** identify revisions separately.
 
 **Source revisions** lists the sales and returns MGR kept for the whole order. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
 
