@@ -69,7 +69,7 @@ defineCommand({
   // TTB destination (user, 2026-10-15). Street, city and ZIP stay optional until
   // known; a US ZIP, when given, must be valid.
   input: z.object({
-    id: z.string().uuid().optional().describe("The ship-to to edit; omit to create one"), customerId: z.string().uuid(), label: z.string().min(1).describe("A short name for this address, unique per customer"),
+    id: z.string().uuid().optional().describe("The ship-to to edit; omit to create one"), customerId: z.string().uuid(), label: z.string().trim().min(1, "Enter a ship-to label.").describe("A short name for this address, unique per customer"),
     country,
     address1: z.string().min(1).optional(), address2: z.string().optional(),
     city: z.string().min(1).optional(), state: stateCode.optional(), zip: z.string().trim().min(1).optional(),

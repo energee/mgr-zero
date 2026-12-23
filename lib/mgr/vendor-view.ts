@@ -1,4 +1,4 @@
-import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // lib/mgr/vendor-view.ts — view-model for Vendor (inventory sheet).
 import { emailError } from "./email";
 import { phoneError } from "./phone";
@@ -19,8 +19,9 @@ export function vendorFieldErrors(fields: Pick<VendorViewModel, "email" | "leadD
   const email = fields.email === "" ? undefined : emailError(fields.email);
   const phone = phoneError(fields.phone);
   const days = Number(fields.leadDays);
+  const notation = numberNotationError(fields.leadDays);
   let leadDays: string | undefined;
-  if (/[eE]/.test(fields.leadDays)) leadDays = "Enter a decimal number without exponent notation.";
+  if (notation) leadDays = notation;
   else if (fields.leadDays !== "" && (!Number.isInteger(days) || days < 0)) leadDays = "Enter a whole number of business days, zero or more.";
   else if (days > PG_INT_MAX) leadDays = "Enter a lead time no greater than 2,147,483,647 business days."; // vendors.lead_time_days is int
   return { ...(email && { email }), ...(phone && { phone }), ...(leadDays && { leadDays }) };
