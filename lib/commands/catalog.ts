@@ -4,7 +4,7 @@ import { BRAND_ABV } from "@/lib/mgr/brand-abv";
 import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
-import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
+import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
@@ -92,7 +92,7 @@ defineCommand({
 defineCommand({
   name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
   compensation: "Reverse with delete_format while the format is unused.",
-  input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(["keg", "can", "bottle"]), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
+  input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(PACKAGE_TYPES), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_composed_format", {
     p_brewery: ctx.breweryId, p_name: i.name, p_package_type: i.packageType,
@@ -112,7 +112,7 @@ defineCommand({
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
-    packageType: z.enum(["keg", "can", "bottle"]).optional(), kegSize: z.enum(KEG_SIZES).optional(),
+    packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
     unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().positive().optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
@@ -189,7 +189,7 @@ defineQuery({
 defineCommand({
   name: "create_location", description: "Create a location and say what it is used for — one place may be warehouse, taproom and storage at once; it starts with the Walk-in, Cold and Dry bins",
   compensation: "Cannot be deleted; rename it or change its uses with update_location.",
-  input: z.object({ name: locationName, uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
+  input: z.object({ name: locationName, uses: z.array(z.enum(LOCATION_USES)).min(1) }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_location", {
     p_brewery: ctx.breweryId, p_name: i.name, p_uses: i.uses, p_request_id: execution.requestId,
@@ -199,7 +199,7 @@ defineCommand({
 defineCommand({
   name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched",
   compensation: "Reverse with update_location and the previous name and uses.",
-  input: z.object({ locationId: z.string().uuid(), name: locationName, uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
+  input: z.object({ locationId: z.string().uuid(), name: locationName, uses: z.array(z.enum(LOCATION_USES)).min(1) }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_location", {
     p_brewery: ctx.breweryId, p_id: i.locationId, p_name: i.name, p_uses: i.uses, p_request_id: execution.requestId,
@@ -269,7 +269,7 @@ defineCommand({
   name: "upsert_sale_channel", description: "Create or edit a sale channel: its name, the tax treatment its removals are recorded under, and the one-way keg fee its wholesale orders charge. A one-way keg line takes the fee when it is saved and keeps it; a fee change reaches only lines saved later, so a draft keeps its old fee until it is saved again or submitted with portal_submit_quote",
   compensation: "Reverse an edit with upsert_sale_channel and the previous values, or remove an unused new channel with delete_sale_channel.",
   input: z.object({ id: z.string().uuid().optional().describe("The sale channel to edit; omit to create one"), name: z.string().trim().min(1).describe("The sale channel's name"), taxTreatment: z.enum(TAX_TREATMENTS),
-    oneWayKegFeeCents: z.number().int().min(0).max(2147483647).optional(),
+    oneWayKegFeeCents: cents.optional(),
     pallets: z.boolean().optional().describe("Whether this channel's orders ship on pallets; false turns pallet advice off for its portal buyers. Omit to keep (a new channel ships on pallets)") }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_sale_channel", {

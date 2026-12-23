@@ -56,6 +56,8 @@ describe("remaining named disabled-action reasons (#1122)", () => {
     describedButton(ingredient(), "Save ingredient", /material.*quantity/i);
     describedButton(ingredient({ materialId: "malt" }), "Save ingredient", /quantity.*above zero/i);
     describedButton(ingredient({ materialId: "malt", perBblQty: "1", timing: "1.5" }), "Save ingredient", /mash timing from 0 to 1440 minutes/i);
+    // The quantity field marks exponent notation wrong, so Save waits for it too.
+    describedButton(ingredient({ materialId: "malt", perBblQty: "1e1" }), "Save ingredient", /quantity.*above zero/i);
     const ready = ingredient({ materialId: "malt", perBblQty: "1" });
     expect(ready).not.toContain("Still needed:");
     expect(ready.match(/<button[^>]*>Save ingredient<\/button>/)?.[0]).not.toContain('disabled=""');
@@ -64,7 +66,7 @@ describe("remaining named disabled-action reasons (#1122)", () => {
   it("keeps ingredient eligibility identical to lineReady plus the stage's timing range (#1478)", () => {
     const limits = { fermentationDays: 0 };
     for (const materialId of ["", "malt"]) {
-      for (const perBblQty of ["", "-1", "0", "1", "NaN", "Infinity"]) {
+      for (const perBblQty of ["", "-1", "0", "1", "1e1", "NaN", "Infinity"]) {
         for (const timingMinutes of ["", "0", "-1", "1.5", "NaN"]) {
           const line = { materialId, perBblQty, timingMinutes, stage: "mash" as const };
           const fields: IngredientFields = toIngredientFields(line);
