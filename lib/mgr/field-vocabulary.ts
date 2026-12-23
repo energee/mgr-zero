@@ -116,6 +116,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   invoiceLineId: { meaning: "One line of an invoice.", entity: "invoice_line" },
   paymentId: { meaning: "A payment recorded in MGR on an invoice.", entity: "invoice_payment" },
   amountCents: { meaning: "The amount of the payment.", unit: "cents" },
+  shippedOn: { meaning: "The day the order left; left out means today." },
   receivedOn: { meaning: "The day it was received." },
   method: { meaning: "How the payment was made." },
   reference: { meaning: "A payment reference, such as a check number." },
