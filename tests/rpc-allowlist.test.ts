@@ -256,7 +256,7 @@ const AUTHENTICATED_RPCS = [
   "update_draft_order(uuid,uuid,date,text,text,jsonb,uuid,boolean,uuid,uuid,boolean)",
   "update_location(uuid,uuid,text,location_kind[],uuid)",
   "update_purchase_order(uuid,uuid,uuid,date,jsonb,uuid)",
-  "update_sku(uuid,uuid,boolean,text,uuid,uuid,boolean,numeric,boolean,boolean)",
+  "update_sku(uuid,uuid,boolean,text,uuid,uuid,boolean,numeric,boolean,boolean,boolean)",
   "release_sku(uuid,uuid,date,date,jsonb,uuid,numeric)",
   "update_release(uuid,uuid,numeric,date,uuid,numeric)",
   "release_share_rows(uuid)",

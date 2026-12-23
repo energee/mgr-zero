@@ -17,7 +17,6 @@ export type SellsAsRow = {
   on: boolean;
   /** Set when a SKU exists, active or not; switching on reuses it. */
   skuId?: string;
-  upc?: string;
   /** "DTC $22.00 · Wholesale $18.00", or "Unpriced". */
   prices: string;
   /** The SKU's open portal releases, each a row under it; key is the release id. */
@@ -69,7 +68,7 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
     const sku = brand.skus.find((s) => s.format_id === f.id);
     if (children.has(f.id) && !sku) return [];
     return [{
-      formatId: f.id, name: f.name, on: sku?.active ?? false, skuId: sku?.id, upc: sku?.upc ?? undefined, prices: pricesOf(f.id),
+      formatId: f.id, name: f.name, on: sku?.active ?? false, skuId: sku?.id, prices: pricesOf(f.id),
       releases: sku ? releases.filter((r) => r.sku_id === sku.id).map(releaseRowView) : [],
     }];
   });
@@ -89,15 +88,12 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
 
 /**
  * The command one switch sends: create_sku when the format has no SKU yet,
- * else update_sku with the new active state. update_sku replaces the UPC on
- * every save, so the row's current UPC rides along; batch share and keg pool
- * are left out, which keeps them (skuUpdateCommand always sends a share, so
- * it is not reused here).
+ * else change only the active state so a stale switch cannot overwrite later edits.
  */
 export function sellsAsCommand(row: SellsAsRow, on: boolean, brandId: string) {
   if (!row.skuId) {
     const { name, input } = skuCreateCommand({ brandId, formatId: row.formatId, name: "", upc: "" });
     return { name, input };
   }
-  return { name: "update_sku", input: { skuId: row.skuId, active: on, upc: row.upc ?? "" } };
+  return { name: "update_sku", input: { skuId: row.skuId, active: on } };
 }

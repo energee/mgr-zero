@@ -209,7 +209,7 @@ defineQuery({ name: "list_chat_channels", agentHidden: true, description: "List 
   input: z.object({ installationId: z.string().uuid() }), roles: ["admin"],
   handler: async (ctx, i) => (await import("@/lib/chat/jobs")).listChatChannels(ctx, i.installationId),
 });
-defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin explicit administrator consent to install Slack with the three required scopes",
+defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin administrator consent to install Slack with the required permissions",
   compensation: "Nothing changes until consent finishes; reverse a finished install with disconnect_chat_installation.",
   input: z.object({}), roles: ["admin"],
   handler: async (ctx, _i, execution) => {
