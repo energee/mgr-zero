@@ -12,12 +12,13 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { ContractView } from "@/components/mgr/views/contract";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { contractBalanceFields, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
+import { contractBalanceFields, contractMaterialOptions, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
 import { dollarsInput, toCents } from "@/lib/mgr/money";
 export type Contract = {
   id: string; vendor_id: string; material_id: string; contract_no: string | null; unit_cost_cents: number | null;
   starts_on: string | null; ends_on: string | null; qty_committed: number;
-  qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string;
+  qty_received?: number; qty_on_order?: number; qty_available?: number;
+  material_name: string | null; purchase_uom: string | null;
 };
 type Option = { id: string; name: string };
 
@@ -48,7 +49,7 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
     materialId,
-    materialOptions: materials.map(({ id, name }) => ({ id, label: name })),
+    materialOptions: contractMaterialOptions(contract, materials),
     quantity: qty,
     ...contractBalanceFields(contract),
     starts: startsOn,

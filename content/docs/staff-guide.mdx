@@ -1689,7 +1689,9 @@ When you leave **Vendor name**, MGR checks it against the vendors you already ha
 
 Below the vendors, **Contracts** lists commitments: one vendor, one material, a quantity in purchase units, an optional price, window, and **Contract number**. A contract with a number shows it as the row's label; without one, the row falls back to the material name. A contract is not an order. You order against it all year, so each row shows four numbers: **committed**, **received**, **on order** (placed but not yet arrived), and **available**, which is committed less both. Available is the one to decide against; received is the one accounting reconciles. A contract never stops you ordering: exceed it and the extra lines are ordinary spot lines.
 
-**Add contract** needs a vendor and a material to exist first. With no vendors yet, the form's **Vendor** picker says **No vendors yet. Close this form and choose Add vendor.** With no materials yet, its **Material** picker says **No materials yet.** with **Add a material**, which opens **Materials**.
+**Add contract** needs a vendor and an active material. With no vendors yet, the form's **Vendor** picker says **No vendors yet. Close this form and choose Add vendor.** With no active materials, its **Material** picker says **No materials yet.** with **Add a material**, which opens **Materials**.
+
+If a saved material becomes inactive, **Edit contract** still shows its name marked **inactive** and labels the balances in its purchase unit. You can keep that material on the contract, but you can't choose it for a new contract.
 
 **Quantity** must be above zero and at most 9,999,999,999.9999, as a whole or decimal number without exponent notation. **Unit cost ($)** is optional and must be from $0 to $21,474,836.47 when entered. After you leave either field, invalid entries show **Enter a quantity above zero.** or **Enter a cost of zero or more.** beside it. **Save contract** stays unavailable while required fields are missing or either number is invalid, including exponent notation such as `1e3`.
 
