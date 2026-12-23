@@ -8,13 +8,13 @@ import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
-import { canRun } from "@/lib/commands/registry";
+import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { formatTime } from "@/lib/time-window";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, type RouteList, type Stop } from "../labels";
+import { driverLabel, type RouteList } from "../labels";
 import { RouteForm } from "../route-form";
 import { ReturnRoute } from "../route-run";
 import { navTitle } from "@/lib/mgr/nav";
@@ -53,11 +53,6 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
   const next = openStops[0];
   const driverVehicle = [driverLabel(route), route.vehicle].filter(Boolean).join(" · ");
   const departed = formatTime(route.departed_at, brewery.timeZone);
-  function checkInHref(stop: Stop): string | undefined {
-    if (!stop.outstanding_qty) return;
-    const command = stop.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return";
-    if (canRun(ctx, command)) return `/work/deliveries/${stop.id}/return`;
-  }
   const returnPolicy = routeReturnPolicy(route, openStops.length > 0, ctx);
   const action = route.returned_at ? E.status(`Returned ${formatTime(route.returned_at, brewery.timeZone)}`, "ok") : <ReturnRoute routeId={route.id} open={openStops.length} reason={returnPolicy.blockedBy && returnPolicy.blockedBy !== "open_stops" ? returnPolicy.recovery : undefined} />;
   const canDeliver = !driverBlock(route.driver_user_id, ctx);
@@ -75,7 +70,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               ...stop,
               detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}`,
               outstanding: s.outstanding_qty,
-              returnHref: checkInHref(s),
+              returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.invoice_timing) : undefined,
             };
           }
           const isNext = s === next;

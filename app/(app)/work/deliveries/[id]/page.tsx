@@ -7,7 +7,7 @@
 import { ConfirmDeliveryView, type DeliveryReadout } from "@/components/mgr/views/confirm-delivery";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { canRun } from "@/lib/commands/registry";
+import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { docNo } from "@/lib/mgr/doc-no";
@@ -62,7 +62,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
       transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
-      checkInHref: canRun(ctx, delivery.shipments?.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return") ? `/work/deliveries/${delivery.id}/return` : null,
+      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };
