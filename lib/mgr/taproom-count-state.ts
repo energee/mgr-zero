@@ -178,12 +178,6 @@ export function worksheetGroups<L extends Pick<CountDraftLine, "skuName" | "binN
   return [...groups.values()].sort((a, b) => a.brandName.localeCompare(b.brandName));
 }
 
-/** A bucket's name under its brand heading: "Hazy · Sixtel" reads "Sixtel". A SKU not named for its brand keeps its full name. */
-export function packageName(line: Pick<CountDraftLine, "skuName" | "brandName">) {
-  const prefix = `${line.brandName} · `;
-  return line.skuName.startsWith(prefix) ? line.skuName.slice(prefix.length) : line.skuName;
-}
-
 /** What a saved count found, for its history row: units sold and destroyed, or that everything matched. */
 export function countOutcome(count: { observations: number; depleted_units: number; destroyed_units: number }) {
   const found = [count.depleted_units > 0 && `${count.depleted_units} sold`, count.destroyed_units > 0 && `${count.destroyed_units} destroyed`].filter(Boolean);

@@ -15,8 +15,6 @@
 import { useActionState } from "react"
 import { cn } from "@/lib/utils"
 import { emailLogin, login } from "@/app/(auth)/actions"
-import { MgrIcon } from "@/components/mgr-icon"
-import { E } from "@/components/mgr/e"
 import { EntrySurface } from "@/components/mgr/entry-surface"
 import { EntryView } from "@/components/mgr/views/entry"
 import { portalSignInModel, signInModel } from "@/lib/mgr/entry-view"
@@ -40,7 +38,6 @@ export function LoginForm({
   return (
     <div className={cn("contents", className)} {...props}>
       <EntrySurface>
-        {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
         <EntryView
           model={model}
           action={submit}

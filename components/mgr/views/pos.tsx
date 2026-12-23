@@ -158,18 +158,19 @@ function VariationMappingRow({ row, targets, busy, saving, onSave }: {
 
 export function PosSaleDetailView({ title, sale, revisions, backHref, backLabel = "Point of sale" }: {
   title: string; sale: PosSaleRow & { location: string; soldAt: string; quantity: string; expected: string; source: string };
-  revisions: { label: string; detail: string; current: boolean }[]; backHref?: string; backLabel?: string;
+  revisions: { id: string; label: string; detail: string; current: boolean }[]; backHref?: string; backLabel?: string;
 }) {
   const workflow = posSaleWorkflow({ mappingStatus: sale.status });
   return <>
     {E.back(backLabel, title, undefined, backHref)}
     {E.row(`${sale.location} · ${sale.soldAt}`, sale.detail, sale.amount, sale.status === "mapped" ? "ok" : "w", SquareMark)}
+    {E.fld("Item", sale.label)}
     {E.fld("Source identity", sale.source)}
     {E.fld("Quantity", sale.quantity)}
     {E.fld("Expected consumption", sale.expected)}
     {workflow.recovery && E.note(workflow.recovery)}
     {E.ttl("Source revisions")}
-    {revisions.map(revision => <div key={revision.label}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
+    {revisions.map(revision => <div key={revision.id}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
     {E.info("Square supplied expected consumption only. No inventory movement was posted by this sale or return.")}
   </>;
 }

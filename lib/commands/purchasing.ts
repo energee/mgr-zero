@@ -1,4 +1,4 @@
-import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // lib/commands/purchasing.ts — vendors, materials, contracts, purchase orders
 // (draft → edit → mark sent → receive), drafting POs from planning gaps, and material
 // cycle counts. Lead time is the vendor's (spec 2026-09-07 §3); open balance,
@@ -7,7 +7,7 @@ import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
-import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
@@ -16,12 +16,13 @@ import { qboUnmappedFilter, unmappedInput } from "./qbo";
 import type { Database } from "@/lib/supabase/database";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
-const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
 // Purchase orders are the warehouse's: a brewer reads materials and vendors but
 // does not place or receive orders (Purchase orders / Receive PO screens).
 const PO_ROLES = ["admin", "warehouse"] as const;
 // 'direct' (MGR sends the email) is not offered until a provider is approved (spec §1).
 const SENT_VIA = ["mailto", "external"] as const;
+/** A purchase-order line's or contract's quantity in purchase units, stored as numeric(14,4) above zero. */
+const purchaseQty = z.number().min(MATERIAL_QTY_MIN, "Enter a quantity of at least 0.0001.").max(MATERIAL_QTY_MAX);
 
 defineCommand({
   name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from",
@@ -124,7 +125,7 @@ defineCommand({
     id: z.string().uuid().optional().describe("The contract to edit; omit to create one"),
     vendorId: z.string().uuid(),
     materialId: z.string().uuid(),
-    qtyCommitted: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
+    qtyCommitted: purchaseQty,
     unitCostCents: cents.optional(),
     startsOn: isoDate.optional(),
     endsOn: isoDate.optional(),
@@ -305,7 +306,7 @@ defineQuery({
 
 const poLine = z.object({
   materialId: z.string().uuid(),
-  qtyOrdered: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
+  qtyOrdered: purchaseQty,
   unitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25)"),
   contractId: z.string().uuid().optional(),
   expectedLotCode: z.string().trim().optional(),

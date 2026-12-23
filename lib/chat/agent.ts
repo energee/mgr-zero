@@ -66,7 +66,10 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
       execute: async (input) => {
         if (proposalPending) return { error: "A proposal is already pending confirmation." };
         proposalPending = true;
-        const result = await previewCommand(definition.name, input, ctx, conversationId);
+        const result = await previewCommand(definition.name, input, ctx, conversationId).catch(error => {
+          proposalPending = false;
+          throw error;
+        });
         if (!result.valid || !result.allowed || !result.preview) {
           proposalPending = false;
           return { error: result.allowed === false ? "This action is not allowed." : "The proposed action is invalid." };

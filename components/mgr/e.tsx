@@ -353,9 +353,11 @@ export const E = {
       <dd className="text-right">{v}</dd>
     </dl>
   ),
-  link: (t: React.ReactNode, href = "#") => (
-    <a href={href} className="text-sm text-muted-foreground underline">{t}</a>
-  ),
+  /** A quiet text link. A page opens in place; a jump on the same page ("#…") stays the browser's, which also moves focus. */
+  link: (t: React.ReactNode, href = "#") => {
+    const className = "text-sm text-muted-foreground underline";
+    return href.startsWith("#") ? <a href={href} className={className}>{t}</a> : <Link href={href} prefetch={rowLinkPrefetch(href)} className={className}>{t}</Link>;
+  },
   /** " Call (610) 555-0142." with the number as a phone link: ends a portal note that tells the buyer to contact the brewery. */
   call: (phone: string) => <> Call <a href={`tel:${phone}`} className="underline">{phone}</a>.</>,
   /** An editable field. type is the native input type; "date" pops the calendar

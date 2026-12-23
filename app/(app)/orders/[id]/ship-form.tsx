@@ -4,6 +4,7 @@ import { lineLabel } from "@/lib/mgr/brand-lines";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCommandAction } from "@/lib/commands/use-command-form";
+import { breweryDate } from "@/lib/date-format";
 import type { ShipSources } from "@/lib/commands/orders";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ShipView } from "@/components/mgr/views/ship";
@@ -76,13 +77,17 @@ export function shippedLines(lines: ShippingSnapshot["lines"], ship: ReturnType<
   return lines.map((line, i) => ({ ...line, qty_shipped: ship[i].qty, short_reason: ship[i].shortReason ?? line.short_reason ?? null }));
 }
 
-export function ShipForm({ snapshot, available }: { snapshot: ShippingSnapshot; available: ShipSources }) {
+/** Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
+ *  past midnight ships on the new day. A transfer has no Shipped on. */
+export function ShipForm({ snapshot, available, timeZone }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string }) {
   const router = useRouter();
   const transfer = snapshot.order.kind === "taproom_transfer";
   const { busy, error, setError, run } = useCommandAction();
   const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(snapshot.lines.map(line => [line.id, String(line.qty_picked ?? 0)])));
   const [allocations, setAllocations] = useState<ShipmentAllocations>(() => defaultShipAllocations(snapshot.lines, qtys, available));
   const [reasons, setReasons] = useState<Record<string, string>>(() => Object.fromEntries(snapshot.lines.map(line => [line.id, line.short_reason ?? ""])));
+  const [pickedDay, setPickedDay] = useState<string>();
+  const today = breweryDate(timeZone);
   const [carrier, setCarrier] = useState("");
   const [tracking, setTracking] = useState("");
   const [invoiceTiming, setInvoiceTiming] = useState<"now" | "on_delivery">("now");
@@ -97,7 +102,10 @@ export function ShipForm({ snapshot, available }: { snapshot: ShippingSnapshot; 
       label: `${available.bins.find(bin => bin.id === stock.bin_id)?.name ?? stock.bin_id} · ${stock.lot_code ?? "Untracked / legacy stock"} · ${stock.qty} available`,
     })),
   }))} allocations={allocations} onChange={value => { setError(null); setAllocations(value); }} destinationBins={available.destinationBins} disabled={busy} />;
-  const reason = submitReason(shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer));
+  const needs = shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer);
+  // Picking the chosen day again in the calendar clears it.
+  if (pickedDay === "") needs.unshift("a shipped date");
+  const reason = submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
   const onQuantity = (id: string, value: string) => { setError(null); setQtys(prev => ({ ...prev, [id]: value })); };
   const messages = <CommandFormMessage error={error} />;
@@ -107,7 +115,7 @@ export function ShipForm({ snapshot, available }: { snapshot: ShippingSnapshot; 
     if (busy || reason) return;
     const ship = buildShipLines(snapshot.lines, qtys, allocations, available, reasons);
     void run("ship_order", {
-      orderId: snapshot.order.id, carrier: carrier || undefined, tracking: tracking || undefined, invoiceTiming: model.invoiceTiming, ship,
+      orderId: snapshot.order.id, carrier: carrier || undefined, tracking: tracking || undefined, invoiceTiming: model.invoiceTiming, shippedOn: pickedDay, ship,
     }, data => {
       if (transfer) { router.push(`/orders/${snapshot.order.id}`); return; }
       const { invoice_id: invoiceId, warnings } = data as { invoice_id: string | null; warnings?: KegShortage[] };
@@ -117,7 +125,9 @@ export function ShipForm({ snapshot, available }: { snapshot: ShippingSnapshot; 
     {transfer
       ? <CompleteTransferView model={toCompleteTransferViewProps(proposed)} quantities={qtys} onQuantity={onQuantity} sources={sources} messages={messages} submitting={busy} reason={reason} />
       : <ShipView model={model} quantities={qtys} onQuantity={onQuantity}
-          reasons={reasons} onReason={(id, value) => setReasons(prev => ({ ...prev, [id]: value }))} carrier={carrier} tracking={tracking}
+          reasons={reasons} onReason={(id, value) => setReasons(prev => ({ ...prev, [id]: value }))}
+          shippedOn={pickedDay ?? today} today={today} onShippedOn={value => { setError(null); setPickedDay(value); }}
+          carrier={carrier} tracking={tracking}
           onCarrier={setCarrier} onTracking={setTracking} onInvoiceTiming={setInvoiceTiming} sources={sources} messages={messages} submitting={busy} reason={reason} />}
   </form>;
 }

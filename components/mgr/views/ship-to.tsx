@@ -27,7 +27,7 @@ export function ShipToView({
 }) {
   const id = useId();
   const us = model.country === "US";
-  const fields = [["label", "Label"], ["address", "Address"], ["address2", "Address 2 (optional)"], ["city", "City"], ["state", "State"], ["zip", "Postal code"]] as const;
+  const fields = [["label", "Label"], ["address", "Address"], ["address2", "Address 2 · optional"], ["city", "City"], ["state", "State"], ["zip", "Postal code"]] as const;
   const inline: Partial<Record<string, string>> = { label: model.labelError, zip: shipToZipError(model) };
   return (
     <>

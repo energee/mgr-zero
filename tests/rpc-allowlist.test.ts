@@ -249,7 +249,7 @@ const AUTHENTICATED_RPCS = [
   "set_price_group_barcode(uuid,uuid,uuid,text,uuid)",
   "set_standing_allocation(uuid,uuid,numeric,uuid)",
   "set_taproom_par(uuid,uuid,uuid,numeric,uuid)",
-  "ship_order(uuid,jsonb,text,text,uuid,text)",
+  "ship_order(uuid,jsonb,text,text,uuid,text,date)",
   "staff_roles(uuid)",
   "has_staff_role(uuid,staff_role[])",
   "submit_order(uuid,uuid,uuid,uuid)",

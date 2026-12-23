@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEventHandler } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { qboPushConfirmation, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
+import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 type TaxField = { preview: QboInvoiceTax | null; loading: boolean; code: string; onChange: (code: string) => void };
@@ -53,7 +55,7 @@ export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", a
   const onPending = push?.onPending ?? setPending;
   const document = kind === "credit_memo" ? "credit memo" : "invoice";
   return <div className="flex flex-wrap justify-end gap-2">
-    {actions.includes("fix_mapping") && <Button asChild><a href={mappingHref}>Fix mapping</a></Button>}
+    {actions.includes("fix_mapping") && <Button asChild><Link href={mappingHref} prefetch={rowLinkPrefetch(mappingHref)}>Fix mapping</Link></Button>}
     {actions.includes("push") && <Button type="button" onClick={() => onPending("push")}>Push to QuickBooks</Button>}
     {actions.includes("retry") && <Button type="button" onClick={() => onPending("retry")}>Retry exact push</Button>}
     {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>{`Push corrected ${document}`}</Button>}
