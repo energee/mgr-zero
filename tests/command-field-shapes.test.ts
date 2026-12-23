@@ -76,9 +76,10 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects(command, field, "Cellar")).toBe(false);
   });
 
-  it("trims a new location's name, but keeps a bin's exact name", () => {
+  it("trims a new location's name and a ship-to's label, but keeps a bin's exact name", () => {
     const id = crypto.randomUUID();
     expect(getCommandDefinition("create_location")!.input.parse({ name: " Cellar ", uses: ["warehouse"] })).toMatchObject({ name: "Cellar" });
+    expect(getCommandDefinition("upsert_ship_to")!.input.parse({ customerId: id, label: " Dock ", country: "US", state: "OR" })).toMatchObject({ label: "Dock" });
     // A repeated request must match the stored one, and an older padded bin can be saved again unchanged.
     expect(getCommandDefinition("create_bin")!.input.parse({ locationId: id, name: " dry " })).toMatchObject({ name: " dry " });
     expect(getCommandDefinition("update_bin")!.input.parse({ binId: id, name: " dry " })).toMatchObject({ name: " dry " });
