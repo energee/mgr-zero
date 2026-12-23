@@ -109,6 +109,16 @@ export function isUnavailableSku(skuId: string, availableSkuIds: string[]): bool
   return Boolean(skuId) && !availableSkuIds.includes(skuId);
 }
 
+/** What the lines still need before an order can be saved, in words for
+ *  submitReason. A blank line is ignored. Shared by New order and Edit draft. */
+export function orderLineNeeds(lines: { skuId: string; qty: string }[], availableSkuIds?: string[]): string[] {
+  const needs: string[] = [];
+  if (!lines.some(isCompleteLine) || orderLineErrors(lines).length > 0) needs.push("a SKU with a quantity above zero (at most two decimals) on each line");
+  if (lines.some((_, index) => repeatedSkuError(lines, index))) needs.push("each SKU on only one line");
+  if (availableSkuIds !== undefined && lines.some(line => isUnavailableSku(line.skuId, availableSkuIds))) needs.push("an available SKU on each line");
+  return needs;
+}
+
 export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadiness {
   const needs: string[] = [];
   if (i.kind === "wholesale") {
@@ -118,10 +128,7 @@ export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadine
   // create_order refuses a transfer to its own source (transfer_distinct_locations).
   else if (i.toLocationId === i.fromLocationId) needs.push("a destination other than the source");
   if (!i.fromLocationId) needs.push("a source location");
-  if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) needs.push("a SKU with a quantity above zero (at most two decimals) on each line");
-  if (i.lines.some((_, index) => repeatedSkuError(i.lines, index))) needs.push("each SKU on only one line");
-  const availableSkuIds = i.availableSkuIds;
-  if (availableSkuIds !== undefined && i.lines.some(line => isUnavailableSku(line.skuId, availableSkuIds))) needs.push("an available SKU on each line");
+  needs.push(...orderLineNeeds(i.lines, i.availableSkuIds));
 
   // A transfer names no customer, so it never asks for one or links Customers.
   // Only an admin can add a location (/locations offers Sales no Add), so a

@@ -1,5 +1,5 @@
 // Shared saved-draft editor; staff supplies authorized save effects. It reads like
-// New order: the same section headings, field names, past-date warning and pinned Save draft.
+// New order: the same section headings, field names, past-date warning and reasons beside Save draft.
 // A line it cannot save marks its SKU or quantity after blur (#1121).
 "use client";
 
@@ -8,7 +8,7 @@ import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
 import { LineErrorMessages, lineErrorIds, OrderSkuPicker, OrderQuantity, PickupSwitch } from "./new-order";
-import { draftLineErrors } from "@/lib/order-form-rules";
+import { draftLineErrors, isBlankLine, orderLineNeeds } from "@/lib/order-form-rules";
 import { pastShipDateWarning } from "@/lib/mgr/new-order-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -49,10 +49,13 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
   const [lines, setLines] = useState(model.lines);
   const errorPrefix = useId();
   const touched = useTouchedLines(!onSave);
-  const lineErrors = draftLineErrors(lines, model.skus.map(sku => sku.id));
+  const skuIds = model.skus.map(sku => sku.id);
+  const lineErrors = draftLineErrors(lines, skuIds);
   const needs: string[] = [];
   if (model.kind === "wholesale" && !model.shipTos.some(shipTo => shipTo.id === shipToId)) needs.push("a ship-to");
-  if (!lines.length || lineErrors.some(errors => errors.sku || errors.qty)) needs.push("an available SKU, used once, with a quantity above zero (at most two decimals) on each line");
+  needs.push(...orderLineNeeds(lines, skuIds));
+  // Saving sends every line, so unlike New order an empty one withholds it.
+  if (lines.length > 1 && lines.some(isBlankLine)) needs.push("each empty line filled in or removed");
   const reason = submitReason(needs);
   const dateWarning = pastShipDateWarning(requestedShipDate, model.today);
   function updateLine(index: number, patch: Partial<EditDraftOrderModel["lines"][number]>) {
@@ -85,6 +88,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
     {dateWarning && E.note(dateWarning)}
     {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
     {E.info("Saving keeps this order a draft and refreshes line prices. Submit from the order when ready.")}
+    {E.sp()}
     {E.pin(<>
       <CommandFormMessage error={error} />
       {E.submit("Save draft", { submitting: busy, reason })}

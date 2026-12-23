@@ -145,10 +145,14 @@ describe("Edit draft reads like New order", () => {
     expect(render()).not.toContain("in the past");
   });
 
-  it("pins Save draft, says beside it what is still needed, and shows the shared busy label", () => {
-    expect(render()).toMatch(/data-pin="true"[\s\S]*>Save draft</);
+  it("says beside Save draft what is still needed, in New order's words, and shows the shared busy label", () => {
     expect(render({ shipTos: [] })).toContain("Still needed: a ship-to.");
-    expect(render({ lines: [{ skuId: "", qty: "" }] })).toMatch(/Still needed: an available SKU[^<]*on each line\./);
+    const line = editDraftOrder.lines[0]!;
+    expect(render({ lines: [{ skuId: "", qty: "" }] })).toContain("Still needed: a SKU with a quantity above zero (at most two decimals) on each line.");
+    expect(render({ lines: [line, line] })).toContain("Still needed: each SKU on only one line.");
+    expect(render({ lines: [{ ...line, skuId: "gone" }] })).toContain("Still needed: an available SKU on each line.");
+    expect(render({ lines: [line, { skuId: "", qty: "" }] })).toContain("Still needed: each empty line filled in or removed.");
+    expect(render()).not.toContain("Still needed");
     expect(render({}, true)).toMatch(/<button[^>]*type="submit"[^>]*>Saving…</);
   });
 });
