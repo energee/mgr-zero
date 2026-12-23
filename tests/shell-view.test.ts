@@ -4,12 +4,21 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { BeerView } from "../components/mgr/views/beer";
+import { E } from "../components/mgr/e";
 import { DeniedView } from "../components/mgr/views/denied";
 import { FirstRunView } from "../components/mgr/views/first-run";
 import { MeView } from "../components/mgr/views/me";
 import { MoreView } from "../components/mgr/views/more";
 import { SearchView } from "../components/mgr/views/search";
-import { SessionExpiredView } from "../components/mgr/views/session-expired";
+import { AccountInvitationsView } from "../components/mgr/views/account-invitations";
+import { AgentConsentView } from "../components/mgr/views/agent-consent";
+import { ChatLinkConsentView } from "../components/mgr/views/chat";
+import { CreateBreweryView } from "../components/mgr/views/create-brewery";
+import { EntryView } from "../components/mgr/views/entry";
+import { EntrySurface } from "../components/mgr/entry-surface";
+import { NotFoundView } from "../components/mgr/views/not-found";
+import { RouteErrorView } from "../components/mgr/views/route-error";
+import { pageNotFoundModel, portalSignInModel, resetPasswordModel, signInModel } from "../lib/mgr/entry-view";
 import { SettingsView } from "../components/mgr/views/settings";
 import { TeamView } from "../components/mgr/views/team";
 import { TodayView } from "../components/mgr/views/today";
@@ -20,7 +29,6 @@ import { firstRunDemo } from "./fixtures/first-run";
 import { meMaria } from "./fixtures/me";
 import { moreNavs } from "./fixtures/more";
 import { entityPickerPalette, searchPalette } from "./fixtures/search";
-import type { SessionExpiredViewModel } from "@/lib/mgr/session-expired-view";
 import { settingsDemo } from "./fixtures/settings";
 import { teamRoster } from "./fixtures/team";
 import {
@@ -49,13 +57,6 @@ const deniedInvoices: DeniedViewModel = {
   signedInAs: "@dave · brewer",
   needs: "admin or sales",
   hint: "An admin can change your role in Settings, then Team.",
-};
-
-const sessionExpiredQueued: SessionExpiredViewModel = {
-  note: "Your session ended. The queued fermentation reading is still here.",
-  queuedTitle: "Record fermentation reading · FV3",
-  queuedDetail: "waiting",
-  queuedState: "queued",
 };
 
 // A live Today row links into the order sheet through Next's navigation hooks, which have no router here.
@@ -468,19 +469,38 @@ describe("First-run view", () => {
 });
 
 describe("Entry views", () => {
-  it("retains the queued work and offers sign-in recovery", () => {
-    const html = htmlOf(createElement(SessionExpiredView, { model: sessionExpiredQueued, signInHref: "/login" }));
-    expect(html).toContain(sessionExpiredQueued.note);
-    expect(html).toContain(sessionExpiredQueued.queuedTitle);
-    expect(html).toMatch(/<a[^>]*href="\/login"[^>]*>Sign in to retry<\/a>/);
+  const h1s = (html: string) => [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map(([, text]) => text);
+
+  it.each([
+    ["Brewery staff sign in", createElement(EntryView, { model: signInModel })],
+    ["Wholesale buyer sign in", createElement(EntryView, { model: portalSignInModel })],
+    ["Reset password", createElement(EntryView, { model: resetPasswordModel })],
+    ["Not found", createElement(EntryView, { model: pageNotFoundModel })],
+    ["Create brewery", createElement(CreateBreweryView)],
+    ["Link your Slack", createElement(ChatLinkConsentView)],
+    ["Invitations", createElement(AccountInvitationsView, { invitations: [] })],
+    ["Connect an agent", createElement(AgentConsentView, { model: null })],
+    ["Something went wrong loading this page.", createElement(RouteErrorView)],
+  ])("the %s card names MGR once and is headed by its own title", (title, page) => {
+    const html = htmlOf(createElement(EntrySurface, null, page));
+    expect(h1s(html)).toEqual([title]);
+    expect(html.match(/>MGR</g)).toHaveLength(1);
   });
 
-  it("live sign-in keeps LoginForm while expiry uses the shared command sheet", () => {
-    const page = src("app/(auth)/login/page.tsx");
-    expect(page).toMatch(/LoginForm/);
-    expect(page).toMatch(/<CommandForm open/);
-    expect(page).toMatch(/<SessionExpiredView/);
-    expect(page).toContain('signInHref="/login"');
-    expect(page).toMatch(/<noscript>\s*<LoginForm/);
+  it("Not found inside the app is headed like every other page", () => {
+    const html = htmlOf(createElement(NotFoundView, { message: "Gone", backLabel: "Back" }));
+    expect(html).toContain(renderToStaticMarkup(E.hd("Not found")));
+  });
+
+  it("an expired staff session opens the sign-in form, says so, and keeps the return target", async () => {
+    vi.doMock("@/lib/auth/request-context", () => ({ getRequestAuthContext: () => ({ getIdentity: async () => null }) }));
+    vi.doMock("@/lib/auth/invite", () => ({ signInDestination: vi.fn() }));
+    vi.doMock("@/app/(auth)/actions", () => ({ login: vi.fn(), emailLogin: vi.fn() }));
+    const { default: LoginPage } = await import("../app/(auth)/login/page");
+    const html = htmlOf(await LoginPage({ searchParams: Promise.resolve({ error: "expired", next: "/orders" }) }));
+    expect(h1s(html)).toEqual(["Brewery staff sign in"]);
+    expect(html).toMatch(/role="alert"[\s\S]*Your session expired\. Sign in again\. Queued readings are still on this device/);
+    expect(html).toContain('name="password"');
+    expect(html).toMatch(/<input type="hidden" name="next" value="\/orders"/);
   });
 });

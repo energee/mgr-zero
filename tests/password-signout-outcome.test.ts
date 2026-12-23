@@ -115,9 +115,9 @@ describe("saved password outcome with the installed SDK sign-out", () => {
     expect(html).toContain("Sign out all sessions");
     expect(html).not.toContain('href="/login"');
     expect(html).not.toContain("Sign in with your new password");
-    expect(page.props.children[1].props.extraAction).toBe(endPasswordSessions);
+    expect(page.props.children.props.extraAction).toBe(endPasswordSessions);
 
-    await expect(page.props.children[1].props.extraAction()).rejects.toThrow("redirect:/login");
+    await expect(page.props.children.props.extraAction()).rejects.toThrow("redirect:/login");
     expect((await db.auth.getSession()).data.session).toBeNull();
   });
 

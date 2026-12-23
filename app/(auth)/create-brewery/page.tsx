@@ -1,14 +1,12 @@
 import { isUuid } from "@/lib/uuid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { E } from "@/components/mgr/e";
 import { buildRouteContext } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
 import { getRequestIdentity } from "@/lib/auth/request-context";
 import { getServerEnv } from "@/lib/env/server";
 import "@/lib/commands/all";
 import { EntrySurface } from "@/components/mgr/entry-surface";
-import { MgrIcon } from "@/components/mgr-icon";
 import { CreateBreweryForm, type CreateBreweryState } from "./form";
 
 export const metadata = { title: "Create brewery" };
@@ -46,7 +44,6 @@ export default async function CreateBreweryPage() {
   if (getServerEnv().dedicated) notFound();
   if (!identity) redirect("/login");
   return <EntrySurface>
-    {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
     <CreateBreweryForm action={provision} requestId={crypto.randomUUID()} actorId={identity.userId} />
   </EntrySurface>;
 }

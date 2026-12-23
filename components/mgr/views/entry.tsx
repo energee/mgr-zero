@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { E } from "@/components/mgr/e";
+import { E, TOUCH_HIT } from "@/components/mgr/e";
 import { Icon } from "@/components/mgr/icon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Alert02Icon } from "@hugeicons/core-free-icons";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup } from "@/components/ui/field";
 import type { EntryViewModel } from "@/lib/mgr/entry-view";
 import { passwordChangeErrors, type PasswordErrors } from "@/lib/auth/password";
+import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import { Fragment, useId, useState, type FormEvent } from "react";
 import { useFormStatus } from "react-dom";
@@ -24,9 +25,9 @@ function EntrySubmit({ label, pendingLabel }: { label: string; pendingLabel: str
   return E.submit(label, { busy: pendingLabel, submitting: pending, "aria-busy": pending });
 }
 
-/** Use the destination supplied by the entry flow. */
-function textLink(link: { label: string }, href?: string) {
-  return href ? <Link href={href} className="text-sm underline">{link.label}</Link> : E.link(link.label);
+/** Use the destination supplied by the entry flow. `reach` is TOUCH_HIT's vertical reach, short of the field or button beside the link. */
+function textLink(link: { label: string }, reach: string, href?: string) {
+  return href ? <Link href={href} className={cn("text-sm underline", TOUCH_HIT, reach)}>{link.label}</Link> : E.link(link.label);
 }
 
 export function EntryView({
@@ -133,11 +134,11 @@ export function EntryView({
   return (
     <>
       {E.sp()}
+      {E.hd(model.title)}
       {model.switchLink ? <>
-        {E.group(model.title)}
         <p className="text-sm text-muted-foreground">{model.switchLink.description}</p>
-        {textLink(model.switchLink, switchHref)}
-      </> : E.ttl(model.title)}
+        {textLink(model.switchLink, "pointer-coarse:after:-top-5 pointer-coarse:after:-bottom-1", switchHref)}
+      </> : null}
       {model.note ? E.note(model.note) : null}
       {model.error ? <Alert variant="destructive" role="alert">
         <Icon icon={Alert02Icon} />
@@ -147,7 +148,7 @@ export function EntryView({
       {/* A local fixture action prevents native GET submission before hydration too. */}
       {action || emailLink || passwordChange ? <form action={action ?? (() => {})} noValidate={passwordChange} onSubmit={submit}>{controls}</form> : controls}
       {model.extraPrimary ? extraAction ? <form action={extraAction}><Button type="submit" variant="outline">{model.extraPrimary}</Button></form> : E.btn(model.extraPrimary, "g") : null}
-      {model.link ? textLink(model.link, linkHref) : null}
+      {model.link ? textLink(model.link, "pointer-coarse:after:-top-1 pointer-coarse:after:-bottom-5", linkHref) : null}
       {model.info ? E.info(model.info) : null}
       {E.sp()}
     </>
