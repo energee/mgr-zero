@@ -157,7 +157,6 @@ export function canRecordBrewDay(model: BrewDayViewModel) {
   if (model.recorded || model.cancelled || Object.keys(processErrors(model.process ?? {})).length) return false;
   if (model.correctionRecordId) {
     if (!model.correctionReason?.trim() || model.ingredientsPending || !isNumber(model.initialBbl) || Number(model.initialBbl) <= 0 || !isoDate.safeParse(model.brewedOn).success) return false;
-    if (model.records && !currentBrewRecords(model.records).some(record => record.id === model.correctionRecordId)) return false;
   } else if (model.completion || knockoutNeeds(model).length) return false;
   // Draft ingredient amounts (including recipe and Prep prefills) never post in pending mode.
   if (model.ingredientsPending) return !model.confirmEmpty;

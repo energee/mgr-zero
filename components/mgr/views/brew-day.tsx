@@ -84,7 +84,6 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const errors = processErrors(value.process ?? {});
   const currentRecords = currentBrewRecords(model.records ?? []);
   const reconciling = value.records?.find(record => record.id === value.correctionRecordId)?.ingredients_pending;
-  const superseded = Boolean(value.correctionRecordId && value.records && !currentRecords.some(record => record.id === value.correctionRecordId));
   let knockoutBaseline: ReactNode = "Choose a vessel, positive barrels and a brew date";
   if (value.correctionRecordId) knockoutBaseline = `${value.initialBbl} bbl · recorded turn`;
   else if (ready) knockoutBaseline = <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
@@ -134,7 +133,6 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {!model.completion && model.vesselId && model.records?.length ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
       {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
-      {superseded && E.info("This turn has a newer revision. Cancel correction and reopen the current turn.")}
       {reconciling && <>
         {E.ttl("Reconcile ingredients")}
         {E.note("Enter actual ingredient use or explicitly confirm none were used, and give a correction reason. This creates a new revision; the recorded process is kept. Packaging costs already frozen without ingredient costs stay uncosted.")}

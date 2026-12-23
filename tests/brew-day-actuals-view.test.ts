@@ -136,9 +136,6 @@ describe("ingredients pending", () => {
     expect(html).not.toContain("Reconcile ingredients · Turn 1");
     expect(html).not.toContain("Reconcile ingredients for this turn below.");
     expect(html).toContain("Correct turn 1");
-    const stale = { ...brewCorrectionModel(reconciled, pending), correctionReason: "Stale", confirmEmpty: true };
-    expect(canRecordBrewDay(stale)).toBe(false);
-    expect(renderToStaticMarkup(createElement(BrewDayView, { model: stale }))).toContain("This turn has a newer revision.");
 
     const secondTurn = { ...pending, id: "turn-2", turn: 2 };
     const mixedHtml = renderToStaticMarkup(createElement(BrewDayView, { model: { ...recorded, records: [pending, corrected, secondTurn] } }));

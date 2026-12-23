@@ -40,31 +40,32 @@ const ACTION = "max-md:h-11 max-md:flex-1";
 /** planActions (reschedule / cancel) is folded at the foot (ChangePlanFold), outside the record form, so its own fields
  *  never submit Record brew day. tabHrefs are the live page's tab links (see BrewTabs). brand is the batch's brand pick
  *  (BatchBrandPick), under the planned line and outside the record form. */
-export function BrewTimelineView({ model, busy = false, error, onChange, onRecord, planActions, brand, tabHrefs }: {
-  model: BrewTimelineViewModel; busy?: boolean; error?: string | null; planActions?: ReactNode; brand?: ReactNode; tabHrefs?: Record<string, string>;
+export function BrewTimelineView({ model, busy = false, disabled = false, error, onChange, onRecord, planActions, brand, tabHrefs }: {
+  model: BrewTimelineViewModel; busy?: boolean; disabled?: boolean; error?: string | null; planActions?: ReactNode; brand?: ReactNode; tabHrefs?: Record<string, string>;
   onChange?: (patch: Partial<BrewTimelineViewModel>) => void;
   onRecord?: () => void;
 }) {
   const id = useId(), [draft, setDraft] = useState(model), [editing, setEditing] = useState<string | null>(null);
   const value = onChange ? model : draft;
+  const locked = busy || disabled;
   const change = (patch: Partial<BrewTimelineViewModel>) => { setDraft({ ...value, ...patch }); onChange?.(patch); };
   const patchRow = (key: string, patch: Partial<BrewIngredient>) => change({ ingredients: value.ingredients.map(row => row.key === key ? { ...row, ...patch } : row), confirmEmpty: false });
   const vessel = value.vessels.find(item => item.id === value.vesselId);
   const open = currentStage(value), reason = timelineReason(value);
   const errors = processErrors(value.process);
-  const reading = (key: string) => <Fragment key={key}>{E.edit(processLabel[key], value.process[key] ?? "", "number", undefined, { id: `${id}-${key}`, error: errors[key], disabled: busy, step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>;
+  const reading = (key: string) => <Fragment key={key}>{E.edit(processLabel[key], value.process[key] ?? "", "number", undefined, { id: `${id}-${key}`, error: errors[key], disabled: locked, step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>;
   const ingredient = (row: BrewIngredient) => {
     const choices = sourceChoices(value.sources ?? [], row.materialId);
     return <div key={row.key} className={ROW_ACTIONS}>
       {E.row(row.name, <DetailParts text={isShort(row) ? `pulled ${packs(pulledQty(row), row.packSize, row.unit)} · ${pullDetail(row)}` : pullDetail(row)} />,
         <div className="flex items-center gap-1 max-md:w-full">
-          <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={busy} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
-          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={busy} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
+          <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={locked} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
+          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={locked} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
         </div>,
         timelineTone(row, value.sources), undefined,
         editing === row.key ? <div className="flex flex-col gap-2">
-          <PackQuantity row={row} disabled={busy} onChange={patch => patchRow(row.key, patch)} />
-          {choices.length > 0 && <SourcePick row={row} choices={choices} disabled={busy} onChange={source => patchRow(row.key, { source })} />}
+          <PackQuantity row={row} disabled={locked} onChange={patch => patchRow(row.key, patch)} />
+          {choices.length > 0 && <SourcePick row={row} choices={choices} disabled={locked} onChange={source => patchRow(row.key, { source })} />}
         </div> : undefined)}
     </div>;
   };
@@ -73,10 +74,10 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
     <BrewTabs on={1} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
     {brand}
-    <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && !reason) onRecord?.(); }}>
-      <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
+    <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
+      <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
       {value.ingredientsPending && E.info("Record the real brew date, knockout volume and process now. Ingredient quantities are unknown—not zero. No material use is posted, including recipe quantities or saved Prep pulls. Fermentation readings can continue; reconcile ingredients on this batch later. Packages closed before reconciliation remain uncosted.")}
-      {!value.ingredientsPending && value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients), confirmEmpty: false }), busy)}</div>}
+      {!value.ingredientsPending && value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients), confirmEmpty: false }), locked)}</div>}
       {timelineStages(value).map(stage => <details key={stage.stage} name={id + "-stage"} open={stage.stage === open || undefined} className={STAGE}>
         <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-x-2 md:cursor-auto md:list-none">
           <span className="flex flex-wrap items-baseline gap-x-2">
@@ -90,9 +91,9 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
           {!value.ingredientsPending && stage.stage === "mash" && (value.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned · add with Correct turn after recording`)}</Fragment>)}
           {stage.stage === "knockout" ? <>
             {E.cols(
-              E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
-              E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", disabled: busy, required: true, min: "0", step: "any" }),
-              <fieldset disabled={busy}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
+              E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: locked, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
+              E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", disabled: locked, required: true, min: "0", step: "any" }),
+              <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
               ...stage.process.map(reading),
             )}
             {knockoutReady(value)
@@ -102,10 +103,10 @@ export function BrewTimelineView({ model, busy = false, error, onChange, onRecor
         </div>
       </details>)}
       <section className="rounded border p-3"><CellarPlan rows={value.later} /></section>
-      {!value.ingredientsPending && !anyPulled(value) && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
+      {!value.ingredientsPending && !anyPulled(value) && <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
       <BrewFooter>
         <div className={REFUSAL}><CommandFormMessage error={error} /></div>
-        <IrreversibleSubmit label="Record brew day" reason={reason} submitting={busy} busy="Recording…" />
+        <IrreversibleSubmit label="Record brew day" reason={reason} submitting={busy} disabled={locked} busy="Recording…" />
       </BrewFooter>
     </form>
     <ChangePlanFold open={value.overdue}>{planActions}</ChangePlanFold>

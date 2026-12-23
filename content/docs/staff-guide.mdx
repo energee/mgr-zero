@@ -1163,6 +1163,8 @@ A lot is one closed packaging run. Its trace shows the brand and package (only t
 
 **Ingredient lots** (Admin and Sales) are found by their supplier lot code in header **Search** or in Compliance's **Lot trace** search, including lots that are fully used up. A finished lot's **Ingredients** section links to the same material-lot trace. The header names the material, vendor, and received day; a lot with no recorded received day leaves the day out. The trace shows effective recorded consumption from every brew turn, cellar additions and packaging runs, affected finished lots through recorded blends, and actual shipment recipients. Reversed consumption disappears from both trace directions. Recorded remaining material is shown for quarantine; consumption without a batch or run link is named separately rather than attributed to beer. Material quantities are actual usage, not estimated blend shares.
 
+**Ingredients pending** means the trace may be incomplete. A finished lot lists pending turns for its member batches, including blends. A supplier lot lists pending turns across the brewery because their ingredients are unknown. This does not mean those turns used that lot. For a recall, check the original brew sheets, reconcile outstanding turns and run the trace again before ruling out a lot or recipient.
+
 If you correct a brew turn's supplier lot after shipment, the replacement counts on the original brew day. Its trace includes the affected finished lots and recipients, even if the beer changed tanks before packaging. A later cellar addition still counts only from the day it went in.
 
 ## Keg fleet [#kegs]
@@ -1462,7 +1464,7 @@ Brew day has no **Add ingredient**, and you can't swap in a different material.
 
 ### After the brew [#after-the-brew]
 
-**Reconcile ingredients.** Admins and brewers can follow the **Ingredients pending** reminder on Today or open the batch directly. Choose **Reconcile ingredients** for the matching turn. Check the actual quantities, stages, lots and bins, keep the recorded knockout and process readings, and enter the reason. If nothing was used, explicitly confirm zero. Saving posts the actual use once and clears that turn's reminder. A stock shortage leaves the turn pending. Reconciliation still works after a transfer or batch completion.
+**Reconcile ingredients.** Admins and brewers can follow the **Ingredients pending** reminder on Today or open the batch directly. Choose **Reconcile ingredients** for the matching turn. The ingredient list starts empty. Select **Add ingredient** for each material used, choose its source (including the lot and bin), and enter the stage and actual quantity. If nothing was used, select **Confirm no ingredients used** instead. Keep the recorded knockout and process readings and enter a correction reason. Saving posts the actual use once and clears that turn's reminder. A stock shortage leaves the turn pending. Reconciliation still works after a transfer or batch completion.
 
 Reconcile before packaging for accurate costs. If any turn is pending when a run closes, its packages are uncosted. Entering ingredients later does not reprice those packages.
 

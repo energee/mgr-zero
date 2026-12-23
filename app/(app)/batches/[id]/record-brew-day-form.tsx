@@ -17,7 +17,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   const { busy, blocked, pending, succeeded, error, setError, run } = useCommandAction(batchId);
   const disabled = busy || blocked || succeeded !== null;
   // A cellar save refreshes the tank and histories. Only an open turn editor needs local values.
-  const view = values.recorded ? model : { ...values, completion: model.completion, records: model.records };
+  const view = values.recorded ? model : { ...values, completion: model.completion };
   return <>
     {pending && E.info("A brew record request may have completed. Use Retry saved request, or check the record before discarding it. Ingredient mode and amounts cannot change until its outcome is known.")}
     <BrewDayView model={view} busy={disabled} error={error} actions={actions}
@@ -35,7 +35,7 @@ export function RecordBrewTimelineForm({ batchId, model, planActions, brand, tab
   // The Planned line comes from the page, which a save refreshes, not from held state: Reschedule changes it while the readings stay typed.
   return <>
     {pending && E.info("A brew record request may have completed. Use Retry saved request, or check the record before discarding it. Ingredient mode and amounts cannot change until its outcome is known.")}
-    <BrewTimelineView model={{ ...values, planned: model.planned }} busy={disabled} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
+    <BrewTimelineView model={{ ...values, planned: model.planned }} busy={busy} disabled={disabled} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
       onChange={patch => setValues(current => ({ ...current, ...patch }))}
       onRecord={() => { if (!disabled) void run(...timelineRecordPayload(values, batchId)); }}
     />
