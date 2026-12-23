@@ -1167,7 +1167,7 @@ Every affected filed period is marked **Needs amendment** in Compliance, includi
 1. Select **Add license** to open the **Add license** sheet. With no licenses yet, the empty message explains that records keep state license numbers and expiry dates together and contains this button; otherwise it follows the list.
 2. Choose **State** from the two-letter state picker and choose **Kind**. **License number** and **Expires** are optional.
 3. Select **Save license**. The line beside it explains any missing state or kind. One record exists per state and kind: if the pair already exists, Save stays disabled and names the license to edit instead. Add never overwrites it. **Cancel** closes the form without saving.
-4. Select an existing license to open **Edit license**. State and kind stay fixed; change its number or expiry and **Save license**. To remove a mistaken record, choose **Delete license** and confirm.
+4. Select an existing license to open **Edit license**. State and kind stay fixed; change its number or expiry and **Save license**. An older license, or one saved outside this form, can have another kind, such as manufacturer. **Kind** shows it as saved. To remove a mistaken record, choose **Delete license** and confirm.
 
 A license whose expiry is before today in the brewery’s timezone is marked **expired** with a warning; a license expiring today is not yet expired. This is the one place for a state license number, including the Pennsylvania brewery license. Record the federal **TTB registry number** in [Settings](#settings), not as a state license; Settings has no state license field.
 
@@ -2008,7 +2008,7 @@ For an eligible live invoice with a current positive QuickBooks balance, the cus
 
 To remove a mapping, expand **Retire mapping** and select **Retire mapping**. There is no further confirmation. Old sales stay where they were. Map the location again, then configure its [Menu](#menu) and restore the settings you noted.
 
-The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Source identity**, **Quantity** (**Not supplied** if missing) and **Expected consumption** (**Not available until mapped** until its item and location can be interpreted).
+The page also shows **Last complete sales sync** (or **No complete sales coverage yet**), **Sales coverage** (only finished windows count) and **Recent Square facts**. Each fact is a row you can open. The list shows Sale or Return with its label, location, time and revision. The amount (**No amount** when Square gave none) is on the sale's detail page. Open one to see **Item** (the Square item and variation to map), **Source identity** (for a return, also the order and line it returns), **Quantity** (**Not supplied** if missing) and **Expected consumption**. **Expected consumption** shows barrels to four decimals and the serving size in ounces. It reads **Not available until mapped** until an accepted fact's item and location can be interpreted. It reads **None · this fact is not counted** for an unsupported or removed fact, because mapping cannot change those.
 
 ### Understand a Square sale's status [#square-sale-status]
 
@@ -2024,7 +2024,7 @@ In **Recent Square facts**, the dot tells you only whether the entry is mapped. 
 
 On the sale page and in **Source revisions**, the source fact status is **accepted**, **unsupported** or **removed**. **accepted** means the source can be interpreted once the necessary mappings exist; it does not mean it is already **mapped**, that stock was removed, or that this is the current revision. If a mapping was saved, **SKU ·** names the packaged item and **Pour ·** names the serving format. Otherwise, the page shows **Ignored** or the mapping status above. **Current** and **History** identify revisions separately.
 
-**Source revisions** lists the sales and returns MGR kept for the whole order. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
+**Source revisions** lists the sales and returns MGR kept for the whole order. Each row names its Square item, variation and order line. Every row from the latest order version is **Current**, so you may see several. Older rows are **History**. A sale or return only feeds expected consumption. It never changes stock. To map an unmatched item, use **Also in Square** on [Menu](#menu).
 
 **Disconnect** opens a dialog. It stops menu publishing, availability updates and sales sync. Stock, location mappings, sales history and published item identities stay. If Square doesn't confirm the revoke, the dialog offers **Retry revocation**.
 
