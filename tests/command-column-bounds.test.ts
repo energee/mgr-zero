@@ -1,8 +1,10 @@
 // #427: a number larger than its database column allows must fail zod input
 // validation (400) instead of reaching Postgres and raising 22003 (500). Pure:
-// only parses command input schemas, never runs a handler.
+// only parses command input schemas, never runs a handler. A positive number
+// that its column rounds to zero must fail there too, with the smallest value.
 import { describe, expect, it } from "vitest";
 import { getCommandDefinition } from "@/lib/commands/registry";
+import { pourOuncesError } from "@/lib/mgr/sku-view";
 import "@/lib/commands/all";
 
 type Case = { command: string; path: (string | number)[]; max: number; over: number; column: string };
@@ -59,6 +61,31 @@ describe("command number inputs are bounded by their columns (#427)", () => {
 it("says a number bound as an instruction", () => {
   const issue = (c: Case, value: number) => rangeIssue(c, value)?.message;
   expect(issue(CASES.find(c => c.path.includes("qtyOrdered"))!, 10_000_000_000)).toBe("Enter a number no greater than 9,999,999,999.9999.");
-  expect(issue(CASES.find(c => c.path.includes("qtyCommitted"))!, 0)).toBe("Enter a number greater than 0.");
+  expect(issue(CASES.find(c => c.path.includes("plannedBbl"))!, 0)).toBe("Enter a number greater than 0.");
   expect(issue(CASES.find(c => c.path.includes("leadTimeDays"))!, -1)).toBe("Enter a number of at least 0.");
+});
+
+describe("command quantities stay above zero once stored", () => {
+  const messages = (command: string, path: Case["path"], value: number) => {
+    const parsed = getCommandDefinition(command)!.input.safeParse(payload(path, value));
+    return parsed.error!.issues.filter(i => JSON.stringify(i.path) === JSON.stringify(path)).map(i => i.message);
+  };
+
+  it.each([
+    { command: "upsert_material_contract", path: ["qtyCommitted"], min: 0.0001, under: 0.00004, message: "Enter a quantity of at least 0.0001." },
+    { command: "create_purchase_order", path: ["lines", 0, "qtyOrdered"], min: 0.0001, under: 0.00004, message: "Enter a quantity of at least 0.0001." },
+    { command: "update_purchase_order", path: ["lines", 0, "qtyOrdered"], min: 0.0001, under: 0.00004, message: "Enter a quantity of at least 0.0001." },
+    { command: "create_composed_format", path: ["components", 0, "qty"], min: 0.000001, under: 0.0000001, message: "Enter a quantity of at least 0.000001." },
+    { command: "replace_format_components", path: ["components", 0, "qty"], min: 0.000001, under: 0.0000001, message: "Enter a quantity of at least 0.000001." },
+    { command: "replace_format_bom", path: ["lines", 0, "qtyPerUnit"], min: 0.000001, under: 0.0000001, message: "Enter a quantity of at least 0.000001." },
+    { command: "update_sku", path: ["batchShare"], min: 0.0001, under: 0.00001, message: "Enter a batch share of at least 0.0001 (0.01%)." },
+  ])("$command $path takes $min and refuses $under", ({ command, path, min, under, message }) => {
+    expect(messages(command, path, min)).toEqual([]);
+    expect(messages(command, path, under)).toEqual([message]);
+  });
+
+  it("upsert_format takes the same serving sizes as the Pour form, with its message", () => {
+    for (const ounces of [0.0001, 16, 999.9999]) expect(messages("upsert_format", ["ounces"], ounces)).toEqual([]);
+    for (const ounces of [0, 0.00004, 999.99995, 1000]) expect(messages("upsert_format", ["ounces"], ounces)).toEqual([pourOuncesError(String(ounces))]);
+  });
 });

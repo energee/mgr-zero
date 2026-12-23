@@ -7,9 +7,21 @@ import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
+import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
+import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
 /** A UPC/EAN/GTIN barcode: 8, 12, 13 or 14 digits. "" clears it. */
 const upc = z.string().trim().regex(UPC_PATTERN, UPC_MESSAGE);
+
+/** How much of one child package or material a format holds. */
+const formatQty = z.number().min(FORMAT_QTY_MIN, "Enter a quantity of at least 0.000001.");
+
+/** Refuses a blank bin name but keeps its spaces. A repeated request must match the
+ *  one MGR stored, and an older padded name can be saved again unchanged. */
+const binName = z.string().regex(/\S/, "Enter a bin name.");
+
+/** Trimmed on create too, as an edit already was. */
+const locationName = z.string().trim().min(1, "Enter a location name.").describe("The location's name");
 
 defineQuery({
   name: "list_catalog_categories", description: "List this brewery's catalog categories by name, to choose or filter a brand's category",
@@ -59,11 +71,11 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_sku", description: "Edit a SKU's active state, UPC (omit to keep, blank to clear), keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
+  name: "update_sku", description: "Edit a SKU's active state, UPC (omit to keep, blank to clear), keg pool, default batch share (fraction from 0.0001 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged",
   compensation: "Reverse with update_sku and the previous values.",
   input: z.object({
     skuId: z.string().uuid(), active: z.boolean(), upc: upc.optional(), kegPoolId: z.string().uuid().nullable().optional(),
-    batchShare: z.number().positive().max(1).nullable().optional().describe("Fraction of a planned batch's volume for this SKU; omit to keep, null to clear"),
+    batchShare: z.number().min(BATCH_SHARE_MIN, "Enter a batch share of at least 0.0001 (0.01%).").max(1).nullable().optional().describe("Fraction of a planned batch's volume for this SKU; omit to keep, null to clear"),
     portalFromStock: z.boolean().optional().describe("Whether portal buyers can order this SKU from packaged stock; staff ordering is unchanged. Omit to keep"),
   }),
   roles: ["admin", "sales"],
@@ -80,7 +92,7 @@ defineCommand({
 defineCommand({
   name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
   compensation: "Reverse with delete_format while the format is unused.",
-  input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(["keg", "can", "bottle"]), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: z.number().finite().positive().describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
+  input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(["keg", "can", "bottle"]), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_composed_format", {
     p_brewery: ctx.breweryId, p_name: i.name, p_package_type: i.packageType,
@@ -96,13 +108,16 @@ defineCommand({
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and positive finite ounces required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(["keg", "can", "bottle"]).optional(), kegSize: z.enum(KEG_SIZES).optional(),
     unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().positive().optional(),
-    priceGroupId: z.string().uuid().optional(), ounces: z.number().finite().positive().optional(),
+    priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
+      const message = ouncesRangeError(ounces);
+      if (message) issue.addIssue({ code: "custom", message });
+    }).optional(),
     palletFit: z.number().int().positive().nullable().optional().describe("How many of this package fill one layer or pallet the way the brewery loads; advisory only. Admin only; omit to keep, null to clear"),
     palletFitMixed: z.number().int().positive().nullable().optional().describe("How many of this keg fill a layer that another keg size shares (8 half kegs fill a layer alone, about 6 beside sixtels); blank reads as palletFit. Advisory only. Admin only; omit to keep, null to clear"),
     packagingLb: z.number().min(0).max(2000).optional().describe("Pounds the empty package adds to the beer: a keg shell, or the cans and cardboard. The portal adds the beer's weight from the format's barrels. Admin only; omit to keep"),
@@ -128,7 +143,7 @@ defineCommand({
 defineCommand({
   name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
   compensation: "Reverse with replace_format_components and the previous children.",
-  input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: z.number().positive().describe("How many of this child format make one unit of the parent") })) }),
+  input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("replace_format_components", {
     p_brewery: ctx.breweryId, p_format: i.formatId, p_components: i.components.map((c) => ({ child_format_id: c.childFormatId, qty: c.qty })), p_request_id: execution.requestId,
@@ -138,7 +153,7 @@ defineCommand({
 defineCommand({
   name: "replace_format_bom", description: "Replace a format's packaging bill of materials: material, qty per unit, and what happens to it on break (consumed or return_to_stock)",
   compensation: "Reverse with replace_format_bom and the previous lines.",
-  input: z.object({ formatId: z.string().uuid(), lines: z.array(z.object({ materialId: z.string().uuid(), qtyPerUnit: z.number().positive(), onBreak: z.enum(["consumed", "return_to_stock"]).default("consumed") })) }),
+  input: z.object({ formatId: z.string().uuid(), lines: z.array(z.object({ materialId: z.string().uuid(), qtyPerUnit: formatQty, onBreak: z.enum(["consumed", "return_to_stock"]).default("consumed") })) }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("replace_format_bom", {
     p_brewery: ctx.breweryId, p_format: i.formatId, p_lines: i.lines.map((l) => ({ material_id: l.materialId, qty_per_unit: l.qtyPerUnit, on_break: l.onBreak })), p_request_id: execution.requestId,
@@ -174,7 +189,7 @@ defineQuery({
 defineCommand({
   name: "create_location", description: "Create a location and say what it is used for — one place may be warehouse, taproom and storage at once; it starts with the Walk-in, Cold and Dry bins",
   compensation: "Cannot be deleted; rename it or change its uses with update_location.",
-  input: z.object({ name: z.string().min(1).describe("The location's name"), uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
+  input: z.object({ name: locationName, uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_location", {
     p_brewery: ctx.breweryId, p_name: i.name, p_uses: i.uses, p_request_id: execution.requestId,
@@ -184,7 +199,7 @@ defineCommand({
 defineCommand({
   name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched",
   compensation: "Reverse with update_location and the previous name and uses.",
-  input: z.object({ locationId: z.string().uuid(), name: z.string().trim().min(1).describe("The location's name"), uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
+  input: z.object({ locationId: z.string().uuid(), name: locationName, uses: z.array(z.enum(["warehouse", "taproom", "storage"])).min(1) }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_location", {
     p_brewery: ctx.breweryId, p_id: i.locationId, p_name: i.name, p_uses: i.uses, p_request_id: execution.requestId,
@@ -210,7 +225,7 @@ defineQuery({
 defineCommand({
   name: "create_bin", description: "Add a bin to a location when stock needs another storage spot there",
   compensation: "Reverse with delete_bin while the bin has no recorded stock.",
-  input: z.object({ locationId: z.string().uuid(), name: z.string().min(1).describe("The bin's name") }),
+  input: z.object({ locationId: z.string().uuid(), name: binName.describe("The bin's name") }),
   roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_bin", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_name: i.name, p_request_id: execution.requestId,
@@ -220,7 +235,7 @@ defineCommand({
 defineCommand({
   name: "update_bin", description: "Rename a bin; its stock and movement history are unchanged",
   compensation: "Rename it back with update_bin.",
-  input: z.object({ binId: z.string().uuid(), name: z.string().min(1).describe("The bin's new name") }),
+  input: z.object({ binId: z.string().uuid(), name: binName.describe("The bin's new name") }),
   roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_bin", {
     p_brewery: ctx.breweryId, p_bin: i.binId, p_name: i.name, p_request_id: execution.requestId,
