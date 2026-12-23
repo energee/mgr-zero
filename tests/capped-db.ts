@@ -23,6 +23,7 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
         select(_columns: string, options?: { count?: string }) { counted = options?.count === "exact"; return query; },
         eq(column: string, value: unknown) { rows = rows.filter(row => row[column] === value); return query; },
         gt(column: string, value: number) { rows = rows.filter(row => Number(row[column]) > value); return query; },
+        lt(column: string, value: number) { rows = rows.filter(row => Number(row[column]) < value); return query; },
         regexIMatch(column: string, value: string) { rows = rows.filter(row => new RegExp(value, "i").test(String(row[column]))); return query; },
         maybeSingle() { single = true; return query; },
         in(column: string, values: unknown[]) { rows = rows.filter(row => values.includes(row[column])); return query; },

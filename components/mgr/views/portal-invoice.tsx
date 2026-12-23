@@ -37,10 +37,9 @@ export function PortalInvoiceView({
   const questionSlot = question !== undefined ? question : questionNav;
   return (
     <>
-      {E.back("Invoices", model.title, undefined, model.backHref)}
+      {E.back("Invoices", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.status, portalInvoiceStatusTone[model.status])}</span>, undefined, model.backHref)}
       {E.fld("Issued", model.issued)}
       <section aria-label="Invoice payment" className="flex flex-col gap-2">
-        {E.row("Status", model.status, "", portalInvoiceStatusTone[model.status])}
         {E.fld(model.balanceDue ? "Balance due" : totalLabel, <span className="font-medium tabular-nums">{model.balanceDue ?? model.total}</span>)}
         {model.due ? E.fld("Due", model.due) : null}
         {kind === "paid" && model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null}

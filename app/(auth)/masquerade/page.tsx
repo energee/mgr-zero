@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { getRequestIdentity } from "@/lib/auth/request-context";
 import { searchMasqueradeUsers } from "@/lib/auth/masquerade";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
+import { staffRolesLabel } from "@/lib/mgr/labels";
 
 export const metadata = { title: "Switch user" };
 
@@ -60,7 +61,7 @@ export default async function MasqueradePage({ searchParams }: {
             {user.name && <p className="break-words font-medium">{user.name}</p>}
             <p className="break-words text-sm">{user.email}</p>
             <p className="break-words text-sm text-muted-foreground">{[user.customerName, user.breweryName].filter(Boolean).join(" · ") || "No brewery or customer account"}</p>
-            {user.roles.length > 0 && <p className="text-sm text-muted-foreground">{user.roles.join(", ")}</p>}
+            {user.roles.length > 0 && <p className="text-sm text-muted-foreground">{staffRolesLabel(user.roles)}</p>}
           </div>
           <form action={startMasquerade} className="shrink-0">
             <input type="hidden" name="userId" value={user.userId} />

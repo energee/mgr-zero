@@ -93,7 +93,9 @@ describe("Order history view", () => {
       linkRows: true,
     }));
     expect(html).toMatch(/href="\/portal(?:\?reorder=[^"]*)?"/);
-    expect(html).toMatch(/href="\/portal\/orders\//);
+    // Each order opens once from its row, and a row's action is never inside that link.
+    expect(html.match(/href="\/portal\/orders\//g)).toHaveLength(portalOrdersList.orders.length);
+    expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<a /);
   });
 });
 
@@ -102,7 +104,7 @@ describe("Order detail view", () => {
     const model = toPortalOrderViewProps(portalOrderShipped);
     expect(model.title).toBe("ORD-0225");
     expect(model.backHref).toBeUndefined();
-    expect(model.status).toMatch(/Shipped/);
+    expect(model.status).toBe("Shipped");
     expect(model.shipTo).toBe("Main · Phoenixville, PA");
     expect(model.reorder).toBe(true);
     expect(model.lines).toHaveLength(2);
@@ -111,7 +113,7 @@ describe("Order detail view", () => {
     expect(model.lines[0]?.amount).toBe(money(2 * SKU_HAZY.unit_price_cents));
     expect(model.lines[1]?.name).toBe(SKU_PILS.name);
     expect(model.invoice?.title).toBe("INV-1037");
-    expect(model.invoice?.detail).toBe("paid");
+    expect(model.invoice?.detail).toBe("Paid");
     expect(model.po).toBeUndefined();
     expect(model.note).toBeUndefined();
     expect(model.adjusted).toBeUndefined();
@@ -143,7 +145,7 @@ describe("Order detail view", () => {
       events: [{ id: "e-adj", event: "lines_adjusted", created_at: "2026-08-26T12:00:00.000Z" }],
       shipment: null,
     });
-    expect(model.status).toBe("Confirmed · ships Sep 10, 2026");
+    expect(model).toMatchObject({ status: "Confirmed", ships: "Sep 10, 2026", requested: undefined });
     expect(model.po).toBe("4471");
     expect(model.note).toBe("dock closed Mondays");
     expect(model.adjusted).toMatch(/adjusted this order/);
@@ -169,11 +171,11 @@ describe("Order detail view", () => {
     expect(model.lines[0]).toMatchObject({ detail: "ordered 10 · shipped 4", warning: true });
     expect(model.shortageExplanation).toMatch(/Two cases damaged during picking.*unshipped 6.*no units remain to ship/i);
     expect(model.shortageExplanation).not.toMatch(/nothing remains due/i);
-    expect(model.invoice?.detail).toBe("unpaid");
+    expect(model.invoice?.detail).toBe("Unpaid");
     expect(model.invoice?.amount).toBe(money(4 * SKU_HAZY.unit_price_cents));
   });
 
-  it("says review for an invoice edited in QuickBooks, as the invoice page does", () => {
+  it("says Review for an invoice edited in QuickBooks, as the invoice page does", () => {
     const model = toPortalOrderViewProps({
       ...portalOrderShipped,
       shipment: {
@@ -181,7 +183,7 @@ describe("Order detail view", () => {
         invoices: portalOrderShipped.shipment!.invoices.map((invoice) => ({ ...invoice, paid_at: null, qbo_balance_cents: 100, qbo_accountant_drift: true })),
       },
     });
-    expect(model.invoice?.detail).toBe("review");
+    expect(model.invoice?.detail).toBe("Review");
   });
 
   it("renders Reorder, ORD-0225, and buyer status from the view", () => {
@@ -192,6 +194,24 @@ describe("Order detail view", () => {
     expect(html).toMatch(/INV-1037/);
     expect(html).toContain(SKU_HAZY.name);
     expect(html).not.toMatch(/→/);
+  });
+
+  it("puts the status word beside the title, as the staff order does", () => {
+    const html = htmlOf(createElement(PortalOrderView, { model: toPortalOrderViewProps(portalOrderShipped) }));
+    expect(html).toMatch(/<h1[^>]*>(?:(?!<\/h1>)[\s\S])*ORD-0225(?:(?!<\/h1>)[\s\S])*Shipped/);
+    expect(html).not.toContain(">Status<");
+  });
+
+  it.each([
+    ["draft", "Requested"], ["submitted", "Requested"], ["cancelled", "Requested"], ["confirmed", "Ships"], ["picked", "Ships"], ["shipped", "Shipped"],
+  ])("draws one date on a %s order, named %s", (status, label) => {
+    const html = htmlOf(createElement(PortalOrderView, { model: toPortalOrderViewProps({
+      ...portalOrderShipped, timeZone: "America/New_York",
+      order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-09-10" },
+      shipment: status === "shipped" ? { ...portalOrderShipped.shipment!, shipped_at: "2026-09-11T16:00:00Z" } : null,
+    }) }));
+    const dates = [...html.matchAll(/<dt[^>]*>(Requested|Ships|Shipped)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map(([, name, day]) => [name, day]);
+    expect(dates).toEqual([[label, status === "shipped" ? "Sep 11, 2026" : "Sep 10, 2026"]]);
   });
 
   it("the footer slot replaces the unlabeled Reorder button", () => {
@@ -267,7 +287,7 @@ describe("shipped date (portal-L317, portal-L318)", () => {
       ...portalOrderShipped, timeZone,
       shipment: { ...portalOrderShipped.shipment!, shipped_at: "2026-10-31T02:00:00Z" },
     });
-    expect(model.status).toBe("Shipped Oct 30, 2026");
+    expect(model).toMatchObject({ status: "Shipped", shipped: "Oct 30, 2026" });
   });
 
   it("the detail of an order not yet shipped shows no shipped date", () => {
@@ -276,7 +296,7 @@ describe("shipped date (portal-L317, portal-L318)", () => {
       order: { ...portalOrderShipped.order, status: "confirmed", requested_ship_date: "2026-10-30" },
       shipment: null,
     });
-    expect(model.status).toBe("Confirmed · ships Oct 30, 2026");
+    expect(model).toMatchObject({ status: "Confirmed", ships: "Oct 30, 2026", shipped: undefined });
   });
 });
 
@@ -293,13 +313,13 @@ describe("Order date wording before and after the brewery confirms", () => {
     expect(listed("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
     expect(listed("picked")).toBe("Being picked · ships Sep 10, 2026");
   });
-  it("uses the same wording on the order page", () => {
+  it("names the date the same way on the order page, beside a one-word status", () => {
     const page = (status: string) => toPortalOrderViewProps({
       order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-09-10" },
       lines: portalOrderShipped.lines, events: [], shipment: null,
-    }).status;
-    expect(page("submitted")).toBe("Placed · requested Sep 10, 2026");
-    expect(page("confirmed")).toBe("Confirmed · ships Sep 10, 2026");
+    });
+    expect(page("submitted")).toMatchObject({ status: "Placed", requested: "Sep 10, 2026", ships: undefined });
+    expect(page("confirmed")).toMatchObject({ status: "Confirmed", ships: "Sep 10, 2026", requested: undefined });
   });
 });
 
@@ -314,13 +334,14 @@ describe("Order history pre-orders (portal releases)", () => {
     expect(model.rows[1]?.detail).not.toMatch(/Pre-order/);
     expect(model.rows[2]?.detail).not.toMatch(/Pre-order/);
   });
-  it("gives the order page the same pre-order line as Order history", () => {
+  it("keeps the pre-order explanation on the order page, for the same orders as Order history", () => {
     const page = (status: string, releaseId: string | null) => toPortalOrderViewProps({
       order: { ...portalOrderShipped.order, status, requested_ship_date: "2026-12-04" },
       lines: portalOrderShipped.lines.map((line) => ({ ...line, release_id: releaseId })), events: [], shipment: null,
-    }).status;
-    expect(page("submitted", "r1")).toBe("Pre-order: may change until the brewery confirms · requested Dec 4, 2026");
-    expect(page("submitted", null)).toBe("Placed · requested Dec 4, 2026");
-    expect(page("confirmed", "r1")).toBe("Confirmed · ships Dec 4, 2026");
+    });
+    expect(page("submitted", "r1")).toMatchObject({ status: "Placed", preOrder: "Pre-order: may change until the brewery confirms" });
+    expect(page("submitted", null).preOrder).toBeUndefined();
+    expect(page("confirmed", "r1").preOrder).toBeUndefined();
+    expect(htmlOf(createElement(PortalOrderView, { model: page("submitted", "r1") }))).toContain("Pre-order: may change until the brewery confirms");
   });
 });

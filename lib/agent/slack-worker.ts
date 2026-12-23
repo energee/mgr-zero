@@ -113,6 +113,13 @@ async function processBatch(breweryId: string, grant: SlackGrantConfig, apiKey: 
       async call(name, input) {
         // The model never chooses an identity, brewery, channel or thread.
         await audit();
+        // Both must be followed by a reply, so refuse them before any effect while replies are off.
+        // claim_slack_run returns the indicator only while replies are on, as of the start of this batch.
+        // If replies are turned off later in the run, the proposal or issue is still made and the reply is
+        // refused: the team sees it, the thread does not. A second read here would only narrow that window.
+        if ((name === "propose_command" || name === "request_feature") && !run.indicator) {
+          throw new CommandError("Slack replies are off. No action taken.", 409, "conflict");
+        }
         if (name === "propose_command") {
           const proposal = await proposeCommand(ctx, { ...operation.parse(input), slackMessageId: messageId });
           proposalId = proposal.proposalId;
@@ -125,10 +132,6 @@ async function processBatch(breweryId: string, grant: SlackGrantConfig, apiKey: 
             return runCommand(query.name, query.input ?? {}, ctx);
           }
           case "request_feature":
-            // claim_slack_run returns the indicator only while replies are on, as of the start of this batch.
-            // If replies are turned off later in the run, the issue is still filed and the reply is refused:
-            // the team sees the issue, the thread does not. A second read here would only narrow that window.
-            if (!run.indicator) throw new CommandError("Slack replies are off. No action taken.", 409, "conflict");
             // runSlackClaude allows this once per run and keeps the number from the model.
             featureIssue = await fileFeatureRequest(featureRequest.parse(input));
             return { featureIssue };

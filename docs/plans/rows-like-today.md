@@ -71,7 +71,7 @@ These stay as `E.row`:
 - settings switches (Accounting, Chat, POS connection, COLA selects, Ship-to default, Reporting basis);
 - checklists (First run, the Monthly compliance steps);
 - identity rows (Me, Account invitations, Session expired);
-- single facts (Portal invoice status, Ships from, Recipe note);
+- single facts (Ships from, Recipe note);
 - the Settings and More menus.
 
 ## Tasks

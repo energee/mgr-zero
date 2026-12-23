@@ -18,7 +18,7 @@ vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryI
 vi.mock("@/lib/uuid", () => ({ isUuid: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => "/catalog", useSearchParams: () => new URLSearchParams(), notFound() { throw new Error("not found"); } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: "", fieldErrors: {}, run() {} }), useCommandForm: () => ({ open: false, setOpen() {}, busy: false, error: "", fieldErrors: {}, submit() {} }) }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query }));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission() {} }));
 const brand = { id: "brand", name: "Hazy", abv: 6.8, description: "Juicy", category: "Core", price_group_id: "group", hops: "Citra", styles: { name: "IPA" }, skus: [{ id: "sku", name: "Hazy keg", format_id: "keg", active: false, upc: "123456" }] };
 const customer = { id: "buyer", name: "Buyer", type: "retailer", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
 const shipTo = { id: "ship", label: "Dock", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
@@ -49,7 +49,9 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
-    case "list_vendors": case "get_material_on_hand": return [];
+    case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
+    case "list_movements": return { rows: [], nextCursor: null, total: 0 };
+    case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
       { id: "planned", name: "North loop", delivery_date: "2026-09-11", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "gone", name: "Hill route", delivery_date: "2026-09-10", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-10T14:00:00Z", returned_at: null, stops: [{ id: "s1", stop_no: 1, delivered_at: null }] },
@@ -65,6 +67,7 @@ import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
 import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
+import InventoryPage from "@/app/(app)/inventory/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
 import RecipesPage from "@/app/(app)/recipes/page";
@@ -326,4 +329,14 @@ it("encodes a Catalog category with a space and an ampersand in its scope link",
   const scopes = page.props.controls.props.scopes as { label: string; options: { value: string; href?: string }[] }[];
   const category = scopes.find((s) => s.label === "Category")?.options.find((o) => o.value === "Barrel & Wood");
   expect(category?.href).toBe("/catalog?q=hazy&sort=abv&category=Barrel+%26+Wood");
+});
+
+it("prefills Record movement from a link only with a real destination state", async () => {
+  const prefilled = async (destState: string | string[]) => {
+    const page = await InventoryPage({ searchParams: Promise.resolve({ recordMovement: "1", destState }) } as unknown as Parameters<typeof InventoryPage>[0]);
+    return (page.props.createAction as { props: { initial: { destState?: string } } }).props.initial.destState;
+  };
+  expect(await prefilled("pa")).toBe("PA");
+  expect(await prefilled("ZZ")).toBeUndefined();
+  expect(await prefilled(["PA", "OH"])).toBeUndefined();
 });

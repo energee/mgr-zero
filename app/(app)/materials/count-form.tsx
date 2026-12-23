@@ -1,9 +1,10 @@
 // app/(app)/materials/count-form.tsx — a material count at one bin. A row's
 // Count opens Cycle count for its one material; Count sheet (`sheet`) lists
 // every material on the page held in the chosen bin (#1583). The count starts
-// on the bin holding the most stock (countDefaultBin), previews every counted
-// line by itself once the counts are valid, then Record count sends the
-// previewed revision with those same lines (#1507).
+// on the bin holding the most stock (countDefaultBin) of the materials listed
+// when it opens, previews every counted line by itself once the counts are
+// valid, then Record count sends the previewed revision with those same lines
+// (#1507).
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -38,10 +39,8 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   const expectedContext = useRef(useCommandContext());
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [start] = useState(() => countDefaultBin(onHand, locations, bins));
-  const [locationId, setLocationId] = useState(start.locationId);
+  const [{ locationId, binId }, setPlace] = useState(() => countDefaultBin(onHand, locations, bins));
   const binsHere = bins.filter(bin => bin.location_id === locationId);
-  const [binId, setBinId] = useState(start.binId);
   const [counts, setCounts] = useState<Record<string, string>>({});
   // The materials whose count is typed in packs (bottles, boxes) and not in base units.
   const [inPacks, setInPacks] = useState<Record<string, boolean>>({});
@@ -120,7 +119,10 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   return <CommandForm open={open} onOpenChange={next => {
     if (action.busy || phase === "previewing") return;
     setOpen(next);
-    if (!action.pending) { setCounts({}); clearPreview(); }
+    if (action.pending) return;
+    // Search and filters change the list around this mounted form, so each opening picks its bin again.
+    if (next) setPlace(countDefaultBin(onHand, locations, bins));
+    setCounts({}); clearPreview();
   }} title={sheet ? "Count sheet" : "Cycle count"}
     trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
     footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
@@ -130,8 +132,8 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
         lines: shownLines,
         empty: shownLines.length ? undefined : "No material on this list has stock in this bin.",
       }} onQuantity={(key, value) => { setCounts(current => ({ ...current, [key]: value })); clearPreview(); }}
-        onUnit={(key, unitIndex) => { setInPacks(current => ({ ...current, [key]: unitIndex === 1 })); clearPreview(); }} onBin={value => { setBinId(value); clearPreview(); }}
-        onLocation={value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); clearPreview(); }}
+        onUnit={(key, unitIndex) => { setInPacks(current => ({ ...current, [key]: unitIndex === 1 })); clearPreview(); }} onBin={value => { setPlace({ locationId, binId: value }); clearPreview(); }}
+        onLocation={value => { setPlace({ locationId: value, binId: bins.find(bin => bin.location_id === value)?.id ?? "" }); clearPreview(); }}
         onPreview={() => { void preview(); }} previewing={phase === "previewing"} frozen={action.blocked} submitting={action.busy} previewReason={previewReason}
         messages={<>{action.pending && <CommandFormMessage tone="warning">An earlier count request is unresolved. Retry its saved quantities and preview revision before entering another count.</CommandFormMessage>}<CommandFormMessage error={error ?? action.error} /></>} />
     </form>
