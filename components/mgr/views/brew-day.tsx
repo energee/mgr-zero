@@ -84,7 +84,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const errors = processErrors(value.process ?? {});
   const currentRecords = currentBrewRecords(model.records ?? []);
   const reconciling = value.records?.find(record => record.id === value.correctionRecordId)?.ingredients_pending;
-  let knockoutBaseline: ReactNode = "Choose a vessel, positive barrels and a brew date";
+  let knockoutBaseline: ReactNode = "Shows once this turn can be recorded";
   if (value.correctionRecordId) knockoutBaseline = `${value.initialBbl} bbl · recorded turn`;
   else if (ready) knockoutBaseline = <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
   const header = <>

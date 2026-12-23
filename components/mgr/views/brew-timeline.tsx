@@ -100,7 +100,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
             )}
             {knockoutReady(value)
               ? E.tape([[<>Knockout {value.initialBbl} bbl {E.arrow()} {vessel?.name}</>, "loss baseline"]])
-              : E.fld("Knockout baseline", "Choose a vessel, positive barrels and a brew date")}
+              : E.fld("Knockout baseline", "Shows once the vessel, barrels and brew date can be recorded")}
           </> : stage.process.length > 0 && <div className="md:max-w-2xl">{E.cols(...stage.process.map(reading))}</div>}
         </div>
       </details>)}

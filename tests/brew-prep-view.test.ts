@@ -99,6 +99,8 @@ describe("timeline", () => {
     const page = (initialBbl: string) => renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, initialBbl } }));
     expect(page("10.3333")).toContain("Enter knockout barrels with at most three decimal places.");
     expect(page("10.333")).not.toContain("Enter knockout barrels");
+    // The vessel, barrels and date are all given here, so the hint must not ask for them.
+    expect(page("10.3333")).toContain("Shows once the vessel, barrels and brew date can be recorded");
   });
   it("refuses a pulled ingredient without a source, but not one pulled to zero", () => {
     expect(timelineReason(timeline)).not.toBeNull();

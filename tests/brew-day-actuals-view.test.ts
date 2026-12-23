@@ -30,6 +30,7 @@ describe("brew actual confirmation", () => {
       expect(canRecordBrewDay(turn("10.333"))).toBe(true);
       expect(canRecordBrewDay(turn("10.3333"))).toBe(false);
       expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.3333") }))).toContain("Enter knockout barrels with at most three decimal places.");
+      expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.3333") }))).not.toContain("Choose a vessel, positive barrels");
       expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.333") }))).not.toContain("Enter knockout barrels");
     }
   });
