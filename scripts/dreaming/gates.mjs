@@ -202,6 +202,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd(),
   requireValue(verification.verdicts.length === candidates.length, "verification must cover every finding exactly once");
   const verdicts = new Map();
   const missingProof = new Map();
+  let missingRefutation = false;
   for (const verdict of verification.verdicts) {
     object(verdict, ["finding", "verdict", "severity", "confidence", "sensitive", "evidence", "refutation"], "verdict");
     requireValue(Number.isSafeInteger(verdict.finding) && verdict.finding >= 0 && verdict.finding < candidates.length, "verdict has an unknown finding index");
@@ -218,7 +219,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd(),
     evidence(verdict.refutation.evidence, "refutation.evidence");
     requireValue(verdict.refutation.outcome === outcomes[verdict.verdict], "verdict conflicts with refutation");
     if (verdict.verdict !== "uncertain") {
-      requireValue(verdict.refutation.evidence.length > 0, "decisive verdict needs refutation evidence");
+      if (!verdict.refutation.evidence.length) missingRefutation = true;
       const candidate = candidates[verdict.finding];
       const missing = new Set(candidate.paths);
       for (const site of verdict.evidence) missing.delete(site.path);
@@ -236,6 +237,7 @@ export function assess(plan, investigation, verification, { cwd = process.cwd(),
     onMissingProof?.([...missingProof.values()]);
     throw new Error("Dreaming gate: verification did not independently check every finding path");
   }
+  requireValue(!missingRefutation, "decisive verdict needs refutation evidence");
   const assessed = candidates.map((finding, index) => {
     const verdict = verdicts.get(index);
     let confidence = Math.min(Number(verdict.confidence[1]), 3);

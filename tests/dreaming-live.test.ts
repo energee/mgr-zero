@@ -117,7 +117,8 @@ it.each(['confirmed', 'refuted'])('retries a %s verdict missing direct evidence 
       risk: 'Check credits', acceptance: 'Checkout matches', sensitive: true };
     const review = { finding: 0, verdict, severity: 'P2', confidence: 'C3', sensitive: true,
       evidence: verdict === 'confirmed' ? [first] : [],
-      refutation: { attempt: 'Check both paths', reason: 'Private counterexample', evidence: [other],
+      refutation: { attempt: 'Check both paths', reason: 'Private counterexample',
+        evidence: verdict === 'confirmed' ? [other] : [],
         outcome: verdict === 'confirmed' ? 'survives' : 'refuted' } };
     save('investigation.json', { ...base, findings: [finding] });
     save('verification.json', { ...base, verdicts: [review] });
@@ -132,7 +133,9 @@ it.each(['confirmed', 'refuted'])('retries a %s verdict missing direct evidence 
       : [{ path: '0.ts', line: 2 }, { path: '1.ts', line: 2 }]);
     expect(readFileSync(outputs, 'utf8')).not.toContain('1.ts');
     save('investigation.json', { ...base, findings: [finding] });
-    save('verification.json', { ...base, verdicts: [{ ...review, evidence: [first, other] }] });
+    save('verification.json', { ...base, verdicts: [{
+      ...review, evidence: [first, other], refutation: { ...review.refutation, evidence: [other] },
+    }] });
     audit('validate');
     repo.run('node', receipts, '--prepare', 'verification.json');
     expect(hints()).toEqual([]);
