@@ -160,3 +160,9 @@ it("draws E.chips borderless with the primary on-state", () => {
   expect(chips).not.toMatch(/\bborder-input\b/);
   expect(chips.match(/data-\[state=on\]:bg-primary/g)).toHaveLength(3);
 });
+
+// An undefined value would let the group keep its own choice, out of step with the form's.
+it("keeps controlled E.chips controlled while nothing is chosen", () => {
+  expect(E.chips(["Damaged", "Unsold"], -1, { onChange: () => {} }).props.value).toBe("");
+  expect(E.chips(["Damaged", "Unsold"], 1, { onChange: () => {} }).props.value).toBe("Unsold");
+});
