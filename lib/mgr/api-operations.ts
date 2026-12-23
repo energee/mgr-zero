@@ -17,7 +17,7 @@ export type ApiOperation = {
  * the two orders are deliberately independent. */
 export const API_AREAS = [
   { slug: "portal", title: "Customer portal", match: /^(portal_|get_portal_|list_portal_)/ },
-  { slug: "compliance", title: "Compliance", match: /(compliance|reporting_basis|brand_approval|cola|state_registration|state_license|list_lots|trace_lot|trace_material_lot|loss)/ },
+  { slug: "compliance", title: "Compliance", match: /^(?!record_cellar_loss$).*(compliance|reporting_basis|brand_approval|cola|state_registration|state_license|list_lots|trace_lot|trace_material_lot|loss)/ },
   { slug: "purchasing", title: "Purchasing & materials", match: /^(?!.*packaging_).*(purchase_order|purchase_receipt|receipt_bill|qbo_purchase_account|vendor|material|label_needs|label_order|brand_label)/ },
   { slug: "production", title: "Production", match: /^(?!get_brand_recipe_cost$)(?!list_release_batches$).*(batch|brew_day|brew_record|cellar|vessel|fermentation|recipe|water_profile)/ },
   { slug: "catalog", title: "Catalog & pricing", match: /^(?!get_inventory_sku$)(?!set_pos_price_override$).*(product|sku|brand|price|catalog_categor|sale_channel|sales_channel|_releases?$|release_batches|release_shares|release_defaults|pallet_rules)/ },

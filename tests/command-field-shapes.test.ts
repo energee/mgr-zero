@@ -15,6 +15,19 @@ function fieldRejects(command: string, field: string, value: string): boolean {
 }
 
 describe("field shapes are validated (#491)", () => {
+  it("record_cellar_loss requires a positive tank acknowledgement and a real calendar date", () => {
+    const schema = getCommandDefinition("record_cellar_loss")!.input;
+    const input = { occupancyId: crypto.randomUUID(), confirmInTankBbl: 1.25 };
+    expect(schema.safeParse(input).success).toBe(true);
+    expect(schema.safeParse({ ...input, lostOn: "2026-12-21" }).success).toBe(true);
+    for (const confirmInTankBbl of [undefined, 0, -1, Infinity, NaN]) {
+      expect(schema.safeParse({ ...input, confirmInTankBbl }).success).toBe(false);
+    }
+    for (const lostOn of ["2026-02-30", "2026-12-21T12:00:00Z", "yesterday"]) {
+      expect(schema.safeParse({ ...input, lostOn }).success).toBe(false);
+    }
+  });
+
   it.each(["receive_purchase_order", "correct_purchase_receipt"])("%s accepts counts only to four decimal places", (command) => {
     const input = command === "receive_purchase_order"
       ? { poId: crypto.randomUUID(), locationId: crypto.randomUUID(), binId: crypto.randomUUID() }

@@ -10,7 +10,7 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, vesselOptions, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
@@ -21,6 +21,24 @@ import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
 export const processFields = [["preBoilBbl", "Pre-boil barrels"], ["boilMinutes", "Boil minutes"], ["whirlpoolMinutes", "Whirlpool minutes"], ["whirlpoolTempF", "Whirlpool °F"], ["whirlpoolRestMinutes", "Whirlpool rest minutes"], ["knockoutTempF", "Knockout °F"], ["mashWaterGal", "Mash water gallons"], ["spargeWaterGal", "Sparge water gallons"], ["targetMashPh", "Mash pH"]] as const;
 
 import { PlanCancelled } from "./plan-actions";
+
+function LossHistory({ baselineBbl, losses }: BatchLossHistory) {
+  const rows = [];
+  let lost = 0;
+  for (const loss of losses) {
+    lost += loss.bbl;
+    const yieldPct = baselineBbl > 0 ? `${Math.round((baselineBbl - lost) * 1000 / baselineBbl) / 10}%` : "Unavailable";
+    const type = loss.kind === "completion" ? "Completion · batch-wide" : "Transfer";
+    rows.push({ key: loss.id, cells: [formatDate(loss.on), loss.vesselName, type, bblExact(loss.bbl, 8), yieldPct] });
+  }
+  return <>
+    {E.ttl("Loss history")}
+    {!rows.length ? E.polite("No losses recorded.") : <>
+      {E.polite(`Yield is the share of the adjusted batch volume (${bblExact(baselineBbl, 8)}) left after each loss, including beer already packaged.`)}
+      <RecordTable headers={["Date", "Tank", "Type", "Lost", "Cumulative yield"]} align={["l", "l", "l", "r", "r"]} sortable={false} rows={rows} />
+    </>}
+  </>;
+}
 
 function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packagingRuns"]> }) {
   return <>
@@ -82,8 +100,9 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {model.completion && <>
         {E.fld("Completed", model.completion.on)}
         {E.fld("Packaged", model.completion.packagedBbl === null ? "Unknown" : bblExact(model.completion.packagedBbl, 8))}
-        {E.fld("Written off as loss", model.completion.writeOffBbl === null ? "None" : bblExact(model.completion.writeOffBbl, 8))}
+        {E.fld("Loss at completion", model.completion.writeOffBbl === null ? "None" : bblExact(model.completion.writeOffBbl, 8))}
       </>}
+      {model.lossHistory && <LossHistory {...model.lossHistory} />}
       {model.packagingRuns && <PackagingHistory runs={model.packagingRuns} />}
       {!(model.records?.length) && E.note(model.startedFrom
         ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from."

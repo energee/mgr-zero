@@ -262,7 +262,8 @@ describe("a split batch on its own pages", () => {
   it("holds beer in list_occupancies", async () => {
     const occupied = await runCommand("list_occupancies", {}, ctx) as { occupancy_id: string; vessel_id: string; batch_id: string; bbl: number | string }[];
     const row = occupied.find(occupancy => occupancy.occupancy_id === split.occupancyId)!;
-    expect(row).toMatchObject({ vessel_id: split.vesselId, batch_id: split.batchId });
+    expect(row).toMatchObject({ vessel_id: split.vesselId, batch_id: split.batchId, has_transfer_out: false });
+    expect(occupied.find(o => o.batch_id === sourceBatchId)).toMatchObject({ has_transfer_out: true });
     expect(Number(row.bbl)).toBe(8);
   });
 

@@ -70,6 +70,13 @@ A day is refused with `400 bad_request` in four cases:
 - it is earlier than today and a filed compliance report's period ends on or after it;
 - it is earlier than today and beer left the tank on or after it, by a transfer out or a closed packaging run.
 
+`list_occupancies` returns `has_transfer_out` for each open tank. Only a source
+with a previous transfer out and a positive balance can use `record_cellar_loss`.
+Send that tank's exact `bbl` as `confirmInTankBbl`. If it changed, read the tanks
+again and confirm the new amount. This records a transfer loss, not packaging or
+batch completion. It cannot be undone. An earlier `lostOn` ends the tank stay
+at the end of that brewery-local day and reports the loss on that day.
+
 {/* ops:production */}
 
 ## cancel_batch [#cancel_batch]
@@ -215,7 +222,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. On completion, closed_at is set, writeOffBbl is the loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history
+One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. For active and completed batches, lossHistory gives the adjusted baselineBbl and original losses (id, on, vesselName, kind, bbl) in effective date order. A completion loss covers the whole batch, not just the tank it was posted to. On completion, closed_at is set, writeOffBbl is the completion loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -483,6 +490,25 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "record_brew_day", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "batchId": "00000000-0000-0000-0000-000000000000", "vesselId": "00000000-0000-0000-0000-000000000000", "initialBbl": 1, "brewedOn": "2026-01-31" } }'
+```
+
+## record_cellar_loss [#record_cellar_loss]
+
+`command` · admin, brewer
+
+Record all beer remaining in an open source tank after a cellar transfer as loss and end only that occupancy, keeping the batch and its other tanks open. confirmInTankBbl must match its current positive volume, and no started packaging run may draw from it. With lostOn the loss and emptied tank are dated on that earlier brewery-local day
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `occupancyId` | uuid | yes |
+| `confirmInTankBbl` | number | yes |
+| `lostOn` | date (YYYY-MM-DD) | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "record_cellar_loss", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "occupancyId": "00000000-0000-0000-0000-000000000000", "confirmInTankBbl": 1 } }'
 ```
 
 ## record_cellar_transfer [#record_cellar_transfer]

@@ -620,8 +620,9 @@ is involved. idx on both occupancy columns.
 at-most-eight-decimal checks, `reason volume_adjustment_reason`, nullable
 `removal_class cellar_removal_class`, frozen `tax_treatment` / `dest_state`,
 `affects_occupancy bool`, at, nullable `occurred_on date`, note, created_by. The removal
-reports date a row by `occurred_on`, or by the day it was recorded when that is null; only
-a completion dated on an earlier day writes it. Existing negative loss and dump rows map
+reports date a row by `occurred_on`, or by the day it was recorded when that is null.
+`complete_batch` and `record_cellar_loss` set `occurred_on` when the completion or
+remaining transfer loss is dated on an earlier day. Existing negative loss and dump rows map
 to loss and destruction; signed gain/measurement rows remain unclassified. Sample
 requires a two-letter state, Taproom freezes tax from the tenant channel whose immutable
 `system_code='taproom'`, and loss/destruction carry neither.

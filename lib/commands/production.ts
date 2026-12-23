@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
-import { currentBrewRecords } from "@/lib/mgr/brew-day-view";
+import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
@@ -982,29 +982,46 @@ async function startedFrom(ctx: Ctx, batchId: string) {
   return { batch_id: source.id, batch_no: source.batch_no, brand_name: source.intended_brand_id ? brands.get(source.intended_brand_id) ?? null : null, bbl: start.bbl, at: start.at };
 }
 
+/** Original losses only, including ended tank stays. Reclassification changes the reporting class, not the volume lost.
+ *  Use the same effective day as report_cellar_removals; ties keep posting order. */
+async function batchLosses(ctx: Ctx, batchId: string, completionId: string | null) {
+  const adjustments = await completeRows("Batch losses", start => ctx.db.from("volume_adjustments")
+    .select("id, bbl, occurred_on, created_at, breweries(timezone), vessel_occupancies!inner(vessels(name))", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).eq("vessel_occupancies.batch_id", batchId)
+    .eq("reason", "loss").eq("removal_class", "loss").lt("bbl", 0).is("reclassification_id", null)
+    .order("created_at").order("id").range(start, start + PAGE_SIZE - 1));
+  const losses: BatchLossHistory["losses"] = adjustments.map(row => ({
+    id: row.id, on: row.occurred_on ?? breweryDate(row.breweries.timezone, new Date(row.created_at)),
+    vesselName: row.vessel_occupancies.vessels.name, bbl: -row.bbl,
+    kind: row.id === completionId ? "completion" : "transfer",
+  }));
+  return losses.sort((a, b) => a.on.localeCompare(b.on));
+}
+
 defineQuery({
-  name: "get_brew_day", description: "One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. On completion, closed_at is set, writeOffBbl is the loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history",
+  name: "get_brew_day", description: "One batch, its intended brand and oldest open tank. initial_bbl is the opening knockout, zero on a transfer. For a batch started by transfer, startedFrom gives the first source (batch_id, batch_no, brand_name), total bbl transferred in and first arrival time (at); otherwise null. For active and completed batches, lossHistory gives the adjusted baselineBbl and original losses (id, on, vesselName, kind, bbl) in effective date order. A completion loss covers the whole batch, not just the tank it was posted to. On completion, closed_at is set, writeOffBbl is the completion loss (null if none) and packagedBbl is the packaged volume including imported runs (null if unknown). Both volumes are null before completion. packagingBrandIds lists distinct non-cancelled run brands. Use list_batch_packaging_runs for packaging history",
   input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     const batch = await unwrap(ctx.db.from("batches")
       .select("id, batch_no, intended_brand_id, recipe_version_id, planned_on, planned_bbl, brewed_on, closed_at, cancelled_at, completion_adjustment_id, note")
       .eq("brewery_id", ctx.breweryId).eq("id", i.batchId).maybeSingle());
     if (!batch) throw new CommandError("batch not found", 404, "not_found");
-    const [vessels, brands, from, writeOff, balance, packaging] = await Promise.all([
+    const recorded = batch.brewed_on || batch.closed_at;
+    const [vessels, brands, from, losses, balance, packaging] = await Promise.all([
       openVessels(ctx, [i.batchId]),
       brandNames(ctx, [batch.intended_brand_id]),
       // An unbrewed plan has no tank, so nothing was transferred in.
       batch.brewed_on ? startedFrom(ctx, i.batchId) : null,
-      // complete_batch records its write-off as one negative loss adjustment, named by completion_adjustment_id.
-      batch.completion_adjustment_id ? unwrap(ctx.db.from("volume_adjustments").select("bbl")
-        .eq("brewery_id", ctx.breweryId).eq("id", batch.completion_adjustment_id).single()) : null,
-      // The balance counts frozen production movements, not imported lots (#1480).
-      batch.closed_at ? unwrap(ctx.db.rpc("get_batch_volume_balance", { p_brewery: ctx.breweryId, p_batch: i.batchId })) : null,
+      recorded ? batchLosses(ctx, i.batchId, batch.completion_adjustment_id) : [],
+      recorded ? unwrap(ctx.db.rpc("get_batch_volume_balance", { p_brewery: ctx.breweryId, p_batch: i.batchId })) : null,
       batchPackagingSummary(ctx, i.batchId),
     ]);
     const brand_name = batch.intended_brand_id ? brands.get(batch.intended_brand_id) ?? null : null;
-    return { batch: { ...batch, brand_name }, occupancy: vessels.get(i.batchId)?.[0] ?? null, startedFrom: from, writeOffBbl: writeOff ? -Number(writeOff.bbl) : null,
-      packagedBbl: balance && packaging.importedBbl !== undefined ? balance.packagedBbl + packaging.importedBbl : null,
+    return { batch: { ...batch, brand_name }, occupancy: vessels.get(i.batchId)?.[0] ?? null, startedFrom: from,
+      lossHistory: balance ? { baselineBbl: balance.baselineBbl, losses } : null,
+      writeOffBbl: losses.find(loss => loss.kind === "completion")?.bbl ?? null,
+      // The balance counts frozen production movements, not imported lots (#1480).
+      packagedBbl: batch.closed_at && balance && packaging.importedBbl !== undefined ? balance.packagedBbl + packaging.importedBbl : null,
       packagingBrandIds: packaging.brandIds };
   },
 });
@@ -1058,6 +1075,22 @@ defineCommand({
     p_brewery: ctx.breweryId, p_from_occupancy: i.fromOccupancyId, p_to_vessel: i.toVesselId,
     p_volume_bbl: i.volumeBbl, p_loss_bbl: i.lossBbl ?? 0, p_request_id: execution.requestId,
     p_to_batch: i.toBatchId, p_on: i.transferredOn,
+  })),
+});
+
+defineCommand({
+  name: "record_cellar_loss",
+  description: "Record all beer remaining in an open source tank after a cellar transfer as loss and end only that occupancy, keeping the batch and its other tanks open. confirmInTankBbl must match its current positive volume, and no started packaging run may draw from it. With lostOn the loss and emptied tank are dated on that earlier brewery-local day",
+  compensation: "Cannot be undone; the tank stay never reopens, but reattribute_loss can reclassify its loss.",
+  input: z.object({
+    occupancyId: z.string().uuid(),
+    confirmInTankBbl: z.number().positive().describe("The exact bbl for this tank's occupancy_id in list_occupancies, not the batch total"),
+    lostOn: isoDate.optional().describe("The day the remaining beer was lost, when it was not today: not in the future, not before the tank held the beer, and not before a later reading, transfer, adjustment, addition, brew turn or packaged lot"),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_cellar_loss", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_request_id: execution.requestId, p_on: i.lostOn,
   })),
 });
 
