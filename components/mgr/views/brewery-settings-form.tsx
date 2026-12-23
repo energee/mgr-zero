@@ -34,7 +34,7 @@ export function BrewerySettingsFormView({ initial, labelVendors, onSave, busy = 
   );
   return <form noValidate onSubmit={(event) => { event.preventDefault(); if (!busy && !reason && event.currentTarget.checkValidity()) onSave?.(values); }}>
     <FieldSet className="min-w-0" disabled={busy}>
-      <FieldLegend><h2 className="font-heading text-xl font-semibold">Brewery details</h2></FieldLegend>
+      <FieldLegend><h3 className="font-semibold">Brewery details</h3></FieldLegend>
       <div className="grid gap-4 @min-[24rem]:grid-cols-2">
         {field("name", "Brewery name", "text", true)}
         <TimezonePicker id={`${id}-timezone`} label="Timezone" value={values.timezone} onChange={(timezone) => change("timezone", timezone)} />
