@@ -9,10 +9,10 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
-import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
+import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
+import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
 const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1)
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
@@ -310,7 +310,7 @@ defineCommand({
   roles: ["admin"],
   input: z.object({
     customerId: z.string().uuid(), shipToId: z.string().uuid(), pickedUpOn: isoDate, note: z.string().optional(),
-    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: z.number().int().min(0) })).min(1),
+    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: cents })).min(1),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_historical_order", {
     p_brewery: ctx.breweryId, p_customer: i.customerId, p_ship_to: i.shipToId, p_picked_up_on: i.pickedUpOn,
@@ -454,7 +454,7 @@ defineCommand({
   compensation: "Reverse with void_invoice_payment.",
   roles: [...salesRoles],
   input: z.object({
-    invoiceId: z.string().uuid(), amountCents: z.number().int().positive(), receivedOn: isoDate,
+    invoiceId: z.string().uuid(), amountCents: z.number().int().positive().max(PG_INT_MAX), receivedOn: isoDate,
     method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(200).optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_invoice_payment", {

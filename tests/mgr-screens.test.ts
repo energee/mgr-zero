@@ -115,7 +115,6 @@ import { toPackagingRunsViewProps } from "../lib/mgr/packaging-runs-view";
 import { toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
 import { toRoutesViewProps } from "../lib/mgr/routes-view";
 import { toWorkViewProps } from "../lib/mgr/work-view";
-import { toNewOrderViewProps } from "../lib/mgr/new-order-view";
 import { toPickViewProps } from "../lib/mgr/pick-view";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 import { toShortPickViewProps } from "../lib/mgr/short-pick-view";
@@ -868,7 +867,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("pins Work create commits and puts Depart after the saved route action", () => {
-    const order = markup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }));
+    const order = markup(createElement(NewOrderView, { model: newOrderDraft }));
     const po = markup(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
     for (const html of [order, po]) expect(html).toMatch(/data-pin="true"[\s\S]*>Save draft<\/button>/);
     const route = markup(createElement(RouteView, { model: routeAPlan }));
@@ -906,7 +905,7 @@ describe("Product views and shared controls", () => {
       markup(createElement(PickView, { model: toPickViewProps(orderPick) })),
       markup(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent })),
       markup(createElement(ReturnCreditView, { model: toReturnCreditViewProps(orderReturnCredit) })),
-      markup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) })),
+      markup(createElement(NewOrderView, { model: newOrderDraft })),
       markup(createElement(SchedulePackagingRunView, { model: schedulePackagingRun })),
     ]) expect(html).toContain('aria-label="Decrease ');
     for (const html of [
@@ -989,7 +988,7 @@ describe("Product views and shared controls", () => {
 
   it("uses calendar pickers with hidden native validation fields in operational forms", () => {
     for (const node of [
-      createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }),
+      createElement(NewOrderView, { model: newOrderDraft }),
       createElement(ScheduleBatchView, { model: scheduleBatchHazy }),
       createElement(SchedulePackagingRunView, { model: schedulePackagingRun }),
       createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }),

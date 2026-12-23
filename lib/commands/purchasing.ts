@@ -7,7 +7,7 @@ import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quanti
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
-import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
@@ -16,7 +16,6 @@ import { qboUnmappedFilter, unmappedInput } from "./qbo";
 import type { Database } from "@/lib/supabase/database";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
-const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
 // Purchase orders are the warehouse's: a brewer reads materials and vendors but
 // does not place or receive orders (Purchase orders / Receive PO screens).
 const PO_ROLES = ["admin", "warehouse"] as const;

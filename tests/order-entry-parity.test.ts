@@ -12,7 +12,6 @@ import { ShortPickView } from "@/components/mgr/views/short-pick";
 import { toPickViewProps } from "@/lib/mgr/pick-view";
 import { toShortPickViewProps } from "@/lib/mgr/short-pick-view";
 import { orderPick, orderShortPick } from "./fixtures/order-sheets";
-import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { newOrderDraft } from "./fixtures/orders";
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown> & { children?: ReactNode }>[] {
@@ -58,7 +57,7 @@ describe("shared order-entry controls", () => {
         customer: "c2", customers: [{ id: "c1", label: "Same name" }, { id: "c2", label: "Same name" }],
         shipTo: "s2", shipTos: [{ id: "s2", label: "Dock" }], source: "l1", sources: [{ id: "l1", label: "Cooler" }],
         requestedShip: "", po: "", skus: [{ id: "sku2", label: "Case" }],
-        lines: [{ name: "Case", skuId: "sku2", qty: "1.5", warning: false, skuError: "This SKU is unavailable" }],
+        lines: [{ name: "Case", skuId: "sku2", qty: "1.5", skuError: "This SKU is unavailable" }],
       }, controls: { shipTo: change, lineQty: (_index, value) => change(value) }, footer: null,
     }); }
     const markup = renderToStaticMarkup(createElement(Harness));
@@ -109,7 +108,7 @@ function invoke(node: ReactElement<Record<string, unknown>> | undefined, prop: s
 
 describe("staff order entry hierarchy", () => {
   it("starts with customer and beer, keeps fulfillment visible, and tucks references into a disclosure", () => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), customer: "", shipTo: "", po: "", note: "" };
+    const model = { ...newOrderDraft, customer: "", shipTo: "", po: "", note: "" };
     const html = renderToStaticMarkup(createElement(NewOrderView, { model }));
     expect(html).toContain("Choose a customer to see their ship-to addresses and priced beer.");
     expect(html.indexOf(">Customer<")).toBeLessThan(html.indexOf(">Beer<"));
@@ -120,15 +119,14 @@ describe("staff order entry hierarchy", () => {
   });
 
   it("opens optional references when the order already has one", () => {
-    const html = renderToStaticMarkup(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), po: "PO-572" } }));
+    const html = renderToStaticMarkup(createElement(NewOrderView, { model: { ...newOrderDraft, po: "PO-572" } }));
     expect(html).toMatch(/<details open=""><summary[^>]*>Customer PO and note/);
     expect(html).toContain("PO-572");
   });
 });
 
 describe("past Requested ship date (#1489)", () => {
-  const draft = toNewOrderViewProps(newOrderDraft);
-  const html = (requestedShip: string) => renderToStaticMarkup(createElement(NewOrderView, { model: { ...draft, requestedShip, today: "2026-10-23" } }));
+  const html = (requestedShip: string) => renderToStaticMarkup(createElement(NewOrderView, { model: { ...newOrderDraft, requestedShip, today: "2026-10-23" } }));
   it("warns before the brewery's today without blocking Save draft", () => {
     expect(html("2026-10-05")).toContain("This requested ship date is in the past for your brewery. You can still save the order.");
     expect(html("2026-10-23")).not.toContain("in the past");

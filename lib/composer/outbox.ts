@@ -2,6 +2,7 @@ import { z } from "zod";
 import { classifyCommandFailure } from "@/lib/commands/client";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, readingRecoveryActions } from "@/lib/composer/offline-policy";
+import { STAFF_ROLES } from "@/lib/mgr/enums";
 import { hasAnyRole } from "@/lib/mgr/roles";
 
 
@@ -17,7 +18,7 @@ export const OUTBOX_RETIREMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export const OUTBOX_QUARANTINE_KEY = "mgr-offline-outbox:quarantine";
 
-const staffRole = z.enum(["admin", "sales", "warehouse", "brewer", "taproom"]);
+const staffRole = z.enum(STAFF_ROLES);
 const scopeSchema = z.object({ actorId: z.string().uuid(), breweryId: z.string().uuid(), roles: z.array(staffRole).min(1).readonly() }).strict();
 const retirementSchema = z.object({ retiredAt: z.number().int().nonnegative() }).strict();
 const attemptSchema = z.object({

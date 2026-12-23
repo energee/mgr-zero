@@ -29,7 +29,6 @@ import { taproomVariance } from "./fixtures/taproom";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { schedulePackagingRun } from "./fixtures/packaging";
 import { cellarTransferPils } from "./fixtures/production";
-import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { toPriceGroupViewProps } from "@/lib/mgr/price-group-view";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
 import { CUSTOMER_ALIAS_HELP, toCustomerViewProps } from "@/lib/mgr/customer-view";
@@ -41,7 +40,7 @@ const text = (node: ReactNode) => renderToStaticMarkup(createElement("div", null
 
 describe("standing help removed where a field error already names the limit (#1518)", () => {
   it("New order and Edit draft no longer quote the quantity ceiling", () => {
-    const newOrder = text(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }));
+    const newOrder = text(createElement(NewOrderView, { model: newOrderDraft }));
     expect(newOrder).not.toContain("9,999,999,999.99");
     expect(newOrder).toContain("Order number is assigned when you save the draft.");
     const draft = text(createElement(EditDraftOrderView, { model: editDraftOrder }));
