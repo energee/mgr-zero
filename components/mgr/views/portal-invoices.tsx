@@ -1,18 +1,8 @@
-// Portal invoice history links each invoice by number and unpaid invoices by total too.
+// Portal invoice history: every live row is one link to its invoice.
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
-import Link from "next/link";
 import { Fragment } from "react";
-import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { E } from "@/components/mgr/e";
 import type { PortalInvoicesViewModel } from "@/lib/mgr/portal-invoices-view";
-
-/** A live row opens its invoice as Order history opens orders: an unpaid row's number and
- *  total are links, and any other row is one link with its total beside its status. */
-function liveRow(row: PortalInvoicesViewModel["rows"][number]) {
-  if (!row.unpaid) return E.nav(row.title, `${row.detail} · ${row.total}`, row.tone, undefined, row.href);
-  const title = <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className="underline underline-offset-4">{row.title}</Link>;
-  return E.row(title, row.detail, E.act(row.total, "info", row.href), row.tone);
-}
 
 export function PortalInvoicesView({
   model,
@@ -21,7 +11,7 @@ export function PortalInvoicesView({
 }: {
   pagination?: HistoryNavigationProps;
   model: PortalInvoicesViewModel;
-  /** Live list: every row opens its invoice; an unpaid row's total is a link too. */
+  /** Live list: every row opens its invoice. */
   linkRows?: boolean;
 }) {
   return (
@@ -31,7 +21,7 @@ export function PortalInvoicesView({
         ? E.blank((pagination?.currentPage ?? 1) > 1 ? { title: "No invoices on this page" } : model.empty)
         : model.rows.map((row) => (
           <Fragment key={row.key}>
-            {linkRows ? liveRow(row) : E.row(row.title, row.unpaid ? `${row.detail} · ${row.total}` : row.detail, row.unpaid ? E.act("Pay", "info") : row.total, row.tone)}
+            {E.nav(row.title, `${row.detail} · ${row.total}`, row.tone, undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}
       <HistoryNavigation {...pagination} />

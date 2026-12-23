@@ -32,7 +32,7 @@ export function PortalFulfillmentView({ locations, currentId, onSave, busy = fal
     void onSave?.(next).then(ok => { if (!ok) setLocationId(previous); });
   };
   return <FieldSet className="min-w-0">
-    <FieldLegend><h2 className="font-heading text-xl font-semibold">Wholesale fulfillment</h2></FieldLegend>
+    <FieldLegend><h3 className="font-semibold">Wholesale fulfillment</h3></FieldLegend>
     {E.pick("Portal fulfillment warehouse", locationId, [{ value: "", label: "Choose warehouse", disabled: true }, ...locations.map(location => ({ value: location.id, label: location.name }))], { id: "portal-warehouse", required: true, disabled: busy || !locations.length, onChange: pick, empty })}
     {!locationId && E.info(portalFulfillmentWorkflow(null).recovery)}
     <CommandFormMessage error={error} />

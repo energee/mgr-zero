@@ -68,11 +68,14 @@ export function skuCreateCommand(fields: { brandId: string; formatId: string; na
   return { name: "create_sku", input: { brandId: fields.brandId, formatId: fields.formatId, name: fields.name || undefined, upc: fields.upc || undefined, kegPoolId: fields.kegPoolId }, valid: Boolean(fields.formatId) };
 }
 
+/** The smallest batch share (0.01%) that skus.batch_share, a numeric(5,4), stores above zero. */
+export const BATCH_SHARE_MIN = 0.0001;
+
 /** Why a batch package share percent is out of range, or undefined; blank clears the share. */
 export function batchShareError(percent: string): string | undefined {
   if (percent.trim() === "") return undefined;
-  const share = Number(percent);
-  return share > 0 && share <= 100 ? undefined : "Enter a share above 0% and at most 100%, or clear it.";
+  const share = Number(percent) / 100;
+  return share >= BATCH_SHARE_MIN && share <= 1 ? undefined : "Enter a share from 0.01% to 100%, or clear it.";
 }
 
 /** An edit saves one command; `reason` (submitReason) withholds Save SKU while the UPC or share is invalid.
@@ -88,22 +91,27 @@ export function skuUpdateCommand(fields: { skuId: string; active: boolean; upc: 
     },
     reason: submitReason([
       ...(upcError(fields.upc) ? [UPC_NEED] : []),
-      ...(batchShareError(fields.batchSharePercent) ? ["a batch package share above 0% and at most 100%"] : []),
+      ...(batchShareError(fields.batchSharePercent) ? ["a batch package share from 0.01% to 100%"] : []),
     ]),
   };
 }
 
 export const pourSkuName = (name: string, ounces: string) => name.trim() || `${Number(ounces)} oz pour`;
 
-/** What is wrong with a typed serving size, or undefined. It keeps the table's
- *  bounds (more than 0, under 1000 oz) as stored: numeric(12,4) rounds to four
- *  decimals, so 0.00004 stores as 0 and 999.99995 as 1000, and both are refused. */
+/** What is wrong with a typed serving size, or undefined. */
 export function pourOuncesError(value: string): string | undefined {
   const notation = numberNotationError(value);
   if (notation) return notation;
   if (!isNumber(value)) return "Enter a serving size in ounces.";
-  if (Number(value) <= 0) return "Enter a serving size above 0 oz.";
-  const ticks = toTicks(Number(value));
+  return ouncesRangeError(Number(value));
+}
+
+/** Why a serving size is out of range, for the Pour form and upsert_format. It keeps the
+ *  table's bounds (more than 0, under 1000 oz) as stored: numeric(12,4) rounds to four
+ *  decimals, so 0.00004 stores as 0 and 999.99995 as 1000, and both are refused. */
+export function ouncesRangeError(ounces: number): string | undefined {
+  if (ounces <= 0) return "Enter a serving size above 0 oz.";
+  const ticks = toTicks(ounces);
   if (ticks <= 0) return "Enter at least 0.0001 oz: serving sizes are stored to four decimal places.";
   if (ticks >= toTicks(1000)) return "Enter a serving size under 1000 oz.";
 }

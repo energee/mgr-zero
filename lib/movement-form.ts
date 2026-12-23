@@ -11,11 +11,7 @@ import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-in
 
 /** The staff-facing movement kinds, in the staff guide's order. sale_removal and
  *  taproom_transfer come from order flows, so they are not entered here. */
-export const MOVEMENT_TYPES = [
-  "opening_balance", "production_in", "adjustment", "depletion",
-  "destruction", "loss", "sample", "festival_removal", "return_in",
-] as const;
-export type MovementType = (typeof MOVEMENT_TYPES)[number];
+export const MOVEMENT_TYPES = movementInput.shape.type.options;
 /** The kind options both lists show, index-aligned with MOVEMENT_TYPES. */
 export const MOVEMENT_KIND_LABELS = MOVEMENT_TYPES.map(sentenceCase);
 

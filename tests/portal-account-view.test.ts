@@ -22,7 +22,7 @@ describe("Account view", () => {
       ["Main ship-to", "Phoenixville, PA"],
       ["Dock ship-to", "Royersford, PA"],
     ]);
-    expect(model.membership).toEqual({ title: "You · buyer", detail: "this login", trailing: "active" });
+    expect(model.membership).toEqual({ title: "You · buyer", detail: "This login", trailing: "Active" });
     expect(model.deposits).toEqual([{
       key: "½ bbl",
       title: "Keg deposits held",

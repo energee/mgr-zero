@@ -221,7 +221,7 @@ function orderSummary(
     return {
       rows: [{ label: "Keg deposits and fees", value: "Not finalized until submission" }],
       total: { label: "Items estimate", value: items },
-      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees follow the sale channel until then.",
+      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees are the sale channel's fees when the draft was last saved.",
     };
   }
   if (!deposits || lines.some((l) => l.one_way_fee_cents === undefined)) {
