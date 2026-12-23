@@ -163,8 +163,8 @@ a gap to close, not a convention to trust.
    downstream reports preserve the original classification. Compound writes own
    their compensation — a shipped order is corrected through the
    return/credit-memo command, never by reversing one movement.
-   `bbl` is computed by trigger from `qty * sku.bbl_per_unit`; callers never
-   supply it. *Enforced by:* grants and trigger in `supabase/migrations/`,
+   `bbl` is computed by trigger from `qty * formats.bbl_per_unit` for the SKU's
+   format; callers never supply it. *Enforced by:* grants and trigger in `supabase/migrations/`,
    proven by `tests/rls-ledger.test.ts`.
 3. **Every tenant table carries `brewery_id` with RLS.** Access derives from
    `brewery_users` / `customer_users` via `my_brewery_ids()`, `is_staff_of()`,
