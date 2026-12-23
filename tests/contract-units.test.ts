@@ -3,7 +3,7 @@
 // the material's purchase unit, never its base unit. #1494: an end date
 // before the start date is refused in the sheet and by the command.
 import { describe, expect, it } from "vitest";
-import { contractBalanceFields, contractDateError, contractSubmitReason, initialContractVendor } from "../lib/mgr/contract-view";
+import { contractBalanceFields, contractDateError, contractMaterialOptions, contractSubmitReason, initialContractVendor } from "../lib/mgr/contract-view";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -21,6 +21,24 @@ describe("contract balance labels (#465)", () => {
     expect(contractBalanceFields({ qty_received: 3, qty_on_order: 0, qty_available: 7 })).toEqual({
       received: "3 · read-only", onOrder: "0 · read-only", available: "7",
     });
+  });
+});
+
+describe("contract material choices", () => {
+  const active = [{ id: "a", name: "Pale malt" }];
+  const saved = { material_id: "b", material_name: "Roast malt" };
+
+  it("keeps the inactive selection on its own contract, not on new contracts", () => {
+    expect(contractMaterialOptions(saved, active)).toEqual([
+      { id: "a", label: "Pale malt" }, { id: "b", label: "Roast malt · inactive" },
+    ]);
+    expect(contractMaterialOptions(undefined, active)).toEqual([{ id: "a", label: "Pale malt" }]);
+    expect(contractMaterialOptions(saved, [])).toEqual([{ id: "b", label: "Roast malt · inactive" }]);
+  });
+
+  it("does not duplicate or mark an active selection inactive", () => {
+    expect(contractMaterialOptions({ material_id: "a", material_name: "Pale malt" }, active))
+      .toEqual([{ id: "a", label: "Pale malt" }]);
   });
 });
 

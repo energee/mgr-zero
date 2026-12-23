@@ -18,6 +18,17 @@ export type ContractViewModel = {
   contractNo: string;
 };
 
+export function contractMaterialOptions(
+  contract: { material_id: string; material_name: string | null } | undefined,
+  active: readonly { id: string; name: string }[],
+): ContractViewModel["materialOptions"] {
+  const options = active.map(({ id, name }) => ({ id, label: name }));
+  if (contract?.material_name && !active.some(m => m.id === contract.material_id)) {
+    options.push({ id: contract.material_id, label: `${contract.material_name} · inactive` });
+  }
+  return options;
+}
+
 /** Keep an existing contract's vendor; a new contract can choose the sole available vendor. */
 export function initialContractVendor(contract: { vendor_id: string } | undefined, vendors: readonly { id: string }[]): string {
   if (contract) return contract.vendor_id;

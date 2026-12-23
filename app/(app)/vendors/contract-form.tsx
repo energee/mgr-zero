@@ -12,7 +12,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { ContractView } from "@/components/mgr/views/contract";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { contractBalanceFields, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
+import { contractBalanceFields, contractMaterialOptions, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
 import { dollarsInput, toCents } from "@/lib/mgr/money";
 export type Contract = {
   id: string; vendor_id: string; material_id: string; contract_no: string | null; unit_cost_cents: number | null;
@@ -45,15 +45,11 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
     target: contract?.id,
   });
   const trigger = contract ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm" variant="outline">Add contract</Button>;
-  const materialOptions = materials.map(({ id, name }) => ({ id, label: name }));
-  if (contract?.material_name && !materials.some(m => m.id === contract.material_id)) {
-    materialOptions.push({ id: contract.material_id, label: `${contract.material_name} · inactive` });
-  }
   const model = {
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
     materialId,
-    materialOptions,
+    materialOptions: contractMaterialOptions(contract, materials),
     quantity: qty,
     ...contractBalanceFields(contract),
     starts: startsOn,
