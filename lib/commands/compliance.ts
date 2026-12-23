@@ -194,7 +194,7 @@ const positiveBblNumber = z.number().finite().positive()
 const exactPositiveBbl = z.union([positiveBblText, positiveBblNumber]);
 
 defineQuery({
-  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); nothing is stored; refused for a period that starts before the books opened",
+  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
   roles: [...ROLES], input: period,
   handler: (ctx, i) => unwrap(ctx.db.rpc("generate_compliance_report", { p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd })) as Promise<Report>,
 });

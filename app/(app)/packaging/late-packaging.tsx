@@ -1,3 +1,7 @@
+// app/(app)/packaging/late-packaging.tsx — the ended tank stays that can still
+// take packages (list_late_packaging_sources), one form each. Packaging shows every
+// released tank awaiting counts; a batch page adds its own recoverable losses.
+// Draws nothing for a role that cannot record them, or with nothing to record.
 import { E } from "@/components/mgr/e";
 import { canRun, type Ctx } from "@/lib/commands/registry";
 import { runPageQuery } from "@/lib/mgr/page-query";

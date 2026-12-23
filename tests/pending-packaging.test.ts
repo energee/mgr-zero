@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, seedMovement, sql, staffSession } from "./helpers";
 import { closeWithConfirmedMaterials } from "./packaging-fixture";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
+import type { Report } from "@/lib/commands/compliance";
 import "@/lib/commands/all";
 
 let breweryId: string;
@@ -264,6 +265,22 @@ describe("pending packaging dates and filing serialization", () => {
       await expect(runCommand("file_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd }, owner)).rejects.toThrow(/packaging.*pending|reconcil/i);
     }
     await expect(runCommand("file_compliance_report", { jurisdiction: "TTB", periodStart: "2026-08-01", periodEnd: "2026-08-31" }, owner)).resolves.toMatchObject({ period_end: "2026-08-31" });
+  });
+
+  it("names the unreconciled barrels in every report that will refuse to file, until they are resolved", async () => {
+    const source = await brew();
+    const report = (periodStart: string, periodEnd: string) => runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd }, owner) as Promise<Report>;
+    expect(await report("2026-09-01", "2026-09-30")).toMatchObject({ warnings: [], figures: { inProcess: 10, balances: true } });
+    await release(source);
+    for (const [start, end] of [["2026-09-01", "2026-09-30"], ["2026-10-01", "2026-10-31"]]) {
+      expect(await report(start, end)).toMatchObject({
+        warnings: [expect.stringMatching(/^Pending FV .* was emptied on 2026-09-03 with 10 bbl awaiting packaging counts\./)],
+        figures: { inProcess: 0, balances: false },
+      });
+    }
+    expect(await report("2026-08-01", "2026-08-31")).toMatchObject({ warnings: [], figures: { balances: true } });
+    await runCommand("resolve_pending_packaging", { occupancyId: source.occupancyId, emptiedOn: "2026-09-03", confirmInTankBbl: 10, emptyTankAction: "loss", reason: "All lost" }, brewer);
+    expect(await report("2026-09-01", "2026-09-30")).toMatchObject({ warnings: [], figures: { balances: true, cellarRemovals: { loss: 10 } } });
   });
 
   it("refuses an already filed period without claiming the release request", async () => {

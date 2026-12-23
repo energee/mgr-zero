@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latePackagingConfirmationReason, latePackagingDraft } from "../lib/mgr/late-packaging-form";
+import { keepsMaterialEdits, latePackagingConfirmationReason, latePackagingDraft } from "../lib/mgr/late-packaging-form";
 import type { LatePackagingSource } from "../lib/mgr/late-packaging";
 import type { ScheduleRunData } from "../lib/mgr/schedule-packaging-run-view";
 
@@ -28,6 +28,22 @@ describe("late packaging confirmation", () => {
 });
 
 describe("late packaging draft", () => {
+  it("uses the batch's own brand even when the form opened before it was set", () => {
+    const unset = { ...draft, brandId: "" };
+    expect(latePackagingDraft({ ...source, brandId: null }, unset, skus).reason).toContain("a brand");
+    expect(latePackagingDraft(source, unset, skus)).toMatchObject({ reason: null, input: { brandId: "brand", outputs: [{ skuId: "keg", qtyActual: 4 }] } });
+  });
+
+  it("keeps material edits across a date change but not a brand, count or material plan change", () => {
+    const { input } = latePackagingDraft(source, draft, skus);
+    const previous = { input, plan: { revision: "r1" } };
+    expect(keepsMaterialEdits(previous, { ...input, packagedOn: "2026-12-05" }, "r1")).toBe(true);
+    expect(keepsMaterialEdits(null, input, "r1")).toBe(false);
+    expect(keepsMaterialEdits(previous, input, "r2")).toBe(false);
+    expect(keepsMaterialEdits(previous, { ...input, brandId: "other" }, "r1")).toBe(false);
+    expect(keepsMaterialEdits(previous, { ...input, outputs: [{ skuId: "keg", qtyActual: 8 }] }, "r1")).toBe(false);
+  });
+
   it("omits unused package formats but retains an exact full-source output", () => {
     const result = latePackagingDraft(source, draft, skus);
     expect(result.reason).toBeNull();

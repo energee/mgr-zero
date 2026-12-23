@@ -9,7 +9,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
-import { complianceWarning, filingState, FULLY_ALLOCATED_LOSS, lossFullyAllocated, reportFilingReason } from "./reporting-workflow";
+import { complianceWarning, filingState, fullyAllocatedReason, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -109,7 +109,7 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
         Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
         `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
       ].filter(Boolean).join(" · "),
-      reason: lossFullyAllocated(loss) ? FULLY_ALLOCATED_LOSS : undefined,
+      reason: fullyAllocatedReason(loss),
       allocations: loss.allocations.map((allocation) => ({
         key: allocation.id,
         title: sentenceCase(allocation.classification),

@@ -215,6 +215,41 @@ it("only restores a reviewed source loss; reclassification invalidates the previ
   expect(await runCommand("get_batch_completion_preview", { batchId: fv.batchId }, brewer)).toMatchObject({ packagedBbl: 1, attributedBbl: 1, residualBbl: 8 });
 });
 
+it("offers a tank loss once and leaves its unstarted plans alone", async () => {
+  const fv = await brew(10);
+  const plans: string[] = [];
+  for (const count of [4, 6]) {
+    plans.push((await runCommand("schedule_packaging_run", {
+      brandId: fv.brandId, occupancyId: fv.occupancyId, plannedOn: packagedOn, outputs: [{ skuId: fv.skuId, qtyPlanned: count }],
+    }, brewer) as { id: string }).id);
+  }
+  await runCommand("record_cellar_transfer", { fromOccupancyId: fv.occupancyId, toVesselId: await vessel(), volumeBbl: 8, transferredOn: "2026-09-02" }, brewer);
+  const { adjustmentId } = await runCommand("record_cellar_loss", { occupancyId: fv.occupancyId, confirmInTankBbl: 2, lostOn: packagedOn }, brewer) as { adjustmentId: string };
+  expect(await runCommand("list_late_packaging_sources", { batchId: fv.batchId }, brewer))
+    .toEqual([expect.objectContaining({ kind: "transfer", lossId: adjustmentId, availableBbl: 2, runId: null, runNo: null })]);
+  const { submit } = await review(input(fv, 4, adjustmentId));
+  const { runId } = await runCommand("record_late_packaging", submit, brewer) as { runId: string };
+  expect(plans).not.toContain(runId);
+  expect(stock(fv)).toBe(4);
+  expect(balance(fv)).toBe(0);
+  for (const plan of plans) {
+    expect(await runCommand("get_packaging_run", { runId: plan }, brewer)).toMatchObject({ run: { started_at: null, closed_at: null, cancelled_at: null } });
+  }
+});
+
+it("does not offer the rounding remainder of a fully packaged batch", async () => {
+  const beer = await brew(4.667, undefined, "2026-09-01", 0.16666667);
+  const runId = await start(beer, 28);
+  await closeWithConfirmedMaterials({ runId, ...bin, lotCode: crypto.randomUUID(), packagedOn, bblDrawn: 4.667, outputs: input(beer, 28).outputs }, brewer);
+  expect(await complete(beer, 0)).toMatchObject({ residualBbl: 0.00033324, adjustmentId: null });
+  expect(await runCommand("list_late_packaging_sources", { batchId: beer.batchId }, brewer)).toEqual([]);
+});
+
+it("checks recovered losses only when a stay's dates or batch change, not on every tank write", () => {
+  expect(sql("select pg_get_triggerdef(oid) from pg_trigger where tgname='vessel_occupancies_completion_graph'", true)[0])
+    .toMatch(/UPDATE OF batch_id, started_at, ended_at ON/);
+});
+
 it("refuses wrong brands, fractional kegs, release date mismatches, and a filing after review", async () => {
   const beer = await brew(5);
   const { adjustmentId } = await complete(beer, 5);

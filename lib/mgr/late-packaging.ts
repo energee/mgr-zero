@@ -1,3 +1,6 @@
+// lib/mgr/late-packaging.ts — shapes of the late packaging reads: a tank stay that
+// can still take packages (list_late_packaging_sources) and its reviewed plan
+// (get_late_packaging_plan).
 import type { PackagingClosePlan } from "./packaging-actuals";
 
 export type LatePackagingSource = {

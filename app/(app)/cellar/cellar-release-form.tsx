@@ -1,3 +1,6 @@
+// app/(app)/cellar/cellar-release-form.tsx — Emptied — packaging pending: ends a
+// tank stay on the day it emptied (release_tank_for_packaging), so the tank can be
+// reused before its packages are counted. Opened from the Transfer menu.
 "use client";
 
 import Link from "next/link";

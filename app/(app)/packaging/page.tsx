@@ -12,6 +12,7 @@
 // Repack's parents come from list_repack_parents: each composed SKU with the
 // child it breaks into, so the sheet derives the outbound leg. With none, its
 // Break note links Catalog only for a user who may set a format's contents.
+// LatePackaging lists released tanks still awaiting their package counts.
 // Labels lists each canning date's labels from list_label_needs, read only for a
 // member who may run it; Create label order is label-order-button.tsx →
 // draft_label_order, on a row only for a member who may run that (toLabelRows).

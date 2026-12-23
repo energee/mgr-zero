@@ -1,0 +1,66 @@
+// What the run and batch pages offer once a tank is emptied, by role: the
+// reconciliation link, and Complete batch when no tank is left to hold it.
+import { isValidElement, type ReactNode } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+import type * as ContextModule from "@/lib/commands/context";
+import type * as RegistryModule from "@/lib/commands/registry";
+
+const state = vi.hoisted(() => ({ roles: ["admin"], answers: {} as Record<string, unknown> }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
+vi.mock("@/lib/commands/context", async (original) => ({
+  ...await original<typeof ContextModule>(), buildContext: async () => ({ roles: state.roles }),
+}));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string) => state.answers[name] ?? [] }));
+vi.mock("@/lib/commands/registry", async (original) => ({
+  ...await original<typeof RegistryModule>(), breweryToday: async () => "2026-12-23",
+}));
+
+import BatchPage from "@/app/(app)/batches/[id]/page";
+import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
+import RunPage from "@/app/(app)/packaging/[id]/page";
+
+const id = "11111111-1111-4111-8111-111111111111";
+beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
+
+/** Every element drawn by a page or handed on in a prop, without rendering its client forms. */
+function elements(node: ReactNode): { type: unknown; props: Record<string, ReactNode> }[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Record<string, ReactNode>>(node)) return [];
+  return [{ type: node.type, props: node.props }, ...Object.values(node.props).flatMap(elements)];
+}
+
+it.each([
+  ["brewer", "/packaging#pending-reconciliation"],
+  ["warehouse", "/packaging"],
+])("sends a %s back from a pending run to a section they can see", async (role, href) => {
+  state.roles = [role];
+  state.answers.get_packaging_run = { run: { id, run_no: 7, packaging_pending: true }, outputs: [], lot: null };
+  const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
+  expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
+});
+
+function openBatch(batch: object, occupancy: object | null) {
+  state.answers = {
+    get_brew_day: {
+      batch: { id, batch_no: 12, brand_name: "Pils", intended_brand_id: "brand", recipe_version_id: null, planned_on: "2026-12-01", planned_bbl: 10,
+        brewed_on: "2026-12-01", closed_at: null, cancelled_at: null, note: null, ...batch },
+      occupancy, startedFrom: null, writeOffBbl: null, packagedBbl: null, packagingBrandIds: [], lossHistory: null,
+    },
+    get_brew_day_plan: { batch: { planned_vessel_id: null }, plan: { version: null, materials: [], ingredients: [] }, sources: [], pulls: [] },
+    get_brew_record: { records: [] },
+  };
+  return BatchPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) });
+}
+const completions = (page: ReactNode) => elements(page).filter(element => element.type === BatchCompletionForm).map(element => element.props.batches);
+
+it("offers Complete batch on an open batch with no tank left", async () => {
+  expect(completions(await openBatch({}, null))).toEqual([[{ id, label: "B-0012 · Pils" }]]);
+});
+
+it("offers it once while a tank holds beer, and never after completion or to a role that cannot complete", async () => {
+  // An occupied tank's own actions (OccupancyActions) already carry it.
+  expect(completions(await openBatch({}, { id: "stay", vessel_id: "tank", initial_bbl: 10, started_at: "2026-12-01", vessel_name: "FV1" }))).toEqual([]);
+  expect(completions(await openBatch({ closed_at: "2026-12-10T00:00:00Z" }, null))).toEqual([]);
+  state.roles = ["warehouse"];
+  expect(completions(await openBatch({}, null))).toEqual([]);
+});

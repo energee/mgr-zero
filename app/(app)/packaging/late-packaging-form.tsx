@@ -1,3 +1,8 @@
+// app/(app)/packaging/late-packaging-form.tsx — one ended tank stay's packaging
+// form: Reconcile packaging for a released tank, or Record additional packaging
+// against a recorded loss. Counts are reviewed (get_late_packaging_plan) before
+// record_late_packaging saves them; a release with no packages goes to
+// resolve_pending_packaging. Draft rules live in lib/mgr/late-packaging-form.ts.
 "use client";
 
 import { useRef, useState } from "react";
@@ -14,7 +19,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { formatDate } from "@/lib/date-format";
 import { batchLabel, runNo } from "@/lib/mgr/doc-no";
 import { finishedGoodsStart, onlyBinIn, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
-import { latePackagingConfirmationReason, latePackagingDraft } from "@/lib/mgr/late-packaging-form";
+import { keepsMaterialEdits, latePackagingConfirmationReason, latePackagingDraft, type LatePackagingInput } from "@/lib/mgr/late-packaging-form";
 import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { emptyPackagingActual, packagingActualPayload, patchActual, removeActual, suggestedPackagingActuals, type PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
 import { packageQtyError, type ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
@@ -32,17 +37,17 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState({ brandId: source.brandId ?? "", packagedOn: source.endedOn, lotCode: "", bestBy: "", reason: "", ...finishedGoodsStart(locations, bins) });
   const [qty, setQty] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<{ inputKey: string; plan: LatePackagingPlan } | null>(null);
+  const [preview, setPreview] = useState<{ input: LatePackagingInput; plan: LatePackagingPlan } | null>(null);
   const [actuals, setActuals] = useState<PackagingActualDraft[]>([]);
   const [reviewed, setReviewed] = useState(false);
   const [confirmAdjustment, setConfirmAdjustment] = useState(false);
   const [outcome, setOutcome] = useState("packaged");
   const [reviewing, setReviewing] = useState(false);
   const inFlight = useRef(false);
-  const selectedSkus = skus.filter(sku => sku.brand_id === fields.brandId);
   const draft = latePackagingDraft(source, { ...fields, qty }, skus);
-  const inputKey = JSON.stringify(draft.input);
-  const plan = preview?.inputKey === inputKey ? preview.plan : null;
+  const { brandId } = draft.input;
+  const selectedSkus = skus.filter(sku => sku.brand_id === brandId);
+  const plan = preview && JSON.stringify(preview.input) === JSON.stringify(draft.input) ? preview.plan : null;
   const retry = action.pending?.name === "record_late_packaging" || action.pending?.name === "resolve_pending_packaging";
   const frozen = action.busy || action.blocked || reviewing;
   const title = source.kind === "pending" ? "Reconcile packaging" : "Record additional packaging";
@@ -83,9 +88,8 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
     action.setError(null);
     try {
       const current = await command(breweryId, "get_late_packaging_plan", draft.input, undefined, context) as LatePackagingPlan;
-      setPreview({ inputKey, plan: current });
-      // Manual edits belong only to this brand, package mix and material plan.
-      if (!plan || current.revision !== plan.revision) setActuals(suggestedPackagingActuals(current));
+      setPreview({ input: draft.input, plan: current });
+      if (!keepsMaterialEdits(preview, draft.input, current.revision)) setActuals(suggestedPackagingActuals(current));
       if (!save || !plan || current.reviewKey !== plan.reviewKey) {
         setReviewed(false);
         setConfirmAdjustment(false);
@@ -156,7 +160,7 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
           </> : <>
           {source.runId && source.runNo !== null ? E.info(`Reconciliation will close ${runNo(source.runNo)} using these actual package counts.`) : null}
           {E.info("Use a new lot code. Only these new packages enter stock. Check counts before saving: these outputs cannot be replaced. Changing the brand or counts resets material suggestions on review.")}
-          {E.pick("Brand", fields.brandId, brands.map(brand => ({ value: brand.id, label: brand.name })), { disabled: frozen || !!source.brandId, required: true, onChange: brandId => { setFields(previous => ({ ...previous, brandId })); invalidateReview(); } })}
+          {E.pick("Brand", brandId, brands.map(brand => ({ value: brand.id, label: brand.name })), { disabled: frozen || !!source.brandId, required: true, onChange: brandId => { setFields(previous => ({ ...previous, brandId })); invalidateReview(); } })}
           {E.ttl("Actual packages")}
           {!selectedSkus.length ? E.info("No packages for this brand. An admin or sales member can add packages in Catalog.") : selectedSkus.map(sku => <div key={sku.id}>{E.row(sku.name, sku.formats?.package_type === "keg" ? "Whole kegs" : "Package units",
             E.edit(`Actual units · ${sku.name}`, qty[sku.id] ?? "", "number", undefined, {
