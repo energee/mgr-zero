@@ -106,6 +106,8 @@ describe("row deletes go through the confirm sheet", () => {
       ["locations/bin-form.tsx", "bin.name"], ["settings/channels/channel-form.tsx", "channel.name"], ["vendors/vendor-form.tsx", "vendor.name"],
       ["materials/material-form.tsx", "material.name"], ["kegs/pool-form.tsx", "pool.name"],
     ]) expect(source(`app/(app)/${path}`)).toContain(`editTrigger(${name})`);
+    expect(source("app/(app)/customers/ship-to-form.tsx")).toContain("shipTo?.label)");
+    expect(source("app/(app)/pricing/barcode-form.tsx")).toContain("editTrigger(`UPC · ${format}`)");
     // The inline price field is named group · format on channel; its visible text is only the amount.
     expect(source("app/(app)/pricing/price-cell-form.tsx")).toMatch(/label=\{`\$\{groupName\} · \$\{formatName\} on \$\{channelName\}`\}/);
     expect(source("components/mgr/views/price-groups.tsx")).toMatch(/<InputGroupInput aria-label=\{label\}/);
