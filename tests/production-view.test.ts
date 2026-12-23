@@ -127,7 +127,7 @@ describe("vessels are admin-managed", () => {
   it("Batches has no vessel setup: tanks are added and edited from Cellar", () => {
     const markup = htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesBrewer) }));
     expect(markup).toMatch(/data-variant="default"[^>]*>New batch</);
-    for (const gone of ["Vessel setup", ">Vessels<", "New vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
+    for (const gone of ["Vessel setup", ">Vessels<", "Add vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
     expect(src("app/(app)/batches/page.tsx")).not.toContain("list_vessels");
   });
 });

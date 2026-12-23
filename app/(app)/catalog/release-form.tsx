@@ -13,7 +13,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from 
 import { EditReleaseView, ReleaseView } from "@/components/mgr/views/release";
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-form";
-import { bbl, releaseCommand, updateReleaseCommand, type ReleaseForm as Form, type ReleaseRow } from "@/lib/mgr/release-view";
+import { bbl, releaseCommand, releaseRowView, updateReleaseCommand, type ReleaseForm as Form, type ReleaseRow } from "@/lib/mgr/release-view";
 
 /** `forms` are the sources to choose from (batchReleaseForms gives one, skuReleaseForms several); the first is the default.
  *  The trigger reads `triggerLabel`: Release on a Brand page SKU row, Release for ordering on Planning and Batches. */
@@ -53,7 +53,7 @@ export function EditReleaseForm({ release }: { release: ReleaseRow }) {
   const command = updateReleaseCommand(release, qty, ordersCloseOn, wholesaleBbl);
   const sheet = useCommandForm(command.name, { build: () => command.input, reset });
   return (
-    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={editTrigger(`release of ${release.sku_name}`)}>
+    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={editTrigger(`${releaseRowView(release).title} · ${release.sku_name}`)}>
       <form onSubmit={(event) => { if (command.reason) { event.preventDefault(); return; } void sheet.submit(event); }} className="flex flex-col gap-4">
         <EditReleaseView qty={qty} ordersCloseOn={ordersCloseOn} confirmed={release.confirmed}
           pool={wholesaleBbl === undefined ? undefined : { wholesaleBbl, plannedBbl: release.planned_bbl }}

@@ -21,7 +21,8 @@ export type Contract = {
 };
 type Option = { id: string; name: string };
 
-export function ContractForm({ contract, vendors, materials }: { contract?: Contract; vendors: Option[]; materials: Option[] }) {
+/** `rowTitle` is the contract row's own title, which names its Edit. */
+export function ContractForm({ contract, rowTitle, vendors, materials }: { contract?: Contract; rowTitle?: string; vendors: Option[]; materials: Option[] }) {
   const initialCost = dollarsInput(contract?.unit_cost_cents);
   const initialVendorId = initialContractVendor(contract, vendors);
   const [vendorId, setVendorId] = useState(initialVendorId);
@@ -67,7 +68,7 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
   };
 
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "Add contract"} trigger={sheetTrigger(!!contract, "Add contract", contract && `contract ${contract.contract_no || contract.material_name}`)}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "Add contract"} trigger={sheetTrigger(!!contract, "Add contract", rowTitle && `contract ${rowTitle}`)}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">
         <ContractView
           model={model}

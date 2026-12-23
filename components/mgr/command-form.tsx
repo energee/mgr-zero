@@ -180,7 +180,7 @@ export function CommandForm({
 export const asTrigger = (node: React.ReactNode) =>
   isValidElement(node) && node.type === Button ? node : <button type="button" className="block w-full text-left">{node}</button>;
 
-/** A row's Edit, the same ghost button in every list. `name` is the row's
+/** The Edit of a row whose form opens in a CommandForm. `name` is the row's
  *  label, so a list of Edit buttons reads "Edit CA license" to assistive tech. */
 export const editTrigger = (name?: string) =>
   <Button variant="ghost" size="sm" aria-label={name ? `Edit ${name}` : undefined}>Edit</Button>;
