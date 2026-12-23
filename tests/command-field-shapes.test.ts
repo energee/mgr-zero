@@ -52,7 +52,7 @@ describe("field shapes are validated (#491)", () => {
   });
 
   it.each([
-    ["upsert_customer", "state"], ["upsert_ship_to", "state"], ["upsert_brewery_state_license", "state"], ["upsert_state_registration", "state"],
+    ["upsert_customer", "state"], ["upsert_ship_to", "state"], ["upsert_brewery_state_license", "state"], ["upsert_state_registration", "state"], ["record_movement", "destState"],
   ])("%s rejects a two-letter code that is not a US state, accepts a real one", (command, field) => {
     expect(fieldRejects(command, field, "ZZ")).toBe(true);
     expect(fieldRejects(command, field, "OR")).toBe(false);

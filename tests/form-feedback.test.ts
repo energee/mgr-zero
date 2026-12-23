@@ -181,6 +181,8 @@ describe("per-form reasons", () => {
   it("a replenishment order needs a source location and a positive line", () => {
     expect(replenishReason("", [])).toBe("Still needed: a location to send from and a transfer quantity above zero.");
     expect(replenishReason("w", [{ skuId: "s", qty: 1 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1.25 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1 }, { skuId: "t", qty: 1.234 }])).toBe("Still needed: transfer quantities with at most two decimal places.");
   });
 
   it("Save vessel needs a name and a capacity above zero (#1116)", () => {
@@ -416,6 +418,13 @@ describe("line errors in the views", () => {
     expect(quantityErrorId).toBeDefined();
     expect(skuControl?.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/)).toContain(skuErrorId);
     expect(quantityControl?.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/)).toContain(quantityErrorId);
+  });
+
+  it("a drawn order line that repeats a SKU marks its SKU picker, and only on the repeat", () => {
+    const repeated = { name: "Pils", skuId: "pils", qty: "2", warning: false };
+    const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), lines: [repeated, repeated] } }));
+    expect(markup).toMatch(/id="[^"]*-line-1-sku-error"[^>]*>Line 2: this SKU is already on another line\. Combine its quantities or remove this line\.</);
+    expect(markup).not.toContain("Line 1: this SKU");
   });
 
   it("the Customer picker's empty note is tied to it", () => {

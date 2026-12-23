@@ -31,7 +31,8 @@ export const MATERIAL_QTY_MAX = 9_999_999_999.9999;
 export const MATERIAL_QTY_MIN = 0.0001;
 
 /** Material quantities are numeric with 4 decimals in the database; add and
- *  compare them as integer ten-thousandths so float sums never drift. */
+ *  compare them as integer ten-thousandths so float sums never drift. SKU
+ *  quantities, with 2 decimals, use the same ticks. */
 export const toTicks = (qty: number) => Math.round(qty * 10000);
 export const fromTicks = (ticks: number) => ticks / 10000;
 
