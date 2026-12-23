@@ -2,6 +2,7 @@
 // live), its capacity field error, and what its Save vessel still needs.
 import { formatGravity, type GravityUnit } from "./gravity-unit";
 import { formatAgo } from "@/lib/date-format";
+import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { vesselCapacity } from "@/lib/vessel-capacity";
 
@@ -40,7 +41,8 @@ export type VesselDetailViewModel = {
  *  one is not an error: the capacity is then missing (vesselReason). */
 export function vesselCapacityError(capacity: string): string | undefined {
   if (capacity.trim() === "") return undefined;
-  if (/[eE]/.test(capacity)) return "Enter a decimal number, not exponent notation (for example, 1000 instead of 1e3).";
+  const notation = numberNotationError(capacity);
+  if (notation) return notation;
   const value = Number(capacity);
   if (!Number.isFinite(value)) return "Enter a valid capacity in bbl.";
   const parsed = vesselCapacity.safeParse(value);

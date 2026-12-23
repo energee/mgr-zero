@@ -52,7 +52,7 @@ describe("field shapes are validated (#491)", () => {
   });
 
   it.each([
-    ["upsert_customer", "state"], ["upsert_ship_to", "state"], ["upsert_brewery_state_license", "state"], ["upsert_state_registration", "state"],
+    ["upsert_customer", "state"], ["upsert_ship_to", "state"], ["upsert_brewery_state_license", "state"], ["upsert_state_registration", "state"], ["record_movement", "destState"],
   ])("%s rejects a two-letter code that is not a US state, accepts a real one", (command, field) => {
     expect(fieldRejects(command, field, "ZZ")).toBe(true);
     expect(fieldRejects(command, field, "OR")).toBe(false);
@@ -64,6 +64,25 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects("upsert_ship_to", "zip", "1234")).toBe(true);
     expect(fieldRejects("upsert_ship_to", "zip", "97201")).toBe(false);
     expect(fieldRejects("upsert_ship_to", "zip", "97201-1234")).toBe(false);
+  });
+
+  it.each([
+    ["create_location", "name", "Enter a location name."], ["update_location", "name", "Enter a location name."],
+    ["create_bin", "name", "Enter a bin name."], ["update_bin", "name", "Enter a bin name."],
+    ["upsert_ship_to", "label", "Enter a ship-to label."],
+  ])("%s refuses a %s made only of spaces", (command, field, message) => {
+    const issues = getCommandDefinition(command)!.input.safeParse({ [field]: "   " }).error!.issues;
+    expect(issues.filter(i => i.path[0] === field).map(i => i.message)).toEqual([message]);
+    expect(fieldRejects(command, field, "Cellar")).toBe(false);
+  });
+
+  it("trims a new location's name and a ship-to's label, but keeps a bin's exact name", () => {
+    const id = crypto.randomUUID();
+    expect(getCommandDefinition("create_location")!.input.parse({ name: " Cellar ", uses: ["warehouse"] })).toMatchObject({ name: "Cellar" });
+    expect(getCommandDefinition("upsert_ship_to")!.input.parse({ customerId: id, label: " Dock ", country: "US", state: "OR" })).toMatchObject({ label: "Dock" });
+    // A repeated request must match the stored one, and an older padded bin can be saved again unchanged.
+    expect(getCommandDefinition("create_bin")!.input.parse({ locationId: id, name: " dry " })).toMatchObject({ name: " dry " });
+    expect(getCommandDefinition("update_bin")!.input.parse({ binId: id, name: " dry " })).toMatchObject({ name: " dry " });
   });
 
   it("accepts every stock keg size on packaged formats, but not on pours", () => {

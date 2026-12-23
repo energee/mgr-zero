@@ -12,6 +12,10 @@ describe("format replacement controls", () => {
     expect(validFormatRows([], [], false)).toBe(false);
     expect(validFormatRows([], [], true)).toBe(true);
   });
+  it("refuses a quantity that would be stored as zero", () => {
+    expect(validFormatRows([{ id: "can", qty: "0.000001" }], ["can"], false)).toBe(true);
+    expect(validFormatRows([{ id: "can", qty: "0.0000001" }], ["can"], false)).toBe(false);
+  });
   it("does not offer a replacement the baseline forbids, including clearing", () => {
     expect(canComposeFormat({ basis: "packaged", bbl_per_unit: null }, false)).toBe(true);
     expect(canComposeFormat(atomic, false)).toBe(false);
