@@ -6,6 +6,7 @@ import { recipeTitle, sentenceCase } from "@/lib/mgr/labels";
 import { bblExact, formatVolume } from "@/lib/volume";
 import { runNo } from "@/lib/mgr/doc-no";
 import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
+import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
 import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
@@ -50,7 +51,8 @@ function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packag
       sortable={false}
       rows={runs.toSorted((a, b) => (b.packaged_on ?? b.planned_on).localeCompare(a.packaged_on ?? a.planned_on)).map(run => {
         const closed = Boolean(run.closed_at);
-        const status = closed ? "Closed" : run.started_at ? "Started" : "Scheduled";
+        // The query leaves cancelled runs out and lists only runs drawing on this batch's tanks.
+        const status = PACKAGING_STATE[packagingPhase({ ...run, cancelled_at: null }, true)];
         const date = closed ? run.packaged_on : run.planned_on;
         const quantities = run.formats.map(output => {
           const qty = closed ? output.qty_actual : output.qty_planned;

@@ -24,7 +24,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
 import { navTitle } from "@/lib/mgr/nav";
-import { packagingPhase } from "@/lib/mgr/production-workflow";
+import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,9 +37,6 @@ type Run = {
   cancelled_at: string | null; started_at: string | null; closed_at: string | null; bbl_drawn: number | null; note: string | null;
   brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
-/** The run's state in words, as a batch's Packaging history names it. */
-const STATE: Record<ReturnType<typeof packagingPhase>, string> = { needs_source: "Scheduled", planned: "Scheduled", started: "Started", closed: "Closed", cancelled: "Cancelled" };
-
 type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
@@ -84,7 +81,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     return (
       <RunClosedView
         model={{
-          title, state: STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
+          title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
           plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, timeZone: brewery.timeZone,
           heel: heel?.text,
         }}
@@ -100,7 +97,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   return (
     <ClosePackagingRunView
       model={{
-        title, state: STATE[phase], backTo: "Packaging", backHref: "/packaging",
+        title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging",
         plannedOn: run.planned_on, cancelled: !!run.cancelled_at, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
