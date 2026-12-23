@@ -13,7 +13,9 @@ import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
-const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1);
+const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1)
+  // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
+  .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
 const readRoles = ["admin", "sales", "warehouse"] as const;
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -103,8 +105,7 @@ defineCommand({
     expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
-    // A uuid in two letter cases is one SKU, as the RPC compares them.
-    lines: lines.refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line"),
+    lines,
   }).refine(i => i.reasonCode !== undefined || (i.reason ?? "").length > 0, { path: ["reason"], message: "Give a reason or a reason code" }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("adjust_order_lines", {
     p_order: i.orderId, p_lines: toLines(i.lines), p_reason: i.reason ?? null, p_request_id: execution.requestId, p_reason_code: i.reasonCode,
@@ -545,8 +546,18 @@ defineQuery({
   },
 });
 
+/** Whether a sale these credited lines belong to has an unvoided payment recorded
+ *  in MGR. start_qbo_push refuses a new push of its credit memo. */
+async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
+  const lines = await inChunks(creditedLineIds, async batch => (await unwrap(ctx.db.from("invoice_lines")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch))) ?? []);
+  const sales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
+    .select("local_paid_cents").eq("brewery_id", ctx.breweryId).in("invoice_id", batch))) ?? []);
+  return sales.some(sale => sale.local_paid_cents! > 0);
+}
+
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -564,8 +575,9 @@ defineQuery({
       unwrap(ctx.db.from("invoice_totals").select("local_credit_cents").eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
     ]);
     if (!invoice) throw new Error("Invoice not found");
-    const [staffLinks, lastPayment] = await Promise.all([
+    const [staffLinks, salePaid, lastPayment] = await Promise.all([
       invoiceStaffLinks(ctx, [invoice]),
+      creditedSalePaid(ctx, invLines.flatMap(line => line.credited_invoice_line_id ?? [])),
       // Record payment starts on the method this customer last paid with, on any invoice;
       // a voided payment was a mistake and never sets it (#1506).
       unwrap(ctx.db.from("invoice_payments").select("method, invoices!inner(customer_id), invoice_payment_voids(id)")
@@ -576,7 +588,7 @@ defineQuery({
     const push = pushes.get(invoice.id);
     return { invoice, lines: invLines, payments,
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
-      localCreditCents: totals!.local_credit_cents!,
+      localCreditCents: totals!.local_credit_cents!, creditedSalePaid: salePaid,
       hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };

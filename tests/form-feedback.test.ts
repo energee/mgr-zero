@@ -418,6 +418,13 @@ describe("line errors in the views", () => {
     expect(quantityControl?.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/)).toContain(quantityErrorId);
   });
 
+  it("a drawn order line that repeats a SKU marks its SKU picker, and only on the repeat", () => {
+    const repeated = { name: "Pils", skuId: "pils", qty: "2", warning: false };
+    const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), lines: [repeated, repeated] } }));
+    expect(markup).toMatch(/id="[^"]*-line-1-sku-error"[^>]*>Line 2: this SKU is already on another line\. Combine its quantities or remove this line\.</);
+    expect(markup).not.toContain("Line 1: this SKU");
+  });
+
   it("the Customer picker's empty note is tied to it", () => {
     const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), customer: "", customers: [] } }));
     const emptyId = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No customers yet\./)?.[1];
