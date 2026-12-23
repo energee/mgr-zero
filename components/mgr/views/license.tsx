@@ -4,6 +4,7 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { UsStateField } from "@/components/mgr/us-state-field";
 import { licenseSubmitReason, type LicenseViewModel } from "@/lib/mgr/license-view";
+import { DeleteSection } from "@/components/mgr/views/confirm-delete";
 import { RegistryDate, RegistryInput, RegistrySelect } from "@/components/mgr/views/registry-fields";
 
 const KINDS = [
@@ -37,13 +38,7 @@ export function LicenseView({ model, controls = {}, locked = false, messages, fo
         <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>Cancel</Button>
         {E.submit("Save license", { submitting, reason: licenseSubmitReason(model) })}
       </>)}
-      {remove ? <section aria-label="Delete license" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Delete license</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Delete a license added by mistake.</p>
-        </div>
-        <div className="shrink-0 self-start">{remove}</div>
-      </section> : null}
+      {remove && <DeleteSection title="Delete license" rule="Delete a license added by mistake.">{remove}</DeleteSection>}
     </>
   );
 }
