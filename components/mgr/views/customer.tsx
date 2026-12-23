@@ -14,6 +14,7 @@ import { CUSTOMER_ALIAS_HELP, customerNameError, customerStateReason, RELEASE_DE
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DeleteCustomerControl } from "./delete-customer";
+import { DeleteSection } from "./confirm-delete";
 import { RevokePortalUserControl } from "./revoke-portal-user";
 
 const TERMS_OPTIONS = PAYMENT_TERMS.map(value => ({ value, label: PAYMENT_TERM_LABEL[value] }));
@@ -202,13 +203,7 @@ export function CustomerView({
         <CommandFormMessage error={error} />
         {footer !== undefined ? footer : canWrite ? <div className="flex justify-end">{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</div> : null}
       </form>
-      {removal && <section aria-label="Delete customer" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Delete customer</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Only unused accounts can be deleted. Customer history stays protected.</p>
-        </div>
-        <div className="shrink-0 self-start">{removal}</div>
-      </section>}
+      {removal && <DeleteSection title="Delete customer" rule="Only unused accounts can be deleted. Customer history stays protected.">{removal}</DeleteSection>}
     </div>
   );
 }
