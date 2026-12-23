@@ -1,7 +1,7 @@
 <!-- Generated: 2026-10-31 | Commit: b8cb91afd | Tracked files scanned: 1878 -->
 # Frontend
 
-## Route groups (106 pages)
+## Route groups (105 pages)
 ```
 app/layout.tsx           tokens, fonts, theme boot (app/globals.css)
 ├─ (app)/   86 pages     staff; layout mounts AppShell + brewery provider

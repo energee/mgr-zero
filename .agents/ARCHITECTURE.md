@@ -146,10 +146,11 @@ If nothing fits, say what you checked before adding a control.
 | A document's read-only facts | `FactsGrid`; `E.fld` for one label and value | A two-column table |
 | Link row to another page | `E.nav` | `E.row` wrapped in a link |
 | Create or edit form | `CommandForm`, opened by `sheetTrigger` (ghost Edit on a row, Add beside the list) | A new Sheet or Dialog |
-| Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` for the "Still needed" text | A disabled button with no reason |
+| Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` (`lib/mgr/submit-reason.ts`) for the "Still needed" text | A disabled button with no reason |
 | Verb that cannot be undone | `IrreversibleSubmit` | A primary button |
 | Delete, remove, disconnect | `ConfirmDeleteControl` | A destructive button that runs on one tap |
 | Pick one from a list | `E.pick`; `E.searchPick` when the list is long | A native select |
+| Search results grouped by kind | `Palette` | A second command list |
 | Pick one of a few, or several | `E.chips`, `E.picks` | A hand-built `ToggleGroup` |
 | Setting that is on or off | `E.row` with `E.sw` | A checkbox or Yes/No chips |
 | Text, date or number field | `E.edit(label, value, type)`; `Qty` for a quantity with a unit, `VolumeField`, `TimeWindowField` | `Input` with its own label |

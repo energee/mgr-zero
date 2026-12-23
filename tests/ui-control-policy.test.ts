@@ -42,5 +42,5 @@ it("names only controls that exist in the Choosing a screen control table", () =
   expect(helpers.length).toBeGreaterThan(10);
   expect(helpers.filter(name => !new RegExp(`^  ${name}: `, "m").test(vocabulary))).toEqual([]);
   const files = readdirSync("components/mgr", { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".tsx")).map(file => readFileSync(`components/mgr/${file}`, "utf8"));
-  expect(components.filter(name => !files.some(source => source.includes(`export function ${name}`)))).toEqual([]);
+  expect(components.filter(name => !files.some(source => new RegExp(`export function ${name}\\b`).test(source)))).toEqual([]);
 });
