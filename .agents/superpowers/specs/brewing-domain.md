@@ -25,6 +25,8 @@ Loss on a batch is ultimately anchored to packaging: the source of truth is how 
 
 An emptied tank awaiting packaging counts retains its balance on the original stay, not on the next occupant. Release records neither stock nor loss. Reconcile before completing the batch or filing a period ending on or after release. A later package discovery offsets only the explicitly reviewed, unallocated loss. Count its stock on the packaging day and its loss recovery on the original loss day. Do not draw or charge twice for liquid already included in a prior draw.
 
+A mistaken pending release can be undone only before reuse. With no packages a confirmed full loss posts on the empty date. If verified counts exceed a pending balance, explicitly confirm the exact measurement increase, even for a fractional rounding difference. Post it with the packages on the original stay, never against an existing loss.
+
 ## TTB & compliance
 
 The Brewer's Report of Operations (TTB F 5130.9) is a monthly balance per tax class

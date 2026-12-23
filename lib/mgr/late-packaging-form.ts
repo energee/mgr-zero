@@ -28,7 +28,7 @@ export function latePackagingDraft(source: LatePackagingSource, draft: LatePacka
     ...(invalid ? ["valid package counts (whole numbers for kegs)"] : []),
     ...(outputs.some(output => !hasAtMostTwoDecimals(output.qtyActual)) ? ["package counts with at most two decimal places"] : []),
     ...(addedBbl === undefined || !Number.isFinite(addedBbl) ? ["a known volume for every package"] : []),
-    ...(addedBbl !== undefined && addedBbl > source.availableBbl + 1e-8 ? ["package counts within the available source volume"] : []),
+    ...(source.kind !== "pending" && addedBbl !== undefined && addedBbl > source.availableBbl + 1e-8 ? ["package counts within the available source volume"] : []),
     ...(draft.packagedOn ? [] : ["a packaged-on date"]),
     ...(source.kind === "pending" && draft.packagedOn !== source.endedOn ? ["packaging dated on the day the vessel was emptied"] : []),
     ...(source.kind !== "pending" && (draft.packagedOn < source.startedOn || draft.packagedOn > source.endedOn) ? ["a packaging date within the original stay"] : []),

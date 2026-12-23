@@ -6236,7 +6236,7 @@ isOneToOne: false
 { Args: { "p_bin": string,"p_brewery": string,"p_customer": string,"p_keg_size": Database["public"]['Enums']["keg_size"],"p_location": string,"p_note": string,"p_pool": string,"p_qty": number,"p_reason": Database["public"]['Enums']["keg_event_reason"],"p_request_id": string }; Returns: Json
                            },
 "record_late_packaging":
-{ Args: { "p_actuals": Json,"p_best_by": string,"p_bin": string,"p_brand": string,"p_brewery": string,"p_confirm_loss_bbl": number,"p_location": string,"p_loss": string,"p_lot_code": string,"p_occupancy": string,"p_outputs": Json,"p_packaged_on": string,"p_reason": string,"p_request_id": string,"p_review_key": string }; Returns: Json
+{ Args: { "p_actuals": Json,"p_best_by": string,"p_bin": string,"p_brand": string,"p_brewery": string,"p_confirm_gain_bbl"?: number,"p_confirm_loss_bbl": number,"p_location": string,"p_loss": string,"p_lot_code": string,"p_occupancy": string,"p_outputs": Json,"p_packaged_on": string,"p_reason": string,"p_request_id": string,"p_review_key": string }; Returns: Json
                            },
 "record_material_count":
 { Args: { "p_bin": string,"p_brewery": string,"p_counted_on": string,"p_lines": Json,"p_location": string,"p_request_id": string,"p_revision"?: string }; Returns: Json
@@ -6327,6 +6327,9 @@ isOneToOne: false
                            },
 "resolve_invoice_question":
 { Args: { "p_brewery": string,"p_question": string,"p_request_id": string }; Returns: Json
+                           },
+"resolve_pending_packaging":
+{ Args: { "p_action": string,"p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
 "resolve_short_pick":
 { Args: { "p_line": string,"p_order": string,"p_qty_picked": number,"p_reason": string,"p_request_id": string,"p_resolution": string }; Returns: Json

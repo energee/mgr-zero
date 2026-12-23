@@ -94,16 +94,35 @@ const actualRows = (rows: z.infer<typeof packagingActual>[]) => rows.map(row => 
 defineCommand({
   name: "release_tank_for_packaging",
   description: "Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss",
-  compensation: "Cannot be undone; reconcile the released stay with record_late_packaging before completing the batch or filing its period.",
+  compensation: "Before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss.",
   input: z.object({
     occupancyId: z.string().uuid(),
     emptiedOn: isoDate,
-    confirmInTankBbl: z.number().nonnegative().describe("The current volume of this tank stay confirmed as awaiting packaging reconciliation; no loss is posted"),
+    confirmInTankBbl: z.number().positive().describe("The current volume of this tank stay confirmed as awaiting packaging reconciliation; no loss is posted"),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("release_tank_for_packaging", {
     p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_on: i.emptiedOn,
     p_confirm_in_tank_bbl: i.confirmInTankBbl, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "resolve_pending_packaging",
+  description: "Resolve a released tank with no packages: restore a mistaken release before reuse or record the full confirmed balance as loss on the empty date. Creates no lot or stock.",
+  compensation: "A restored stay can be released again. A loss remains in history; record additional packages against it only if actually found.",
+  input: z.object({
+    occupancyId: z.string().uuid(),
+    emptiedOn: isoDate,
+    confirmInTankBbl: z.number().positive().describe("The exact availableBbl of this pending stay"),
+    emptyTankAction: z.enum(["restore", "loss"]),
+    reason: z.string().trim().min(1).describe("Why the tank was released by mistake or the full remaining volume was lost"),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_pending_packaging", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_on: i.emptiedOn,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_action: i.emptyTankAction,
+    p_reason: i.reason, p_request_id: execution.requestId,
   })),
 });
 
@@ -153,6 +172,7 @@ defineCommand({
     reviewKey: z.string().min(1),
     actuals: z.array(packagingActual),
     confirmLossBbl: z.number().nonnegative().optional(),
+    confirmGainBbl: z.number().positive().optional(),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_late_packaging", {
@@ -161,7 +181,7 @@ defineCommand({
     p_packaged_on: i.packagedOn, p_location: i.locationId, p_bin: i.binId,
     p_lot_code: i.lotCode, p_best_by: i.bestBy ?? null, p_reason: i.reason,
     p_review_key: i.reviewKey, p_actuals: actualRows(i.actuals),
-    p_confirm_loss_bbl: i.confirmLossBbl ?? null, p_request_id: execution.requestId,
+    p_confirm_loss_bbl: i.confirmLossBbl ?? null, p_confirm_gain_bbl: i.confirmGainBbl ?? null, p_request_id: execution.requestId,
   })),
 });
 
@@ -254,7 +274,7 @@ defineQuery({
 
 defineCommand({
   name: "correct_packaging_run_outputs",
-  description: "Correct an unused closed run's output quantities and barrels drawn with exact production reversals and replacements; refuses downstream stock use, completed batches and filed periods",
+  description: "Correct an unused closed run's output quantities and barrels drawn with exact production reversals and replacements; refuses late packaging runs, pending reconciliation, downstream stock use, completed batches and filed periods",
   compensation: "Reverse by correcting the run again with correct_packaging_run_outputs.",
   input: z.object({
     runId: z.string().uuid(),

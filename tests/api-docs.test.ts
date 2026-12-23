@@ -89,7 +89,7 @@ describe("HTTP API reference", () => {
   });
 
   it("publishes late packaging with its reviewed payload and brewer-only staff roles", () => {
-    const names = ["release_tank_for_packaging", "list_late_packaging_sources", "get_late_packaging_plan", "record_late_packaging"];
+    const names = ["release_tank_for_packaging", "resolve_pending_packaging", "list_late_packaging_sources", "get_late_packaging_plan", "record_late_packaging"];
     for (const name of names) {
       expect(areaOf(name)).toBe("packaging");
       expect(apiOperations().find(operation => operation.name === name)).toMatchObject({ roles: "admin, brewer" });
@@ -101,6 +101,7 @@ describe("HTTP API reference", () => {
     expect(fields.reviewKey.required).toBe(true);
     expect(fields.lossId.required).toBe(false);
     expect(fields.confirmLossBbl.required).toBe(false);
+    expect(fields.confirmGainBbl.required).toBe(false);
     expect(fields.bblDrawn).toBeUndefined();
   });
 

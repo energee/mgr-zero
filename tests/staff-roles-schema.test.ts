@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { sql } from "./helpers";
+import { afterEach, describe, expect, it } from "vitest";
+import { closePgSessions, pgSession, sql } from "./helpers";
 
 interface FunctionBody { signature: string; arguments: string; body: string }
 
@@ -70,13 +70,16 @@ describe("staff role array clean cutover (#797)", () => {
       order by 1`)).toEqual([]);
   });
 
-  it("has no public/private scalar membership readers, even in PL/pgSQL bodies", () => {
-    const functions = sql(`select json_build_object('signature',p.oid::regprocedure::text,
-        'arguments',pg_get_function_arguments(p.oid),'body',p.prosrc)::text
+  afterEach(closePgSessions);
+  it("has no public/private scalar membership readers, even in PL/pgSQL bodies", async () => {
+    // The full function catalog exceeds the psql subprocess output buffer.
+    const db = await pgSession();
+    const { rows: functions } = await db.query<FunctionBody>(`select p.oid::regprocedure::text as signature,
+        pg_get_function_arguments(p.oid) as arguments, p.prosrc as body
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname in ('public','private') and p.prokind='f'
       and not exists(select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')
-      order by p.oid::regprocedure::text`).map(row => JSON.parse(row) as FunctionBody);
+      order by p.oid::regprocedure::text`);
     expect(functions.length, "nonempty live function catalog").toBeGreaterThan(0);
     expect(functions.filter(readsScalarMembershipRole).map(fn => fn.signature)).toEqual([]);
     expect(functions.filter(fn => /\b(?:public\s*\.\s*)?staff_role\s*\(/i.test(fn.body)).map(fn => fn.signature)).toEqual([]);

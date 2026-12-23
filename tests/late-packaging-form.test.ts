@@ -35,8 +35,8 @@ describe("late packaging draft", () => {
     expect(result.input.outputs).toEqual([{ skuId: "keg", qtyActual: 4 }]);
   });
 
-  it("refuses packages beyond the released or loss-backed volume", () => {
-    expect(latePackagingDraft(source, { ...draft, qty: { keg: "5" } }, skus).reason).toContain("available");
+  it("allows a pending measurement review but never overdraws a recorded loss", () => {
+    expect(latePackagingDraft(source, { ...draft, qty: { keg: "5" } }, skus).reason).toBeNull();
     expect(latePackagingDraft({ ...source, kind: "completion", lossId: "loss", lossBbl: 2 }, { ...draft, qty: { keg: "5" } }, skus).reason).toContain("available");
   });
 

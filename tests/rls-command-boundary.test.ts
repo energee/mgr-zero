@@ -59,6 +59,11 @@ describe("staff command database boundary", () => {
         args: { p_brewery: brewery.id, p_occupancy: occupancyId, p_on: packagedOn, p_confirm_in_tank_bbl: 1, p_request_id: crypto.randomUUID() },
       },
       {
+        name: "resolve_pending_packaging",
+        input: { occupancyId, emptiedOn: packagedOn, confirmInTankBbl: 1, emptyTankAction: "loss", reason: "No packages" },
+        args: { p_brewery: brewery.id, p_occupancy: occupancyId, p_on: packagedOn, p_confirm_in_tank_bbl: 1, p_action: "loss", p_reason: "No packages", p_request_id: crypto.randomUUID() },
+      },
+      {
         name: "list_late_packaging_sources",
         input: {},
         args: { p_brewery: brewery.id, p_batch: null },

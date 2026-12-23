@@ -22,6 +22,7 @@ export type LatePackagingPlan = PackagingClosePlan & {
   baselineBbl: number;
   packagedBbl: number;
   addedBbl: number;
+  gainBbl: number;
   revisedLossBbl: number;
   revisedYieldPct: number;
   reviewKey: string;

@@ -79,6 +79,46 @@ describe("release a tank while packaging reconciliation is pending", () => {
     await expect(runCommand("complete_batch", { batchId: source.batchId, confirmInTankBbl: 8 }, brewer)).rejects.toThrow(/packaging.*pending|reconcil/i);
   });
 
+  it("undoes a mistaken release before reuse without changing the beer or linked run", async () => {
+    const source = await brew();
+    const run = await plan(source);
+    await release(source);
+    const input = { occupancyId: source.occupancyId, emptiedOn: "2026-09-03", confirmInTankBbl: 10, emptyTankAction: "restore", reason: "Wrong tank" };
+    await expect(runCommand("resolve_pending_packaging", { ...input, confirmInTankBbl: 9 }, brewer)).rejects.toThrow(/balance changed/);
+    await expect(runCommand("resolve_pending_packaging", { ...input, emptiedOn: "2026-09-02" }, brewer)).rejects.toThrow(/not pending/);
+    const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const result = await runCommand("resolve_pending_packaging", input, brewer, request);
+    expect(await runCommand("list_occupancies", {}, brewer)).toContainEqual(expect.objectContaining({ occupancy_id: source.occupancyId, bbl: 10 }));
+    expect(await runCommand("get_packaging_run", { runId: run.id }, brewer)).toMatchObject({ run: { started_at: null, cancelled_at: null, closed_at: null } });
+    expect(sql(`select count(*) from volume_adjustments where brewery_id='${breweryId}'`, true)).toEqual(["0"]);
+    await release(source);
+    expect(await runCommand("resolve_pending_packaging", input, brewer, request)).toEqual(result);
+    expect(await runCommand("list_late_packaging_sources", {}, brewer)).toContainEqual(expect.objectContaining({ occupancyId: source.occupancyId }));
+  });
+
+  it.each(["none", "planned", "started"])("records zero packages after reuse with a %s run and unblocks completion and filing", async phase => {
+    const source = await brew();
+    const run = phase === "none" ? null : await plan(source);
+    if (run && phase === "started") await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, brewer);
+    await release(source);
+    const next = await brew(7, source.vesselId, "2026-09-04");
+    const input = { occupancyId: source.occupancyId, emptiedOn: "2026-09-03", confirmInTankBbl: 10, emptyTankAction: "loss", reason: "All lost before filling" };
+    await expect(runCommand("resolve_pending_packaging", { ...input, emptyTankAction: "restore" }, brewer)).rejects.toThrow(/reused/);
+    await runCommand("resolve_pending_packaging", input, brewer);
+    await expect(runCommand("resolve_pending_packaging", input, brewer)).rejects.toThrow(/not pending/);
+    expect(volume(next.occupancyId)).toBe(7);
+    expect(volume(source.occupancyId)).toBe(0);
+    expect(sql(`select bbl::float, occurred_on, note from volume_adjustments where occupancy_id='${source.occupancyId}'`, true)).toEqual(["-10|2026-09-03|All lost before filling"]);
+    expect(sql(`select count(*) from inventory_movements where brewery_id='${breweryId}'`, true)).toEqual(["0"]);
+    expect(sql(`select count(*) from lots where brewery_id='${breweryId}'`, true)).toEqual(["0"]);
+    if (run) expect(await runCommand("get_packaging_run", { runId: run.id }, brewer)).toMatchObject(phase === "started"
+      ? { run: { closed_at: expect.any(String), bbl_drawn: 0 }, outputs: [{ qty_actual: 0 }] }
+      : { run: { cancelled_at: expect.any(String) } });
+    expect(await runCommand("complete_batch", { batchId: source.batchId }, brewer)).toMatchObject({ residualBbl: 0, adjustmentId: null });
+    expect(await runCommand("file_compliance_report", { jurisdiction: "TTB", periodStart: "2026-09-01", periodEnd: "2026-09-30" }, owner))
+      .toMatchObject({ figures: { cellarRemovals: { loss: 10 } } });
+  });
+
   it("requires the exact positive balance and leaves a stale request retryable", async () => {
     const source = await brew();
     insertFixture("volume_adjustments", {

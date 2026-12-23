@@ -75,6 +75,11 @@ describe("agent tokens", () => {
     });
     expect(release.error?.code).toBe("42501");
     expect(release.error?.message).toBe("agent tokens cannot commit");
+    const resolution = await db.rpc("resolve_pending_packaging", {
+      p_brewery: breweryId, p_occupancy: occupancyId, p_on: "2026-10-01", p_confirm_in_tank_bbl: 1,
+      p_action: "loss", p_reason: "No packages", p_request_id: randomUUID(),
+    });
+    expect(resolution.error?.message).toBe("agent tokens cannot commit");
     const record = await db.rpc("record_late_packaging", {
       p_brewery: breweryId, p_occupancy: occupancyId, p_loss: null, p_brand: randomUUID(),
       p_outputs: [{ sku_id: randomUUID(), qty_actual: 1 }], p_packaged_on: "2026-10-01",

@@ -81,7 +81,6 @@ it("reconciles an existing run after tank reuse, consuming only reviewed materia
   const pending = () => runCommand("list_late_packaging_sources", {}, brewer) as Promise<LatePackagingSource[]>;
   expect(await pending()).toContainEqual(expect.objectContaining({ occupancyId: old.occupancyId, kind: "pending", runId, availableBbl: 10 }));
   await expect(preview({ ...input(old, 18), packagedOn: "2026-09-06" })).rejects.toThrow(/date|day|emptied/i);
-  await expect(preview(input(old, 21))).rejects.toThrow(/available|exceed/i);
   const { plan, submit } = await review(input(old, 18));
   expect(plan).toMatchObject({ addedBbl: 9, revisedLossBbl: 1, revisedYieldPct: 90, planned: [expect.objectContaining({ materialId, qty: 18 })] });
   const payload = { ...submit, actuals: [{ ...bin, materialId, lotId: null, used: 18, loss: 0, unused: 0 }] };
@@ -98,6 +97,35 @@ it("reconciles an existing run after tank reuse, consuming only reviewed materia
   expect(balance(next)).toBe(22);
   expect(balance(old)).toBe(0);
   expect(await complete(old, 0)).toMatchObject({ residualBbl: 1 });
+});
+
+it.each([
+  { count: 21, unit: 0.5, increase: 0.5, total: 10.5 },
+  { count: 60, unit: 0.16666667, increase: 0.0000002, total: 10.0000002 },
+])("requires the exact reviewed measurement increase for $count kegs from a 10 bbl stay", async ({ count, unit, increase, total }) => {
+  const beer = await brew(10, undefined, "2026-09-01", unit);
+  await runCommand("release_tank_for_packaging", { occupancyId: beer.occupancyId, emptiedOn: packagedOn, confirmInTankBbl: 10 }, brewer);
+  const next = await brew(7, beer.vesselId, "2026-09-06");
+  const { plan, submit } = await review(input(beer, count));
+  expect(plan).toMatchObject({ gainBbl: increase, baselineBbl: total, addedBbl: total, revisedYieldPct: 100, revisedLossBbl: 0 });
+  for (const confirmGainBbl of [undefined, 1]) {
+    await expect(runCommand("record_late_packaging", { ...submit, confirmGainBbl }, brewer)).rejects.toThrow(/confirm.*increase/i);
+  }
+  const excessive = await review(input(beer, 200));
+  await expect(runCommand("record_late_packaging", { ...excessive.submit, confirmGainBbl: excessive.plan.gainBbl }, brewer)).rejects.toThrow(/will not fit/);
+  const payload = { ...submit, confirmGainBbl: increase };
+  await expect(runCommand("record_late_packaging", { ...payload, binId: crypto.randomUUID() }, brewer)).rejects.toThrow(/bin/);
+  expect(balance(beer)).toBe(10);
+  expect(stock(beer)).toBe(0);
+  const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+  const receipt = await runCommand("record_late_packaging", payload, brewer, request);
+  expect(await runCommand("record_late_packaging", payload, brewer, request)).toEqual(receipt);
+  await expect(runCommand("record_late_packaging", submit, brewer, request)).rejects.toThrow(/different payload/);
+  expect(stock(beer)).toBe(count);
+  expect(balance(beer)).toBe(0);
+  expect(balance(next)).toBe(7);
+  expect(sql(`select bbl from volume_adjustments where occupancy_id='${beer.occupancyId}' and reason='measurement' and occurred_on='${packagedOn}'`, true).map(Number)).toEqual([increase]);
+  expect(await complete(beer, 0)).toMatchObject({ residualBbl: 0, adjustmentId: null });
 });
 
 it("reconciles unplanned packaging on the first stay even after two more fills", async () => {

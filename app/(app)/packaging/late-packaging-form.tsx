@@ -35,21 +35,32 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
   const [preview, setPreview] = useState<{ inputKey: string; plan: LatePackagingPlan } | null>(null);
   const [actuals, setActuals] = useState<PackagingActualDraft[]>([]);
   const [reviewed, setReviewed] = useState(false);
-  const [confirmLoss, setConfirmLoss] = useState(false);
+  const [confirmAdjustment, setConfirmAdjustment] = useState(false);
+  const [outcome, setOutcome] = useState("packaged");
   const [reviewing, setReviewing] = useState(false);
   const inFlight = useRef(false);
   const selectedSkus = skus.filter(sku => sku.brand_id === fields.brandId);
   const draft = latePackagingDraft(source, { ...fields, qty }, skus);
   const inputKey = JSON.stringify(draft.input);
   const plan = preview?.inputKey === inputKey ? preview.plan : null;
-  const retry = action.pending?.name === "record_late_packaging";
+  const retry = action.pending?.name === "record_late_packaging" || action.pending?.name === "resolve_pending_packaging";
   const frozen = action.busy || action.blocked || reviewing;
   const title = source.kind === "pending" ? "Reconcile packaging" : "Record additional packaging";
   const lossLabel = source.kind === "transfer" ? "Remaining tank loss" : "Batch completion loss";
-  let saveReason: string | null = draft.reason;
-  if (!saveReason && !plan) saveReason = "Review packaging before recording it.";
-  if (!saveReason && plan) saveReason = actualsReason(plan);
-  if (!saveReason && plan) saveReason = latePackagingConfirmationReason(plan.source, fields.reason, reviewed, confirmLoss);
+  const noPackages = outcome !== "packaged";
+  const submitLabel = outcome === "restore" ? "Undo release" : outcome === "loss" ? "Record full loss" : title;
+  const saveReason = submissionReason();
+
+  function submissionReason() {
+    if (noPackages) {
+      if (!fields.reason.trim()) return "Enter a reason.";
+      return reviewed ? null : "Confirm what happened to the original tank balance.";
+    }
+    if (draft.reason) return draft.reason;
+    if (!plan) return "Review packaging before recording it.";
+    if (plan.gainBbl > 0 && !confirmAdjustment) return "Confirm the increase to the original tank balance.";
+    return actualsReason(plan) ?? latePackagingConfirmationReason(plan.source, fields.reason, reviewed, confirmAdjustment);
+  }
 
   function actualsReason(current: LatePackagingPlan) {
     return packagingCloseReason({
@@ -60,7 +71,7 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
 
   function invalidateReview() {
     setReviewed(false);
-    setConfirmLoss(false);
+    setConfirmAdjustment(false);
     action.setError(null);
   }
 
@@ -73,10 +84,11 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
     try {
       const current = await command(breweryId, "get_late_packaging_plan", draft.input, undefined, context) as LatePackagingPlan;
       setPreview({ inputKey, plan: current });
-      if (!preview) setActuals(suggestedPackagingActuals(current));
+      // Manual edits belong only to this brand, package mix and material plan.
+      if (!plan || current.revision !== plan.revision) setActuals(suggestedPackagingActuals(current));
       if (!save || !plan || current.reviewKey !== plan.reviewKey) {
         setReviewed(false);
-        setConfirmLoss(false);
+        setConfirmAdjustment(false);
         if (save) action.setError("The packaging preview changed. Review the updated loss, yield and material sources before recording.");
         return;
       }
@@ -86,7 +98,8 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
         ...draft.input, locationId: fields.locationId, binId: fields.binId, lotCode: fields.lotCode,
         bestBy: fields.bestBy || undefined, reason: fields.reason, reviewKey: current.reviewKey,
         actuals: packagingActualPayload(actuals),
-        ...(current.source.lossId && confirmLoss ? { confirmLossBbl: current.source.lossBbl } : {}),
+        confirmLossBbl: current.source.lossId ? current.source.lossBbl : undefined,
+        confirmGainBbl: current.gainBbl > 0 ? current.gainBbl : undefined,
       }, saved);
     } catch (cause) {
       action.setError(cause instanceof Error ? cause.message : "Could not review packaging.");
@@ -99,14 +112,22 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
 
   function saved() {
     setOpen(false);
-    setQty({}); setPreview(null); setActuals([]); setReviewed(false); setConfirmLoss(false);
+    setQty({}); setPreview(null); setActuals([]); setReviewed(false); setConfirmAdjustment(false); setOutcome("packaged");
     setFields(previous => ({ ...previous, lotCode: "", bestBy: "", reason: "" }));
-    toast.success("Packaging recorded");
+    toast.success(noPackages ? "Pending release resolved" : "Packaging recorded");
   }
 
   function submit() {
     if (inFlight.current || action.busy) return;
     if (retry && action.pending) { void action.run(action.pending.name, action.pending.input, saved, { requestId: action.pending.requestId }); return; }
+    if (action.blocked || saveReason) return;
+    if (noPackages) {
+      void action.run("resolve_pending_packaging", {
+        occupancyId: source.occupancyId, emptiedOn: source.endedOn, confirmInTankBbl: source.availableBbl,
+        emptyTankAction: outcome, reason: fields.reason,
+      }, saved);
+      return;
+    }
     void reviewOrSave(true);
   }
 
@@ -119,8 +140,22 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
           {E.fld("Batch", batchLabel(source.batchNo, source.brandName))}
           {E.fld("Available for packaging", `${bblExact(source.availableBbl, 8)}`)}
           {source.lossId ? E.fld(lossLabel, bblExact(source.lossBbl, 8)) : null}
+          {source.kind === "pending" ? E.pick("What happened?", outcome, [
+            { value: "packaged", label: "Record final packages" },
+            { value: "restore", label: "Wrong tank: undo release" },
+            { value: "loss", label: "No packages: record full loss" },
+          ], { required: true, disabled: frozen, onChange: value => { setOutcome(value); invalidateReview(); } }) : null}
+          {noPackages ? <>
+            {E.note(outcome === "restore"
+              ? "This reopens the original stay without changing stock or loss. It is only possible if the tank has not been reused."
+              : `This records the full balance as loss on ${formatDate(source.endedOn)}. No lot or stock is created. Any linked plan is cancelled or, if started, closed with zero output.`)}
+            <label className="flex items-center gap-3">
+              {E.sw(reviewed, submitLabel, setReviewed, frozen)}
+              {outcome === "restore" ? `This tank still holds the original ${bblExact(source.availableBbl, 8)}.` : `All ${bblExact(source.availableBbl, 8)} were lost. Nothing was packaged.`}
+            </label>
+          </> : <>
           {source.runId && source.runNo !== null ? E.info(`Reconciliation will close ${runNo(source.runNo)} using these actual package counts.`) : null}
-          {E.info("Only these new packages enter finished stock. Earlier package counts, materials and unrelated losses are not reversed. Use a new, distinct lot code.")}
+          {E.info("Use a new lot code. Only these new packages enter stock. Check counts before saving: these outputs cannot be replaced. Changing the brand or counts resets material suggestions on review.")}
           {E.pick("Brand", fields.brandId, brands.map(brand => ({ value: brand.id, label: brand.name })), { disabled: frozen || !!source.brandId, required: true, onChange: brandId => { setFields(previous => ({ ...previous, brandId })); invalidateReview(); } })}
           {E.ttl("Actual packages")}
           {!selectedSkus.length ? E.info("No packages for this brand. An admin or sales member can add packages in Catalog.") : selectedSkus.map(sku => <div key={sku.id}>{E.row(sku.name, sku.formats?.package_type === "keg" ? "Whole kegs" : "Package units",
@@ -136,10 +171,12 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
           {E.edit("Best by · optional", fields.bestBy, "date", undefined, { disabled: frozen, onChange: bestBy => setFields(previous => ({ ...previous, bestBy })) })}
           {E.pick("Finished goods location", fields.locationId, locations.map(location => ({ value: location.id, label: location.name })), { disabled: frozen, required: true, onChange: locationId => setFields(previous => ({ ...previous, locationId, binId: onlyBinIn(bins, locationId) })) })}
           {E.pick("Finished goods bin", fields.binId, bins.filter(bin => bin.location_id === fields.locationId).map(bin => ({ value: bin.id, label: bin.name })), { disabled: frozen, required: true, onChange: binId => setFields(previous => ({ ...previous, binId })) })}
+          </>}
           {E.edit("Reason", fields.reason, "text", undefined, { disabled: frozen, required: true, onChange: reason => setFields(previous => ({ ...previous, reason })) })}
-          <SubmitButton label={reviewing ? "Reviewing…" : "Review packaging"} type="button" reason={draft.reason} disabled={frozen} onClick={() => { void reviewOrSave(false); }} />
-          {plan ? <>
+          {!noPackages && <SubmitButton label={reviewing ? "Reviewing…" : "Review packaging"} type="button" reason={draft.reason} disabled={frozen} onClick={() => { void reviewOrSave(false); }} />}
+          {!noPackages && plan ? <>
             {E.ttl("Updated loss and yield")}
+            {plan.gainBbl > 0 && E.note(`The count exceeds the recorded balance by ${bblExact(plan.gainBbl, 8)}. Check the counts and explain the difference. Saving adds a measurement to the original tank on the day it emptied.`)}
             {E.fld("Batch baseline", `${bblExact(plan.baselineBbl, 8)}`)}
             {E.fld("Previously packaged", `${bblExact(plan.packagedBbl, 8)}`)}
             {E.fld("New packages", `${bblExact(plan.addedBbl, 8)}`)}
@@ -152,15 +189,19 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
               onRemove={key => { setActuals(previous => removeActual(previous, key)); setReviewed(false); }} />
             <fieldset disabled={frozen} className="flex flex-col gap-3">
               <label className="flex items-center gap-3">{E.sw(reviewed, "I reviewed the updated loss, yield and material actuals", setReviewed, frozen)}I reviewed the updated loss, yield and material actuals</label>
+              {plan.gainBbl > 0 && <label className="flex items-center gap-3">
+                {E.sw(confirmAdjustment, "Confirm tank measurement increase", setConfirmAdjustment, frozen)}
+                Increase the original balance by {bblExact(plan.gainBbl, 8)}, from {bblExact(plan.source.availableBbl, 8)} to {bblExact(plan.addedBbl, 8)}.
+              </label>}
               {plan.source.lossId ? <>
                 {E.note(`${lossLabel}: ${bblExact(plan.source.lossBbl, 8)} → ${bblExact(plan.revisedLossBbl, 8)}. Confirm the new packages came from this loss.`)}
-                <label className="flex items-center gap-3">{E.sw(confirmLoss, "I confirm reclassifying this previously recorded loss", setConfirmLoss, frozen)}I confirm reclassifying this previously recorded loss</label>
+                <label className="flex items-center gap-3">{E.sw(confirmAdjustment, "I confirm reclassifying this previously recorded loss", setConfirmAdjustment, frozen)}I confirm reclassifying this previously recorded loss</label>
               </> : null}
             </fieldset>
           </> : null}
           {action.pending ? <CommandFormMessage tone="warning">An earlier request is unresolved. Inputs are preserved and frozen; retry unchanged to recover its result.</CommandFormMessage> : null}
           <CommandFormMessage error={action.error} />
-          <IrreversibleSubmit type="button" label={retry ? "Retry unchanged packaging" : title} reason={retry ? null : saveReason} disabled={action.busy || reviewing || (action.blocked && !retry)} onClick={submit} />
+          <IrreversibleSubmit type="button" label={retry ? "Retry unchanged packaging" : submitLabel} reason={retry ? null : saveReason} disabled={action.busy || reviewing || (action.blocked && !retry)} onClick={submit} />
         </div>
       </CommandForm>)}
   </div>;
