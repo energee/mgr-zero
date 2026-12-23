@@ -86,6 +86,8 @@ function settlementState(invoice: StaffInvoice, current: InvoiceCurrentState, to
   if (document !== "unpaid" && document !== "paid" && document !== "settled") return document;
   if (balance != null && balance < 0) return "credit_balance";
   if (ledgerOwned && invoice.local_credit_cents > 0 && balance === 0) return "settled";
+  // Sync sets paid_at for any cash on a zero QuickBooks balance; cash below the total means credits closed the rest.
+  if (!ledgerOwned && balance === 0 && invoice.qbo_cash_collected_cents != null && invoice.qbo_cash_collected_cents < total) return "settled";
   if (document !== "unpaid") return document;
   if (ledgerOwned && total <= 0) return "no_payment_due";
   const partlyPaid = invoice.local_paid_cents > 0
