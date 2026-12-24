@@ -132,11 +132,12 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   const action = useCommandAction(`taproom-count:${snapshot.location_id}`);
   const router = useRouter();
   const [state, setState] = useState(() => countDraftFromSnapshot(snapshot, projection));
-  // A page refresh can bring new stock while someone counts: move to it and keep the counts that still hold.
+  // A page refresh can bring new stock or a new day while someone counts: move to it and keep the counts that still hold.
   // A count being sent stays frozen until its answer arrives.
-  const [shownRevision, setShownRevision] = useState(snapshot.revision);
-  if (shownRevision !== snapshot.revision && !action.busy) {
-    setShownRevision(snapshot.revision);
+  const version = `${snapshot.counted_on}:${snapshot.revision}`;
+  const [shownVersion, setShownVersion] = useState(version);
+  if (shownVersion !== version && !action.busy) {
+    setShownVersion(version);
     setState(current => replaceCountSnapshot(current, snapshot, projection));
   }
   const draftKey = countDraftKey(useCommandContext(), snapshot.location_id);
@@ -149,6 +150,7 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
 
   /** Shows one typed change and keeps it in this tab. */
   function edit(next: TaproomCountState) {
+    action.setError(null);
     setState(next);
     try { saveKeptCount(sessionStorage, draftKey, next.draft); }
     catch { /* The count stays on screen and can still be recorded; only a reload would lose it. */ }
@@ -168,6 +170,7 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   async function refreshSnapshot() {
     try {
       const next = await command(breweryId, "get_taproom_count_snapshot", { locationId: state.draft.locationId }) as TaproomCountSnapshot;
+      action.setError(null);
       setState((current) => replaceCountSnapshot(current, next));
       router.refresh();
     } catch (error) { setState((current) => failCountAttempt(current, "error", countError(error))); }
@@ -197,8 +200,10 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
     return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before starting another count.</CommandFormMessage>;
   }
+  // Moving to new stock clears the attempt, so a refusal that came with it is still said until the next change.
+  const shown: TaproomCountState = state.attempt.kind === "idle" && action.error ? { ...state, attempt: { kind: "error", message: action.error } } : state;
   // The key redraws the view for new stock or a new day, so Hide counted cannot hide a bucket that went blank.
-  return <WeeklyCountDraftView key={`${state.draft.countedOn}:${state.draft.revision}`} state={state} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
+  return <WeeklyCountDraftView key={`${state.draft.countedOn}:${state.draft.revision}`} state={shown} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
     priorHref={state.draft.priorCount ? `/taproom?location=${state.draft.locationId}&count=${state.draft.priorCount.id}` : undefined}
     projectionBusy={projectionBusy} projectionError={projectionError} onRefreshExpected={refreshProjection} onRefreshSnapshot={refreshSnapshot}
     onDisposition={(key, value) => edit(updateCountDisposition(state, key, value))}
