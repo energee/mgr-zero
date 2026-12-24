@@ -645,7 +645,17 @@ Admin and Sales can select **Delete** beside a ship-to that is not the customer'
 
 Empty lists say **No customers yet** or **No ship-to addresses yet**. Admin and Sales can select **Invite portal user**, enter an email, and **Send invite**. **Send invite** stays unavailable, with *Still needed: a valid email address*, until the email is complete and within 64 characters before the @ and 254 in total. This creates buyer access for this customer only; there is no Account admin choice. The recipient chooses their name and password from the email. After an uncertain response, use **Retry saved request** to recover the original invitation. Changing the email waits until that request is recovered; reloading the same browser tab preserves it. A definitive first rejection allows a corrected new invitation. An invitation interrupted before its email was sent stops blocking after 15 minutes. Existing sign-in accounts get no email. They see the invitation in [Invitations](/invitations) the next time they sign in, and access is not granted until they accept there, within seven days.
 
-**Portal users** lists each buyer who can sign in for this customer, by email, and says **No portal users yet** when there are none. Admin and Sales can select **Remove access** beside a buyer and confirm. The buyer loses this customer's portal at once, even if they are signed in: their next page or action is refused. Their orders, invoices, and sign-in account stay. To restore access, send a new invitation and have the buyer accept it. Replaying an old accepted invitation never restores removed access.
+**Portal users** lists each buyer who can sign in for this customer, by email, and says **No portal users yet** when there are none. It also lists each buyer you invited who has not joined yet:
+
+| The row says | What it means |
+| --- | --- |
+| **Invited by email · sent** and a day | The buyer is new to MGR and got a setup email. Its link works for 24 hours. |
+| **Invited** a day **· accepts after signing in, no email sent** | The buyer already has an MGR sign-in. Tell them to sign in and accept in **Invitations** within seven days. |
+| **Invitation expired · sent** and a day | The link or the seven days ran out. An Admin can resend it. |
+
+An Admin can select **Resend**. A new buyer gets a fresh email, and the old link stops working. A buyer with a sign-in gets seven more days. Admin and Sales can select **Cancel**, then **Cancel invitation**. Prefer **Resend** to cancelling and inviting a new buyer again: their sign-in already exists, so the second invitation sends no email. If that has happened, ask the buyer to use **Forgot password?** on the portal sign-in page, set a password, and accept in **Invitations**.
+
+Admin and Sales can select **Remove access** beside a buyer and confirm. The buyer loses this customer's portal at once, even if they are signed in: their next page or action is refused. Their orders, invoices, and sign-in account stay. To restore access, send a new invitation and have the buyer accept it. Replaying an old accepted invitation never restores removed access.
 
 ### Customers missing a portal login email
 
@@ -2487,7 +2497,6 @@ To close a brewery account, an administrator first disconnects QuickBooks, Squar
 Do not hunt for hidden controls for these:
 
 - public account sign-up
-- resending or revoking a buyer (portal) invitation
 - editing a purchase order after it is sent, or sending one by email from MGR
 - deleting a customer that has history, a ship-to that is the default or on an order, inventory history, orders, invoices, or credit memos
 - recording a payment on an invoice QuickBooks received (record it in QuickBooks; see [Record a payment in MGR](#record-payment) for the invoices that take one here)

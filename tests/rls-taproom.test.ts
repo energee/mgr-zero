@@ -457,6 +457,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("list_compliance_active_months");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
   readNames.push("list_pending_invitations");
+  // A customer's open buyer invitations return no rows to a caller without Admin or Sales.
+  readNames.push("list_customer_invitations");
   // Every staff role reads the brewery's Slack state and quiet hours (#1208).
   readNames.push("get_staff_chat_installation");
   // Saved COLA images expose only their brewery permit to staff, including Taproom.
@@ -490,6 +492,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
+  readSignatures.push("list_customer_invitations(uuid,uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
