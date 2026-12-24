@@ -9,7 +9,7 @@ export function QueryFeedback({ timeZone, error, loading, retry, fetching, pause
   const checkedAt = updatedAt ? new Date(updatedAt) : null;
   const checked = showCheckedAt && checkedAt && <>Last checked <time dateTime={checkedAt.toISOString()}>{formatDateTime(checkedAt, timeZone)}</time>.</>;
   if (error) return <div role="alert" className="text-sm text-destructive">
-    {error.message} {checkedAt && "Showing last-known data. "}
+    {checkedAt && "Showing last-known data. "}{error.message}{" "}
     <Button type="button" variant="ghost" onClick={retry}>Try again</Button> {checked}
   </div>;
   if (paused) return <p role="status" className="text-sm text-muted-foreground">Waiting for connection. {checkedAt && "Showing last-known data. "}{checked}</p>;

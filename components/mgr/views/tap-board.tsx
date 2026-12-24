@@ -85,7 +85,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
     </fieldset>
     {E.info("Remaining is a rough observation. This action does not change finished-goods inventory.")}
     {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request and fields are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
-    {sheet.attempt.kind === "error" && <CommandFormMessage error={sheet.attempt.message} />}
+    {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
     <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>
     {sheet.kind === "swap" && E.note("Swap closes this keg and opens its replacement together. If either change cannot be saved, neither is saved.")}
   </>;
