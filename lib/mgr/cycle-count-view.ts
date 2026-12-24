@@ -8,11 +8,13 @@ import { fromPacks, packNoun, unitWord } from "./pack-qty";
 import { plural } from "./plural";
 import { isNumber } from "./quantity-input";
 
-// The count RPC replays a completed request before checking its revision.
-// This exact refusal therefore proves even an uncertain earlier send did not
-// commit. Other conflicts (including request identity mismatches) do not.
+// The count RPC replays a completed request before checking pending brews or
+// its revision. Either refusal therefore proves even an uncertain earlier send
+// did not commit. Other conflicts (including request identity mismatches) do not.
 export function canRetireMaterialCountFailure(status: number, retrying: boolean, code: string | undefined, message: string) {
-  return (status === 409 && code === "conflict" && message === "Material stock changed. Preview the count again.")
+  const refusedBeforeWriting = message === "Material stock changed. Preview the count again."
+    || message.startsWith("Reconcile ingredients on ");
+  return (status === 409 && code === "conflict" && refusedBeforeWriting)
     || canRetireCommandFailure(status, retrying, code);
 }
 

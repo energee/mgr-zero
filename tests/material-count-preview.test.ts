@@ -71,18 +71,30 @@ it("refuses to count a material a pending brew turn used until that turn is reco
 
   // The warehouse counter is told which brew to reconcile, on the preview and on a count previewed before the brew.
   const refusal = new RegExp(`Reconcile ingredients on B-${String(batch.batch_no).padStart(4, "0")} turn 1 before counting Preview hops`);
-  await expect(runCommand("get_material_count_preview", f.input, f.ctx)).rejects.toMatchObject({ status: 400, message: expect.stringMatching(refusal) });
+  await expect(runCommand("get_material_count_preview", f.input, f.ctx)).rejects.toMatchObject({ status: 409, code: "conflict", message: expect.stringMatching(refusal) });
   await expect(runCommand("record_material_count", { ...f.input, revision: plan.revision }, f.ctx)).rejects.toThrow(refusal);
   const count = (materialId: string) => runCommand("get_material_count_preview", { ...f.input, lines: [{ materialId, qty: 1 }] }, f.ctx);
   await expect(count(salt)).rejects.toThrow(/before counting Pending gypsum/);
   // Cellar additions are recorded on their own, so a pending brew day does not hold them.
   expect(await count(cellar)).toMatchObject({ lines: [{ material_id: cellar }] });
 
-  await runCommand("correct_brew_record", { recordId: brew.record.id, reason: "Sheet arrived", initialBbl: 10,
-    actuals: [{ materialId: f.material.id, stage: "boil", locationId: f.wh.id, binId: f.wh.binId, lotId: f.lots[0], qty: 10 }] }, owner);
+  await seedMovement(f.b.id, { materialId: salt, locationId: f.wh.id, binId: f.wh.binId, qty: 8, type: "receipt", createdBy: f.ctx.userId });
+  const reconcile = (recordId: string, saltUsed: number) => runCommand("correct_brew_record", { recordId, reason: "Sheet arrived", initialBbl: 10, actuals: [
+    { materialId: f.material.id, stage: "boil", locationId: f.wh.id, binId: f.wh.binId, lotId: f.lots[0], qty: 10 },
+    { materialId: salt, stage: "mash", locationId: f.wh.id, binId: f.wh.binId, qty: saltUsed },
+  ] }, owner) as Promise<{ record: { id: string } }>;
+  const saved = await reconcile(brew.record.id, 8);
   const reconciled = await runCommand("get_material_count_preview", f.input, f.ctx) as Plan;
   expect(reconciled.lines[0]).toMatchObject({ qty_expected: 50, qty_counted: 45 });
   await runCommand("record_material_count", { ...f.input, revision: reconciled.revision }, f.ctx);
+
+  // The guide's way out of a short stock: the brew used 10 g where stock showed 8, and 1 g is left on the shelf.
+  await expect(reconcile(saved.record.id, 10)).rejects.toThrow(/insufficient/);
+  const found = { ...f.input, lines: [{ materialId: salt, qty: 3 }] };
+  const short = await runCommand("get_material_count_preview", found, f.ctx) as Plan;
+  await runCommand("record_material_count", { ...found, revision: short.revision }, f.ctx);
+  await reconcile(saved.record.id, 10);
+  expect(sql(`select sum(qty) from material_movements where material_id='${salt}'`).map(Number)).toEqual([1]);
 });
 
 it("rejects changed stock and lot metadata without recording a count", async () => {

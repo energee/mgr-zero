@@ -15,7 +15,8 @@ begin
       and i.material_id = p_material and i.stage in ('mash', 'boil', 'whirlpool'))
     or exists (select 1 from public.recipe_water_additions a where a.recipe_version_id = r.recipe_version_id and a.material_id = p_material));
   if turns is not null then
-    raise exception 'Reconcile ingredients on % before counting %, or its use would come out of stock twice. Other materials can still be counted.', turns, p_name;
+    raise exception 'Reconcile ingredients on % before counting %, or its use would come out of stock twice. Other materials can still be counted.', turns, p_name
+      using errcode = 'MG409';
   end if;
 end $$;
 revoke all on function private.assert_material_countable(uuid, uuid, text) from public, anon, authenticated, service_role;

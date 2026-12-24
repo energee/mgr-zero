@@ -1759,7 +1759,13 @@ One preview covers all counted lines and shows their lots and signed adjustments
 
 A count is refused for a material in the brew-day recipe of a turn with **Ingredients pending**. That brew's use has not come out of stock yet, so counting now would take it out twice. The message names the batch and turn. [Reconcile that turn](#after-the-brew) first, or leave the material blank on the Count sheet and count the rest. MGR can check only the recipe: if the brew used a material that is not on it, reconcile before counting that one too.
 
-If the turn cannot be reconciled because stock shows less than the brew used, first receive any delivery that is missing. Otherwise enter the amount stock does show, count the material, then use **Correct turn** to enter the full amount and count once more.
+If the turn cannot be reconciled because stock shows less than the brew used, first receive any delivery that is missing. Otherwise the books were short before the brew, and three steps fix them:
+
+1. Reconcile the turn with the amount stock does show. If it shows none, remove that line.
+2. Count the material as what is left on the shelf plus the amount you could not enter.
+3. Use **Correct turn** to enter the full amount used. Stock then matches the shelf.
+
+For example, stock shows 8 lb, the brew used 10 lb and 1 lb is left. Reconcile 8 lb, count 3 lb, then correct the turn to 10 lb.
 
 Changing a quantity, bin or count unit clears the preview; on a Count sheet it clears the whole sheet’s preview. If stock or lot details change, preview again before recording. A busy stock message means another inventory operation is active; retry the preview. **Record count** records all counted lines together, even when there is no variance. It closes the form and confirms **Count recorded**, or **Count recorded for 3 materials** after a Count sheet.
 
