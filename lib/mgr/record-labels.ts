@@ -4,11 +4,12 @@
 // lib/mgr/proposal-labels.ts filters them by id, to show ids as names. It names a SKU itself by its
 // brand's current name; the `sku` entry here is the saved name, which search matches and shows.
 // A line's name says which document it is on, because a line alone means nothing.
-import { formatDate } from "@/lib/date-format";
+import { formatDate, formatDateTime } from "@/lib/date-format";
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { batNo, docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
 import { recipeTitle, sentenceCase, type TitledRecipe } from "@/lib/mgr/labels";
 import { money } from "@/lib/mgr/money";
+import { formatVesselReading, type VesselReading } from "@/lib/mgr/vessel-detail-view";
 
 export type Row = Record<string, unknown>;
 
@@ -40,6 +41,9 @@ const transferName = (row: Row) => `${trfNo(row.transfer_no as number)} · ${nam
 const RECIPE = "name, brand:brands(name, alias)";
 const recipeName = (row: Row) => recipeTitle(row as TitledRecipe);
 const recipeVersionName = (row: Row) => `${recipeName(row.recipes as Row)} v${row.version}`;
+// A label has no brewery to ask for its time zone or gravity unit, so a reading shows UTC and °P.
+const READING = `id, at, temp_f, gravity_plato, ph, note, batches(${BATCH})`;
+const readingName = (row: Row) => `${formatDateTime(row.at as string, "UTC")} UTC: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
 const countName = (row: Row) => `count at ${name(row.locations)} on ${date(row.counted_on)}`;
 
 export const RECORD_LABELS = {
@@ -105,6 +109,8 @@ export const RECORD_LABELS = {
   movement: { table: "inventory_movements", select: `id, qty, type, occurred_on, skus(${SKU})`, label: row => `${row.qty} × ${skuName(row)}, ${sentenceCase(row.type as string)} on ${date(row.occurred_on)}` },
   allocation: { table: "allocations", select: `id, qty, skus(${SKU})`, label: row => `Allocation of ${row.qty} × ${skuName(row)}` },
   occupancy: { table: "vessel_occupancies", select: `id, vessels(name), batches(${BATCH})`, label: row => `${batchName(row.batches as Row)} in ${name(row.vessels)}` },
+  fermentation_reading: { table: "fermentation_readings", select: READING, label: readingName },
+  voided_reading: { table: "fermentation_reading_voids", select: READING, label: readingName },
   volume_adjustment: { table: "volume_adjustments", select: `id, bbl, reason, vessel_occupancies(batches(${BATCH}))`, label: row => `${row.bbl} bbl ${row.reason} on ${batchName((row.vessel_occupancies as { batches: Row }).batches)}` },
   tap_interval: { table: "tap_intervals", select: `id, tap_number, label, skus(${SKU}), locations(name)`, label: row => `Tap ${row.tap_number} at ${name(row.locations)}: ${row.label ?? skuName(row)}` },
 

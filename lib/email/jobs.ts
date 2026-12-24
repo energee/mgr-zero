@@ -101,3 +101,13 @@ export async function runOrderEmailBatch() {
     throw e;
   }
 }
+
+/** Emails an outage is still holding back, or made MGR give up on in the last day. A refused address is not one: its order shows it. */
+export async function countUndeliveredEmails(): Promise<number> {
+  const { data, error } = await createAdminClient().rpc("count_undelivered_order_emails");
+  if (error) {
+    console.error("Order email delivery failure", { stage: "count", category: "database" });
+    throw error;
+  }
+  return data;
+}

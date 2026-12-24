@@ -15,22 +15,30 @@ export const READING_BOUNDS = {
  *  Brew day form (#1476). Narrower than a fermentation reading's 0 to 14. */
 export const MASH_PH_BOUNDS = { min: 4, max: 7 } as const;
 
+const measurements = {
+  tempF: z.number().min(READING_BOUNDS.tempF.min).max(READING_BOUNDS.tempF.max).optional(),
+  gravityPlato: z.number().optional(),
+  ph: z.number().min(READING_BOUNDS.ph.min).max(READING_BOUNDS.ph.max).optional(),
+  note: z.string().optional(),
+};
+/** Temperature is optional (an imported brew-day pH or gravity check may have
+ *  none), but a reading must measure something. The cellar form still asks for it. */
+const measured = (i: { tempF?: number; gravityPlato?: number; ph?: number }) => i.tempF !== undefined || i.gravityPlato !== undefined || i.ph !== undefined;
+const MEASURED = { message: "a reading needs a temperature, gravity or pH" };
+
+/** The right values for a voided reading (void_fermentation_reading); it keeps that reading's time and tank. */
+export const readingReplacementInput = z.object(measurements).strict().refine(measured, MEASURED);
+
 // A reading names its tank, its batch, or both (docs/plans/readings-on-batch.md).
 // The cellar form always sends the tank; a batch alone is for imported history.
 export const fermentationReadingInput = z.object({
   occupancyId: z.string().uuid().optional(),
   batchId: z.string().uuid().optional(),
   at: z.string().datetime({ offset: true }),
-  tempF: z.number().min(READING_BOUNDS.tempF.min).max(READING_BOUNDS.tempF.max).optional(),
-  gravityPlato: z.number().optional(),
-  ph: z.number().min(READING_BOUNDS.ph.min).max(READING_BOUNDS.ph.max).optional(),
-  note: z.string().optional(),
+  ...measurements,
 }).strict()
   .refine((i) => i.occupancyId || i.batchId, { message: "a reading needs a tank or a batch" })
-  // Temperature is optional (an imported brew-day pH or gravity check may have
-  // none), but a reading must measure something. The cellar form still asks for it.
-  .refine((i) => i.tempF !== undefined || i.gravityPlato !== undefined || i.ph !== undefined,
-    { message: "a reading needs a temperature, gravity or pH" });
+  .refine(measured, MEASURED);
 
 /** A refused reading needs review, not another automatic send. */
 export function readingRecoveryActions(state: "queued" | "uncertain" | "fix" | "permission_changed", roles?: readonly StaffRole[]) {
