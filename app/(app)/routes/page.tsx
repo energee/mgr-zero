@@ -40,6 +40,6 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
       ...routeNext(route, ctx),
       href: "/routes/" + route.id, warning: !route.driver_user_id,
     })),
-    ...(status === "open" && canPlan ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: "Shipped · no route", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
+    ...(status === "open" && canPlan ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: "No route yet", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
   ] })} createAction={canPlan ? <Button size="sm" asChild><Link href="/routes/new">New route</Link></Button> : null} workHrefs={workHrefsFor(brewery.roles)} />;
 }

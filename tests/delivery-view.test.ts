@@ -76,8 +76,9 @@ describe("Routes", () => {
   });
 
   it("capitalizes the stop and document states (#1486)", () => {
-    expect(src("app/(app)/routes/page.tsx")).toContain('"Shipped · no route"');
-    expect(src("app/(app)/routes/route-form.tsx")).toContain('"Shipped · no route"');
+    // A picked transfer has not shipped, so a waiting document says only that it has no route.
+    expect(src("app/(app)/routes/page.tsx")).toContain('"No route yet"');
+    expect(src("app/(app)/routes/route-form.tsx")).toContain('"On this route" : "No route yet"');
     expect(htmlOf(createElement(DriverRouteView, { model: returnRouteA }))).toMatch(/>Done</);
   });
 

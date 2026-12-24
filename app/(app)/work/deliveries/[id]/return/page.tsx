@@ -30,8 +30,9 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   const { ctx, stop } = await getReturnData(id);
   const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Outstanding[];
   const policy = refusedReturnPolicy(lines);
-  if (!policy.outstanding) return <RefusedReturnStatusView />;
-  if (policy.credit) return <RefusedReturnStatusView invoiceNow returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
+  const backHref = `/work/deliveries/${id}`;
+  if (!policy.outstanding) return <RefusedReturnStatusView backHref={backHref} />;
+  if (policy.credit) return <RefusedReturnStatusView invoiceNow backHref={backHref} returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
   requirePagePermission(ctx, "check_in_refused_return");
   const [sources, locations, bins] = await Promise.all([
     runPageQuery("get_invoice_return_sources", { deliveryId: id }, ctx) as Promise<ReturnSource[]>,
@@ -40,7 +41,7 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   ]);
   // Refused beer usually returns to where it shipped from; preselect that location when every source agrees.
   const shippedFrom = [...new Set(sources.map((s) => s.location_id))];
-  return <RefusedReturnForm deliveryId={id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref: `/work/deliveries/${id}`, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
+  return <RefusedReturnForm deliveryId={id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
     locations: locations.map((l) => ({ value: l.id, label: l.name })), bins: bins.map((b) => ({ value: b.id, label: b.name, locationId: b.location_id })),
     lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty), packageType: s.package_type })) })),
   }} />;

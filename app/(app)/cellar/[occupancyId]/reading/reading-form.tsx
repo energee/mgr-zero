@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCommandContext } from "@/lib/brewery-provider";
-import { Button } from "@/components/ui/button";
 import { CommandForm } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { FermentationReadingActionsView, FermentationReadingView, READING_PIN, type FermentationReadingIdentity, type FermentationReadingValues } from "@/components/mgr/views/fermentation-reading";
@@ -222,7 +221,6 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       open={open}
       onOpenChange={setOpen}
       title="Reading"
-      trigger={<Button size="sm">Reading</Button>}
       footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} recovery={recovery} roles={roles} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
     >
       <FermentationReadingView

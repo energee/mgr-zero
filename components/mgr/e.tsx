@@ -350,7 +350,8 @@ export const E = {
    *  with its own border and inset, and these sit flush inside one. */
   fld: (k: React.ReactNode, v: React.ReactNode) => (
     <dl className="flex items-center justify-between gap-4 py-2 text-sm">
-      <dt className="text-muted-foreground">{k}</dt>
+      {/* A long value may not squeeze a short label ("Ship to") onto two lines. */}
+      <dt className="min-w-20 text-muted-foreground">{k}</dt>
       <dd className="text-right">{v}</dd>
     </dl>
   ),

@@ -178,16 +178,10 @@ export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
   };
 }
 
-/** An order's detail without what the State and Ships cells already say. get_today
- *  writes "<state> · ships <date>[ · changed after pick]" or "<state> · no ship date"
- *  (and Slack and Work still read that whole text); Today keeps the rest. */
-/** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due"). */
+/** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due").
+ *  get_today writes the whole text, which Slack and Work still read. */
 function withoutState(detail: string, state: string): string[] {
   return detail.split(" · ").filter((part, i) => !(i === 0 && part.toLowerCase() === state.toLowerCase()));
-}
-
-function orderDetail(detail: string, state: string, ships: string | undefined): string {
-  return withoutState(detail, state).filter((part) => !(ships && part.startsWith("ships "))).join(" · ");
 }
 
 function todayRows(s: TodaySnapshot): TodayViewModel {
@@ -227,9 +221,11 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       const overdue = pastDay || Boolean(timed && pastDueTime(timed, now));
       const order = it.subjectType === "order";
       const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;
-      let detail = it.detail;
-      if (timed) detail = [...withoutState(it.detail, TODAY_STATE[it.reason]), dueText(timed, s.timeZone!, now)].join(" · ");
-      else if (order) detail = orderDetail(it.detail, TODAY_STATE[it.reason], ships);
+      const said = withoutState(it.detail, TODAY_STATE[it.reason]);
+      const detail = [
+        ...said.filter((part) => !(ships && part.startsWith("ships "))),
+        ...(timed ? [dueText(timed, s.timeZone!, now)] : []),
+      ].join(" · ");
       return {
         key: `${it.reason}:${it.subjectId}`,
         title: it.safeLabel,

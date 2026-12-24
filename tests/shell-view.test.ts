@@ -208,7 +208,7 @@ describe("Today view", () => {
       }],
     });
     expect(model.rows).toHaveLength(1);
-    expect(model.rows[0]).toMatchObject({ title: "Route A · stop 1", detail: "next stop", verb: "Resume", warning: false });
+    expect(model.rows[0]).toMatchObject({ title: "Route A · stop 1", state: "Next stop", detail: "", verb: "Resume", warning: false });
     expect(htmlOf(createElement(TodayView, { model, linkRows: true }))).toMatch(/<a[^>]*href="\/work\/deliveries\/stop-1"[^>]*>Resume<\/a>/);
   });
 
