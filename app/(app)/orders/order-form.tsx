@@ -87,7 +87,9 @@ export function OrderForm({
     try {
       if (unanswered(sent)) tied = sent;
       if (tied === undefined && notice === UNANSWERED) warning = null;
-      writeOrderDraft(sessionStorage, key, { order: next, linkedCustomerId, sent: tied });
+      // A form put back to blank has nothing to restore.
+      if (tied === undefined && JSON.stringify(next) === JSON.stringify(blank)) sessionStorage.removeItem(key);
+      else writeOrderDraft(sessionStorage, key, { order: next, linkedCustomerId, sent: tied });
     } catch { warning = NOT_KEPT; }
     setDraft({ order: next, sent: tied, notice: warning });
   }

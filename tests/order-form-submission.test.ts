@@ -138,6 +138,15 @@ describe("the order kept in the tab", () => {
     expect(kept()).toBeNull();
   });
 
+  it("goes when the form is put back to blank, which has nothing to restore", () => {
+    const blank = { kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "source", toLocationId: "", requestedShipDate: "", poNumber: "", pickup: false, lines: [{ skuId: "", qty: "" }], note: "" };
+    harness.state = { notice: null, order: blank } as typeof harness.state;
+    type("PO-9");
+    expect(kept().order.poNumber).toBe("PO-9");
+    type("");
+    expect(kept()).toBeNull();
+  });
+
   it("leaves an order started while a slow save was still being answered", async () => {
     type("PO-9");
     const first = again();
