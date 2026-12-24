@@ -111,7 +111,6 @@
     "tests/customer-name.test.ts": 158,
     "tests/customers-view.test.ts": 2016,
     "tests/data-api-boundary.test.ts": 383,
-    "tests/delivery-action-target.test.ts": 160,
     "tests/delivery-outcome-state.test.ts": 115,
     "tests/delivery.test.ts": 10539,
     "tests/denied.test.ts": 109,

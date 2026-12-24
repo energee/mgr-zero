@@ -29,7 +29,9 @@ vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw n
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { exchangeCodeForSession, verifyOtp, signOut } }) }));
 
 import { getActiveBrewery } from "@/lib/brewery";
+import { getActiveCustomer } from "@/lib/portal";
 import LoginPage from "@/app/(auth)/login/page";
+import PortalLoginPage from "@/app/(auth)/portal/login/page";
 import { LoginForm } from "@/components/login-form";
 import { GET } from "@/app/(auth)/auth/confirm/route";
 
@@ -46,18 +48,25 @@ describe("staff deep-link sign-in (#1399)", () => {
     await expect(getActiveBrewery()).rejects.toThrow("redirect:/login?next=%2Fsettings%2Fteam%3Ftab%3Dinvites");
   });
 
-  it("passes next from the page to the existing shared form", async () => {
-    const page = await LoginPage({ searchParams: Promise.resolve({ next: "/settings/team" }) });
+  it("sends a signed-out buyer back to the portal page they asked for", async () => {
+    requestHeaders.set("x-mgr-path", "/portal/invoices?page=2");
+    await expect(getActiveCustomer()).rejects.toThrow("redirect:/portal/login?next=%2Fportal%2Finvoices%3Fpage%3D2");
+  });
+
+  it.each([
+    ["staff", LoginPage, "/settings/team"], ["buyer", PortalLoginPage, "/portal/invoices"],
+  ])("honors next on the %s sign-in page, signed out or already signed in", async (_who, Page, next) => {
+    const page = await Page({ searchParams: Promise.resolve({ next }) });
     expect(page.type).toBe(LoginForm);
-    expect(page.props.next).toBe("/settings/team");
+    expect(page.props.next).toBe(next);
+    identity.mockResolvedValue({ userId: "someone" });
+    await expect(Page({ searchParams: Promise.resolve({ next }) })).rejects.toThrow(`redirect:${next}`);
+  });
+
+  it("submits next with the shared form", () => {
     const html = renderToStaticMarkup(createElement(LoginForm, { next: "/settings/team" }));
     expect(html).toMatch(/<form[^>]*>[\s\S]*<input[^>]*name="next"[^>]*value="\/settings\/team"/);
     expect(html).toContain("Email me a link");
-  });
-
-  it("honors next for an already signed-in visit to login", async () => {
-    identity.mockResolvedValue({ userId: "staff" });
-    await expect(LoginPage({ searchParams: Promise.resolve({ next: "/settings/team" }) })).rejects.toThrow("redirect:/settings/team");
   });
 
   it.each([false, true])("keeps email-link invitations first (pending=%s)", async hasInvitations => {

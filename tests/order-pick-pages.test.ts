@@ -28,6 +28,12 @@ it("passes real identity and source to the shared page adapter", async () => {
   expect(pick.props.snapshot).toMatchObject({ order, lines: [line], locations: [{ id: "source", name: "Actual cooler" }], backHref: "/orders/order" });
 });
 
+it("reads the bins and lots that hold the order's beer", async () => {
+  const sources = { stock: [{ bin_id: "bin", stock_id: "sku", lot_code: "L-1", qty: 9 }], bins: [{ id: "bin", name: "Cooler A" }], destinationBins: [] };
+  query.mockImplementation(async name => name === "get_order" ? { order, lines: [line] } : name === "get_order_ship_sources" ? sources : []);
+  expect((await PickPage({ params })).props.snapshot.sources).toEqual(sources);
+});
+
 it("maps the latest existing short_pick event to only its matching line", async () => {
   query.mockImplementation(async name => name === "get_order" ? { order, lines: [line, { ...line, id: "other" }], events: [
     { id: "old", created_at: "2026-10-02T01:00:00Z", event: "short_pick", payload: { line_id: "line" } },
