@@ -322,6 +322,7 @@ describe("Reverse movement view", () => {
     const html = htmlOf(createElement(ReverseMovementView, { model: toReverseMovementViewProps(reverseMovementAdjustment) }));
     expect(html).toMatch(/>Confirm reversal</);
     expect(html).toMatch(/Correction note/);
+    expect(html).toContain("Reports count this correction on the day you save it. An earlier period keeps the original.");
     expect(html).toMatch(/Warehouse \/ Cold/);
     expect(html).not.toMatch(/→/);
   });

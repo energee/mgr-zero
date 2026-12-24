@@ -454,7 +454,7 @@ A buyer's submitted order with a released package is a **pre-order** in the port
 
 ## Inventory and movement history [#inventory]
 
-*Admin, Sales, and Warehouse can view inventory. Admin and Sales also see Inventory value. Admin and Warehouse can record movements and reverse eligible standalone adjustments and losses.*
+*Admin, Sales, and Warehouse can view inventory. Admin and Sales also see Inventory value. Admin and Warehouse can record movements and reverse eligible entries.*
 
 <Cards>
   <Card title="On hand">The sum of recorded movements for one SKU in one bin at one location. ATP stays per SKU.</Card>
@@ -483,17 +483,17 @@ Open the SKU from Inventory and find the exact history row. The action depends o
 
 | Entry or action | Who sees it | What to do |
 | --- | --- | --- |
-| Standalone **Adjustment** or **Loss** | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. A document-owned adjustment or loss is not eligible. |
+| **Adjustment**, **Loss**, **Depletion**, **Destruction**, **Sample** or **Festival removal** entered on **Record movement** | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. An entry made by a document or a taproom count is not eligible. |
 | Original already corrected | Admin, Sales and Warehouse see **Open correction** | Open the original and correction together before deciding whether anything else is needed. Do not reverse the original again. |
 | Correction entry | Admin, Sales and Warehouse see **Open original** | Review the pair. A correction cannot itself be reversed here. |
 | **Sale removal** linked to an order | Admin, Sales and Warehouse see **Return shipment** | Open the order and use its return workflow. Admin or Sales records the return and credit; Warehouse asks one of them. |
 | Entry with a source-document action | Admin, Sales and Warehouse see the document number | Open the packaging run, order, stock transfer, credit memo or delivery stop. Follow that workflow's correction rules and permissions, not a standalone reversal. |
-| **Depletion** without a source-document action | Admin, Sales and Warehouse see **Count/depletion correction unavailable** | For a saved taproom count, use **Correct count** on the eligible latest count. A manual depletion has no correction action here. |
-| Any other entry without a source link or reversal, including **Repack**, **Opening balance**, **Production in**, **Return in**, **Destruction**, **Sample** or **Festival removal** | Admin, Sales and Warehouse see **Correct through the original workflow** | Keep the original entry. Ask an Admin to review the source, quantity, channel and reporting impact before making another entry. For **Repack**, check both the stock taken out and the stock put in. |
+| **Depletion** without a source-document action | Admin, Sales and Warehouse see **Count/depletion correction unavailable** | A saved taproom count made this entry. Use **Correct count** on the eligible latest count. |
+| Any other entry without a source link or reversal, including **Repack**, **Opening balance**, **Production in** or **Return in** | Admin, Sales and Warehouse see **Correct through the original workflow** | Keep the original entry. Ask an Admin to review the source, quantity, channel and reporting impact before making another entry. For **Repack**, check both the stock taken out and the stock put in. |
 
 For a wrong manual entry without an available correction, do not submit it again or use a different movement type to cancel it. Ask an Admin to review it; an adjustment is only for a verified physical-count difference, not a way to undo a sale, return or other removal.
 
-**Reverse movement** is available to Admin and Warehouse only for a standalone `adjustment` or `loss` that has not already been reversed. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
+**Reverse movement** is available to Admin and Warehouse for an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement** that has not already been reversed. To correct a wrong quantity, reverse the entry, then record it again with the right quantity. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
 
 A source-document link does not guarantee that the document can be corrected. For example, a completed refused-beer check-in cannot be undone. Follow the original workflow's available actions and ask an Admin when it offers no correction.
 
@@ -526,7 +526,7 @@ Destination states must be recognized US state, DC, or inhabited-territory codes
 
 Wholesale shipments and taproom transfers are written by shipping, not by this form.
 
-Once the server confirms the save, the form closes and a **Movement recorded** notification reads one line: the signed quantity and SKU, the movement type, the destination state when there is one, the frozen barrel volume, the location and bin, and the lot code when tracked. The ledger below lists the new entry with its channel, note and time. A manual entry has no source document. A failed or uncertain response keeps the form open with no notification; retry the unchanged form to recover the same save. When the form opened from a shortcut link, Back does not reopen it. Open the SKU’s detail from its name on Inventory to reverse an eligible standalone adjustment or loss; other entries retain their correction workflow.
+Once the server confirms the save, the form closes and a **Movement recorded** notification reads one line: the signed quantity and SKU, the movement type, the destination state when there is one, the frozen barrel volume, the location and bin, and the lot code when tracked. The ledger below lists the new entry with its channel, note and time. A manual entry has no source document. A failed or uncertain response keeps the form open with no notification; retry the unchanged form to recover the same save. When the form opened from a shortcut link, Back does not reopen it. Open the SKU’s detail from its name on Inventory to reverse an eligible entry; other entries retain their correction workflow.
 
 A new movement uses the brewery-local day when its ledger entry is recorded, rather than when its transaction began waiting for stock locks. Shipment removals and an invoice issued at shipment share one day: the order's **Shipped on** date. An adjustment uses its **Counted on** date. Explicit historical and **Packaged on** dates keep their own reporting dates.
 
@@ -562,7 +562,7 @@ MGR refuses an earlier day, and records nothing, when:
 
 Other movement types have no **Counted on**; they count on the day you record them. [Ask MGR](#ask-mgr) cannot date a count, so use the form.
 
-**Reverse movement** counts on the day you reverse, not on the original day. To fix a wrong count while its period is still open, record another adjustment for the difference with the same **Counted on** date.
+**Reverse movement** counts on the day you reverse, not on the original day. The earlier period keeps the original figure, and the period you reverse in shows the opposite. For example, a sample of 2 bbl entered in March and reversed in April stays in the first quarter as 2 bbl and shows as −2 bbl in the second quarter. To fix a wrong count while its period is still open, record another adjustment for the difference with the same **Counted on** date.
 
 **Record taproom count**, beside the other actions at the top of Inventory, opens the existing **Weekly count** under Beer → Weekly count for Admin and Warehouse. It records physical stock at a taproom location, not a general finished-goods count.
 
@@ -2345,7 +2345,7 @@ A bookmarked staff page that your role cannot read opens **No access**, names th
 
 **A page says "Not found".** A mistyped or unknown staff address, or a record link that matches nothing in your brewery, shows a Not found page with MGR navigation and **Back to Today**, not an error. Its browser tab reads **Not found · MGR**, including linked record actions and histories. The record was removed, the link is wrong, or it belongs to a brewery you are not signed in to. Check the address, switch brewery, or ask the person who sent the link.
 
-**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): only eligible standalone adjustments and losses offer **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
+**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement** offers **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
 
 **A saved Taproom count was too low.** Ask Admin to open the latest saved count and use **Correct count**. Keep the signed compensation and replacement entries with that count; do not add a generic inventory adjustment.
 

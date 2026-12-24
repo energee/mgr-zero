@@ -9,8 +9,8 @@ async function setup() {
   const ctx = await makeStaffCtx((await makeBrewery()).id);
   const catalog = await seedCatalog(ctx.breweryId, { packageType: "keg", bblPerUnit: 0.5 });
   const location = await seedLocation(ctx.breweryId);
-  const movement = async (qty: number, type = "adjustment") => await runCommand("record_movement", {
-    skuId: catalog.skuId, locationId: location.id, binId: location.binId, qty, type,
+  const movement = async (qty: number, type = "adjustment", extra = {}) => await runCommand("record_movement", {
+    skuId: catalog.skuId, locationId: location.id, binId: location.binId, qty, type, ...extra,
   }, ctx) as { id: string; qty: number; bbl: number };
   return { ctx, catalog, location, movement };
 }
@@ -100,6 +100,9 @@ it("refuses structural forgeries and rolls rejected requests back", async () => 
   const [owned] = insertFixture<{ id: string }>("inventory_movements", { ...base, compensates_id: null, qty: -1, type: "loss", ref: crypto.randomUUID() });
   const requestId = crypto.randomUUID();
   await expect(reverse(ctx, owned.id, "Cannot unpick one row", requestId)).rejects.toThrow(/standalone/);
+  const [destroyed] = insertFixture<{ id: string }>("inventory_movements", { ...base, compensates_id: null, qty: -1, type: "destruction", ref: crypto.randomUUID() });
+  await expect(reverse(ctx, destroyed.id)).rejects.toThrow(/standalone/);
+  expect(() => insertFixture("inventory_movements", { ...base, compensates_id: destroyed.id, qty: 1, type: "destruction" })).toThrow();
   expect(sql(`select count(*) from private.command_requests where request_id='${requestId}'`)).toEqual(["0"]);
   expect(sql(`select count(*) from inventory_movements where compensates_id='${owned.id}'`)).toEqual(["0"]);
   const sales = await makeStaffCtx(ctx.breweryId, "sales");
@@ -118,6 +121,44 @@ it("posts a signed later-period correction without rewriting a filing", async ()
   const report = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd: "2099-12-31" }, ctx) as { figures: { lines: { class: string; begin: number; in: number; out: number; end: number }[]; balances: boolean } };
   expect(report.figures.lines.find(l => l.class === "keg")).toMatchObject({ begin: 2, in: -2, out: 0, end: 0 });
   expect(report.figures.balances).toBe(true);
+});
+
+it("reverses a hand-entered sample, destruction, festival removal and depletion, and the report nets to zero", async () => {
+  const { ctx, movement } = await setup();
+  const channel = (await admin.from("sale_channels").select("id").eq("brewery_id", ctx.breweryId).eq("name", "Taproom").single()).data!.id;
+  const stock = await movement(10);
+  const removals = [["sample", { destState: "PA" }], ["destruction", {}], ["festival_removal", { destState: "PA" }], ["depletion", { saleChannelId: channel }]] as const;
+  for (const [type, extra] of removals) {
+    const original = await movement(-2, type, extra) as Record<string, unknown> & { id: string };
+    expect(await reverse(ctx, original.id)).toMatchObject({ compensates_id: original.id, type, qty: 2, bbl: 1,
+      dest_state: original.dest_state, sale_channel_id: original.sale_channel_id, tax_treatment: original.tax_treatment });
+    await expect(reverse(ctx, original.id)).rejects.toThrow(/already reversed/);
+  }
+  await reverse(ctx, stock.id); // refused unless every removal went back to the bin
+  const { figures } = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart: "2000-01-01", periodEnd: "2099-12-31" }, ctx) as { figures: { lines: { in: number; out: number; end: number }[]; removals: Record<string, number>; balances: boolean } };
+  for (const line of figures.lines) expect(line).toMatchObject({ in: 0, out: 0, end: 0 });
+  expect(figures.removals).toEqual({});
+  expect(figures.balances).toBe(true);
+});
+
+it("counts a sample reversed after filing in the period of the reversal", async () => {
+  const { ctx, catalog, location } = await setup();
+  const past = { jurisdiction: "TTB", periodStart: "2000-01-01", periodEnd: "2000-01-31" };
+  const base = { brewery_id: ctx.breweryId, sku_id: catalog.skuId, location_id: location.id, bin_id: location.binId, created_by: ctx.userId, created_at: "2000-01-15T12:00:00Z" };
+  insertFixture("inventory_movements", { ...base, qty: 10, type: "opening_balance" });
+  const [sample] = insertFixture<{ id: string }>("inventory_movements", { ...base, qty: -4, type: "sample", dest_state: "PA" });
+  type Report = { figures: { lines: { class: string }[]; removals: Record<string, number>; balances: boolean } };
+  const filed = await runCommand("file_compliance_report", past, ctx) as { id: string } & Report;
+  expect(filed.figures.removals).toEqual({ sample: 2 });
+
+  await reverse(ctx, sample.id);
+  expect((await admin.from("report_filings").select("figures").eq("id", filed.id).single()).data?.figures).toEqual(filed.figures);
+  expect((await runCommand("generate_compliance_report", past, ctx) as Report).figures.removals).toEqual({ sample: 2 });
+  const periodStart = sql(`select to_char(now() at time zone timezone, 'YYYY-MM-01') from breweries where id='${ctx.breweryId}'`)[0];
+  const { figures } = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd: "2099-12-31" }, ctx) as Report;
+  expect(figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 3, in: 0, out: -2, end: 5 });
+  expect(figures.removals).toEqual({ sample: -2 });
+  expect(figures.balances).toBe(true);
 });
 
 it("preserves tracked identity and refuses borrowing other lots or bins", async () => {

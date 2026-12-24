@@ -76,7 +76,7 @@ MGR has no general undo. Each kind of record has its own correction, which adds 
 
 | What is wrong | How to correct it |
 | --- | --- |
-| A standalone adjustment or loss | Reverse movement posts the exact opposite entry. |
+| An adjustment, loss, depletion, destruction, sample or festival removal entered on Record movement | Reverse movement posts the exact opposite entry. |
 | Shipped beer | Return on the invoice posts the stock and a credit memo together. |
 | A closed packaging run | Correct its counts or materials, within the limits under [Packaging run lifecycle](#packaging-run-lifecycle). |
 | A purchase receipt | Correct receipt replaces it and reverses its stock. |
@@ -85,7 +85,7 @@ MGR has no general undo. Each kind of record has its own correction, which adds 
 | A payment recorded in MGR | Void it with a reason, then record the right one. |
 | A keg event | Record the opposite event. |
 
-**Common mistake:** fixing a shipment with a stock adjustment. That breaks the link between the stock, the credit and the shipment. Only standalone adjustments and losses can be reversed directly.
+**Common mistake:** fixing a shipment with a stock adjustment. That breaks the link between the stock, the credit and the shipment. Only an entry typed on Record movement can be reversed directly.
 
 ### Batches and occupancy [#batches-and-occupancy]
 
