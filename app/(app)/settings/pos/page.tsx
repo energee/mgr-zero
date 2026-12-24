@@ -16,7 +16,7 @@ export const metadata = { title: navTitle("/settings/pos") };
 
 type Health = DisconnectHealth & { connected: boolean; merchantLabel: string | null; lastError: string | null; salesSyncedThrough?: string | null };
 type Location = { mgrLocationId: string | null };
-type Sale = { id: string; factKind: "sale" | "return"; itemName: string; variationName: string; locationName: string; soldAt: string; current: boolean; sourceVersion: string; grossCents: number | null; mappingStatus: PosSaleRow["status"] };
+type Sale = { id: string; factKind: "sale" | "return"; itemName: string; variationName: string; locationName: string; soldAt: string; current: boolean; sourceVersion: string | null; grossCents: number | null; mappingStatus: PosSaleRow["status"] };
 type Coverage = { complete: boolean; external_location_id: string; starts_at: string; ends_at: string };
 type Facts = { sales: Sale[]; coverage: Coverage[] };
 
@@ -30,7 +30,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   ]) : [[], { sales: [], coverage: [] }];
   const sales: PosSaleRow[] = facts.sales.map(row => ({
     id: row.id, label: `${row.factKind === "return" ? "Return" : "Sale"} · ${row.itemName} · ${row.variationName}`,
-    detail: `${row.locationName} · ${formatDateTime(row.soldAt, brewery.timeZone)} · ${row.current ? "current revision" : `revision ${row.sourceVersion}`}`,
+    detail: `${row.locationName} · ${formatDateTime(row.soldAt, brewery.timeZone)} · ${row.current ? "current revision" : row.sourceVersion === null ? "earlier revision" : `revision ${row.sourceVersion}`}`,
     amount: row.grossCents == null ? "No amount" : money(row.grossCents), status: row.mappingStatus,
     href: `/settings/pos/sales/${row.id}`,
   }));
