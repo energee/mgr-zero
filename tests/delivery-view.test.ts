@@ -109,6 +109,19 @@ describe("Routes", () => {
     expect(html).not.toMatch(/<(?:a|button)\b[^>]*>Open<\/(?:a|button)>/);
   });
 
+  it("marks a late route Overdue before its detail, with or without a next action", () => {
+    const model = toRoutesViewProps({ title: "Routes", rows: [
+      { key: "r", title: "Late plan", detail: "2 stops", overdue: true, href: "/routes/r" },
+      { key: "a", title: "Late run", detail: "Departed", overdue: true, verb: "Resume", tone: "info", href: "/routes/a" },
+      { key: "n", title: "On time", detail: "1 stop", href: "/routes/n" },
+    ] });
+    const text = htmlOf(createElement(RoutesView, { model, createAction: null })).replace(/<[^>]+>/g, "|").replace(/[|\s]+/g, " ");
+    expect(text).toMatch(/Late plan Overdue 2 stops/);
+    expect(text).toMatch(/Late run Overdue Departed/);
+    expect(text.match(/Overdue/g)).toHaveLength(2);
+    expect(src("app/(app)/routes/page.tsx")).toContain("routeOverdue(routePhase(route), route.delivery_date, today)");
+  });
+
   it("headed Deliveries, the sidebar's name, in the inventory and the live page (#1104)", () => {
     expect(htmlOf(createElement(RoutesView, { model: toRoutesViewProps(routesDriver) }))).toMatch(/<h1[^>]*>Deliveries</);
     expect(src("app/(app)/routes/page.tsx")).toContain('toRoutesViewProps({ title: "Deliveries"');

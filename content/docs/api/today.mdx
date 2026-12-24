@@ -27,6 +27,7 @@ units are physically returned and credited. Work places it under Orders.
 On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
 Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
 Purchase order rows also expose `poNumber` and `supplierName` separately from the display label.
+A route's own row carries `routeState`: `planned`, `in_progress` or `ready_to_return`. A `delivery_next` row does not.
 
 The MGR channel bot is separate from Slack notifications. Admins can set
 `connected: true` with a public or private channel ID and the two independent

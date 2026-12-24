@@ -179,7 +179,7 @@ export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
 }
 
 /** An order's detail without what the State and Ships cells already say. get_today
- *  writes "<state> · ships <date>[ · changed after pick]" or "<state> · no ship date"
+ *  writes "<state> · ships <date>[ · changed after pick | · picked short]" or "<state> · no ship date"
  *  (and Slack and Work still read that whole text); Today keeps the rest. */
 /** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due"). */
 function withoutState(detail: string, state: string): string[] {

@@ -15,8 +15,11 @@ export function RoutesView({ model, createAction, workHrefs }: {
     <div className="md:w-64">
       <ScopePick label="Status" value={model.status} options={model.statusOptions} />
     </div>
-    {model.empty ? E.blank(model.empty) : model.rows.map(row => <Fragment key={row.key}>
-      {row.verb ? E.row(row.title, row.detail, E.act(row.verb, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "") : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, row.href)}
-    </Fragment>)}
+    {model.empty ? E.blank(model.empty) : model.rows.map(row => {
+      const detail = row.overdue ? <>{E.status("Overdue", "w")} {row.detail}</> : row.detail;
+      return <Fragment key={row.key}>
+        {row.verb ? E.row(row.title, detail, E.act(row.verb, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "") : E.nav(row.title, detail, row.warning ? "w" : "", undefined, row.href)}
+      </Fragment>;
+    })}
   </>;
 }

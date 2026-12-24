@@ -25,6 +25,7 @@ import { TodayView } from "../components/mgr/views/today";
 import { WorkView } from "../components/mgr/views/work";
 import type { BeerSnapshot } from "@/lib/mgr/beer-view";
 import type { DeniedViewModel } from "@/lib/mgr/denied-view";
+import type { WorkRow } from "@/lib/commands/landings";
 import { firstRunDemo } from "./fixtures/first-run";
 import { meMaria } from "./fixtures/me";
 import { moreNavs } from "./fixtures/more";
@@ -298,9 +299,18 @@ describe("Work view", () => {
     const [late, due] = workFromQuery([{ ...order, dueAt: "2026-11-11T05:00:00Z" }, { ...order, id: "o2", orderId: "o2", dueAt: "2026-12-10T05:00:00Z" }], ["orders"], CLOCK).rows;
     expect(late).toMatchObject({ customer: "Ridgeline Tap Room", overdue: true });
     expect(due?.overdue).toBeUndefined();
-    // A route's date-only day is not judged.
-    const route = workFromQuery([{ kind: "routes", id: "r1", label: "Route", detail: "2 stops", href: "/routes/r1", verb: "Depart", tone: "info", dueAt: "2026-11-01" }], ["routes"], CLOCK).rows[0];
-    expect(route?.overdue).toBeUndefined();
+  });
+  it("marks a route Overdue once its day has passed with stops still open, by the Deliveries list's rule", () => {
+    const route = { kind: "routes" as const, id: "r1", label: "Route", detail: "2 stops", href: "/routes/r1", verb: "Depart", tone: "info" as const };
+    const overdue = (routeState: WorkRow["routeState"], dueAt: string) => workFromQuery([{ ...route, routeState, dueAt }], ["routes"], CLOCK).rows[0].overdue;
+    expect(overdue("planned", "2026-12-09")).toBe(true);
+    expect(overdue("in_progress", "2026-12-09")).toBe(true);
+    expect(overdue("in_progress", "2026-12-10")).toBeUndefined();
+    // Every stop has an outcome: the truck's return is not a late delivery.
+    expect(overdue("ready_to_return", "2026-12-09")).toBeUndefined();
+    // Today's next-stop row carries the route day as an instant and has no routeState.
+    expect(overdue(undefined, "2026-12-09T05:00:00Z")).toBe(true);
+    expect(overdue(undefined, "2026-12-10T05:00:00Z")).toBeUndefined();
   });
   it("marks a reading Overdue once its due time has passed, as Today does", () => {
     const reading = { kind: "batches" as const, id: "t1", label: "FV3", detail: "reading due", href: "/cellar/t1/reading", verb: "Record", tone: "info" as const };
