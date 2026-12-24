@@ -47,6 +47,14 @@ describe("desktop rail", () => {
     }
   });
 
+  it("keeps More open and Settings lit on Locations, a Settings page at its own address", () => {
+    for (const pathname of ["/locations", "/locations/abc"]) {
+      const lists = openLists(pathname);
+      expect.soft(lists, pathname).toHaveLength(1);
+      expect.soft(lists[0], pathname).toMatch(/<a(?=[^>]*href="\/settings")(?=[^>]*aria-current="page")/);
+    }
+  });
+
   it("draws only links under a tab, with no headings between them", () => {
     const more = openLists("/more")[0] ?? "";
     expect(more).not.toBe("");

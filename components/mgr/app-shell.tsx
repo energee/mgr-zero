@@ -43,7 +43,9 @@ export type AppShellProps = {
 
 export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
-  const current = activeTab(items, pathname)?.label;
+  // Locations is a Settings page at its own address, so it keeps Settings lit and More open.
+  const navPath = /^\/locations(\/|$)/.test(pathname) ? "/settings" : pathname;
+  const current = activeTab(items, navPath)?.label;
   const guideHref = guideHrefFor(pathname);
   const brandMark = (
     <span className="flex items-center gap-2 truncate">
@@ -71,7 +73,7 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
                   const leaf = !tab.children?.length;
                   const isCurrent = tab.label === current;
                   const tabActive = isCurrent && (leaf || isUnder(pathname, tab.href));
-                  const child = activeChild(tab, pathname);
+                  const child = activeChild(tab, navPath);
                   // The collapsed rail hides sub-items, so on a child page (Settings under More) the
                   // tab itself wears the active fill there; expanded, the lit sub-item is enough.
                   const railActive = isCurrent && !tabActive;
