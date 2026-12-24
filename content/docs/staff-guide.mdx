@@ -222,7 +222,7 @@ Orders, Transfers, Batches, Packaging, Purchase orders, and Deliveries each carr
 
 In-page tabs share a high-contrast outlined track. The selected tab has a neutral fill and outline instead of an accent-colored fill. Internal segment edges are straight; only the outer ends are rounded.
 
-Text fields, dropdowns, and outlined choice chips have contrasting borders in both light and dark appearance. An off switch keeps a visible track and thumb, so it does not disappear into the page.
+Text fields and dropdowns have contrasting borders in both light and dark appearance. Choice chips have no border; the chosen one is filled. An off switch keeps a visible track and thumb, so it does not disappear into the page.
 
 Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work. Multiple roles combine their usual work.
 
@@ -2102,7 +2102,7 @@ Navigation hides what your role cannot open, but a bookmarked address still land
 2. If the location isn't configured yet, choose its **MGR bin** and **Sales channel**, then select **Configure menu**. **Publish changes** appears after that configuration is saved, and is unavailable while the menu has no pour or package rows.
 3. Check each pour row. **Pours from** lists the kegs in that bin. **Availability** shows **In the selected bin** or **Off register · no selected-bin stock**. Off-register beers are collapsed under **N need attention** below the current items; open it to see each one and why.
 4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. **Reset to format price** empties the field. Select **Save and publish** to remove the saved override and use the **Format price**.
-5. On the same item, tick **Publish on website** to show that row on the public taproom feed. You need stock in the selected menu bin and a format price or saved override to turn it on. You can still turn it off if either is missing.
+5. On the same item, turn on **Publish on website** to show that row on the public taproom feed. You need stock in the selected menu bin and a format price or saved override to turn it on. You can still turn it off if either is missing.
 6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
 
 Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Admin or Warehouse can update either in place through the [configure_pos_menu API](/docs/api/team#configure_pos_menu). Use the same Square location, a bin at the mapped MGR location and the sales channel you want. This keeps the public address, price overrides and website publication choices.
@@ -2137,7 +2137,7 @@ Admin and Warehouse map a variation to either the brewery's packaged SKU or a po
 
 ### Website publication
 
-Open the pour and turn on **Publish on website**. You need stock in the selected bin and a format price or saved override. If saving fails, the checkbox returns to its last saved value. You can turn it off even if the price or stock is missing.
+Open the pour and turn on **Publish on website**. You need stock in the selected bin and a format price or saved override. If saving fails, the switch returns to its last saved value. You can turn it off even if the price or stock is missing.
 
 The public menu shows only published rows in stock. Customers see the location, beer, format, serving size, price and availability, not your bin or stock records. Changes can take up to six minutes to appear.
 
@@ -2173,7 +2173,7 @@ Admin opens **Settings → Sales and fulfillment → Sale channels**. It isn't l
 
 **One-way keg fee ($)** is the non-refundable charge for each one-way keg on this channel's wholesale orders. A blank fee saves as zero, and zero charges none. A channel with a fee shows it on its row, for example **One-way keg fee $10.00**. Each one-way keg line takes the fee of its order's channel when the line is saved. A changed fee applies to lines added after the save. A submitted order keeps its fee, and a draft keeps its fee until the draft is saved again. A buyer who reviews and submits a saved draft in the portal is quoted and charged the fee in place at that time. Enter zero or a positive dollar amount, with at most two decimal places and no exponent notation. A fee above $21,474,836.47 cannot be saved. An invalid fee is marked at its field and keeps **Save channel** disabled until it is corrected. When the fee moved from Settings to channels, only channels with the **Export** tax treatment took the old brewery fee; the others, Taproom included, start at zero because the taproom builds the fee into its price.
 
-**Ships on pallets** is **Yes** for a new channel. Choose **No** for a channel whose orders never go on a pallet, such as retail or direct to consumer. Portal buyers on that channel then see no pallet fit, no pallet line and no **Fill the pallet**. Staff order pages still show the pallet fit.
+**Ships on pallets** is on for a new channel. Turn it off for a channel whose orders never go on a pallet, such as retail or direct to consumer. Portal buyers on that channel then see no pallet fit, no pallet line and no **Fill the pallet**. Staff order pages still show the pallet fit.
 
 **Save channel** stays disabled until the name contains something other than whitespace. Names are saved without surrounding whitespace and must be unique within your brewery, ignoring case: **dtc** cannot be added beside **DTC**. A duplicate appears as an error under **Channel name**; change the name and save again. Renaming a channel only to change its capitalization is allowed.
 

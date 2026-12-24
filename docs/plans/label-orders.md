@@ -1320,7 +1320,7 @@ export function labelActual(source: { qty: number }, cansPackaged: number, choic
 | --- | --- | --- |
 | The row | the existing material row, without its three number fields and its picks | `components/mgr/views/packaging-materials.tsx:38` |
 | Working and help lines | `FieldDescription`, with ids the choice points at | `components/mgr/views/brewery-settings-form.tsx:47` |
-| Keep or Discard | `E.chips(["Keep the rest", "Discard the rest"], on, { onChange, label: "Leftover Bird #3 labels" })` with `on = -1` for nothing chosen. `E.chips` cannot start empty today: change its `value: arr[on]` to `value: arr[on] ?? ""` in `components/mgr/e.tsx:317`. Add no radio-group component. | `components/mgr/views/channel.tsx:50` |
+| Keep or Discard | `E.chips(["Keep the rest", "Discard the rest"], on, { onChange, label: "Leftover Bird #3 labels" })` with `on = -1` for nothing chosen, as Reason on a beer return starts. Add no radio-group component. | `components/mgr/views/return-credit.tsx:51` |
 | Why Close is off | one more item in `packagingCloseReason` | `lib/mgr/close-packaging-run-view.ts:43` |
 | The unreceived order | `E.info` holding an `E.link` | `components/mgr/views/receive-po.tsx:94` |
 | Close without recording labels | `E.sw(on, label, onChange)` | `components/mgr/e.tsx:269` |
