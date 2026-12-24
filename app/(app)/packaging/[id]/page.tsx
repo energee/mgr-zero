@@ -1,14 +1,15 @@
 // app/(app)/packaging/[id]/page.tsx — one packaging run: planned facts and
 // its planned outputs, with the one next action for its state (run-actions.tsx):
-// Start run (picking the tank too when none was) or close; before it starts, reschedule or cancel the
-// plan (plan-actions.tsx). A closed run (RunClosedView) keeps the planned facts
-// beside its close day; when its tank is left with a small heel, it prompts the
-// admin or brewer to Complete batch (heelPrompt). A run whose tank was released
+// Start run (picking the tank too when none was) or close; before it starts,
+// reschedule or cancel the plan, and once started, cancel a run started by
+// mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
+// facts beside its close day; when its tank is left with a small heel, it
+// prompts the admin or brewer to Complete batch (heelPrompt). A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for
 // a role that sees it. get_packaging_run is the read.
 import { cache, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { ChangePlan } from "../../plan-actions";
+import { CancelRun, ChangePlan } from "../../plan-actions";
 import { hasPackagingMaterials, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 import { ClosePackagingRunView } from "@/components/mgr/views/close-packaging-run";
 import { RunClosedView } from "@/components/mgr/views/run-closed";
@@ -17,6 +18,7 @@ import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
+import { formatDate } from "@/lib/date-format";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { runNo } from "@/lib/mgr/doc-no";
 import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
@@ -96,12 +98,15 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   let action: ReactNode = null;
   if (picking) action = <PickAndStartForm runId={run.id} occupancies={occupancies} />;
   else if (phase === "planned") action = <StartRunButton runId={run.id} />;
-  else if (closing) action = <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />;
+  else if (closing) action = <>
+    <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />
+    <CancelRun runId={run.id} />
+  </>;
   return (
     <ClosePackagingRunView
       model={{
         title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging",
-        plannedOn: run.planned_on, cancelled: !!run.cancelled_at, source: run.vessel_name ?? "No source yet",
+        plannedOn: run.planned_on, cancelled: !!run.cancelled_at, startedOn: run.started_at ? formatDate(run.started_at, brewery.timeZone) : undefined, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
       planActions={phase === "planned" || phase === "needs_source" ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : null}

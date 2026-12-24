@@ -49,7 +49,7 @@ defineCommand({
 defineCommand({
   name: "update_packaging_run",
   description: "Revise a planned run: pick the tank it draws from, replace the planned units, or stamp it started (which needs a tank); a started run's tank and start time cannot change",
-  compensation: "Reverse a plan edit with update_packaging_run and the previous values; a started run cannot be unstarted.",
+  compensation: "Reverse a plan edit with update_packaging_run and the previous values; a started run cannot be unstarted, but cancel_packaging_run cancels it while nothing is recorded.",
   input: z.object({
     runId: z.string().uuid(),
     occupancyId: z.string().uuid().optional(),
@@ -66,7 +66,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "cancel_packaging_run", description: "Cancel an unstarted packaging run plan; retains history and refuses recorded physical work",
+  name: "cancel_packaging_run", description: "Cancel a packaging run that has nothing recorded on it, including one started by mistake; keeps the run and its start time in history and refuses recorded physical work",
   compensation: "Cannot be undone; plan a new run with schedule_packaging_run.",
   input: z.object({ runId: z.string().uuid() }),
   roles: ["admin", "brewer", "warehouse"],

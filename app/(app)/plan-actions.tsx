@@ -1,5 +1,5 @@
 "use client";
-import { PlanActions } from "@/components/mgr/views/plan-actions";
+import { CancelStartedRun, PlanActions } from "@/components/mgr/views/plan-actions";
 import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { formatDate } from "@/lib/date-format";
@@ -19,4 +19,10 @@ export function ChangePlan({ kind, id, plannedOn }: { kind: keyof typeof COMMAND
   return <PlanActions plannedOn={plannedOn} busy={busy} error={error}
     onReschedule={date => { void run(reschedule, { [idKey]: id, plannedOn: date }, () => toast.success(`Rescheduled to ${formatDate(date)}`)); }}
     onCancel={() => run(cancel, { [idKey]: id })} />;
+}
+
+/** Cancel run on a started run's page, for a run started by mistake. */
+export function CancelRun({ runId }: { runId: string }) {
+  const { busy, error, run } = useCommandAction();
+  return <CancelStartedRun busy={busy} error={error} onCancel={() => run("cancel_packaging_run", { runId })} />;
 }

@@ -13,6 +13,8 @@ export type ClosePackagingRunViewModel = {
   plannedOn?: string;
   /** A cancelled plan shows only its planned facts and the cancelled notice. */
   cancelled?: boolean;
+  /** The day the run was started, which a cancelled run's notice keeps. */
+  startedOn?: string;
   plannedOutputs?: [string, string | number, string | number][];
   source?: string;
 };

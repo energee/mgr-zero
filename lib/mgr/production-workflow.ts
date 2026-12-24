@@ -122,6 +122,7 @@ function packagingRunWorkflow(run: RunLifecycle & { occupancy_id: string | null 
     state, actions: [
       { command: "get_packaging_close_plan", label: "Review packaging close plan" },
       { command: "close_packaging_run", label: "Close packaging run", blockedBy: "packaging_close_review_required" },
+      { command: "cancel_packaging_run", label: "Cancel a run started by mistake" },
     ],
     attention: ["packaging_close_review_required"],
     recovery: "Review the current material plan, actual output, barrels drawn, packaged-on date and finished goods bin before closing.",
