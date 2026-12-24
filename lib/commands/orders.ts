@@ -410,10 +410,10 @@ defineQuery({
 });
 
 /** Changes made after confirm (Phase C of docs/plans/portal-release-windows.md): every
- *  lines_adjusted event with a reason code, newest first. order_change_rows takes the
+ *  lines_adjusted event with a reason code and every short pick, newest first. order_change_rows takes the
  *  filters as arguments, so they apply before rows are built. */
 defineQuery({
-  name: "list_order_changes", description: "Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change; filter by reason code, staff member or customer",
+  name: "list_order_changes", description: "Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change (empty for an older short pick, which did not record it); filter by reason code, staff member or customer",
   roles: [...salesRoles],
   input: z.object({
     ...historyInput,

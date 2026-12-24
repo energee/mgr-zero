@@ -137,7 +137,7 @@ describe("a short pick is a change after confirm", () => {
     expect(JSON.stringify(changes)).not.toMatch(/forklift/);
   });
 
-  it("shows only the new count for a short pick recorded before the old quantity was kept", async () => {
+  it("lists a short pick recorded before the old quantity was kept, with no quantity change", async () => {
     const { data: order } = await admin.from("orders").select("brewery_id").eq("id", shortId).single();
     const older = (payload: Record<string, unknown>) => admin.from("order_events").insert({
       brewery_id: order!.brewery_id, order_id: shortId, actor: warehouseCtx.userId, event: "short_pick", created_at: "2026-01-02T00:00:00Z", payload: { line_id: lineId, qty_picked: 5, reason: "Older note", ...payload },
@@ -146,7 +146,7 @@ describe("a short pick is a change after confirm", () => {
     // keep_owed (retired) left the ordered quantity alone, so it changed nothing the buyer ordered.
     expect((await older({ resolution: "keep_owed" })).error).toBeNull();
     const changes = await buyerChanges();
-    expect(changes.map(c => c.changes)).toEqual([[{ sku_id: skuId, name: expect.any(String), qty: 5 }], [{ sku_id: skuId, name: expect.any(String), delta: -2 }]]);
+    expect(changes.map(c => c.changes)).toEqual([[], [{ sku_id: skuId, name: expect.any(String), delta: -2 }]]);
     expect(JSON.stringify(changes)).not.toMatch(/Older note/);
     expect((await staffChanges()).map(r => r.note)).toEqual(["Two cans crushed by the forklift", "Older note"]);
   });

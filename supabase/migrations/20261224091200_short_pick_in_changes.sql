@@ -33,8 +33,8 @@ begin
 end $$;
 
 -- One change event's lines, as [{sku_id, name, delta}]. A short pick recorded
--- before this migration has no qty_before, so it gives [{sku_id, name, qty}],
--- the new count alone, or nothing when its line has since left the order.
+-- before this migration has no qty_before, so its change is unknown and it
+-- gives [], which the app that is live while this runs also reads correctly.
 create function private.order_event_changes(p_brewery uuid, p_event text, p_payload jsonb) returns jsonb
 language sql stable set search_path = '' as $$
   select case
@@ -42,10 +42,7 @@ language sql stable set search_path = '' as $$
     when p_payload ? 'qty_before' then private.order_line_changes(p_brewery,
       jsonb_build_object(p_payload->>'sku_id', p_payload->'qty_before'),
       jsonb_build_array(jsonb_build_object('sku_id', p_payload->>'sku_id', 'qty', p_payload->'qty_picked')))
-    else coalesce((
-      select jsonb_build_array(jsonb_build_object('sku_id', s.id, 'name', s.name, 'qty', p_payload->'qty_picked'))
-      from public.order_lines ol join public.skus s on s.id = ol.sku_id and s.brewery_id = ol.brewery_id
-      where ol.id = (p_payload->>'line_id')::uuid and ol.brewery_id = p_brewery), '[]'::jsonb)
+    else '[]'::jsonb
   end
 $$;
 revoke all on function private.order_event_changes(uuid, text, jsonb) from public, anon, authenticated, service_role;

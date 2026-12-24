@@ -26,11 +26,11 @@ describe("order changes report view-model", () => {
     }]);
   });
 
-  it("gives a short pick's cut, or only its new count when the old quantity was not kept", () => {
+  it("gives a short pick's cut, or no quantity when the old one was not kept", () => {
     const detail = (changes: OrderChangeRow["changes"]) =>
       toOrderChangesViewProps({ rows: [{ ...row, reason_code: "short_pick", note: null, changes }], staffNames: { u1: "Maria" }, timeZone: "UTC" }).rows[0].detail;
     expect(detail([{ sku_id: "s1", name: "Pils", delta: -2 }])).toMatch(/^Short pick · Pils −2 · by Maria/);
-    expect(detail([{ sku_id: "s1", name: "Pils", qty: 5 }])).toMatch(/^Short pick · Pils now 5 · by Maria/);
+    expect(detail([])).toMatch(/^Short pick · by Maria/);
   });
 
   it("filters by a short pick, which staff cannot choose as a reason when changing lines", () => {

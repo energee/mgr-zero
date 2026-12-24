@@ -21,6 +21,11 @@ describe("Order detail: changes after confirm", () => {
     expect(model.changes).toEqual(["Changed after confirm: Short pick, Monarch 1/6 bbl −2"]);
   });
 
+  it("does not call an order adjusted for a retired keep-owed short pick, which changed no quantity", () => {
+    const model = toPortalOrderViewProps({ ...portalOrderShipped, changes: [], events: [{ id: "e", event: "short_pick", created_at: "2026-08-26T15:00:00.000Z" }] });
+    expect(model.adjusted).toBeUndefined();
+  });
+
   it("names each change by its reason, then each line's change with a true minus", () => {
     const model = toPortalOrderViewProps({ ...portalOrderShipped, changes: [
       change("damaged", [{ name: "Monarch 1/6 bbl", delta: -2 }]),

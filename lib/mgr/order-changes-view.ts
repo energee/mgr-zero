@@ -1,7 +1,7 @@
 // lib/mgr/order-changes-view.ts — changes made to orders after confirm (Phase C
 // of docs/plans/portal-release-windows.md). Each is a lines_adjusted event with
 // a reason code, or a short pick; order_change_rows (staff) and portal_order_change_rows (buyer)
-// return its per-SKU deltas. This module words those deltas once for both, and
+// return its per-SKU deltas (none for a short pick from before its old quantity was kept). This module words those deltas once for both, and
 // maps the staff report (list_order_changes) onto its rows and filters.
 import { z } from "zod";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -12,17 +12,14 @@ import { ORDER_CHANGE_FILTERS } from "./enums";
 import { sentenceCase } from "./labels";
 import { listParams } from "./list-params";
 
-/** One SKU's change: `delta` is the new quantity minus the old one (negative: fewer units). A short pick from
- *  before the old quantity was kept has `qty` instead, the new count alone. */
-export type OrderLineChange = { sku_id: string; name: string | null } & ({ delta: number } | { qty: number });
+/** One SKU's change: `delta` is the new quantity minus the old one (negative: fewer units). */
+export type OrderLineChange = { sku_id: string; name: string | null; delta: number };
 
-/** "Monarch 1/6 bbl −2, Pils +3": each changed line with its signed quantity (a true minus), or "Pils now 5" with only a new count. */
+/** "Monarch 1/6 bbl −2, Pils +3": each changed line with its signed quantity (a true minus). */
 export function lineChangesText(changes: OrderLineChange[]) {
   return changes.map((c) => {
-    const name = c.name ?? "Item";
-    if ("qty" in c) return `${name} now ${Number(c.qty)}`;
     const delta = Number(c.delta);
-    return `${name} ${delta < 0 ? `−${-delta}` : `+${delta}`}`;
+    return `${c.name ?? "Item"} ${delta < 0 ? `−${-delta}` : `+${delta}`}`;
   }).join(", ");
 }
 
