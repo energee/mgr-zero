@@ -48,7 +48,7 @@ beforeAll(async () => {
 });
 
 /** A shipped wholesale order for its customer and destination; returns its shipment id. */
-async function shipment(qty = 2, invoiceTiming: "now" | "on_delivery" = "now", sourceLotId?: string, destination = { customerId, shipToId }) {
+async function shipment(qty = 2, invoiceTiming: "now" | "on_delivery" = "now", sourceLotId?: string, destination: { customerId: string; shipToId: string; note?: string } = { customerId, shipToId }) {
   const { order_id: id } = await runCommand("create_order", {
     kind: "wholesale", ...destination, fromLocationId: whId, lines: [{ skuId, qty }],
   }, adminCtx) as { order_id: string };
@@ -205,7 +205,7 @@ describe("save_route and list_routes", () => {
       address1: address.address1 ?? undefined, address2: address.address2 ?? undefined,
       city: address.city ?? undefined, state: address.state ?? undefined, zip: address.zip ?? undefined,
     }, adminCtx) as { id: string };
-    const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id });
+    const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id, note: "Ring at the side door" });
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-13", driverUserId: driver.userId, stops: [{ shipmentId: sh, stopNo: 1 }],
     }, adminCtx) as { routeId: string };
@@ -213,11 +213,12 @@ describe("save_route and list_routes", () => {
     const listed = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { id: string }[] }[] };
     const deliveryId = listed.routes[0].stops[0].id;
     const detail = await runCommand("get_delivery_stop", { deliveryId }, driver) as {
-      delivery: { shipments: { orders: { customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };
+      delivery: { shipments: { orders: { note: string | null; customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };
       lines: { id: string; name: string; qty: number }[];
     };
     // Exact authorized projection: no billing/provider fields and no invented address parts.
     expect(detail.delivery.shipments.orders.ship_tos).toEqual(address);
+    expect(detail.delivery.shipments.orders.note).toBe("Ring at the side door");
     expect(detail.delivery.stock_transfers).toBeNull();
     const html = renderToStaticMarkup(createElement(ConfirmDeliveryView, { model: {
       title: "Driver stop", heading: detail.delivery.shipments.orders.customers.name,
