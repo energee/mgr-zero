@@ -7,8 +7,7 @@
 // Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the
 // brands, open tanks and SKUs read here;
 // Repack is repack-form.tsx → record_repack, a shape change unrelated to any
-// one run — admin/warehouse only (record_repack's own roles), so it is hidden
-// from a brewer rather than offered and refused.
+// one run. Only load its inputs for members who can use the form.
 // Repack's parents come from list_repack_parents: each composed SKU with the
 // child it breaks into, so the sheet derives the outbound leg. With none, its
 // Break note links Catalog only for a user who may set a format's contents.
@@ -49,12 +48,11 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const limit = pageSize(rawLimit);
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const canRepack = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
+  const canRepack = canRun(ctx, "record_repack") && canRun(ctx, "list_repack_parents");
   const [runs, recent, brands, tanks, skus, locations, bins, parents, labelNeeds] = (await Promise.all([
     runCommand("list_packaging_runs", {}, ctx), runCommand("list_packaging_history", { page: currentPage, limit }, ctx),
     runCommand("list_brands", {}, ctx), runCommand("get_packaging_tanks", {}, ctx),
     runCommand("list_skus", {}, ctx),
-    // Only the repack form needs these; a brewer never sees it.
     canRepack ? runCommand("list_locations", {}, ctx) : [], canRepack ? runCommand("list_bins", {}, ctx) : [],
     canRepack ? runCommand("list_repack_parents", {}, ctx) : [],
     canRun(ctx, "list_label_needs") ? runCommand("list_label_needs", {}, ctx) : [],
