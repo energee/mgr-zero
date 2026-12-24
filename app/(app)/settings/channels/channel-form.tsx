@@ -7,7 +7,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { ChannelView } from "@/components/mgr/views/channel";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { toChannelViewProps } from "@/lib/mgr/channel-view";
@@ -48,11 +48,7 @@ export function ChannelForm({ channel }: { channel?: SaleChannelEditData }) {
       open={open}
       onOpenChange={next => { if (!action.busy) setOpen(next); }}
       title={isEdit ? `Edit channel · ${channel.name}` : "Add channel"}
-      trigger={
-        <Button variant={isEdit ? "outline" : "default"} size={isEdit ? "sm" : "default"} aria-label={isEdit ? `Edit ${channel.name}` : undefined}>
-          {isEdit ? "Edit" : "Add channel"}
-        </Button>
-      }
+      trigger={isEdit ? editTrigger(channel.name) : <Button size="sm">Add channel</Button>}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
         <ChannelView

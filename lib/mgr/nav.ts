@@ -210,7 +210,7 @@ export function canOpen(roles: readonly StaffRole[], path: string): boolean {
 const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/kegs/report": "Keg report",
   "/kegs/history": "Keg event history",
-  "/cellar/vessels/new": "New vessel",
+  "/cellar/vessels/new": "Add vessel",
   "/catalog/water-profiles": "Water profiles",
   "/catalog/brands/new": "New brand",
   "/recipes/new": "New recipe",

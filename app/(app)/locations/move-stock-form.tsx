@@ -40,7 +40,7 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
     // is set whenever the form can submit.
     onSuccess: () => toast.success(`Moved ${amount} ${selected?.unit} of ${selected?.name} to ${binName(value.toBinId)}`),
   });
-  return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Move stock" trigger={E.btn("Move stock")}>
+  return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Move stock" trigger={E.btn("Move stock", "g")}>
     <form className="flex flex-col gap-4" onSubmit={e => { if (!valid) { e.preventDefault(); return; } void form.submit(e); }}>
       <MoveStockFields value={value} onChange={setValue} options={{
         stock: stock.map(s => ({ value: binStockKey(s), label: `${s.name} · ${binName(s.bin_id)} · ${binStockIdentity(s)} · ${s.qty} ${s.unit}` })),

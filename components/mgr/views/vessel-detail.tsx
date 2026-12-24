@@ -21,7 +21,7 @@ function Facts({ fold, children }: { fold: boolean; children: ReactNode }) {
 }
 
 /** `editable` is false for a brewer: the vessel facts read as text, with no Save or Delete (vessels are admin-managed).
- *  A model with no `readings` is New vessel: nothing has happened in it yet, so only the facts are drawn.
+ *  A model with no `readings` is Add vessel: nothing has happened in it yet, so only the facts are drawn.
  *  A saved vessel leads with its beer and readings, so an admin's facts form is folded under Vessel facts.
  *  `reason` (vesselReason) says what Save vessel still needs. The latest observation and Today-owned due state
  *  lead into Add reading; cellar work follows the reading history. */

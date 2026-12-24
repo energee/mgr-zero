@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { BinView, RemoveBinControl } from "@/components/mgr/views/bin";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { binReason, toBinViewProps } from "@/lib/mgr/bin-view";
@@ -24,7 +24,7 @@ export function BinForm({ locationId, bins, bin }: { locationId: string; bins: r
   const model = toBinViewProps({ name, bins, binId: bin?.id, tapBoardHref: "/taproom/board" });
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={bin ? `Edit bin · ${bin.name}` : "Add bin"}
-      trigger={<Button size="sm" variant={bin ? "outline" : "default"} aria-label={bin ? `Edit ${bin.name}` : undefined}>{bin ? "Edit" : "Add bin"}</Button>}>
+      trigger={bin ? editTrigger(bin.name) : <Button size="sm">Add bin</Button>}>
       <form onSubmit={(event) => {
         if (model.nameError || binReason(name)) { event.preventDefault(); event.stopPropagation(); return; }
         void form.submit(event);

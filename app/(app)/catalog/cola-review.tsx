@@ -100,7 +100,7 @@ export function ColaReview({ brands, single = false }: { brands: ColaReviewBrand
   };
 
   return <CommandForm title={single ? `Find COLA · ${brands[0]?.name}` : "Bulk process COLAs"} open={open} onOpenChange={changeOpen}
-    trigger={single ? E.act("Find COLA") : <Button variant="outline" disabled={!brands.length}>Bulk process COLAs</Button>}>
+    trigger={single ? E.act("Find COLA") : <Button variant="outline" size="sm" disabled={!brands.length}>Bulk process COLAs</Button>}>
     <ColaReviewView single={single} brands={brands} selected={selected} missing={missing} queue={queue} index={index} saved={saved} candidates={candidates} ttbId={ttbId} details={details} imageUrl={imageUrl} showAll={showAll} busy={action.busy} controls={controls}
       messages={<CommandFormMessage error={action.error} />}
       images={details && Object.fromEntries(details.images.map(image => [image.url, <ColaImage key={`${ttbId}:${image.url}`} ttbId={ttbId} url={image.url} label={image.label} />]))} />

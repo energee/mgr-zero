@@ -85,7 +85,7 @@ export function CustomerForm({ channels }: { channels: { id: string; name: strin
 
   const stateReason = customerStateReason({ country, state });
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title="New customer" trigger={<Button>New customer</Button>}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title="New customer" trigger={<Button size="sm">New customer</Button>}>
         <form noValidate onSubmit={event => {
           touched.touch(0);
           if (nameError || stateReason) {

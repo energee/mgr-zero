@@ -198,7 +198,7 @@ export function MovementForm({
   }
 
   return (
-    <CommandForm open={movementOpen} onOpenChange={changeOpen} title="Record movement" trigger={<Button>Record movement</Button>}>
+    <CommandForm open={movementOpen} onOpenChange={changeOpen} title="Record movement" trigger={<Button size="sm">Record movement</Button>}>
         <form onSubmit={e => { if (!fields) { e.preventDefault(); return; } void form.submit(e); }} className="flex flex-col gap-4">
           <RecordMovementView
             model={movementModel}

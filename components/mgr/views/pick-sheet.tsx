@@ -54,11 +54,11 @@ export function PickSheetView({
                 <h3 className="text-sm font-medium">Orders</h3>
                 {group.rows.map((row) => (
                   <div key={row.key} className="print:break-inside-avoid">
-                    {row.verb
+                    {row.action
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.verb, "primary", linkRows ? row.actionHref : undefined),
+                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
                       )
                       : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}

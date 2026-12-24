@@ -890,6 +890,8 @@ describe("Vendors", () => {
     expect(page).toMatch(/<ContractsView\b/);
     expect(page).toMatch(/<VendorForm\b/);
     expect(page).toMatch(/<ContractForm\b/);
+    // Edit is named with the row's own title, so two vendors' contracts for one material read apart.
+    expect(page).toContain("<ContractForm contract={contract} rowTitle={row.title}");
   });
 });
 

@@ -9,11 +9,12 @@
 // (docs/plans/list-filters.md), newest first when no sort is given;
 // ListControls draws them as a GET form and labeled Sort and Category picks
 // whose options are links (toCatalogScopes).
+import Link from "next/link";
 import { z } from "zod";
+import { Button } from "@/components/ui/button";
 import { CatalogView } from "@/components/mgr/views/catalog";
 import { toCatalogScopes, toCatalogViewProps, type CatalogBrandRow } from "@/lib/mgr/catalog-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
-import { E } from "@/components/mgr/e";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -72,7 +73,7 @@ export default async function CatalogPage({ searchParams }: { searchParams?: Pro
       images={Object.fromEntries(model.brands.flatMap(brand => brand.image ? [[brand.key, <ColaImage key={`${brand.key}:${brand.image.url}`} ttbId={brand.image.ttbId} url={brand.image.url} label={`${brand.name} · COLA ${brand.image.ttbId}`} compact />]] : []))}
       previews={Object.fromEntries(model.brands.flatMap(brand => brand.image ? [[brand.key, <ColaImage key={`${brand.key}:${brand.image.url}`} ttbId={brand.image.ttbId} url={brand.image.url} label={`${brand.name} · COLA ${brand.image.ttbId}`} />]] : []))}
       controls={controls}
-      createAction={canWrite ? E.btn("New brand", "p", "/catalog/brands/new") : null}
+      createAction={canWrite ? <Button size="sm" asChild><Link href="/catalog/brands/new">New brand</Link></Button> : null}
       links={{
         brands: canOpenBrand,
         priceGroups: PRICING_READS.every(name => canRun(ctx, name)),

@@ -122,7 +122,7 @@ describe("navTitle", () => {
   it.each([
     ["/kegs/report", "Keg report"],
     ["/kegs/history", "Keg event history"],
-    ["/cellar/vessels/new", "New vessel"],
+    ["/cellar/vessels/new", "Add vessel"],
     ["/catalog/water-profiles", "Water profiles"],
     ["/catalog/brands/new", "New brand"],
     ["/recipes/new", "New recipe"],

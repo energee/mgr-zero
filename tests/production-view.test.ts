@@ -127,7 +127,7 @@ describe("vessels are admin-managed", () => {
   it("Batches has no vessel setup: tanks are added and edited from Cellar", () => {
     const markup = htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesBrewer) }));
     expect(markup).toMatch(/data-variant="default"[^>]*>New batch</);
-    for (const gone of ["Vessel setup", ">Vessels<", "New vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
+    for (const gone of ["Vessel setup", ">Vessels<", "Add vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
     expect(src("app/(app)/batches/page.tsx")).not.toContain("list_vessels");
   });
 });
@@ -557,8 +557,8 @@ describe("Vessel detail view", () => {
     expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused New vessel names New vessel (#1116)", () => {
-    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "New vessel" : "Vessel detail")');
+  it("a refused Add vessel names Add vessel (#1116)", () => {
+    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail")');
   });
 
 

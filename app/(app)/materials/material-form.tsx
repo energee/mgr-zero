@@ -24,7 +24,7 @@ import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { MaterialView, ALPHA_KINDS, EXTRACT_KINDS } from "@/components/mgr/views/material";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -95,7 +95,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
   };
   const priceError = optionalMoneyError(price, PRICE_DECIMALS);
   const ready = name.trim() && category && Number(factor) > 0 && !priceError;
-  const trigger = material ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm">Add material</Button>;
+  const trigger = material ? editTrigger(material.name) : <Button size="sm">Add material</Button>;
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={material ? "Edit material" : "Add material"} trigger={trigger}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">

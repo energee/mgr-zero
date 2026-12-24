@@ -108,7 +108,7 @@ it("gates catalog mutators and excludes inactive SKUs from New Order picker opti
   for (const component of ["FormatForm"]) expect(page).toMatch(new RegExp(`canWrite[^\\n]*<${component}`));
   // New brand is a link to the Brand page; the brand row itself opens it, so
   // there is no Edit brand button to gate.
-  expect(page).toMatch(/canWrite[^\n]*E\.btn\("New brand"/);
+  expect(page).toMatch(/canWrite[^\n]*href="\/catalog\/brands\/new">New brand</);
   expect(page).not.toMatch(/Edit brand/);
   // A brand's packages are switched on under Sells as; its SKU list page keeps
   // the edit sheets. main214-page-assembly renders that page per role and proves the gating.

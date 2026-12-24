@@ -26,7 +26,7 @@ export type VesselDetailViewModel = {
   readingHref?: string;
   /** The overdue timestamp from get_today, formatted in the brewery's zone; null means it is not overdue. */
   readingOverdueSince?: string | null;
-  /** Absent on New vessel: a vessel not saved yet has no occupancy or
+  /** Absent on Add vessel: a vessel not saved yet has no occupancy or
    *  readings, so the view draws only its facts (#1116). */
   readings?: { history: { key: string; title: string; detail: string; who?: string }[] };
   name: string;

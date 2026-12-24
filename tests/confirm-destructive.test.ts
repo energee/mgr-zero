@@ -109,8 +109,12 @@ describe("row deletes go through the confirm sheet", () => {
 
   it("names the row on Edit and on a price cell", () => {
     const source = (path: string) => readFileSync(path, "utf8");
-    expect(source("app/(app)/locations/bin-form.tsx")).toMatch(/aria-label=\{bin \? `Edit \$\{bin\.name\}`/);
-    expect(source("app/(app)/settings/channels/channel-form.tsx")).toMatch(/aria-label=\{isEdit \? `Edit \$\{channel\.name\}`/);
+    for (const [path, name] of [
+      ["locations/bin-form.tsx", "bin.name"], ["settings/channels/channel-form.tsx", "channel.name"], ["vendors/vendor-form.tsx", "vendor.name"],
+      ["materials/material-form.tsx", "material.name"], ["kegs/pool-form.tsx", "pool.name"],
+    ]) expect(source(`app/(app)/${path}`)).toContain(`editTrigger(${name})`);
+    expect(source("app/(app)/customers/ship-to-form.tsx")).toContain("shipTo?.label)");
+    expect(source("app/(app)/pricing/barcode-form.tsx")).toContain("editTrigger(`UPC · ${format}`)");
     // The inline price field is named group · format on channel; its visible text is only the amount.
     expect(source("app/(app)/pricing/price-cell-form.tsx")).toMatch(/label=\{`\$\{groupName\} · \$\{formatName\} on \$\{channelName\}`\}/);
     expect(source("components/mgr/views/price-groups.tsx")).toMatch(/<InputGroupInput aria-label=\{label\}/);
