@@ -58,15 +58,16 @@ export type PortalOrdersSnapshot = {
   }[];
 };
 
-/** What the lines come to before tax, keg deposits and fees included. A draft counts items only: its deposits are not set yet. */
-function lineTotal(lines: PortalOrdersLineSnapshot[], draft: boolean): number | undefined {
-  if (!lines.length) return undefined;
+/** What the lines come to before tax, keg deposits and fees included. A draft counts items only: its deposits are
+ *  not set yet. A cancelled order has no total, as on its page. */
+function lineTotal(status: string, lines: PortalOrdersLineSnapshot[]): number | undefined {
+  if (!lines.length || status === "cancelled") return undefined;
   let total = 0;
   for (const line of lines) {
     if (typeof line.unit_price_cents !== "number") return undefined;
     const qty = line.qty_shipped ?? line.qty_ordered;
     total += orderLineCents(qty, line.unit_price_cents);
-    if (!draft) total += orderLineCents(qty, line.deposit_cents ?? 0) + orderLineCents(qty, line.one_way_fee_cents ?? 0);
+    if (status !== "draft") total += orderLineCents(qty, line.deposit_cents ?? 0) + orderLineCents(qty, line.one_way_fee_cents ?? 0);
   }
   return total;
 }
@@ -91,15 +92,14 @@ export function toPortalOrdersViewProps({ breweryName, breweryPhone, timeZone, o
       // A short line has shipped, so its adjusted copy follows the shipped day.
       const status = adjusted ? (shippedOn ? `${buyerStatus("shipped", null, shippedOn)} · ${adjusted}` : adjusted)
         : buyerStatus(o.status, o.requested_ship_date, shippedOn, o.order_lines.some((l) => l.release_id));
-      const draft = o.status === "draft";
-      const total = lineTotal(o.order_lines, draft);
+      const total = lineTotal(o.status, o.order_lines);
       const action = buyerOrderAction(o);
       const reorder = action === "reorder";
       const editable = action === "edit";
       return {
         key: o.id,
         title: docNo("ORD", o.order_no, "Order"),
-        detail: total === undefined ? status : `${status} · ${draft ? "items " : ""}${money(total)}`,
+        detail: total === undefined ? status : `${status} · ${o.status === "draft" ? "items " : ""}${money(total)}`,
         href: `/portal/orders/${o.id}`,
         actionHref: reorder ? `/portal?reorder=${o.id}` : editable ? `/portal?draft=${o.id}` : undefined,
         verb: reorder ? "Reorder" : editable ? "Continue / edit" : undefined,

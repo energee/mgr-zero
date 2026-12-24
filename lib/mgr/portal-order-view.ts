@@ -134,20 +134,22 @@ function orderTotals(status: string, lines: ChargedLine[]): [string, string][] {
   const itemsCents = lines.reduce((sum, l) => sum + orderLineCents(l.qty, l.unit_price_cents), 0);
   const items: [string, string] = ["Items subtotal", money(itemsCents)];
   if (status === "draft") return [items];
-  // Kegs that carry the same charge at the same price share a row, as on Review.
-  const charges = new Map<string, { name: string; cents: number; qty: number }>();
-  const add = (name: string, cents: number | null | undefined, qty: number) => {
-    if (!cents || !qty) return;
-    const key = `${name} ${cents}`;
-    charges.set(key, { name, cents, qty: qty + (charges.get(key)?.qty ?? 0) });
-  };
-  for (const l of lines) add(l.deposit_name ?? "Keg deposit", l.deposit_cents, l.qty);
-  for (const l of lines) add("One-way keg fee", l.one_way_fee_cents, l.qty);
-  const rows = [...charges.values()];
-  const totalCents = rows.reduce((sum, c) => sum + orderLineCents(c.qty, c.cents), itemsCents);
+  // Deposits of one name and price share a row. Fees keep a row per line, which names the keg, as on Review.
+  const deposits = new Map<string, { name: string; cents: number; qty: number }>();
+  for (const l of lines.filter((line) => line.deposit_cents && line.qty)) {
+    const name = l.deposit_name ?? "Keg deposit";
+    const key = `${name} ${l.deposit_cents}`;
+    deposits.set(key, { name, cents: l.deposit_cents!, qty: l.qty + (deposits.get(key)?.qty ?? 0) });
+  }
+  const charges = [
+    ...[...deposits.values()].map((d) => ({ ...d, detail: `Quantity ${d.qty}` })),
+    ...lines.filter((l) => l.one_way_fee_cents && l.qty)
+      .map((l) => ({ name: "One-way keg fee", cents: l.one_way_fee_cents!, qty: l.qty, detail: `${l.skus?.name ?? "Item"} · quantity ${l.qty}` })),
+  ];
+  const totalCents = charges.reduce((sum, c) => sum + orderLineCents(c.qty, c.cents), itemsCents);
   return [
     items,
-    ...rows.map((c): [string, string] => [c.name, `Quantity ${c.qty} at ${money(c.cents)} · ${money(orderLineCents(c.qty, c.cents))}`]),
+    ...charges.map((c): [string, string] => [c.name, `${c.detail} at ${money(c.cents)} · ${money(orderLineCents(c.qty, c.cents))}`]),
     ["Before tax", money(totalCents)],
   ];
 }

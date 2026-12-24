@@ -357,7 +357,7 @@ describe("Keg deposits and fees on a placed order", () => {
     expect(page("submitted").totals).toEqual([
       ["Items subtotal", "$490.00"],
       ["Fleet deposit", "Quantity 2 at $30.00 · $60.00"],
-      ["One-way keg fee", "Quantity 3 at $5.00 · $15.00"],
+      ["One-way keg fee", "one-way · quantity 3 at $5.00 · $15.00"],
       ["Before tax", "$565.00"],
     ]);
     const html = htmlOf(createElement(PortalOrderView, { model: page("submitted") }));
@@ -371,7 +371,7 @@ describe("Keg deposits and fees on a placed order", () => {
     expect(listed("shipped", shipped)).toBe("adjusted · 5 short · $190.00");
     const refused = shipped.map(l => ({ ...l, qty_refused: l.id === "one-way" ? 1 : 0 }));
     expect(page("shipped", { lines: refused, shipment: { id: "s", invoice_timing: "on_delivery", invoices: [] } }).totals).toEqual([
-      ["Items subtotal", "$90.00"], ["One-way keg fee", "Quantity 1 at $5.00 · $5.00"], ["Before tax", "$95.00"],
+      ["Items subtotal", "$90.00"], ["One-way keg fee", "one-way · quantity 1 at $5.00 · $5.00"], ["Before tax", "$95.00"],
     ]);
   });
   it("gives a draft its items only, since deposits are set when it is placed", () => {
@@ -380,6 +380,7 @@ describe("Keg deposits and fees on a placed order", () => {
   });
   it("shows no total on a cancelled order", () => {
     expect(page("cancelled").totals).toEqual([]);
+    expect(listed("cancelled")).toBe("Cancelled");
   });
 });
 

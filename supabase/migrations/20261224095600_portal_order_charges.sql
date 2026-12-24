@@ -3,7 +3,9 @@
 -- Each line now carries its own frozen charges: the one-way keg fee, and its
 -- deposit's name and price. A line has at most one deposit (unique
 -- order_line_id). Charge quantities follow the line's own quantity, as invoices
--- do. Copied from 20261211220000_portal_shipped_date.sql; only those three keys
+-- do. Once an invoice exists it decides the one-way fee: a recorded historical
+-- order has the fee on its line, but its invoice never billed one.
+-- Copied from 20261211220000_portal_shipped_date.sql; only those three keys
 -- and their join are new, and the signature, view and grants stay as they are.
 
 -- security-definer: justified — no customer SELECT on orders, order_lines,
@@ -24,7 +26,12 @@ language sql stable security definer set search_path = '' as $$
                      'qty_shipped', l.qty_shipped, 'qty_refused', l.qty_refused,
                      'short_reason', l.short_reason, 'unit_price_cents', l.unit_price_cents,
                      'release_id', l.release_id,
-                     'one_way_fee_cents', l.one_way_fee_cents,
+                     'one_way_fee_cents', (select l.one_way_fee_cents where l.one_way_fee_cents is not null and not exists (
+                       select 1 from public.shipments sh
+                       join public.invoices i on i.shipment_id = sh.id and i.kind = 'invoice'
+                       where sh.order_id = o.id and not exists (
+                         select 1 from public.invoice_lines il
+                         where il.invoice_id = i.id and il.order_line_id = l.id and il.kind = 'one_way_keg_fee'))),
                      'deposit_name', d.description, 'deposit_cents', d.unit_price_cents,
                      'skus', jsonb_build_object('name', s.name,
                        'brands', jsonb_build_object('id', b.id, 'name', b.name, 'alias', b.alias),

@@ -6,7 +6,7 @@
 // included, so the staff order page and either invoice writer (ship_order now,
 // confirm_delivery on delivery) show and bill the fee the line was added with.
 import { describe, expect, it } from "vitest";
-import { orderLineBaseline, admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers"
+import { orderLineBaseline, admin, asUser, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers"
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -71,6 +71,10 @@ describe("one-way keg fee", () => {
     ]);
     const frozen = await admin.from("order_lines").select("one_way_fee_cents").eq("id", s.lineFor(f.oneWaySku)).single();
     expect(frozen.data).toEqual({ one_way_fee_cents: 1000 });
+    // The buyer's order shows the fee its invoice billed.
+    const buyer = await makeCustomerUser(f.customer.customerId);
+    const { data } = await (await asUser(buyer.email)).rpc("portal_order_rows", { p_order: s.orderId }).single().throwOnError();
+    expect(data!.order_lines).toEqual([expect.objectContaining({ one_way_fee_cents: 1000, qty_shipped: 3 })]);
   });
 
   it("sets the channel fee when the line is added, and a later channel fee change leaves it", async () => {
