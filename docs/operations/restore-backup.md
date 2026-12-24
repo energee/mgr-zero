@@ -51,7 +51,8 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
    ```
 
 4. **Data.** Only Supabase may write `storage.buckets_vectors` and `storage.vector_indexes`.
-   Confirm both `COPY` blocks in `data.sql` are empty, remove them from a copy, then load it with `load -1 -f data.filtered.sql`.
+   Copy `data.sql` to `data.filtered.sql`. If the copy has a `COPY` block for either table, confirm the block is empty and remove it. Newer CLI versions leave them out.
+   Load the copy with `load -1 -f data.filtered.sql`.
    Then take back the grant from step 2, which the chat tables needed until now, and run `analyze`, because a fresh restore has no planner statistics:
 
    ```sh
