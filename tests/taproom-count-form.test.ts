@@ -89,6 +89,18 @@ it("moves to a new day even when stock is unchanged, and says so when that clear
   expect(draw(tomorrow).state.attempt).toEqual({ kind: "idle", cleared: true });
 });
 
+it("keeps the notice through a second refresh, and gives none once that day's count is saved", () => {
+  const first = snapshot("one", line("a", 4));
+  const view = draw(first);
+  view.onQuantity(view.state.draft.lines[0].key, "3");
+  draw(snapshot("two", line("a", 5)));
+  expect(draw(snapshot("three", line("a", 6))).state.attempt).toEqual({ kind: "idle", cleared: true });
+  // Saved from the unresolved-request banner, which leaves the kept copy in the tab.
+  reload();
+  const saved = { ...snapshot("four", line("a", 3)), counted_on: "2026-12-31", prior_count: { id: "saved", counted_on: "2026-12-24" } };
+  expect(draw(saved as never).state.attempt).toEqual({ kind: "idle" });
+});
+
 it("gives the counts back after a reload, and drops them once the count is saved", async () => {
   const stock = snapshot("one", line("a", 4));
   const first = draw(stock);
