@@ -121,7 +121,7 @@ describe("integration transport failure boundaries", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     boundary.recordBill.mockRejectedValue(new Error("record unavailable"));
     const client = new QboOAuthClient(qboConfig, vi.fn());
-    vi.spyOn(client, "createTransaction").mockResolvedValue({ ok: false, status: 400, definitive: true });
+    vi.spyOn(client, "createTransaction").mockResolvedValue({ ok: false, status: 400, definitive: true, faultCode: null });
     await expect(postReceiptBill(ctx, receiptId, requestId, client)).rejects.toBeInstanceOf(CommandError);
     expect(boundary.recordBill).toHaveBeenCalledWith(ctx, expect.objectContaining({ definitiveRejection: true }));
   });

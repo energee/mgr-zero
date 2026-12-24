@@ -42,7 +42,7 @@ function event(next = false): FormEvent {
 const preview = {
   batchId: "batch", closedAt: null, baselineBbl: 10, packagedBbl: 9.5, attributedBbl: 0,
   residualBbl: 0.5, thresholdBbl: 0.05, adjustmentId: null, inTankBbl: 0.5, inTankRequiresConfirmation: true,
-  inTank: [{ occupancyId: "occupancy", vesselId: "vessel", vesselName: "FV1", bbl: 0.5 }],
+  inTank: [{ occupancyId: "occupancy", vesselId: "vessel", vesselName: "FV1", bbl: 0.5 }], today: "2026-12-12",
 };
 const completion = () => render(() => BatchCompletionForm({ batches: [{ id: "batch", label: "Batch" }] }));
 async function reviewCompletion() {
@@ -115,6 +115,23 @@ it("preserves the exact completion after a response explicitly marks the outcome
   expect(vi.mocked(command).mock.calls.at(-1)).toEqual(original);
 });
 
+it("completes on the emptied day shown, keeps it through a refusal, and forgets it for another batch", async () => {
+  await reviewCompletion();
+  expect(completion().props.emptiedOn).toBe("2026-12-12");
+  completion().props.onEmptiedOn("2026-12-09");
+  vi.mocked(command).mockRejectedValueOnce(new CommandResponseError("The batch has entries after 2026-12-09.", 400, "bad_request"));
+  await completion().props.onSubmit(event());
+  expect(command).toHaveBeenLastCalledWith(context.breweryId, "complete_batch",
+    { batchId: "batch", completedOn: "2026-12-09", confirmInTankBbl: 0.5 }, expect.any(String), context);
+
+  vi.mocked(command).mockResolvedValueOnce(preview);
+  await completion().props.onReview("batch");
+  expect(completion().props.emptiedOn).toBe("2026-12-09");
+  vi.mocked(command).mockResolvedValueOnce({ ...preview, batchId: "other" });
+  await completion().props.onReview("other");
+  expect(completion().props.emptiedOn).toBe("2026-12-12");
+});
+
 it("captures one reading before React rerenders and does not let a second submit change its destination", async () => {
   prepareReading();
   const response = Promise.withResolvers<unknown>();
@@ -132,6 +149,14 @@ it("captures one reading before React rerenders and does not let a second submit
   expect(readOutbox(localStorage)).toEqual([]);
   expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
   expect(router.push).not.toHaveBeenCalledWith("/cellar");
+});
+
+it("refreshes after Save and next tank, so Back does not show the saved tank as still due", async () => {
+  prepareReading();
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event(true));
+  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.refresh).toHaveBeenCalledOnce();
 });
 
 it("reuses an offline reading captured before the next render rather than minting a second request", async () => {

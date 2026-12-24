@@ -52,6 +52,10 @@ estimate. A non-cancelled run linked directly or through its source occupancy
 replaces the entire batch projection, even after the run closes. An unlinked
 tankless run cannot replace a particular batch. Projected shortfalls draft
 with the same vendor, lead-time and whole-purchase-unit rules as firm demand.
+A brew turn with ingredients pending keeps its recipe's mash, boil and
+whirlpool ingredients in `required`, at that turn's knockout barrels, until it
+is reconciled. It sets no `needed_by`, so a material required only by pending
+turns returns `null` there and in `buy_by`.
 
 `set_qbo_vendor_mapping` accepts the vendor's exact QuickBooks ID and
 `set_qbo_purchase_account` sets one expense or inventory asset account for all
@@ -244,7 +248,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Preview exact base-unit lot adjustments and the stock revision required to record a material count
+Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -281,7 +285,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft
+Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -39,6 +39,8 @@ export type RecordMovementViewModel = {
   lotId?: string;
   lotOptions?: { value: string; label: string }[];
   note?: string;
+  /** An adjustment's Counted on day, and today, the last day it offers. */
+  countedOn?: { day: string; today: string };
 };
 
 export type RecordMovementSnapshot = {

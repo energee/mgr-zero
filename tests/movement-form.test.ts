@@ -33,6 +33,7 @@ const lists = {
   channels: [{ id: "c1", name: "Taproom", system_code: "taproom" }],
   onHand: [],
   skusHref: "/catalog",
+  timeZone: "UTC",
 };
 const filled = { skuId: "s1", locationId: "l1", binId: "b1", qty: 2 };
 const render = (props: Partial<Parameters<typeof MovementForm>[0]> = {}) => {
