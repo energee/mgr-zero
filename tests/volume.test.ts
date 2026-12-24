@@ -60,6 +60,9 @@ describe("bblExact", () => {
     expect(bblExact(0.123456, 4)).toBe("0.1235 bbl");
     expect(bblExact(1234.5, 4)).toBe("1,234.5 bbl");
     expect(bblExact(0.12345678, 8)).toBe("0.12345678 bbl");
+    expect(bblExact(-0, 8)).toBe("0 bbl");
+    expect(bblExact(-0.0001, 3)).toBe("0 bbl");
+    expect(bblExact(-1.5, 3)).toBe("-1.5 bbl");
     expect(bblExact(2, 8)).toBe("2 bbl");
   });
 });

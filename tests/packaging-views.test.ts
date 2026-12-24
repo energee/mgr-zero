@@ -417,6 +417,10 @@ describe("packaging views", () => {
     expect(model.source).toBe("FV1 · Pils");
     expect(model.sourceDetail).toBe("B-0012 · 20 bbl");
     expect(model).toMatchObject({ leftLabel: "Left in FV1", leftInSource: "15 bbl" });
+    // Kegs and cases rarely multiply out evenly: a barrel or more shows at most three decimals.
+    const uneven = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils sixtel", brand_id: "b1", format_volume: { bbl_per_unit: 0.16129032 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "48" } });
+    expect([uneven.outputs[0].detail, uneven.leftInSource]).toEqual(["7.742 bbl", "12.258 bbl"]);
     // A planned SKU with no known barrels per unit leaves the remainder unknown, not guessed.
     expect(toSchedulePackagingRunView(data, { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s2: "3" } }).leftInSource).toBeUndefined();
   });

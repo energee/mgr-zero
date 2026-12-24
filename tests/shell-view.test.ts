@@ -231,6 +231,12 @@ describe("Beer view", () => {
     expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7" }]);
   });
 
+  it("lists taproom stock by location, then beer", () => {
+    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1 });
+    const model = taproomBeerView([row("Pils", "Back bar"), row("Stout", "Annex"), row("Hazy", "Back bar")]);
+    expect(model.stock?.map(line => `${line.detail} ${line.title}`)).toEqual(["Annex Stout", "Back bar Hazy", "Back bar Pils"]);
+  });
+
   it("keeps shortages on Finished goods without a cross-section Planning card (#1253)", () => {
     const model = toBeerViewProps({ overview: { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 }, roles: ["admin"] });
     expect(model.navs.find((r) => r.key === "materials")?.href).toBe("/materials");

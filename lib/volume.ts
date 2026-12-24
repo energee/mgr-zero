@@ -18,7 +18,7 @@ export const bblFixed = (bbl: number) => `${Number(bbl).toFixed(2)} bbl`;
 
 /** Barrels as stored, up to `digits` fraction digits with thousands separators;
  *  for variance, loss, and preview figures where a rounded glyph would hide the value. */
-export const bblExact = (bbl: number, digits: number) => `${Number(bbl).toLocaleString("en-US", { maximumFractionDigits: digits })} bbl`;
+export const bblExact = (bbl: number, digits: number) => `${Number(bbl).toLocaleString("en-US", { maximumFractionDigits: digits, signDisplay: "negative" })} bbl`; // "negative": a rounded-away minus reads 0, not -0
 
 /** A sale removal's volume: qty of a packaged unit times its barrels per unit.
  *  Sale-removal totals in the inventory are two-decimal bbl (2.00 / 0.87 / 0.97);

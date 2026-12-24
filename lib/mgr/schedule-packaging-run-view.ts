@@ -3,7 +3,7 @@
 // (list_brands, list_occupancies, list_skus) plus the form's draft.
 import { nameWithAlias } from "./labels";
 import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
-import { formatVolume } from "@/lib/volume";
+import { bblExact, formatVolume } from "@/lib/volume";
 import { isPastDay } from "@/lib/date-format";
 import { submitReason } from "./submit-reason";
 import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
@@ -86,6 +86,9 @@ export function plannedDrawBbl(rows: PlannedPackage[]): number | undefined {
   return bbl.every((value) => value !== undefined) ? bbl.reduce<number>((sum, value) => sum + value!, 0) : undefined;
 }
 
+/** A planned volume: a barrel or more to three decimals, as an even count of kegs rarely is one of barrels. */
+const plannedVolume = (bbl: number) => bbl >= 1 ? bblExact(bbl, 3) : formatVolume(bbl);
+
 export function toSchedulePackagingRunView(data: ScheduleRunData, draft: ScheduleRunDraft, today?: string): SchedulePackagingRunViewModel {
   const skus = data.skus.filter((sku) => sku.brand_id === draft.brandId);
   const occupancy = data.occupancies.find((o) => o.occupancy_id === draft.occupancyId);
@@ -101,9 +104,9 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
     sourceOptions: [{ value: "", label: "No source yet" }, ...data.occupancies.map((o) => ({ value: o.occupancy_id, label: `${tank(o)} · ${formatVolume(o.bbl)}` }))],
     source: occupancy ? tank(occupancy) : "",
     sourceDetail: occupancy ? `${batNo(occupancy.batch_no)} · ${formatVolume(occupancy.bbl)}` : "",
-    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i]) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
+    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? plannedVolume(planned[i]) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
     ...(occupancy && drawn !== undefined
-      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: formatVolume(occupancy.bbl - drawn) }
+      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: plannedVolume(occupancy.bbl - drawn) }
       : {}),
     sourceWarning: occupancy && drawn !== undefined && drawn > Number(occupancy.bbl)
       ? "This plan needs more beer than the selected tank currently holds. You can save the plan; it does not reserve or move beer."
