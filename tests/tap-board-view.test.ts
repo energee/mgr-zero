@@ -95,10 +95,11 @@ it("keeps the outgoing captured SKU selectable for an atomic same-SKU swap", () 
 });
 
 it("freezes kick fields while retaining the unchanged retry", () => {
-  const sheet = { ...kickKeg, attempt: { kind: "unknown" as const, requestId: "frozen", payload: { openIntervalId: kickKeg.interval!.id, closeFill: 0 as const, reason: "Kicked empty" } } };
+  const sheet = { ...kickKeg, attempt: { kind: "unknown" as const, requestId: "frozen", message: "database error. Reference: ref-1", payload: { openIntervalId: kickKeg.interval!.id, closeFill: 0 as const, reason: "Kicked empty" } } };
   const html = renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [], timeZone: "America/New_York" }));
   expect(html).toContain("<fieldset disabled");
   expect(html).toContain("Retry unchanged");
+  expect(html).toContain("Reference: ref-1");
   expect(html).not.toContain("Guest keg label");
 });
 

@@ -215,6 +215,17 @@ const unavailable = (error: unknown = { name: "Error" }, stage = "response_valid
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value : null;
 const finiteVersion = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
+/**
+ * The number that ranks one copy of a Square order against another; null when Square's version is malformed.
+ * Square documents that an order not created through its API has no version
+ * (https://developer.squareup.com/reference/square/objects/Order), so such an order is
+ * ranked by its update time. That number is always negative: a later update still wins,
+ * and any real version, 0 or more, outranks them all if Square adds one.
+ */
+function squareOrderVersion(version: unknown, updatedAt: string): number | null {
+  return version === undefined ? Number.MIN_SAFE_INTEGER + Date.parse(updatedAt) : finiteVersion(version);
+}
+
 class SquareProviderError extends Error {
   constructor(readonly terminalAuthorization: boolean, readonly status: number, stage: string) {
     super("Square is unavailable");
@@ -783,12 +794,13 @@ function normalizeSquareOrders(
   for (const raw of rawOrders) {
     const order = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
     const externalOrderId = text(order?.id), externalLocationId = text(order?.location_id);
-    const sourceVersion = finiteVersion(order?.version), soldAt = timestamp(order?.created_at), orderUpdatedAt = timestamp(order?.updated_at);
+    const soldAt = timestamp(order?.created_at), orderUpdatedAt = timestamp(order?.updated_at);
     if (!externalOrderId) throw invalidSquareOrder(null, "id");
     if (!externalLocationId || !locationIds.includes(externalLocationId)) throw invalidSquareOrder(externalOrderId, "location_id");
-    if (sourceVersion === null) throw invalidSquareOrder(externalOrderId, "version");
     if (!soldAt) throw invalidSquareOrder(externalOrderId, "created_at");
     if (!orderUpdatedAt) throw invalidSquareOrder(externalOrderId, "updated_at");
+    const sourceVersion = squareOrderVersion(order?.version, orderUpdatedAt);
+    if (sourceVersion === null) throw invalidSquareOrder(externalOrderId, "version");
     if (order?.state !== "COMPLETED") throw invalidSquareOrder(externalOrderId, "state");
     if (Date.parse(soldAt) > Date.parse(orderUpdatedAt)) throw invalidSquareOrder(externalOrderId, "created_at");
     if (Date.parse(orderUpdatedAt) < Date.parse(window.startsAt) || Date.parse(orderUpdatedAt) > Date.parse(window.endsAt)) {

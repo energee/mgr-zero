@@ -4,9 +4,10 @@
 // Sending reuses the order email batch (ten per lease), so the route needs the
 // Resend configuration too. It leases batches while the provider accepts mail,
 // up to MAX_BATCHES; what is left goes out on the hourly order email run.
-// Status follows the deliver route: 503 when nothing was accepted but something
-// was retried or blocked, 500 on a thrown failure. A rerun is safe: a digest is
-// queued once per user and week.
+// Status is 503 when nothing was accepted but something was retried or blocked,
+// 500 on a thrown failure. Unlike the deliver route, a refused address counts,
+// because no order shows it. A rerun is safe: a digest is queued once per user
+// and week.
 import { authorizeJob } from "@/lib/jobs/auth";
 import { runOrderEmailBatch, runReleaseDigest } from "@/lib/email/jobs";
 
