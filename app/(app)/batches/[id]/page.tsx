@@ -19,8 +19,9 @@ import { isUuid } from "@/lib/uuid";
 // Cellar plan, totalled for the barrels transferred in; until it is completed
 // Admin and Brewer can pick its recipe (BatchRecipe → set_batch_recipe, batchRecipeOptions).
 // Late packaging sits under a recorded batch: its released tanks awaiting counts
-// and the losses found packages can reduce. With no tank left to hold it, Complete
-// batch sits among the page's actions.
+// and the losses found packages can reduce. With no tank left to hold it, or
+// split over several (each linked to its own page), Complete batch sits among
+// the page's actions.
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
@@ -34,6 +35,7 @@ import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditio
 import { getActiveBrewery } from "@/lib/brewery";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
+import { andList } from "@/lib/mgr/submit-reason";
 import { bblExact } from "@/lib/volume";
 import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
@@ -138,7 +140,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     title, backHref: "/batches",
     // Brewed as planned, the Planned line would only repeat Knockout and Brewed on.
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
-    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: split ? new Intl.ListFormat("en").format(tanks.map(tank => tank.vessel_name ?? "Tank")) : occupancy?.vessel_name,
+    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: split ? andList(tanks.map(tank => tank.vessel_name ?? "Tank")) : occupancy?.vessel_name,
     vesselHref: split ? "/cellar" : tankHref, vessels,
     initialBbl, brewedOn,
     lossHistory: lossHistory ?? undefined,

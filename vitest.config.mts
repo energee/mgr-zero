@@ -42,6 +42,7 @@ const pureTests = [
   "tests/delivery-action-recovery.test.ts",
   "tests/production-workflow.test.ts",
   "tests/production-form-lifecycle.test.ts",
+  "tests/schedule-run-link.test.ts",
   "tests/reporting-workflow.test.ts",
   "tests/supply-workflow.test.ts",
   "tests/supply-read-completeness.test.ts",
