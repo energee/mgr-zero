@@ -4,7 +4,8 @@
 // command-request claim; a move inside one location is move_stock_bin
 // (inventory.ts), and create_stock_transfer refuses same-location pairs.
 import { z } from "zod";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap } from "./registry";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
+import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, type Ctx } from "./registry";
 import { stockLine } from "./stock-line";
 
 const roles = ["admin", "warehouse"] as const;
@@ -63,8 +64,37 @@ defineCommand({
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_stock_transfer", { p_transfer: i.transferId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
 
+type TransferLine = { sku_id: string | null; material_id: string | null; keg_pool_id: string | null; keg_size: string | null; from_bin_id: string; qty: number; qty_picked: number | null };
+
+/** What each line of a received transfer moved, read from the rows its receipt wrote.
+ *  Lines for the same item and source bin share those rows, so each takes up to its pick in entry order. */
+async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<number[]> {
+  // received_at is when the receipt began, so its rows are no older; the bound lets the date indexes find them.
+  const since = transfer.received_at!;
+  const note = `transfer ${transfer.id}`;
+  const [skus, materials, kegs] = await Promise.all([
+    completeRows("Received beer", start => ctx.db.from("inventory_movements").select("sku_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("ref", transfer.id).lt("qty", 0).order("id").range(start, start + PAGE_SIZE - 1)),
+    completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("note", note).eq("type", "transfer_out").order("id").range(start, start + PAGE_SIZE - 1)),
+    completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("note", note).eq("reason", "transferred_out").order("id").range(start, start + PAGE_SIZE - 1)),
+  ]);
+  const left = new Map<string, number>();
+  const add = (item: (string | null)[], qty: number) => left.set(item.join(), (left.get(item.join()) ?? 0) + toTicks(Math.abs(qty)));
+  for (const row of skus) add([row.sku_id, null, row.bin_id], row.qty);
+  for (const row of materials) add([row.material_id, null, row.bin_id], row.qty);
+  for (const row of kegs) add([row.pool_id, row.keg_size, row.bin_id], row.qty);
+  return lines.map(line => {
+    const item = [line.sku_id ?? line.material_id ?? line.keg_pool_id, line.keg_size, line.from_bin_id].join();
+    const received = Math.min(left.get(item) ?? 0, toTicks(line.qty_picked ?? line.qty));
+    left.set(item, (left.get(item) ?? 0) - received);
+    return fromTicks(received);
+  });
+}
+
 defineQuery({
-  name: "get_stock_transfer", description: "One stock transfer with its lines, location and bin names",
+  name: "get_stock_transfer", description: "One stock transfer with its lines, location and bin names, and what each line received",
   roles: [...readRoles],
   input: z.object({ transferId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -84,7 +114,9 @@ defineQuery({
     const binIds = [...new Set(lines.flatMap(line => [line.from_bin_id, line.to_bin_id]))];
     const bins = await inChunks(binIds, async chunk => (await unwrap(ctx.db.from("bins").select("id, name")
       .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []);
-    return { transfer, lines, bins };
+    if (status !== "received") return { transfer, lines, bins };
+    const received = await receivedPerLine(ctx, transfer!, lines);
+    return { transfer, lines: lines.map((line, index) => ({ ...line, qty_received: received[index] })), bins };
   },
 });
 

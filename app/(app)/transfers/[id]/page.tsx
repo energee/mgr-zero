@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Detail = {
   transfer: { id: string; from_location_id: string; transfer_no: number | null; status: string; note: string | null; cancel_reason: string | null; received_at: string | null; deliveries: { delivered_at: string | null }[]; from_location: { name: string } | null; to_location: { name: string } | null };
-  lines: { id: string; sku_id: string | null; material_id: string | null; qty: number; qty_picked: number | null; from_bin_id: string; to_bin_id: string; keg_size: string | null; skus: { name: string } | null; materials: { name: string; base_uom: string } | null; keg_pools: { name: string } | null }[];
+  lines: { id: string; sku_id: string | null; material_id: string | null; qty: number; qty_picked: number | null; qty_received?: number; from_bin_id: string; to_bin_id: string; keg_pool_id: string | null; keg_size: string | null; skus: { name: string } | null; materials: { name: string; base_uom: string } | null; keg_pools: { name: string } | null }[];
   bins: { id: string; name: string }[];
 };
 
@@ -62,6 +62,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           to_bin: bin(l.to_bin_id),
           qty: Number(l.qty),
           qty_picked: l.qty_picked === null ? null : Number(l.qty_picked),
+          qty_received: l.qty_received,
         })),
       })}
       stock={stock}
@@ -69,8 +70,11 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       status={transfer.status}
       lines={lines.map((line) => ({
         id: line.id,
+        name: what(line).name,
         skuId: line.sku_id,
         materialId: line.material_id,
+        kegPoolId: line.keg_pool_id,
+        kegSize: line.keg_size,
         fromBinId: line.from_bin_id,
         qty: Number(line.qty),
         qtyPicked: line.qty_picked === null ? null : Number(line.qty_picked),

@@ -3,7 +3,7 @@ import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
 import { stockTransferPolicy } from "./fulfillment-workflow";
 import { hasAnyRole } from "./roles";
-import { isNumber, numberNotationError, toTicks } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 
 export type TransferDetailLineView = {
   key: string;
@@ -21,6 +21,7 @@ export type TransferSourceLine = {
 
 export type TransferReceiveLine = {
   lineId: string;
+  qty: number;
   sources: { lotId: string | null; qty: number }[];
 };
 
@@ -34,6 +35,8 @@ export type TransferDetailViewModel = {
   lines: TransferDetailLineView[];
   sources?: TransferSourceLine[];
   received: boolean;
+  /** Received, with less on some line than it asked for. */
+  receivedShort: boolean;
   /** Also when Cancel transfer is offered: until received or cancelled (#578). */
   nextVerb?: string;
   cancelBlockedReason?: string;
@@ -59,6 +62,8 @@ export type TransferDetailSnapshot = {
     qty: number;
     unit: string;
     qty_picked?: number | null;
+    /** What the receipt moved, once received. */
+    qty_received?: number;
   }[];
   sources?: TransferSourceLine[];
   backHref?: string;
@@ -77,52 +82,82 @@ export function toTransferDetailViewProps({ transfer, lines, sources, backHref, 
     status: sentenceCase(transfer.status),
     note: transfer.note ?? undefined,
     received,
+    receivedShort: lines.some(l => notReceived(l) > 0),
     sources,
     nextVerb: canAct && policy.canReceive ? "Receive" : undefined,
     cancelBlockedReason: policy.cancelBlockedBy ? policy.recovery : undefined,
     cancelReason: transfer.cancel_reason ?? undefined,
-    lines: lines.map((l) => ({
-      key: l.id,
-      title: l.name,
-      detail: `${l.from_bin} to ${l.to_bin}`,
-      qty: l.qty_picked == null ? `${l.qty} ${l.unit}` : `${l.qty_picked} of ${l.qty} ${l.unit}`,
-    })),
+    lines: lines.map((l) => {
+      const moved = l.qty_received ?? l.qty_picked;
+      const missing = notReceived(l);
+      return {
+        key: l.id,
+        title: l.name,
+        detail: `${l.from_bin} to ${l.to_bin}${missing > 0 ? ` · ${missing} not received` : ""}`,
+        qty: moved == null ? `${l.qty} ${l.unit}` : `${moved} of ${l.qty} ${l.unit}`,
+      };
+    }),
   };
 }
+
+/** How much of a received line never moved; zero before the receipt. */
+const notReceived = (line: TransferDetailSnapshot["lines"][number]): number =>
+  line.qty_received === undefined ? 0 : fromTicks(toTicks(line.qty) - toTicks(line.qty_received));
 
 /** One receive source's quantity: what was typed, else the whole picked
  *  quantity when the line has a single source (nothing to split), else blank. */
 export const transferSourceQty = (typed: string | undefined, sourceCount: number, picked: number): string =>
   typed ?? (sourceCount === 1 ? String(picked) : "");
 
-/** Reject invalid source entries before omitting unused lots from the receipt. */
-export function transferReceiveReason(lines: TransferSourceLine[], quantities: Record<string, Record<string, string>>): string | null {
+type TypedSources = Record<string, string>;
+
+const sourceText = (line: TransferSourceLine, typed: TypedSources | undefined, lotId: string | null): string =>
+  transferSourceQty(typed?.[lotId ?? ""], line.sources.length, line.qty);
+
+/** What the line's sources add up to, or null while every source is blank: blank is unfinished, not zero. */
+function transferLineTotal(line: TransferSourceLine, typed: TypedSources | undefined): number | null {
+  const filled = line.sources.map(source => sourceText(line, typed, source.lotId)).filter(isNumber);
+  return filled.length ? fromTicks(filled.reduce((ticks, text) => ticks + toTicks(Number(text)), 0)) : null;
+}
+
+/** The sentence above a line's sources: how much is being received, and where any shortfall stays. */
+export function transferLineStatus(line: TransferSourceLine, typed: TypedSources | undefined): string {
+  const total = transferLineTotal(line, typed);
+  if (total === null) return `Enter up to ${line.qty} from these sources.`;
+  const short = fromTicks(toTicks(line.qty) - toTicks(total));
+  return `Receiving ${total} of ${line.qty}.${short > 0 ? ` The other ${short} stay recorded in the source bin.` : ""}`;
+}
+
+/** Why the receipt cannot be sent yet, or null. A line may receive less than it asked for, never more. */
+export function transferReceiveReason(lines: TransferSourceLine[], quantities: Record<string, TypedSources>): string | null {
   for (const line of lines) {
-    let total = 0;
-    const decimals = line.step === 0.0001 ? 4 : 2;
     for (const source of line.sources) {
-      const text = transferSourceQty(quantities[line.id]?.[source.lotId ?? ""], line.sources.length, line.qty);
+      const text = sourceText(line, quantities[line.id], source.lotId);
       if (text.trim() === "") continue;
       const notation = numberNotationError(text);
       if (notation) return notation;
       const qty = Number(text);
       const places = text.trim().split(".")[1]?.replace(/0+$/, "").length ?? 0;
+      if (line.step === 1 && places > 0) return "Enter whole kegs.";
+      const decimals = line.step === 0.0001 ? 4 : 2;
       if (!isNumber(text) || qty < 0 || places > decimals) return `Enter nonnegative quantities with at most ${decimals} decimal places.`;
       if (qty > source.qty) return `${source.name}: only ${source.qty} is available from this source.`;
-      total += toTicks(qty);
     }
-    if (total !== toTicks(line.qty)) return `Choose sources totaling ${line.qty} for every line.`;
+    const total = transferLineTotal(line, quantities[line.id]);
+    if (total === null && line.qty > 0) return "Enter a quantity on every line. Enter 0 where nothing is received.";
+    if (total !== null && toTicks(total) > toTicks(line.qty)) return `${line.sources[0].name}: enter at most ${line.qty} in total.`;
   }
+  if (lines.every(line => !transferLineTotal(line, quantities[line.id]))) return "Nothing would be received. Cancel the transfer instead.";
   return null;
 }
 
-/** Preserve source identity while omitting lots that contribute no stock. */
-export function transferReceiveSources(lines: TransferSourceLine[], quantities: Record<string, Record<string, string>>): TransferReceiveLine[] {
+/** Each line's total and the lots it comes from, leaving out lots that contribute no stock. */
+export function transferReceiveSources(lines: TransferSourceLine[], quantities: Record<string, TypedSources>): TransferReceiveLine[] {
   return lines.map(line => ({
     lineId: line.id,
-    sources: line.sources.map(source => ({
-      lotId: source.lotId,
-      qty: Number(transferSourceQty(quantities[line.id]?.[source.lotId ?? ""], line.sources.length, line.qty)),
-    })).filter(source => source.qty > 0),
+    qty: transferLineTotal(line, quantities[line.id]) ?? 0,
+    sources: line.sources
+      .map(source => ({ lotId: source.lotId, qty: Number(sourceText(line, quantities[line.id], source.lotId)) }))
+      .filter(source => source.qty > 0),
   }));
 }
