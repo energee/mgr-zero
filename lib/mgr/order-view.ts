@@ -5,7 +5,7 @@ import { emailDeliveryWorkflow } from "@/lib/mgr/connections-workflow";
 // compose a second E.* tree. It also owns the order's price summary: line
 // amounts and the before-tax order amount, from the order's own frozen facts.
 import { lineLabel, type BrandedSku } from "./brand-lines";
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
 import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
 import { orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
@@ -44,7 +44,7 @@ export type OrderLineColumn = (typeof LINE_COLUMNS)[number];
 export type OrderViewModel = {
   backHref?: string;
   title: string;
-  /** The customer's name, or "Taproom transfer". */
+  /** The customer's name, or the taproom a transfer goes to. */
   customer: string;
   /** A wholesale order's sale channel name ("Wholesale" without one), or "Taproom transfer". */
   kind: string;
@@ -103,6 +103,8 @@ export type OrderSnapshot = {
     repick_since?: string | null;
     from_location_id?: string;
     customers: { name: string } | null;
+    /** A taproom transfer's destination. */
+    to_location?: { name: string } | null;
     /** The order's sale channel; it sets prices and the one-way keg fee. */
     sale_channels?: { name: string } | null;
     ship_tos: { label: string; country: string; city: string | null; state: string | null } | null;
@@ -276,7 +278,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    customer: order.customers?.name ?? "Taproom transfer",
+    customer: orderParty(order),
     kind: order.kind === "taproom_transfer" ? "Taproom transfer" : order.sale_channels?.name ?? "Wholesale",
     currentState: `${state.label}${order.needs_restock ? " · restock pending" : ""}`,
     stateTone: order.needs_restock ? "w" : order.status === "cancelled" ? "" : "ok",
@@ -284,7 +286,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
     timeZone,
     facts: [
       { label: "Fulfillment source", value: source ?? "Not specified" },
-      // A transfer has no ship-to; its destination is not on this read, so it is left out rather than guessed.
+      // A transfer has no ship-to; the heading names its taproom.
       ...(order.kind === "wholesale" || order.pickup ? [{ label: "Ship-to", value: shipTo ?? "Not specified" }] : []),
       { label: "Requested ship date", value: order.requested_ship_date ? formatDate(order.requested_ship_date) : "Not scheduled" },
       ...(order.shipped_at ? [{ label: "Shipped", value: formatDate(order.shipped_at, timeZone) }] : []),

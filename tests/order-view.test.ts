@@ -548,9 +548,9 @@ describe("Order view loop", () => {
     });
 
     it("a taproom transfer is not a customer charge", () => {
-      const transfer = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, kind: "taproom_transfer" as const, customers: null, ship_tos: null } };
+      const transfer = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, kind: "taproom_transfer" as const, customers: null, to_location: { name: "Main Taproom" }, ship_tos: null } };
       const model = toOrderViewProps(transfer);
-      expect(model.customer).toBe("Taproom transfer");
+      expect(model.customer).toBe("Taproom transfer to Main Taproom");
       expect(model.summary).toEqual({ rows: [], note: "Taproom transfer · not a customer charge. No invoice or balance due." });
       expect(html(transfer)).not.toMatch(/before tax|Items estimate/);
     });

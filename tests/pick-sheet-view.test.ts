@@ -5,9 +5,16 @@ import { describe, expect, it } from "vitest";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { pickSheet } from "./fixtures/pick-sheet";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
+import { toPickViewProps } from "../lib/mgr/pick-view";
+import { orderPick } from "./fixtures/order-sheets";
 
 const html = (model = toPickSheetViewProps(pickSheet, ["warehouse"]), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
   renderToStaticMarkup(createElement(PickSheetView, { model, ...extra }));
+
+it("tells the picker which taproom a transfer goes to", () => {
+  const order = { ...orderPick.order, kind: "taproom_transfer", customers: null, to_location: { name: "Main Taproom" } };
+  expect(toPickViewProps({ ...orderPick, order }).subtitle).toMatch(/^Taproom transfer to Main Taproom/);
+});
 
 describe("Pick sheet view loop", () => {
   it("maps daily_pick_sheet rows onto one ISO date with nav labels and totals", () => {
@@ -102,7 +109,8 @@ describe("Pick sheet view loop", () => {
       { verb: "Ship", tone: "info", href: `${id(2)}/ship` },
       { verb: "Put back", tone: "attention", href: `${id(4)}/restock` },
     ]);
-    const transfer = toPickSheetViewProps({ orders: [{ ...pickSheet.orders[0]!, status: "picked", kind: "taproom_transfer" }] }, roles);
+    const transfer = toPickSheetViewProps({ orders: [{ ...pickSheet.orders[0]!, status: "picked", kind: "taproom_transfer", customers: null, to_location: { name: "Main Taproom" } }] }, roles);
+    expect(transfer.groups[0]!.rows[0]!.title).toMatch(/^Taproom transfer to Main Taproom · /);
     expect(transfer.groups[0]!.rows.map((r) => r.action)).toEqual([{ verb: "Complete transfer", tone: "info", href: `${id(1)}/complete` }]);
     const markup = html(model, { linkRows: true });
     expect(markup).toMatch(/<a[^>]*href="\/orders\/00000000-0000-4000-8000-000000000232\/ship"/);
