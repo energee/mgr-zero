@@ -182,7 +182,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     event.stopPropagation();
     if (inFlight.current || (!currentAttempt.current && !validation.measurements)) return;
     inFlight.current = true;
-    goNext.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "next";
+    // Retry sends the saved reading, so it keeps the choice made when that reading was saved.
+    if (!currentAttempt.current) goNext.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "next";
     setError(null); setNotice(null);
     try {
       if (currentAttempt.current) { await deliver(currentAttempt.current); return; }
