@@ -173,7 +173,7 @@ describe("Slack proposal ownership", () => {
       for (const [task] of scheduled.mock.calls) await task();
       return posts.slice(1);
     };
-    return { ...bot, proposalId, heard };
+    return { ...bot, messageId, proposalId, heard };
   }
 
   it.each([
@@ -184,6 +184,7 @@ describe("Slack proposal ownership", () => {
     const { requester, proposalId, heard } = await announcedProposal();
     await runCommand(command, { proposalId, ...input }, requester);
     expect(await heard()).toMatchObject([{ channel, thread_ts: root, text, reply_broadcast: false }]);
+    expect(sql(`select text from private.slack_posts where proposal_id='${proposalId}' and outcome and ts is not null`)).toEqual([text]);
   });
 
   it("tells the thread a change failed without giving the reason", async () => {
@@ -191,6 +192,15 @@ describe("Slack proposal ownership", () => {
     sql(`update public.brewery_users set roles='{sales}' where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
     expect(await runCommand("approve_agent_proposal", { proposalId }, { ...requester, roles: ["sales"] })).toMatchObject({ status: "failed" });
     expect(await heard()).toMatchObject([{ thread_ts: root, text: "Didn’t go through: adding Pantry." }]);
+  });
+
+  it("leaves the agent its reply slot after an outcome", async () => {
+    const { ctx, breweryId, messageId, requester, proposalId, heard } = await announcedProposal();
+    sql(`update private.slack_posts set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toHaveLength(1);
+    await postInSlack(ctx, messageId, { purpose: "clarify", text: "Which bin instead?" });
+    await expect(postInSlack(ctx, messageId, { purpose: "clarify", text: "Which one?" })).rejects.toMatchObject({ code: "conflict" });
   });
 
   it("stays quiet when replies are off", async () => {
@@ -591,7 +601,7 @@ describe("MGR bot", () => {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
     expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(SLACK_REPLY_MAX) }).success).toBe(true);
-    for (const text of ["Logged a feature request: bulk additions", "I proposed adding West"]) {
+    for (const text of ["Logged a feature request: bulk additions", "I proposed adding West", "Done: adding West", "Done, with changes made in MGR: adding West", "Declined: adding West", "Didn't go through: adding West"]) {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
     expect(slackReply.safeParse({ purpose: "confirm", text: "Got it", channel: "D1" }).success).toBe(false);

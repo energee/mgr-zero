@@ -351,7 +351,9 @@ effect. Check the thread and pending proposals before manually handling a failed
 run. Database operators can correlate `private.slack_agent_runs` (inputs, tool
 events, proposal IDs and provider-specific usage or session ID) with `private.slack_posts` (actor, OAuth client,
 text, Slack timestamp) by brewery, channel and thread. A missing post timestamp
-means delivery was not confirmed. Disconnect does not erase audit history.
+means delivery was not confirmed. A row with `outcome` set is MGR's own “Done”,
+“Declined” or “Didn’t go through”: it keeps the announcing agent's actor and
+client, and `proposal_id` links both rows. Disconnect does not erase audit history.
 
 # Slack notifications
 

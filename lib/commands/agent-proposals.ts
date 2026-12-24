@@ -1,8 +1,8 @@
 // lib/commands/agent-proposals.ts — a person's side of an agent's proposal: list,
 // approve, decline. A proposal holds a command and its input, so one flow serves
 // every command. Approving runs it through runCommand on the person's session.
-import { after } from "next/server";
 import { z } from "zod";
+import { afterResponse } from "./after-response";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { readPublicationOutcome } from "@/lib/mgr/pos-view";
 import { canRetireCommandFailure } from "./failure";
@@ -71,13 +71,10 @@ async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | n
 
 // Slack hears the outcome once the response is out, so it can never delay or undo
 // a decision. A lost post is logged, not retried: MGR still shows the outcome.
-// Outside a request scope (scripts) after() throws, and nobody is told.
 // Imported lazily because it is "server-only", which plain bun scripts cannot resolve.
 function tellSlackSoon(ctx: Ctx, id: string, outcome: string) {
-  try {
-    after(() => import("@/lib/chat/mgr-bot").then(bot => bot.postProposalOutcome(ctx.breweryId, id, outcome))
-      .catch(() => console.warn("slack_proposal_outcome_failed")));
-  } catch { /* no request scope */ }
+  afterResponse(() => import("@/lib/chat/mgr-bot").then(bot => bot.postProposalOutcome(ctx.breweryId, id, outcome))
+    .catch(() => console.warn("slack_proposal_outcome_failed")));
 }
 
 defineCommand({

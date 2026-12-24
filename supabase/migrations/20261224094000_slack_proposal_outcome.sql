@@ -1,9 +1,12 @@
 -- Tell a Slack thread what a person decided about a proposal announced there.
 -- Expired proposals are deleted after 90 days; the post receipt outlives them.
-alter table private.slack_posts add column proposal_id uuid references public.agent_proposals(id) on delete set null;
+-- An outcome keeps the announcement's actor and client, though no agent wrote it.
+alter table private.slack_posts add column proposal_id uuid references public.agent_proposals(id) on delete set null,
+  add column outcome boolean not null default false;
 create index slack_posts_by_proposal on private.slack_posts(proposal_id) where proposal_id is not null;
 
--- Unchanged except that the post now records the proposal it announces.
+-- As before, but the post records the proposal it announces, and an outcome does
+-- not use up the 30 seconds between agent replies.
 create or replace function public.reserve_slack_post(p_brewery uuid,p_message uuid,p_text text,p_reaction boolean,p_proposal uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare dest text := private.slack_agent_channel(p_brewery); m private.slack_messages; post_id uuid;
@@ -17,7 +20,7 @@ begin
       and status='pending' and expires_at>now() and slack_channel=dest and slack_thread_ts=m.thread_ts)
     then raise exception 'No waiting proposal for this thread.'; end if;
   if not p_reaction and exists (select 1 from private.slack_posts where brewery_id=p_brewery and channel=dest
-      and thread_ts=m.thread_ts and not reaction and created_at>clock_timestamp()-interval '30 seconds')
+      and thread_ts=m.thread_ts and not reaction and not outcome and created_at>clock_timestamp()-interval '30 seconds')
     then raise exception 'Wait 30 seconds between replies in this thread.' using errcode='MG409'; end if;
   insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction,proposal_id)
     values(p_brewery,auth.uid(),auth.jwt()->>'client_id',dest,m.thread_ts,m.id,p_text,p_reaction,p_proposal) returning id into post_id;
@@ -25,17 +28,17 @@ begin
 end $$;
 
 -- Reuse the words the thread already saw, so an outcome shares nothing new. No
--- row means nothing to say: never announced, replies off or channel changed. A
--- person's decision does not wait out the 30 seconds between agent replies.
+-- row means nothing to say: never announced, replies off or channel changed. An
+-- announcement Slack never confirmed still counts, since the thread may show it.
 create function public.reserve_slack_outcome(p_proposal uuid,p_lead text) returns jsonb
 language sql security definer set search_path = '' as $$
-  insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction)
-  select brewery_id,actor_id,client_id,channel,thread_ts,message_id,p_lead || ': ' || change || '.',false
+  insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction,proposal_id,outcome)
+  select brewery_id,actor_id,client_id,channel,thread_ts,message_id,p_lead || ': ' || change || '.',false,proposal_id,true
   from (
     select p.*,substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$') as change
     from private.slack_posts p
     join private.slack_bot_settings s on s.brewery_id=p.brewery_id and s.channel=p.channel and s.replies_enabled
-    where p.proposal_id=p_proposal and p.ts is not null
+    where p.proposal_id=p_proposal and not p.outcome
     order by p.created_at desc limit 1
   ) announced
   where change is not null

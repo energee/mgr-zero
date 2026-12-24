@@ -61,9 +61,9 @@ export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line 
 export const SLACK_SHARE_RULE = "A reply may state production records that a query returned: batches, tanks and packaging runs, with their dates, counts and barrels. "
   + "Nothing else from a query goes in Slack, and never customer, order, price, money or staff records.";
 
-/** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
-export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;
-export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed” and “Logged a feature request”. MGR writes them.";
+/** The words MGR itself puts in front of a proposal, its outcome or a feature request. A model never writes them. */
+export const SLACK_CLAIM = /^(i proposed|logged a feature request|done[:,]|declined:|didn[’']t go through:)/i;
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed”, “Logged a feature request”, “Done:”, “Declined:” and “Didn’t go through:”. MGR writes them.";
 
 /** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
 export function plainLine(max: number) {

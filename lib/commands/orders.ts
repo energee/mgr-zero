@@ -3,7 +3,7 @@
 // zod validation, role gating, and camelCase→p_* argument mapping.
 import { historyInput, historyResult, newestFirst, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import { z } from "zod";
-import { after } from "next/server";
+import { afterResponse } from "./after-response";
 import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, type QboStaffConnection } from "@/lib/mgr/qbo-ui";
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
@@ -83,13 +83,11 @@ defineCommand({
 // Confirming queues the buyer email (private.order_email_deliveries); send it once the
 // response is out instead of waiting for the hourly hosted-jobs worker, which
 // stays the retry path. The worker logs its own sanitized failure, so the rejection is
-// dropped here. Outside a request scope (scripts) after() throws; skipping is safe
-// because the row stays queued for the scheduled worker. The worker is imported lazily
-// because it is "server-only", which plain bun scripts loading the commands cannot resolve.
+// dropped here. Skipping is safe because the row stays queued for the scheduled worker.
+// The worker is imported lazily because it is "server-only", which plain bun scripts
+// loading the commands cannot resolve.
 function sendConfirmationEmailSoon() {
-  try {
-    after(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
-  } catch { /* no request scope */ }
+  afterResponse(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
 }
 
 defineCommand({

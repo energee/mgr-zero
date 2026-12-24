@@ -368,5 +368,5 @@
   "20261224043445_personal_quiet_hours_queue_timezone.sql": "5e6d7a2065ff73dcecdc43cc0fc2a21d917808f670416e3688ac2fe1600dd878",
   "20261224061500_today_short_pick_ships.sql": "724ac730dbc912a264c14b29d746a382fca7dcc8c96097a401959e3f21af1c24",
   "20261224072500_personal_reminder_reasons.sql": "eb4dba072d52759e1157de2c2ad40d4d5a916572daf922e03d5a3fe10c7d9edd",
-  "20261224094000_slack_proposal_outcome.sql": "4edd5467d5ed612a875fb614c0a512ab4cb009526c55a786e31566459b253991"
+  "20261224094000_slack_proposal_outcome.sql": "5251772ef9b7131c4e7ec28130fc8bcbe833f993ce8ebefd0c5e2597b1de9b84"
 }
