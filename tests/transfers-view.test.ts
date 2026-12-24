@@ -11,7 +11,7 @@ import { toTransfersViewProps } from "../lib/mgr/transfers-view";
 import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
 
-const run = vi.hoisted(() => vi.fn(async (_name: string, _input: unknown) => true));
+const run = vi.hoisted(() => vi.fn<(name: string, input: unknown) => Promise<boolean>>(async () => true));
 vi.mock("../lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, pending: null, error: null, run }) }));
 
 describe("receiving from the transfer page", () => {
