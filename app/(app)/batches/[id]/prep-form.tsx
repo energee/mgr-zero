@@ -5,7 +5,7 @@
 // the way the order Pick sheet does (window.print; globals.css hides the shell).
 // PlannedBatchForms holds what is typed here, so it outlives a look at Brew day.
 "use client";
-import type { ReactNode } from "react";
+import { startTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { BrewPrepView } from "@/components/mgr/views/brew-prep";
@@ -16,6 +16,9 @@ export function PrepForm({ batchId, model, onChange, onSaved, planActions, brand
   const router = useRouter();
   const { busy, error, run } = useCommandAction();
   return <BrewPrepView model={model} onChange={onChange} tabHrefs={tabHrefs} planActions={planActions} brand={brand} submitting={busy}
-    onSave={() => { void run("save_batch_pulls", { batchId, ...brewPullsPayload(model) }, () => { onSaved(); router.push(tabHrefs["Brew day"]); }); }}
+    onSave={() => { void run("save_batch_pulls", { batchId, ...brewPullsPayload(model) }, () => {
+      // One transition: the typed pulls go only once the page brings the saved ones, so the old amounts never show.
+      startTransition(() => { onSaved(); router.push(tabHrefs["Brew day"]); });
+    }); }}
     onPrint={() => window.print()} messages={<CommandFormMessage error={error} />} />;
 }

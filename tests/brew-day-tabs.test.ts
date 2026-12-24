@@ -73,9 +73,31 @@ it("keeps the Brew day values and Prep pulls typed before a look at the other ta
 });
 
 it("starts Brew day's ingredients and vessel from a Prep save, and keeps its readings", () => {
-  draw("brew-day").props.onChange({ process: { knockoutTempF: "71" }, vesselId: "fv2", ingredients: [], confirmEmpty: true });
+  draw("brew-day").props.onChange({ process: { knockoutTempF: "71" }, vesselId: "fv2", ingredients: [], confirmEmpty: true, ingredientsPending: true });
   draw("prep").props.onSaved();
   expect(draw("brew-day").props.model).toEqual({ ...saved, process: { knockoutTempF: "71" } });
+});
+
+it("keeps Brew day readings typed while a Prep save was still on its way", () => {
+  const { onSaved } = draw("prep").props;
+  draw("brew-day").props.onChange({ process: { knockoutTempF: "71" } });
+  onSaved();
+  expect(draw("brew-day").props.model.process).toEqual({ knockoutTempF: "71" });
+});
+
+it("shows the page's pulls on Prep after a save, so a later save by someone else is not hidden", () => {
+  draw("prep").props.onChange({ ingredients: typedPulls });
+  draw("prep").props.onSaved();
+  const theirs = { ...saved, ingredients: saved.ingredients.map(row => ({ ...row, packs: "5" })) };
+  expect(draw("prep", theirs).props.model).toEqual(theirs);
+});
+
+it("keeps Prep amounts typed after the save that is answering was sent", () => {
+  draw("prep").props.onChange({ vesselId: "fv2" });
+  const { onSaved } = draw("prep").props;
+  draw("prep").props.onChange({ ingredients: typedPulls });
+  onSaved();
+  expect(draw("prep").props.model.ingredients).toEqual(typedPulls);
 });
 
 it("shows a rescheduled date without losing typed pulls or readings", () => {

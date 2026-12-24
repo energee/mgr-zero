@@ -14,11 +14,15 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
 }) {
   const [typedPrep, setTypedPrep] = useState<Partial<BrewPrepViewModel>>({});
   const [typedBrewDay, setTypedBrewDay] = useState<Partial<BrewTimelineViewModel>>({});
-  /** Brew day starts its ingredients and vessel from the saved Prep, so saving Prep drops the ones typed there. */
+  /** After a Prep save the page has the saved pulls, so the typed copy goes, unless it changed while the save was on
+   *  its way. Brew day starts its ingredients and vessel from that Prep, so the ones typed there go too. */
   function prepSaved() {
-    const kept = { ...typedBrewDay };
-    delete kept.ingredients; delete kept.vesselId; delete kept.confirmEmpty;
-    setTypedBrewDay(kept);
+    setTypedPrep(typed => typed === typedPrep ? {} : typed);
+    setTypedBrewDay(typed => {
+      const kept = { ...typed };
+      delete kept.ingredients; delete kept.vesselId; delete kept.confirmEmpty; delete kept.ingredientsPending;
+      return kept;
+    });
   }
   return tab === "prep"
     ? <PrepForm {...shared} model={{ ...prep, ...typedPrep }} onChange={patch => setTypedPrep(typed => ({ ...typed, ...patch }))} onSaved={prepSaved} />
