@@ -3,7 +3,9 @@
 import type { WorkKind, WorkRow } from "@/lib/commands/landings";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { STAFF_NAV } from "@/lib/mgr/nav";
-import { pastDueDay, type TodayIcon } from "@/lib/mgr/today-view";
+import { breweryDate } from "@/lib/date-format";
+import { purchaseOrderOverdue } from "@/lib/mgr/purchase-orders-view";
+import { pastDueDay, pastDueTime, type TodayIcon } from "@/lib/mgr/today-view";
 
 /** Full-list destinations, including work the queue does not project. */
 export const WORK_HREFS = {
@@ -49,7 +51,7 @@ export type WorkRowView = {
   /** The customer an order row is for, drawn in its own column as on Today. */
   customer?: string;
   supplier?: string;
-  /** An order row whose requested ship day has passed: the Overdue badge. */
+  /** Past its due day or time (workOverdue): the Overdue badge. */
   overdue?: boolean;
   icon?: TodayIcon;
 };
@@ -69,18 +71,26 @@ export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
   return { rows, workChips: WORK_FILTER_CHIPS, workHrefs: WORK_HREFS, workChipIndex: 0 };
 }
 
-/** The brewery's time zone and its day (breweryDate), which the page reads once. */
-export type WorkClock = { timeZone: string; today: string };
+/** The brewery's time zone and the moment the page was read. */
+export type WorkClock = { timeZone: string; now: Date };
 
-/** Only an order row's dueAt is a ship day (Today's rule, pastDueDay); a purchase
- *  order's or route's date-only due date is not judged here. */
+/** Whether a row is late, by the rule of the list that owns it: a reading by Today's due time (the only batch task
+ *  with a due date), a purchase order by its expected day, an order by its ship day. A route is not judged. */
+function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
+  if (!row.dueAt) return false;
+  if (row.kind === "batches") return pastDueTime(new Date(row.dueAt), now);
+  const today = breweryDate(timeZone, now);
+  if (row.kind === "POs") return purchaseOrderOverdue(row.verb, row.dueAt, today);
+  return Boolean(row.orderId) && pastDueDay(row.dueAt, timeZone, today);
+}
+
 export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
   const icons: Record<WorkKind, NonNullable<WorkRowView["icon"]>> = { orders: "package", transfers: "package", batches: "thermo", runs: "package", POs: "truck", routes: "route" };
   return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.poNumber ?? row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href,
     ...(row.orderId ? { orderId: row.orderId } : {}),
     ...(row.customerName ? { customer: row.customerName } : {}),
     ...(row.supplierName ? { supplier: row.supplierName } : {}),
-    ...(row.orderId && row.dueAt && pastDueDay(row.dueAt, clock.timeZone, clock.today) ? { overdue: true } : {}),
+    ...(workOverdue(row, clock) ? { overdue: true } : {}),
     icon: icons[row.kind] })) }), defaults };
 }
 

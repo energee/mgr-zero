@@ -29,7 +29,7 @@ it("shows plan feedback and hides plan controls for cancelled work", () => {
   expect(sourceWrapper.match(/<PackagingSourcePicker/g)).toHaveLength(1);
   for (const element of [
     createElement(BrewDayView, { model: { ...brewDayHazy, cancelled: true } }),
-    createElement(ClosePackagingRunView, { model: { title: "Run", plannedOn: "2026-09-28", cancelled: true }, planActions: createElement(PlanActions, { plannedOn: "2026-09-28" }) }),
+    createElement(ClosePackagingRunView, { model: { title: "Run", state: "Cancelled", plannedOn: "2026-09-28", cancelled: true }, planActions: createElement(PlanActions, { plannedOn: "2026-09-28" }) }),
   ]) {
     const html = renderToStaticMarkup(element);
     expect(html).toContain("Cancelled");

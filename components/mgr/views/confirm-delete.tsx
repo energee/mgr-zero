@@ -53,11 +53,12 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
       <p>{name}</p>
       <p className="text-sm text-muted-foreground">{warning}</p>
       <CommandFormMessage error={failed ? error : null} />
-      <div className="flex justify-end gap-2">
+      {/* The label can hold a long name, so it wraps rather than push Cancel off the sheet. */}
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => toggle(false)}>{dismissLabel}</Button>
         {irreversible
           ? <IrreversibleSubmit label={title} busy={busyLabel} submitting={busy} />
-          : <Button type="submit" variant="destructive" disabled={busy}>{busy ? busyLabel : title}</Button>}
+          : <Button type="submit" variant="destructive" className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere" disabled={busy}>{busy ? busyLabel : title}</Button>}
       </div>
     </form>
   </CommandForm>;

@@ -11,12 +11,10 @@ const allowlist: { file: string; match: string; reason: string }[] = [
 {"file":"format-rows.tsx","match":"<input type=\"checkbox\" checked={confirmClear} onChange={event => onConfirmClear(event.target.checked)} />","reason":"Explicit confirmation of clearing all contents or materials, not a persistent on/off setting."},
 {"file":"account-invitations.tsx","match":"<input type=\"hidden\" name=\"inviteId\" value={invite.id} />","reason":"Hidden invitation identity submitted by the explicit consent form."},
 {"file":"agent-consent.tsx","match":"<input type=\"hidden\" name=\"authorizationId\" value={authorizationId} />","reason":"Hidden OAuth request id submitted with Connect or Deny."},
-{"file":"connected-agents.tsx","match":"<input type=\"hidden\" name=\"clientId\" value={agent.clientId} />","reason":"Hidden agent id submitted with Remove."},
 {"file":"me.tsx","match":"<input type=\"hidden\" name=\"breweryId\" value={brewery.id} />","reason":"Hidden brewery identity submitted by the switch form."},
 {"file":"create-brewery.tsx","match":"<input type=\"hidden\" name=\"requestId\" value={requestId} />","reason":"Hidden actor/request identity submitted by the creation form."},
 {"file":"create-brewery.tsx","match":"<input type=\"hidden\" name=\"actorId\" value={actorId} />","reason":"Hidden actor/request identity submitted by the creation form."},
 {"file":"route.tsx","match":"<input type=\"checkbox\" className=\"size-4 shrink-0 accent-primary\" aria-label={row.title} checked={selected} disabled={disabled || row.locked} onChange={event => change({ selection: toggleRouteStop(value.selection, row.key, event.target.checked) })} />","reason":"Checkbox selects a route stop; E.edit and E.pick edit string values."},
-{"file":"pos.tsx","match":"<input type=\"checkbox\" className=\"size-5\" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || websiteBlocked} />","reason":"Checkbox publishes a website item through an asynchronous boolean action."},
 {"file":"question-invoice.tsx","match":"<Textarea aria-label=\"What’s wrong with this invoice?\" maxLength={MAX_BODY} required value={onBody ? body : undefined} defaultValue={onBody ? undefined : body} onChange={event => onBody?.(event.target.value)} />","reason":"Multiline free-text invoice question."},
 {"file":"weekly-count.tsx","match":"<Textarea id={`correction-reason-${state.countId}`} value={state.reason} disabled={locked} onChange={event => { const value = event.target.value; if (onReason) onReason(value); else setInternalState(current => updateCorrectionReason(current, value)); }} required />","reason":"Multiline free-text correction reason."},
 {"file":"ai-model-settings.tsx","match":"<ComboboxInput id=\"brewery-ai-model\" placeholder=\"Search models…\" aria-invalid={Boolean(error) || undefined}>","reason":"Searchable model picker includes provider and price descriptions."},
@@ -160,4 +158,10 @@ it("draws E.chips borderless with the primary on-state", () => {
   expect(chips).not.toContain('data-variant="outline"');
   expect(chips).not.toMatch(/\bborder-input\b/);
   expect(chips.match(/data-\[state=on\]:bg-primary/g)).toHaveLength(3);
+});
+
+// An undefined value would let the group keep its own choice, out of step with the form's.
+it("keeps controlled E.chips controlled while nothing is chosen", () => {
+  expect(E.chips(["Damaged", "Unsold"], -1, { onChange: () => {} }).props.value).toBe("");
+  expect(E.chips(["Damaged", "Unsold"], 1, { onChange: () => {} }).props.value).toBe("Unsold");
 });

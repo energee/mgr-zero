@@ -6,8 +6,10 @@ import { packageQtyError } from "./schedule-packaging-run-view";
 export type ClosePackagingRunViewModel = {
   backHref?: string;
   backTo?: string;
+  /** "RUN-0031 · Hazy IPA". */
   title: string;
-  brand?: string;
+  /** The badge beside the title: Scheduled, Started or Cancelled. */
+  state: string;
   plannedOn?: string;
   /** A cancelled plan shows only its planned facts and the cancelled notice. */
   cancelled?: boolean;

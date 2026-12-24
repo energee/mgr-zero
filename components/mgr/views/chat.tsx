@@ -1,6 +1,7 @@
 "use client";
 import { useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
+import { ConfirmDeleteControl } from "./confirm-delete";
 import { formatDate } from "@/lib/date-format";
 import { Button } from "@/components/ui/button";
 import { TimeWindowField } from "@/components/mgr/time-window-field";
@@ -78,12 +79,13 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
   preferences: ChatPreferences; canSetQuietHours?: boolean; back?: string; backHref?: string; busy?: boolean; saved?: boolean; savedQuiet?: ChatSettingSave | null; error?: string | null;
   onPreference?: (reason: ChatPreferences["preferences"][number]["reason"], enabled: boolean) => void;
   onDestination?: (reason: ChatPreferences["preferences"][number]["reason"], destinationId: string) => void;
-  onUnlink?: () => void; onSaveQuiet?: (start: string, end: string, timezone: string) => void;
+  onUnlink?: (linkId: string) => Promise<boolean>; onSaveQuiet?: (start: string, end: string, timezone: string) => void;
 }) {
   const id = useId();
   const [start, setStart] = useState(preferences.quietStart?.slice(0, 5) ?? "");
   const [end, setEnd] = useState(preferences.quietEnd?.slice(0, 5) ?? "");
   const [timezone, setTimezone] = useState(preferences.timezone);
+  const link = preferences.link;
   const workflow = notificationWorkflow(preferences);
   const howToLink = workflow.recovery && E.info(workflow.recovery);
   const breweryQuiet = preferences.breweryQuietHours;
@@ -94,8 +96,11 @@ export function ChatPersonalPreferencesView({ preferences, canSetQuietHours = tr
   });
   return <>
     {E.back(back, "My notification preferences", undefined, backHref, E.help("These switches change only your personal Slack reminders. Your MGR work and assignments stay the same."))}
-    {preferences.link ? E.row(`Slack user ${preferences.link.external_user_id}`, "Linked to your MGR account", <Button variant="outline" disabled={busy} onClick={onUnlink}>Unlink my Slack</Button>) : howToLink}
-    {preferences.link && workflow.state === "delivery_paused" && howToLink}
+    {link ? E.row(`Slack user ${link.external_user_id}`, "Linked to your MGR account", <ConfirmDeleteControl title="Unlink my Slack" size="sm" busy={busy} error={error} busyLabel="Unlinking…"
+      onDelete={onUnlink && (() => onUnlink(link.id))}
+      name="Unlink your Slack account from MGR? Your Slack reminders and actions stop."
+      warning="Your reminder choices stay. To link again, open the MGR app in Slack and use its Home tab." />) : howToLink}
+    {link && workflow.state === "delivery_paused" && howToLink}
     <SettingsSaveStatus busy={busy} saved={saved} error={error} />
     {preferences.preferences.map(({ reason, enabled, personalDestinationId }) => {
       const label = NOTIFICATION_REASON_LABEL[reason];
@@ -225,11 +230,14 @@ export function ChatDisconnectView({ connected = true, cleanupPending = false, b
 
 /** Chat settings' Linked people section: who linked Slack, Unlink for each,
  *  and how anyone links their own Slack, so linking and unlinking sit together (#1509). */
-export function ChatLinkedPeopleView({ people, timeZone, busy = false, error, onUnlink }: { people: ChatLinkedPerson[]; timeZone: string; busy?: boolean; error?: string | null; onUnlink?: (id: string) => void }) {
+export function ChatLinkedPeopleView({ people, timeZone, busy = false, error, onUnlink }: { people: ChatLinkedPerson[]; timeZone: string; busy?: boolean; error?: string | null; onUnlink?: (linkId: string) => Promise<boolean> }) {
   return <>
     {E.ttl("Linked people")}
     {!people.length && E.info("No current staff have linked Slack yet.")}
-    {people.map(person => <div key={person.id}>{E.row(person.name, `${person.roles.join(", ")} · Slack ${person.slackIdentity} · linked ${formatDate(person.linkedAt, timeZone)}`, <Button variant="destructive" size="sm" disabled={busy} onClick={() => onUnlink?.(person.id)}>Unlink</Button>)}</div>)}
+    {people.map(person => <div key={person.id}>{E.row(person.name, `${person.roles.join(", ")} · Slack ${person.slackIdentity} · linked ${formatDate(person.linkedAt, timeZone)}`, <ConfirmDeleteControl title={`Unlink ${person.name}`} triggerLabel="Unlink" size="sm" busy={busy} error={error} busyLabel="Unlinking…"
+      onDelete={onUnlink && (() => onUnlink(person.id))}
+      name={<>Unlink <strong>{person.name}</strong> from Slack? Their Slack reminders and actions stop.</>}
+      warning="Their MGR account and reminder choices stay. Only they can link again, from the MGR app’s Home tab in Slack." />)}</div>)}
     <CommandFormMessage error={error} />
     {E.info("To link your own Slack, open the MGR app in Slack, go to its Home tab and choose Link MGR account.")}
   </>;

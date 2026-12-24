@@ -21,7 +21,7 @@ export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: bo
   // Columns appear only when some row fills them.
   const customers = rows.some((row) => row.customer);
   const suppliers = rows.some((row) => row.supplier);
-  const states = rows.some((row) => row.state);
+  const states = rows.some((row) => row.state || row.overdue);
   const ships = rows.some((row) => row.ships);
   const amounts = rows.some((row) => row.amount);
   return (
