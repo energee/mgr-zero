@@ -1,6 +1,6 @@
 -- Staff could not see that a buyer had been invited and had not joined yet. A
--- second invitation was refused, so an expired one was a dead end. This lists
--- one customer's open invitations, of both kinds:
+-- new sign-in could not be invited again, so its expired link was a dead end.
+-- This lists one customer's open invitations, of both kinds:
 --   * A new sign-in. invite_customer_user adds the membership as soon as Auth
 --     sends the email, so the buyer is already in customer_users. "Invited and
 --     never signed in" tells them from a buyer who joined, as list_team_members
