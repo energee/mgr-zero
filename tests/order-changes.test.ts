@@ -131,7 +131,7 @@ describe("a short pick is a change after confirm", () => {
     expect(all.rows.map(r => r.reason_code)).toContain("short_pick");
   });
 
-  it("tells the buyer how many were cut, and never the staff reason or who counted", async () => {
+  it("tells the buyer how many were cut; the changes list leaves out the staff reason and who counted", async () => {
     const changes = await buyerChanges();
     expect(changes).toEqual([{ id: expect.any(String), created_at: expect.any(String), reason_code: "short_pick", changes: [{ sku_id: skuId, name: expect.any(String), delta: -2 }] }]);
     expect(JSON.stringify(changes)).not.toMatch(/forklift/);

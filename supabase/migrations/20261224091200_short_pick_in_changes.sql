@@ -1,7 +1,9 @@
 -- A short pick lowers a confirmed order, but only the order's own history said so.
 -- Sales' Changes after confirm and the buyer's order page kept only line edits
 -- with a reason code. Both now list short picks too, under the fixed reason
--- 'short_pick'. The staff reason is the note Sales reads; the buyer never gets it.
+-- 'short_pick'. The picker's reason is the note Sales reads. The buyer's list
+-- leaves it out. The order line still carries it to the buyer as the shortage
+-- reason (order_lines.short_reason, through portal_order_rows), as before.
 
 -- Unchanged from 20261030031210 with 20261216030400's deposit line, except that
 -- the event now keeps the SKU and the quantity ordered before the cut.
