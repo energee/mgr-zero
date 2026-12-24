@@ -6,10 +6,17 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/" }));
+import { SlackBotControls } from "../app/(app)/settings/chat/chat-settings-client";
+import { BreweryProvider } from "../lib/brewery-provider";
 import { ConfirmDeleteControl } from "../components/mgr/views/confirm-delete";
+import { ChatLinkedPeopleView, ChatPersonalPreferencesView } from "../components/mgr/views/chat";
+import { ConnectedAgentsView } from "../components/mgr/views/connected-agents";
+import { SquareLocationsView } from "../components/mgr/views/pos";
+import { linkedChatPeople, personalChatPreferences } from "./fixtures/chat";
 import { FileSnapshotForm } from "../components/mgr/views/file-snapshot";
 import { TeamMemberView } from "../components/mgr/views/team-controls";
-import { PriceGroupView } from "../components/mgr/views/price-group";
+import { DeletePriceGroupControl, PriceGroupView } from "../components/mgr/views/price-group";
 import { BinView } from "../components/mgr/views/bin";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
 import { priceGroupTwo } from "./fixtures/pricing";
@@ -79,8 +86,8 @@ it("Remove member confirms before revoke_staff", () => {
 
 describe("row deletes go through the confirm sheet", () => {
   it("the Price group and Bin views draw confirm triggers, not one-click verbs", () => {
-    const group = renderToStaticMarkup(createElement(PriceGroupView, { model: { ...toPriceGroupViewProps(priceGroupTwo), pours: [{ id: "p1", name: "14 oz pour", ounces: "14" }] } }));
-    for (const label of ["Remove 14 oz pour", `Delete ${priceGroupTwo.groups.find(g => g.id === priceGroupTwo.groupId)!.name}`]) {
+    const group = renderToStaticMarkup(createElement(PriceGroupView, { model: { ...toPriceGroupViewProps(priceGroupTwo), pours: [{ id: "p1", name: "14 oz pour", ounces: "14" }] }, remove: createElement(DeletePriceGroupControl, { group: "Featured" }) }));
+    for (const label of ["Remove 14 oz pour", "Delete Featured"]) {
       expect(buttons(group).find(button => button.includes(`aria-label="${label}"`))).toContain('aria-haspopup="dialog"');
     }
     const bin = renderToStaticMarkup(createElement(BinView, { model: toBinViewProps(binCold) }));
@@ -102,8 +109,12 @@ describe("row deletes go through the confirm sheet", () => {
 
   it("names the row on Edit and on a price cell", () => {
     const source = (path: string) => readFileSync(path, "utf8");
-    expect(source("app/(app)/locations/bin-form.tsx")).toMatch(/aria-label=\{bin \? `Edit \$\{bin\.name\}`/);
-    expect(source("app/(app)/settings/channels/channel-form.tsx")).toMatch(/aria-label=\{isEdit \? `Edit \$\{channel\.name\}`/);
+    for (const [path, name] of [
+      ["locations/bin-form.tsx", "bin.name"], ["settings/channels/channel-form.tsx", "channel.name"], ["vendors/vendor-form.tsx", "vendor.name"],
+      ["materials/material-form.tsx", "material.name"], ["kegs/pool-form.tsx", "pool.name"],
+    ]) expect(source(`app/(app)/${path}`)).toContain(`editTrigger(${name})`);
+    expect(source("app/(app)/customers/ship-to-form.tsx")).toContain("shipTo?.label)");
+    expect(source("app/(app)/pricing/barcode-form.tsx")).toContain("editTrigger(`UPC · ${format}`)");
     // The inline price field is named group · format on channel; its visible text is only the amount.
     expect(source("app/(app)/pricing/price-cell-form.tsx")).toMatch(/label=\{`\$\{groupName\} · \$\{formatName\} on \$\{channelName\}`\}/);
     expect(source("components/mgr/views/price-groups.tsx")).toMatch(/<InputGroupInput aria-label=\{label\}/);
@@ -123,4 +134,30 @@ it("a confirm sheet's trigger shows no stale error before its own attempt", () =
   const html = renderToStaticMarkup(createElement(ConfirmDeleteControl, { title: "Remove Cold", name: "Remove?", warning: "x", error: "name already exists" }));
   expect(html).not.toContain("name already exists");
   expect(readFileSync("components/mgr/views/confirm-delete.tsx", "utf8")).toContain("error={failed ? error : null}");
+});
+
+describe("each connection removal confirms, and says what is lost and how to undo it", () => {
+  const confirmTrigger = (html: string, label: string) => buttons(html).find(button => button.includes(`aria-label="${label}"`) || button.includes(`>${label}<`));
+
+  it("retires a Square mapping, unlinks a person's Slack, unlinks one's own and removes an agent only from the sheet", () => {
+    const locations = renderToStaticMarkup(createElement(SquareLocationsView, { rows: [{ externalLocationId: "sq", name: "Main bar", mgrLocationId: "taproom" }], locations: [{ id: "taproom", name: "Taproom" }] }));
+    expect(confirmTrigger(locations, "Retire mapping for Main bar")).toContain('aria-haspopup="dialog"');
+    const people = renderToStaticMarkup(createElement(ChatLinkedPeopleView, { people: linkedChatPeople, timeZone: "UTC" }));
+    expect(confirmTrigger(people, "Unlink Avery Stone &lt;avery@example.com&gt;")).toContain('aria-haspopup="dialog"');
+    const own = renderToStaticMarkup(createElement(ChatPersonalPreferencesView, { preferences: { ...personalChatPreferences, link: { id: "link", external_user_id: "U1" } } }));
+    expect(confirmTrigger(own, "Unlink my Slack")).toContain('aria-haspopup="dialog"');
+    const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: [{ clientId: "c1", name: "Claude", connectedOn: "Dec 1" }], remove: vi.fn() }));
+    expect(confirmTrigger(agents, "Remove Claude")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("disconnects the MGR bot only from the sheet", () => {
+    const settings = { channel: "C0123456789", repliesEnabled: true, agentEnabled: true };
+    const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, createElement(SlackBotControls, { settings, configured: true, agentConfigured: true, defaultChannel: "" })));
+    expect(confirmTrigger(html, "Disconnect MGR bot")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("deletes a catalog category only from the sheet", () => {
+    const source = readFileSync("components/mgr/views/catalog-categories.tsx", "utf8");
+    expect(source).toMatch(/<ConfirmDeleteControl title=\{`Delete \$\{name\}`\}[^]*?onDelete=\{\(\) => onDelete\(name\)\}/);
+  });
 });

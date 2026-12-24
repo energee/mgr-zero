@@ -62,7 +62,15 @@ describe("labelProposal", () => {
       field: "orderId", meaning: expect.stringContaining("order"), value: `${orderLabel} · Ridgeline Tap Room`,
     });
     expect(await row("create_order", { kind: "wholesale", customerId, shipToId, fromLocationId: locationId, lines: [{ skuId, qty: 1 }] }, "lines[0].skuId"))
-      .toMatchObject({ value: "Hazy IPA keg" });
+      .toMatchObject({ value: "Hazy IPA · keg 0.5 bbl" });
+  });
+
+  it("names a SKU from its brand's current name and its format, not the name the SKU was saved with", async () => {
+    const catalog = await seedCatalog(adminCtx.breweryId, { product: "Golden Ale", sku: "Series #7 · Case", packageType: "keg", bblPerUnit: 0.5 });
+    const format = await admin.from("formats").select("name").eq("id", catalog.formatId).single();
+    if (format.error) throw format.error;
+    expect(await row("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: "2026-11-03", outputs: [{ skuId: catalog.skuId, qtyPlanned: 24 }] }, "outputs[0].skuId"))
+      .toMatchObject({ value: `Golden Ale · ${format.data.name}` });
   });
 
   it("shows another brewery's id as an unrecognised record, and keeps the id visible", async () => {
@@ -77,7 +85,7 @@ describe("labelProposal", () => {
     const ship = await row("ship_order", {
       orderId, ship: [{ lineId: orderLineId, qty: 1, sources: [{ binId, lotId, qty: 1 }] }], invoiceTiming: "now",
     }, "ship[0].lineId");
-    expect(ship?.value).toBe(`Hazy IPA keg on ${orderLabel} · Ridgeline Tap Room`);
+    expect(ship?.value).toBe(`Hazy IPA · keg 0.5 bbl on ${orderLabel} · Ridgeline Tap Room`);
     const receive = await row("receive_purchase_order", {
       poId, locationId, binId, lines: [{ poLineId, qtyCounted: 10 }],
     }, "lines[0].poLineId");
@@ -93,6 +101,7 @@ describe("labelProposal", () => {
   it("resolves the generic id and the ambiguous lotId by command", async () => {
     expect(await row("upsert_brand", { id: brandId, name: "Renamed" }, "id")).toMatchObject({ value: "Hazy IPA" });
     expect(await row("record_batch_addition", { lotId: materialLotId }, "lotId")).toMatchObject({ value: "MALT-77" });
+    expect(await row("record_late_packaging", { actuals: [{ lotId: materialLotId }] }, "actuals[0].lotId")).toMatchObject({ value: "MALT-77" });
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 

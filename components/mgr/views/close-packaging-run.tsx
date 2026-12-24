@@ -21,8 +21,7 @@ export function ClosePackagingRunView({
   planActions?: ReactNode;
 }) {
   const header = <>
-    {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref)}
-    {model.brand !== undefined ? E.fld("Brand", model.brand) : null}
+    {E.back(model.backTo ?? "Packaging", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.state)}</span>, undefined, model.backHref)}
     {model.plannedOn !== undefined ? E.fld(model.cancelled ? "Cancelled" : "Planned", formatDate(model.plannedOn)) : null}
     {model.source !== undefined ? E.fld("Source", model.source) : null}
     {model.plannedOutputs ? <>
@@ -72,6 +71,6 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
     </div>
     <PackagingMaterialActuals plan={model.plan} rows={model.actuals} locations={model.locations} bins={model.bins} disabled={disabled} onChange={onActual} onAdd={onAdd} onRemove={onRemove} />
     {messages}
-    <IrreversibleSubmit label={retry ? "Retry unchanged close" : "Close packaging run"} type="button" reason={reason} disabled={disabled && !retry} onClick={onSubmit} />
+    {E.pin(<IrreversibleSubmit label={retry ? "Retry unchanged close" : "Close packaging run"} type="button" reason={reason} disabled={disabled && !retry} onClick={onSubmit} />)}
   </div>;
 }

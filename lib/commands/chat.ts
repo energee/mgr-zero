@@ -6,10 +6,10 @@ import { z } from "zod";
 import { defineCommand, defineQuery, unwrap, STAFF_ROLES, CommandError, type StaffRole } from "./registry";
 import { sha256 } from "@/lib/hash";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
-import { notificationReasonSchema, PERSONAL_NOTIFICATION_REASONS, type NotificationReason } from "@/lib/chat/contracts";
+import { PERSONAL_NOTIFICATION_REASONS, type NotificationReason } from "@/lib/chat/contracts";
 import { notificationQuietHoursSchema, personalQuietHoursSchema, quietHoursWindowSchema } from "@/lib/chat/quiet-hours";
 
-const reason = notificationReasonSchema.describe("The notification reason this setting applies to");
+const reason = z.enum(PERSONAL_NOTIFICATION_REASONS).describe("The personal reminder this setting applies to");
 
 export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean };
 
@@ -209,7 +209,7 @@ defineQuery({ name: "list_chat_channels", agentHidden: true, description: "List 
   input: z.object({ installationId: z.string().uuid() }), roles: ["admin"],
   handler: async (ctx, i) => (await import("@/lib/chat/jobs")).listChatChannels(ctx, i.installationId),
 });
-defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin explicit administrator consent to install Slack with the three required scopes",
+defineCommand({ name: "begin_chat_installation", agentHidden: true, description: "Begin administrator consent to install Slack with the required permissions",
   compensation: "Nothing changes until consent finishes; reverse a finished install with disconnect_chat_installation.",
   input: z.object({}), roles: ["admin"],
   handler: async (ctx, _i, execution) => {

@@ -2,7 +2,7 @@ import { batNo } from "./doc-no";
 import { isNumber } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
-export type TransferOccupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number };
+export type TransferOccupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number; has_transfer_out: boolean };
 export type TransferVessel = { id: string; name: string; capacity_bbl: number };
 
 /** "Pils · B-0409": how every cellar picker names an occupancy. */
@@ -51,19 +51,25 @@ export function splitRecipe(brandId: string, recipes: SplitRecipeChoice[]): (Spl
   return { ...recipe, baseTitle: recipes.find(base => base.id === recipe.base_recipe_id)?.title ?? null };
 }
 
+export type TransferFields = {
+  fromId: string; toId: string; volume: string; loss: string;
+  toBatchId: string; newBrandId: string; on: string;
+  /** Exact remainder the brewer chose to leave, not a default for the next volume. */
+  keepBbl: number | null;
+};
+
 /** `plannedBatches` are the unstarted plans this transfer may start; `toBatchId` is the one chosen, NEW_BATCH for a
  *  new batch of `newBrandId` (one of `brands`), "" for none: the beer then stays in its batch. `recipes` are the
  *  brewery's recipes, which name the recipe a new batch takes (splitRecipe). Another batch can
  *  only start in an empty destination. `on` is the day the beer moved, `today` the brewery's date and its latest.
- *  `addVesselHref` is New vessel for an admin; null for anyone else (vessels are
+ *  `addVesselHref` is Add vessel for an admin; null for anyone else (vessels are
  *  admin-managed), and absent in the inventory, whose link stays "#". */
-export type CellarTransferViewModel = {
+export type CellarTransferViewModel = TransferFields & {
   occupancies: TransferOccupancy[]; vessels: TransferVessel[];
-  fromId: string; toId: string; volume: string; loss: string;
-  plannedBatches: { id: string; label: string }[]; toBatchId: string;
-  brands: { id: string; name: string; alias?: string | null }[]; newBrandId: string;
+  plannedBatches: { id: string; label: string }[];
+  brands: { id: string; name: string; alias?: string | null }[];
   recipes: SplitRecipeChoice[];
-  on: string; today: string;
+  today: string;
   addVesselHref?: string | null;
 };
 
@@ -103,6 +109,9 @@ export function transferReason(model: CellarTransferViewModel): string | null {
   if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero in decimal notation");
   if (model.loss.trim() !== "" && (!isNumber(model.loss) || Number(model.loss) < 0)) missing.push("a loss of zero or more in decimal notation");
   if (source && (Number(model.volume) + Number(model.loss) > source.bbl + 0.0005 || (preview.remainder !== undefined && preview.remainder < 0))) missing.push(`at most ${source.bbl} bbl moving and loss combined`);
+  if (!missing.length && preview.remainder !== undefined && preview.remainder > 0 && preview.remainder !== model.keepBbl) {
+    missing.push("a choice for the remainder");
+  }
   return submitReason(missing);
 }
 

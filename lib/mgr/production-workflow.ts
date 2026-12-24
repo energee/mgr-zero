@@ -3,7 +3,7 @@ import { fermentationState, type RecentGravity } from "./batches-view";
 import { recipeCopyState } from "./recipe-view";
 
 type BatchLifecycle = { cancelled_at: string | null; closed_at: string | null; brewed_on: string | null };
-type RunLifecycle = { cancelled_at: string | null; closed_at: string | null; started_at: string | null };
+type RunLifecycle = { cancelled_at: string | null; closed_at: string | null; started_at: string | null; packaging_pending?: boolean };
 
 /** An open occupancy also proves a batch has started, including transfer-started batches. */
 export function batchPhase(batch: BatchLifecycle, occupied = false) {
@@ -19,6 +19,11 @@ export function packagingPhase(run: RunLifecycle, hasSource: boolean) {
   if (run.started_at) return "started";
   return hasSource ? "planned" : "needs_source";
 }
+
+/** A run's phase in words, on its own page and in its batch's Packaging history. */
+export const PACKAGING_STATE: Record<ReturnType<typeof packagingPhase>, string> = {
+  needs_source: "Scheduled", planned: "Scheduled", started: "Started", closed: "Closed", cancelled: "Cancelled",
+};
 
 /** An active vessel is not known to be empty until its occupancy was reviewed. */
 export function vesselPhase(active: boolean, occupied?: boolean) {
@@ -103,6 +108,10 @@ function brewDayWorkflow(batch: BatchLifecycle, occupied?: boolean): WorkflowDec
 }
 
 function packagingRunWorkflow(run: RunLifecycle & { occupancy_id: string | null }): WorkflowDecision {
+  if (run.packaging_pending) return {
+    state: "packaging_pending",
+    recovery: "An admin or brewer must reconcile the original tank stay from Pending packaging reconciliation.",
+  };
   const state = packagingPhase(run, Boolean(run.occupancy_id));
   if (state === "cancelled") return { state };
   if (state === "closed") return {

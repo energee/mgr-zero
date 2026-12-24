@@ -1,6 +1,21 @@
-// The empty state Weekly count, Tap board and Variance by brand share when the
-// brewery has no taproom location.
+// What Weekly count, Tap board and Variance by brand share: the page header,
+// and the empty state when the brewery has no taproom location.
+import Link from "next/link";
 import { E } from "@/components/mgr/e";
+import { ScopePick, type ScopeOption } from "@/components/mgr/scope-pick";
+
+/** Back link, title, links to the other two pages, then the taproom. A page leaves out its own href.
+ *  A lone taproom is named, not offered as a pick with a single option. */
+export function TaproomHeader({ title, backHref, countHref, boardHref, varianceHref, locations = [], location = "" }: {
+  title: string; backHref?: string; countHref?: string; boardHref?: string; varianceHref?: string; locations?: ScopeOption[]; location?: string;
+}) {
+  const links = [["Weekly count", countHref], ["Tap board", boardHref], ["Variance by brand", varianceHref]].filter(([, href]) => href);
+  return <>
+    {E.back("Beer", title, links.length > 0 && <div className="flex flex-wrap gap-3 text-sm">{links.map(([label, href]) => <Link key={label} className="underline" href={href!}>{label}</Link>)}</div>, backHref)}
+    {locations.length > 1 ? <div className="md:w-64"><ScopePick label="Location" value={location} options={locations} /></div>
+      : locations.length === 1 && <p className="text-sm text-muted-foreground">{locations[0].label}</p>}
+  </>;
+}
 
 /** `locationsHref` is Locations for a user who may add a location, else null or
  *  absent: an admin gets the way to add one, everyone else is told who to ask. */

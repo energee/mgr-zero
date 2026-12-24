@@ -28,10 +28,16 @@ export function redact(findings, investigation, verification, decisions = '') {
 }
 
 export function advance(plan, findings, previous, feedback, approved) {
-  const records = new Map(previous.records.map(r => [r.id, { ...r, status: feedback[r.id] ?? r.status }]));
+  const records = new Map(previous.records.map(r => {
+    const record = { ...r, status: feedback[r.id] ?? r.status };
+    if (record.status !== 'resolved') delete record.resolution;
+    return [r.id, record];
+  }));
   // A fourth copy makes a former trio ambiguous. Retain links for each original pair.
   const trios = new Map();
+  const concepts = new Map();
   for (const record of records.values()) {
+    if (record.conceptId) concepts.set(record.conceptId, record);
     for (const pair of record.pairIds ?? []) trios.set(pair, record);
   }
   const rejected = new Map();
@@ -42,6 +48,7 @@ export function advance(plan, findings, previous, feedback, approved) {
   const eligible = [];
   const current = [];
   const added = new Set();
+  const renamed = new Map();
   const resolved = previous.records.filter(r => r.status !== 'resolved' && feedback[r.id] === 'resolved');
   for (const f of findings) {
     if (restricted(f)) continue;
@@ -58,20 +65,41 @@ export function advance(plan, findings, previous, feedback, approved) {
       if (!copy.issue) records.delete(key);
     }
     prior ??= records.get(f.priorId) ?? records.get(f.conceptId);
-    if (prior && prior.id !== id) records.delete(prior.id);
+    // A citation edit or missing proof changes the behavior hash, not the
+    // original issue. Only follow an alias while the old record still exists.
+    const conceptId = f.behaviorId === id ? f.conceptId : id;
+    const alias = concepts.get(conceptId);
+    if (!prior && alias && records.has(alias.id)) prior = alias;
+    if (prior && prior.id !== id) {
+      records.delete(prior.id);
+      renamed.set(prior.id, id);
+    }
     if (!prior) added.add(id);
     const status = verified(f) || (prior?.status === 'verified' && !f.conflict && f.verdict !== 'refuted') ? 'verified' : 'observed';
     const record = { id, rule, concept, severity, confidence, paths, firstSeen: firstSeen ?? prior?.firstSeen ?? plan.date,
       ...(f.pairIds && { pairIds: f.pairIds }),
+      ...(f.behaviorId === id && { conceptId }),
       ...(f.conflict && { conflict: true }),
       lastSeen: plan.date, status: prior?.issue ? prior.status : status, issue: prior?.issue };
+    const lastVerifiedHead = verified(f) ? plan.head : prior?.lastVerifiedHead;
+    if (lastVerifiedHead) record.lastVerifiedHead = lastVerifiedHead;
+    if (prior?.resolution && prior.status === 'resolved') {
+      if (verified(f)) record.status = prior.issue ? 'regressed' : 'verified';
+      else {
+        record.status = 'resolved';
+        record.resolution = prior.resolution;
+      }
+    }
     records.set(id, record);
     current.push(record);
     if (f.streak === 3 && !record.issue && verified(f) && severity !== 'P4' && approved.includes(rule) && !suspended.includes(rule)) eligible.push(f);
   }
+  if (renamed.size) {
+    for (const row of records.values()) if (renamed.has(row.duplicateOf)) row.duplicateOf = renamed.get(row.duplicateOf);
+  }
   const coverage = { ...previous.coverage };
   if (!plan.rule) for (const path of plan.targets) coverage[path] = { date: plan.date, blob: plan.blobs[path] };
-  return { eligible, current, suspended, added, resolved, state: { records: [...records.values()], coverage,
+  return { eligible, current, suspended, added, resolved, renamed, state: { records: [...records.values()], coverage,
     ...(previous.recalculated && { recalculated: previous.recalculated }) } };
 }
 
@@ -85,7 +113,7 @@ export function pendingTriage(prior, alerts, run, acknowledged) {
 }
 
 export function outstanding(state) {
-  const inactive = new Set(['resolved', 'closed', 'duplicate', 'false-positive', 'intentional']);
+  const inactive = new Set(['resolved', 'duplicate', 'false-positive', 'intentional']);
   return state.records.filter(r => !inactive.has(r.status) && (r.issue || r.status === 'verified'));
 }
 
@@ -126,8 +154,9 @@ export function dashboard(plan, result, totals, coverage = coverageSummary(plan,
   if (result.state.triage) lines.push('', `Private triage pending: ${result.state.triage.severity} · run ${result.state.triage.run}.`);
   lines.push('', '## Findings by severity', '');
   for (const r of records.toSorted((a, b) => a.severity.localeCompare(b.severity))) {
-    if (!result.current.includes(r) && !r.issue) continue;
-    lines.push(`- ${r.severity} ${r.confidence} ${r.rule} · ${r.concept} · ${r.status}${r.issue ? ` #${r.issue}` : ''} · last seen ${r.lastSeen}`);
+    if (!result.current.includes(r) && !r.issue && !r.resolution) continue;
+    const proof = r.resolution ? ` · verified ${r.resolution.date} via ${r.resolution.prs.map(n => `#${n}`).join(', ')}` : '';
+    lines.push(`- ${r.severity} ${r.confidence} ${r.rule} · ${r.concept} · ${r.status}${r.issue ? ` #${r.issue}` : ''}${proof} · last seen ${r.lastSeen}`);
   }
   return lines.join('\n');
 }

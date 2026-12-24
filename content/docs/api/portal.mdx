@@ -16,11 +16,17 @@ Portal orders are wholesale orders shipped from the brewery's warehouse, and
 they move through the same lifecycle staff orders do. A portal user drafts,
 updates, and submits. Confirming, picking, and shipping stay with the brewery.
 
+`get_portal_account` returns `fulfillmentSource: null` if the brewery has not
+selected a shipping location or the selected location is no longer a warehouse.
+Do not offer a new save or submission until the brewery selects a valid source.
+
 Order and invoice history queries support cursor or numbered paging; see [History paging](/docs/api#history-paging).
 
 Portal invoice results expose legacy `paid_at` only as a confirmation/state marker. Do not render it as a settlement date: older values may be invoice edit times, and new confirmations use sync time. Use current balance and remote state for payable status. Partial payments remain due, and credit-only closure is settled rather than paid. The portal supplies no actual payment date for one or multiple payments. For an invoice paid in full by payments the brewery recorded in MGR, `paid_at` is the brewery-local start of the day the last payment was received.
 
 `settled_without_payment` is `true` for a credit-only closure: credit memos alone cover the invoice, no cash payment is recorded in MGR, and QuickBooks holds no copy of the invoice. It is `false` otherwise, including for a written-off invoice or one with a pending or pushed QuickBooks push. The field appears on each invoice in `portal_invoices`, on `portal_invoice`, and on the invoice inside `portal_order`'s shipment. Show `Settled` when it is `true`.
+
+`no_payment_due` appears in the same three responses. It is `true` for a live, no-charge invoice managed by MGR with no payments or credits applied. Show **No payment due**, not **Paid** or **Unpaid**. A credit balance or accounting review takes precedence. A missing QuickBooks balance alone does not mean there is nothing to pay.
 
 {/* ops:portal */}
 

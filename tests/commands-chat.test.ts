@@ -1,7 +1,8 @@
 import { rawDatabase } from "./raw-database";
 import { assert } from "vitest";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, ins, makeBrewery, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
+import { Client } from "pg";
+import { DB, admin, ins, makeBrewery, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import * as slackAdapterModule from "@/lib/chat/slack-adapter";
@@ -53,8 +54,8 @@ describe("chat integration state", () => {
     expect((await admin.from("notification_occurrences").select("state").eq("id", occurrence).single()).data?.state).toBe("active");
     expect(await runCommand("get_today",{},ctx)).toEqual(dueBefore);
   });
-  it("supports all reasons, quiet validation, preference replay and App Home independence", async () => {
-    for (const reason of ["submitted_order","pick_due","restock_due","delivery_next","fermentation_reading_overdue","invoice_question","operations_digest"]) {
+  it("supports all personal reasons, quiet validation, preference replay and App Home independence", async () => {
+    for (const reason of ["submitted_order","pick_due","restock_due","delivery_next","fermentation_reading_overdue","invoice_question"]) {
       expect(await runCommand("set_notification_preference", {reason,enabled:true}, ctx)).toEqual({ok:true});
     }
     const requestId = crypto.randomUUID();
@@ -69,6 +70,70 @@ describe("chat integration state", () => {
     const home = await rpc("get_chat_home_items", { p_installation: installation, p_external_user_id: externalUser });
     assert(home !== null);
     expect(home.map((i: {id:string}) => i.id)).toContain(occurrence);
+  });
+  it.each([
+    { label: "clearing uses the installation zone, not the supplied personal or brewery zone", personal: false, timezone: "UTC", installationZone: "Etc/GMT-12", breweryZone: "UTC", delayed: false },
+    { label: "clearing falls back to the brewery zone when the installation zone is null", personal: false, timezone: "UTC", installationZone: null, breweryZone: "Etc/GMT-12", delayed: false },
+    { label: "a personal window without a zone uses the brewery, not the installation zone", personal: true, timezone: null, installationZone: "Etc/GMT-12", breweryZone: "UTC", delayed: true },
+    { label: "a personal window uses its explicitly selected zone", personal: true, timezone: "UTC", installationZone: "Etc/GMT-12", breweryZone: "Etc/GMT-12", delayed: true },
+    { label: "clearing still delays through the installation window despite an outside personal zone", personal: false, timezone: "Etc/GMT-12", installationZone: "UTC", breweryZone: "Etc/GMT-12", delayed: true },
+  ].flatMap(test => ["queued", "retrying"].map(state => ({ ...test, state }))))("$label ($state)", async ({ personal, timezone, installationZone, breweryZone, delayed, state }) => {
+    const connection = new Client({ connectionString: DB });
+    await connection.connect();
+    try {
+      // One transaction freezes now() for the RPC and expected times. Its UTC
+      // window contains now; UTC+12 is outside it, even across midnight.
+      await connection.query("begin");
+      const { rows: [clock] } = await connection.query<{ start: string; end: string; now: Date; release: Date; floor: Date }>(`
+        select ((now() at time zone 'UTC') - interval '1 hour')::time as start,
+          ((now() at time zone 'UTC') + interval '1 hour')::time as "end",
+          now() as now, now() + interval '1 hour' as release, now() + interval '2 days' as floor`);
+      await connection.query("update public.breweries set timezone=$1 where id=$2", [breweryZone, ctx.breweryId]);
+      await connection.query(`update public.chat_installations
+        set quiet_hours_start=$1, quiet_hours_end=$2, quiet_hours_timezone=$3 where id=$4`,
+      [clock.start, clock.end, installationZone, installation]);
+      await connection.query(`update public.notification_deliveries
+        set state=$1, next_attempt_at=now()-interval '1 hour', lease_expires_at=null where id=$2`, [state, delivery]);
+      await connection.query("select set_config('request.jwt.claim.sub',$1,true)", [ctx.userId]);
+      await connection.query("set local role authenticated");
+      const requestId = crypto.randomUUID();
+      const args = [ctx.breweryId, personal ? clock.start : null, personal ? clock.end : null, timezone, requestId];
+      const save = "select public.set_personal_quiet_hours($1,$2,$3,$4,$5)";
+      await connection.query(save, args);
+      await connection.query("reset role");
+      const saved = await connection.query("select state, next_attempt_at from public.notification_deliveries where id=$1", [delivery]);
+      expect(saved.rows[0].state).toBe(state);
+      expect(saved.rows[0].next_attempt_at.toISOString()).toBe((delayed ? clock.release : clock.now).toISOString());
+      const preferences = await connection.query(`select quiet_hours_start, quiet_hours_end, quiet_hours_timezone, use_brewery_timezone
+        from public.notification_preferences where brewery_id=$1 and user_id=$2 order by reason`, [ctx.breweryId, ctx.userId]);
+      expect(preferences.rows).toHaveLength(7);
+      for (const preference of preferences.rows) {
+        expect(preference).toEqual({
+          quiet_hours_start: personal ? clock.start : null,
+          quiet_hours_end: personal ? clock.end : null,
+          quiet_hours_timezone: timezone,
+          use_brewery_timezone: timezone === null,
+        });
+      }
+
+      // Neither a fresh save nor replay may shorten a retry/snooze floor.
+      // Replaying the old request must also leave a newer timezone choice alone.
+      await connection.query("update public.notification_deliveries set next_attempt_at=$1 where id=$2", [clock.floor, delivery]);
+      await connection.query("set local role authenticated");
+      await connection.query(save, [ctx.breweryId, null, null, "Etc/GMT+12", crypto.randomUUID()]);
+      await connection.query(save, args);
+      await connection.query("reset role");
+      const later = await connection.query("select state, next_attempt_at from public.notification_deliveries where id=$1", [delivery]);
+      expect(later.rows[0].state).toBe(state);
+      expect(later.rows[0].next_attempt_at.toISOString()).toBe(clock.floor.toISOString());
+      const latest = await connection.query(`select quiet_hours_start, quiet_hours_end, quiet_hours_timezone
+        from public.notification_preferences where brewery_id=$1 and user_id=$2`, [ctx.breweryId, ctx.userId]);
+      for (const preference of latest.rows) {
+        expect(preference).toEqual({ quiet_hours_start: null, quiet_hours_end: null, quiet_hours_timezone: "Etc/GMT+12" });
+      }
+    } finally {
+      try { await connection.query("rollback"); } finally { await connection.end(); }
+    }
   });
   it("issues opaque ten-minute actor-bound one-time intents and replays the recorded result", async () => {
     const token = await intent("mgr_mute_reason", delivery);

@@ -132,8 +132,9 @@ describe("Customer detail", () => {
     expect(markup).toMatch(/<a[^>]*href="\/kegs\/x"[^>]*>[\s\S]*?Customer keg balance/);
     expect(markup).not.toMatch(/>Open</);
     expect(markup).not.toContain("New order"); // a live viewer who may not create orders
-    expect(html(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline), detail: { newOrderHref: "/orders/new?customerId=c" } })))
-      .toMatch(/<a[^>]*href="\/orders\/new\?customerId=c"[^>]*>[\s\S]*?New order/);
+    const sales = html(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline), detail: { newOrderHref: "/orders/new?customerId=c" } }));
+    expect(sales).toMatch(/<a[^>]*href="\/orders\/new\?customerId=c"[^>]*>[\s\S]*?New order/);
+    expect(sales).not.toContain("Customer keg balance");
     expect(markup).toMatch(/>Save customer</);
     expect(markup).toMatch(/Customer name/);
   });

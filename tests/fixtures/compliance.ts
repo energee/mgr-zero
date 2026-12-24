@@ -58,6 +58,7 @@ export const licensePaBrewery: LicenseViewModel = {
 };
 
 export const lotTraceHazy: LotTraceSnapshot = {
+  pending_turns: [],
   lot: { code: "L-240831-HZ", brand: "Hazy IPA", packaged_on: "2026-08-31", best_by: "2027-02-27" },
   run: { run_no: 28, bbl_drawn: 25, vessel: "FV-3" },
   batch: { batch_no: 41, brewed_on: "2026-08-10" },
@@ -77,6 +78,7 @@ export const lotTraceHazy: LotTraceSnapshot = {
 };
 
 export const materialLotTraceCitra: MaterialLotTraceSnapshot = {
+  pending_turns: [],
   lot: { id: "h77", code: "H-77", material: "Citra hops", unit: "lb", vendor: "Fictional Hop Supply", received_on: "2026-08-01", best_by: null },
   on_hand: 12,
   used: [{ id: "use40", qty: 4, at: "2026-08-09T12:00:00Z", stage: "boil", batch_id: "batch40", run_id: null }, { id: "use41", qty: 4, at: "2026-08-10T12:00:00Z", stage: "boil", batch_id: "batch41", run_id: null }],

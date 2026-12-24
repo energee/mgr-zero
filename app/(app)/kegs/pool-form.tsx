@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { KegPoolFields } from "@/components/mgr/views/keg-fleet";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -41,7 +41,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   });
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={pool ? "Edit keg pool" : "Add keg pool"}
-      trigger={pool ? <Button size="sm" variant="ghost">Edit</Button> : <Button size="sm">Add keg pool</Button>}>
+      trigger={pool ? editTrigger(pool.name) : <Button size="sm">Add keg pool</Button>}>
       <form onInvalidCapture={() => setAttempted(true)} onSubmit={(event) => {
         setAttempted(true);
         if (reason) { event.preventDefault(); event.stopPropagation(); }

@@ -108,7 +108,7 @@ describe("derived POS menus", () => {
       reason: "no_active_keg",
     });
     await expect(runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, ctx))
-      .resolves.toEqual(inactive.excluded[0]);
+      .resolves.toEqual({ ...inactive.excluded[0], formatPriceCents: 700 });
   });
 
   it("offers a case in the configured bin as six four-packs at the channel's four-pack price", async () => {
@@ -164,13 +164,19 @@ describe("derived POS menus", () => {
 
     await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: 650 }, warehouseCtx, execution());
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
-      .toMatchObject({ priceCents: 650, priceSource: "override", priceOverrideCents: 650 });
+      .toMatchObject({ formatPriceCents: 700, priceCents: 650, priceSource: "override", priceOverrideCents: 650 });
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L2", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
-      .toMatchObject({ priceCents: 700, priceSource: "format", priceOverrideCents: null });
+      .toMatchObject({ formatPriceCents: 700, priceCents: 700, priceSource: "format", priceOverrideCents: null });
+
+    sql(`delete from public.channel_prices where brewery_id='${brewery.id}' and sale_channel_id='${channel}' and format_id='${pintId}'`);
+    await expect(runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, warehouseCtx))
+      .resolves.toMatchObject({ formatPriceCents: null, priceCents: 650, priceOverrideCents: 650, available: true });
+    await runCommand("set_pos_website_publication", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, published: true }, warehouseCtx, execution());
+    await priceSku(brewery.id, { saleChannelId: channel, brandId: keg.brandId, formatId: pintId, cents: 700 });
 
     await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: null }, warehouseCtx, execution());
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
-      .toMatchObject({ priceCents: 700, priceSource: "format", priceOverrideCents: null });
+      .toMatchObject({ formatPriceCents: 700, priceCents: 700, priceSource: "format", priceOverrideCents: null });
   });
 
   it("keeps one beer's override and website publish on that beer when two beers share a pour", async () => {

@@ -299,6 +299,53 @@ describe("portal commands", () => {
     finally { await admin.from("breweries").update({ portal_fulfillment_location_id: previous }).eq("id", b.id); }
   });
 
+  it.each([
+    { name: "buyer", staffRoles: [] },
+    { name: "staff buyer", staffRoles: ["admin" as const] },
+  ])("requires warehouse use on the saved source for a $name without changing exact retries", async ({ staffRoles }) => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id, "admin");
+    const customer = await seedCustomer(brewery.id);
+    const user = await makeCustomerUser(customer.customerId);
+    if (staffRoles.length) {
+      await admin.from("brewery_users").insert({ brewery_id: brewery.id, user_id: user.id, roles: staffRoles }).throwOnError();
+    }
+    const buyer = {
+      db: await asUser(user.email), userId: user.id, breweryId: brewery.id,
+      roles: ["customer" as const], customerId: customer.customerId,
+    };
+    await seedLocation(brewery.id, { name: "A different warehouse" });
+    const source = await seedLocation(brewery.id, { name: "Z saved source" });
+    await runCommand("set_portal_fulfillment_source", { locationId: source.id }, staff);
+    const catalog = await seedCatalog(brewery.id);
+    await priceSku(brewery.id, {
+      saleChannelId: customer.saleChannelId, brandId: catalog.brandId, formatId: catalog.formatId, cents: 3600,
+    });
+    const input = { shipToId: customer.shipToId, lines: [{ skuId: catalog.skuId, qty: 1 }] };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const draft = await runCommand("portal_create_order", input, buyer, execution);
+    expect(await runCommand("get_portal_account", {}, buyer))
+      .toMatchObject({ fulfillmentSource: { id: source.id, name: source.name } });
+
+    await runCommand("update_location", {
+      locationId: source.id, name: source.name, uses: ["taproom", "storage"],
+    }, staff);
+    expect(await runCommand("get_portal_account", {}, buyer)).toMatchObject({ fulfillmentSource: null });
+    await expect(runCommand("portal_quote_order", input, buyer))
+      .rejects.toThrow(/portal fulfillment source is not configured/);
+    expect(await runCommand("portal_create_order", input, buyer, execution)).toEqual(draft);
+    const saved = await admin.from("breweries").select("portal_fulfillment_location_id").eq("id", brewery.id).single().throwOnError();
+    expect(saved.data).toEqual({ portal_fulfillment_location_id: source.id });
+
+    await runCommand("update_location", {
+      locationId: source.id, name: source.name, uses: ["taproom", "warehouse", "storage"],
+    }, staff);
+    expect(await runCommand("get_portal_account", {}, buyer))
+      .toMatchObject({ fulfillmentSource: { id: source.id, name: source.name } });
+    expect(await runCommand("portal_quote_order", input, buyer))
+      .toMatchObject({ source: { id: source.id, name: source.name } });
+  });
+
   it("serves staff who are also customers the configured source and only active SKUs (#420)", async () => {
     // Staff RLS sees every location and every SKU, so the portal cannot lean on RLS to narrow either.
     const staff = await makeStaffCtx(b.id, "admin");

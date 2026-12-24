@@ -24,6 +24,6 @@ export function ShortPickView({ model, footer, reason, reasonValue = "", onReaso
     {E.info(<>Preview: order line {model.ordered} {E.arrow()} {model.counted}. Customer sees “adjusted”. The missing quantity is cancelled, not backordered. For a zero count, ask Sales or Admin to remove the line or cancel the order.</>)}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : E.submit(model.verb, { reason: needs, submitting, disabled, className: "w-full md:w-fit md:self-end" })}
+    {footer !== undefined ? footer : E.pin(E.submit(model.verb, { reason: needs, submitting, disabled }))}
   </>;
 }

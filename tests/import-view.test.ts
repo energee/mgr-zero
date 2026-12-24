@@ -109,18 +109,18 @@ it("links each imported record to its page, and leaves kinds without one as text
     ...importPreview, kind, rows, step: 3, batchId: "done", previewRows: [1],
     result: { committed: 1, blocked: 0, outcomes: [{ row: 1, status: "committed", result }] },
   } }));
-  expect(render("customers", [{ name: "Al’s Bar" }], { id: "c1" })).toContain('<a href="/customers/c1"');
+  expect(render("customers", [{ name: "Al’s Bar" }], { id: "c1" })).toMatch(/<td[^>]*><a [^>]*href="\/customers\/c1"/);
   // A ship-to is edited on its customer's page.
-  expect(render("ship_tos", [{ label: "Dock" }], { id: "s1", customer_id: "c1" })).toContain('<a href="/customers/c1"');
+  expect(render("ship_tos", [{ label: "Dock" }], { id: "s1", customer_id: "c1" })).toMatch(/<td[^>]*><a [^>]*href="\/customers\/c1"/);
   // A SKU is switched on and edited under its brand's Sells as.
-  expect(render("products_skus", [{ product: "Pils" }], { id: "k1", brand_id: "b1" })).toContain('<a href="/catalog/brands/b1#sells-as"');
-  for (const kind of ["channel_prices", "opening_balances"] as const) expect(render(kind, [{ name: "Row" }], { id: "x1" })).not.toContain("<a href");
+  expect(render("products_skus", [{ product: "Pils" }], { id: "k1", brand_id: "b1" })).toMatch(/<td[^>]*><a [^>]*href="\/catalog\/brands\/b1#sells-as"/);
+  for (const kind of ["channel_prices", "opening_balances"] as const) expect(render(kind, [{ name: "Row" }], { id: "x1" })).not.toMatch(/<td[^>]*><a /);
   // A blocked row has no record to open.
   const blocked = renderToStaticMarkup(createElement(ImportView, { model: {
     ...importPreview, step: 3, batchId: "done", previewRows: [1],
     result: { committed: 0, blocked: 1, outcomes: [{ row: 1, status: "blocked", error: "Customer name is required" }] },
   } }));
-  expect(blocked).not.toContain("<a href");
+  expect(blocked).not.toMatch(/<td[^>]*><a /);
 });
 
 it("offers Discard for an unresolved batch only after a confirming step (#615)", () => {

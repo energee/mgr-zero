@@ -16,6 +16,7 @@ export type PackagingRunSnapshot = {
   cancelled_at: string | null;
   brand_name: string | null;
   vessel_name: string | null;
+  packaging_pending?: boolean;
   qty_planned: number;
   /** The plan, one entry per package unit, counted at each format's volume. */
   planned?: PackagedOutput[];
@@ -143,6 +144,7 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
     kegPercent: kegPercent(run.outputs ?? []),
     ...againstPlan(run),
   };
+  if (run.packaging_pending) return { ...common, verb: "Pending reconciliation", tone: "attention" };
   const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,

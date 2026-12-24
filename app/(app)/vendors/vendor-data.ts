@@ -21,5 +21,5 @@ export const getVendorPageData = cache(async function getVendorPageData(id: stri
   const ctx = await buildContext(brewery.id);
   const [vendor] = await runPageQuery("list_vendors_and_contracts", { vendorId: id }, ctx) as VendorRow[];
   if (!vendor) notFound();
-  return { ctx, vendor };
+  return { brewery, ctx, vendor };
 });

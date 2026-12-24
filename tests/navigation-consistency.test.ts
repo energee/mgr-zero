@@ -40,7 +40,7 @@ describe("destination names", () => {
 });
 
 it("uses the canonical navigation title for the Pick sheet heading", () => {
-  expect(renderToStaticMarkup(createElement(PickSheetView, { model: toPickSheetViewProps(pickSheet) }))).toContain(`>${navTitle("/pick")}</h1>`);
+  expect(renderToStaticMarkup(createElement(PickSheetView, { model: toPickSheetViewProps(pickSheet, ["warehouse"]) }))).toContain(`>${navTitle("/pick")}</h1>`);
 });
 
 it("Compliance returns to More through the shared header", () => {

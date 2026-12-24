@@ -1,6 +1,7 @@
 import type { Filing, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
 import { destinationStateTotals } from "./destination-state-export";
 import { money } from "./money";
+import { US_STATE_CODES } from "./enums";
 import { sentenceCase } from "./labels";
 import { bblExact, bblFixed } from "@/lib/volume";
 import { formatDate } from "@/lib/date-format";
@@ -9,7 +10,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
-import { complianceWarning, filingState, FULLY_ALLOCATED_LOSS, lossFullyAllocated, reportFilingReason } from "./reporting-workflow";
+import { complianceWarning, filingState, fullyAllocatedReason, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -104,8 +105,12 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
       source: loss,
       key: loss.adjustment_id,
       title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-      detail: `Recorded ${bblExact(Number(loss.original_bbl), 8)} · ${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
-      reason: lossFullyAllocated(loss) ? FULLY_ALLOCATED_LOSS : undefined,
+      detail: [
+        `Recorded ${bblExact(Number(loss.original_bbl), 8)}`,
+        Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
+        `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+      ].filter(Boolean).join(" · "),
+      reason: fullyAllocatedReason(loss),
       allocations: loss.allocations.map((allocation) => ({
         key: allocation.id,
         title: sentenceCase(allocation.classification),
@@ -140,7 +145,7 @@ export function lossReviewReason(amount: string, remaining: string, target: Loss
   if (amountUnits === null) missing.push("a positive amount with up to eight decimal places");
   else if (remainingUnits === null || amountUnits > remainingUnits) missing.push(`an amount no greater than the remaining ${bblExact(Number(remaining), 8)}`);
   if (!target) missing.push("a target");
-  if (target === "sample" && !/^[A-Z]{2}$/.test(state)) missing.push("a two-letter destination state");
+  if (target === "sample" && !US_STATE_CODES.some(code => code === state)) missing.push("a US destination state");
   return submitReason(missing);
 }
 

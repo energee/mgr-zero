@@ -1,5 +1,7 @@
 // lib/mgr/bin-view.ts — view-model for the Bin sheet (list_bins row).
 
+import { submitReason } from "./submit-reason";
+
 export type BinViewModel = {
   name: string;
   nameError?: string;
@@ -13,6 +15,9 @@ export type BinSnapshot = {
   binId?: string;
   tapBoardHref?: string;
 };
+
+/** Why Save bin is withheld, or null. A duplicate name is shown under the field instead. */
+export const binReason = (name: string) => submitReason(name.trim() ? [] : ["a bin name"]);
 
 export function toBinViewProps({ name, bins = [], binId, tapBoardHref }: BinSnapshot): BinViewModel {
   const ownBin = bins.find((bin) => bin.id === binId);

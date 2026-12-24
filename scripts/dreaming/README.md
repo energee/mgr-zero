@@ -30,7 +30,7 @@ Preview with `node scripts/dreaming/health.mjs` after fetching `origin/dreaming/
 
 The dashboard refreshes after each scheduled or manual run, including failures. A failed attempt is not a clean audit. The severity table shows changes from the last snapshot at or before each cutoff. A dash means no sample. Coverage counts matching file versions, with full read receipts shown separately. High-risk coverage follows the selected scope. Benchmark scores are separate from live reviewer agreement.
 
-The latest findings show confirmation streaks and issue links. Verified but unfiled findings stay outstanding until adjudicated. Expand the outstanding list for older findings or follow the last five saved audits. Both finding tables show at most 40 rows. A resolved finding seen again prompts review without reopening the issue. Reopened counts compare closed and reported statuses across the last two snapshots. Bot-created counts include only linked issues with a Dreaming marker.
+The latest findings show confirmation streaks and issue links. Verified but unfiled findings stay outstanding until adjudicated. Expand the outstanding list for older findings or follow the last five saved audits. Each list shows at most 40 rows. A label-only resolution seen again prompts review. A verified fix seen again at high confidence returns to the backlog without reopening GitHub issues. Reopened counts compare closed or verified fixes with reported issues in the next snapshot. Bot-created counts include only linked issues with a Dreaming marker.
 
 Use comments for maintainer notes. The bot owns the issue body. It preserves existing text outside the markers and checks for concurrent changes, but GitHub issue edits are not atomic. Closing the bot's issue stops refreshes with an error; reopen it rather than creating a replacement. Remove the variable to disable refreshes.
 
@@ -51,7 +51,7 @@ Live runs split the selected paths into groups of at most five. Each group gets 
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
 
-If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
+If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. If a confirmed or refuted verdict omits an affected file from its direct evidence, only the next verifier gets a location to recheck in that file. Refutation citations alone do not count. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
 
 `READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
 
@@ -65,7 +65,9 @@ Duplicate findings with a unique structural match use the source structure and c
 
 Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
 
-Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement on a shared finding caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+
+When two reports have different finding IDs, the audit also checks their first two source citations in order. Both verifiers must directly check both locations on the pinned revision. The first must be in an affected file. Exactly two public reports may have this checked pair across the audit. A third blocks matching even if refuted. Both reports must be confirmed and come from opposite reviewers in the same batch. These evidence-only matches count once for blind agreement. Rule or severity differences count as conflicts. The reports keep separate histories, confidence and issue decisions and earn no filing credit.
 
 When upgrading from rule-specific copy IDs, existing issue links and decisions carry over. Those pairs start a fresh confirmation streak because the old comparison history did not record the rule separately. A new consensus earns 1/3, not automatic filing.
 
@@ -162,6 +164,18 @@ An automatic match requires the GitHub Actions bot's exact finding marker. To li
 Apply one `dreaming:` feedback label per linked issue: `dreaming: confirmed`, `dreaming: false positive`, `dreaming: intentional`, `dreaming: duplicate`, `dreaming: deferred`, `dreaming: resolved`, or `dreaming: regressed`. Replace it to change the decision. Closure alone is not proof of resolution. Two explicit false positives suspend that rule; review the rule and decisions before re-enabling. The confirmation ratio counts confirmed, resolved and regressed findings against those plus explicit false positives. No sample means no accuracy estimate.
 
 For remediation, use an accepted issue as the handoff to a separate human-reviewed fix. Reproduce the failure first, change the established owner, verify all callers and protect the behavior with a regression test. Prefer a reviewed deterministic check when a defect class repeats. The auditor has no remediation credentials.
+
+## Verify merged fixes
+
+For non-duplication rules the auditor compares the faulty operation and its consequence, in that order. Both lines must be pinned, substantive and directly verified. The rule, affected files, trimmed source and occurrence of each line must match. Ambiguous pairs retain their concept IDs. Agreement based on renamed concepts alone earns no filing credit.
+
+Older records do not retain quotes. Review the archived public investigations and verdicts before grouping them. In `resolutions`, include `"duplicates":{"OLDER_ID":"KEPT_ID"}` alongside `head` and `fixes` (use `{}` for no fixes). Use full IDs and retain the latest verified example. A duplicate stays in history with its original ID. It is not a fix or a confirmation. A fresh sighting reopens the question.
+
+A closed issue stays outstanding until reviewed. Check the original failure against the current default-branch commit and run the relevant regression tests. A quiet audit, a closed issue or a change to the same file is not proof. Only submit public records whose fix you verified.
+
+Fetch `origin/dreaming/metrics` and find the full ID in `git show origin/dreaming/metrics:state.json`. For a manual live audit, pass `-f resolutions='{"head":"FULL_CHECKED_SHA","fixes":{"FULL_FINDING_ID":[123]}}'` to `gh workflow run dreaming-maintenance.yml`. Include every contributing PR. Several IDs may share a PR. Never submit private evidence.
+
+The report checks the exact checkout, merged ancestry and affected files. A fix must follow the last sighting. For a linked issue, the issue must be closed and a listed PR must reference its closure. Current sightings and conflicting decisions block credit. Invalid evidence rejects the batch and fails the job, but the audit is saved. The dashboard counts verified findings separately from distinct PRs and links to the reviewed commit. This does not edit issues or enable filing.
 
 ## Local run and historical replay
 

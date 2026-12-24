@@ -57,7 +57,7 @@ export type OrderViewModel = {
    *  A shipped order's Invoice links on the live page. */
   facts: { label: string; value: string; wide?: boolean; href?: string }[];
   summary: PriceSummaryModel;
-  /** "$X · margin Y%" for a shipped order, when the caller may run get_order_cogs (#810). */
+  /** "$X · margin Y%" for a shipped wholesale order, when the caller may run get_order_cogs (#810). */
   costLine?: string;
   restockNote?: string;
   /** Set while a picked order awaits the re-pick of lines changed after it was picked (#811). */
@@ -221,7 +221,7 @@ function orderSummary(
     return {
       rows: [{ label: "Keg deposits and fees", value: "Not finalized until submission" }],
       total: { label: "Items estimate", value: items },
-      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees follow the sale channel until then.",
+      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees are the sale channel's fees when the draft was last saved.",
     };
   }
   if (!deposits || lines.some((l) => l.one_way_fee_cents === undefined)) {
@@ -256,10 +256,10 @@ function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lin
 }
 
 /** Cost, then margin; with uncosted units the margin is withheld and the gap named, so a partial cost never reads as a full one.
- *  With no cost and no revenue, no shipped stock was recorded (an imported historical order), so it says that, not $0.00. */
+ *  Only absent sale movements mean no shipped stock was recorded; zero money can also mean a full return or free beer. */
 function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | undefined {
-  if (!cogs || order.status !== "shipped") return undefined;
-  if (cogs.cost_cents === 0 && cogs.revenue_cents === 0) return "No shipped stock recorded";
+  if (!cogs || order.kind !== "wholesale" || order.status !== "shipped") return undefined;
+  if (!cogs.has_sale_movements) return "No shipped stock recorded";
   if (cogs.uncosted_qty > 0) return `${money(cogs.cost_cents)} · ${plural(cogs.uncosted_qty, "unit")} without cost, margin withheld`;
   return cogs.margin_pct === null ? money(cogs.cost_cents) : `${money(cogs.cost_cents)} · margin ${cogs.margin_pct}%`;
 }

@@ -5,6 +5,7 @@ import type { EmptyState } from "@/lib/mgr/empty-state";
 import { plural } from "@/lib/mgr/plural";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import type { BinMoveStock } from "@/lib/commands/inventory";
+import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type LocationBinsRowView = {
@@ -42,7 +43,8 @@ export type LocationBinsSnapshot = {
 type BinStock = Pick<BinMoveStock, "bin_id" | "kind" | "name" | "keg_size" | "lot_code" | "qty" | "unit">;
 
 /** Why Move stock is withheld, or null. `selected` is the chosen stock in its source bin. The database refuses a
- *  move larger than that bin holds (#451); the form stops it first with the same bound. */
+ *  move larger than that bin holds (#451), and a finished-goods move with more than two decimals; the form
+ *  stops both first. */
 export function moveStockReason(selected: Pick<BinMoveStock, "bin_id" | "kind" | "qty" | "unit"> | undefined, value: MoveStockValue): string | null {
   const amount = Number(value.qty);
   const missing: string[] = [];
@@ -51,6 +53,7 @@ export function moveStockReason(selected: Pick<BinMoveStock, "bin_id" | "kind" |
   if (!(amount > 0 && Number.isFinite(amount))) missing.push("a quantity above zero");
   else if (selected && amount > Number(selected.qty)) missing.push(`a quantity of ${selected.qty} ${selected.unit} or less`);
   else if (selected?.kind === "keg" && !Number.isInteger(amount)) missing.push("a whole number of kegs");
+  else if (selected?.kind === "sku" && !hasAtMostTwoDecimals(amount)) missing.push("a quantity with at most two decimal places");
   return submitReason(missing);
 }
 

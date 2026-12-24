@@ -1,4 +1,4 @@
-// lib/mgr/return-route-view.ts — view-model for Return route (all stops done).
+// A stop with an outcome, whether or not the rest of the route is complete.
 export type ReturnRouteStopView = {
   key: string;
   title: string;
@@ -7,10 +7,3 @@ export type ReturnRouteStopView = {
   outstanding?: number;
 };
 
-export type ReturnRouteViewModel = {
-  backHref?: string;
-  title: string;
-  driverVehicle: string;
-  departed: string;
-  stops: ReturnRouteStopView[];
-};

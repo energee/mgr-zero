@@ -146,6 +146,33 @@ function reconcile(pair) {
   return pair.map(findings => findings.flatMap(finding => replacements.get(finding) ?? finding));
 }
 
+// Count shared discoveries without combining ledger identities, decisions or filing streaks.
+// A repeated site pair, an exact match or a report seen in another batch is not a unique pair.
+function countEvidenceMatches(grouped, stats) {
+  const pairs = new Map();
+  for (const group of grouped.values()) {
+    for (const finding of group.observations) {
+      if (!finding.discoveryPair) continue;
+      const matches = pairs.get(finding.discoveryPair) ?? [];
+      matches.push(group);
+      pairs.set(finding.discoveryPair, matches);
+    }
+  }
+  for (const matches of pairs.values()) {
+    if (matches.length !== 2 || matches.some(g => g.observations.length !== 1)) continue;
+    const [left, right] = matches;
+    if (left.sides[0].isDisjointFrom(right.sides[1]) && left.sides[1].isDisjointFrom(right.sides[0])) continue;
+    const [a, b] = [left.observations[0], right.observations[0]];
+    if (a.verdict !== 'confirmed' || b.verdict !== 'confirmed') continue;
+    stats.evidenceOnly++;
+    stats.both++;
+    stats.total--;
+    stats.aOnly--;
+    stats.bOnly--;
+    if (a.rule !== b.rule || a.severity !== b.severity) stats.contradictory++;
+  }
+}
+
 /** Compare assessed public findings. Contradiction is a review outcome, not a new defect. */
 export function compare(pairs, plan, previous) {
   const key = cohort(plan);
@@ -155,15 +182,24 @@ export function compare(pairs, plan, previous) {
   const runNumber = plan.runNumber ?? 0;
   requireValue(Number.isSafeInteger(runNumber) && runNumber >= 0, 'invalid audit run');
   if (runNumber) requireValue(runNumber >= (prior?.runNumber ?? 0), 'stale audit run');
-  const grouped = new Map();
-  for (const [batch, pair] of pairs.entries()) {
+  // Preserve an exact concept match (including dissent) when the two
+  // independently checked sites aren't consistent across the whole audit.
+  const anchors = new Map();
+  for (const pair of pairs) {
     for (const findings of pair) {
-      for (const finding of findings) {
-        requireValue(!finding.sensitive && finding.severity !== 'P0', 'expected assessed nonrestricted findings');
+      for (const { id, behaviorId, sensitive, severity } of findings) {
+        requireValue(!sensitive && severity !== 'P0', 'expected assessed nonrestricted findings');
+        if (!anchors.has(id)) anchors.set(id, behaviorId);
+        else if (anchors.get(id) !== behaviorId) anchors.set(id, undefined);
       }
     }
+  }
+  const grouped = new Map();
+  for (const [batch, pair] of pairs.entries()) {
     reconcile(pair).forEach((findings, side) => {
-      for (const finding of findings) {
+      for (const original of findings) {
+        const anchor = anchors.get(original.id);
+        const finding = anchor ? { ...original, id: anchor, conceptId: original.id } : original;
         let group = grouped.get(finding.id);
         if (!group) {
           group = { observations: [], sides: [new Set(), new Set()] };
@@ -174,7 +210,7 @@ export function compare(pairs, plan, previous) {
       }
     });
   }
-  const stats = { total: grouped.size, both: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
+  const stats = { total: grouped.size, both: 0, evidenceOnly: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
   const findings = [];
   const rows = [];
   const historyLimited = grouped.size > maxRows;
@@ -216,7 +252,8 @@ export function compare(pairs, plan, previous) {
     const assessment = hash([...assessments].sort());
     const last = old.get(fingerprint);
     let streak = 0;
-    const ambiguous = observations.some(f => f.reconciled || (f.copyId && f.id !== f.copyId));
+    const ambiguous = observations.some(f => f.reconciled || (f.copyId && f.id !== f.copyId)
+      || (f.behaviorId && f.concept !== first.concept));
     if (runNumber && !historyLimited && agreedPair && !ambiguous && finding.verdict === 'confirmed'
         && finding.confidence === 'C3' && severity !== 'P4') {
       const carried = last?.[1] === assessment ? last[2] : 0;
@@ -227,6 +264,7 @@ export function compare(pairs, plan, previous) {
     findings.push({ ...finding, streak });
     rows.push([fingerprint, assessment, streak]);
   }
+  countEvidenceMatches(grouped, stats);
   rows.sort((a, b) => a[0].localeCompare(b[0]));
   const repeat = repeatability(rows, prior, old);
   const next = [{ key, rows: historyLimited ? null : rows, runNumber }, ...priorHistory.filter(entry => entry.key !== key)];
@@ -267,5 +305,6 @@ export function describe(stats) {
     detail += ` Persistence (consecutive blind confirmations): ${count(one)} at 1/3, ${count(two)} at 2/3, ${count(three)} at 3/3.`;
   }
   if (stats.historyLimited) detail += ' Current run exceeds the history bound.';
-  return `${agreement} ${detail}`;
+  const matched = stats.evidenceOnly ? ` Evidence-only matches: ${count(stats.evidenceOnly)} (no filing credit).` : '';
+  return `${agreement}${matched} ${detail}`;
 }

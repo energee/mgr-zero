@@ -39,10 +39,18 @@ export type PortalOrderInvoiceView = {
 export type PortalOrderViewModel = {
   backHref?: string;
   title: string;
+  /** One buyer word, "Placed"; the day and any pre-order explanation have their own fields. */
   status: string;
+  /** "Pre-order: may change until the brewery confirms", on a placed order from a release. */
+  preOrder?: string;
   shipTo?: string;
   po?: string;
+  /** An order shows one date. The buyer's requested day, on a draft, placed or cancelled order. */
   requested?: string;
+  /** That day once the brewery has confirmed the order, until it ships. */
+  ships?: string;
+  /** The day it shipped, in the brewery's zone. */
+  shipped?: string;
   note?: string;
   lines: PortalOrderLineView[];
   adjusted?: string;
@@ -97,6 +105,7 @@ export type PortalOrderSnapshot = {
       kind: "invoice" | "credit_memo";
       paid_at: string | null;
       settled_without_payment?: boolean;
+      no_payment_due?: boolean;
       qbo_remote_state?: "live" | "voided" | "deleted";
       qbo_balance_cents?: number | null;
       qbo_total_cents?: number | null;
@@ -118,13 +127,24 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
   const shortLines = lines.filter((line) => line.qty_shipped !== null && Number(line.qty_shipped) < Number(line.qty_ordered));
   const unshipped = shortLines.reduce((sum, line) => sum + Number(line.qty_ordered) - Number(line.qty_shipped), 0);
   const shortReasons = [...new Set(shortLines.map((line) => line.short_reason?.trim()).filter(Boolean))] as string[];
+  const status = buyerStatus(order.status);
+  // Asked for no dates, buyerStatus differs from the word only for a pre-order.
+  const opening = buyerStatus(order.status, null, undefined, lines.some((line) => line.release_id));
+  const date = order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined;
+  const confirmed = order.status === "confirmed" || order.status === "picked";
+  const adjustment = order.status === "cancelled"
+    ? "The brewery adjusted this order before cancellation. Nothing will ship."
+    : "The brewery adjusted this order. Quantities above are what ships.";
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    status: buyerStatus(order.status, order.requested_ship_date, shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined, lines.some((line) => line.release_id)),
+    status,
+    preOrder: opening === status ? undefined : opening,
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
-    requested: order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined,
+    requested: confirmed || order.status === "shipped" ? undefined : date,
+    ships: confirmed ? date : undefined,
+    shipped: shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined,
     note: order.note ?? undefined,
     // Lines group under their brand, as Shop and Confirm order draw them.
     lines: byBrand(lines).map((l) => {
@@ -140,9 +160,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
         warning: Boolean(l.qty_refused) || (shipped !== null && shipped < ordered),
       };
     }),
-    adjusted: events.some((e) => e.event === "lines_adjusted")
-      ? "The brewery adjusted this order. Quantities above are what ships."
-      : undefined,
+    adjusted: events.some((e) => e.event === "lines_adjusted") ? adjustment : undefined,
     changes: changes.map((c) => changedAfterConfirmText(c.reason_code, c.changes)),
     shortageExplanation: shortLines.length
       ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
@@ -150,7 +168,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     invoice: invoice && invoiceStatus
       ? {
         title: docNo("INV", invoice.invoice_no, "Invoice"),
-        detail: invoiceStatus.toLowerCase(),
+        detail: invoiceStatus,
         amount: money(invoiceCurrentTotalCents(invoice, invoice.invoice_lines.reduce((n, x) => n + x.amount_cents, 0))),
         href: `/portal/invoices/${invoice.id}`,
         paid: invoiceStatus === "Paid",

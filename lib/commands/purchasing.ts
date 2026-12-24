@@ -1,4 +1,4 @@
-import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // lib/commands/purchasing.ts — vendors, materials, contracts, purchase orders
 // (draft → edit → mark sent → receive), drafting POs from planning gaps, and material
 // cycle counts. Lead time is the vendor's (spec 2026-09-07 §3); open balance,
@@ -7,7 +7,7 @@ import { MATERIAL_QTY_MAX, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
-import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, type PackName } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
@@ -16,12 +16,13 @@ import { qboUnmappedFilter, unmappedInput } from "./qbo";
 import type { Database } from "@/lib/supabase/database";
 
 const PURCHASING = ["admin", "warehouse", "brewer"] as const;
-const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"] as const;
 // Purchase orders are the warehouse's: a brewer reads materials and vendors but
 // does not place or receive orders (Purchase orders / Receive PO screens).
 const PO_ROLES = ["admin", "warehouse"] as const;
 // 'direct' (MGR sends the email) is not offered until a provider is approved (spec §1).
 const SENT_VIA = ["mailto", "external"] as const;
+/** A purchase-order line's or contract's quantity in purchase units, stored as numeric(14,4) above zero. */
+const purchaseQty = z.number().min(MATERIAL_QTY_MIN, "Enter a quantity of at least 0.0001.").max(MATERIAL_QTY_MAX);
 
 defineCommand({
   name: "upsert_vendor", description: "Create or edit a supplier: contact, payment terms, and the typed lead time, in business days, that Planning dates a buy-by from",
@@ -118,13 +119,13 @@ defineQuery({
 
 defineCommand({
   name: "upsert_material_contract",
-  description: "Create or edit a purchasing commitment for one material with one vendor; releases are ordered against it all year, and it never gates ordering; endsOn cannot precede startsOn",
-  compensation: "Reverse an edit with upsert_material_contract and the previous values, or remove an unused new contract with delete_material_contract.",
+  description: "Create or edit a purchasing commitment. Once linked to a purchase order, changing vendor or material returns a conflict (409). A contract never gates ordering. endsOn cannot precede startsOn.",
+  compensation: "Restore previous values with upsert_material_contract. If a purchase order now locks the vendor or material, end the contract and create a new one instead. Delete unused contracts with delete_material_contract.",
   input: z.object({
     id: z.string().uuid().optional().describe("The contract to edit; omit to create one"),
     vendorId: z.string().uuid(),
     materialId: z.string().uuid(),
-    qtyCommitted: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
+    qtyCommitted: purchaseQty,
     unitCostCents: cents.optional(),
     startsOn: isoDate.optional(),
     endsOn: isoDate.optional(),
@@ -174,7 +175,7 @@ defineQuery({
   }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
-    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
+    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
     let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("contract_id");
     let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("vendor_id").order("sent_via");
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
@@ -224,8 +225,9 @@ defineQuery({
       contracts: (contractsBy.get(v.id as string) ?? []).map(({ materials, ...c }) => {
         const b = balance.get(c.id as string);
         if (!b) throw new CommandError("Contracts changed while loading. Reload and try again.", 409, "conflict");
+        const material = materials as unknown as { name: string; purchase_uom: string } | null;
         return {
-          ...c, material_name: (materials as unknown as { name: string } | null)?.name ?? null,
+          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null,
           qty_committed: Number(b.qty_committed), qty_received: Number(b.qty_received),
           qty_on_order: Number(b.qty_on_order), qty_available: Number(b.qty_available),
         };
@@ -304,7 +306,7 @@ defineQuery({
 
 const poLine = z.object({
   materialId: z.string().uuid(),
-  qtyOrdered: z.number().positive().max(MATERIAL_QTY_MAX), // numeric(14,4)
+  qtyOrdered: purchaseQty,
   unitCostCents: priceCents.optional().describe("The price of one purchase unit in cents, to at most four decimal places (8.25)"),
   contractId: z.string().uuid().optional(),
   expectedLotCode: z.string().trim().optional(),

@@ -7,21 +7,22 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
-import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, sheetTrigger } from "@/components/mgr/command-form";
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { ContractView } from "@/components/mgr/views/contract";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { contractBalanceFields, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
+import { contractBalanceFields, contractMaterialOptions, contractSubmitReason, initialContractVendor } from "@/lib/mgr/contract-view";
 import { dollarsInput, toCents } from "@/lib/mgr/money";
 export type Contract = {
   id: string; vendor_id: string; material_id: string; contract_no: string | null; unit_cost_cents: number | null;
   starts_on: string | null; ends_on: string | null; qty_committed: number;
-  qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string;
+  qty_received?: number; qty_on_order?: number; qty_available?: number;
+  material_name: string | null; purchase_uom: string | null;
 };
 type Option = { id: string; name: string };
 
-export function ContractForm({ contract, vendors, materials }: { contract?: Contract; vendors: Option[]; materials: Option[] }) {
+/** `rowTitle` is the contract row's own title, which names its Edit. */
+export function ContractForm({ contract, rowTitle, vendors, materials }: { contract?: Contract; rowTitle?: string; vendors: Option[]; materials: Option[] }) {
   const initialCost = dollarsInput(contract?.unit_cost_cents);
   const initialVendorId = initialContractVendor(contract, vendors);
   const [vendorId, setVendorId] = useState(initialVendorId);
@@ -43,12 +44,11 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
     onSuccess: () => toast.success("Contract saved"),
     target: contract?.id,
   });
-  const trigger = contract ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm" variant="outline">Add contract</Button>;
   const model = {
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
     materialId,
-    materialOptions: materials.map(({ id, name }) => ({ id, label: name })),
+    materialOptions: contractMaterialOptions(contract, materials),
     quantity: qty,
     ...contractBalanceFields(contract),
     starts: startsOn,
@@ -68,12 +68,15 @@ export function ContractForm({ contract, vendors, materials }: { contract?: Cont
   };
 
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "New contract"} trigger={trigger}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={contract ? "Edit contract" : "Add contract"} trigger={sheetTrigger(!!contract, "Add contract", rowTitle && `contract ${rowTitle}`)}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">
         <ContractView
           model={model}
           controls={controls}
-          messages={<CommandFormMessage error={form.error} />}
+          messages={<>
+            {contract && <p className="text-sm text-muted-foreground">Once a contract is on a purchase order, keep its vendor and material. You can still edit quantity, cost, dates and contract number. Set an end date and add a new contract for a different vendor or material.</p>}
+            <CommandFormMessage error={form.error} />
+          </>}
           footer={
             <CommandFormFooter>
               {E.submit("Save contract", { submitting: form.submitting, reason })}

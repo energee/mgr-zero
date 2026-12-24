@@ -1,7 +1,8 @@
 // app/(app)/pick/page.tsx — Pick sheet (screen record): confirmed and picked
-// orders from daily_pick_sheet grouped by requested ship date, each row
-// opening that order. Print via print-button.tsx (the @media print rule in
-// app/globals.css hides the shell chrome), withheld while the sheet is empty.
+// orders from daily_pick_sheet grouped by requested ship date. A row with a next
+// step links only its button; a row without one links to the order. Print via
+// print-button.tsx (the @media print rule in app/globals.css hides the shell
+// chrome), withheld while the sheet is empty.
 import { PickSheetView } from "@/components/mgr/views/pick-sheet";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -22,7 +23,7 @@ export default async function PickSheetPage({ searchParams }: { searchParams: Pr
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const orders = (await runCommand("daily_pick_sheet", date ? { date } : {}, ctx)) as Order[];
-  const model = toPickSheetViewProps({ orders });
+  const model = toPickSheetViewProps({ orders }, brewery.roles);
   return (
     <PickSheetView
       model={model}

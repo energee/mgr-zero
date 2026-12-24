@@ -1,7 +1,7 @@
 // components/mgr/views/pick-sheet.tsx — Work → Pick sheet. Live passes
 // PrintButton as printAction and its own filters (or null to hide chips). Rows and totals come from the adapter;
 // Totals is the Pick table (Format · Product · Qty, the format named once).
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import { BrandedName } from "./branded-name";
@@ -26,7 +26,7 @@ export function PickSheetView({
   printAction?: ReactNode;
   /** Pass null to hide the chips. */
   filters?: ReactNode;
-  /** Live list: the whole row is the order link. */
+  /** Live list: a row with a next step links only its button; a row without one links to the order. */
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;
@@ -53,18 +53,21 @@ export function PickSheetView({
               <div className="min-w-0">
                 <h3 className="text-sm font-medium">Orders</h3>
                 {group.rows.map((row) => (
-                  <Fragment key={row.key}>
-                    {row.verb
+                  <div key={row.key} className="print:break-inside-avoid">
+                    {row.action
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.verb, "primary", linkRows ? row.actionHref : undefined),
+                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
-                        undefined,
-                        row.changedAfterPick ? <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{E.status("changed after pick", "w")}Count only the added or raised lines.</div> : undefined,
                       )
-                      : E.nav(row.title, row.detail, "", undefined, linkRows ? row.href : undefined)}
-                  </Fragment>
+                      : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}
+                    {row.changedAfterPick && (
+                      <div className="flex flex-wrap items-center gap-2 pb-3 text-xs text-muted-foreground">
+                        {E.status("changed after pick", "w")}Count only the added or raised lines.
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
               <div className="min-w-0 self-start rounded-lg bg-muted/30 p-4 print:bg-transparent print:p-0">

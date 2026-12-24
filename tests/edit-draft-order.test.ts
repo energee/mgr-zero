@@ -42,6 +42,18 @@ describe("staff draft editing", () => {
     expect(html).toContain("Edit draft");
     expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
   });
+  it("warns about a past requested ship date, as New order does", () => {
+    const html = (today?: string) => renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, today } }));
+    expect(html("2026-10-13")).toContain("This requested ship date is in the past for your brewery.");
+    expect(html("2026-10-12")).not.toContain("in the past");
+  });
+  it.each(["create_order", "update_draft_order", "create_replenishment_order"])("%s refuses a SKU on two lines, in either letter case", name => {
+    const parse = (...skuIds: string[]) => getCommandDefinition(name)!.input.safeParse({
+      orderId, kind: "wholesale", fromLocationId: orderId, toLocationId: orderId, lines: skuIds.map(skuId => ({ skuId, qty: 2 })),
+    });
+    expect(parse(orderId, "f0ad7816-04d4-4281-a788-4fe7c13c9212").success).toBe(true);
+    expect(parse(orderId, orderId.toUpperCase()).error?.issues).toEqual([expect.objectContaining({ path: ["lines"], message: "Give each SKU one line" })]);
+  });
   it("draws the saved Pickup flag as an on switch", () => {
     const html = renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, pickup: true } }));
     expect(html).toMatch(/<button(?=[^>]*aria-label="Pickup")(?=[^>]*aria-checked="true")/);

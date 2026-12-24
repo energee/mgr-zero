@@ -14,6 +14,7 @@ import { z } from "zod";
 import { HISTORY_PAGE_SIZE, historyInput, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
+import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { completeRows, defineCommand, defineQuery, inChunks, isoDate, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 
 const outputs = z.array(z.object({
@@ -89,6 +90,100 @@ const actualRows = (rows: z.infer<typeof packagingActual>[]) => rows.map(row => 
   material_id: row.materialId, location_id: row.locationId, bin_id: row.binId, lot_id: row.lotId,
   used: row.used, loss: row.loss, unused: row.unused,
 }));
+
+defineCommand({
+  name: "release_tank_for_packaging",
+  description: "Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss",
+  compensation: "Before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss.",
+  input: z.object({
+    occupancyId: z.string().uuid(),
+    emptiedOn: isoDate,
+    confirmInTankBbl: z.number().positive().describe("The current volume of this tank stay confirmed as awaiting packaging reconciliation; no loss is posted"),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("release_tank_for_packaging", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_on: i.emptiedOn,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "resolve_pending_packaging",
+  description: "Resolve a released tank with no packages: restore a mistaken release before reuse or record the full confirmed balance as loss on the empty date. Creates no lot or stock.",
+  compensation: "A restored stay can be released again. A loss remains in history; record additional packages against it only if actually found.",
+  input: z.object({
+    occupancyId: z.string().uuid(),
+    emptiedOn: isoDate,
+    confirmInTankBbl: z.number().positive().describe("The exact availableBbl of this pending stay"),
+    emptyTankAction: z.enum(["restore", "loss"]),
+    reason: z.string().trim().min(1).describe("Why the tank was released by mistake or the full remaining volume was lost"),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_pending_packaging", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_on: i.emptiedOn,
+    p_confirm_in_tank_bbl: i.confirmInTankBbl, p_action: i.emptyTankAction,
+    p_reason: i.reason, p_request_id: execution.requestId,
+  })),
+});
+
+defineQuery({
+  name: "list_late_packaging_sources",
+  description: "List pending packaging reconciliation; with a batch, also list ended tank stays eligible for additional packaging against one exact prior loss",
+  input: z.object({ batchId: z.string().uuid().optional() }),
+  roles: ["admin", "brewer"],
+  handler: async (ctx, i) => (await unwrap(ctx.db.rpc("list_late_packaging_sources", {
+    p_brewery: ctx.breweryId, p_batch: i.batchId ?? null,
+  }))) as unknown as LatePackagingSource[],
+});
+
+const latePackagingInput = z.object({
+  occupancyId: z.string().uuid(),
+  lossId: z.string().uuid().optional(),
+  brandId: z.string().uuid(),
+  outputs: z.array(z.object({
+    skuId: z.string().uuid(),
+    qtyActual: z.number().nonnegative().max(9_999_999_999.99),
+  })).min(1),
+  packagedOn: isoDate,
+});
+
+defineQuery({
+  name: "get_late_packaging_plan",
+  description: "Review materials, additional packaged volume and revised loss and yield for one ended tank stay; pending packaging must use the day the tank emptied",
+  input: latePackagingInput,
+  roles: ["admin", "brewer"],
+  handler: async (ctx, i) => (await unwrap(ctx.db.rpc("get_late_packaging_plan", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_loss: i.lossId ?? null,
+    p_brand: i.brandId, p_outputs: i.outputs.map(row => ({ sku_id: row.skuId, qty_actual: row.qtyActual })),
+    p_packaged_on: i.packagedOn,
+  }))) as unknown as LatePackagingPlan,
+});
+
+defineCommand({
+  name: "record_late_packaging",
+  description: "Reconcile pending packaging or record additional packages from one ended tank stay with a reviewed plan and reason; adds only new stock and preserves the original packaging and unrelated losses",
+  compensation: "Cannot be undone; the original stock, tank stay and loss history remain recorded.",
+  input: latePackagingInput.extend({
+    locationId: z.string().uuid(),
+    binId: z.string().uuid(),
+    lotCode: z.string().trim().min(1),
+    bestBy: isoDate.optional(),
+    reason: z.string().trim().min(1).describe("Why these final or additional packaging counts are being recorded after the tank stay ended"),
+    reviewKey: z.string().min(1),
+    actuals: z.array(packagingActual),
+    confirmLossBbl: z.number().nonnegative().optional(),
+    confirmGainBbl: z.number().positive().optional(),
+  }),
+  roles: ["admin", "brewer"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_late_packaging", {
+    p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_loss: i.lossId ?? null,
+    p_brand: i.brandId, p_outputs: i.outputs.map(row => ({ sku_id: row.skuId, qty_actual: row.qtyActual })),
+    p_packaged_on: i.packagedOn, p_location: i.locationId, p_bin: i.binId,
+    p_lot_code: i.lotCode, p_best_by: i.bestBy ?? null, p_reason: i.reason,
+    p_review_key: i.reviewKey, p_actuals: actualRows(i.actuals),
+    p_confirm_loss_bbl: i.confirmLossBbl ?? null, p_confirm_gain_bbl: i.confirmGainBbl ?? null, p_request_id: execution.requestId,
+  })),
+});
 
 // Closing is the moment beer becomes stock. `locationId`/`binId` are required
 // rather than derived: a vessel has no location, so the finished goods would
@@ -179,7 +274,7 @@ defineQuery({
 
 defineCommand({
   name: "correct_packaging_run_outputs",
-  description: "Correct an unused closed run's output quantities and barrels drawn with exact production reversals and replacements; refuses downstream stock use, completed batches and filed periods",
+  description: "Correct an unused closed run's output quantities and barrels drawn with exact production reversals and replacements; refuses late packaging runs, pending reconciliation, downstream stock use, completed batches and filed periods",
   compensation: "Reverse by correcting the run again with correct_packaging_run_outputs.",
   input: z.object({
     runId: z.string().uuid(),
@@ -316,16 +411,16 @@ export async function brandNames(ctx: Ctx, ids: (string | null)[]) {
   return new Map(rows.map((r) => [r.id as string, r.name as string]));
 }
 
-// Vessel name per occupancy id, for the runs that have picked a tank.
-async function vesselNames(ctx: Ctx, occupancyIds: (string | null)[]) {
+// A released source is reconciled rather than started or closed normally.
+async function runSources(ctx: Ctx, occupancyIds: (string | null)[]) {
   const unique = [...new Set(occupancyIds.filter((v): v is string => !!v))];
-  if (unique.length === 0) return new Map<string, string>();
-  const occs = await inChunks(unique, async chunk => (await unwrap(ctx.db.from("vessel_occupancies").select("id, vessel_id")
+  if (unique.length === 0) return new Map<string, { name: string; pending: boolean }>();
+  const occs = await inChunks(unique, async chunk => (await unwrap(ctx.db.from("vessel_occupancies").select("id, vessel_id, packaging_pending_on")
     .eq("brewery_id", ctx.breweryId).in("id", chunk))) ?? []);
   const vessels = await inChunks([...new Set(occs.map((o) => o.vessel_id as string))],
     async chunk => (await unwrap(ctx.db.from("vessels").select("id, name").in("id", chunk))) ?? []);
   const names = new Map(vessels.map((v) => [v.id as string, v.name as string]));
-  return new Map(occs.map((o) => [o.id as string, names.get(o.vessel_id as string) ?? ""]));
+  return new Map(occs.map(o => [o.id, { name: names.get(o.vessel_id) ?? "", pending: o.packaging_pending_on !== null }]));
 }
 
 // What a format is counted in on the packaging list: kegs, cases, or loose units.
@@ -441,7 +536,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
   if (runs.length === 0) return [];
   const [brands, vessels, outputs, shortages] = await Promise.all([
     brandNames(ctx, runs.map(r => r.brand_id)),
-    vesselNames(ctx, runs.map(r => r.occupancy_id)),
+    runSources(ctx, runs.map(r => r.occupancy_id)),
     outputsByRun(ctx, runs),
     list === "upcoming" ? materialShortages(ctx, runs) : null,
   ]);
@@ -451,7 +546,8 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
     return {
       ...r,
       brand_name: brands.get(r.brand_id) ?? null,
-      vessel_name: r.occupancy_id ? vessels.get(r.occupancy_id) ?? null : null,
+      vessel_name: r.occupancy_id ? vessels.get(r.occupancy_id)?.name ?? null : null,
+      ...(list === "upcoming" && r.occupancy_id && vessels.get(r.occupancy_id)?.pending && { packaging_pending: true }),
       qty_planned: lines.reduce((sum, line) => sum + line.qtyPlanned, 0),
       planned,
       outputs: actual,
@@ -547,7 +643,7 @@ defineQuery({
 
     const [brands, vessels, rows, lot] = await Promise.all([
       brandNames(ctx, [run.brand_id]),
-      vesselNames(ctx, [run.occupancy_id]),
+      runSources(ctx, [run.occupancy_id]),
       unwrap(ctx.db.from("packaging_run_outputs")
         .select("id, sku_id, qty_planned, qty_actual")
         .eq("brewery_id", ctx.breweryId).eq("run_id", i.runId).order("id")).then((r) => r ?? []),
@@ -569,7 +665,8 @@ defineQuery({
       run: {
         ...run,
         brand_name: brands.get(run.brand_id) ?? null,
-        vessel_name: run.occupancy_id ? vessels.get(run.occupancy_id) ?? null : null,
+        vessel_name: run.occupancy_id ? vessels.get(run.occupancy_id)?.name ?? null : null,
+        ...(!run.closed_at && !run.cancelled_at && run.occupancy_id && vessels.get(run.occupancy_id)?.pending && { packaging_pending: true }),
       },
       outputs: rows.map((o) => ({
         id: o.id as string, sku_id: o.sku_id as string,
@@ -586,7 +683,8 @@ defineQuery({
 // same open occupancies. Every related lookup is bounded by ids, not row count.
 async function readOccupancies(ctx: Ctx) {
   const occupied = await completeRows("Open tanks", start => ctx.db.from("occupancy_volumes")
-    .select("occupancy_id, vessel_id, batch_id, started_at, bbl", { count: "exact" })
+    .select("occupancy_id, vessel_id, batch_id, started_at, bbl, outgoing:transfers!transfers_from_occupancy_id_brewery_id_fkey(id)", { count: "exact" })
+    .limit(1, { referencedTable: "outgoing" })
     .eq("brewery_id", ctx.breweryId).is("ended_at", null)
     .order("started_at").order("occupancy_id").range(start, start + PAGE_SIZE - 1));
   const [vessels, batches] = await Promise.all([
@@ -611,6 +709,7 @@ async function readOccupancies(ctx: Ctx) {
       brand_name: intended ? brands.get(intended) ?? null : null,
       started_at: row.started_at!,
       bbl: Number(row.bbl),
+      has_transfer_out: row.outgoing.length > 0,
     };
   });
   return { occupancies, briteIds: new Set(vessels.filter(vessel => vessel.kind === "brite").map(vessel => vessel.id)) };

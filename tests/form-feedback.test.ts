@@ -21,7 +21,6 @@ import { RepackView } from "@/components/mgr/views/repack";
 import { repackCase } from "./fixtures/packaging";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import { newOrderDraft } from "./fixtures/orders";
-import { toNewOrderViewProps } from "@/lib/mgr/new-order-view";
 import { routeReason } from "@/lib/mgr/route-view";
 import { repackReason } from "@/lib/mgr/repack-view";
 import { replenishmentQuantityReason, replenishReason } from "@/lib/replenishment-form";
@@ -181,6 +180,8 @@ describe("per-form reasons", () => {
   it("a replenishment order needs a source location and a positive line", () => {
     expect(replenishReason("", [])).toBe("Still needed: a location to send from and a transfer quantity above zero.");
     expect(replenishReason("w", [{ skuId: "s", qty: 1 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1.25 }])).toBeNull();
+    expect(replenishReason("w", [{ skuId: "s", qty: 1 }, { skuId: "t", qty: 1.234 }])).toBe("Still needed: transfer quantities with at most two decimal places.");
   });
 
   it("Save vessel needs a name and a capacity above zero (#1116)", () => {
@@ -266,6 +267,7 @@ describe("per-form reasons", () => {
     expect(mashStepReason({ name: "Sacch", kind: "infusion", tempF: "152", minutes: "60" })).toBeNull();
     expect(additionReason({ materialId: "", qty: "", unit: "g", stage: "mash" })).toBe("Still needed: a material and an amount above zero.");
     expect(additionReason({ materialId: "gypsum", qty: "5", unit: "g", stage: "mash" })).toBeNull();
+    expect(additionReason({ materialId: "gypsum", qty: "1e1", unit: "g", stage: "mash" })).toBe("Still needed: an amount above zero.");
   });
 
   it("Ship order names each line with a quantity and no source (#1122)", () => {
@@ -402,7 +404,7 @@ describe("line errors in the views", () => {
   });
 
   it("a drawn order line marks both its SKU picker and its quantity, each linked to its own message", () => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), lines: [{ name: "", skuId: "", qty: "-2", warning: false }] };
+    const model = { ...newOrderDraft, lines: [{ name: "", skuId: "", qty: "-2" }] };
     const markup = html(createElement(NewOrderView, { model }));
     const skuControl = markup.match(/<button[^>]*aria-describedby="[^"]*-line-0-sku-error[^"]*"[^>]*>/)?.[0];
     const quantityControl = markup.match(/<[^>]*aria-label="Line 1 quantity"[^>]*>/)?.[0];
@@ -418,8 +420,15 @@ describe("line errors in the views", () => {
     expect(quantityControl?.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/)).toContain(quantityErrorId);
   });
 
+  it("a drawn order line that repeats a SKU marks its SKU picker, and only on the repeat", () => {
+    const repeated = { name: "Pils", skuId: "pils", qty: "2" };
+    const markup = html(createElement(NewOrderView, { model: { ...newOrderDraft, lines: [repeated, repeated] } }));
+    expect(markup).toMatch(/id="[^"]*-line-1-sku-error"[^>]*>Line 2: this SKU is already on another line\. Combine its quantities or remove this line\.</);
+    expect(markup).not.toContain("Line 1: this SKU");
+  });
+
   it("the Customer picker's empty note is tied to it", () => {
-    const markup = html(createElement(NewOrderView, { model: { ...toNewOrderViewProps(newOrderDraft), customer: "", customers: [] } }));
+    const markup = html(createElement(NewOrderView, { model: { ...newOrderDraft, customer: "", customers: [] } }));
     const emptyId = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No customers yet\./)?.[1];
     expect(emptyId).toBeTruthy();
     expect(markup).toMatch(new RegExp(`aria-describedby="${emptyId}"`));
@@ -432,7 +441,7 @@ describe("line errors in the views", () => {
   });
 
   it.each(["wholesale", "taproom_transfer"] as const)("a live %s order waits for line interaction before marking either field", kind => {
-    const model = { ...toNewOrderViewProps(newOrderDraft), kind, lines: [{ name: "", skuId: "", qty: "-2", warning: false }] };
+    const model = { ...newOrderDraft, kind, lines: [{ name: "", skuId: "", qty: "-2" }] };
     const markup = html(createElement(NewOrderView, { model, controls: { lineQty: () => {} } }));
     expect(markup).not.toMatch(/Line 1:|aria-invalid="true"/);
   });
@@ -453,7 +462,7 @@ describe("line errors in the views", () => {
     expect(other).not.toContain("Add a SKU");
   });
 
-  it("New contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
+  it("Add contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
     const markup = html(createElement(ContractView, { model: { ...contractEdit, vendorId: "", vendorOptions: [], materialId: "", materialOptions: [] } }));
     const vendorEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No vendors yet\. Close this form and choose Add vendor\.<\/p>/)?.[1];
     const materialEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No materials yet\./)?.[1];
@@ -499,8 +508,8 @@ describe("live forms withhold their submit with the reason", () => {
     withheld(html(createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" })), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
   });
 
-  it("New vessel, with no name or capacity (#1116)", () => {
-    const model = { title: "New vessel", name: "", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "" };
+  it("Add vessel, with no name or capacity (#1116)", () => {
+    const model = { title: "Add vessel", name: "", type: "Fermenter", typeOptions: ["Fermenter"], capacity: "" };
     withheld(html(createElement(VesselForm, { model })), "Still needed: a name and a valid capacity.");
   });
 

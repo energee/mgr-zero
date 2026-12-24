@@ -31,7 +31,7 @@ const quoteInput = z.object({
 type PortalTaxClient = Pick<QboOAuthClient, "calculateSalesTax" | "refresh">;
 
 // Buyer invoice columns every portal invoice read needs (portal_invoices, #754).
-const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at, settled_without_payment";
+const INVOICE_ROW = "id, invoice_no, kind, paid_at, qbo_remote_state, qbo_total_cents, qbo_balance_cents, qbo_accountant_drift, written_off_at, settled_without_payment, no_payment_due";
 // Buyer order columns the portal order list and detail reads share (#788).
 // The list uses only some of them; one constant keeps the two responses alike.
 const ORDER_ROW = "id, customer_id, order_no, status, ship_to_id, requested_ship_date, po_number, note, created_at, shipped_at";
@@ -294,13 +294,12 @@ defineQuery({
       unwrap(ctx.db.from("portal_customers").select("id, name").eq("id", customerId).single()),
       unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
       unwrap(ctx.db.from("portal_keg_deposits").select("keg_size, kegs_on_deposit, deposit_cents").eq("customer_id", customerId)),
-      // Only this brewery's explicitly configured warehouse, never an
-      // arbitrary/default one. Filter by the configured id rather than leaning
-      // on customer_read_portal_source: a login that is also staff reads every
-      // location through staff_read (#420).
+      // Only this brewery's explicitly configured location while it retains
+      // warehouse use, matching the quote guard. Neither customer nor staff RLS
+      // checks that use; staff also see locations other than the configured one.
       unwrap(ctx.db.from("portal_brewery").select("portal_fulfillment_location_id, timezone").eq("id", ctx.breweryId).single())
         .then(async (b) => { const { portal_fulfillment_location_id: id, timezone } = b as { portal_fulfillment_location_id: string | null; timezone: string };
-          return { timezone, fulfillmentSource: id ? await unwrap(ctx.db.from("locations").select("id, name").eq("id", id).maybeSingle()) : null }; }),
+          return { timezone, fulfillmentSource: id ? await unwrap(ctx.db.from("locations").select("id, name").eq("id", id).contains("uses", ["warehouse"]).maybeSingle()) : null }; }),
     ]);
     return {
       customer, shipTos, fulfillmentSource: brewery.fulfillmentSource, membership: { userId: ctx.userId }, palletRules,

@@ -26,7 +26,7 @@ import {
 } from "./fixtures/purchasing";
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
-import { poDetailStatus, poListStatus, purchaseOrderNext, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
+import { poDetailStatus, poListStatus, purchaseOrderNext, purchaseOrderRow, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
 import { poLineDetail, poLineQty, poLineTitle, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
@@ -101,6 +101,19 @@ describe("Purchase orders", () => {
     expect(purchaseOrderNext("cancelled")).toBeUndefined();
   });
 
+  it("a sent or partly received order is Overdue once its expected day has passed; the badge leads its status", () => {
+    const po = { id: "po", status: "sent", closed_at: null, ordered_on: "2026-12-01", expected_on: "2026-12-20", lines_open: 1 };
+    const overdue = (patch: Partial<typeof po> & { expected_on?: string }, today = "2026-12-23") => purchaseOrderRow({ ...po, ...patch }, today).overdue;
+    expect(overdue({})).toBe(true);
+    expect(overdue({ status: "partially_received" })).toBe(true);
+    expect(overdue({}, "2026-12-20")).toBe(false);
+    for (const status of ["draft", "received", "cancelled"]) expect(overdue({ status }), status).toBe(false);
+    expect(purchaseOrderRow({ ...po, expected_on: null }, "2026-12-23").overdue).toBe(false);
+    const draw = (today: string) => htmlOf(createElement(PurchaseOrderRows, { rows: [{ ...purchaseOrderRow(po, today), title: "PO-0003" }] })).replace(/<[^>]*>/g, "");
+    expect(draw("2026-12-23")).toContain("Overdue Sent Dec 1, 2026 · expected Dec 20, 2026");
+    expect(draw("2026-12-20")).not.toContain("Overdue");
+  });
+
   it("list and detail read status in sentence case and name a short closure (#1501)", () => {
     const po = { status: "received", closed_at: null, close_reason: null, ordered_on: "2026-09-07", expected_on: "2026-09-10", sent_via: "mailto", lines_open: 0 };
     expect(poListStatus({ ...po, status: "draft", ordered_on: null })).toBe("Draft");
@@ -134,7 +147,9 @@ describe("Purchase orders", () => {
     expect(html).toContain("45 lb remaining after this receipt");
     expect(html).toContain("Previously received");
     expect(html).toContain("Received this time (lb)");
-    expect(html).toContain("Lot code · Required");
+    // app/globals.css adds "(required)" to a required field's label, so the label does not say it too.
+    expect(html).toContain(">Lot code<");
+    expect(html).toMatch(/<input(?=[^>]*id="receipt-hops-lot")(?=[^>]*required="")/);
     expect(html).toContain('href="#receipt-hops-lot"');
     expect(receiveReason(model)).toContain("a lot code for Cascade");
   });
@@ -193,6 +208,8 @@ describe("Purchase orders", () => {
     expect(page).toMatch(/<PurchaseOrdersView\b/);
     expect(page).toContain('"/purchase-orders/new"');
     expect(page).not.toMatch(/<NewPoForm\b|list=\{/);
+    // Open or All is the Status pick above the list, as on Orders and Deliveries, at the addresses the page always had.
+    expect(page).toMatch(/<ScopePick label="Status"[^]*?href: "\/purchase-orders" [^]*?href: "\/purchase-orders\?all=1"/);
     const form = src("app/(app)/purchase-orders/new-po-form.tsx");
     expect(form).toMatch(/<NewPoView\b/);
     expect(form).not.toMatch(/<CommandForm\b/);
@@ -873,6 +890,8 @@ describe("Vendors", () => {
     expect(page).toMatch(/<ContractsView\b/);
     expect(page).toMatch(/<VendorForm\b/);
     expect(page).toMatch(/<ContractForm\b/);
+    // Edit is named with the row's own title, so two vendors' contracts for one material read apart.
+    expect(page).toContain("<ContractForm contract={contract} rowTitle={row.title}");
   });
 });
 

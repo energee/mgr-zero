@@ -15,7 +15,7 @@ the pool's kind sets the SKU's container source, so you never send one. A SKU
 already linked to a pool that is later taken out of service keeps the link.
 
 `update_sku.batchShare` is the default fraction of a batch's planned beer
-volume packaged into that SKU, greater than 0 and at most 1. Omit it to keep
+volume packaged into that SKU, from 0.0001 to 1. Omit it to keep
 the share; send `null` to clear it. All SKU shares for a brand, including
 inactive SKUs, total at most 1. Only active SKUs with a share project batch
 packaging demand. New SKUs start without a share; configure one with
@@ -473,7 +473,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Edit a SKU's active state, optional UPC, keg pool, default batch share (fraction over 0 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged
+Edit a SKU's active state, UPC (omit to keep, blank to clear), keg pool, default batch share (fraction from 0.0001 through 1; brand shares total at most 1; omit to keep, null to clear) and whether portal buyers can order it from packaged stock (omit to keep); brand, format, provider mappings and history stay unchanged
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -540,7 +540,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Create or edit a sale channel: its name, the tax treatment its removals are recorded under, and the one-way keg fee its wholesale orders charge. A one-way keg line takes the fee when it is saved and keeps it once its order is submitted; a fee change reaches only drafts and lines added later
+Create or edit a sale channel: its name, the tax treatment its removals are recorded under, and the one-way keg fee its wholesale orders charge. A one-way keg line takes the fee when it is saved and keeps it; a fee change reaches only lines saved later, so a draft keeps its old fee until it is saved again or submitted with portal_submit_quote
 
 | Field | Type | Required |
 | --- | --- | --- |

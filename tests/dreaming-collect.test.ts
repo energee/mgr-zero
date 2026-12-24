@@ -62,7 +62,7 @@ describe('dreaming collection', () => {
     const head = repo.commit('fix: correct amounts', '2026-12-15');
     const plan = collect({ profile: { ...profile, critical: ['core'] }, date, head, cwd: repo.cwd,
       coverage: { 'other/quiet.ts': { date, blob: repo.git('rev-parse', 'HEAD:other/quiet.ts') } }, records: [
-        { paths: ['core/owner.ts', 'core/owner.ts'], status: 'open', severity: 'P2', rule: 'CON-001' },
+        { paths: ['core/owner.ts', 'core/owner.ts'], status: 'closed', severity: 'P2', rule: 'CON-001' },
         { paths: ['other/quiet.ts'], status: 'resolved', severity: 'P0', rule: 'CON-001' },
       ] });
     expect(plan.scores['core/owner.ts']).toEqual({ critical: 30, defect: 25, churn: 15, age: 15, reach: 10, observations: 5, total: 100 });

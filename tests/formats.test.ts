@@ -4,7 +4,7 @@ import { rawDatabase } from "./raw-database";
 // ones belong to a price group, carry ounces, and hold none.
 import pg from "pg";
 import { describe, it, expect, beforeAll } from "vitest";
-import { admin, insertFixture, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, DB } from "./helpers";
+import { admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, pgSession, seedLocation, seedMaterial, staffSession, DB } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -126,14 +126,102 @@ describe("format_components", () => {
     await expect(runCommand("replace_format_components", { formatId: caseFmt.id, components: [{ childFormatId: caseFmt.id, qty: 1 }] }, ctx)).rejects.toThrow(/cycle|one level/i);
   });
 
+  it("keeps an in-use derived volume through replacements, clears, and volume-source edits", async () => {
+    const child = await runCommand("upsert_format", { name: "Locked contents child", basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
+    const replacement = await runCommand("upsert_format", { name: "Locked contents replacement", basis: "packaged", packageType: "can", bblPerUnit: 0.004 }, ctx) as { id: string };
+    const parent = await runCommand("create_composed_format", { name: "Locked contents parent", packageType: "can", components: [{ childFormatId: child.id, qty: 6 }] }, ctx) as { id: string };
+    const { data: brand } = await admin.from("brands").insert({ brewery_id: ctx.breweryId, name: "Locked contents beer" }).select("id").single().throwOnError();
+    const sku = await runCommand("create_sku", { brandId: brand.id, formatId: parent.id }, ctx) as { id: string };
+    await runCommand("update_sku", { skuId: sku.id, active: false }, ctx);
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const equal = { formatId: parent.id, components: [{ childFormatId: replacement.id, qty: 3 }] };
+    const saved = await runCommand("replace_format_components", equal, ctx, execution);
+    expect(saved).toMatchObject({ composed: true, bbl_per_unit: 0.012 });
+    expect(await runCommand("replace_format_components", equal, ctx, execution)).toEqual(saved);
+
+    for (const components of [[], [{ childFormatId: replacement.id, qty: 4 }], [{ childFormatId: replacement.id, qty: 3.000001 }]]) {
+      await expect(runCommand("replace_format_components", { formatId: parent.id, components }, ctx))
+        .rejects.toThrow(/in use.*derived volume cannot change/);
+    }
+    await expect(runCommand("upsert_format", { id: parent.id, name: "Locked contents parent", basis: "packaged", packageType: "can", bblPerUnit: 0.012 }, ctx))
+      .rejects.toThrow(/in use.*cannot change/);
+    await expect(runCommand("upsert_format", { id: replacement.id, name: "Locked contents replacement", basis: "packaged", packageType: "can", bblPerUnit: 0.005 }, ctx))
+      .rejects.toThrow(/in use.*cannot change/);
+    expect(await runCommand("get_format_composition", { formatId: parent.id }, ctx)).toMatchObject({
+      components: [{ child_format_id: replacement.id, qty: 3 }],
+    });
+    expect((await ctx.db.from("format_volumes").select("bbl_per_unit").eq("id", parent.id).single()).data)
+      .toEqual({ bbl_per_unit: 0.012 });
+  });
+
+  it("accepts the first derived volume after packaging materials are assigned, then locks it", async () => {
+    const child = await runCommand("upsert_format", { name: "First fill child", basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
+    const parent = await runCommand("upsert_format", { name: "First fill case", basis: "packaged", packageType: "can" }, ctx) as { id: string };
+    const material = await seedMaterial(ctx.breweryId, { name: "First fill tray", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: parent.id, lines: [{ materialId: material, qtyPerUnit: 1 }] }, ctx);
+    await expect(runCommand("replace_format_components", { formatId: parent.id, components: [{ childFormatId: child.id, qty: 6 }] }, ctx))
+      .resolves.toMatchObject({ bbl_per_unit: 0.012 });
+    await expect(runCommand("replace_format_components", { formatId: parent.id, components: [] }, ctx)).rejects.toThrow(/in use/);
+  });
+
+  it("allows unused contents to change, but packaging materials also lock their derived volume", async () => {
+    const child = await runCommand("upsert_format", { name: "Unused contents child", basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
+    const parent = await runCommand("create_composed_format", { name: "Unused contents parent", packageType: "can", components: [{ childFormatId: child.id, qty: 6 }] }, ctx) as { id: string };
+    expect(await runCommand("replace_format_components", { formatId: parent.id, components: [{ childFormatId: child.id, qty: 5 }] }, ctx))
+      .toMatchObject({ bbl_per_unit: 0.01 });
+    const material = await seedMaterial(ctx.breweryId, { name: "Contents lock tray", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: parent.id, lines: [{ materialId: material, qtyPerUnit: 1 }] }, ctx);
+    await expect(runCommand("replace_format_components", { formatId: parent.id, components: [] }, ctx))
+      .rejects.toThrow(/in use.*cannot change/);
+    await runCommand("replace_format_bom", { formatId: parent.id, lines: [] }, ctx);
+    expect(await runCommand("replace_format_components", { formatId: parent.id, components: [] }, ctx))
+      .toMatchObject({ composed: false, bbl_per_unit: null });
+  });
+
   it("a case with its own volume composes when that volume is its contents' total; a mismatch is refused", async () => {
     const four = await runCommand("upsert_format", { name: "Typed four pack", basis: "packaged", packageType: "can", bblPerUnit: 0.01612903, unitsPerCase: 4 }, ctx) as { id: string };
     const caseFmt = await runCommand("upsert_format", { name: "Typed case", basis: "packaged", packageType: "can", bblPerUnit: 0.09677419, unitsPerCase: 24 }, ctx) as { id: string };
+    const { data: brand } = await admin.from("brands").insert({ brewery_id: ctx.breweryId, name: "Typed composition beer" }).select("id").single().throwOnError();
+    await runCommand("create_sku", { brandId: brand.id, formatId: caseFmt.id }, ctx);
     await expect(runCommand("replace_format_components", { formatId: caseFmt.id, components: [{ childFormatId: four.id, qty: 5 }] }, ctx)).rejects.toThrow(/volume/i);
     const composed = await runCommand("replace_format_components", { formatId: caseFmt.id, components: [{ childFormatId: four.id, qty: 6 }] }, ctx) as { bbl_per_unit: string; composed: boolean };
     expect(Number(composed.bbl_per_unit)).toBe(0.09677419);
     expect(composed.composed).toBe(true);
+    expect(await runCommand("replace_format_components", { formatId: caseFmt.id, components: [] }, ctx))
+      .toMatchObject({ composed: false, bbl_per_unit: 0.09677419 });
   });
+});
+
+it.each(["sku", "contents"] as const)("serializes %s first against concurrent contents clearing or SKU creation", async first => {
+  const child = await runCommand("upsert_format", { name: `Concurrent contents child ${first}`, basis: "packaged", packageType: "can", bblPerUnit: 0.002 }, ctx) as { id: string };
+  const parent = await runCommand("create_composed_format", { name: `Concurrent contents parent ${first}`, packageType: "can", components: [{ childFormatId: child.id, qty: 6 }] }, ctx) as { id: string };
+  const { data: brand } = await admin.from("brands").insert({ brewery_id: ctx.breweryId, name: `Concurrent contents beer ${first}` }).select("id").single().throwOnError();
+  const skuQuery = "select create_sku($1,$2,$3,null,null,$4) as result";
+  const contentsQuery = "select replace_format_components($1,$2,'[]'::jsonb,$3) as result";
+  const skuArgs = [ctx.breweryId, brand.id, parent.id, crypto.randomUUID()];
+  const contentsArgs = [ctx.breweryId, parent.id, crypto.randomUUID()];
+  try {
+    const winner = await staffSession(ctx.userId);
+    const waiter = await staffSession(ctx.userId);
+    const observer = await pgSession();
+    await winner.query(first === "sku" ? skuQuery : contentsQuery, first === "sku" ? skuArgs : contentsArgs);
+    const pid = (await waiter.query("select pg_backend_pid() as pid")).rows[0].pid;
+    const pending = waiter.query(first === "sku" ? contentsQuery : skuQuery, first === "sku" ? contentsArgs : skuArgs)
+      .then(() => null, (error: Error) => error);
+    await expect.poll(async () => (await observer.query(
+      "select cardinality(pg_blocking_pids($1)) > 0 as blocked", [pid],
+    )).rows[0].blocked).toBe(true);
+    await winner.query("commit");
+    const error = await pending;
+    expect(error?.message).toMatch(first === "sku" ? /in use.*cannot change/ : /no volume/);
+    await waiter.query("rollback");
+    expect((await ctx.db.from("format_volumes").select("bbl_per_unit").eq("id", parent.id).single()).data)
+      .toEqual({ bbl_per_unit: first === "sku" ? 0.012 : null });
+    expect((await ctx.db.from("skus").select("brand_id").eq("format_id", parent.id)).data)
+      .toEqual(first === "sku" ? [{ brand_id: brand.id }] : []);
+  } finally {
+    await closePgSessions();
+  }
 });
 
 describe("format_bom", () => {
@@ -172,8 +260,8 @@ describe("format editing detail", () => {
     await expect(runCommand("get_format_composition", { formatId: parent.id }, { ...sales, roles: ["brewer"] })).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("get_format_composition", { formatId: parent.id }, { ...sales, roles: ["customer"] })).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("get_format_composition", { formatId: "bad" }, sales)).rejects.toMatchObject({ code: "invalid_input" });
-    await runCommand("replace_format_components", { formatId: parent.id, components: [] }, sales);
     await runCommand("replace_format_bom", { formatId: parent.id, lines: [] }, sales);
+    await runCommand("replace_format_components", { formatId: parent.id, components: [] }, sales);
     await expect(runCommand("get_format_composition", { formatId: parent.id }, sales)).resolves.toMatchObject({ components: [], lines: [] });
   });
 });

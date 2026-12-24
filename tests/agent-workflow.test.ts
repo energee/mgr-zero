@@ -52,6 +52,19 @@ describe("record-specific guidance", () => {
     });
   });
 
+  it("offers only an authorized brew-record read before reconciling pending ingredients", () => {
+    const items = [{ subjectType: "brew_record", reason: "ingredients_pending" }];
+    for (const roles of [["admin"], ["brewer"], ["sales", "brewer"]] as Ctx["roles"][]) {
+      expect(boundToolResult(items, { name: "get_today", ctx: ctx(roles) }).workflow).toMatchObject({
+        state: "work_due", attention: ["ingredients_pending"],
+        actions: [{ mode: "read", command: "get_brew_record", label: "Review brew record" }],
+      });
+    }
+    for (const roles of [["sales"], ["warehouse"], ["taproom"]] as Ctx["roles"][]) {
+      expect(boundToolResult(items, { name: "get_today", ctx: ctx(roles) }).workflow?.actions).toEqual([]);
+    }
+  });
+
   it("does not promise approval for a hidden operation or a permission the person lost", () => {
     const read = (command: string, roles: Ctx["roles"]) => boundToolResult({ command, status: "pending" },
       { name: "get_proposal_status", ctx: ctx(roles) }).workflow;

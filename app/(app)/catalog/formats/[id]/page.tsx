@@ -18,8 +18,8 @@ import { DeleteFormatControl } from "@/components/mgr/views/delete-format";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { data } = await getFormatPageData(id);
-  return { title: data.format.name };
+  const { title } = await getFormatPageData(id);
+  return { title };
 }
 
 type Detail = {
@@ -35,16 +35,17 @@ const getFormatPageData = cache(async function getFormatPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const data = await orNotFound(runCommand("get_format_composition", { formatId: id }, ctx)) as Detail;
-  return { ctx, data };
+  const { basis, name, price_groups } = data.format;
+  return { ctx, data, title: basis === "poured" ? `${price_groups?.name ?? "Price group"} · ${name}` : name };
 });
 
 export default async function FormatPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, data } = await getFormatPageData(id);
+  const { ctx, data, title } = await getFormatPageData(id);
   const writable = ctx.roles.includes("admin") || ctx.roles.includes("sales");
   if (data.format.basis === "poured") {
     const f = data.format;
-    return <>{E.back("Catalog", `${f.price_groups?.name ?? "Price group"} · ${f.name}`, writable && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.info(`${f.ounces} oz · poured · never held as stock`)}</>;
+    return <>{E.back("Catalog", title, writable && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.info(`${f.ounces} oz · poured · never held as stock`)}</>;
   }
   const children = eligibleChildren(id, data.formats);
   const volume = data.formats.find(format => format.id === id)?.bbl_per_unit;
@@ -60,7 +61,7 @@ export default async function FormatPage({ params }: { params: Promise<{ id: str
   });
   const composable = canComposeFormat(data.format, data.usedAsChild);
   return <>
-    {E.back("Catalog", data.format.name, writable ? <FormatForm key={JSON.stringify(data.format)} format={{ ...data.format, composed: components.length > 0 } satisfies FormatSnapshot["format"]} canSetPalletFit={ctx.roles.includes("admin")}
+    {E.back("Catalog", title, writable ? <FormatForm key={JSON.stringify(data.format)} format={{ ...data.format, composed: components.length > 0 } satisfies FormatSnapshot["format"]} canSetPalletFit={ctx.roles.includes("admin")}
       deleteAction={ctx.roles.includes("admin") ? <DeleteCommandButton control={DeleteFormatControl} command="delete_format" input={{ formatId: id }} name={data.format.name} redirect="/catalog" /> : null}
       canCompose={components.length === 0 && composable}
       materials={<FormatRowsForm key={JSON.stringify(lines)} formatId={id} kind="bom" initial={lines} options={materialOptions} />}

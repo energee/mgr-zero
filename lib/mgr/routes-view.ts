@@ -13,6 +13,8 @@ export type RoutesRowView = {
   verb?: string;
   tone?: "info" | "attention";
   warning?: boolean;
+  /** Its delivery day has passed (routeOverdue): the Overdue badge. */
+  overdue?: boolean;
   href?: string;
 };
 

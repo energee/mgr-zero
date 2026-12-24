@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
-import { advance, dashboard, redact } from "../scripts/dreaming/ledger.mjs";
-import { saveMetrics, loadMetrics } from "../scripts/dreaming/metrics.mjs";
+import { advance, dashboard, outstanding, redact } from "../scripts/dreaming/ledger.mjs";
+import { saveMetrics, loadMetrics, reconcile } from "../scripts/dreaming/metrics.mjs";
 import { calibrationScore, evaluate, privateScore } from "../scripts/dreaming/evaluate.mjs";
 import { effort, model } from "../scripts/dreaming/catalog.mjs";
 import { rollingDetection, summary } from "../scripts/dreaming/calibration.mjs";
@@ -439,6 +439,80 @@ it("does not count targeted single-rule checks as a full audit", () => {
   const result = advance({ ...plan, rule: "CON-002" }, [], empty, {}, []);
   expect(result.state.coverage).toEqual({});
   expect(dashboard(plan, result, {})).toContain("0/1");
+});
+
+it("retains reviewed aliases without counting a fix or suppressing fresh evidence", () => {
+  const records = [finding, { ...finding, id: "second", concept: "price-display" },
+    { ...finding, id: "other", issue: 12 }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const result = advance(plan, [], { ...empty, records }, {}, []);
+  const review = (duplicates: Record<string, string>) =>
+    reconcile(".", result, plan, { head: plan.head, fixes: {}, duplicates }, "owner/repo", () => { throw Error("not a fix"); });
+  expect(() => review({ second: finding.id, other: finding.id })).toThrow(/duplicate/);
+  expect(() => review({ second: finding.id, [finding.id]: "second" })).toThrow(/duplicate/);
+  expect(outstanding(result.state)).toHaveLength(3);
+  review({ second: finding.id });
+  expect(outstanding(result.state).map((row: { id: string }) => row.id)).toEqual([finding.id, "other"]);
+  expect(result.resolved).toEqual([]);
+  expect(result.state.records[1]).toMatchObject({ status: "duplicate", duplicateOf: finding.id });
+  const fresh = advance(plan, [{ ...finding, id: "second" }], result.state, {}, []);
+  expect(outstanding(fresh.state)).toHaveLength(3);
+  expect(fresh.current[0]).not.toHaveProperty("duplicateOf");
+});
+
+it("keeps reviewed links valid if a new audit assigns a source-based ID", () => {
+  const records = [finding, { ...finding, id: "second" }].map(row => ({ ...row, status: "verified", lastSeen: plan.date }));
+  const current = { ...finding, id: "source", conceptId: finding.id };
+  const result = advance(plan, [current], { ...empty, records }, {}, []);
+  const review = { head: plan.head, duplicates: { second: finding.id }, fixes: { [finding.id]: [1] } };
+  reconcile(".", result, plan, review, "owner/repo", () => { throw Error("current finding"); });
+  expect(outstanding(result.state)).toMatchObject([{ id: "source", status: "verified" }]);
+  expect(result.state.records).toContainEqual(expect.objectContaining({ id: "second", duplicateOf: "source" }));
+  expect(result.resolved).toEqual([]);
+});
+it("credits reviewed fixes only on the checked tree and keeps fresh evidence actionable", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dreaming-fix-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q", "-b", "trunk");
+    function revision(file: string) {
+      writeFileSync(join(cwd, file), "fixed");
+      git("add", file);
+      git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", file);
+      return git("rev-parse", "HEAD");
+    }
+    const base = revision("base.ts");
+    const fix = revision("a.ts");
+    const head = revision("other.ts");
+    const row = { ...finding, status: "verified", firstSeen: plan.date };
+    const records = [row, { ...row, id: "linked", issue: 7, status: "confirmed" }];
+    const closed = new Set([7]);
+    const result = advance(plan, [], { ...empty, records }, {}, []);
+    const review = { head, fixes: { [row.id]: [42], linked: [42] } };
+    const repo = "example/demo";
+    const pull = (oid: string, name = "demo") => () => ({
+      mergedAt: plan.date, mergeCommit: { oid },
+      closingIssuesReferences: [{ number: 7, repository: { owner: { login: "example" }, name } }],
+    });
+    const checked = { ...plan, head };
+    expect(() => reconcile(cwd, result, plan, review, repo, pull(fix))).toThrow(/checkout/);
+    expect(() => reconcile(cwd, result, checked, review, repo, () => ({ mergedAt: null }))).toThrow(/not merged/);
+    expect(() => reconcile(cwd, result, checked, review, repo, pull(head))).toThrow(/finding path/);
+    expect(() => reconcile(cwd, result, { ...plan, head: base }, { ...review, head: base }, repo, pull(fix))).toThrow();
+    expect(() => reconcile(cwd, result, checked, review, repo, pull(fix, "other"), closed)).toThrow(/closing PR/);
+    expect(result.resolved).toHaveLength(0);
+    reconcile(cwd, result, checked, review, repo, pull(fix), closed);
+    expect(result.resolved).toHaveLength(2);
+    expect(result.state.records[0]).toMatchObject({ status: "resolved", resolution: { head, prs: [42] } });
+    const next = advance(checked, [], result.state, {}, []);
+    reconcile(cwd, next, checked, review, repo, pull(fix));
+    expect(next.resolved).toHaveLength(0);
+    const again = advance(checked, [finding, { ...finding, id: "linked" }], next.state, {}, []);
+    reconcile(cwd, again, checked, review, repo, pull(fix));
+    expect(again.current.map(row => row.status)).toEqual(["verified", "regressed"]);
+    expect(again.resolved).toHaveLength(0);
+    const quiet = advance(checked, [], again.state, {}, []);
+    expect(() => reconcile(cwd, quiet, checked, review, repo, pull(fix), closed)).toThrow(/predates/);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
 it("round trips metrics in an isolated Git ref without touching working files or history", () => {

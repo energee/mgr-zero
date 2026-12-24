@@ -19,7 +19,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   const query = await searchParams;
   const sourceId = query.draft ?? query.reorder;
   if (sourceId) await getSavedOrder(sourceId);
-  return {};
+  return { title: "Order now" };
 }
 
 type ShipToRow = { id: string; label: string; country: string; city: string | null; state: string | null; is_default: boolean };

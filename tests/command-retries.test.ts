@@ -441,9 +441,10 @@ it("scopes existing-row edit sheets and row actions to their row; creates stay u
     ["catalog/pour-form.tsx", "target: pour?.id"],
     ["locations/bin-form.tsx", "target: bin?.id"],
     ["catalog/brands/[id]/brand-page.tsx", "{ target: previousName }"],
-    ["settings/chat/chat-settings-client.tsx", "{ target: preferences.link.id }"],
   ]) expect(src(path), path).toContain(target);
   const chat = src("settings/chat/chat-settings-client.tsx");
+  // One's own unlink and an Admin's unlink of another person.
+  expect(chat.match(/"unlink_chat_user", \{ linkId \}, undefined, \{ target: linkId \}/g)).toHaveLength(2);
   expect(chat).toMatch(/"set_notification_preference"[^\n]*\{ target: reason \}/);
   expect(chat).toMatch(/"set_notification_destination", \{ reason[^\n]*\{ target: reason \}/);
   const pos = readFileSync("components/mgr/views/pos-controls.tsx", "utf8");

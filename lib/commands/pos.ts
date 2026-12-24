@@ -79,13 +79,22 @@ type PosSale = {
   gross_cents: number | null; source_quantity: string | null; unsupported_reason: string | null;
   source_order_id: string | null; source_line_id: string | null;
 };
+/** The pos_sales columns every PosSale read selects. */
+const POS_SALE_COLUMNS = "id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id";
 type NamedRelation = { name: string } | { name: string }[] | null;
-type PosExpectation = { sale_id: string; expected_bbl: number | null; serving_ounces: number | null; formats: NamedRelation; skus: NamedRelation; locations: NamedRelation };
+type PosTarget = { sku_id: string | null; skus: NamedRelation; formats: NamedRelation };
+type PosExpectation = PosTarget & { sale_id: string; expected_bbl: number | null; serving_ounces: number | null; locations: NamedRelation };
 type PosSaleLocation = { connection_id: string; external_location_id: string; external_name: string | null };
 type PosCatalogVariation = { connection_id: string; external_variation_id: string; external_item_name: string | null; external_variation_name: string | null };
 type PosMapping = { connection_id: string; external_variation_id: string; ignored: boolean };
 type PosOrderVersion = { connection_id: string; external_order_id: string; source_version: number };
 const relatedName = (relation: NamedRelation) => Array.isArray(relation) ? relation[0]?.name : relation?.name;
+
+function mappingLabel(target: PosTarget) {
+  // Packaged sales retain both the SKU and its format for volume calculations.
+  const name = relatedName(target.sku_id ? target.skus : target.formats);
+  return name ? `${target.sku_id ? "SKU" : "Pour"} · ${name}` : null;
+}
 
 async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
   if (!rows.length) return [];
@@ -143,8 +152,7 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
         : expectation ? "mapped" : mapping?.ignored ? "ignored" : "queued",
       expectedBbl: expectation?.expected_bbl == null ? null : Number(expectation.expected_bbl),
       servingOunces: expectation?.serving_ounces == null ? null : Number(expectation.serving_ounces),
-      mappingLabel: relatedName(expectation?.formats ?? null) ? `Pour · ${relatedName(expectation?.formats ?? null)}`
-        : relatedName(expectation?.skus ?? null) ? `SKU · ${relatedName(expectation?.skus ?? null)}` : mapping?.ignored ? "Ignored" : null,
+      mappingLabel: expectation ? mappingLabel(expectation) : mapping?.ignored ? "Ignored" : null,
     };
   });
 }
@@ -154,7 +162,7 @@ defineQuery({
   input: z.object({}), roles: ["admin", "warehouse"],
   handler: async (ctx) => {
     const [sales, coverage] = await Promise.all([
-      unwrap(ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id")
+      unwrap(ctx.db.from("pos_sales").select(POS_SALE_COLUMNS)
         .eq("brewery_id", ctx.breweryId).order("ingested_at", { ascending: false }).order("id").limit(100)),
       unwrap(ctx.db.from("pos_sales_coverage").select("external_location_id,location_id,starts_at,ends_at,complete,observed_at")
         .eq("brewery_id", ctx.breweryId).order("ends_at", { ascending: false }).limit(100)),
@@ -167,10 +175,10 @@ defineQuery({
   name: "get_pos_sale", description: "Get one immutable Square fact and every retained source revision for its order",
   input: z.object({ saleId: z.string().uuid() }), roles: ["admin", "warehouse"],
   handler: async (ctx, input) => {
-    const selected = await unwrap(ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id")
+    const selected = await unwrap(ctx.db.from("pos_sales").select(POS_SALE_COLUMNS)
       .eq("brewery_id", ctx.breweryId).eq("id", input.saleId).maybeSingle()) as PosSale | null;
     if (!selected) throw new CommandError("Square sale fact not found", 404, "not_found");
-    const revisions = await completeRows("Square data", start => ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id", { count: "exact" })
+    const revisions = await completeRows("Square data", start => ctx.db.from("pos_sales").select(POS_SALE_COLUMNS, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("connection_id", selected.connection_id).eq("external_order_id", selected.external_order_id)
       .order("source_version", { ascending: false }).order("external_line_id").order("id").range(start, start + PAGE_SIZE - 1)) as PosSale[];
     const enriched = await posSaleRows(ctx, revisions);
@@ -203,8 +211,7 @@ defineQuery({
       return { externalItemId: row.external_item_id, externalVariationId: row.external_variation_id,
         itemName: row.external_item_name, variationName: row.external_variation_name, available: row.available,
         disposition: mapping?.ignored ? "ignored" : mapping ? "mapped" : "queued", skuId: mapping?.sku_id ?? null, formatId: mapping?.format_id ?? null,
-        mappingLabel: mapping?.ignored ? "Ignored" : mapping?.sku_id && mapping.skus ? `SKU · ${mapping.skus.name}`
-          : mapping?.format_id && mapping.formats ? `Pour · ${mapping.formats.name}` : null };
+        mappingLabel: mapping?.ignored ? "Ignored" : mapping ? mappingLabel(mapping) : null };
     });
   },
 });
@@ -274,7 +281,7 @@ defineQuery({
 const MENU_ITEM_MISSING = new Set(["Menu is not configured", "Menu item not found"]);
 
 defineQuery({
-  name: "get_pos_menu_item", description: "Read one beer's derived poured-format menu item and its location-specific price source",
+  name: "get_pos_menu_item", description: "Read one poured menu item with its channel price (formatPriceCents), effective location price (priceCents) and price source",
   input: z.object({ posLocationId, formatId: z.string().uuid(), brandId: z.string().uuid() }), roles: [...menuRoles],
   handler: async (ctx, input) => {
     try {

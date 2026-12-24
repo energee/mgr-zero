@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TodayView } from "../components/mgr/views/today";
-import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
+import { todayActions, todayWorkflow, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
 import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
 
@@ -34,6 +34,57 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("keeps ingredient reconciliation separate for each turn and opens the batch, not a reading", () => {
+    const pending: TodayItem = {
+      ...item("record-1", null, "ingredients_pending"),
+      subjectType: "brew_record", safeLabel: "B-0416",
+      detail: "Turn 1 · brewed Oct 7, 2026", href: "/batches/batch",
+      recipientRoles: ["admin", "brewer"],
+    };
+    const second = { ...pending, subjectId: "record-2", detail: "Turn 2 · brewed Oct 8, 2026" };
+    const { rows } = toTodayViewProps({ items: [pending, second] });
+    expect(rows.map(row => [row.key, row.detail])).toEqual([
+      ["ingredients_pending:record-1", pending.detail],
+      ["ingredients_pending:record-2", second.detail],
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        title: "B-0416", state: "Ingredients pending", verb: "Reconcile ingredients",
+        href: "/batches/batch", tone: "attention", warning: true, icon: "beer",
+      });
+      expect(row).not.toHaveProperty("dueAt");
+      expect(row).not.toHaveProperty("overdue");
+      expect(row).not.toHaveProperty("orderId");
+    }
+    expect(todayWorkflow([pending, second])).toEqual({
+      state: "work_due", attention: ["ingredients_pending"],
+      actions: [{ command: "get_brew_record", label: "Review brew record" }],
+    });
+    const html = renderToStaticMarkup(createElement(TodayView, { model: { rows }, linkRows: true }));
+    expect(html).toContain('href="/batches/batch"');
+    expect(html).toContain("Ingredients pending");
+    expect(html).toContain("Reconcile ingredients");
+    expect(html).not.toContain("/reading");
+  });
+  it("routes an emptied tank to packaging reconciliation without inventing an overdue time", () => {
+    const pending = {
+      ...item("released", null, "packaging_pending"),
+      detail: "B-0416 · emptied Oct 7, 2026 · 10.125 bbl awaiting reconciliation",
+      href: "/packaging#pending-reconciliation",
+    };
+    const { rows } = toTodayViewProps({ items: [pending] });
+    expect(rows[0]).toMatchObject({
+      state: "Packaging pending", verb: "Reconcile packaging", tone: "attention",
+      warning: true, icon: "package", href: pending.href, detail: pending.detail,
+    });
+    expect(rows[0].overdue).toBeUndefined();
+    expect(todayWorkflow([pending, { ...pending, subjectId: "another" }])).toMatchObject({
+      actions: [{ command: "list_late_packaging_sources", label: "Review pending packaging" }],
+    });
+    const markup = renderToStaticMarkup(createElement(TodayView, { model: { rows }, linkRows: true }));
+    expect(markup).toContain('href="/packaging#pending-reconciliation"');
+    expect(markup).toContain("Packaging pending");
+  });
   it("names the step that opens for a picked transfer without relabeling wholesale shipments", () => {
     const picked = { ...item("o1", null, "ship_due"), subjectType: "order" as const, detail: "ship due · no ship date" };
     const { rows } = toTodayViewProps({ items: [

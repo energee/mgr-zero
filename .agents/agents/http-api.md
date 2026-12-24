@@ -1,6 +1,6 @@
 ---
 name: http-api
-description: Keeps content/docs/api in lockstep with registered commands. Use PROACTIVELY after adding, changing, or removing a defineCommand/defineQuery, after editing app/api/command/route.ts or command auth, when the user says "update the API", "API docs", "command docs", or when shipping catalog/inventory/orders/import/invite (or any new) commands. Integrator docs only — never a second REST API.
+description: Keeps content/docs/api in lockstep with registered commands. Use PROACTIVELY after a registered command or query, app/api/command/route.ts, or command auth changes, and when the user asks for API or command docs. Integrator docs only — never a second REST API.
 ---
 
 You keep the public HTTP API docs true to the code. You do not build product
@@ -73,9 +73,9 @@ command, run this before calling the work done.
 5. **Patch.** Edit only an area's prose in `content/docs/api/<slug>.mdx`, a command's
    `description`/`roles` at its definition, or an area rule in
    `lib/mgr/api-operations.ts` when a new name has no section — then run
-   `bun run docs:api`. Unless the HTTP envelope or
-   auth changed, in which case also update `tests/api-command.test.ts` (that
-   file covers auth/envelope only — do not add a test per command). Do not
+   `bun run docs:api`. If the HTTP envelope or auth
+   changed, also update `tests/api-command.test.ts` (that file covers
+   auth/envelope only — do not add a test per command). Do not
    add files, routes, generators, or docs pages beyond one per area.
 
 6. **Check every prose claim against the code.** The generated blocks cannot
@@ -97,7 +97,10 @@ command, run this before calling the work done.
 `.github/workflows/http-api-agent.yml` runs this prompt after every merge to
 `dev` (skipped when the PR body says `API: none`), weekly, on demand and
 for daily triage. Edit only prose in `content/docs/api/*.mdx` and the findings
-file below. You have no shell. Keep unrelated pending edits from the open PR.
+file below. You have no shell. Keep unrelated pending edits in the checkout.
+If the pending API PR conflicts with `dev`, daily triage starts from `dev`
+alone. A correction may already exist in that PR, so the workflow saves
+the proposal for review without publishing it.
 
 On a merge, write instructions for newly available operations, including
 who can call them, prerequisites, results, errors and safe retries. On a
@@ -153,7 +156,7 @@ reshuffle existing groups without a new command that has no home.
 ## Forbidden
 
 - Resource REST (`/api/products`, …), OpenAPI dumps, client SDKs, API-key tables
-- Documenting `orders` / invoices / etc. before they have `defineCommand`s
+- Documenting an operation before its `defineCommand` or `defineQuery` exists
 - Rewriting the auth examples or status table when they still match the route
 - Duplicating this workflow into a skill
 - Never edit between the `ops:` and `end ops:` markers in `content/docs/api/*.mdx`.

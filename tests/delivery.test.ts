@@ -131,13 +131,14 @@ describe("save_route and list_routes", () => {
     expect(saved.routeId).toMatch(/^[0-9a-f-]{36}$/i);
 
     const listed = await runCommand("list_routes", { date: "2026-09-11" }, warehouse) as {
-      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; label: string }[] }[];
+      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; invoice_timing: string | null; label: string }[] }[];
       unassigned: { id: string; kind: string }[];
       drivers: { user_id: string; roles: StaffRole[] }[];
     };
     const route = listed.routes.find((r) => r.id === saved.routeId)!;
     expect(route.name).toBe("Route A");
     expect(route.stops.map((s) => s.stop_no)).toEqual([1, 2, 3]);
+    expect(route.stops.map((s) => s.invoice_timing)).toEqual(["now", null, "now"]);
     expect(route.stops[1].stock_transfer_id).toBe(tr);
     expect(route.stops[1].label).toMatch(/TRF-\d{4}/);
     expect(route.stops[0].label).toMatch(/ORD-\d{4}/);
@@ -519,6 +520,8 @@ describe("route edges", () => {
     expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toMatchObject([{ outstanding_qty: 2 }]);
     const sales = await makeStaffCtx(b.id, "sales");
     const warehouse = await makeStaffCtx(b.id, "warehouse");
+    const routeStops = async () => (await runCommand("list_routes", { id: routeId }, sales) as { routes: { stops: { id: string; invoice_timing: string | null; outstanding_qty: number }[] }[] }).routes[0].stops;
+    expect(await routeStops()).toContainEqual(expect.objectContaining({ id: stop!.id, invoice_timing: "now", outstanding_qty: 2 }));
     const creditHref = `/invoices/${detail.invoice.id}/return?refusedDeliveryId=${stop!.id}`;
     const refusalTask = async (ctx: typeof adminCtx) => (await runCommand("get_today", {}, ctx) as TodayItem[])
       .filter(item => item.subjectId === stop!.id);
@@ -535,6 +538,7 @@ describe("route edges", () => {
     }));
     await runCommand("return_route", { routeId }, adminCtx);
     expect(await refusalTask(sales)).toEqual([expect.objectContaining(expectedTask)]);
+    expect(await routeStops()).toContainEqual(expect.objectContaining({ id: stop!.id, invoice_timing: "now", outstanding_qty: 2 }));
     // An accepted unit returned later is distinct from the two refused units.
     const acceptedInput = { invoiceId: detail.invoice.id, locationId: whId, reason: "unsold", lines: [{ invoiceLineId: billed!.id, qty: 1 }] };
     const acceptedRequest = crypto.randomUUID();
@@ -559,6 +563,7 @@ describe("route edges", () => {
     expect(await runCommand("return_shipment", input, sales, { requestId, correlationId: requestId })).toEqual(result);
     await expect(runCommand("return_shipment", { ...input, refusedDeliveryId: undefined }, sales, { requestId, correlationId: requestId })).rejects.toThrow(/different payload/i);
     expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toEqual([]);
+    expect(await routeStops()).toContainEqual(expect.objectContaining({ id: stop!.id, invoice_timing: "now", outstanding_qty: 0 }));
     expect(await refusalTask(sales)).toEqual([]);
     expect(await refusalTask(adminCtx)).toEqual([]);
     expect((await runCommand("list_work", {}, sales) as WorkRow[]).filter(row => row.href === creditHref)).toEqual([]);
@@ -725,6 +730,8 @@ describe("route edges", () => {
     expect((await admin.from("inventory_movements").select("qty").eq("ref", stop!.id).eq("type", "loss")).data).toEqual([{ qty: -1 }]);
     await expect(runCommand("check_in_refused_return", { ...input, lines: [{ orderLineId, sources: [{ movementId: source!.id, binId: whBinId, qty: 2, damaged: false }] }] }, warehouse)).rejects.toThrow(/outstanding/i);
     const sales = await makeStaffCtx(b.id, "sales");
+    const listed = await runCommand("list_routes", { id: routeId }, sales) as { routes: { stops: { id: string; invoice_timing: string | null; outstanding_qty: number }[] }[] };
+    expect(listed.routes[0].stops).toContainEqual(expect.objectContaining({ id: stop!.id, invoice_timing: "on_delivery", outstanding_qty: 1 }));
     await expect(runCommand("check_in_refused_return", input, sales)).rejects.toThrow(/permission|allowed/i);
   });
 

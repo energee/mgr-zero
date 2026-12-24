@@ -30,7 +30,7 @@ it("toasts Vendor saved once upsert_vendor succeeds", () => {
 });
 
 it("toasts Contract saved once upsert_material_contract succeeds", () => {
-  const contract = { id: "c1", vendor_id: "v1", material_id: "m1", contract_no: null, unit_cost_cents: 85, starts_on: null, ends_on: null, qty_committed: 2000 };
+  const contract = { id: "c1", vendor_id: "v1", material_id: "m1", material_name: "Pale Malt", purchase_uom: "lb", contract_no: null, unit_cost_cents: 85, starts_on: null, ends_on: null, qty_committed: 2000 };
   renderToStaticMarkup(createElement(ContractForm, { contract, vendors: [{ id: "v1", name: "Malt Co" }], materials: [{ id: "m1", name: "Pale Malt" }] }));
   expect(seen.toast).not.toHaveBeenCalled();
   seen.onSuccess?.();

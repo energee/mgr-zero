@@ -17,6 +17,21 @@ it("edits a prefilled brand without losing unrelated persisted fields", async ()
   const edited = await runCommand("upsert_brand", { ...input, id: row.id, name: "Renamed" }, ctx);
   expect(edited).toMatchObject({ ...row, name: "Renamed" });
 });
+it("keeps an omitted UPC and distinguishes a blank clear from a replay", async () => {
+  const { skuId } = await seedCatalog(ctx.breweryId);
+  const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+  const input = { skuId, active: false };
+  await runCommand("update_sku", { skuId, active: true, upc: "012345678905" }, ctx);
+  const kept = await runCommand("update_sku", input, ctx, execution);
+  expect(kept).toMatchObject({ active: false, upc: "012345678905" });
+  await expect(runCommand("update_sku", { ...input, upc: "" }, ctx, execution)).rejects.toThrow(/different payload/);
+  const clear = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+  expect(await runCommand("update_sku", { ...input, upc: "" }, ctx, clear)).toMatchObject({ upc: null });
+  await expect(runCommand("update_sku", input, ctx, clear)).rejects.toThrow(/different payload/);
+  expect(await runCommand("update_sku", input, ctx, execution)).toEqual(kept);
+  expect(await runCommand("update_sku", { skuId, active: true }, ctx)).toMatchObject({ upc: null });
+});
+
 it("edits SKU facts with replay, conflict and duplicate UPC protection while preserving identity and history", async () => {
   const cat = await seedCatalog(ctx.breweryId, { product: "Editable", sku: "Editable" });
   const loc = await seedLocation(ctx.breweryId);
@@ -93,7 +108,7 @@ it("gates catalog mutators and excludes inactive SKUs from New Order picker opti
   for (const component of ["FormatForm"]) expect(page).toMatch(new RegExp(`canWrite[^\\n]*<${component}`));
   // New brand is a link to the Brand page; the brand row itself opens it, so
   // there is no Edit brand button to gate.
-  expect(page).toMatch(/canWrite[^\n]*E\.btn\("New brand"/);
+  expect(page).toMatch(/canWrite[^\n]*href="\/catalog\/brands\/new">New brand</);
   expect(page).not.toMatch(/Edit brand/);
   // A brand's packages are switched on under Sells as; its SKU list page keeps
   // the edit sheets. main214-page-assembly renders that page per role and proves the gating.

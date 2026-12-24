@@ -150,7 +150,7 @@ MGR builds the TTB report for a calendar month, quarter or year from the ledgers
 
 MGR does not file with TTB. You file there yourself, then record the filing in MGR, which saves a snapshot that never changes. A period can be filed only once, only after it ends, and only when it balances. The first filing also locks the Books opened on date and the timezone.
 
-A shipment counts on the day it was recorded. Packaged beer counts on its Packaged on date, which cannot be after today, or in or before a filed period. On the default Taproom channel, a taproom sale is a taxable removal, like a wholesale sale.
+A shipment counts on its Shipped on date, which is today unless you choose an earlier day. Packaged beer counts on its Packaged on date, which cannot be after today, or in or before a filed period. On the default Taproom channel, a taproom sale is a taxable removal, like a wholesale sale.
 
 **Common mistake:** expecting MGR to amend a filing. A correction to the reporting basis marks affected periods Needs amendment. The original snapshot stays, and any amended report is filed outside MGR.
 
@@ -245,11 +245,13 @@ Planned → Active → Completed, or Cancelled.
 
 | Step | What moves it |
 | --- | --- |
-| To active | Brewer records brew day. This freezes the plan, takes ingredients from stock and fills the tank. |
+| To active | Brewer records brew day. This freezes the plan and fills the tank. Confirmed ingredients come out of stock unless the brewer marks them pending. |
 | To cancelled | Brewer cancels the plan, only before brew day. It moves no stock. |
 | To completed | Brewer completes the batch, which closes it and every tank it still holds. |
 
-Saving pulls on Prep moves no stock. Brew day is refused if the tank is occupied, the volume exceeds capacity, or stock is short.
+Saving pulls on Prep moves no stock. Brew day is refused if the tank is occupied or the volume exceeds capacity. MGR checks stock when you record ingredient use.
+
+**Ingredients pending** lets you start fermentation readings before the ingredient amounts are known. Today lists the turn until you reconcile it on the batch. This is different from confirming that no ingredients were used.
 
 Completion is refused while a packaging run for the batch is open. MGR then works out what is unaccounted for: the baseline (knockout, adjusted for blends in and out), less packaged volume, less loss already attributed. A remainder of at least 0.05 bbl or 0.5% of the baseline, whichever is larger, posts as one loss. Beer still in a tank at that size needs an explicit confirmation, because it is written off. Admin or Sales can later reassign part of that loss to samples, taproom or destruction.
 
@@ -268,6 +270,6 @@ Planned → Started → Closed, or Cancelled.
 
 Closing is the moment beer becomes stock. One step creates the [lot](#lots), posts the finished goods and uses the packaging materials. Packages cannot hold more than the barrels drawn or the batch had.
 
-Closing does not empty the tank. Any beer left stays there until it is transferred or the batch completes. A started run blocks any transfer that would empty its tank.
+Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record remaining loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
 
 **Cannot be undone:** a started run cannot be cancelled, only closed. Closed is final, and a run never reopens. Counts and materials can be corrected with a reason, but not once the lot has been sold, transferred, repacked or adjusted. The same applies after the batch completes, or once a filed period ends on or after the Packaged on date.

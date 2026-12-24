@@ -23,6 +23,11 @@ order that is below zero. Setting a standing allocation returns
 SKU below zero; a release never warns. These are soft warnings. The write still
 succeeds, because the brewery, not the API, decides whether to oversell.
 
+An order holds each SKU once. `create_order`, `update_draft_order`,
+`create_replenishment_order` and `adjust_order_lines` refuse `lines` that repeat a
+`skuId` with `invalid_input` and "Give each SKU one line". Combine the quantities
+into one line.
+
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line
 IDs to their `qty_ordered` values from the order you reviewed. Take each `id` and
 `qty_ordered` from the `lines` that `get_order` returns, with the IDs exactly as it
@@ -102,17 +107,38 @@ complete ship-to address. Automatic-tax companies require an explicit choice
 for taxable sales. On manual tax, omitting the choice uses the taxable
 customer's default QuickBooks code if configured. A successful push with
 `taxWarning` has already created the document. Review it before sending.
-After a setup rejection, correct the problem and use
-`newAttemptReason: "corrected"` with a new request ID. An uncertain push must instead reuse the
-original request; MGR checks the saved document before sending it again.
+
+If the invoice or credit memo still has `qbo_sync_status: "push_failed"` in the
+connected company, fix the rejection and use `newAttemptReason: "corrected"`
+with a new request ID. If changing companies reset the status to `pending`,
+bind the customer with
+[set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (admin or
+sales). Then an Admin maps the new company's items. Map
+[set_qbo_beer_sales_mapping](/docs/api/team#set_qbo_beer_sales_mapping) when the
+document has beer lines, [set_qbo_deposit_mapping](/docs/api/team#set_qbo_deposit_mapping)
+when it has keg deposit or refund lines, and
+[set_qbo_one_way_fee_mapping](/docs/api/team#set_qbo_one_way_fee_mapping) when
+it has one-way fee lines. Then omit `newAttemptReason` from both the tax preview
+and the new push. Use a fresh request ID for that push.
+
+An uncertain push must instead reuse the original request. MGR checks the
+saved document before sending it again. A pending attempt cannot be redirected
+to another company.
 
 `get_order_cogs` reads one order's cost and margin. Amounts are in cents.
 `cost_cents` is the frozen packaging-close cost of the lots shipped, less units
 returned. `revenue_cents` is the order-line price times units shipped less
 returned, so an order with `on_delivery` invoicing already has revenue. A
 shipped unit with no lot, or whose lot has no cost, counts in `uncosted_qty`. While
-`uncosted_qty` is above zero, or revenue is zero, `margin_pct` is `null`. An
-order that is not found answers 404 `not_found`.
+`uncosted_qty` is above zero, or revenue is zero, `margin_pct` is `null`.
+`has_sale_movements` reports whether sale-removal stock movements exist for the
+order. It stays `true` after every shipped unit is returned, even when cost and
+revenue are both zero. It is `false` for historical orders recorded without
+stock movements and orders that have not shipped. Zero monetary totals alone
+do not mean stock movements are missing: a real shipment may have a zero price,
+a frozen zero cost, or uncosted units. Taproom transfers are not sales and their
+order screen does not request or display sale cost and margin.
+An order that is not found answers 404 `not_found`.
 
 Order and invoice history queries support cursor or numbered paging; see [History paging](/docs/api#history-paging).
 
@@ -178,6 +204,8 @@ allocations. A shipped order cannot be cancelled.
 If a write times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
 retry as the original user with identical input and the same `requestId`. The
 [retry rules](/docs/api#idempotency) explain the other cases.
+
+`get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format. It is left out when the format has no volume yet. Its `eventSkus` array names the SKUs that an earlier order change mentioned but that no line holds now, so history can show their names. Each entry has `id`, `name`, `brands` (`name` and `alias`) and `formats` (`name`).
 
 {/* ops:orders */}
 
@@ -321,7 +349,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -763,7 +791,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -772,6 +800,7 @@ Ship a picked order (refused while any line has no picked count): movements + al
 | `carrier` | string | no |
 | `tracking` | string | no |
 | `invoiceTiming` | now or on_delivery | no |
+| `shippedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

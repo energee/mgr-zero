@@ -6,11 +6,19 @@ import { leaseSlackGrant, saveSlackGrant } from "@/lib/chat/jobs";
 import { readPublicEnv } from "@/lib/env/public";
 import { sha256 } from "@/lib/hash";
 
-/** Serializes refresh-token rotation through the service-only grant lease. */
-export async function slackAgentToken(breweryId: string): Promise<string> {
+export type SlackGrantConfig = { clientId: string; initialRefreshToken: string };
+
+/** Use the same client for configuration, OAuth refresh and the bearer identity check. */
+export function slackGrantConfig(): SlackGrantConfig | undefined {
   const clientId = process.env.SLACK_AGENT_CLIENT_ID?.trim();
   const initialRefreshToken = process.env.SLACK_AGENT_REFRESH_TOKEN?.trim();
-  if (!clientId || !initialRefreshToken) throw new Error("Slack agent OAuth grant is not configured");
+  if (clientId && initialRefreshToken) return { clientId, initialRefreshToken };
+}
+
+/** Serializes refresh-token rotation through the service-only grant lease. */
+export async function slackAgentToken(breweryId: string, config = slackGrantConfig()): Promise<string> {
+  if (!config) throw new Error("Slack agent OAuth grant is not configured");
+  const { clientId, initialRefreshToken } = config;
   const { supabaseUrl, supabasePublishableKey } = readPublicEnv();
   const seedHash = sha256(initialRefreshToken);
   const deadline = Date.now() + 5_000;

@@ -12,6 +12,7 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { RECORD_LINK, RecordTable } from "@/components/mgr/views/record-table";
@@ -50,7 +51,7 @@ export function FinishedGoodsView({
   // A reader who may do none of them gets a bare title, not an empty action row.
   // On a phone the buttons share lines instead of taking one each.
   const actions = createAction || countHref || addSkuHref
-    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{createAction}{countHref && E.btn("Record taproom count", "g", countHref)}{addSkuHref && E.btn("Add SKU in Catalog", "g", addSkuHref)}</div>
+    ? <div className="flex flex-wrap gap-2 max-md:[&>*]:w-auto max-md:[&>*]:flex-1">{createAction}{countHref && <Button variant="outline" size="sm" asChild><Link href={countHref}>Record taproom count</Link></Button>}{addSkuHref && <Button variant="outline" size="sm" asChild><Link href={addSkuHref}>Add SKU in Catalog</Link></Button>}</div>
     : undefined;
   return (
     <>
@@ -79,7 +80,7 @@ export function FinishedGoodsView({
         }))}
       />}
       {E.ttl("Movements")}
-      {movements.type && (movements.rows.length > 0 || movements.type.value !== "all") && <div className="md:max-w-xs"><ScopePick label="Type" value={movements.type.value} options={movements.type.options} /></div>}
+      {movements.type && (movements.rows.length > 0 || movements.type.value !== "all") && <div className="md:w-64"><ScopePick label="Type" value={movements.type.value} options={movements.type.options} /></div>}
       {movements.rows.length === 0 ? E.blank(filtered ? `No ${filtered.toLowerCase()} movements recorded` : "No movements recorded yet") : movements.rows.map((row, i) => {
         // A plain link, not E.act: the row itself opens nothing, so it must not look like a tap target.
         const when = <>{row.time}{row.ref && " · "}{row.ref?.href ? <Link href={row.ref.href} prefetch={rowLinkPrefetch(row.ref.href)} className={RECORD_LINK}>{row.ref.label}</Link> : row.ref?.label}</>;

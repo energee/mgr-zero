@@ -24,11 +24,11 @@ import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { MaterialView, ALPHA_KINDS, EXTRACT_KINDS } from "@/components/mgr/views/material";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { MATERIAL_CATEGORIES, type PackName } from "@/lib/mgr/enums";
+import { MATERIAL_CATEGORIES, UOMS, type PackName } from "@/lib/mgr/enums";
 import { fieldsForKind } from "@/lib/mgr/material-view";
 import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 export type Material = {
@@ -40,7 +40,6 @@ export type Material = {
 };
 type Option = { id: string; name: string };
 
-const UOMS = ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"];
 /** Add material's starting Base unit, Purchase unit and Lot-tracked; the kind fills only what still holds them. */
 const ADD_FIELDS = { unit: "lb", purchaseUnit: "lb", lotTracked: false };
 
@@ -96,7 +95,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
   };
   const priceError = optionalMoneyError(price, PRICE_DECIMALS);
   const ready = name.trim() && category && Number(factor) > 0 && !priceError;
-  const trigger = material ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm">Add material</Button>;
+  const trigger = material ? editTrigger(material.name) : <Button size="sm">Add material</Button>;
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={material ? "Edit material" : "Add material"} trigger={trigger}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">

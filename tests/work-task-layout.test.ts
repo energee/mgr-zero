@@ -28,7 +28,7 @@ describe("Work task layout (#1259)", () => {
   it.each(["Pick", "Replenishment"])("uses the sidebar heading, Work back link, and selected navigation on %s", (title) => {
     const workHrefs = workHrefsFor(["warehouse"]);
     const view = title === "Pick"
-      ? createElement(PickSheetView, { model: toPickSheetViewProps({ orders: [] }), backHref: "/work", workHrefs, filters: null })
+      ? createElement(PickSheetView, { model: toPickSheetViewProps({ orders: [] }, ["warehouse"]), backHref: "/work", workHrefs, filters: null })
       : createElement(ReplenishmentView, { model: replenishment, fromLocationId: "", qtys: {}, workHrefs });
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
@@ -49,12 +49,12 @@ describe("Work task layout (#1259)", () => {
     expect(toWorkViewProps({ rows: [] }).workChips).not.toContain("pick");
     expect(toWorkViewProps({ rows: [] }).workChips).not.toContain("replenishment");
     const html = renderToStaticMarkup(createElement(WorkList, {
-      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: Object.keys(workHrefsFor(["warehouse"])),
+      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: Object.keys(workHrefsFor(["warehouse"])),
     }));
     expect(html).toContain('href="/pick"');
     expect(html).toContain('href="/replenishment"');
     const sales = renderToStaticMarkup(createElement(WorkList, {
-      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: Object.keys(workHrefsFor(["sales"])),
+      rows: [], defaults: ["orders"], clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: Object.keys(workHrefsFor(["sales"])),
     }));
     expect(sales).not.toContain('href="/pick"');
     expect(sales).toContain('href="/replenishment"');
@@ -80,13 +80,19 @@ describe("Work task layout (#1259)", () => {
       { ...po, id: "po-2", poNumber: "PO-0002", label: `PO-0002 · ${supplierName}`, detail: "partially received · due Dec 13, 2026" },
       { ...po, id: "po-3", poNumber: "PO-0003", label: `PO-0003 · ${supplierName}`, detail: "sent · due Dec 20, 2026" },
       { kind: "orders", id: "order", orderId: "order", customerName: "Demo Juniper Bottle Shop", label: "ORD-0002", detail: "pick due · no ship date", href: "/orders/order/pick", verb: "Pick", tone: "info", dueAt: null },
-    ], ["orders", "POs"], { timeZone: "UTC", today: "2026-12-13" });
+    ], ["orders", "POs"], { timeZone: "UTC", now: new Date("2026-12-13T12:00:00Z") });
     expect(model.rows.map(row => row.title)).toEqual(["PO-0002", "PO-0003", "ORD-0002"]);
     expect(model.rows.every(row => !row.overdue)).toBe(true);
     const html = renderToStaticMarkup(createElement(QueueTable, { rows: model.rows }));
     expect(html).toMatch(/PO-0002[^]*?Demo Meadow Supply[^]*?partially received · due Dec 13, 2026/);
     expect(html).toMatch(/PO-0003[^]*?Demo Meadow Supply[^]*?sent · due Dec 20, 2026/);
     expect(html).toMatch(/ORD-0002[^]*?Demo Juniper Bottle Shop[^]*?pick due · no ship date/);
+  });
+
+  it("shows Overdue in the desktop table even when no row carries a state", () => {
+    const row = { key: "reading", title: "FV3", detail: "reading due", overdue: true };
+    const cells = renderToStaticMarkup(createElement(QueueTable, { rows: [row] })).split("<td").filter(cell => cell.includes("Overdue"));
+    expect(cells).toHaveLength(2); // the phone line and the desktop State cell
   });
 
   it("draws the Work rows as Today's dense queue table, one row per item with its verb (rows-like-today task 2)", () => {

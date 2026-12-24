@@ -209,13 +209,14 @@ export function canOpen(roles: readonly StaffRole[], path: string): boolean {
  * Exact matches keep a creation page's title from leaking into record pages. */
 const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/kegs/report": "Keg report",
-  "/kegs/history": "Keg history",
-  "/cellar/vessels/new": "New vessel",
+  "/kegs/history": "Keg event history",
+  "/cellar/vessels/new": "Add vessel",
   "/catalog/water-profiles": "Water profiles",
   "/catalog/brands/new": "New brand",
   "/recipes/new": "New recipe",
   "/orders/new": "New order",
   "/routes/new": "New route",
+  "/purchase-orders/new": "New PO",
   "/compliance/licenses": "Licenses",
   "/settings/accounting": "Accounting",
   "/settings/chat/preferences": "My notification preferences",

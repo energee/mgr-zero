@@ -16,6 +16,8 @@ Before calling a submission link missing, search the entire sample by field, com
 
 Verify each formatting claim against its own branch and active callers. A numeric value and a missing-value label can have different reachability. Do not make a numeric duplication verdict depend on proving an unrelated label path.
 
+For non-DUP claims, check whether the first two investigation citations actually demonstrate the faulty operation and its result. Cite both in direct verdict evidence only when they do. Cite your independent proof separately. Do not echo context lines just to obtain a match.
+
 For a rejection, first establish the allowed domain from source. Rejecting a supported operation is different from letting an invalid edit reach a later constraint. Trace the actual stored value and the transaction outcome before claiming bad data persisted.
 
 For an edit, substitute the stored and proposed values separately into each guard. Check a legal edit against both the claimed failing state and a neighboring state where it can succeed. A counterexample refutes only claims that include its state. Check a documented API result directly even if a screen only displays a derived value.
@@ -35,6 +37,8 @@ For matching lists or reads, name the single change that would require two edits
 Before choosing P2 over P1, distinguish prevention from recovery. A final check that stops acceptance can prevent a broken promise. Cancellation or manual repair after acceptance cannot. A preview, estimate or tentative request is not a binding promise. Do not infer a breach from a hypothetical downstream decision. Missing proof lowers confidence; it does not turn a possible severe defect into a verified minor one.
 
 Confidence: C0 disproven/no support; C1 plausible hypothesis; C2 incomplete or materially uncertain; C3 independently source-proven with a concrete failed refutation; C4 mechanically reproduced. This source-only pass cannot establish C4. The deterministic gate caps all ratings at C3, uncertain at C2, and refuted at C0. Confirm only when independent source proof and concrete refutation evidence support the claim. Confirmed/refuted verdicts require nonempty independent evidence covering every affected path and nonempty refutation evidence; uncertain may have empty evidence arrays. Match the verdict to the refutation outcome exactly.
+
+Before submitting each confirmed **or refuted** verdict, compare that finding's `paths` with the files in its own `verdict.evidence`. Cite at least one independently read line from each affected file there. A line only in `refutation.evidence`, another verdict or the investigation does not count. If a file is missing, read it and check the claim there. If you still cannot establish the evidence, use `uncertain` with `inconclusive` rather than guessing.
 
 C3 also requires at least one independently checked evidence location (in verification evidence or refutation evidence) distinct from all primary investigation evidence locations. Repeating only the primary quotes cannot establish C3, regardless of the model rating.
  

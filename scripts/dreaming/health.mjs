@@ -44,6 +44,7 @@ function quality(run) {
   if (!stats && !coverage) return [];
   if (stats) {
     lines.push('', `Blind agreement measures shared discovery, not matching classifications. Conflicts: **${count(stats.contradictory)}**. Conflicting reviews cannot earn filing credit.`);
+    if (stats.evidenceOnly) lines.push(`Evidence-only matches: **${count(stats.evidenceOnly)}**. Each counts once for agreement, but the reports stay separate and earn no filing credit.`);
     const repeat = stats.repeatability;
     if (repeat?.comparable) lines.push(`Compared with the last matching scope: **${count(repeat.added)} new**, **${count(repeat.missing)} missing**, **${count(repeat.changed)} changed assessments**.`);
     if (stats.historyLimited) lines.push('Comparison history limit exceeded. Confirmation streaks are unavailable.');
@@ -76,7 +77,8 @@ function findings(run, state, active) {
     `<details><summary>Outstanding across all audits (${active.length})</summary>`, '');
   if (!active.length) lines.push('No outstanding public findings.');
   for (const row of active.toSorted(bySeverity).slice(0, 40)) {
-    lines.push(`- **${row.severity}** ${row.rule} · ${row.concept.replaceAll('-', ' ')} · ${row.issue ? `#${row.issue}` : 'not filed'} · since ${row.firstSeen}`);
+    const tracking = row.issue ? `#${row.issue}${row.status === 'closed' ? ' · closed, awaiting verification' : ''}` : 'not filed';
+    lines.push(`- **${row.severity}** ${row.rule} · ${row.concept.replaceAll('-', ' ')} · ${tracking} · since ${row.firstSeen}`);
   }
   if (active.length > 40) lines.push(`Plus ${active.length - 40} more in the metrics branch.`);
   return [...lines, '', '</details>', ''];
@@ -144,8 +146,8 @@ function recentAudits(base, recent, recalculated = []) {
     const alerts = run.alerts ? Object.values(run.alerts).reduce((sum, n) => sum + count(n), 0) : '—';
     const link = runLink(base, run.run, `${run.date} · ${run.run}`);
     const correction = recalculated.find(row => row.run === run.run);
-    const total = correction ? count(correction.total) : run.findings.length;
     const stats = correction ?? run.stats;
+    const total = stats?.total == null ? run.findings.length : count(stats.total);
     const leads = run.leads ? [run.leads.duplicates, run.leads.conflicts, run.leads.recentFixes].map(count).join(' / ') : '—';
     lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} | ${leads} |`);
   }
@@ -189,7 +191,7 @@ export function health(options) {
         || (row.issue != null && (!Number.isSafeInteger(row.issue) || row.issue < 1))) throw new Error('Invalid finding metadata');
   }
   const issues = new Map(state.records.filter(r => r.issue).map(r => [r.issue, r.status]));
-  const reopened = new Set(previous?.records.filter(r => r.issue && r.status === 'closed' && issues.get(r.issue) === 'reported').map(r => r.issue));
+  const reopened = new Set(previous?.records.filter(r => r.issue && (r.status === 'closed' || r.resolution) && issues.get(r.issue) === 'reported').map(r => r.issue));
   if (returned.length) lines.push(`> [!WARNING]\n> Recheck resolved findings seen again: ${returned.slice(0, 40).map(row => `#${row.issue}`).join(', ')}.`, '');
   const regressed = [...issues].filter(([, status]) => status === 'regressed').map(([id]) => `#${id}`);
   if (regressed.length) lines.push(`> [!WARNING]\n> Marked regressed: ${regressed.slice(0, 40).join(', ')}`, '');
@@ -202,6 +204,21 @@ export function health(options) {
     const reports = count(run.observations?.[level] ?? grouped);
     const privateCount = reports > grouped ? `${grouped} (${reports} reports)` : grouped;
     lines.push(`| ${labels[i]} · ${level} | ${total} | ${trend(total, weekly, level)} | ${trend(total, monthly, level)} | ${privateCount} |`);
+  }
+  const fixed = state.records.filter(r => r.status === 'resolved' && r.resolution).toSorted(bySeverity);
+  if (fixed.length) {
+    const prs = new Set(fixed.flatMap(r => r.resolution.prs));
+    lines.push('', `<details><summary>Verified resolutions: ${fixed.length} findings across ${prs.size} merged PRs</summary>`, '');
+    for (const row of fixed.slice(0, 40)) {
+      const { prs, date, head } = row.resolution;
+      if (!validDate(date) || !/^[a-f0-9]{40}$/.test(head) || !prs.every(n => Number.isSafeInteger(n) && n > 0)) {
+        throw new Error('Invalid resolution evidence');
+      }
+      const links = prs.map(n => `[#${n}](${base}/pull/${n})`).join(', ');
+      lines.push(`- **${row.severity}** ${row.concept.replaceAll('-', ' ')}${row.issue ? ` · #${row.issue}` : ''} · ${links} · [checked ${date}](${base}/commit/${head})`);
+    }
+    if (fixed.length > 40) lines.push(`Plus ${fixed.length - 40} more in the metrics branch.`);
+    lines.push('', '</details>');
   }
   const decisions = [...issues.values()];
   const resolved = decisions.filter(status => status === 'resolved').length;
