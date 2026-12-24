@@ -263,14 +263,19 @@ it("leaves the materials alone when adding a package is refused", async () => {
 it("asks for a count instead of closing when a package was added since the form opened", async () => {
   const saved = [...hazyCloseFields.outputs.map(row => ({ sku_id: row.id })), { sku_id: "extra" }];
   closeRun().props.onField("lotCode", "LOT");
-  // A package with no materials leaves the plan revision as it was, so only the packages show the change.
-  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: saved });
+  // The revision stays the same here, as it does for a package with no materials, so the packages alone show the change.
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  vi.mocked(command).mockResolvedValueOnce({ ...hazyCloseFields.plan, planned: [...hazyCloseFields.plan.planned, tray] }).mockResolvedValueOnce({ outputs: saved });
   closeRun().props.onSubmit();
   await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledOnce());
   expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("packages on this run changed"));
+  expect(closeRun().props.model.actuals.at(-1)).toMatchObject({ materialId: "tray", used: "" });
   expect(action.run).not.toHaveBeenCalled();
+});
 
-  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: saved.slice(0, -1) });
+it("closes when the run's packages are the ones the form shows", async () => {
+  closeRun().props.onField("lotCode", "LOT");
+  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
   closeRun().props.onSubmit();
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({ runId: "run" })));
 });
@@ -282,4 +287,14 @@ it("says the material plan changed when adding a package brings in new amounts f
   action.run.mockResolvedValueOnce(true);
   await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
   expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material plan changed"));
+});
+
+it("starts a package saved at 0 planned with no count and no material use, so a reopened form still asks for both", () => {
+  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  const { model } = closeRun({
+    outputs: [{ id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }],
+    initialPlan: { ...hazyCloseFields.plan, planned: [cap], sources: [] },
+  }).props;
+  expect(model.outputs[0].qty).toBe("");
+  expect(model.actuals).toMatchObject([{ materialId: "cap", used: "" }]);
 });

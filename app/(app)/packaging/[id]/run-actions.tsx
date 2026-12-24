@@ -51,7 +51,8 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: row.qty_planned, bblPerUnit: row.bbl_per_unit ?? undefined })));
   // close_packaging_run records the draw to three decimals.
   const [fields, setFields] = useState({ bblDrawn: draw === undefined ? "" : String(Number(draw.toFixed(3))), lotCode: "", packagedOn: today, bestBy: "", ...finishedGoodsStart(locations, bins) });
-  const [quantities, setQuantities] = useState(Object.fromEntries(outputs.map(row => [row.sku_id, String(row.qty_planned)])));
+  // A package planned at 0 was added after the start, so its count starts blank rather than as a 0 nobody counted.
+  const [quantities, setQuantities] = useState(Object.fromEntries(outputs.map(row => [row.sku_id, row.qty_planned ? String(row.qty_planned) : ""])));
   const [plan, setPlan] = useState(initialPlan);
   const [actuals, setActuals] = useState(() => suggestedPackagingActuals(initialPlan));
   const { busy, blocked, pending, error, setError, run } = useCommandAction(runId);
@@ -59,9 +60,14 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const inFlight = useRef(false);
   const retry = pending?.name === "close_packaging_run" && !busy;
   const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id] ?? "", planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
+  /** Show a re-read plan. Its new materials join the rows already being filled in. */
+  function showPlan(current: PackagingClosePlan) {
+    setPlan(current);
+    setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })]);
+  }
   /** Save an unplanned package at 0 planned. update_packaging_run replaces every output, so the saved ones are read
-   *  again and sent back with it. The new plan's materials join the ones already being filled in, with Used blank. At 0 planned it adds
-   *  no amounts, so a different amount for a material already listed means the plan changed since the page loaded. */
+   *  again and sent back with it. 0 planned adds no amounts, so a different amount for a material already listed means
+   *  the plan changed since the page loaded. */
   async function addPackage(skuId: string) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -71,9 +77,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       const planned = saved.outputs.filter(row => row.sku_id !== skuId).map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned }));
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
-      setPlan(current);
-      setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })
-        .map(row => ({ ...row, used: "" }))]);
+      showPlan(current);
       if (plan.planned.some(row => current.planned.find(next => next.materialId === row.materialId)?.qty !== row.qty)) setError(PLAN_CHANGED);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");
@@ -94,7 +98,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
         command(breweryId, "get_packaging_close_plan", { runId }, undefined, context),
         command(breweryId, "get_packaging_run", { runId }, undefined, context),
       ]) as [PackagingClosePlan, { outputs: Output[] }];
-      setPlan(current);
+      showPlan(current);
       if (saved.outputs.length !== outputs.length || saved.outputs.some(row => !outputs.some(shown => shown.sku_id === row.sku_id))) {
         router.refresh();
         setError("The packages on this run changed. Check the counts and material actuals, then close again.");

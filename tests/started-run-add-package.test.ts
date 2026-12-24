@@ -37,10 +37,12 @@ it("closes a started run with a package added after the start", async () => {
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   const plan = await runCommand("get_packaging_close_plan", { runId: run.id }, ctx) as PackagingClosePlan;
   expect(plan.planned).toMatchObject([{ materialId: carrier, qty: 0 }]);
+  const actuals = suggestedPackagingActuals(plan);
+  expect(actuals).toMatchObject([{ materialId: carrier, used: "" }]);
   await runCommand("close_packaging_run", {
     runId: run.id, bblDrawn: 1.2, outputs: [{ skuId: planned.skuId, qtyActual: 100 }, { skuId: extra.id, qtyActual: 20 }],
     lotCode: "ADDED-1", packagedOn: "2026-09-03", locationId: location.id, binId: location.binId,
-    planRevision: plan.revision, actuals: packagingActualPayload(zeroRowsAt(suggestedPackagingActuals(plan), location.id, location.binId)),
+    planRevision: plan.revision, actuals: packagingActualPayload(zeroRowsAt(actuals.map(row => ({ ...row, used: "0" })), location.id, location.binId)),
   }, ctx);
   expect(sql(`select sku_id, trim_scale(qty) from lot_on_hand where brewery_id='${ctx.breweryId}' order by qty desc`, true)).toEqual([`${planned.skuId}|100`, `${extra.id}|20`]);
   expect(sql(`select count(*) from material_movements where brewery_id='${ctx.breweryId}'`, true)).toEqual(["0"]);

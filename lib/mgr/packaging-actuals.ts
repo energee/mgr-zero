@@ -101,16 +101,18 @@ export function packagingCorrectionReason(reason: string, rows: PackagingActualD
   ]);
 }
 
-/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. */
+/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. A material planned at 0 belongs to a package
+ *  added to a started run, so nothing is known about its use and Used starts blank. */
 export function suggestedPackagingActuals(plan: Pick<PackagingClosePlan, "planned" | "sources">): PackagingActualDraft[] {
   return plan.planned.flatMap(material => {
+    const startingUse = (ticks: number) => material.qty === 0 ? "" : String(fromTicks(ticks));
     let remaining = toTicks(material.qty);
     const sources = plan.sources.filter(source => source.materialId === material.materialId);
-    if (!sources.length) return [{ key: material.materialId, materialId: material.materialId, locationId: "", binId: "", lotId: null, used: String(fromTicks(remaining)), loss: "0", unused: "0" }];
+    if (!sources.length) return [{ key: material.materialId, materialId: material.materialId, locationId: "", binId: "", lotId: null, used: startingUse(remaining), loss: "0", unused: "0" }];
     const rows: PackagingActualDraft[] = [];
     for (const [index, source] of sources.entries()) {
       const used = index === sources.length - 1 ? remaining : Math.min(remaining, toTicks(source.qty));
-      rows.push({ key: `${material.materialId}-${index}`, materialId: material.materialId, locationId: source.locationId, binId: source.binId, lotId: source.lotId, used: String(fromTicks(used)), loss: "0", unused: "0" });
+      rows.push({ key: `${material.materialId}-${index}`, materialId: material.materialId, locationId: source.locationId, binId: source.binId, lotId: source.lotId, used: startingUse(used), loss: "0", unused: "0" });
       remaining -= used;
       if (remaining <= 0) break;
     }
