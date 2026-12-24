@@ -553,7 +553,8 @@ variance; a shortage split across lots is one line per lot). idx `(count_id)`, `
 - `material_last_cost` — latest receipt `unit_cost_cents` per material.
 - `contract_balances` — committed − ordered against the contract.
 - `material_requirements` — union of planned batch needs (recipe × `planned_bbl`, for
-  batches with `brewed_on is null`) and planned packaging needs (`packaging_run_outputs.
+  batches with `brewed_on is null`), the brew-day ingredients of turns with ingredients
+  pending (recipe × that turn's `initial_bbl`), and planned packaging needs (`packaging_run_outputs.
   qty_planned × sku_bom`, for runs with `closed_at is null`); `short = required − on_hand
   − on_order`.
 
