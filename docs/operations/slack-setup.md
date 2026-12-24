@@ -281,7 +281,8 @@ A request is answered when MGR confirms a reply or a check mark on that
 message or a later one in the thread. An eyes reaction is not an answer.
 Handling the message with `mark_slack_message_handled` also clears it. So does
 changing the channel, disconnecting the bot, or turning off **Automatic Claude
-agent** before the run's 3 minutes are up.
+agent** while the request is still waiting to be sent or before its run's 3
+minutes are up.
 
 **Settings → Chat settings** lists the threads for 7 days. The job,
 `POST /api/chat/jobs/slack-agent`, answers 503 with the number of `unanswered`
