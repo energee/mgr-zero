@@ -668,7 +668,7 @@ const materialCountInput = z.object({
 });
 
 defineQuery({
-  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count",
+  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile",
   input: materialCountInput, roles: [...PURCHASING],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_material_count_preview", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId,
