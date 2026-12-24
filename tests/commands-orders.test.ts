@@ -1,6 +1,6 @@
 // tests/commands-orders.test.ts — registry wiring for order commands: roles, validation, rpc passthrough.
 import { describe, it, expect, beforeAll } from "vitest";
-import { orderLineBaseline, admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, priceSku, sql } from "./helpers"
+import { allowFractionalOrders, orderLineBaseline, admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, priceSku, sql } from "./helpers"
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -9,6 +9,7 @@ let customerId: string, shipToId: string, whId: string, skuId: string;
 
 beforeAll(async () => {
   b = await makeBrewery();
+  allowFractionalOrders(b.id);
   adminCtx = await makeStaffCtx(b.id, "admin");
   brewerCtx = await makeStaffCtx(b.id, "brewer");
   whId = (await seedLocation(b.id)).id;

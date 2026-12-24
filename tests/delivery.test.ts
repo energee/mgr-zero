@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConfirmDeliveryView } from "@/components/mgr/views/confirm-delivery";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
-import { DB, admin, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, priceSku, sql } from "./helpers";
+import { DB, admin, allowFractionalOrders, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, priceSku, sql } from "./helpers";
 import { runCommand, type StaffRole } from "@/lib/commands/registry";
 import type { TodayItem } from "@/lib/commands/today";
 import type { WorkRow } from "@/lib/commands/landings";
@@ -22,6 +22,7 @@ let exportCustomerId: string;
 
 beforeAll(async () => {
   b = await makeBrewery();
+  allowFractionalOrders(b.id);
   adminCtx = await makeStaffCtx(b.id, "admin");
   ({ id: whId, binId: whBinId } = await seedLocation(b.id));
   ({ id: storageId, binId: storageBinId } = await seedLocation(b.id, { name: "Storage", uses: ["storage"] }));
@@ -938,6 +939,21 @@ describe("list_routes status", () => {
     expect((await listed({ status: "open" })).anyReturned).toBe(true);
     expect((await listed({ status: "returned" })).routes.map((r) => r.name)).toEqual(["Newer", "Older"]);
   });
+
+  it("never offers a completed taproom replenishment as a stop: its beer is already in the taproom", async () => {
+    const own = await makeBrewery();
+    const ctx = await makeStaffCtx(own.id, "warehouse");
+    const from = await seedLocation(own.id);
+    const to = await seedLocation(own.id, { name: "Taproom" });
+    const { saleChannelId } = await seedCustomer(own.id);
+    const { data: order, error } = await admin.from("orders").insert({
+      brewery_id: own.id, kind: "taproom_transfer", status: "shipped", from_location_id: from.id, to_location_id: to.id, sale_channel_id: saleChannelId, created_by: ctx.userId,
+    }).select("id").single();
+    expect(error).toBeNull();
+    const shipment = await admin.from("shipments").insert({ brewery_id: own.id, order_id: order!.id, created_by: ctx.userId });
+    expect(shipment.error).toBeNull();
+    expect(await runCommand("list_routes", {}, ctx)).toMatchObject({ unassigned: [] });
+  });
 });
 
 // #473: list_routes read every shipment and delivery of the brewery in one
@@ -1015,4 +1031,29 @@ describe("get_delivery_stop earlier signers", () => {
     const detail = await runCommand("get_delivery_stop", { deliveryId: open }, ctx) as { signers: string[] };
     expect(detail.signers).toEqual(["Dana", "Chris"]);
   });
+});
+
+it("lists beer shipped Invoice on delivery with no invoice and no stop, until it is routed", async () => {
+  const [sales, warehouse, brewer] = await Promise.all([makeStaffCtx(b.id, "sales"), makeStaffCtx(b.id, "warehouse"), makeStaffCtx(b.id, "brewer")]);
+  const [waiting, invoiced] = [await shipment(1, "on_delivery"), await shipment(1)];
+  const { data: orders } = await admin.from("shipments").select("id, order_id").in("id", [waiting, invoiced]);
+  const orderOf = (id: string) => orders!.find(row => row.id === id)!.order_id as string;
+  const rows = async (ctx: typeof adminCtx) => (await runCommand("get_today", {}, ctx) as TodayItem[])
+    .filter(item => item.reason === "shipped_not_invoiced" && [orderOf(waiting), orderOf(invoiced)].includes(item.subjectId));
+
+  for (const ctx of [adminCtx, warehouse]) {
+    expect(await rows(ctx)).toEqual([expect.objectContaining({
+      subjectType: "order", subjectId: orderOf(waiting), href: `/routes/new?add=${waiting}`, dueAt: null, customerName: "Bar",
+      safeLabel: expect.stringMatching(/^ORD-\d{4}$/), detail: expect.stringMatching(/^shipped, not invoiced · shipped \w{3} \d+, \d{4} · no route yet$/),
+      recipientRoles: ["admin", "sales", "warehouse"],
+    })]);
+  }
+  // Sales cannot plan a route, so their row opens the order.
+  expect((await rows(sales)).map(item => item.href)).toEqual([`/orders/${orderOf(waiting)}`]);
+  expect(await rows(brewer)).toEqual([]);
+  expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ kind: "orders", orderId: orderOf(waiting), verb: "View order" }));
+  expect(sql(`select count(*) from public.scan_chat_today_candidates('${b.id}', now()) where reason = 'shipped_not_invoiced'`)).toEqual(["0"]);
+
+  await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, adminCtx);
+  expect(await rows(adminCtx)).toEqual([]);
 });

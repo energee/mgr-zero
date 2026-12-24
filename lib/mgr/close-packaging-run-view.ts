@@ -46,7 +46,7 @@ export function packagingCloseReason(model: PackagingCloseFieldsModel): string |
   return submitReason([
     ...(isNumber(model.bblDrawn) && isPositive(model.bblDrawn) ? [] : ["barrels drawn above zero"]),
     ...(model.outputs.every(row => row.qty.trim()) ? [] : ["an actual count for every output"]),
-    ...(model.outputs.some(row => packageQtyError(row.qty, row.whole)) ? ["valid actual counts (whole numbers for kegs)"] : []),
+    ...(model.outputs.some(row => packageQtyError(row.qty, row.whole)) ? ["valid actual counts (whole numbers for kegs, at most two decimal places for the rest)"] : []),
     ...(model.lotCode.trim() ? [] : ["a lot code"]),
     ...(model.packagedOn ? [] : ["a packaged-on date"]),
     ...(model.locationId ? [] : ["a finished goods location"]),

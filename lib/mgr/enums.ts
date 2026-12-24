@@ -42,6 +42,8 @@ export const REFUSAL_REASONS = ["customer_refused", "damaged", "wrong_item", "ot
 // docs/plans/portal-release-windows.md). other needs a note; a submitted
 // (pre-order) change takes free text instead. Operators read sentenceCase.
 export const ORDER_CHANGE_REASONS = ["short", "damaged", "customer_request", "brewery_error", "other"] as const;
+/** What list_order_changes filters by: the reasons above, and a short pick, which staff never choose as a reason. */
+export const ORDER_CHANGE_FILTERS = [...ORDER_CHANGE_REASONS, "short_pick"] as const;
 export type OrderChangeReason = (typeof ORDER_CHANGE_REASONS)[number];
 
 // The process spec (recipe-builder spec D2, D6, D7), from lib/commands/production.ts:
