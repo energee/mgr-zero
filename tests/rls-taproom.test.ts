@@ -571,7 +571,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     chat_fanout_deliveries: [B,now,f.occurrence.id], scan_chat_notification_occurrences: [B,now], lease_chat_deliveries: [1,60,now], chat_take_lease: [delivery,now],
     complete_chat_delivery: [delivery,now,"fixture-conversation","fixture-message"], retry_chat_delivery: [delivery,now,now,"network"], suppress_chat_delivery: [delivery,now,"suppressed","fixture"],
     record_chat_callback_receipt: ["slack",B,R(),"action",f.taproom.id,"fixture-hash"], chat_assert_job: [], list_chat_scan_targets: [],
-    enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"],
+    enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"], reserve_slack_outcome: [R(),"Done"],
     prepare_slack_proposal: [B,f.taproom.id,"client",R(),null,"create_bin",["warehouse"]],
     claim_slack_run: [B,null], claim_slack_routine: [B,null], record_slack_run: [R(),{},null], lease_slack_grant: [B,"hash"], save_slack_grant: [B,R(),"a","r",3600],
     claim_chat_callback_receipts: [1,now], complete_chat_callback_receipt: [callback,"ignored",null], get_chat_home_items: [I,f.taproom.id], get_chat_delivery_context: [delivery,now],

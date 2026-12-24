@@ -95,6 +95,13 @@ describe("atomic inventory movement previews", () => {
         correction: "reverse_inventory_movement",
       }),
     ]);
+    // A hand-entered removal is corrected the same way.
+    await runCommand("record_movement", { ...proposal.input, qty: 1 }, ctx);
+    const sample = await ctx.db.rpc("preview_inventory_movement", {
+      p_brewery: breweryId, p_sku: skuId, p_location: locationId, p_bin: binId, p_qty: -1, p_type: "sample",
+      p_sale_channel: null, p_dest_state: "PA", p_note: null, p_lot: null, p_conversation: chat.id,
+    });
+    expect(sample.data).toMatchObject({ effects: [{ type: "sample", correction: "reverse_inventory_movement" }] });
 
     await admin.from("formats").update({ name: "Renamed case" }).eq("id", formatId);
     const staleMetadata = await ctx.db.rpc("record_inventory_movement", {

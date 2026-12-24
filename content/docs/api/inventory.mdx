@@ -3,7 +3,7 @@ title: "Inventory & locations"
 description: "Stock on hand, available-to-promise, movements, bins, locations and transfers between them."
 ---
 
-`reverse_inventory_movement` accepts only standalone adjustments and losses. Its required note and selected movement form the retry identity; it appends an exact linked opposite with frozen package class and volume in the original bin and lot. Insufficient stock prevents removing a positive adjustment. Count/depletion and compound correction owners remain unchanged. Completed retries return the original result; changed inputs conflict. Corrections post in their own period and never rewrite filed snapshots.
+`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, not by a document or a taproom count. Its required note and selected movement form the retry identity; it appends an exact linked opposite with frozen package class and volume in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. Completed retries return the original result; changed inputs conflict. Corrections post in their own period and never rewrite filed snapshots.
 
 `record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity.
 
@@ -418,7 +418,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Reverse one standalone adjustment or loss with an exact linked opposite entry; compound movements and counts keep their correction owner
+Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner
 
 | Field | Type | Required |
 | --- | --- | --- |

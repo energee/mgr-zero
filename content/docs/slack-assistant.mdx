@@ -16,7 +16,7 @@ For real work, give the item, location and change you want. Keep each request in
 - “Rename the Dry bin at the taproom to Back bar.”
 - “We broke two cases of House Lager, 16 oz cans, in the Cold bin at North. Please record the loss.”
 
-MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed or logged, to say where to do something in MGR, to answer a question about a batch, a tank or a packaging run, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead.
+MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed or logged, to say what was decided, to say where to do something in MGR, to answer a question about a batch, a tank or a packaging run, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead.
 
 ## Ask how to do something [#how-to]
 
@@ -49,7 +49,7 @@ MGR writes its own short summary of the request. It leaves out names, amounts an
 
 ## Ask for several changes [#several-changes]
 
-MGR proposes one change at a time and says what’s next, such as **“I proposed starting Pils from BT2. Its counts are next, then Stout. It needs approval in MGR.”** Reply in the thread when you’re ready for the next one.
+MGR proposes one change at a time and says what’s next, such as **“I proposed starting Pils from BT2; next, its counts, then Stout. It needs approval in MGR.”** Reply in the thread when you’re ready for the next one.
 
 ## Correct or cancel a request [#corrections]
 
@@ -62,6 +62,14 @@ If MGR asks “Which warehouse?”, reply in the same thread. Send corrections a
 ## Who gets the proposal? [#approval]
 
 Check **Today → Changes to approve** or **Me → Agents → Changes to approve** in MGR. Choose **View Slack thread** to compare the proposal with the request. **Approve** runs the change under your MGR account. **Decline** rejects it. Pending proposals expire after 24 hours.
+
+MGR then tells the thread what you decided, in the words it used to propose the change. It leaves out any next steps:
+
+- **“Done: adding West as a warehouse.”** The change is saved. If you edited it first, the reply starts **“Done, with changes made in MGR”**. Open MGR for the final values.
+- **“Declined: adding West as a warehouse.”** Nothing changed.
+- **“Didn’t go through: adding West as a warehouse.”** You approved it, but MGR couldn’t save it. The proposal in MGR shows why.
+
+MGR posts nothing when a proposal expires, when **Bot replies and reactions** is off, or when it can’t confirm that the change was saved.
 
 You get the proposal when your Slack account is linked, your MGR role allows the change, and you’re the only person who posted in the thread. MGR must have received the original message, not just a later reply. Earlier replies still count, even after MGR handled them.
 
