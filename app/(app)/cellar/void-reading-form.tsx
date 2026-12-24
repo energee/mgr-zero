@@ -15,7 +15,7 @@ import { formatVesselReading, type VesselReading } from "@/lib/mgr/vessel-detail
 
 const MODES = ["Fix the values", "Void only"];
 
-/** `canReadAgain` is false once the reading's tank stopped holding the beer: a void with no right values is then final. */
+/** `canReadAgain` is false once the reading's tank stopped holding the beer, or when it names no tank: a void alone is then final here. */
 export function VoidReadingForm({ reading, takenAt, unit, canReadAgain }: { reading: VesselReading; takenAt: string; unit: GravityUnit; canReadAgain: boolean }) {
   const { v, set, reset } = useFields({ ...correctionValues(reading, unit), reason: "", mode: MODES[0] });
   const fixing = v.mode === MODES[0];
@@ -38,7 +38,7 @@ export function VoidReadingForm({ reading, takenAt, unit, canReadAgain }: { read
       </fieldset>
       {fixing ? E.polite("The new values take this reading's time and tank. The original stays in the log, marked voided.")
         : canReadAgain ? E.polite("The reading stays in the log, marked voided. No figure or reminder uses it.")
-        : E.note("This tank no longer holds the beer, so the reading cannot be recorded again. If only the values are wrong, use Fix the values.")}
+        : E.note("This reading cannot be added again. If only the values are wrong, use Fix the values.")}
       <CommandFormMessage error={form.error} />
       <CommandFormFooter>{E.submit(fixing ? "Save correction" : "Void reading", { variant: fixing ? undefined : "destructive", submitting: form.submitting, busy: "Saving…", reason })}</CommandFormFooter>
     </form>

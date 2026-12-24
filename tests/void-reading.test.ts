@@ -3,7 +3,7 @@
 // and stays in the log with its reason. A replacement keeps the original time and
 // tank, which is the only way to fix a completed batch: it takes no new readings.
 import { beforeAll, describe, expect, it } from "vitest";
-import { makeBrewery, makeStaffCtx, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, sql } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -84,6 +84,28 @@ describe("void_fermentation_reading", () => {
     expect(open.active_occupancies[0]).toMatchObject({ current_gravity: { gravity_plato: 14 }, latest_reading: { gravity_plato: 14 } });
     expect(Date.parse(before) - Date.parse(await due())).toBe(2 * 24 * 60 * 60 * 1000);
     expect(weight()).toBeLessThan(heavy);
+  });
+
+  it("sends the Slack reminder again when the void makes the tank overdue again", async () => {
+    const id = breweryId.slice(0, 8);
+    const inst = await ins("chat_installations", { brewery_id: breweryId, provider: "slack", external_installation_id: `T-${id}`, display_label: "Demo", state: "active", installer_user_id: owner.userId, token_store_key: `slack:installation:T-${id}` });
+    await ins("chat_user_links", { brewery_id: breweryId, installation_id: inst.id, provider: "slack", external_user_id: `U-${id}`, user_id: brewer.userId, state: "active", linked_at: new Date().toISOString() });
+    await ins("notification_destinations", { brewery_id: breweryId, installation_id: inst.id, kind: "personal", external_destination_id: `D-${id}`, user_id: brewer.userId, privacy_class: "direct" });
+    const { occupancyId } = await brew();
+    await read(occupancyId, "2026-10-02T12:00:00Z", { gravityPlato: 14 });
+    // One scan, then each reminder this tank has had: its state and how many Slack messages it queued.
+    const scan = async () => {
+      expect((await admin.rpc("scan_chat_notification_occurrences", { p_brewery: breweryId, p_now: "2026-10-05T12:00:00Z" })).error).toBeNull();
+      const { data } = await admin.from("notification_occurrences").select("state, notification_deliveries(id)")
+        .eq("brewery_id", breweryId).eq("subject_id", occupancyId).order("created_at").throwOnError();
+      return data.map(reminder => [reminder.state, reminder.notification_deliveries.length]);
+    };
+    expect(await scan()).toEqual([["active", 1]]);
+    const wrongTank = await read(occupancyId, "2026-10-05T11:00:00Z", { gravityPlato: 9 });
+    expect(await scan()).toEqual([["resolved", 1]]);
+    await correct({ readingId: wrongTank });
+    expect(await scan()).toEqual([["resolved", 1], ["active", 1]]);
+    expect(await scan()).toEqual([["resolved", 1], ["active", 1]]);
   });
 
   it("stops it from blocking a backdated transfer", async () => {

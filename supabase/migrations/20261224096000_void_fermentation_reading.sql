@@ -58,6 +58,18 @@ begin
   values (v_row.id, v_row.brewery_id, v_row.batch_id, v_row.occupancy_id, v_row.at, v_row.temp_f, v_row.ph,
     v_row.gravity_plato, v_row.note, v_row.created_by, btrim(p_reason), v_actor);
 
+  -- An overdue reminder's key names the newest reading, and a key is only ever sent once.
+  -- With this reading gone, the key it had resolved can come back. Rename the tank's
+  -- resolved keys, so the next chat scan sends that reminder again.
+  with retired as (
+    update public.notification_occurrences set semantic_key = semantic_key || ':void:' || p_request_id
+      where brewery_id = p_brewery and reason = 'fermentation_reading_overdue' and state = 'resolved'
+        and subject_id = v_row.occupancy_id::text
+        and semantic_key = reason || ':' || subject_id || ':' || source_version
+      returning id)
+  update public.notification_deliveries d set semantic_key = d.semantic_key || ':void:' || p_request_id
+    from retired where d.occurrence_id = retired.id;
+
   if num_nonnulls(p_temp_f, p_gravity_plato, p_ph) > 0 then
     insert into public.fermentation_readings (brewery_id, batch_id, occupancy_id, at, temp_f, gravity_plato, ph, note, created_by)
     values (p_brewery, v_row.batch_id, v_row.occupancy_id, v_row.at, p_temp_f, p_gravity_plato, p_ph, p_note, v_actor)

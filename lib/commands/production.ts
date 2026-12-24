@@ -1166,7 +1166,7 @@ defineCommand({
 defineCommand({
   name: "void_fermentation_reading",
   description: "Void a mistyped or misplaced fermentation reading with a reason, on an open or a completed batch. Every gravity, ABV and attenuation figure, reading-overdue reminder and backdating check stops using it; the log keeps it marked voided. With replacement, its temperature, gravity, pH and note are recorded in its place at the same time and tank; a value left out is blank, not copied. Returns readingId and replacementId (null with no replacement)",
-  compensation: "Cannot be undone. On an open tank, record the reading again; on a completed batch, a voided reading with no replacement cannot be put back.",
+  compensation: "Cannot be undone. Record the reading again while its tank holds the beer, or by batchId on a batch that was never in a tank; any other completed batch takes no new reading.",
   input: z.object({
     readingId: z.string().uuid().describe("The reading's id, from list_fermentation_readings"),
     reason: z.string().trim().min(1).max(500).describe("Why the reading is wrong"),
