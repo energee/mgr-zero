@@ -188,8 +188,8 @@ describe("Slack proposal ownership", () => {
   });
 
   it.each([
-    ["packaging 0.5 bbl of Pils from BT2. Its counts are next, then Stout.", "packaging 0.5 bbl of Pils from BT2"],
-    ["moving 11 lb of Mt. Hood to St. Paul. 12 oz cans are next", "moving 11 lb of Mt. Hood to St. Paul"],
+    ["starting Hazy IPA from BT2; next, its counts, then Stout", "starting Hazy IPA from BT2"],
+    ["moving 0.5 bbl. of Mt. Hood IPA to St. Paul", "moving 0.5 bbl. of Mt. Hood IPA to St. Paul"],
   ])("leaves the next steps out of an outcome: %s", async (words, change) => {
     const { requester, proposalId, heard } = await announcedProposal(words);
     await runCommand("decline_agent_proposal", { proposalId }, requester);

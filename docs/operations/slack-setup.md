@@ -90,7 +90,7 @@ Only the human assigned to the proposal can approve or decline it, in MGR.
 The proposing agent can still track its own proposals.
 
 After a decision, MGR itself posts “Done”, “Declined” or “Didn’t go through” in
-the thread, followed by the first sentence that announced the proposal. “Done, with
+the thread, followed by the words that announced the proposal up to “; next”. “Done, with
 changes made in MGR” means the reviewer edited a value first. No agent runs.
 MGR tries once. A failure logs `slack_proposal_outcome_failed` and does not
 affect the decision. A proposal announced before this shipped gets no outcome, nor does one whose
@@ -196,9 +196,10 @@ Pick what the person needs:
   then reply with purpose proposal. Give only the words after “I
   proposed”, like “adding West as a warehouse”. MGR adds the approval
   reminder. Keep recorded values the person did not mention. If the
-  command needs a new number, day or time they did not give, ask. If more steps or changes remain, propose the first one you
-  have the facts for and say what is next, like “starting Pils from BT2.
-  Its counts are next, then Stout”.
+  command needs a new number, day or time they did not give, ask. If more
+  steps or changes remain, propose the first one you have the facts for
+  and put the rest after “; next”, like “starting Pils from BT2; next,
+  its counts, then Stout”.
 - Something MGR cannot do: check read_guide first, because a page may
   already do it. If the person asked for MGR to change, call
   request_feature once and reply with purpose feature. If you found the

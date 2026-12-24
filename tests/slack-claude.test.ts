@@ -60,6 +60,8 @@ describe("Slack Claude tool loop", () => {
     expect(runbook).toContain(SLACK_SHARE_RULE);
     expect(runbook).toContain(SLACK_REPLY_STYLE);
     expect(runbook).toContain(`under ${SLACK_REPLY_MAX} characters`);
+    // reserve_slack_outcome cuts an outcome at this marker.
+    expect(runbook).toContain("put the rest after “; next”");
     expect(runbook).not.toContain("private records or query results");
   });
 
