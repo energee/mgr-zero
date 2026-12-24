@@ -1,7 +1,7 @@
 -- The weekly count no longer asks for a typed 0 on a bin, beer and lot already
 -- at zero, so its list stops growing with every used-up lot. A bucket below
--- zero stays: it needs Warehouse. The worksheet, print labels, saved receipt
--- and count command all read this one snapshot, so they agree.
+-- zero stays: it needs Warehouse. The worksheet, print labels and count command
+-- all read this one snapshot, so they agree. Saved receipts keep their old lines.
 do $migration$
 declare
   v_definition text := pg_get_functiondef('private.taproom_count_snapshot(uuid,uuid)'::regprocedure);
