@@ -224,6 +224,7 @@ const pureTests = [
   "tests/refresh-on-return.test.ts",
   "tests/order-form-rules.test.ts",
   "tests/order-form-submission.test.ts",
+  "tests/order-draft.test.ts",
   "tests/order-sheet.test.ts",
   "tests/work-filter-accessibility.test.ts",
   "tests/orders-review-view.test.ts",

@@ -55,11 +55,21 @@ describe("bblFixed", () => {
   });
 });
 
+it("formatVolume rounds to the digits asked for, keeps keg fractions, and never says −0", () => {
+  expect(formatVolume(0.09725806, 3)).toBe("0.097 bbl");
+  expect(formatVolume(0.16666667, 3)).toBe("⅙ bbl");
+  expect(formatVolume(-0.0000000001)).toBe("0 bbl");
+  expect(formatVolume(-3.42025822, 3)).toBe("−3.42 bbl");
+});
+
 describe("bblExact", () => {
   it("states barrels up to the given fraction digits with thousands separators", () => {
     expect(bblExact(0.123456, 4)).toBe("0.1235 bbl");
     expect(bblExact(1234.5, 4)).toBe("1,234.5 bbl");
     expect(bblExact(0.12345678, 8)).toBe("0.12345678 bbl");
+    expect(bblExact(-0, 8)).toBe("0 bbl");
+    expect(bblExact(-0.0001, 3)).toBe("0 bbl");
+    expect(bblExact(-1.5, 3)).toBe("-1.5 bbl");
     expect(bblExact(2, 8)).toBe("2 bbl");
   });
 });

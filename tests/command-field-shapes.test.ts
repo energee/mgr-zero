@@ -122,6 +122,11 @@ describe("field shapes are validated (#491)", () => {
     expect(fieldRejects(command, "email", "not-an-email")).toBe(true);
   });
 
+  it.each(["record_late_packaging", "record_historical_packaging_run", "close_packaging_run"])("%s refuses a blank lot code", (command) => {
+    expect(fieldRejects(command, "lotCode", "   ")).toBe(true);
+    expect(fieldRejects(command, "lotCode", " B-12 ")).toBe(false);
+  });
+
   it("accepts the same tax treatments for channels and customers, but only customers can inherit", () => {
     const channel = getCommandDefinition("upsert_sale_channel")!.input;
     const customer = getCommandDefinition("upsert_customer")!.input;
