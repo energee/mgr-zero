@@ -222,7 +222,7 @@ Extend the existing report with a cellar-removal breakdown while keeping totals 
 
 - `figures.removals` remains the additive filing total dimension. Cellar loss/sample/destruction contribute to their matching keys. A cellar Taproom row contributes once under its frozen tax-treatment key.
 - `figures.cellarRemovals` is a non-additive explanatory breakdown by `loss | sample | taproom | destruction`. It must be labeled as a breakdown; callers must not add it to `removals`.
-- Signed reclassification legs net the old class down and the new class up in the period where the correction is posted. Total removals across all time are unchanged.
+- Signed reclassification legs net the old class down and the new class up on the root loss's day, or in the period where the correction is posted once a report is filed for a period ending on or after that day (dated since `20261224091300`). Total removals across all time are unchanged.
 - Filed `report_filings.figures` remain immutable snapshots. Re-running another period never updates one.
 
 The exact external filing-line mapping for direct-from-cellar Taproom pours remains unresolved. When a generated period contains a nonzero cellar `taproom` class, return `externalMappingRequired: ['taproom']` and a clear warning. `file_compliance_report` refuses that generated period until a separately approved mapping exists; no acknowledgment bypass or inferred mapping is added in T4. This is the retained manual compliance gate, not a claim about law. *(2026-10-13, #816: gate retired. Direct cellar Taproom volume files as a removal under its frozen Taproom tax treatment; `externalMappingRequired` is no longer returned.)*
