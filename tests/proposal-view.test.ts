@@ -147,8 +147,8 @@ describe("toProposalViewProps", () => {
     ] });
     expect(rows).toEqual([
       expect.objectContaining({ field: "brandId", label: "Brand", value: "Hazy IPA" }),
-      { field: "outputs[0]", label: "Hazy IPA · Case", value: [{ label: "Qty planned", value: "24" }] },
-      { field: "outputs[1]", label: "Hazy IPA · Sixtel", value: [{ label: "Qty planned", value: "6" }] },
+      { field: "outputs[0]", label: "Outputs 1: Hazy IPA · Case", value: [{ label: "Qty planned", value: "24" }] },
+      { field: "outputs[1]", label: "Outputs 2: Hazy IPA · Sixtel", value: [{ label: "Qty planned", value: "6" }] },
       expect.objectContaining({ field: "plannedOn", label: "Planned on", value: "2026-11-03" }),
     ]);
   });
@@ -158,7 +158,7 @@ describe("toProposalViewProps", () => {
       { field: "ship[0].skuId", value: null }, { field: "ship[0].lineId", value: "Hazy · Sixtel on ORD-0007" }, { field: "ship[0].unitPriceCents", value: 4500, unit: "cents" },
       { field: "ship[0].sources[0].lotId", value: "L-1" }, { field: "ship[0].sources[0].qty", value: 3 },
     ] });
-    expect(rows).toEqual([{ field: "ship[0]", label: "Hazy · Sixtel on ORD-0007", value: [
+    expect(rows).toEqual([{ field: "ship[0]", label: "Ship 1: Hazy · Sixtel on ORD-0007", value: [
       { label: "Sku", value: "None" }, { label: "Unit price", value: "$45.00" }, { label: "Sources 1 lot", value: "L-1" }, { label: "Sources 1 qty", value: "3" },
     ] }]);
   });
@@ -175,9 +175,9 @@ describe("toProposalViewProps", () => {
 
   it("names a list item with no record by its place in the list, and leaves a list of plain values alone", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [
-      { field: "lines[1].qty", value: 2 }, { field: "tapNumbers[0]", value: 4 }, { field: "lines", value: [] },
+      { field: "lines[1].qty", value: 2 }, { field: "tapNumbers[0]", value: 4 }, { field: "stops", value: [] },
     ] });
-    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Lines 2", [{ label: "Qty", value: "2" }]], ["Tap numbers 1", "4"], ["Lines", ""]]);
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Lines 2", [{ label: "Qty", value: "2" }]], ["Tap numbers 1", "4"], ["Stops", ""]]);
   });
 
   it("keeps an unnamed record's place and kind, so a person knows what to check", () => {
@@ -194,8 +194,20 @@ describe("toProposalViewProps", () => {
       { field: "water.additions[0].qty", value: 5 }, { field: "water.additions[1].qty", value: 1 },
     ] });
     expect(rows.map(({ label, value }) => [label, value])).toEqual([
-      ["Water profile", "Soft"], ["Gypsum", [{ label: "Qty", value: "5" }]], ["Salt", [{ label: "Qty", value: "1" }]],
+      ["Water profile", "Soft"], ["Water additions 1: Gypsum", [{ label: "Qty", value: "5" }]], ["Water additions 2: Salt", [{ label: "Qty", value: "1" }]],
     ]);
+  });
+
+  it("says which list an item is in, so refused units do not read as delivered", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [{ field: "refused[0].orderLineId", value: "Hazy IPA · Case on ORD-0007" }, { field: "refused[0].qty", value: 2 }] });
+    expect(rows[0].label).toBe("Refused 1: Hazy IPA · Case on ORD-0007");
+  });
+
+  it("keeps a list in its proposed order when its items fill different fields", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "note", value: "Friday" }, { field: "lines[1].skuId", value: "Hazy IPA · Case" }, { field: "lines[10].skuId", value: "Pale Ale · Case" }, { field: "lines[0].materialId", value: "Citra" }, { field: "reason", value: "Restock" },
+    ] });
+    expect(rows.map(row => row.label)).toEqual(["Note", "Lines 1: Citra", "Lines 2: Hazy IPA · Case", "Lines 11: Pale Ale · Case", "Reason"]);
   });
 
   it("names a list item by what it holds, not where it is, unless a place is all it names", () => {
@@ -203,7 +215,7 @@ describe("toProposalViewProps", () => {
       { field: "lines[0].binId", value: "Cooler" }, { field: "lines[0].skuId", value: "Hazy IPA · Case" }, { field: "lines[1].binId", value: "Cooler" }, { field: "lines[1].qty", value: 3 },
     ] });
     expect(rows.map(({ label, value }) => [label, value])).toEqual([
-      ["Hazy IPA · Case", [{ label: "Bin", value: "Cooler" }]], ["Cooler", [{ label: "Qty", value: "3" }]],
+      ["Lines 1: Hazy IPA · Case", [{ label: "Bin", value: "Cooler" }]], ["Lines 2: Cooler", [{ label: "Qty", value: "3" }]],
     ]);
   });
 

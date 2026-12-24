@@ -65,24 +65,33 @@ function titleRecord(rows: ProposalRow[]) {
   return record?.warning ? undefined : record;
 }
 
-/** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: its titleRecord is the label
- *  and its other fields are the value, "Hazy IPA · Case" and "Qty planned 24". With no such record the label is
- *  its place in the list. Nothing in a list can be edited or compared (fieldEdit).
+/** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: the label is its place in the
+ *  list and its titleRecord, "Outputs 1: Hazy IPA · Case", and the value is its other fields, "Qty planned 24".
+ *  The place names the list, which can carry the meaning: units under "Refused" were not delivered.
+ *  Nothing in a list can be edited or compared (fieldEdit).
  *  The fields stay apart, not joined into one string: an agent's text could otherwise pass for another field. */
 function itemRow(item: string, rows: ProposalRow[]) {
   const record = titleRecord(rows);
+  const place = fieldLabel(item);
   return {
-    field: item, label: record ? String(record.value) : fieldLabel(item),
+    field: item, label: record ? `${place}: ${record.value}` : place,
     value: rows.filter(row => row !== record)
       .map(({ field, value, unit }) => ({ label: fieldLabel(field.slice(item.length), unit), value: fieldValue(value, unit) })),
   };
 }
 
-/** The card's rows: one per field, except that a list item's fields share one, where the item's first field was.
- *  The pattern stops at the outermost list: "water.additions[0]", and "ship[0]" for "ship[0].sources[0].qty". */
+/** A field inside a list item: the outermost list's name and the item's index, "ship" and 0 for "ship[0].sources[1].qty". */
+const LIST_ITEM = /^([\w.]+?)\[(\d+)\]\./;
+
+/** The card's rows: one per field, and one per list item, in the list's own order. The labelled rows come field by
+ *  field, so an item that leaves out the first field would otherwise fall behind later ones. */
 function cardRows(rows: ProposalRow[]): ProposalViewModel["rows"] {
-  const groups = Map.groupBy(rows, ({ field }) => /^[\w.]+?\[\d+\](?=\.)/.exec(field)?.[0] ?? field);
-  return [...groups].map(([key, group]) => key === group[0].field ? fieldRow(group[0]) : itemRow(key, group));
+  const lists = Map.groupBy(rows, ({ field }) => LIST_ITEM.exec(field)?.[1] ?? field);
+  return [...lists].flatMap(([list, fields]): ProposalViewModel["rows"] => {
+    if (list === fields[0].field) return [fieldRow(fields[0])];
+    const items = Map.groupBy(fields, ({ field }) => Number(LIST_ITEM.exec(field)![2]));
+    return [...items].sort(([a], [b]) => a - b).map(([index, itemFields]) => itemRow(`${list}[${index}]`, itemFields));
+  });
 }
 
 /** An edit's fields whose current value MGR could not read, so the card cannot say whether they change.
