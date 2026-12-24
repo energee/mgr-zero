@@ -6,7 +6,7 @@ import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quanti
 // marking a PO sent is an attestation, so no email leaves here (§1).
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
-import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError, type Ctx } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 import type { MaterialDraft } from "@/lib/mgr/planning-view";
@@ -527,6 +527,24 @@ defineQuery({
   },
 });
 
+/** The draft purchase orders holding each material, with how much of it, in purchase units. */
+async function draftsByMaterial(ctx: Ctx, materialIds: string[]): Promise<Map<string | null, MaterialDraft[]>> {
+  const lines = await inChunks(materialIds, chunk => completeRows("Draft order lines", start =>
+    ctx.db.from("purchase_order_lines").select("po_id, material_id, qty_ordered, purchase_orders!inner(po_no)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("purchase_orders.status", "draft").in("material_id", chunk)
+      .order("id").range(start, start + PAGE_SIZE - 1)));
+  const drafts = new Map<string | null, MaterialDraft[]>();
+  for (const line of lines) {
+    const held = drafts.get(line.material_id) ?? [];
+    drafts.set(line.material_id, held);
+    // A contract splits one material into two lines of the same order.
+    const same = held.find(draft => draft.poId === line.po_id);
+    if (same) same.qty += Number(line.qty_ordered);
+    else held.push({ poId: line.po_id, poNumber: poNo(line.purchase_orders.po_no), qty: Number(line.qty_ordered) });
+  }
+  return drafts;
+}
+
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
 // vendor and contract, names, the vendor's typed lead time, and whether the
@@ -545,22 +563,10 @@ defineQuery({
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
     });
-    const shortIds = rows.filter(r => Number(r.short) > 0).map(r => r.material_id);
-    const draftLines = await inChunks(shortIds, chunk => completeRows("Draft order lines", start =>
-      ctx.db.from("purchase_order_lines").select("po_id, material_id, qty_ordered, purchase_orders!inner(po_no)", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).eq("purchase_orders.status", "draft").in("material_id", chunk)
-        .order("id").range(start, start + PAGE_SIZE - 1)));
-    const draftsOf = new Map<string, MaterialDraft[]>();
-    for (const line of draftLines) {
-      const drafts = draftsOf.get(line.material_id) ?? [];
-      draftsOf.set(line.material_id, drafts);
-      // A contract splits one material into two lines of the same order.
-      const same = drafts.find(draft => draft.poId === line.po_id);
-      if (same) same.qty += Number(line.qty_ordered);
-      else drafts.push({ poId: line.po_id, poNumber: poNo(line.purchase_orders.po_no), qty: Number(line.qty_ordered) });
-    }
+    const shortIds = rows.filter(r => Number(r.short) > 0).map(r => r.material_id).filter(id => id !== null);
+    const drafts = await draftsByMaterial(ctx, shortIds);
     return rows.map((r) => ({
-      ...r, drafts: draftsOf.get(r.material_id) ?? [], required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
+      ...r, drafts: drafts.get(r.material_id) ?? [], required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),
     }));
   },
