@@ -196,7 +196,7 @@ describe("Pick view", () => {
     expect(sources[p.id]).toEqual(["Cooler A · Untracked / legacy stock · 40 available"]);
     expect(sources["l-stout"]).toEqual([]);
     const markup = html(createElement(PickView, { model }));
-    expect(markup).toContain('aria-label="Hazy IPA is in"');
+    expect(markup).toContain('aria-label="½ bbl keg Hazy IPA is in"');
     expect(markup).toContain("Cooler B · L-0915 · 12 available");
   });
 
