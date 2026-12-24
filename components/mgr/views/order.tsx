@@ -91,7 +91,7 @@ export function OrderView({
   onReasonCode?: (value: string) => void;
   /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
   lineActions?: ReactNode;
-  /** Opens the date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
+  /** Opens the ship-to, date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
   detailsEdit?: ReactNode;
   /** Present only when staff may change fulfillment before shipping. */
   pickup?: { value: boolean; onChange?: (value: boolean) => void; busy?: boolean; error?: string | null };
