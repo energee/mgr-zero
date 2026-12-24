@@ -3,6 +3,7 @@
 
 A backup is three files: `roles.sql`, `schema.sql` and `data.sql`.
 They load into an **empty** Supabase database, in that order.
+These steps expect `data.sql` to hold `COPY` blocks, which `supabase db dump --data-only --use-copy` writes. Without `--use-copy` it holds `INSERT` lines, and step 4 does not fit them.
 Loaded as they are, they fail; the steps below are the ones that worked.
 
 The files hold real customer records. Once QuickBooks or Square is connected, `data.sql` also holds their access tokens in plain text.
@@ -105,7 +106,7 @@ The backup taken on 2026-12-21 was restored into an empty local Supabase stack.
 | Schema compared with one built from migrations | Same, except the two differences below |
 | Triggers, policies, roles and buckets outside that schema | Only the invite trigger was missing; step 3 adds it |
 
-- Production has `public.rls_auto_enable()`, which no migration creates.
+- Production has `public.rls_auto_enable()`, which no migration creates. It is written to run from an event trigger, and the dump holds no event triggers. If Production has one, a restore loses it: compare `select evtname, evtenabled from pg_event_trigger` on both.
 - Production lacks 13 column grants on `chat_installations` that the baseline migration makes. No page reads that table as a signed-in user.
 
 Not covered: a hosted Supabase target, the Auth and Vercel settings around the database, or anything written after the backup.
