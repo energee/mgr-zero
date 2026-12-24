@@ -81,17 +81,17 @@ reports it. The deliver route answers:
 
 | Status | When |
 | --- | --- |
-| 503 | Every email in the batch is waiting for a retry, or `undelivered` is above zero |
-| 200 | Otherwise, including an empty batch and a batch where the provider refused an address |
+| 503 | No email was accepted and at least one is waiting for a retry, or `undelivered` is above zero |
+| 200 | Otherwise, including an empty batch and one where the only failures are refused addresses |
 | 500 | The worker itself failed |
 
 `undelivered` counts mail an outage is holding or has lost: emails still waiting
-an hour after their first attempt, and emails that passed the 23-hour cutoff in
-the last day (`count_undelivered_order_emails`). The alert therefore stays open
+an hour after their first attempt, and emails MGR gave up on in the last day
+(`count_undelivered_order_emails`). The alert therefore stays open
 after the last retry, and closes by itself a day after the last lost email. Use
 that day to find the affected orders and tell those buyers.
 
-An address the provider refused never fails this route. Its order warns Admin
+A refused address alone never fails this route. Its order warns Admin
 and Sales while the order is confirmed or picked. The digest route still fails
 when every digest was refused, because no order shows a digest. A digest left
 for the hourly run and refused there appears only in the log, as `rejected`.

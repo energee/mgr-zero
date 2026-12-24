@@ -1,8 +1,8 @@
 import { authorizeJob } from "@/lib/jobs/auth";
 import { countUndeliveredEmails, runOrderEmailBatch } from "@/lib/email/jobs";
 
-// The hourly retry run. 503 means the email provider or its setup is failing: every
-// email in this run is waiting for a retry, or an outage's mail is still undelivered.
+// The hourly retry run. 503 means the email provider or its setup is failing: nothing
+// was accepted and something waits for a retry, or an outage's mail is still undelivered.
 // A refused address stays 200, because its own order warns staff.
 export async function POST(request: Request) {
   if (!authorizeJob(request, process.env.ORDER_EMAIL_JOB_SECRET)) return Response.json({ ok: false }, { status: 401 });

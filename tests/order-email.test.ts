@@ -137,20 +137,23 @@ it("counts mail an outage holds or lost, never a bad address, and clears by itse
   const { deliveryId } = await confirmed();
   // The queue is shared by every brewery on the test stack, so compare with what is already there.
   const before = await count();
-  const added = async (state: string, error: string | null, firstAttempt: string) => {
+  const added = async (state: string, error: string | null, firstAttempt: string, nextAttempt = "0 hours") => {
     sql(`update private.order_email_deliveries set state='${state}',last_error=${error ? `'${error}'` : "null"},
-      first_attempt_at=now()-interval '${firstAttempt}',next_attempt_at=now(),lease_token=null,lease_expires_at=null where id='${deliveryId}'`);
+      first_attempt_at=now()-interval '${firstAttempt}',next_attempt_at=now()-interval '${nextAttempt}',lease_token=null,lease_expires_at=null where id='${deliveryId}'`);
     return await count() - before;
   };
   expect(await added("pending", "provider_uncertain", "10 minutes")).toBe(0);
   expect(await added("pending", "provider_uncertain", "2 hours")).toBe(1);
   expect(await added("accepted", null, "2 hours")).toBe(0);
-  // The run that gives up returns no email to send, and still counts it for a day.
-  expect(await added("pending", "provider_uncertain", "23 hours 5 minutes")).toBe(1);
-  expect(await lease(deliveryId)).toBeUndefined();
-  expect(await count() - before).toBe(1);
-  expect(await added("blocked", "retry_window_expired", "46 hours")).toBe(1);
-  expect(await added("blocked", "retry_window_expired", "48 hours")).toBe(0);
+  // The run that gives up returns no email to send, and still counts it for a day,
+  // even when no run had reached the email for days.
+  for (const firstAttempt of ["23 hours 5 minutes", "5 days"]) {
+    expect(await added("pending", "provider_uncertain", firstAttempt, "22 hours")).toBe(1);
+    expect(await lease(deliveryId)).toBeUndefined();
+    expect(await count() - before).toBe(1);
+  }
+  expect(await added("blocked", "retry_window_expired", "5 days", "23 hours")).toBe(1);
+  expect(await added("blocked", "retry_window_expired", "5 days", "25 hours")).toBe(0);
   expect(await added("blocked", "provider_rejected", "2 hours")).toBe(0);
   expect(await added("blocked", "no_recipient", "2 hours")).toBe(0);
   expect((await rawDatabase(staff.db).rpc("count_undelivered_order_emails")).error?.code).toBe("42501");
