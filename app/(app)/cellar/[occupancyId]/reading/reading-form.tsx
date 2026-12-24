@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCommandContext } from "@/lib/brewery-provider";
-import { Button } from "@/components/ui/button";
 import { CommandForm } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { FermentationReadingActionsView, FermentationReadingView, READING_PIN, type FermentationReadingIdentity, type FermentationReadingValues } from "@/components/mgr/views/fermentation-reading";
@@ -137,6 +136,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         if (current) { setAttempt(current); return; }
         setOpenState(false);
         reset();
+        const href = goNext.current && nextHref ? nextHref : returnHref;
+        if (href) router.push(href);
         router.refresh();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Offline outbox could not be read.");
@@ -149,22 +150,17 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       removeEventListener("mgr-outbox-change", reconcileAttempt);
       removeEventListener("storage", onStorage);
     };
-  }, [attempt, reset, router, setAttempt]);
+  }, [attempt, nextHref, reset, returnHref, router, setAttempt]);
 
   async function deliver(entry: OutboxAttempt) {
     setSubmitting(true); setError(null);
     try {
       const result = await sendOutboxAttempt(localStorage, entry.id, scope, command);
       if (result.status === "sent") {
-        if (goNext.current && nextHref) {
-          setOpenState(false);
-          reset();
-          router.push(nextHref);
-          return;
-        }
+        const href = goNext.current && nextHref ? nextHref : returnHref;
         setOpenState(false);
         reset();
-        if (returnHref) router.push(returnHref);
+        if (href) router.push(href);
         router.refresh();
         return;
       }
@@ -181,7 +177,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     event.stopPropagation();
     if (inFlight.current || (!currentAttempt.current && !validation.measurements)) return;
     inFlight.current = true;
-    goNext.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "next";
+    // Retry sends the saved reading, so it keeps the choice made when that reading was saved.
+    if (!currentAttempt.current) goNext.current = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "next";
     setError(null); setNotice(null);
     try {
       if (currentAttempt.current) { await deliver(currentAttempt.current); return; }
@@ -211,6 +208,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     if (inFlight.current || !attempt) return;
     const confirmation = outboxDiscardConfirmation([attempt]);
     if (!confirm(confirmation)) return;
+    goNext.current = false; // A discarded reading ends the round here.
     try { discardOutbox(localStorage, scope, [attempt.id], confirmation); reset(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "The queued reading was not discarded."); }
   }
@@ -222,7 +220,6 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       open={open}
       onOpenChange={setOpen}
       title="Reading"
-      trigger={<Button size="sm">Reading</Button>}
       footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} recovery={recovery} roles={roles} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
     >
       <FermentationReadingView

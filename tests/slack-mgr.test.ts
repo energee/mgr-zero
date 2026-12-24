@@ -11,7 +11,7 @@ import { proposeCommand } from "@/lib/agent/mcp-tools";
 import { issueChatLinkProof } from "@/lib/chat/linking";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { claimSlackRun, leaseSlackGrant, recordSlackRun, saveSlackGrant } from "@/lib/chat/jobs";
-import { mgrBotConfig, postInSlack, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { mgrBotConfig, postInSlack, SLACK_REPLY_MAX, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { runCommand, unwrap } from "@/lib/commands/registry";
 import { sha256 } from "@/lib/hash";
@@ -524,10 +524,10 @@ describe("MGR bot", () => {
   });
 
   it("rejects broadcasts, markup, arbitrary reactions and destination overrides", () => {
-    for (const text of ["@channel", "@here", "<!channel>", "<!here>", "X".repeat(201), "*bold*"]) {
+    for (const text of ["@channel", "@here", "<!channel>", "<!here>", "X".repeat(SLACK_REPLY_MAX + 1), "*bold*"]) {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
-    expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(200) }).success).toBe(true);
+    expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(SLACK_REPLY_MAX) }).success).toBe(true);
     for (const text of ["Logged a feature request: bulk additions", "I proposed adding West"]) {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }

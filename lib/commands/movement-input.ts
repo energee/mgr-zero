@@ -15,6 +15,7 @@ export const movementInput = z.object({
   saleChannelId: z.string().uuid().optional(),
   destState: z.enum(US_STATE_CODES).optional(),
   note: z.string().optional(),
+  countedOn: z.string().date().optional().describe("For an adjustment only: the brewery-local day of the count; left out means today. Not in the future, not before the books opened and after the end of every filed report period; a negative qty also needs that stock on hand that day and every day since"),
 });
 export type MovementInput = z.infer<typeof movementInput>;
 export type MovementKind = MovementInput["type"];

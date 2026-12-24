@@ -119,9 +119,11 @@ it("offers every other location as a replenishment source, whatever its uses", a
     { id: "tap", name: "Taproom", uses: ["taproom", "warehouse"] },
     { id: "second", name: "Second taproom", uses: ["taproom"] },
     { id: "shed", name: "Overflow shed", uses: ["storage"] },
+    { id: "main", name: "Warehouse", uses: ["warehouse"] },
   ];
   const page = await ReplenishmentPage({ searchParams: Promise.resolve({ location: "tap" }) });
-  expect(page.props.model.sources).toEqual([{ id: "second", name: "Second taproom" }, { id: "shed", name: "Overflow shed" }]);
+  // The form starts on the first source, so a warehouse comes before another taproom.
+  expect(page.props.model.sources).toEqual([{ id: "main", name: "Warehouse" }, { id: "second", name: "Second taproom" }, { id: "shed", name: "Overflow shed" }]);
   state.locations = null;
 });
 

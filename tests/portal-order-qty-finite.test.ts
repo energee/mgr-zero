@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database";
 import type { Ctx } from "@/lib/commands/registry";
-import { orderLineBaseline, admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku,
+import { allowFractionalOrders, orderLineBaseline, admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku,
 seedCatalog, seedCustomer, seedLocation, sql, } from "./helpers"
 
 let breweryId: string, customerId: string, shipToId: string, skuId: string;
@@ -44,6 +44,7 @@ async function createDraft(qty: Json = 2) {
 
 beforeAll(async () => {
   breweryId = (await makeBrewery()).id;
+  allowFractionalOrders(breweryId);
   staff = await makeStaffCtx(breweryId, ["warehouse", "admin"]);
   fromLocationId = (await seedLocation(breweryId)).id;
   toLocationId = (await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] })).id;
