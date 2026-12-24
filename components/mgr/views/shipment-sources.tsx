@@ -33,9 +33,9 @@ export function ShipmentSourcesView({ lines, allocations, onChange, destinationB
         {E.pick("Source " + (index + 1), row.key, [{ value: "", label: "Choose bin and lot" }, ...(line.options.map(option => ({ value: option.key, label: option.label })))], { onChange: (nextValue: string) => patch(line.key, index, { key: nextValue }), required: true, "aria-label": `${line.name} source ${index + 1}` })}
         {E.edit("Source quantity", row.qty, "number", undefined, { onChange: (nextValue: string) => patch(line.key, index, { qty: nextValue }), required: true, min: "0.01", step: "0.01", "aria-label": `${line.name} source ${index + 1} quantity` })}
         {destinationBins.length > 0 && E.pick("Destination bin", row.toBinId, [{ value: "", label: "Choose destination" }, ...(destinationBins.map(bin => ({ value: bin.id, label: bin.name })))], { onChange: (nextValue: string) => patch(line.key, index, { toBinId: nextValue }), required: true, "aria-label": `${line.name} destination ${index + 1}` })}
-        <Button type="button" variant="ghost" onClick={() => change({ ...current, [line.key]: current[line.key].filter((_, i) => i !== index) })}>Remove source</Button>
+        <Button type="button" variant="ghost" className="w-fit" onClick={() => change({ ...current, [line.key]: current[line.key].filter((_, i) => i !== index) })}>Remove source</Button>
       </div>)}
-      <Button type="button" variant="outline" disabled={disabled} onClick={() => change({ ...current, [line.key]: [...(current[line.key] ?? []), newShipmentSource(line.qty, current[line.key] ?? [])] })}>Add source</Button>
+      <Button type="button" variant="outline" className="md:w-fit" disabled={disabled} onClick={() => change({ ...current, [line.key]: [...(current[line.key] ?? []), newShipmentSource(line.qty, current[line.key] ?? [])] })}>Add source</Button>
     </div>)}
   </>;
 }

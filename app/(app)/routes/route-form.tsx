@@ -33,6 +33,7 @@ export function RouteForm({ route, candidates, drivers, today, add, actor }: { r
   });
   const { busy, pending, error, run } = useCommandAction(route?.id ?? "new-route");
   const delivered = new Set((route?.stops ?? []).filter((s) => s.delivered_at).map((s) => s.shipment_id ?? s.stock_transfer_id));
+  const onRoute = new Set((route?.stops ?? []).map((s) => s.shipment_id ?? s.stock_transfer_id));
   const departure = route ? routeDeparturePolicy(route, route.stops.length, actor) : undefined;
   const departReason = departure?.blockedBy ? departure.recovery : null;
   const readOnly = !canPlanRoute(actor);
@@ -62,7 +63,7 @@ export function RouteForm({ route, candidates, drivers, today, add, actor }: { r
     ...plan, saved: Boolean(route), savedDriverId: route?.driver_user_id, edited,
     departReason, readOnly,
     driverOptions: driverOptions(drivers, route),
-    stops: candidates.map(candidate => ({ key: candidate.id, title: candidate.label, detail: "Shipped · no route", locked: delivered.has(candidate.id), warning: !(candidate.id in stops) })),
+    stops: candidates.map(candidate => ({ key: candidate.id, title: candidate.label, detail: onRoute.has(candidate.id) ? "On this route" : "No route yet", locked: delivered.has(candidate.id), warning: !(candidate.id in stops) })),
   }} controls={{ date: setDeliveryDate, driverId: setDriverUserId, vehicle: setVehicle, name: setName, selection: setStops }} busy={busy} blocked={Boolean(pending)} error={error}
     onSave={save} onDepart={() => { if (route) void run("depart_route", { routeId: route.id }); }}
   />;
