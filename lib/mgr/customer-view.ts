@@ -1,4 +1,6 @@
 // lib/mgr/customer-view.ts — view-model for Customer detail (get_customer).
+import type { CustomerInvitation } from "@/lib/commands/invites";
+import { formatDate } from "@/lib/date-format";
 import { money } from "./money";
 import { plural } from "./plural";
 import { paymentTermLabel, sentenceCase } from "./labels";
@@ -64,6 +66,8 @@ export type CustomerViewModel = {
   setupReason?: string;
   /** Buyers with portal access, by email; `key` is the portal user's userId. */
   portalUsers: { key: string; email: string }[];
+  /** Buyers invited and not yet in; `key` is the invitation's userId or inviteId. */
+  invitations: { key: string; email: string; detail: string; expired: boolean }[];
   kegBalance: string;
   orders: string;
   /** The Open balance line; null hides it (a role that may not read invoices). */
@@ -91,6 +95,9 @@ export type CustomerSnapshot = {
   channels: { id: string; name: string }[];
   /** list_customer_users rows. */
   portalUsers?: { userId: string; email: string }[];
+  /** list_customer_invitations rows, and the brewery's time zone their sent day is read in. */
+  invitations?: CustomerInvitation[];
+  timeZone?: string;
   kegs?: { out: number; depositCents: number };
   orders?: { open: number; total: number };
   /** unpaidBalance of the customer's unpaid invoices; only Admin and Sales get one. */
@@ -98,11 +105,25 @@ export type CustomerSnapshot = {
   backHref?: string;
 };
 
+/** The record an invitation's Resend and Cancel act on; list_customer_invitations sets exactly one of the two. */
+export function invitationKey(invitation: CustomerInvitation): string {
+  return (invitation.userId ?? invitation.inviteId)!;
+}
+
+/** What staff can tell a buyer who has not joined: whether an email went out, and whether it still works. */
+function invitationDetail({ userId, sentAt, expired }: CustomerInvitation, timeZone?: string): string {
+  const sent = formatDate(sentAt, timeZone);
+  if (expired) return `Invitation expired · sent ${sent}`;
+  return userId ? `Invited by email · sent ${sent}` : `Invited ${sent} · accepts after signing in, no email sent`;
+}
+
 export function toCustomerViewProps({
   customer,
   shipTos,
   channels,
-  portalUsers,
+  portalUsers = [],
+  invitations = [],
+  timeZone,
   kegs,
   orders,
   openBalance,
@@ -127,7 +148,9 @@ export function toCustomerViewProps({
     },
     shipTos: shipTos.map((s) => s.label).join(" · ") || "none",
     setupReason: customerSetupWorkflow({ shipTos }).recovery,
-    portalUsers: (portalUsers ?? []).map((u) => ({ key: u.userId, email: u.email })),
+    // A new sign-in is on the customer from the moment it is invited, so it is left to the invitations.
+    portalUsers: portalUsers.filter((u) => !invitations.some((i) => i.userId === u.userId)).map((u) => ({ key: u.userId, email: u.email })),
+    invitations: invitations.map((i) => ({ key: invitationKey(i), email: i.email, detail: invitationDetail(i, timeZone), expired: i.expired })),
     kegBalance: kegs
       ? `${kegs.out} out · ${money(kegs.depositCents)} deposits held`
       : "kegs out and deposits held",

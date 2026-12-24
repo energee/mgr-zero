@@ -13,6 +13,8 @@ export type ClosePackagingRunViewModel = {
   plannedOn?: string;
   /** A cancelled plan shows only its planned facts and the cancelled notice. */
   cancelled?: boolean;
+  /** The day the run was started, which a cancelled run's notice keeps. */
+  startedOn?: string;
   plannedOutputs?: [string, string | number, string | number][];
   source?: string;
 };
@@ -39,18 +41,43 @@ export function finishedGoodsStart(locations: { id: string }[], bins: FinishedGo
   return { locationId, binId: onlyBinIn(bins, locationId) };
 }
 
+/** What the output counts still need: one typed for every output, each valid for its package. */
+const countNeeds = (outputs: PackagingCloseFieldsModel["outputs"]) => [
+  ...(outputs.every(row => row.qty.trim()) ? [] : ["an actual count for every output"]),
+  ...(outputs.some(row => packageQtyError(row.qty, row.whole)) ? ["valid actual counts (whole numbers for kegs, at most two decimal places for the rest)"] : []),
+];
+
+/** What the finished goods destination still needs. */
+const binNeeds = (model: { locationId: string; binId: string }) => [
+  ...(model.locationId ? [] : ["a finished goods location"]),
+  ...(model.binId ? [] : ["a finished goods bin"]),
+];
+
+/** Correct counts on a closed run. `choosesBin` is true only for a run that never made stock; any other keeps its bin. */
+export type PackagingCountCorrectionModel = Pick<PackagingCloseFieldsModel, "bblDrawn" | "outputs" | "locationId" | "binId" | "locations" | "bins"> & {
+  reason: string; choosesBin: boolean;
+};
+
+/** Why Correct counts is withheld, or null when it may submit. A run with nothing filled may draw 0. */
+export function countCorrectionReason(model: PackagingCountCorrectionModel): string | null {
+  return submitReason([
+    ...(model.reason.trim() ? [] : ["a correction reason"]),
+    ...countNeeds(model.outputs),
+    ...(isNumber(model.bblDrawn) && Number(model.bblDrawn) >= 0 ? [] : ["barrels drawn of zero or more"]),
+    ...(model.choosesBin ? binNeeds(model) : []),
+  ]);
+}
+
 /** Why Close packaging run is withheld, or null when the whole form may submit. Barrels drawn and every actual output must
  *  be typed, not blank (#433; an explicit 0 output is allowed), with the lot, date and finished goods bin, and confirmed
  *  material actuals for every planned material. */
 export function packagingCloseReason(model: PackagingCloseFieldsModel): string | null {
   return submitReason([
     ...(isNumber(model.bblDrawn) && isPositive(model.bblDrawn) ? [] : ["barrels drawn above zero"]),
-    ...(model.outputs.every(row => row.qty.trim()) ? [] : ["an actual count for every output"]),
-    ...(model.outputs.some(row => packageQtyError(row.qty, row.whole)) ? ["valid actual counts (whole numbers for kegs, at most two decimal places for the rest)"] : []),
+    ...countNeeds(model.outputs),
     ...(model.lotCode.trim() ? [] : ["a lot code"]),
     ...(model.packagedOn ? [] : ["a packaged-on date"]),
-    ...(model.locationId ? [] : ["a finished goods location"]),
-    ...(model.binId ? [] : ["a finished goods bin"]),
+    ...binNeeds(model),
     ...(packagingActualsReady(zeroRowsAt(model.actuals, model.locationId, model.binId), model.plan.materials, model.plan.planned.map(row => row.materialId), model.plan.sources) ? [] : ["complete material actuals within source stock for every planned material"]),
   ]);
 }

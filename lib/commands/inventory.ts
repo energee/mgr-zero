@@ -26,7 +26,7 @@ export function insertMovement(ctx: Ctx, input: z.infer<typeof movementInput>, e
 
 defineCommand({
   name: "record_movement", description: "Append a staff-entered inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
-  compensation: "Reverse with reverse_inventory_movement for an eligible standalone adjustment or loss; other types cannot be reversed.",
+  compensation: "Reverse with reverse_inventory_movement for a standalone adjustment, loss, depletion, destruction, sample or festival removal; other types cannot be reversed.",
   input: movementInput, roles: ["admin", "warehouse"],
   risk: "append_only", requiresConfirmation: true,
   idempotency: "dedupe", offlineReplay: false, atomicity: "rpc",
@@ -45,7 +45,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment or loss with an exact linked opposite entry; compound movements and counts keep their correction owner",
+  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner",
   compensation: "Cannot be undone; a reversal cannot be reversed, so enter the movement again with record_movement.",
   input: z.object({ movementId: z.string().uuid(), note: z.string().trim().min(1) }), roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reverse_inventory_movement", {

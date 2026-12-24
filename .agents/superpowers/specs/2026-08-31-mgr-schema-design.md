@@ -228,13 +228,14 @@ date, so historical reports do not move. Later timezone changes do not re-bucket
 
 **FG correction identity (resolved):** `inventory_movements.compensates_id`
 links a compensating row to its original (a composite FK, unique per original).
-`reverse_inventory_movement` reverses one standalone `adjustment` or `loss`
-with an exact linked opposite entry; see
+`reverse_inventory_movement` reverses one standalone `adjustment`, `loss`,
+`depletion`, `destruction`, `sample` or `festival_removal` with an exact linked
+opposite entry, which reports count on the day it is saved; see
 `2026-09-09-program12-completion-and-count-correction.md`. Compound movements
 and counts keep their own correction owner. **SCHEMA-GATE remains** for a
-generic reversal of `sale_removal` and the other removal types: those still
-need legal sign/type rules and report-generator semantics before any command
-reverses them.
+generic reversal of `sale_removal`, `opening_balance`, `production_in` and
+`return_in`: those still need legal sign/type rules and report-generator
+semantics before any command reverses them.
 
 ### `lots` — new (slice 5)
 `packaging_run_id → packaging_runs unique not null` (1:1), `product_id → products`,
@@ -660,9 +661,19 @@ entry only (decision). A set occupancy must hold the batch: composite FK
 `(occupancy_id, batch_id, brewery_id) → vessel_occupancies (id, batch_id, brewery_id)`.
 A batch-only reading is imported history or a reading with no tank; live readings
 always name the tank, so "reading due" stays per tank. idx `(occupancy_id, at)`,
-`(batch_id, at)`. Mutable (typo fixes), staff only. `brew_records.occupancy_id` is
+`(batch_id, at)`. Staff only. A reading is corrected only by a void (below). `brew_records.occupancy_id` is
 optional on the same composite FK; only `record_historical_batch` writes a tankless
 record (`20261014100300_history_without_tanks.sql`).
+
+### `fermentation_reading_voids`
+One row per voided reading: the reading's own id and columns, plus `reason text not
+null` (≤ 500 characters), `voided_by, voided_at`. `void_fermentation_reading` MOVES
+the row here from `fermentation_readings`, so no reader of that table can count a
+voided reading by forgetting a filter. A replacement is a new
+`fermentation_readings` row at the same time and tank, which is how a completed
+batch is corrected. Never changed after that. Only the reading log
+(`list_fermentation_readings({ voided: true })`) reads it. Select for staff; no
+other grant.
 
 ### `batch_additions`
 `batch_id → batches, occupancy_id → vessel_occupancies, recipe_ingredient_id →

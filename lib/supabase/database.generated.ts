@@ -867,6 +867,56 @@ isOneToOne: false
       referencedColumns: ["id","brewery_id"]
     }
                   ]
+                },"fermentation_reading_voids": {
+                  Row: {
+                    "at": string,"batch_id": string,"brewery_id": string,"created_by": string,"gravity_plato": number | null,"id": string,"note": string | null,"occupancy_id": string | null,"ph": number | null,"reason": string,"temp_f": number | null,"voided_at": string,"voided_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": string,"batch_id": string,"brewery_id": string,"created_by": string,"gravity_plato"?: number | null,"id": string,"note"?: string | null,"occupancy_id"?: string | null,"ph"?: number | null,"reason": string,"temp_f"?: number | null,"voided_at"?: string,"voided_by": string
+                  }
+                  Update: {
+                    "at"?: string,"batch_id"?: string,"brewery_id"?: string,"created_by"?: string,"gravity_plato"?: number | null,"id"?: string,"note"?: string | null,"occupancy_id"?: string | null,"ph"?: number | null,"reason"?: string,"temp_f"?: number | null,"voided_at"?: string,"voided_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fermentation_reading_voids_batch_id_brewery_id_fkey"
+      columns: ["batch_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "fermentation_reading_voids_batch_id_brewery_id_fkey"
+      columns: ["batch_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "projected_batch_packaging_units"
+      referencedColumns: ["batch_id","brewery_id"]
+    },{
+      foreignKeyName: "fermentation_reading_voids_batch_id_brewery_id_fkey"
+      columns: ["batch_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "release_batch_skus"
+      referencedColumns: ["batch_id","brewery_id"]
+    },{
+      foreignKeyName: "fermentation_reading_voids_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fermentation_reading_voids_occupancy_id_batch_id_brewery_i_fkey"
+      columns: ["occupancy_id","batch_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "occupancy_volumes"
+      referencedColumns: ["occupancy_id","batch_id","brewery_id"]
+    },{
+      foreignKeyName: "fermentation_reading_voids_occupancy_id_batch_id_brewery_i_fkey"
+      columns: ["occupancy_id","batch_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "vessel_occupancies"
+      referencedColumns: ["id","batch_id","brewery_id"]
+    }
+                  ]
                 },"fermentation_readings": {
                   Row: {
                     "at": string,"batch_id": string,"brewery_id": string,"created_by": string,"gravity_plato": number | null,"id": string,"note": string | null,"occupancy_id": string | null,"ph": number | null,"temp_f": number | null
@@ -5559,6 +5609,9 @@ isOneToOne: false
 "correct_taproom_count":
 { Args: { "p_brewery": string,"p_corrections": Json,"p_count": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
+"count_undelivered_order_emails":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "create_agent_proposal":
 { Args: { "p_brewery": string,"p_command": string,"p_input": Json,"p_permit"?: string,"p_slack_message"?: string }; Returns: Json
                            },
@@ -5963,6 +6016,11 @@ isOneToOne: false
 "list_compliance_active_months":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: (string)[]
                            },
+"list_customer_invitations":
+{ Args: { "p_brewery": string,"p_customer": string }; Returns: {
+              "email": string,"expired": boolean,"invite_id": string,"sent_at": string,"user_id": string
+            }[]
+                           },
 "list_customer_users":
 { Args: { "p_brewery": string,"p_customer": string }; Returns: {
               "created_at": string,"email": string,"user_id": string
@@ -6330,6 +6388,9 @@ isOneToOne: false
 "resend_account_invitation":
 { Args: { "p_brewery": string,"p_invite": string,"p_request_id": string }; Returns: Json
                            },
+"reserve_slack_outcome":
+{ Args: { "p_lead": string,"p_proposal": string }; Returns: Json
+                           },
 "reserve_slack_post":
 { Args: { "p_brewery": string,"p_message": string,"p_proposal"?: string,"p_reaction": boolean,"p_text": string }; Returns: Json
                            },
@@ -6450,6 +6511,9 @@ isOneToOne: false
                            },
 "set_notification_preference":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_quiet_end": string,"p_quiet_start": string,"p_quiet_tz": string,"p_reason": string,"p_request_id": string,"p_set_quiet": boolean }; Returns: Json
+                           },
+"set_order_date_and_po":
+{ Args: { "p_clear_requested": boolean,"p_order": string,"p_po": string,"p_request_id": string,"p_requested": string }; Returns: Json
                            },
 "set_order_pickup":
 { Args: { "p_order": string,"p_pickup": boolean,"p_request_id": string }; Returns: Json
@@ -6689,6 +6753,9 @@ isOneToOne: false
                            },
 "upsert_water_profile":
 { Args: { "p_alkalinity": number,"p_bicarbonate": number,"p_brewery": string,"p_calcium": number,"p_chloride": number,"p_magnesium": number,"p_name": string,"p_note": string,"p_ph": number,"p_profile": string,"p_request_id": string,"p_sodium": number,"p_sulfate": number }; Returns: Json
+                           },
+"void_fermentation_reading":
+{ Args: { "p_brewery": string,"p_gravity_plato": number,"p_note": string,"p_ph": number,"p_reading": string,"p_reason": string,"p_request_id": string,"p_temp_f": number }; Returns: Json
                            },
 "void_invoice_payment":
 { Args: { "p_brewery": string,"p_payment": string,"p_reason": string,"p_request_id": string }; Returns: Json

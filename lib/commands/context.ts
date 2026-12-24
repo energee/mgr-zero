@@ -110,17 +110,30 @@ export const buildContext = cache(cookieContext);
  *  rate limit on `db` while `context` runs (docs/plans/hosted-latency.md). */
 type Caller = { db: SupabaseClient<Database>; context: () => Promise<OperationCtx> };
 
+/** The customer account a buyer's request acts as: the one they last picked, so a
+ *  stale tab expecting another account fails assertExpectedContext. A picked
+ *  account that is not theirs is ignored, as portal pages ignore it. */
+async function buyerCustomerId(request: RequestAuthContext, expectedId: string): Promise<string> {
+  const picked = await pickedCustomerId();
+  const memberships = await request.getCustomerMemberships();
+  return memberships.find(m => m.customerId === picked)?.customerId ?? expectedId;
+}
+
 /** The signed-in caller of a route handler, from the session cookie.
  *  Route handlers have no React Server Component cache, so compose explicitly. */
 export async function routeCaller(breweryId?: string, expected?: CommandContextExpectation): Promise<Caller> {
-  // A buyer's request resolves the customer they currently have selected, so a
-  // stale tab expecting another account fails assertExpectedContext.
-  const customerId = expected?.customerId ? await pickedCustomerId() ?? expected.customerId : undefined;
   const request = createRequestAuthContext(undefined, "api");
   // buildCookieContext checks this again for pages. It is checked here so a
   // request with no session never reaches the rate limit.
   if (!(await request.getIdentity())) throw unauthenticated();
-  return { db: await request.getSupabaseClient(), context: () => buildCookieContext(breweryId, request, expected, customerId) };
+  return {
+    db: await request.getSupabaseClient(),
+    async context() {
+      // Read here, not above, so the membership read runs alongside the rate limit.
+      const customerId = expected?.customerId ? await buyerCustomerId(request, expected.customerId) : undefined;
+      return buildCookieContext(breweryId, request, expected, customerId);
+    },
+  };
 }
 
 /** The command context of a route handler's signed-in caller. */

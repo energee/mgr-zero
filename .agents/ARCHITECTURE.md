@@ -20,7 +20,7 @@ never copy it into a second place.
 | `lib/commands/delivery.ts` | Delivery routes: `save_route` (header + stops replaced in one call), `depart_route`, `leave_delivery_for_later`, `return_route`, `get_delivery_stop`. A departed route is frozen to replanning; an unattempted open stop can leave through `leave_delivery_for_later`, and return waits until no open stop remains. |
 | `lib/commands/transfers.ts` | Internal bin-to-bin and cross-location `stock_transfers` (create, which submits; pick/receive/cancel) — a document distinct from priced customer `orders`; bin-to-bin moves inside one location are structurally barred from becoming deliveries. |
 | `lib/commands/landings.ts`, `lib/commands/search.ts`, `lib/commands/settings.ts`, `lib/commands/tenancy.ts` | The Beer/Work/More landing aggregates; the Beer landing's below-par count and signed customer-keg sum belong to the caller-RLS-bound `get_beer_overview_aggregates` SQL RPC, with other counts still parallel and the taproom stock branch unchanged; cross-entity `search_entities` (parallel per-entity RLS-bound reads, not a definer function — RLS already decides the rows); brewery settings (`update_brewery`); the pre-tenant `provision_brewery` caller. |
-| `lib/commands/invites.ts` | Staff roster read; customer portal membership (`list_customer_users`, and `revoke_customer_user` for Admin or Sales); `update_staff_role` and `revoke_staff` (Admin only, always keeps one admin); staff/customer invitations, pending invitation resend/revoke, and pre-tenant invitation acceptance. Delegates Auth invitation delivery to `lib/supabase/invites.ts`. |
+| `lib/commands/invites.ts` | Staff roster read; customer portal membership (`list_customer_users`, and `revoke_customer_user` for Admin or Sales); `update_staff_role` and `revoke_staff` (Admin only, always keeps one admin); staff/customer invitations, open invitation lists (`list_pending_invitations`, `list_customer_invitations`) and resend/revoke, and pre-tenant invitation acceptance. Delegates Auth invitation delivery to `lib/supabase/invites.ts`. |
 | `lib/commands/qbo.ts` | QuickBooks Online: OAuth connect/disconnect, customer mapping, the company-wide Beer Sales item and tax choice (`docs/plans/qbo-beer-sales.md`; `set_qbo_item_mapping` is retired), invoice push and payment sync, and issued-token revoke on a failed OAuth completion. |
 | `lib/commands/taproom.ts` | Keg pools/events, durable explicit-bucket taproom counts, and tap interval reads plus atomic tap/kick/swap RPCs. Intervals freeze nominal size, never write inventory, and keep guest identity separate from own SKUs absent stock. Completed-period brand variance reads count-owned frozen sold depletion (with destruction reported separately) against immutable `pos_sale_expectations`; the draft projection reads expected consumption from the latest durable count through its server as-of without posting inventory or allocating lots. Both reuse `private.taproom_pos_allocations`; `pos_sales_coverage` records explicit source/location observation windows. `private.reconcile_pos_sale` owns first serving interpretation of raw order/line facts, with no application or service execute grant until the provider owner lands. |
 | `lib/commands/production.ts` | Recipe, batch, vessel, cellar and fermentation operations. A brew turn records actual ingredients or marks them pending, which consumes no stock until `correct_brew_record` reconciles it. Batch completion previews and commits one database-owned formula over all batch occupancies, frozen closed-run output movements, transfers and typed adjustments; completion accepts no caller amount or classification. |
@@ -321,7 +321,8 @@ a gap to close, not a convention to trust.
    the permit-checked label; the function keeps only labels saved on an approved
    COLA and never replaces a stored copy, so no client can supply the bytes.
    `lib/email/jobs.ts` may call only `lease_order_emails`,
-   `finish_order_email`, `release_digest_rows` and `queue_release_digest`
+   `finish_order_email`, `count_undelivered_order_emails` (returns only a
+   number), `release_digest_rows` and `queue_release_digest`
    (the last two through `lib/email/digest.ts`, which is handed the client).
    These service-only RPCs expose frozen confirmation deliveries, check
    recipient membership, and require the current lease token when recording
@@ -387,7 +388,7 @@ a gap to close, not a convention to trust.
   marked `agentHidden` is excluded. No preview hook is required. Approval
   rechecks eligibility and runs the command on the reviewer's session. See
   `docs/plans/agent-access.md` (Q4).
-- **Inventory correction needs durable identity.** The FG ledger links exact standalone adjustment/loss reversals through
+- **Inventory correction needs durable identity.** The FG ledger links exact reversals of hand-entered adjustments and removals through
   unique same-tenant `compensates_id`; the trigger preserves original bucket,
   classification and frozen BBL. `source_movement_id` remains shipped-return
   provenance. Inventory SKU detail exposes only eligible standalone corrections.

@@ -1,14 +1,16 @@
 // app/(app)/packaging/[id]/page.tsx — one packaging run: planned facts and
 // its planned outputs, with the one next action for its state (run-actions.tsx):
-// Start run (picking the tank too when none was) or close; before it starts, reschedule or cancel the
-// plan (plan-actions.tsx). A closed run (RunClosedView) keeps the planned facts
-// beside its close day; when its tank is left with a small heel, it prompts the
-// admin or brewer to Complete batch (heelPrompt). A run whose tank was released
+// Start run (picking the tank too when none was) or close; before it starts,
+// reschedule or cancel the plan, and once started, cancel a run started by
+// mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
+// facts beside its close day, with Correct counts and Correct material actuals;
+// when its tank is left with a small heel, it prompts the admin or brewer to
+// Complete batch (heelPrompt). A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for
 // a role that sees it. get_packaging_run is the read.
 import { cache, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { ChangePlan } from "../../plan-actions";
+import { CancelRun, ChangePlan } from "../../plan-actions";
 import { hasPackagingMaterials, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
 import { ClosePackagingRunView } from "@/components/mgr/views/close-packaging-run";
 import { RunClosedView } from "@/components/mgr/views/run-closed";
@@ -17,10 +19,12 @@ import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
+import { formatDate } from "@/lib/date-format";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { runNo } from "@/lib/mgr/doc-no";
 import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
+import { CountCorrection } from "./count-correction";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
 import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
@@ -37,6 +41,8 @@ type Run = {
   brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
 
+type CountCorrectionRecord = { id: string; replacement_bbl_drawn: number; replacement_outputs: { sku_id: string; qty_actual: number }[] };
+
 /** The run's heading and its browser tab. */
 const runTitle = (run: Pick<Run, "run_no" | "brand_name">) => `${runNo(run.run_no)} · ${run.brand_name ?? "—"}`;
 
@@ -47,7 +53,9 @@ type Bin = { id: string; location_id: string; name: string };
 const getPackagingRunPageData = cache(async function getPackagingRunPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as { run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"] };
+  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as {
+    run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
+  };
   return { brewery, ctx, data };
 });
 
@@ -67,7 +75,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [tanks, locations, bins, today, closePlan, packages, materialHistory] = (await Promise.all([
+  const [tanks, locations, bins, today, closePlan, packages, materialHistory, countHistory] = (await Promise.all([
     picking || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
@@ -75,12 +83,20 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     closing ? runCommand("list_skus", { active: true, brandId: run.brand_id }, ctx) : [],
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }];
+    data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   if (run.closed_at) {
+    const lastCount = countHistory.corrections.at(-1);
+    // After a correction, Correct counts starts from that record, not from the run read before it: the counts and the
+    // ID sent with them then match, so a newer correction is refused instead of overwritten.
+    const counted = lastCount ? {
+      bblDrawn: lastCount.replacement_bbl_drawn,
+      outputs: outputs.map(row => ({ ...row, qty_actual: lastCount.replacement_outputs.find(count => count.sku_id === row.sku_id)?.qty_actual ?? 0 })),
+    } : { bblDrawn: run.bbl_drawn, outputs };
     const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
@@ -90,19 +106,25 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
           heel: heel?.text,
         }}
         complete={heel ? <BatchCompletionForm batches={[heel.batch]} /> : null}
-        action={latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
+        action={<>
+          {data.counts_correctable ? <CountCorrection key={lastCount?.id} runId={run.id} previousCorrectionId={lastCount?.id ?? null} {...counted} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
+          {latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
+        </>}
       />
     );
   }
   let action: ReactNode = null;
   if (picking) action = <PickAndStartForm runId={run.id} occupancies={occupancies} />;
   else if (phase === "planned") action = <StartRunButton runId={run.id} />;
-  else if (closing) action = <CloseRunForm runId={run.id} outputs={outputs} packages={packages} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />;
+  else if (closing) action = <>
+    <CloseRunForm runId={run.id} outputs={outputs} packages={packages} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />
+    <CancelRun runId={run.id} />
+  </>;
   return (
     <ClosePackagingRunView
       model={{
         title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging",
-        plannedOn: run.planned_on, cancelled: !!run.cancelled_at, source: run.vessel_name ?? "No source yet",
+        plannedOn: run.planned_on, cancelled: !!run.cancelled_at, startedOn: run.started_at ? formatDate(run.started_at, brewery.timeZone) : undefined, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
       planActions={phase === "planned" || phase === "needs_source" ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : null}

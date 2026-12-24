@@ -7,6 +7,8 @@ import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-fo
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
+import { CancelRun } from "@/app/(app)/plan-actions";
+import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
 import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
@@ -33,7 +35,8 @@ const action = vi.hoisted(() => ({ busy: false, blocked: false, pending: null, e
 const context = { actorId: "11111111-1111-4111-8111-111111111111", breweryId: "22222222-2222-4222-8222-222222222222" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => context.breweryId, useCommandContext: () => context }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
+const useCommandAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: (...args: unknown[]) => { useCommandAction(...args); return action; } }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: vi.fn() }));
 
 function render<T>(component: () => T): T { hooks.cursor = 0; return component(); }
@@ -320,4 +323,38 @@ it("starts a package saved at 0 planned with no count and no material use, so a 
   }).props;
   expect(model.outputs[0].qty).toBe("");
   expect(model.actuals).toMatchObject([{ materialId: "cap", used: "" }]);
+});
+
+it("holds Cancel run behind an unresolved close of the same run", () => {
+  render(() => CancelRun({ runId: "run" }));
+  // The shared target is what makes the second request on a run wait for the first (beginRecovery's exclusiveTarget).
+  expect(useCommandAction).toHaveBeenLastCalledWith("run");
+});
+
+it("starts Correct counts from what is recorded and sends every count to the original bin", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: null, bblDrawn: 2, finishedBin: { location_id: "warehouse", bin_id: "dry" }, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 20, whole: false }, { sku_id: "kegs", sku_name: "Kegs", qty_planned: 2, qty_actual: 0, whole: true }],
+  }));
+  expect(correction().props.model).toMatchObject({ bblDrawn: "2", choosesBin: false, outputs: [{ qty: "20", recorded: 20 }, { qty: "0", recorded: 0 }] });
+  correction().props.onSubmit();
+  expect(action.run).not.toHaveBeenCalled(); // No reason yet.
+  correction().props.onField("reason", "Counted the pallet again");
+  correction().props.onOutput("cases", "16");
+  correction().props.onField("bblDrawn", "1.6");
+  correction().props.onSubmit();
+  expect(action.run).toHaveBeenCalledWith("correct_packaging_run_outputs", {
+    runId: "run", previousCorrectionId: null, reason: "Counted the pallet again", bblDrawn: 1.6, locationId: "warehouse", binId: "dry",
+    outputs: [{ skuId: "cases", qtyActual: 16 }, { skuId: "kegs", qtyActual: 0 }],
+  });
+});
+
+it("lets Correct counts choose a bin for a run that never made stock", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: "earlier", bblDrawn: 0, finishedBin: null, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 0, whole: false }],
+  }));
+  expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
 });

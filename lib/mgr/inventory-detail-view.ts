@@ -11,8 +11,10 @@ export type InventoryMovement = {
   sale_channel_id: string | null; tax_treatment: string | null; dest_state: string | null;
   locations: { name: string } | null; bins: { name: string } | null; lots: { code: string } | null;
 };
+/** Whether an entry typed on Record movement can be reversed: reverse_inventory_movement's
+ *  own rule. A document's or a count's entry carries its ref and is corrected there. */
 export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "source_movement_id" | "compensates_id" | "reversed_by">) {
-  return ["adjustment", "loss"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
+  return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }
 /** The staff page of the document a movement came from, by list_movements'
  *  ref_kind. A weekly count has no page of its own, so it links nowhere. */

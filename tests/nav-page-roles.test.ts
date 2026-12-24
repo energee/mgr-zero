@@ -21,7 +21,7 @@ const PAGE_QUERIES: Record<string, readonly string[]> = {
   "/cellar": ["list_occupancies", "list_vessels", "get_gravity_unit"],
   "/packaging": [
     "list_packaging_runs", "list_packaging_history", "list_brands", "list_locations", "list_bins", "list_skus",
-    "get_packaging_run", "get_packaging_tanks", "list_label_needs",
+    "get_packaging_run", "get_packaging_tanks", "list_label_needs", "get_packaging_output_corrections",
   ],
   "/materials": ["list_materials", "get_material_on_hand", "list_vendors", "list_locations", "list_bins"],
   "/vendors": ["list_vendors_and_contracts", "list_materials"],
