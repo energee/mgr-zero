@@ -6,14 +6,19 @@ import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { pickSheet } from "./fixtures/pick-sheet";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 import { toPickViewProps } from "../lib/mgr/pick-view";
-import { orderPick } from "./fixtures/order-sheets";
+import { toConfirmOrderViewProps } from "../lib/mgr/confirm-order-view";
+import { toShortPickViewProps } from "../lib/mgr/short-pick-view";
+import { orderPick, orderShortPick } from "./fixtures/order-sheets";
+import { orderSubmittedRidgeline } from "./fixtures/orders";
 
 const html = (model = toPickSheetViewProps(pickSheet, ["warehouse"]), extra?: { filters?: ReactNode; linkRows?: boolean; ordersHref?: string }) =>
   renderToStaticMarkup(createElement(PickSheetView, { model, ...extra }));
 
-it("tells the picker which taproom a transfer goes to", () => {
-  const order = { ...orderPick.order, kind: "taproom_transfer", customers: null, to_location: { name: "Main Taproom" } };
-  expect(toPickViewProps({ ...orderPick, order }).subtitle).toMatch(/^Taproom transfer to Main Taproom/);
+it("tells the picker and the person confirming which taproom a transfer goes to", () => {
+  const transfer = { customers: null, to_location: { name: "Main Taproom" } };
+  expect(toPickViewProps({ ...orderPick, order: { ...orderPick.order, ...transfer } }).subtitle).toMatch(/^Taproom transfer to Main Taproom/);
+  expect(toShortPickViewProps({ ...orderShortPick, order: { ...orderShortPick.order, ...transfer } }).source).toMatch(/^Taproom transfer to Main Taproom · /);
+  expect(toConfirmOrderViewProps({ ...orderSubmittedRidgeline, order: { ...orderSubmittedRidgeline.order, ...transfer } }).where).toBe("Taproom transfer to Main Taproom");
 });
 
 describe("Pick sheet view loop", () => {
