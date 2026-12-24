@@ -136,6 +136,10 @@ it("is private to one order, and leaves with a shipped order or an untouched for
   expect(tab.has(key)).toBe(true);
   draw().onCarrier("");
   expect(tab.has(key)).toBe(false);
+
+  // A source added and then removed leaves its line with an empty list.
+  load().sources.props.onChange({ a: [] });
+  expect(tab.has(key)).toBe(false);
 });
 
 it("says when kept choices cannot be read or kept", () => {
@@ -145,4 +149,13 @@ it("says when kept choices cannot be read or kept", () => {
   load().onCarrier("Own truck");
   expect(notice(draw())).toContain("could not be kept");
   expect(draw().carrier).toBe("Own truck");
+});
+
+it("does not bring back older entries after a later one could not be kept", () => {
+  enter();
+  const form = load();
+  vi.stubGlobal("sessionStorage", { ...sessionStorage, setItem: () => { throw new Error("full"); } });
+  form.onCarrier("Another truck");
+  expect(notice(draw())).toContain("could not be kept");
+  expect(tab.has(key)).toBe(false);
 });

@@ -36,16 +36,16 @@ export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<st
 }
 
 /** Ship's starting sources (#1504): a line starts with one source when exactly
- *  one recorded bin and lot holds its whole quantity; any other line waits for
- *  the user to choose. A transfer's only destination bin, if it has just one,
+ *  one recorded bin and lot holds its whole quantity; any other line starts with
+ *  none, for the user to choose. A transfer's only destination bin, if it has just one,
  *  is chosen too. */
 export function defaultShipAllocations(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, available: ShipSources): ShipmentAllocations {
   const toBinId = available.destinationBins.length === 1 ? available.destinationBins[0].id : "";
-  return Object.fromEntries(lines.flatMap(line => {
+  return Object.fromEntries(lines.map(line => {
     const quantity = Number(qtys[line.id]);
     const covering = available.stock.filter(stock => stock.stock_id === line.sku_id && stock.qty >= quantity);
-    if (!(quantity > 0) || covering.length !== 1) return [];
-    return [[line.id, [{ key: `${covering[0].bin_id}:${covering[0].lot_id ?? ""}`, qty: String(quantity), toBinId }]]];
+    if (!(quantity > 0) || covering.length !== 1) return [line.id, []];
+    return [line.id, [{ key: `${covering[0].bin_id}:${covering[0].lot_id ?? ""}`, qty: String(quantity), toBinId }]];
   }));
 }
 
@@ -127,9 +127,10 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
     const next = { ...choices, ...patch };
     setChoices(next);
     try {
+      // Cleared first: a write that fails must not leave older entries to come back.
+      sessionStorage.removeItem(key);
       // A form put back to how it opened has nothing to restore.
-      if (JSON.stringify(next) === JSON.stringify(initial)) sessionStorage.removeItem(key);
-      else writeShipDraft(sessionStorage, key, basis, next);
+      if (JSON.stringify(next) !== JSON.stringify(initial)) writeShipDraft(sessionStorage, key, basis, next);
       if (notice === NOT_KEPT) setNotice(null);
     } catch { setNotice(NOT_KEPT); }
   }

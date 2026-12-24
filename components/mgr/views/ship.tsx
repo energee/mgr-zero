@@ -9,8 +9,9 @@ import { BrandedName } from "@/components/mgr/views/branded-name";
 import type { ShipViewModel } from "@/lib/mgr/ship-view";
 
 export function ShipView({ model, notice, sources, footer, tape, invoiceTiming, quantities, onQuantity, reasons, onReason, shippedOn = "", today, onShippedOn, carrier = "", tracking = "", onCarrier, onTracking, onInvoiceTiming, messages, submitting = false, reason }: {
+  model: ShipViewModel;
   /** Says what became of entries kept from before a reload. */
-  model: ShipViewModel; notice?: ReactNode; sources?: ReactNode; footer?: ReactNode;
+  notice?: ReactNode; sources?: ReactNode; footer?: ReactNode;
   tape?: [ReactNode, ReactNode?][]; invoiceTiming?: number;
   quantities?: Record<string, string>; onQuantity?: (key: string, value: string) => void;
   /** Shortage reason per line key; a line shipped below picked asks for one. */
