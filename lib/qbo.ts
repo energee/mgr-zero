@@ -30,6 +30,7 @@ import {
 } from "@/lib/supabase/integration-tokens";
 import { readQboEnv } from "@/lib/env/server-parser";
 import { integrationFailureCause } from "@/lib/integration-failure";
+import { docNo } from "@/lib/mgr/doc-no";
 
 const AUTHORIZE_URL = "https://appcenter.intuit.com/connect/oauth2";
 const TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
@@ -169,6 +170,19 @@ function parseTokens(value: unknown, receivedAt: string): QboTokens {
 export function sanitizeQboError(error: unknown, stage: string) {
   console.error("qbo_unavailable", integrationFailureCause(error, stage));
   return "QuickBooks is unavailable";
+}
+
+/** Why a sync could not read one document. One failed read stops the whole batch,
+ *  so an HTTP refusal names the document it stopped on. A 401 is about the connection.
+ *  Only a 400 or 404 is a reason to check that document; any other status is access or an outage. */
+function syncReadError(error: unknown, stage: string, document: string) {
+  const message = sanitizeQboError(error, stage);
+  const { status } = integrationFailureCause(error, stage);
+  if (status === null || status === 401) return new Error(message);
+  const advice = status === 400 || status === 404
+    ? `Check ${document} in QuickBooks, then sync again.`
+    : "QuickBooks may be busy or refusing access, so try again later.";
+  return new CommandError(`MGR could not read ${document} from QuickBooks (HTTP ${status}), so this sync updated nothing. ${advice}`, 502, "upstream_unavailable");
 }
 
 const QBO_SETUP_UNAVAILABLE = "QuickBooks setup is unavailable";
@@ -626,7 +640,7 @@ export async function pushInvoiceToQbo(
     };
   }
   if (start.alreadyFinished && start.status === "push_failed") {
-    throw new CommandError(start.error ?? "QuickBooks rejected the invoice; fix the mapping and choose corrected", 400);
+    throw new CommandError(start.error ?? "The last push failed", 400);
   }
   if (!start.pushId || !start.finishRequestId || !start.requestBody
     || !start.entityType || !start.realmId || !start.connectionId) {
@@ -700,11 +714,13 @@ export async function pushInvoiceToQbo(
   }
   if (!created.ok) {
     if (created.definitive) {
+      const code = created.faultCode ? ` (code ${created.faultCode})` : "";
+      const error = `QuickBooks rejected the invoice${code}`;
       await finishQboPush(ctx, {
         pushId: start.pushId, finishRequestId: start.finishRequestId, status: "push_failed",
-        remoteId: null, error: "QuickBooks rejected the invoice", response: { httpStatus: created.status },
+        remoteId: null, error, response: { httpStatus: created.status, faultCode: created.faultCode },
       });
-      throw new CommandError("QuickBooks rejected the invoice; fix the mapping and choose corrected", 400);
+      throw new CommandError(`${error}. Fix the cause, then push a corrected copy.`, 400);
     }
     throw new Error(sanitizeQboError({ name: "Error", status: created.status }, stage));
   }
@@ -813,19 +829,21 @@ export async function syncQboInvoices(ctx: Ctx, requestId: string, client: QboOA
       // Old batches froze invoices only. An explicit unknown type is not legacy.
       const entityType = target.entityType === undefined ? "Invoice" : target.entityType;
       if (entityType !== "Invoice" && entityType !== "CreditMemo") throw new Error("QuickBooks sync entity type was invalid");
+      const frozen = asObject(JSON.parse(target.requestBody));
+      const number = Number(frozen?.DocNumber);
+      const document = entityType === "Invoice" ? docNo("INV", number, "an invoice") : docNo("CM", number, "a credit memo");
       let stage = "invoice_sync_read";
       let read = await client.readInvoice(start.realmId, target.remoteId, tokens.accessToken, paymentCache, entityType, deadline)
-        .catch((error: unknown) => { throw new Error(sanitizeQboError(error, stage)); });
+        .catch((error: unknown) => { throw syncReadError(error, stage, document); });
       if (!read.ok && read.status === 401) {
         if (deadline.aborted) throw new Error("QuickBooks is unavailable");
         tokens = await refreshQboCredentials(ctx, client, tokens);
         if (tokens.connectionId !== start.connectionId) throw new Error("QuickBooks is unavailable");
         stage = "invoice_sync_read_retry";
         read = await client.readInvoice(start.realmId, target.remoteId, tokens.accessToken, paymentCache, entityType, deadline)
-          .catch((error: unknown) => { throw new Error(sanitizeQboError(error, stage)); });
+          .catch((error: unknown) => { throw syncReadError(error, stage, document); });
       }
-      if (!read.ok && !read.definitive) throw new Error(sanitizeQboError({ name: "Error", status: read.status }, stage));
-      const frozen = asObject(JSON.parse(target.requestBody));
+      if (!read.ok && !read.definitive) throw syncReadError({ name: "Error", status: read.status }, stage, document);
       const pushedTotal = typeof target.pushedResponse?.TotalAmt === "number"
         ? Math.round(target.pushedResponse.TotalAmt * 100) : null;
       const wasPositive = (pushedTotal !== null && pushedTotal > 0) || hasPositiveLine(frozen);
@@ -1047,7 +1065,7 @@ export class QboOAuthClient {
     });
     const intuitRequestId = response.headers.get("intuit_tid")?.slice(0, 100) || null;
     if (!response.ok) {
-      const { code, message } = customerFault(await response.json().catch(() => null));
+      const { code, message } = qboFault(await response.json().catch(() => null));
       const kind = response.status === 401 || response.status === 403 ? "authorization"
         : code === "5010" ? "stale_token"
         : response.status === 400 || response.status === 422 ? "validation" : "retryable";
@@ -1116,7 +1134,10 @@ export class QboOAuthClient {
       body,
       redirect: "error",
     });
-    if (!response.ok) return { ok: false as const, definitive: response.status === 400 || response.status === 422, status: response.status };
+    if (!response.ok) {
+      const { code: faultCode } = qboFault(await response.json().catch(() => null));
+      return { ok: false as const, definitive: response.status === 400 || response.status === 422, status: response.status, faultCode };
+    }
     const payload: unknown = await response.json();
     if (!payload || typeof payload !== "object") throw new Error("QuickBooks response was invalid");
     const entity = (payload as Record<string, unknown>)[entityType];
@@ -1218,7 +1239,13 @@ export class QboOAuthClient {
       redirect: "error",
       signal,
     });
-    if (!response.ok) return { ok: false, status: response.status, definitive: response.status === 404 };
+    if (!response.ok) {
+      // Intuit documents fault 610, "Object Not Found", for a deleted transaction, but not the HTTP
+      // status of this read. MGR assumes 400. An unreadable body proves nothing, so it is not deletion.
+      const deleted = response.status === 404
+        || (response.status === 400 && qboFault(await response.json().catch(() => null)).code === "610");
+      return { ok: false, status: response.status, definitive: deleted };
+    }
     const payload = await response.json() as Record<string, Record<string, unknown>>;
     const invoice = payload?.[entityType];
     const totalCents = cents(invoice?.TotalAmt);
@@ -1488,7 +1515,7 @@ function parseItem(raw: unknown): QboItem | null {
 }
 
 /** Fault fields safe to keep: code and Message only (Detail can echo customer data), length-capped; never headers or credentials. */
-function customerFault(payload: unknown) {
+function qboFault(payload: unknown) {
   const errors = asObject(asObject(payload)?.Fault)?.Error;
   const first = Array.isArray(errors) ? asObject(errors[0]) : null;
   const text = (v: unknown, max: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;

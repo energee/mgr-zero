@@ -99,6 +99,7 @@ const AUTHENTICATED_RPCS = [
   "void_invoice_payment(uuid,uuid,text,uuid)",
   "has_qbo_credit_push(invoices)",
   "invoice_has_unpaid_balance(invoices)",
+  "invoice_has_mgr_payment(invoices)",
   "invoice_push_facts(uuid,uuid[])",
   "start_qbo_push(uuid,uuid,text,uuid,jsonb,boolean)",
   "set_qbo_vendor_mapping(uuid,uuid,text,uuid)",
