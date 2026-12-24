@@ -6,7 +6,7 @@ import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
 import { formatVolume } from "@/lib/volume";
 import { isPastDay } from "@/lib/date-format";
 import { submitReason } from "./submit-reason";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
 
 type Option = { value: string; label: string };
 
@@ -62,6 +62,7 @@ export function packageQtyError(value: string, whole = false): string | undefine
   if (!isNumber(value) || Number(value) < 0) return "Enter a quantity of zero or more.";
   if (Number(value) > 9_999_999_999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
   if (whole && !Number.isInteger(Number(value))) return "Enter a whole number of kegs.";
+  if (!hasAtMostTwoDecimals(Number(value))) return "Enter at most two decimal places.";
 }
 
 export function scheduleRunReason(model: Pick<SchedulePackagingRunViewModel, "brandId" | "plannedOn" | "outputs">): string | null {
