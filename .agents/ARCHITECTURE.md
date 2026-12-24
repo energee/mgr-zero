@@ -223,8 +223,10 @@ a gap to close, not a convention to trust.
    rule (#788). Buyers read `portal_orders`: only the columns
    `portal_order_rows` returns, with ship-to and lines inlined. Buyers read
    `portal_sku_prices`: active, priced SKUs on the caller's channels, with no
-   QBO mapping; each row carries its format's package facts and pallet fit. `order_deposit_lines` has no portal projection. `sku_prices`
-   returns no customer rows, because it is `security_invoker` over `skus`.
+   QBO mapping; each row carries its format's package facts and pallet fit. Each
+   line of `portal_order_rows` carries its deposit's name and unit price, and
+   nothing else from `order_deposit_lines`. `sku_prices` returns no customer
+   rows, because it is `security_invoker` over `skus`.
    A definer projection is never inlined, so a filter on its view runs after
    every caller row is built; single-row reads pass an id to the rows function
    instead (`portal_order_rows(p_order)`).
