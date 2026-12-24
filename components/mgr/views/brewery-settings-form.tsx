@@ -45,7 +45,7 @@ export function BrewerySettingsFormView({ initial, labelVendors, onSave, busy = 
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           {E.edit("Customer-facing phone", values.phone, "tel", undefined, { onChange: (nextValue: string) => change("phone", nextValue), id: `${id}-phone`, placeholder: "(503) 555-0142", error: fieldErrors.phone ?? phoneError(values.phone), "aria-describedby": `${id}-phone-help` })}
-          <FieldDescription id={`${id}-phone-help`}>Printed on the portal when online payment is unavailable. Leave empty for none.</FieldDescription>
+          <FieldDescription id={`${id}-phone-help`}>Shown to buyers in the portal and in order confirmation emails. Leave empty for none.</FieldDescription>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           {E.edit("Reading overdue after (hours)", values.hours, "number", undefined, { required: true, id: `${id}-hours`, onChange: value => change("hours", value), min: 1, max: 168, step: 1, "aria-describedby": `${id}-hours-help` })}
