@@ -284,6 +284,17 @@ describe("taproom count controlled state", () => {
     expect(updateCountQuantity(refreshed, refreshed.draft.lines[0].key, "3").cleared).toBe(false);
   });
 
+  it("stops saying counts were cleared once the blanked bucket leaves the worksheet", () => {
+    let state = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    for (const { key } of state.draft.lines) state = updateCountQuantity(state, key, "1");
+    const [changed, ...others] = snapshot.lines;
+    state = replaceCountSnapshot(state, { ...snapshot, revision: "two", lines: [{ ...changed, qty_before: changed.qty_before - 1 }, ...others] });
+    expect(state.cleared).toBe(true);
+    state = replaceCountSnapshot(state, { ...snapshot, revision: "three", lines: others });
+    expect(state.draft.lines.map(line => line.quantity)).toEqual(others.map(() => "1"));
+    expect(state.cleared).toBe(false);
+  });
+
   it("says nothing when the only counted bucket lost has left the worksheet", () => {
     const blank = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
     const typed = updateCountQuantity(blank, blank.draft.lines[0].key, "3");

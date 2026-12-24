@@ -187,9 +187,9 @@ export function restoreCount(state: TaproomCountState, kept: KeptCount): Taproom
     const typed = kept.lines[line.key];
     return sameCount && typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
   });
-  const blanked = lines.some(line => line.quantity === "" && Boolean(kept.lines[line.key]?.quantity));
+  const cleared = lines.some(line => line.quantity === "" && (state.cleared || Boolean(kept.lines[line.key]?.quantity)));
   const savedSince = draft.priorCount !== null && draft.priorCount.id !== kept.priorCountId && draft.priorCount.counted_on >= kept.countedOn;
-  return { ...state, draft: { ...draft, lines }, cleared: !savedSince && (blanked || Boolean(state.cleared)) };
+  return { ...state, draft: { ...draft, lines }, cleared: cleared && !savedSince };
 }
 
 /** An unfinished count is private to this actor, brewery, taproom and browser tab. */
@@ -351,7 +351,7 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
 
 /** Moves the count to current stock, keeping the counts that still hold (restoreCount). */
 export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot, projection = state.projection): TaproomCountState {
-  // `cleared` is carried over: a notice not yet answered by a new count outlives a second refresh.
+  // `cleared` is carried over: the notice outlives a second refresh while a listed bucket is still blank.
   return restoreCount({ ...countDraftFromSnapshot(snapshot, projection), cleared: state.cleared }, keepCount(state.draft));
 }
 
