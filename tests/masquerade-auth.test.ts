@@ -138,7 +138,7 @@ describe("exits and ordinary membership selection", () => {
   it("signs out even with a stale masquerade cookie and failed global Auth revocation", async () => {
     boundary.cookies.set("mgr-masquerade", "stale-session");
     boundary.signOut.mockResolvedValueOnce({ error: new Error("Auth unavailable") });
-    await expect(logout()).rejects.toThrow("redirect:/login");
+    await expect(logout(new FormData())).rejects.toThrow("redirect:/login");
     expect(boundary.stop).toHaveBeenCalledExactlyOnceWith();
     expect(boundary.cookies.has("mgr-masquerade")).toBe(false);
     expect(boundary.signOut.mock.calls).toEqual([[], [{ scope: "local" }]]);
@@ -158,7 +158,7 @@ describe("exits and ordinary membership selection", () => {
       throw new Error("private-session-secret");
     });
     const diagnostic = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await expect(logout()).rejects.toThrow("redirect:/login");
+    await expect(logout(new FormData())).rejects.toThrow("redirect:/login");
     expect(boundary.cookies.has("mgr-masquerade")).toBe(false);
     expect(boundary.signOut).toHaveBeenCalledExactlyOnceWith();
     expect(diagnostic).toHaveBeenCalledWith("masquerade_logout_cleanup_failed", {
@@ -169,8 +169,16 @@ describe("exits and ordinary membership selection", () => {
 
   it("signs out an ordinary session without invoking masquerade cleanup", async () => {
     boundary.cookies.delete("mgr-masquerade");
-    await expect(logout()).rejects.toThrow("redirect:/login");
+    await expect(logout(new FormData())).rejects.toThrow("redirect:/login");
     expect(boundary.stop).not.toHaveBeenCalled();
+    expect(boundary.signOut).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("returns a buyer who signs out to the portal sign-in page", async () => {
+    boundary.cookies.delete("mgr-masquerade");
+    const form = new FormData();
+    form.set("portal", "1");
+    await expect(logout(form)).rejects.toThrow("redirect:/portal/login");
     expect(boundary.signOut).toHaveBeenCalledExactlyOnceWith();
   });
 
