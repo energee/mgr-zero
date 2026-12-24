@@ -25,7 +25,7 @@ export type NavItem = {
   /** One sentence-case line of what you do there, without a trailing period,
    * accurate for every role that can open the entry.
    * The More landing prints it under the card, Search under a Pages match,
-   * and Settings quotes it through navAbout; tests/mgr-nav.test.ts requires
+   * and a Settings row quotes it through navEntry; tests/mgr-nav.test.ts requires
    * it on every staff entry. */
   about?: string;
   /** Not built yet: shown in the design inventory, hidden by shippedNav(). */
@@ -190,9 +190,10 @@ const coveringEntry = (path: string) => longestMatch(path, STAFF_ENTRIES.map((i)
 /**
  * Whether `role` may open `path`, by the gate of the deepest staff entry
  * whose href covers it: /settings/chat follows Chat (every role), while
- * /settings/pos has no entry of its own and follows Settings (admin). A path
- * no entry covers has no nav gate and counts as open. Back links use this so
- * they never point a role at a page that sends it to No access (#444).
+ * /settings/accounting/mappings has no entry of its own and follows
+ * Accounting (admin). A path no entry covers has no nav gate and counts as
+ * open. Back links use this so they never point a role at a page that sends
+ * it to No access (#444).
  */
 export function canOpen(roles: readonly StaffRole[], path: string): boolean {
   const best = coveringEntry(path);

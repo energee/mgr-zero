@@ -4,9 +4,12 @@
 import { existsSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SettingsPageView, SettingsView } from "@/components/mgr/views/settings";
+import "@/lib/commands/all";
+import type { Ctx } from "@/lib/commands/registry";
 import { canOpen, navTitle } from "@/lib/mgr/nav";
+import { optionalPageQuery } from "@/lib/mgr/page-query";
 import { searchDestinations } from "@/lib/mgr/search-palette-state";
 import { breweryStatus, connectionStatus, fulfillmentStatus } from "@/lib/mgr/settings-view";
 import { settingsDemo } from "./fixtures/settings";
@@ -74,6 +77,16 @@ describe("Settings row states", () => {
 
   it("says a state it could not read is unavailable, never Not connected", () => {
     expect(connectionStatus("Square", undefined)).toEqual({ detail: "Square · status unavailable", attention: false });
+  });
+
+  it.each(["get_qbo_connection", "get_pos_integration_health", "get_chat_integration_health"])("keeps the page when %s fails in the database", async (name) => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failed = { data: null, error: { message: "canceling statement due to statement timeout", code: "57014" } };
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => failed };
+    const ctx = { db: { from: () => query, rpc: async () => failed }, roles: ["admin"], breweryId: "00000000-0000-4000-8000-000000000001", userId: "00000000-0000-4000-8000-000000000002" } as unknown as Ctx;
+    await expect(optionalPageQuery(name, {}, ctx)).resolves.toBeUndefined();
+    vi.restoreAllMocks();
   });
 
   it("asks for a missing TTB number and a missing portal warehouse", () => {

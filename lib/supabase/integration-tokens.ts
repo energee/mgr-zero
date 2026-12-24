@@ -545,7 +545,7 @@ export async function getSquareHealth(ctx: Ctx) {
   const { data, error } = await ctx.db.from("pos_connections")
     .select("id,merchant_id,merchant_label,state,remote_revocation_state,last_error,access_expires_at,sales_synced_through,catalog_sync_generation,updated_at")
     .eq("brewery_id", ctx.breweryId).eq("provider", "square").maybeSingle();
-  if (error) throw new Error("Square health is unavailable");
+  if (error) throw new CommandError("Square health is unavailable", 503, "unavailable");
   if (!data) return { connected: false, state: "disconnected" as const, merchantId: null, merchantLabel: null, lastError: null };
   return {
     connected: data.state === "connected", connectionId: data.id as string,
@@ -666,7 +666,7 @@ export async function getQboHealth(ctx: Ctx) {
   const { data, error } = await ctx.db.from("qbo_connections")
     .select("id,realm_id,realm_label,state,remote_revocation_state,last_error,access_expires_at,refresh_expires_at,refresh_hard_expires_at,qbo_beer_sales_item_id,qbo_deposit_item_id,qbo_one_way_fee_item_id,qbo_purchase_account_id,allow_online_ach_payment,allow_online_credit_card_payment")
     .eq("brewery_id", ctx.breweryId).maybeSingle();
-  if (error) throw new Error("QuickBooks health is unavailable");
+  if (error) throw new CommandError("QuickBooks health is unavailable", 503, "unavailable");
   if (!data) return { connected: false, connectionId: null, beerSalesItemId: null, state: "disconnected" as const, realmLabel: null, lastError: null };
   return {
     connected: data.state === "connected", connectionId: data.id as string,

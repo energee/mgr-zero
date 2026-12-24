@@ -40,9 +40,8 @@ function ChatPreviewGallery({ fixtures }: { fixtures: readonly ChatPreviewFixtur
  *  `fields`, `connection` and `delivery` slots draw the built-in view when
  *  left undefined and draw nothing when given `null`. `people` is the Linked
  *  people section (ChatLinkedPeopleView), drawn while Slack is connected (#1509).
- *  Reading overdue after is shown read-only and links back to Settings
- *  (`backHref`), because Brewery details owns it: it drives Today as well as
- *  Slack. The sample preview waits for a connected Slack (#1509). */
+ *  Reading overdue after is shown read-only and links to Production defaults,
+ *  which owns it: it drives Today as well as Slack. The sample preview waits for a connected Slack (#1509). */
 export function ChatSettingsView({ health, timezone, readingDueHours, configured = true, fields, connection, delivery, people, bot, previewFixtures = [], oauthError = false, installed = false, backHref, healthHref, disconnectHref, preferencesHref, channels = null, channel = "" }: {
   health: ChatHealth; timezone: string; readingDueHours: number; configured?: boolean; fields?: ReactNode; connection?: ReactNode; delivery?: ReactNode; people?: ReactNode; bot?: ReactNode; previewFixtures?: readonly ChatPreviewFixture[]; oauthError?: boolean; installed?: boolean;
   backHref?: string; healthHref?: string; disconnectHref?: string; preferencesHref?: string; channels?: { id: string; name: string }[] | null; channel?: string;

@@ -1,7 +1,7 @@
 // tests/channels-units-view.test.ts — Sale channels, Channel, and gravity
 // unit adapters plus view HTML. Views own no sample data. The gravity unit has
-// no page of its own: the brewery default sits under Brewery details in
-// Settings and the personal choice in the Me sheet (#1509 item 7, #1513).
+// no page of its own: the brewery default sits on Production defaults
+// in Settings and the personal choice in the Me sheet (#1509 item 7, #1513).
 import { existsSync, readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
