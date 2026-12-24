@@ -159,24 +159,27 @@ function skuQuantities(entries: unknown): (readonly [string, number])[] {
     : Object.entries(entries as Record<string, number>);
 }
 
-type OrderDateAndPo = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number">;
+/** ship_to is the ship-to's name when the change was made; changes recorded before ship-tos could change have none. */
+type OrderDetails = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number"> & { ship_to?: string | null };
 const shipDateText = (date: string | null) => (date ? formatDate(date) : "Not scheduled");
 const poText = (po: string | null) => po?.trim() || "Not specified";
 
 /** What set_order_date_and_po moved: "Requested ship date Nov 2, 2026 to Nov 9, 2026", naming only the fact that changed. */
-function dateAndPoChange({ before, ...after }: OrderDateAndPo & { before: OrderDateAndPo }): string {
+function orderDetailsChange({ before, ...after }: OrderDetails & { before: OrderDetails }): string {
   return [
+    before.ship_to === after.ship_to ? "" : `Ship-to ${before.ship_to} to ${after.ship_to}`,
     before.requested_ship_date === after.requested_ship_date ? "" : `Requested ship date ${shipDateText(before.requested_ship_date)} to ${shipDateText(after.requested_ship_date)}`,
     before.po_number === after.po_number ? "" : `Customer PO ${poText(before.po_number)} to ${poText(after.po_number)}`,
   ].filter(Boolean).join("; ");
 }
 
-/** What the ship date and PO sheet sends: only a field that differs from what the sheet opened with, so a page that
- *  was behind, or that refreshed under the open sheet, cannot put back the other field's old value. An emptied date is null and an emptied PO is "", which clear them. */
-export function changedDateAndPo(sheet: { date: string; po: string; openedDate: string; openedPo: string }) {
+/** What the ship-to, ship date and PO sheet sends: only a field that differs from what the sheet opened with, so a page that
+ *  was behind, or that refreshed under the open sheet, cannot put back another field's old value. An emptied date is null and an emptied PO is "", which clear them. */
+export function changedOrderDetails(sheet: { date: string; po: string; shipTo: string; openedDate: string; openedPo: string; openedShipTo: string }) {
   return {
     requestedShipDate: sheet.date === sheet.openedDate ? undefined : sheet.date || null,
     poNumber: sheet.po === sheet.openedPo ? undefined : sheet.po,
+    shipToId: sheet.shipTo === sheet.openedShipTo ? undefined : sheet.shipTo,
   };
 }
 
@@ -369,7 +372,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
       } else if (e.event === "pickup_changed") {
         detail = e.payload.pickup ? "Delivery to pickup" : "Pickup to delivery";
       } else if (e.event === "details_changed") {
-        detail = dateAndPoChange(e.payload as Parameters<typeof dateAndPoChange>[0]);
+        detail = orderDetailsChange(e.payload as Parameters<typeof orderDetailsChange>[0]);
       } else if (e.event === "reorder_created") {
         detail = docNo("ORD", typeof e.payload.order_no === "number" ? e.payload.order_no : null, "Draft");
       }

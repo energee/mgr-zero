@@ -756,13 +756,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Set the requested ship date and customer PO of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; an order for an unpackaged release cannot move before its ship date; a draft changes both with update_draft_order
+Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `orderId` | uuid | yes |
 | `requestedShipDate` | date (YYYY-MM-DD) or null | no |
 | `poNumber` | string | no |
+| `shipToId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
