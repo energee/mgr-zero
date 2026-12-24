@@ -55,7 +55,7 @@ export function toPortalAccountViewProps({
       title: `${s.label} ship-to${s.is_default ? " · default" : ""}`,
       detail: shipToPlace(s),
     })),
-    membership: { title: "You · buyer", detail: "this login", trailing: "active" },
+    membership: { title: "You · buyer", detail: "This login", trailing: "Active" },
     deposits: deposits.filter((d) => d.kegsOnDeposit !== 0).map((d) => ({
       key: d.kegSize ?? "all",
       title: "Keg deposits held",

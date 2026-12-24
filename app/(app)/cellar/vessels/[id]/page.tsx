@@ -18,8 +18,8 @@ import { navTitle } from "@/lib/mgr/nav";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getVesselPageData(id);
-  return { title: navTitle(id === "new" ? "/cellar/vessels/new" : "/cellar/vessels") };
+  const { vessel } = await getVesselPageData(id);
+  return { title: vessel?.name ?? navTitle("/cellar/vessels/new") };
 }
 
 type Vessel = { id: string; name: string; kind: string; capacity_bbl: number; active: boolean };

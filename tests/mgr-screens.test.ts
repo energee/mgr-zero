@@ -801,7 +801,7 @@ describe("Product views and shared controls", () => {
     expect(history.match(/INV-1042/g)).toHaveLength(1);
     expect(history).not.toContain("INV-0198");
     expect(history).toContain("948");
-    expect(history).toContain("Pay");
+    expect(history).toContain("Unpaid");
     const payment = markup(createElement(PortalInvoiceView, { model: toPortalInvoiceViewProps(portalInvoiceUnpaid), variant: "pay" }));
     expect(payment).toContain("948");
     const grid = markup(createElement(PriceGroupsView, { model: toPriceGroupsViewProps(pricingGrid) }));

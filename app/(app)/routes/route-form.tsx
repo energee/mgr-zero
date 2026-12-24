@@ -12,13 +12,12 @@
 
 import { useState } from "react";
 import { RouteView } from "@/components/mgr/views/route";
-import { formatDate } from "@/lib/date-format";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { StopDoc } from "@/lib/commands/delivery";
 import { routePlanEdited } from "@/lib/mgr/route-view";
-import { driverOptions, type Driver, type Route } from "./labels";
+import { driverOptions, routeTitle, type Driver, type Route } from "./labels";
 import { canPlanRoute, routeDeparturePolicy, type WorkflowActor } from "@/lib/mgr/fulfillment-workflow";
 
 export function RouteForm({ route, candidates, drivers, today, add, actor }: { route: Route | null; candidates: StopDoc[]; drivers: Driver[]; today: string; add?: string; actor?: WorkflowActor }) {
@@ -57,7 +56,7 @@ export function RouteForm({ route, candidates, drivers, today, add, actor }: { r
     });
   }
   return <RouteView model={{
-    title: route ? (route.name ?? "Route") + " · " + formatDate(route.delivery_date) : "New route", backHref: "/routes",
+    title: route ? routeTitle(route) : "New route", backHref: "/routes",
     // Shipped delivery orders become stops, so the empty builder points to orders waiting to ship.
     ordersHref: "/orders?status=picked",
     ...plan, saved: Boolean(route), savedDriverId: route?.driver_user_id, edited,
