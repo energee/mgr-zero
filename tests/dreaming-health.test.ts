@@ -37,6 +37,16 @@ it('distinguishes grouped private findings from reports and keeps both alerts vi
   expect(text).toContain('/runs/23/attempts/1) | 1 | 0 | — | 2 |');
 });
 
+it('counts an evidence-only pair once in both agreement views without promising filing credit', () => {
+  const row = { ...finding, confidence: 'C3' };
+  const paired = { ...run, findings: [row, { ...row, rule: 'CON-005' }],
+    stats: { total: 1, both: 1, evidenceOnly: 1, contradictory: 1 } };
+  const text = health({ ...base, latest: { ...latest, run: paired }, recent: [paired] });
+  expect(text).toContain('Evidence-only matches: **1**');
+  expect(text).toContain('earn no filing credit');
+  expect(text).toContain('/runs/23/attempts/1) | 1 | 1 | 1 | 0 |');
+});
+
 it('distinguishes a shared discovery from permission to file a disputed classification', () => {
   const conflict = { ...finding, confidence: 'C2', status: 'observed', conflict: true };
   const recalculated = [{ run: '22-1', originalTotal: 2, originalBoth: 0, total: 1, both: 1, contradictory: 1 }];

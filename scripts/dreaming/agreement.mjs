@@ -146,6 +146,33 @@ function reconcile(pair) {
   return pair.map(findings => findings.flatMap(finding => replacements.get(finding) ?? finding));
 }
 
+// Count shared discoveries without combining ledger identities, decisions or filing streaks.
+// A repeated site pair, an exact match or a report seen in another batch is not a unique pair.
+function countEvidenceMatches(grouped, stats) {
+  const pairs = new Map();
+  for (const group of grouped.values()) {
+    for (const finding of group.observations) {
+      if (!finding.discoveryPair) continue;
+      const matches = pairs.get(finding.discoveryPair) ?? [];
+      matches.push(group);
+      pairs.set(finding.discoveryPair, matches);
+    }
+  }
+  for (const matches of pairs.values()) {
+    if (matches.length !== 2 || matches.some(g => g.observations.length !== 1)) continue;
+    const [left, right] = matches;
+    if (left.sides[0].isDisjointFrom(right.sides[1]) && left.sides[1].isDisjointFrom(right.sides[0])) continue;
+    const [a, b] = [left.observations[0], right.observations[0]];
+    if (a.verdict !== 'confirmed' || b.verdict !== 'confirmed') continue;
+    stats.evidenceOnly++;
+    stats.both++;
+    stats.total--;
+    stats.aOnly--;
+    stats.bOnly--;
+    if (a.rule !== b.rule || a.severity !== b.severity) stats.contradictory++;
+  }
+}
+
 /** Compare assessed public findings. Contradiction is a review outcome, not a new defect. */
 export function compare(pairs, plan, previous) {
   const key = cohort(plan);
@@ -183,7 +210,7 @@ export function compare(pairs, plan, previous) {
       }
     });
   }
-  const stats = { total: grouped.size, both: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
+  const stats = { total: grouped.size, both: 0, evidenceOnly: 0, aOnly: 0, bOnly: 0, crossOnly: 0, contradictory: 0 };
   const findings = [];
   const rows = [];
   const historyLimited = grouped.size > maxRows;
@@ -237,6 +264,7 @@ export function compare(pairs, plan, previous) {
     findings.push({ ...finding, streak });
     rows.push([fingerprint, assessment, streak]);
   }
+  countEvidenceMatches(grouped, stats);
   rows.sort((a, b) => a[0].localeCompare(b[0]));
   const repeat = repeatability(rows, prior, old);
   const next = [{ key, rows: historyLimited ? null : rows, runNumber }, ...priorHistory.filter(entry => entry.key !== key)];
@@ -277,5 +305,6 @@ export function describe(stats) {
     detail += ` Persistence (consecutive blind confirmations): ${count(one)} at 1/3, ${count(two)} at 2/3, ${count(three)} at 3/3.`;
   }
   if (stats.historyLimited) detail += ' Current run exceeds the history bound.';
-  return `${agreement} ${detail}`;
+  const matched = stats.evidenceOnly ? ` Evidence-only matches: ${count(stats.evidenceOnly)} (no filing credit).` : '';
+  return `${agreement}${matched} ${detail}`;
 }

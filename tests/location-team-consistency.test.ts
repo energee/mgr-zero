@@ -42,6 +42,9 @@ it("marks the shared bin field invalid and explains why it cannot save", () => {
 it("keeps Save unavailable when the bin name is blank", () => {
   const html = renderToStaticMarkup(createElement(BinView, { model: toBinViewProps({ name: " " }), remove: null }));
   expect(html).toMatch(/<button[^>]*disabled[^>]*>Save bin/);
+  // The reason is the button's description, so a screen reader hears it with the button.
+  const reasonId = /<p id="([^"]+)"[^>]*>Still needed: a bin name\.<\/p>/.exec(html)?.[1];
+  expect(html).toMatch(new RegExp(`<button[^>]*aria-describedby="${reasonId}"[^>]*>Save bin`));
 });
 
 it("shows a season-independent readable timezone with its exact stored identifier", () => {
