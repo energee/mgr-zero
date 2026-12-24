@@ -44,6 +44,7 @@ function quality(run) {
   if (!stats && !coverage) return [];
   if (stats) {
     lines.push('', `Blind agreement measures shared discovery, not matching classifications. Conflicts: **${count(stats.contradictory)}**. Conflicting reviews cannot earn filing credit.`);
+    if (stats.evidenceOnly) lines.push(`Evidence-only matches: **${count(stats.evidenceOnly)}**. Each counts once for agreement, but the reports stay separate and earn no filing credit.`);
     const repeat = stats.repeatability;
     if (repeat?.comparable) lines.push(`Compared with the last matching scope: **${count(repeat.added)} new**, **${count(repeat.missing)} missing**, **${count(repeat.changed)} changed assessments**.`);
     if (stats.historyLimited) lines.push('Comparison history limit exceeded. Confirmation streaks are unavailable.');
@@ -145,8 +146,8 @@ function recentAudits(base, recent, recalculated = []) {
     const alerts = run.alerts ? Object.values(run.alerts).reduce((sum, n) => sum + count(n), 0) : '—';
     const link = runLink(base, run.run, `${run.date} · ${run.run}`);
     const correction = recalculated.find(row => row.run === run.run);
-    const total = correction ? count(correction.total) : run.findings.length;
     const stats = correction ?? run.stats;
+    const total = stats?.total == null ? run.findings.length : count(stats.total);
     const leads = run.leads ? [run.leads.duplicates, run.leads.conflicts, run.leads.recentFixes].map(count).join(' / ') : '—';
     lines.push(`| ${link} | ${run.targets.length} | ${total} | ${stats ? count(stats.both) : '—'} | ${alerts} | ${leads} |`);
   }
