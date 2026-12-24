@@ -60,7 +60,10 @@ $$;
 revoke all on function private.order_change_reason(text, jsonb) from public, anon, authenticated, service_role;
 
 -- security-definer: justified — it calls the private line-change helper.
--- Admin and Sales only, as before. Only the events it reads have changed.
+-- Admin and Sales only, as before. Only the events it reads have changed. The
+-- caller's cursor and limit still apply after every matching change is built.
+-- Short picks add rows, but one brewery's stay few; if they grow, pass the
+-- cursor and limit as arguments.
 create or replace function public.order_change_rows(
   p_brewery uuid, p_reason_code text default null, p_actor uuid default null, p_customer uuid default null
 ) returns table (
