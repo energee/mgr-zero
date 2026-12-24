@@ -19,20 +19,24 @@ import { isUuid } from "@/lib/uuid";
 // Cellar plan, totalled for the barrels transferred in; until it is completed
 // Admin and Brewer can pick its recipe (BatchRecipe → set_batch_recipe, batchRecipeOptions).
 // Late packaging sits under a recorded batch: its released tanks awaiting counts
-// and the losses found packages can reduce. With no tank left to hold it, Complete
-// batch sits among the page's actions.
+// and the losses found packages can reduce. With no tank left to hold it, or
+// split over several (each linked to its own page), Complete batch sits among
+// the page's actions.
 // get_brew_day is the read; only open vessels not already occupied make
 // sense to offer, but record_brew_day itself is the one place that refuses
 // an overlap, so every active vessel is offered here (list_vessels hides
 // retired ones, and the database refuses beer into them), each one holding
 // beer marked with the batch in it (list_occupancies). The browser tab names
 // the batch (batchLabel), not the Batches section.
-import { cache } from "react";
+import { cache, Fragment } from "react";
 import { notFound } from "next/navigation";
 import { batchBrandOptions, batchRecipeOptions, brewedAsPlanned, brewPlanActuals, currentBrewRecords, type BatchLossHistory, type BatchPackagingRun, type BrewPlan, type BrewMaterialSource, type BrewPull, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import { brewIngredients, brewTargets, cellarPlanRows, openBrewTab, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { getActiveBrewery } from "@/lib/brewery";
+import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
+import { andList } from "@/lib/mgr/submit-reason";
+import { bblExact } from "@/lib/volume";
 import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -65,7 +69,7 @@ type StartedFrom = { batch_id: string; batch_no: number | null; brand_name: stri
 type Brand = { id: string; name: string; alias: string | null };
 type Recipe = { id: string; title: string; latest_version_id: string | null; base_recipe_id: string | null };
 type Vessel = { id: string; name: string; kind: string; capacity_bbl: number };
-type TankOccupancy = { vessel_id: string; batch_no: number | null; brand_name: string | null };
+type TankOccupancy = { vessel_id: string; vessel_name: string | null; batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
 type Plan = { batch: { planned_vessel_id: string | null }; plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
 
 const getBatchPageData = cache(async function getBatchPageData(id: string) {
@@ -119,6 +123,10 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan), waterAdditions: water.reminders, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
     }} />;
   }
+  // A batch split over several tanks: name them all and let the brewer open one, never default to the oldest.
+  const tanks = occupancies.filter(tank => tank.batch_id === batch.id);
+  const split = tanks.length > 1;
+  const tankHref = occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined;
   const confirmedBbl = currentBrewRecords(history.records).reduce((sum, record) => sum + record.initial_bbl, 0);
   // A batch started from a transfer: its recipe (plan.version is the batch's recipe version), and the pick that changes it.
   const batchRecipe = recipes?.find(recipe => recipe.id === plan.plan.version?.recipe_id);
@@ -132,7 +140,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     title, backHref: "/batches",
     // Brewed as planned, the Planned line would only repeat Knockout and Brewed on.
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
-    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: occupancy?.vessel_name, vesselHref: occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined, vessels,
+    today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: split ? andList(tanks.map(tank => tank.vessel_name ?? "Tank")) : occupancy?.vessel_name,
+    vesselHref: split ? "/cellar" : tankHref, vessels,
     initialBbl, brewedOn,
     lossHistory: lossHistory ?? undefined,
     packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats }) => ({
@@ -143,10 +152,10 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     completion: batch.closed_at ? { on: formatDate(batch.closed_at, brewery.timeZone), writeOffBbl, packagedBbl } : undefined,
   };
   // A recorded batch still in a tank gets that tank's cellar verbs, so its page is not a dead end (#1508);
-  // an open one with no tank left can still be completed.
-  const completable = phase === "active" && !occupancy && canRun(ctx, "complete_batch");
+  // an open one with no tank left can still be completed. One in several tanks links to each, where the same verbs are.
+  const completable = phase === "active" && (split || !occupancy) && canRun(ctx, "complete_batch");
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.
-  const actions = <>{brand}{recipePick}{occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}{completable && <BatchCompletionForm batches={[{ id: batch.id, label: title }]} />}</>;
+  const actions = <>{brand}{recipePick}{split && <div className="flex flex-wrap gap-2">{tanks.map(tank => <Fragment key={tank.vessel_id}>{E.btn(`${tank.vessel_name ?? "Tank"} · ${bblExact(tank.bbl, 3)}`, "g", `/cellar/vessels/${tank.vessel_id}`)}</Fragment>)}</div>}{occupancy && !split && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}{completable && <BatchCompletionForm batches={[{ id: batch.id, label: title }]} />}</>;
   // The recipe in the key: a picked recipe brings a new plan, which the form's state would otherwise keep.
   return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} />{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
 }
