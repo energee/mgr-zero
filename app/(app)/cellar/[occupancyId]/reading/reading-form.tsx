@@ -136,6 +136,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         if (current) { setAttempt(current); return; }
         setOpenState(false);
         reset();
+        if (returnHref) router.push(returnHref);
         router.refresh();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Offline outbox could not be read.");
@@ -148,7 +149,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       removeEventListener("mgr-outbox-change", reconcileAttempt);
       removeEventListener("storage", onStorage);
     };
-  }, [attempt, reset, router, setAttempt]);
+  }, [attempt, reset, returnHref, router, setAttempt]);
 
   async function deliver(entry: OutboxAttempt) {
     setSubmitting(true); setError(null);
