@@ -314,6 +314,14 @@ it("draws saved lines in recorded and counted columns", () => {
   expect(html).toMatch(/<td[^>]*>7<\/td><td[^>]*>2<\/td>/);
 });
 
+it("explains a count put back after a reload without waiting for a touch, and leaves blanks quiet", () => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["a", "b"].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  state = updateCountQuantity(state, state.draft.lines[0].key, "5");
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
+  expect(html).toContain("counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).not.toContain("Count every displayed bucket explicitly");
+});
+
 it("tells Taproom exactly which stock is over, by the lot code Warehouse looks up", () => {
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["private-lot-id", null].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Amber · Sixtel", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "5");

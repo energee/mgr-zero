@@ -19,7 +19,8 @@ vi.mock("react", async original => ({
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, pending: null,
+const action = vi.hoisted(() => ({ busy: false }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: action.busy, pending: null,
   run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void) => { onSuccess({ id: "saved" }); return true; } }) }));
 import { TaproomCountForm } from "@/app/(app)/taproom/count-form";
 import type { TaproomCountState } from "@/lib/mgr/taproom-count-state";
@@ -43,7 +44,7 @@ const quantities = (view: ReturnType<typeof draw>) => view.state.draft.lines.map
 
 let tab: Map<string, string>;
 beforeEach(() => {
-  reload(); tab = new Map();
+  reload(); tab = new Map(); action.busy = false;
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -55,6 +56,14 @@ it("keeps the counts whose recorded stock is unchanged when the page brings new 
   const view = draw(snapshot("two", line("a", 4), line("b", 5)));
   expect(view.state.draft.revision).toBe("two");
   expect(quantities(view)).toEqual(["3", ""]);
+});
+
+it("leaves a count alone while it is being sent, then moves to the new stock", () => {
+  draw(snapshot("one", line("a", 4)));
+  action.busy = true;
+  expect(draw(snapshot("two", line("a", 5))).state.draft.revision).toBe("one");
+  action.busy = false;
+  expect(draw(snapshot("two", line("a", 5))).state.draft.revision).toBe("two");
 });
 
 it("gives the counts back after a reload, and drops them once the count is saved", async () => {

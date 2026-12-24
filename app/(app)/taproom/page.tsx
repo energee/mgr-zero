@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime, formatTimeOfDay } from "@/lib/date-format";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 import { WeeklyCountView } from "@/components/mgr/views/weekly-count";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -71,8 +72,8 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
       // The saved count draws above this list, so the link lands on it.
       href: `/taproom?location=${location.id}&count=${count.id}#saved-count` })),
   }}
-    draft={draft && <TaproomCountForm key={location.id} breweryId={brewery.id} snapshot={draft[0].snapshot} projection={draft[1]} lotLabels={lotLabels} roles={roles} timeZone={brewery.timeZone}
-      print={<TaproomPrintWorksheet key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} locationId={location.id} locationName={location.name} revision={draft[0].snapshot.revision} initialLabels={draft[0].printLabels} />} />}
+    draft={draft && <><RefreshOnReturn /><TaproomCountForm key={location.id} breweryId={brewery.id} snapshot={draft[0].snapshot} projection={draft[1]} lotLabels={lotLabels} roles={roles} timeZone={brewery.timeZone}
+      print={<TaproomPrintWorksheet key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} locationId={location.id} locationName={location.name} revision={draft[0].snapshot.revision} initialLabels={draft[0].printLabels} />} /></>}
     correction={shownReceipt && hasAnyRole(roles, ["admin"]) && canCorrect ? <TaproomCountCorrection locationId={location.id} countId={shownReceipt.root_id} lines={shownReceipt.lines} /> : null}
   />;
 }

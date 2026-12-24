@@ -148,7 +148,8 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           // Warehouse looks stock up by lot code, so a count above recorded stock names it for every role, as the printed label does.
           const lot = savedLineDetail({ bin_name: null, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: false, showLotCode: true }) || "Untracked";
           const quantityError = countQuantityError(line, lot);
-          const error = touched.shown(row - 1) ? quantityError : undefined;
+          // A blank waits until its row is touched. A typed or put-back count says what is wrong at once.
+          const error = line.quantity !== "" || touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
           let countStatus = "No count entered yet.";
           if (line.quantity !== "") {

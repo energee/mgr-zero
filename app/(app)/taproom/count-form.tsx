@@ -133,8 +133,9 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   const router = useRouter();
   const [state, setState] = useState(() => countDraftFromSnapshot(snapshot, projection));
   // A page refresh can bring new stock while someone counts: move to it and keep the counts that still hold.
+  // A count being sent stays frozen until its answer arrives.
   const [shownRevision, setShownRevision] = useState(snapshot.revision);
-  if (shownRevision !== snapshot.revision) {
+  if (shownRevision !== snapshot.revision && !action.busy) {
     setShownRevision(snapshot.revision);
     setState(current => replaceCountSnapshot(current, snapshot, projection));
   }
