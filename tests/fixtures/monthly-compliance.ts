@@ -19,6 +19,7 @@ export const monthlyComplianceAugust: MonthlyComplianceSnapshot = {
         { class: "bottle", begin: 0, in: 0, out: 0, end: 0 },
       ],
       inProcess: 120.4, inProcessAsOf: "2026-08-31", packaged: 48.5,
+      beerProduced: 52, returnedToBrewery: 0, countOverage: 0, countShortage: 0.3,
       removals: { taxable: 41.2, export: 6.9, loss: 0.05741935 },
       cellarRemovals: { loss: 0.05741935 },
       stateTransactions: [
