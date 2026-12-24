@@ -5,6 +5,7 @@ import { SquareMark } from "@/components/mgr/brand-icons";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
 import { E } from "@/components/mgr/e";
+import { ConfirmDeleteControl } from "./confirm-delete";
 import { Button } from "@/components/ui/button";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
@@ -87,22 +88,21 @@ function useSavedPick<Row>(row: Row, saved: string, onSave?: (row: Row, value: s
   return [value, pick] as const;
 }
 
-function LocationMappingRow({ row, locations, onSave, onRetire, busy }: {
+function LocationMappingRow({ row, locations, onSave, onRetire, busy, error }: {
   row: PosLocationRow; locations: { id: string; name: string }[];
   onSave?: (row: PosLocationRow, locationId: string) => Promise<boolean>;
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
-  busy?: boolean;
+  busy?: boolean; error?: string | null;
 }) {
   const [locationId, pick] = useSavedPick(row, row.mgrLocationId, onSave, busy);
   return <div className="flex flex-col gap-3 rounded-lg border p-3">
     {E.group(row.name)}
     <SelectField id={`pos-location-${row.externalLocationId}`} label="MGR location" value={locationId}
       options={locations.map(location => ({ value: location.id, label: location.name }))} onChange={pick} disabled={busy} />
-    {row.mgrLocationId && <details>
-      <summary className="cursor-pointer text-sm">Retire mapping</summary>
-      {E.info("Keep existing sales at their saved location. Remove this menu and release the mapping so an Admin can map it correctly for future sales.")}
-      {E.btn("Retire mapping", busy ? "del disabled" : "del", undefined, () => void onRetire?.(row))}
-    </details>}
+    {row.mgrLocationId && <div><ConfirmDeleteControl title={`Retire mapping for ${row.name}`} triggerLabel="Retire mapping" size="sm" busy={busy} error={error} busyLabel="Retiring…"
+      onDelete={onRetire && (() => onRetire(row))}
+      name={<>Retire the mapping for <strong>{row.name}</strong>? This deletes its menu, price overrides and public menu address.</>}
+      warning="The address cannot be brought back. Past sales stay at their saved location. To replace the mapping, pick an MGR location again and set up a new menu." /></div>}
   </div>;
 }
 
@@ -116,7 +116,7 @@ export function SquareLocationsView({ rows, locations, busy, error, onSave, onRe
 }) {
   return <>
     {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
-    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
+    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} error={error} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
   </>;
