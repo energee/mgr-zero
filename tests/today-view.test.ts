@@ -139,7 +139,7 @@ describe("Today due times", () => {
 
   it("never invents a deadline for a task without dueAt", () => {
     const model = toTodayViewProps({ items: [item("1", null)], timeZone, now });
-    expect(model.rows[0].detail).toBe("Reading due");
+    expect(model.rows[0]).toMatchObject({ state: "Reading due", detail: "" });
     expect(model.rows[0]).not.toHaveProperty("dueAt");
   });
 

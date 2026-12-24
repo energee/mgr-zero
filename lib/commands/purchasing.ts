@@ -532,7 +532,7 @@ defineQuery({
 // material is a brand's label).
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
@@ -668,7 +668,7 @@ const materialCountInput = z.object({
 });
 
 defineQuery({
-  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count",
+  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile",
   input: materialCountInput, roles: [...PURCHASING],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_material_count_preview", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId,

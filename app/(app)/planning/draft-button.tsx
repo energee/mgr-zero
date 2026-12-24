@@ -15,7 +15,7 @@ export function DraftButton({ materialIds }: { materialIds: string[] }) {
   return (
     <div className="flex flex-col gap-2">
       <CommandFormMessage error={error} />
-      <Button className="w-full md:w-fit" disabled={busy} onClick={() => run("draft_purchase_order_from_requirements", { materialIds }, () => router.push("/purchase-orders"))}>
+      <Button className="w-full md:w-fit md:self-end" disabled={busy} onClick={() => run("draft_purchase_order_from_requirements", { materialIds }, () => router.push("/purchase-orders"))}>
         Create purchase order
       </Button>
     </div>

@@ -14,10 +14,11 @@ export type RefusedReturnModel = {
 };
 export type RefusedReturnEntry = { qty: number; binId: string; damaged: boolean };
 
-export function RefusedReturnStatusView({ invoiceNow = false, returnHref }: { invoiceNow?: boolean; returnHref?: string | null }) {
+/** Check in when there is nothing to enter: all of it is checked in already, or the shipment was invoiced at ship. */
+export function RefusedReturnStatusView({ invoiceNow = false, returnHref, backHref }: { invoiceNow?: boolean; returnHref?: string | null; backHref?: string }) {
   return <>
+    {E.back("Confirm delivery", "Check in refused beer", undefined, backHref)}
     {invoiceNow ? <>
-      {E.hd("Refused beer to check in")}
       {E.note("This shipment was invoiced at ship. Admin or Sales records Return and credit when the beer physically returns.")}
       {returnHref !== null && E.btn("Return and credit", "p", returnHref)}
     </> : E.status("No refused beer awaiting check-in", "ok")}

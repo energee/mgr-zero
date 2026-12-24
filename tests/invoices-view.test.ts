@@ -56,22 +56,22 @@ it("preserves current totals, credit settlement, and voided invoices without inv
   expect(voided.quickbooksHref).toBeNull();
 });
 
-it("hands a rejected push's balance to MGR's ledger and keeps the mapping fix (#1045)", () => {
+it("hands a rejected push's balance to MGR's ledger and asks for a correction (#1045)", () => {
   // A rejected push created no QuickBooks document, so the ledger owns the balance.
   const failed = { ...invoice, qbo_invoice_id: null, qbo_sync_status: "push_failed" as const, qbo_sync_error: "QuickBooks rejected the invoice", qbo_balance_cents: null };
   const row = toInvoiceListRow(failed, ["admin"], true, "America/New_York");
-  expect(row.needsMapping).toBe(true);
+  expect(row.needsCorrection).toBe(true);
   expect(row.payment).toBe("Unpaid");
   expect(row.balance).toEqual({ cents: 104000, value: "$1,040.00" });
   expect(row.accounting).toContain(failed.qbo_sync_error);
-  expect(toInvoiceListRow(failed, ["sales"], true, "America/New_York").needsMapping).toBe(true);
-  expect(toInvoiceListRow(failed, ["admin"], false, "America/New_York").needsMapping).toBe(false);
-  expect(toInvoiceListRow(failed, ["warehouse"], true, "America/New_York").needsMapping).toBe(false);
-  expect(toInvoiceListRow(failed, ["warehouse", "sales"], true, "America/New_York").needsMapping).toBe(true);
+  expect(toInvoiceListRow(failed, ["sales"], true, "America/New_York").needsCorrection).toBe(true);
+  expect(toInvoiceListRow(failed, ["admin"], false, "America/New_York").needsCorrection).toBe(false);
+  expect(toInvoiceListRow(failed, ["warehouse"], true, "America/New_York").needsCorrection).toBe(false);
+  expect(toInvoiceListRow(failed, ["warehouse", "sales"], true, "America/New_York").needsCorrection).toBe(true);
   const deleted = toInvoiceListRow({ ...invoice, qbo_remote_state: "deleted" }, ["admin"], true, "America/New_York");
   expect(deleted.payment).toBe("Payment status unavailable");
   expect(deleted.accounting).toMatch(/deleted/i);
-  expect(deleted.needsMapping).toBe(false);
+  expect(deleted.needsCorrection).toBe(false);
 });
 
 it("preserves unknown push outcomes and exact-request recovery while disconnected", () => {
@@ -80,7 +80,7 @@ it("preserves unknown push outcomes and exact-request recovery while disconnecte
   const disconnected = toInvoiceListRow(pending, ["warehouse", "sales"], false, "UTC");
   expect(connected.accounting).toMatch(/unknown.*same request/i);
   expect(disconnected.accounting).toMatch(/unknown.*reconnect.*exact saved request/i);
-  expect(disconnected.needsMapping).toBe(false);
+  expect(disconnected.needsCorrection).toBe(false);
   expect(disconnected.balance.cents).toBeNull();
   expect(disconnected.payment).not.toBe("Paid");
   expect(toInvoiceListRow(pending, ["warehouse"], false, "UTC").accounting).not.toMatch(/retry|request/i);
@@ -176,7 +176,7 @@ describe("an invoice whose balance MGR's payment ledger owns (#1045)", () => {
     expect(row({ local_paid_cents: 40000 }).accounting).toBe("Payments recorded in MGR");
     expect(row({ local_paid_cents: 40000 }, false).accounting).toBe("Payments recorded in MGR");
     const failed = row({ qbo_sync_status: "push_failed", qbo_sync_error: "QuickBooks rejected the invoice", local_paid_cents: 40000 });
-    expect(failed.needsMapping).toBe(false);
+    expect(failed.needsCorrection).toBe(false);
     expect(failed.accounting).toBe("Payments recorded in MGR");
     expect(failed.quickbooksHref).toBeNull();
   });
@@ -234,7 +234,7 @@ it("reads a historical not_synced invoice as paid and not in QuickBooks, with no
   expect(row.accounting).toBe("Before the books opened");
   expect(row.payment).toBe("Paid");
   expect(row.overdue).toBe(false);
-  expect(row.needsMapping).toBe(false);
+  expect(row.needsCorrection).toBe(false);
 });
 
 it("#1030 starts the Accounting cell at the left edge its header uses", () => {
@@ -300,10 +300,11 @@ describe("#1516 the register leads with its invoices", () => {
     expect(off.indexOf('href="/settings/accounting"')).toBeGreaterThan(off.indexOf("INV-1042"));
   });
 
-  it("offers All invoices and Unpaid, linked live and inert in the inventory", () => {
+  it("offers All invoices, Unpaid and Not sent to QuickBooks, linked live and inert in the inventory", () => {
     expect(invoiceStatusOptions(true)).toEqual([
       { value: "all", label: "All invoices", href: "/invoices" },
       { value: "unpaid", label: "Unpaid", href: "/invoices?status=unpaid" },
+      { value: "unsent", label: "Not sent to QuickBooks", href: "/invoices?status=unsent" },
     ]);
     expect(invoiceStatusOptions(false).every(option => option.href === undefined)).toBe(true);
     expect(draw()).toContain("All invoices");
@@ -311,6 +312,8 @@ describe("#1516 the register leads with its invoices", () => {
 
   it("says no unpaid invoices when the filter leaves none", () => {
     expect(draw({ rows: [], status: "unpaid" })).toContain("No unpaid invoices");
+    expect(draw({ rows: [], status: "unsent" })).toContain("No invoices left to send to QuickBooks");
+    expect(draw({ rows: [], status: "unsent", customer: { name: "Ridgeline" } })).toContain("No invoices left to send to QuickBooks for Ridgeline");
     expect(draw({ rows: [] })).toContain("No invoices yet");
   });
 });
