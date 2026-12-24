@@ -203,7 +203,7 @@ const AUTHENTICATED_RPCS = [
   "record_historical_batch(uuid,uuid,date,date,numeric,jsonb,uuid)",
   "record_historical_packaging_run(uuid,uuid,date,jsonb,text,uuid)",
   "record_historical_order(uuid,uuid,uuid,date,jsonb,text,uuid)",
-  "record_inventory_movement(uuid,uuid,uuid,uuid,numeric,movement_type,uuid,text,text,uuid,uuid,text,uuid,uuid)",
+  "record_inventory_movement(uuid,uuid,uuid,uuid,numeric,movement_type,uuid,text,text,uuid,uuid,text,uuid,uuid,date)",
   "preview_inventory_movement(uuid,uuid,uuid,uuid,numeric,movement_type,uuid,text,text,uuid,uuid)",
   "create_chat_conversation(uuid,text,uuid)",
   "append_chat_message(uuid,uuid,text,text,uuid)",

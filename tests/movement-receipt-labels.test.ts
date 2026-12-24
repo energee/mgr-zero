@@ -1,7 +1,7 @@
 // tests/movement-receipt-labels.test.ts — the live Record movement form,
 // rendered with React's state hooks stubbed: the saved movement's toast
-// (#1382, #1507), lot labels through the shared picker, and the default bin
-// a chosen SKU starts on (#1507).
+// (#1382, #1507), lot labels through the shared picker, the default bin a
+// chosen SKU starts on (#1507), and an adjustment's Counted on day.
 import { createElement, type ReactElement } from "react";
 import type * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const place = { locations: [{ id: "location", name: "Warehouse", uses: ["warehouse"] }], bins: [{ id: "bin", location_id: "location", name: "Cold" }], channels: [], onHand: [], skusHref: null };
+const place = { locations: [{ id: "location", name: "Warehouse", uses: ["warehouse"] }], bins: [{ id: "bin", location_id: "location", name: "Cold" }], channels: [], onHand: [], skusHref: null, timeZone: "America/New_York" };
 
 it.each([false, true])("toasts the receipt line with the lot code captured before reset, including a depleted prefilled lot (%s) (#1382, #1507)", depleted => {
   const id = "53e1d7c9-e862-4de1-908c-5f1134c729ab";
@@ -103,4 +103,33 @@ it("starts a chosen SKU on the bin holding the most of it, and a SKU with no sto
   viewOf(render()).props.controls!.sku!("new");
   render();
   expect(state.build!()).toMatchObject({ skuId: "new", locationId: "a", binId: "a1" });
+});
+
+it("sends only a day someone picked, and only for an adjustment", () => {
+  vi.useFakeTimers({ now: new Date("2027-01-01T04:30:00Z") });
+  try {
+    state.values = [];
+    const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty: 1, type: "adjustment" as const }, skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }] };
+    const view = () => { state.cursor = 0; return viewOf(MovementForm(props) as ViewElement).props; };
+    expect(view().model.countedOn).toEqual({ day: "2026-12-31", today: "2026-12-31" });
+    // Left open past midnight, an untouched form follows the brewery's day.
+    vi.setSystemTime("2027-01-01T05:30:00Z");
+    expect(view().model.countedOn).toEqual({ day: "2027-01-01", today: "2027-01-01" });
+    expect(state.build!()).toMatchObject({ countedOn: undefined });
+
+    view().controls!.countedOn!("2026-12-31");
+    expect(view().model.countedOn).toEqual({ day: "2026-12-31", today: "2027-01-01" });
+    expect(state.build!()).toMatchObject({ countedOn: "2026-12-31" });
+    expect(renderToStaticMarkup(createElement(RecordMovementView, view()))).toContain("Counted on");
+
+    view().controls!.kind!("Loss");
+    expect(view().model.countedOn).toBeUndefined();
+    expect(state.build!()).toMatchObject({ countedOn: undefined });
+    expect(renderToStaticMarkup(createElement(RecordMovementView, view()))).not.toContain("Counted on");
+
+    view().controls!.kind!("Adjustment");
+    view().controls!.countedOn!("");
+    const footer = renderToStaticMarkup(createElement("div", null, view().footer));
+    expect(footer).toContain("a counted date");
+  } finally { vi.useRealTimers(); }
 });
