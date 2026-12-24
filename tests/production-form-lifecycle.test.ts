@@ -7,6 +7,7 @@ import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-fo
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { CancelRun } from "@/app/(app)/plan-actions";
+import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
 import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
@@ -227,4 +228,32 @@ it("holds Cancel run behind an unresolved close of the same run", () => {
   render(() => CancelRun({ runId: "run" }));
   // The shared target is what makes the second request on a run wait for the first (beginRecovery's exclusiveTarget).
   expect(useCommandAction).toHaveBeenLastCalledWith("run");
+});
+
+it("starts Correct counts from what is recorded and sends every count to the original bin", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: null, bblDrawn: 2, finishedBin: { location_id: "warehouse", bin_id: "dry" }, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 20, whole: false }, { sku_id: "kegs", sku_name: "Kegs", qty_planned: 2, qty_actual: 0, whole: true }],
+  }));
+  expect(correction().props.model).toMatchObject({ bblDrawn: "2", choosesBin: false, outputs: [{ qty: "20", recorded: 20 }, { qty: "0", recorded: 0 }] });
+  correction().props.onSubmit();
+  expect(action.run).not.toHaveBeenCalled(); // No reason yet.
+  correction().props.onField("reason", "Counted the pallet again");
+  correction().props.onOutput("cases", "16");
+  correction().props.onField("bblDrawn", "1.6");
+  correction().props.onSubmit();
+  expect(action.run).toHaveBeenCalledWith("correct_packaging_run_outputs", {
+    runId: "run", previousCorrectionId: null, reason: "Counted the pallet again", bblDrawn: 1.6, locationId: "warehouse", binId: "dry",
+    outputs: [{ skuId: "cases", qtyActual: 16 }, { skuId: "kegs", qtyActual: 0 }],
+  });
+});
+
+it("lets Correct counts choose a bin for a run that never made stock", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: "earlier", bblDrawn: 0, finishedBin: null, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 0, whole: false }],
+  }));
+  expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
 });
