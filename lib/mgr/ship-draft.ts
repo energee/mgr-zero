@@ -29,7 +29,7 @@ export function shipBasis(lines: ShipSnapshot["lines"], { stock, destinationBins
   return JSON.stringify([
     lines.map(line => [line.id, line.sku_id, line.qty_ordered, line.qty_picked, line.short_reason]),
     stock.map(source => [source.stock_id, source.bin_id, source.lot_id, source.qty]),
-    destinationBins.map(bin => bin.id),
+    destinationBins.map(bin => bin.id).sort(),
   ]);
 }
 

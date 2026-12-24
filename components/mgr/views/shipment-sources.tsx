@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 
@@ -12,11 +12,6 @@ export type ShipmentSourceLine = { key: string; name: string; qty: number; optio
 export function newShipmentSource(quantity: number, rows: ShipmentAllocation[]): ShipmentAllocation {
   const remaining = quantity - rows.reduce((sum, row) => sum + Number(row.qty), 0);
   return { key: "", qty: String(Math.max(0, Number(remaining.toFixed(2)))), toBinId: "" };
-}
-
-/** Says what became of entries kept from before a reload; Start over shows once they were restored. */
-export function ShipDraftNotice({ onStartOver, children }: { onStartOver?: () => void; children: ReactNode }) {
-  return E.info(<>{children} {onStartOver && <Button type="button" variant="ghost" size="sm" onClick={onStartOver}>Start over</Button>}</>, onStartOver ? "note" : "alert");
 }
 
 export function ShipmentSourcesView({ lines, allocations, onChange, destinationBins = [], disabled = false }: {

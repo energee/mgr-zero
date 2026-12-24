@@ -5,7 +5,7 @@ import type * as ReactModule from "react";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one form; effects run once, after its first render.
@@ -18,7 +18,7 @@ vi.mock("react", async importOriginal => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
 import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
 import type { ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
@@ -31,7 +31,7 @@ const lot = (lotId: string, qty: number) => ({ stock_id: "sku", bin_id: "bin", l
 const available = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], destinationBins: [], stock: [lot("one", 4), lot("two", 5)] };
 
 type View = {
-  quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactNode;
+  quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
   onQuantity: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
   sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
 };
@@ -61,6 +61,7 @@ function enter() {
 beforeEach(() => {
   tab = new Map();
   harness.run.mockReset();
+  harness.setError.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -93,6 +94,24 @@ it.each([
   expect(tab.has(key)).toBe(false);
 });
 
+it("Start over brings back the defaults, and clears a refused ship's error and what was kept", () => {
+  enter();
+  load().notice.props.onStartOver!();
+  const view = draw();
+  expect(view).toMatchObject({ quantities: { a: "6" }, carrier: "" });
+  expect(view.notice).toBeNull();
+  expect(harness.setError).toHaveBeenLastCalledWith(null);
+  expect(tab.has(key)).toBe(false);
+});
+
+it("keeps what was entered when a destination bin is only renamed, and drops it when one is added", () => {
+  const to = (...ids: string[]) => ({ ...available, destinationBins: ids.map(id => ({ id, name: id })) });
+  const enterWith = () => load(snapshot, to("x", "y")).onCarrier("Own truck");
+  enterWith();
+  expect(load(snapshot, to("y", "x")).carrier).toBe("Own truck"); // A new name sorts the bins differently.
+  expect(notice(load(snapshot, to("x", "y", "z")))).toContain("stock or bins changed since");
+});
+
 it("never ties an old choice to stock that changed while the page was open", () => {
   enter();
   const moved = { ...available, stock: [lot("one", 3), lot("two", 5)] };
@@ -101,7 +120,7 @@ it("never ties an old choice to stock that changed while the page was open", () 
   expect(notice(load(snapshot, moved))).toContain("changed since");
 });
 
-it("is private to one order, and leaves with a shipped order, a fresh start or an untouched form", () => {
+it("is private to one order, and leaves with a shipped order or an untouched form", () => {
   enter();
   expect([...tab.keys()]).toEqual([key]);
   expect(load({ ...snapshot, order: { ...order, id: "other" } } as ShippingSnapshot).quantities).toEqual({ a: "6" });

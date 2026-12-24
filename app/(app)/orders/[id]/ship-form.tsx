@@ -7,11 +7,12 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { breweryDate } from "@/lib/date-format";
 import type { ShipSources } from "@/lib/commands/orders";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ShipView } from "@/components/mgr/views/ship";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
-import { ShipDraftNotice, ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+import { ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 import { shipSourceLabel, toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
 import { readShipDraft, shipBasis, shipDraftKey, writeShipDraft, type ShipChoices } from "@/lib/mgr/ship-draft";
 import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/shipment-done-view";
@@ -80,7 +81,7 @@ export function shippedLines(lines: ShippingSnapshot["lines"], ship: ReturnType<
 }
 
 const RESTORED = "Restored what you had entered. Check it before you ship.";
-const CHANGED = "This order's lines, pick or stock changed since you entered bins and lots, so the page starts over.";
+const CHANGED = "This order's lines, pick, stock or bins changed since you entered bins and lots, so the page starts over.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before shipping.";
 
@@ -136,6 +137,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
     sessionStorage.removeItem(key);
     setChoices(initial);
     setNotice(null);
+    setError(null);
   }
   const [result, setResult] = useState<ShipmentDoneViewModel | null>(null);
   const proposed = { ...snapshot, invoiceTiming, lines: snapshot.lines.map(line => ({ ...line, qty_shipped: Number(qtys[line.id]) })) };
@@ -155,7 +157,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
   const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
   const messages = <CommandFormMessage error={error} />;
-  const noticeView = notice && <ShipDraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</ShipDraftNotice>;
+  const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
   return <form className="contents" onSubmit={event => {
     event.preventDefault();
