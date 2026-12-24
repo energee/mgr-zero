@@ -34,7 +34,7 @@ export function StartRunButton({ runId }: { runId: string }) {
   return (
     <div className="flex flex-col gap-2">
       <CommandFormMessage error={error} />
-      <Button className="w-full md:w-fit" disabled={busy} onClick={() => run("update_packaging_run", { runId, startedAt: new Date().toISOString() })}>Start run</Button>
+      <Button className="w-full md:w-fit md:self-end" disabled={busy} onClick={() => run("update_packaging_run", { runId, startedAt: new Date().toISOString() })}>Start run</Button>
     </div>
   );
 }
