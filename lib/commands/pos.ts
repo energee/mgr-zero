@@ -128,7 +128,8 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
   for (const row of rows) {
     const order = `${row.connection_id}\0${row.external_order_id}`;
     const version = BigInt(row.source_version);
-    if ((newestByOrder.get(order) ?? BigInt(-1)) < version) newestByOrder.set(order, version);
+    const newest = newestByOrder.get(order);
+    if (newest === undefined || newest < version) newestByOrder.set(order, version);
   }
   const durableVersionByOrder = new Map(orderVersions.map((row) => [
     `${row.connection_id}\0${row.external_order_id}`, BigInt(row.source_version),
@@ -140,7 +141,8 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
     const location = locationByExternal.get(`${row.connection_id}\0${row.external_location_id}`);
     return {
       id: row.id, externalOrderId: row.external_order_id, externalLineId: row.external_line_id,
-      sourceVersion: String(row.source_version), factKind: row.fact_kind, factStatus: row.fact_status,
+      // Null for an order Square gave no version: its stored rank is not a number to show (squareOrderVersion).
+      sourceVersion: row.source_version < 0 ? null : String(row.source_version), factKind: row.fact_kind, factStatus: row.fact_status,
       current: BigInt(row.source_version) === (durableVersionByOrder.get(`${row.connection_id}\0${row.external_order_id}`)
         ?? newestByOrder.get(`${row.connection_id}\0${row.external_order_id}`)),
       itemName: catalogRow?.external_item_name ?? row.external_item_id ?? "Unknown Square item",
