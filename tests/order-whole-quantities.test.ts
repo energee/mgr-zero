@@ -86,6 +86,18 @@ describe("fractional order quantities", () => {
     await expect(createOrder(0.5)).rejects.toThrow(WHOLE);
   });
 
+  it("lets a draft edit keep the fraction it was reordered with, but not enter a new one", async () => {
+    const { orderId, lineId } = await confirmOrder(2);
+    sql(`update public.orders set status='shipped', shipped_at=now() where id='${orderId}'; update public.order_lines set qty_picked=2, qty_shipped=2, qty_refused=0.5 where id='${lineId}'`);
+    const draft = await runCommand("reorder_refused_delivery", { orderId }, ctx) as { order_id: string };
+    const save = (qty: number) => runCommand("update_draft_order", { orderId: draft.order_id, requestedShipDate: "2027-01-15", lines: [{ skuId, qty }] }, ctx);
+    await save(0.5);
+    expect(sql(`select o.requested_ship_date, l.qty_ordered from public.orders o join public.order_lines l on l.order_id = o.id where o.id='${draft.order_id}'`)).toEqual(["2027-01-15|0.50"]);
+    await expect(save(0.25)).rejects.toThrow(WHOLE);
+    await save(1);
+    await expect(save(0.5)).rejects.toThrow(WHOLE);
+  });
+
   it("suggests replenishment an order can take", async () => {
     const taproom = await seedLocation(brewery.id, { name: "Taproom", uses: ["taproom"] });
     sql(`insert into public.taproom_pars (brewery_id, location_id, sku_id, par_qty) values ('${brewery.id}', '${taproom.id}', '${skuId}', 2.25)`);
