@@ -57,7 +57,9 @@ can be accepted. Replaying the same request ID returns the same new
 
 `resend_staff_invite` takes the `userId` of a member whose `invited` is `true`. It
 sends that person's Auth invitation email again and returns `{ userId }`. Any other
-`userId` is refused with `409 no_pending_invite`. Only an admin may call it.
+`userId` is refused with `409 no_pending_invite`. A person who confirmed the
+address without signing in is refused with `409 invite_email_confirmed`; ask them
+to reset their password. Only an admin may call it.
 `revoke_staff` ends such a membership.
 
 For QuickBooks setup, read `connectionId` and `beerSalesItemId` from

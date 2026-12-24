@@ -67,7 +67,8 @@ export async function emailLogin(form: FormData) {
   redirect(`/login?sent=1${returnQuery}`);
 }
 
-export async function logout() {
+/** `portal` is set by the portal's Me sheet: a buyer signs in again on the portal's page. */
+export async function logout(form: FormData) {
   if (await hasMasquerade()) {
     try {
       await stopMasquerade();
@@ -80,7 +81,7 @@ export async function logout() {
   const { error } = await db.auth.signOut();
   // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
   if (error) await db.auth.signOut({ scope: "local" });
-  redirect("/login");
+  redirect(signInPath(form.has("portal")));
 }
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */

@@ -10,7 +10,7 @@ Source basis: committed tree `f94944328676151cdf876bd5f86cb28519fd5e7c` (`fix(in
 - `taproom_counts.created_at` is currently both audit time and the POS comparison boundary. Correction requires separating those meanings without moving existing observations.
 - Counts post only shortage `depletion` to the exact bin/SKU/lot bucket. The Taproom channel is selected by immutable `sale_channels.system_code = 'taproom'`, not its editable name, and tax treatment and BBL freeze on the movement.
 - Taproom may read scoped movement/stock facts and opaque lot UUIDs, but RLS denies `lots`, packaging runs, compliance history, customers, and recipients. Admin/Warehouse currently get lot codes indirectly through `get_bin_move_stock`; Taproom gets numbered worksheet rows.
-- `reverse_inventory_movement` remains a standalone Admin/Warehouse command for unowned `adjustment` and `loss` only. It must not become a count-correction entry point.
+- `reverse_inventory_movement` remains a standalone Admin/Warehouse command for unowned entries: `adjustment` and `loss`, and since 2026-12-24 `depletion`, `destruction`, `sample` and `festival_removal`. It must not become a count-correction entry point.
 - `volume_adjustments` is append-only physical cellar history. `occupancy_volumes` currently includes every adjustment and subtracts physical packaging `bbl_drawn`. The compliance report currently classifies only finished-goods `inventory_movements`.
 - A transfer into an occupied vessel keeps the receiving occupancy's batch identity. An empty target gets an occupancy with the source batch and `initial_bbl = 0`. That existing identity rule controls cross-batch completion accounting.
 
@@ -63,7 +63,7 @@ Replace the current one-row-per-date constraint with a partial unique index for 
 
 Add `taproom_count_lines.corrects_line_id` as a unique tenant-safe FK to the exact root line. Every replacement occurrence has one line for every root line; the source and replacement line must have identical location/bin/SKU/lot and `qty_before`. This line link is required so unchanged movement attribution remains explicit.
 
-Add `inventory_movements.correction_source_id` as a unique tenant-safe self-FK used only by the replacement depletion leg. Do not reuse shipment `source_movement_id`. Extend the existing `compensates_id` integrity trigger narrowly so an exact positive compensation of a count-owned depletion is valid only when its `ref` is the linked correction count. `reverse_inventory_movement` and `canReverseMovement` remain restricted to standalone adjustment/loss.
+Add `inventory_movements.correction_source_id` as a unique tenant-safe self-FK used only by the replacement depletion leg. Do not reuse shipment `source_movement_id`. Extend the existing `compensates_id` integrity trigger narrowly so an exact positive compensation of a count-owned depletion is valid only when its `ref` is the linked correction count. `reverse_inventory_movement` and `canReverseMovement` remain restricted to the standalone types listed above.
 
 For a replacement depletion, database integrity requires:
 
