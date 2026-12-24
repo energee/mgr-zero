@@ -31,13 +31,13 @@ function unpagedReads(src: string): string[] {
 const ALLOWED: Record<string, number> = {
   "catalog.ts": 4,
   "chat.ts": 2,
-  "compliance.ts": 5,
+  "compliance.ts": 2,
   "customers.ts": 1,
   "inventory.ts": 5,
   "orders.ts": 7,
   "packaging.ts": 8,
   "portal.ts": 5,
-  "production.ts": 9,
+  "production.ts": 7,
 };
 
 describe("unpagedReads", () => {
