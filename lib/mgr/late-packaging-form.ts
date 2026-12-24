@@ -1,7 +1,6 @@
 // lib/mgr/late-packaging-form.ts — the late packaging form's rules without React:
 // what is still missing, what to send for review, and when material edits survive.
 import type { LatePackagingPlan, LatePackagingSource } from "./late-packaging";
-import { hasAtMostTwoDecimals } from "./quantity-input";
 import { packageQtyError, plannedDrawBbl, type ScheduleRunData } from "./schedule-packaging-run-view";
 import { submitReason } from "./submit-reason";
 
@@ -29,8 +28,7 @@ export function latePackagingDraft(source: LatePackagingSource, draft: LatePacka
   const reason = submitReason([
     ...(brandId ? [] : ["a brand"]),
     ...(outputs.length ? [] : ["at least one positive package count"]),
-    ...(invalid ? ["valid package counts (whole numbers for kegs)"] : []),
-    ...(outputs.some(output => !hasAtMostTwoDecimals(output.qtyActual)) ? ["package counts with at most two decimal places"] : []),
+    ...(invalid ? ["valid package counts (whole numbers for kegs, at most two decimal places for the rest)"] : []),
     ...(addedBbl === undefined || !Number.isFinite(addedBbl) ? ["a known volume for every package"] : []),
     ...(source.kind !== "pending" && addedBbl !== undefined && addedBbl > source.availableBbl + 1e-8 ? ["package counts within the available source volume"] : []),
     ...(draft.packagedOn ? [] : ["a packaged-on date"]),

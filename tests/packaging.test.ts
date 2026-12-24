@@ -777,7 +777,7 @@ describe("closing the run", () => {
     const run = await runCommand("get_packaging_run", { runId }, ctx) as { outputs: { sku_id: string; whole: boolean }[] };
     expect(Object.fromEntries(run.outputs.map((o) => [o.sku_id, o.whole]))).toEqual({ [stout.skuId]: false, [kegSkuId]: true });
     await expect(close(1.5)).rejects.toThrow("Enter a whole number of kegs.");
-    await expect(close(1.999)).rejects.toThrow("Enter a whole number of kegs.");
+    await expect(close(1.99)).rejects.toThrow("Enter a whole number of kegs.");
     expect(sql(`select count(*) from inventory_movements where ref='${runId}'`, true)).toEqual(["0"]);
     await close(2);
   });

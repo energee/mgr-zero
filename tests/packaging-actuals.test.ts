@@ -162,7 +162,7 @@ it("corrects closed output stock, lot, batch packaged volume, compliance and tan
   })]);
 });
 
-it("freezes every applied replacement quantity after rounding and omitted-output zeroing", async () => {
+it("freezes every applied replacement quantity, with an omitted output as zero", async () => {
   const f = await fixture();
   const format = await admin.from("formats").insert({
     brewery_id: f.brewery.id, name: "Second output", basis: "packaged", package_type: "can", bbl_per_unit: 0.001,
@@ -180,7 +180,7 @@ it("freezes every applied replacement quantity after rounding and omitted-output
     ...f.input, planRevision: plan.revision, bblDrawn: 0.11,
     outputs: [{ skuId: f.catalog.skuId, qtyActual: 100 }, { skuId: sku.data.id, qtyActual: 10 }],
   }, f.ctx);
-  const input = { ...correctedOutputs(f), outputs: [{ skuId: f.catalog.skuId, qtyActual: 80.004 }] };
+  const input = { ...correctedOutputs(f), outputs: [{ skuId: f.catalog.skuId, qtyActual: 80 }] };
   const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
   const corrected = await runCommand("correct_packaging_run_outputs", input, f.ctx, execution) as {
     correction: { id: string; replacement_outputs: { sku_id: string; qty_actual: number }[] };
@@ -192,7 +192,7 @@ it("freezes every applied replacement quantity after rounding and omitted-output
   expect(corrected.correction.replacement_outputs).toEqual(expected);
   expect(await runCommand("correct_packaging_run_outputs", input, f.ctx, execution)).toEqual(corrected);
   await expect(runCommand("correct_packaging_run_outputs", {
-    ...input, outputs: [{ skuId: f.catalog.skuId, qtyActual: 80 }],
+    ...input, outputs: [{ skuId: f.catalog.skuId, qtyActual: 79 }],
   }, f.ctx, execution)).rejects.toMatchObject({ code: "conflict" });
   const zero = await runCommand("correct_packaging_run_outputs", {
     ...input, previousCorrectionId: corrected.correction.id, bblDrawn: 0, outputs: [],
@@ -310,12 +310,12 @@ it("refuses to restore beer into a source occupancy ended by a cellar transfer",
   expect((await admin.from("occupancy_volumes").select("bbl").eq("occupancy_id", run.occupancy_id!).single()).data).toEqual({ bbl: 0 });
 });
 
-it("refuses fractional keg corrections before quantity rounding", async () => {
+it("refuses fractional keg corrections", async () => {
   const f = await fixture();
   await runCommand("close_packaging_run", f.input, f.ctx);
   sql(`update public.formats set package_type='keg',keg_size='half_bbl' where id='${f.catalog.formatId}'`);
   await expect(runCommand("correct_packaging_run_outputs", {
-    ...correctedOutputs(f), outputs: [{ skuId: f.catalog.skuId, qtyActual: 80.0001 }],
+    ...correctedOutputs(f), outputs: [{ skuId: f.catalog.skuId, qtyActual: 80.01 }],
   }, f.ctx)).rejects.toMatchObject({ status: 400, code: "bad_request" });
   expect(await runCommand("get_packaging_output_corrections", { runId: f.run.id }, f.ctx)).toEqual({ corrections: [] });
 });
