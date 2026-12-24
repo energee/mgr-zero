@@ -137,11 +137,13 @@ export async function POST(req: Request) {
     return NextResponse.json(response, { headers: { "Server-Timing": serverTiming(stages) } });
   } catch (e: unknown) {
     const error = e instanceof CommandError ? e : new CommandError("internal error", 500, "internal_error");
-    // Only fixed names and IDs are logged: a message can quote what someone typed.
+    // Only fixed names, codes and IDs are logged: a message can quote what someone typed.
+    // `cause` is the Postgres or Node error code of an exception that is not a CommandError.
     if (error.status >= 500) console.error(JSON.stringify({
       event: "command_failed", command: commandName, correlationId,
       requestId: isUuid(requestId) ? requestId : undefined, code: error.code, status: error.status,
       error: e instanceof Error ? e.name : typeof e,
+      cause: e === error ? undefined : (e as { code?: string } | null)?.code,
     }));
     const response: CommandFailure = {
       ok: false,

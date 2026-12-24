@@ -223,9 +223,10 @@ describe("POST /api/command bearer auth", () => {
   });
 
   it.each([
-    ["a database error", () => new CommandError("database error", 500, "db_error"), "db_error", "database error", "CommandError"],
-    ["an unhandled exception", () => new TypeError("no row for buyer@example.test"), "internal_error", "internal error", "TypeError"],
-  ])("logs %s once under the reference the person sees, without the exception's own text", async (_case, failure, code, message, error) => {
+    ["a database error", () => new CommandError("database error", 500, "db_error"), "db_error", "database error", "CommandError", undefined],
+    ["an unhandled exception", () => new TypeError("no row for buyer@example.test"), "internal_error", "internal error", "TypeError", undefined],
+    ["a raw database failure", () => ({ message: "no row for buyer@example.test", code: "57014" }), "internal_error", "internal error", "object", "57014"],
+  ])("logs %s once under the reference the person sees, without the exception's own text", async (_case, failure, code, message, error, cause) => {
     executionHandler.mockRejectedValueOnce(failure());
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const requestId = randomUUID();
@@ -235,7 +236,7 @@ describe("POST /api/command bearer auth", () => {
     const lines = log.mock.calls.filter(([line]) => String(line).startsWith("{")).map(([line]) => JSON.parse(line));
     const internal = log.mock.calls.filter(([line]) => String(line).startsWith("internal error"));
     log.mockRestore();
-    expect(lines).toEqual([{ event: "command_failed", command: "execution_metadata_probe", correlationId, requestId, code, status: 500, error }]);
+    expect(lines).toEqual([{ event: "command_failed", command: "execution_metadata_probe", correlationId, requestId, code, status: 500, error, ...(cause && { cause }) }]);
     expect(internal).toEqual([]);
 
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
