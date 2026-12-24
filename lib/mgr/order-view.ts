@@ -169,6 +169,15 @@ function dateAndPoChange({ before, ...after }: OrderDateAndPo & { before: OrderD
   ].filter(Boolean).join("; ");
 }
 
+/** What the ship date and PO sheet sends: only a field that was changed, so a page opened earlier cannot put back
+ *  the other field's old value. An emptied date is null and an emptied PO is "", which clear them. */
+export function changedDateAndPo(saved: OrderDateAndPo, typed: { date: string; po: string }) {
+  return {
+    requestedShipDate: typed.date === (saved.requested_ship_date ?? "") ? undefined : typed.date || null,
+    poNumber: typed.po === (saved.po_number ?? "") ? undefined : typed.po,
+  };
+}
+
 /** Every SKU the order's line adjustments mention, on the order now or not. */
 export function adjustedSkuIds(events: { event: string; payload: unknown }[]): string[] {
   const mentioned = events.filter((e) => e.event === "lines_adjusted").flatMap((e) => {

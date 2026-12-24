@@ -7,6 +7,7 @@ import { E } from "@/components/mgr/e";
 import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { useCommandForm, useFields } from "@/lib/commands/use-command-form";
 import { pastShipDateWarning } from "@/lib/mgr/new-order-view";
+import { changedDateAndPo } from "@/lib/mgr/order-view";
 
 export function OrderDateAndPoForm({ orderId, requestedShipDate, poNumber, wholesale, today }: {
   orderId: string;
@@ -19,7 +20,7 @@ export function OrderDateAndPoForm({ orderId, requestedShipDate, poNumber, whole
 }) {
   const fields = useFields({ date: requestedShipDate ?? "", po: poNumber ?? "" });
   const form = useCommandForm("set_order_date_and_po", {
-    build: () => ({ orderId, requestedShipDate: fields.v.date || null, poNumber: wholesale ? fields.v.po || null : null }),
+    build: () => ({ orderId, ...changedDateAndPo({ requested_ship_date: requestedShipDate, po_number: poNumber }, fields.v) }),
     reset: fields.reset,
   });
   const warning = pastShipDateWarning(fields.v.date, today);

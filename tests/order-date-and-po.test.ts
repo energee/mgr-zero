@@ -67,6 +67,33 @@ describe("set_order_date_and_po", () => {
     }]);
   });
 
+  it("keeps whatever is not sent, so a date change on a stale page cannot put back an old PO", async () => {
+    const orderId = await order("submitted");
+    await runCommand("set_order_date_and_po", { orderId, poNumber: "PO-2" }, adminCtx);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17" }, adminCtx);
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: "PO-2" });
+  });
+
+  it("records no PO change when the stored PO was blank text", async () => {
+    const orderId = await order("submitted");
+    // The portal cart and Edit draft store an empty PO as "".
+    sql(`update public.orders set po_number = '' where id = '${orderId}'`);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-10", poNumber: "" }, adminCtx);
+    expect(await changes(orderId)).toEqual([]);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "" }, adminCtx);
+    expect(await changes(orderId)).toEqual([{ before: { requested_ship_date: "2030-01-10", po_number: null }, requested_ship_date: "2030-01-17", po_number: null }]);
+  });
+
+  it("does not hold beer released from packaged stock to the release's date", async () => {
+    const orderId = await order("submitted");
+    const { releases: [release] } = await runCommand("release_sku", { shipsFrom: "2030-01-10", lines: [{ skuId, qty: 5 }] }, adminCtx) as { releases: { id: string }[] };
+    sql(`update public.order_lines set release_id = '${release.id}' where order_id = '${orderId}'`);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-05" }, adminCtx);
+    expect((await header(orderId))!.requested_ship_date).toBe("2030-01-05");
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: null }, adminCtx);
+    expect((await header(orderId))!.requested_ship_date).toBeNull();
+  });
+
   it("clears both when they are null or blank", async () => {
     const orderId = await order("submitted");
     await runCommand("set_order_date_and_po", { orderId, requestedShipDate: null, poNumber: " " }, adminCtx);
@@ -87,7 +114,7 @@ describe("set_order_date_and_po", () => {
     const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
     const { order_id: orderId } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: taproom.id, lines: [{ skuId, qty: 1 }] }, adminCtx) as { order_id: string };
     await runCommand("submit_order", { orderId }, adminCtx);
-    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: null }, adminCtx);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17" }, adminCtx);
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: null });
     await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(/no customer PO/);
   });

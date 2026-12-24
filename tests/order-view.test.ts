@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
-import { orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import { changedDateAndPo, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -636,5 +636,17 @@ describe("Order page quantity correction", () => {
     const html = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "-3" }, quantityErrors: { [key]: "Enter a quantity above zero." }, onQuantity: () => {} }));
     // The table (desk) and the list (phone) each draw the field.
     expect(html.match(/Enter a quantity above zero\./g)).toHaveLength(2);
+  });
+});
+
+describe("changedDateAndPo", () => {
+  const saved = { requested_ship_date: "2030-01-10", po_number: "PO-1" };
+  it("sends only the field that was changed, so the other keeps what is saved", () => {
+    expect(changedDateAndPo(saved, { date: "2030-01-17", po: "PO-1" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
+    expect(changedDateAndPo(saved, { date: "2030-01-10", po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
+    expect(changedDateAndPo({ requested_ship_date: null, po_number: null }, { date: "", po: "" })).toEqual({ requestedShipDate: undefined, poNumber: undefined });
+  });
+  it("clears a field that was emptied", () => {
+    expect(changedDateAndPo(saved, { date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
   });
 });
