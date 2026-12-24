@@ -2,8 +2,9 @@
 // its planned outputs, with the one next action for its state (run-actions.tsx):
 // Start run (picking the tank too when none was) or close; before it starts, reschedule or cancel the
 // plan (plan-actions.tsx). A closed run (RunClosedView) keeps the planned facts
-// beside its close day; when its tank is left with a small heel, it prompts the
-// admin or brewer to Complete batch (heelPrompt). A run whose tank was released
+// beside its close day, with Correct counts and Correct material actuals; when
+// its tank is left with a small heel, it prompts the admin or brewer to
+// Complete batch (heelPrompt). A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for
 // a role that sees it. get_packaging_run is the read.
 import { cache, type ReactNode } from "react";
@@ -21,6 +22,7 @@ import { orNotFound } from "@/lib/mgr/not-found";
 import { runNo } from "@/lib/mgr/doc-no";
 import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
+import { CountCorrection } from "./count-correction";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
 import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
@@ -47,7 +49,9 @@ type Bin = { id: string; location_id: string; name: string };
 const getPackagingRunPageData = cache(async function getPackagingRunPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as { run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"] };
+  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as {
+    run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
+  };
   return { brewery, ctx, data };
 });
 
@@ -67,19 +71,21 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [tanks, locations, bins, today, closePlan, materialHistory] = (await Promise.all([
+  const [tanks, locations, bins, today, closePlan, materialHistory, countHistory] = (await Promise.all([
     picking || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }];
+    data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }, { corrections: { id: string }[] }];
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   if (run.closed_at) {
+    const lastCount = countHistory.corrections.at(-1)?.id ?? null;
     const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
@@ -89,7 +95,10 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
           heel: heel?.text,
         }}
         complete={heel ? <BatchCompletionForm batches={[heel.batch]} /> : null}
-        action={latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
+        action={<>
+          {data.counts_correctable ? <CountCorrection key={lastCount} runId={run.id} previousCorrectionId={lastCount} outputs={outputs} bblDrawn={run.bbl_drawn} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
+          {latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
+        </>}
       />
     );
   }

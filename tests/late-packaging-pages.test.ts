@@ -21,6 +21,7 @@ import { RecordBrewDayForm } from "@/app/(app)/batches/[id]/record-brew-day-form
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import RunPage from "@/app/(app)/packaging/[id]/page";
+import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -40,6 +41,29 @@ it.each([
   state.answers.get_packaging_run = { run: { id, run_no: 7, packaging_pending: true }, outputs: [], lot: null };
   const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
+});
+
+const closedRun = (counts_correctable: boolean) => ({
+  run: { id, run_no: 7, brand_name: "Pils", occupancy_id: "stay", planned_on: "2026-12-01", cancelled_at: null, started_at: "2026-12-01T00:00:00Z", closed_at: "2026-12-02T00:00:00Z", bbl_drawn: 1 },
+  outputs: [{ id: "output", sku_id: "sku", sku_name: "Pils case", qty_planned: 10, qty_actual: 8, whole: false, bbl_per_unit: 0.1 }],
+  lot: null, counts_correctable, finished_bin: { location_id: "wh", bin_id: "cold" },
+});
+const corrections = (page: ReactNode) => elements(page).filter(element => element.type === CountCorrection).map(element => element.props);
+
+it.each(["admin", "brewer", "warehouse"])("offers a %s Correct counts on a closed run, from its latest correction", async role => {
+  state.roles = [role];
+  state.answers = {
+    get_packaging_run: closedRun(true), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] },
+    get_packaging_output_corrections: { corrections: [{ id: "first" }, { id: "latest" }] },
+  };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([
+    expect.objectContaining({ runId: id, previousCorrectionId: "latest", bblDrawn: 1, finishedBin: { location_id: "wh", bin_id: "cold" } }),
+  ]);
+});
+
+it("does not offer Correct counts on a closed run whose counts can never be corrected", async () => {
+  state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] } };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([]);
 });
 
 function openBatch(batch: object, occupancy: object | null, tanks: object[] = []) {
