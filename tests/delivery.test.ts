@@ -986,12 +986,14 @@ describe("list_routes past one PostgREST page", () => {
       brewery_id: big.id, status: "shipped", customer_id: cust.customerId, ship_to_id: cust.shipToId,
       from_location_id: locationId, sale_channel_id: cust.saleChannelId, created_by: ctx.userId,
     }).select("id").single();
-    const { data: sh } = await admin.from("shipments").insert({ brewery_id: big.id, order_id: fresh!.id, created_by: ctx.userId }).select("id").single();
+    const { data: sh } = await admin.from("shipments").insert({ brewery_id: big.id, order_id: fresh!.id, invoice_timing: "on_delivery", created_by: ctx.userId }).select("id").single();
     // a thousand rows in one statement outruns autovacuum; stale stats pick a nested-loop plan hosted never sees
     sql("analyze public.orders; analyze public.shipments; analyze public.deliveries;", true);
 
     const listed = await runCommand("list_routes", {}, ctx) as { unassigned: { id: string }[] };
-    expect(listed.unassigned.map((d) => d.id)).toEqual([sh!.id]);
+    expect(listed.unassigned).toMatchObject([{ id: sh!.id, not_invoiced: true }]);
+    await admin.from("shipments").update({ invoice_timing: "now" }).eq("id", sh!.id).throwOnError();
+    expect(await runCommand("list_routes", {}, ctx)).toMatchObject({ unassigned: [{ id: sh!.id, not_invoiced: false }] });
     const history = await runCommand("list_routes", { id: done!.id }, ctx) as { routes: { stops: { stop_no: number; label: string }[] }[] };
     expect(history.routes[0].stops).toHaveLength(n);
     expect(history.routes[0].stops.map((s) => s.stop_no)).toEqual(Array.from({ length: n }, (_, k) => k + 1));
