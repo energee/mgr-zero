@@ -1,0 +1,75 @@
+// tests/taproom-count-form.test.ts — the weekly count form keeps typed counts when stock changes under it
+// and through a reload. Hooks run on plain slots, so the form is called like a function, without a DOM.
+import { beforeEach, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+
+const hooks = vi.hoisted(() => ({ slots: [] as unknown[], at: 0, effects: [] as (() => void)[], changed: false }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useState: (initial: unknown) => {
+    const slot = hooks.at++;
+    if (!(slot in hooks.slots)) hooks.slots[slot] = typeof initial === "function" ? initial() : initial;
+    return [hooks.slots[slot], (next: unknown) => { hooks.slots[slot] = typeof next === "function" ? next(hooks.slots[slot]) : next; hooks.changed = true; }];
+  },
+  useEffect: (effect: () => void, deps: unknown[]) => {
+    const slot = hooks.at++;
+    if (JSON.stringify(hooks.slots[slot]) !== JSON.stringify(deps)) { hooks.slots[slot] = deps; hooks.effects.push(effect); }
+  },
+}));
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, pending: null,
+  run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void) => { onSuccess({ id: "saved" }); return true; } }) }));
+import { TaproomCountForm } from "@/app/(app)/taproom/count-form";
+import type { TaproomCountState } from "@/lib/mgr/taproom-count-state";
+
+const line = (lot: string, qty: number) => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "beer", brand_name: "Beer", bbl_per_unit: .5, lot_id: lot, qty_before: qty });
+const snapshot = (revision: string, ...lines: ReturnType<typeof line>[]) => ({ location_id: "bar", counted_on: "2026-12-24", prior_count: null, revision, lines });
+type View = ReactElement<{ state: TaproomCountState; onQuantity: (key: string, value: string) => void; onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>;
+
+/** Draws the form until no state changes, as React would. */
+function draw(shown: ReturnType<typeof snapshot>) {
+  let view: View;
+  do {
+    hooks.at = 0; hooks.changed = false; hooks.effects = [];
+    view = TaproomCountForm({ breweryId: "brewery", timeZone: "UTC", snapshot: shown, projection: null as never, lotLabels: {}, roles: ["taproom"] }) as View;
+    if (!hooks.changed) hooks.effects.forEach(effect => effect());
+  } while (hooks.changed);
+  return view.props;
+}
+const reload = () => { hooks.slots = []; };
+const quantities = (view: ReturnType<typeof draw>) => view.state.draft.lines.map(item => item.quantity);
+
+let tab: Map<string, string>;
+beforeEach(() => {
+  reload(); tab = new Map();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
+  return () => { vi.unstubAllGlobals(); };
+});
+
+it("keeps the counts whose recorded stock is unchanged when the page brings new stock", () => {
+  const before = snapshot("one", line("a", 4), line("b", 2));
+  for (const [index, value] of ["3", "2"].entries()) { const view = draw(before); view.onQuantity(view.state.draft.lines[index].key, value); }
+  expect(quantities(draw(before))).toEqual(["3", "2"]);
+  const view = draw(snapshot("two", line("a", 4), line("b", 5)));
+  expect(view.state.draft.revision).toBe("two");
+  expect(quantities(view)).toEqual(["3", ""]);
+});
+
+it("gives the counts back after a reload, and drops them once the count is saved", async () => {
+  const stock = snapshot("one", line("a", 4));
+  const first = draw(stock);
+  first.onQuantity(first.state.draft.lines[0].key, "3");
+  reload();
+  const again = draw(stock);
+  expect(quantities(again)).toEqual(["3"]);
+  await again.onSubmit({ preventDefault: () => {} });
+  expect(router.push).toHaveBeenCalledWith("/taproom?location=bar&count=saved");
+  expect(tab.size).toBe(0);
+});
+
+it("opens a blank worksheet when the kept count cannot be read", () => {
+  tab.set("mgr:weekly-count:actor:brewery:bar", "not-json");
+  expect(quantities(draw(snapshot("one", line("a", 4))))).toEqual([""]);
+});

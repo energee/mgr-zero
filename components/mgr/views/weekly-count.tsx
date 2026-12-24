@@ -145,7 +145,9 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <fieldset disabled={locked} className="contents">
         {groups.map(group => ({ ...group, rows: group.rows.filter(({ line }) => !hidden?.has(line.key)) })).filter(group => group.rows.length > 0).map(group => <Fragment key={group.brandId}>{E.group(group.brandName)}{group.rows.map(({ line, row }) => {
           const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
-          const quantityError = countQuantityError(line);
+          // Warehouse looks stock up by lot code, so a count above recorded stock names it for every role, as the printed label does.
+          const lot = savedLineDetail({ bin_name: null, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: false, showLotCode: true }) || "Untracked";
+          const quantityError = countQuantityError(line, lot);
           const error = touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
           let countStatus = "No count entered yet.";
@@ -190,7 +192,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)] [&_button]:min-h-11">
         <div className="basis-full empty:hidden">
           {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
-          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount; entered quantities will be cleared.</CommandFormMessage>}
+          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all.</CommandFormMessage>}
           {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}

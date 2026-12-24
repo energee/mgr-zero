@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountCorrectionView } from "@/components/mgr/views/weekly-count";
 import { useRouter } from "next/navigation";
 import { command } from "@/lib/commands/client";
+import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import type { StaffRole } from "@/lib/commands/registry";
@@ -13,18 +14,23 @@ import {
   beginCorrectionAttempt,
   beginCountAttempt,
   countDraftFromSnapshot,
+  countDraftKey,
   countFailureKind,
   completeCorrectionAttempt,
   correctionStateFromReceipt,
   failCorrectionAttempt,
   failCountAttempt,
   replaceCountProjection,
+  readKeptCount,
   replaceCountSnapshot,
+  restoreCount,
+  saveKeptCount,
   updateCorrectionQuantity,
   updateCorrectionReason,
   updateCountQuantity,
   updateCountDisposition,
   type TaproomCountSnapshot,
+  type TaproomCountState,
   type TaproomCorrectionLine,
 } from "@/lib/mgr/taproom-count-state";
 
@@ -126,6 +132,26 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   const action = useCommandAction(`taproom-count:${snapshot.location_id}`);
   const router = useRouter();
   const [state, setState] = useState(() => countDraftFromSnapshot(snapshot, projection));
+  // A page refresh can bring new stock while someone counts: move to it and keep the counts that still hold.
+  const [shownRevision, setShownRevision] = useState(snapshot.revision);
+  if (shownRevision !== snapshot.revision) {
+    setShownRevision(snapshot.revision);
+    setState(current => replaceCountSnapshot(current, snapshot, projection));
+  }
+  const draftKey = countDraftKey(useCommandContext(), snapshot.location_id);
+  useEffect(() => {
+    try {
+      const kept = readKeptCount(sessionStorage, draftKey);
+      if (kept) setState(current => restoreCount(current, kept));
+    } catch { /* The worksheet opens blank and asks for every bucket, so an unreadable copy hides nothing. */ }
+  }, [draftKey]);
+
+  /** Shows one typed change and keeps it in this tab. */
+  function edit(next: TaproomCountState) {
+    setState(next);
+    try { saveKeptCount(sessionStorage, draftKey, next.draft); }
+    catch { /* The count stays on screen and can still be recorded; only a reload would lose it. */ }
+  }
   const [projectionBusy, setProjectionBusy] = useState(false);
   const [projectionError, setProjectionError] = useState<string | null>(null);
 
@@ -156,6 +182,8 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
     if (started.attempt.kind !== "submitting") return;
     await action.run("record_taproom_count", started.attempt.payload, data => {
       const saved = data as { id: string };
+      try { sessionStorage.removeItem(draftKey); }
+      catch { /* A copy left behind is never put back: the saved count is a newer starting point (restoreCount). */ }
       router.push(`/taproom?location=${state.draft.locationId}&count=${saved.id}`);
       router.refresh();
     }, {
@@ -168,11 +196,12 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
     return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before starting another count.</CommandFormMessage>;
   }
-  return <WeeklyCountDraftView state={state} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
+  // The key redraws the view for new stock or a new day, so Hide counted cannot hide a bucket that went blank.
+  return <WeeklyCountDraftView key={`${state.draft.countedOn}:${state.draft.revision}`} state={state} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
     priorHref={state.draft.priorCount ? `/taproom?location=${state.draft.locationId}&count=${state.draft.priorCount.id}` : undefined}
     projectionBusy={projectionBusy} projectionError={projectionError} onRefreshExpected={refreshProjection} onRefreshSnapshot={refreshSnapshot}
-    onDisposition={(key, value) => setState(current => updateCountDisposition(current, key, value))}
-    onQuantity={(key, value) => setState(current => updateCountQuantity(current, key, value))} onSubmit={submit} />;
+    onDisposition={(key, value) => edit(updateCountDisposition(state, key, value))}
+    onQuantity={(key, value) => edit(updateCountQuantity(state, key, value))} onSubmit={submit} />;
 }
 
 export function TaproomCountCorrection({ locationId, countId, lines }: {

@@ -314,13 +314,21 @@ it("draws saved lines in recorded and counted columns", () => {
   expect(html).toMatch(/<td[^>]*>7<\/td><td[^>]*>2<\/td>/);
 });
 
+it("tells Taproom exactly which stock is over, by the lot code Warehouse looks up", () => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["private-lot-id", null].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Amber · Sixtel", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "5");
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: { [state.draft.lines[0].key]: "A12" }, timeZone: "America/New_York" }));
+  expect(html).toContain("Amber · Sixtel · Cold · Lot A12: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).toContain("Amber · Sixtel · Cold · Untracked: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+});
+
 it("gives the saved count an anchor, so a history link lands on it and not on the list just clicked", () => {
   const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: weeklyCount, draft: null }));
   expect(html).toMatch(/<section[^>]*id="saved-count"/);
 });
 
 it.each([
-  ["stale", "This count is out of date. Start a fresh recount; entered quantities will be cleared."],
+  ["stale", "This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all."],
   ["unknown", "No trustworthy response arrived."],
   ["error", "Counted quantity is not allowed"],
 ] as const)("shows a %s refusal inside the pinned Record count bar, where the tap happened", (kind, text) => {

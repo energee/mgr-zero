@@ -1,4 +1,7 @@
+import { z } from "zod";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
+import type { CommandContextExpectation } from "@/lib/commands/registry";
+import { packageName } from "@/lib/mgr/brand-lines";
 import { bblExact } from "@/lib/volume";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
@@ -159,6 +162,44 @@ export function countDraftFromSnapshot(snapshot: TaproomCountSnapshot, projectio
   return projectionMatchesCountDraft(state) ? state : { ...state, attempt: { kind: "stale", message: baselineChangedMessage } };
 }
 
+const keptCount = z.object({
+  countedOn: z.string(), priorCountId: z.string().nullable(),
+  lines: z.record(z.string(), z.object({ quantity: z.string(), qtyBefore: z.number(), disposition: z.enum(["sold", "destroyed"]).optional() })),
+});
+type KeptCount = z.infer<typeof keptCount>;
+
+/** The typed counts, with the recorded stock and the starting point each was typed against. */
+function keepCount({ countedOn, priorCount, lines }: TaproomCountState["draft"]): KeptCount {
+  return { countedOn, priorCountId: priorCount?.id ?? null,
+    lines: Object.fromEntries(lines.map(({ key, quantity, qtyBefore, disposition }) => [key, { quantity, qtyBefore, disposition }])) };
+}
+
+/** Puts kept counts back on a new worksheet. A bucket whose recorded stock changed, or that is new, is
+ *  left as it was. A newer saved count or another day starts a different count, so nothing is put back. */
+export function restoreCount(state: TaproomCountState, kept: KeptCount): TaproomCountState {
+  const { draft } = state;
+  if (kept.countedOn !== draft.countedOn || kept.priorCountId !== (draft.priorCount?.id ?? null)) return state;
+  return { ...state, draft: { ...draft, lines: draft.lines.map(line => {
+    const typed = kept.lines[line.key];
+    return typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
+  }) } };
+}
+
+/** An unfinished count is private to this actor, brewery, taproom and browser tab. */
+export function countDraftKey(context: CommandContextExpectation, locationId: string) {
+  return `mgr:weekly-count:${context.actorId}:${context.breweryId}:${locationId}`;
+}
+
+export function saveKeptCount(storage: Pick<Storage, "setItem">, key: string, draft: TaproomCountState["draft"]) {
+  storage.setItem(key, JSON.stringify(keepCount(draft)));
+}
+
+/** A malformed record throws. */
+export function readKeptCount(storage: Pick<Storage, "getItem">, key: string): KeptCount | null {
+  const saved = storage.getItem(key);
+  return saved === null ? null : keptCount.parse(JSON.parse(saved));
+}
+
 /** The draft's buckets by SKU, then bin, name for the screen. `row` stays the
  *  bucket's place in the snapshot: the worksheet row its printed label carries. */
 export function worksheetOrder<L extends Pick<CountDraftLine, "skuName" | "binName">>(lines: L[]) {
@@ -202,10 +243,13 @@ export function isShortage(line: Pick<CountDraftLine, "quantity" | "qtyBefore">)
   return /^\d+$/.test(line.quantity) && Number.isSafeInteger(Number(line.quantity)) && Number(line.quantity) < line.qtyBefore;
 }
 
-export function countQuantityError(line: Pick<CountDraftLine, "quantity" | "qtyBefore">): string | undefined {
+/** What is wrong with one bucket's entry. A count above recorded stock is named in full, so Taproom can pass
+ *  it on to Warehouse; `lot` is the bucket's lot as the reader's label shows it. */
+export function countQuantityError(line: Pick<CountDraftLine, "quantity" | "qtyBefore" | "brandName" | "skuName" | "binName">, lot?: string): string | undefined {
   if (line.quantity === "") return "Count every displayed bucket explicitly, including zero.";
   if (!/^\d+$/.test(line.quantity) || !Number.isSafeInteger(Number(line.quantity))) return "Count remaining whole packaged units; a partial keg counts as one until gone.";
-  if (Number(line.quantity) > line.qtyBefore) return "Count exceeds recorded stock; ask Warehouse to investigate.";
+  const over = Number(line.quantity) - line.qtyBefore;
+  if (over > 0) return `${[line.brandName, packageName(line.brandName, line.skuName), line.binName, lot].filter(Boolean).join(" · ")}: counted ${Number(line.quantity)}, recorded ${line.qtyBefore}, ${over} over. Ask Warehouse to investigate.`;
 }
 
 export function countSubmitReason(state: TaproomCountState): string | null {
@@ -298,8 +342,9 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
   }).sort((a, b) => a.brandName.localeCompare(b.brandName) || a.brandId.localeCompare(b.brandId));
 }
 
-export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot): TaproomCountState {
-  return { ...countDraftFromSnapshot(snapshot, state.projection), projection: state.projection };
+/** Moves the count to current stock, keeping the counts that still hold (restoreCount). */
+export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot, projection = state.projection): TaproomCountState {
+  return restoreCount(countDraftFromSnapshot(snapshot, projection), keepCount(state.draft));
 }
 
 function payload(state: TaproomCountState): TaproomCountInput {

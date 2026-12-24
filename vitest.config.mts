@@ -198,6 +198,7 @@ const pureTests = [
   "tests/tap-number.test.ts",
   "tests/compliance-view.test.ts",
   "tests/fermentation-reading-identity.test.ts",
+  "tests/taproom-count-form.test.ts",
   "tests/taproom-count-state.test.ts",
   "tests/weekly-count-view.test.ts",
   "tests/movement-form.test.ts",
