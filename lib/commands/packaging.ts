@@ -17,9 +17,12 @@ import { skuLabel } from "@/lib/mgr/finished-goods-view";
 import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { completeRows, defineCommand, defineQuery, inChunks, isoDate, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 
+/** A count of one package on a run, as its numeric(12,2) column stores it. */
+const packageUnits = z.number().nonnegative().max(9_999_999_999.99).multipleOf(0.01, "Enter package units with at most two decimal places.");
+
 const outputs = z.array(z.object({
   skuId: z.string().uuid(),
-  qtyPlanned: z.number().nonnegative().max(9_999_999_999.99).describe("Planned package units; keg formats require a whole number"), // numeric(12,2)
+  qtyPlanned: packageUnits.describe("Planned package units; keg formats require a whole number"),
 }));
 
 const rpcOutputs = (lines: z.infer<typeof outputs>) =>
@@ -142,7 +145,7 @@ const latePackagingInput = z.object({
   brandId: z.string().uuid(),
   outputs: z.array(z.object({
     skuId: z.string().uuid(),
-    qtyActual: z.number().nonnegative().max(9_999_999_999.99),
+    qtyActual: packageUnits,
   })).min(1),
   packagedOn: isoDate,
 });
@@ -201,7 +204,7 @@ defineCommand({
     batchId: z.string().uuid(),
     packagedOn: isoDate,
     lotCode: z.string().trim().min(1),
-    outputs: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().describe("Units of the SKU packaged") })).min(1),
+    outputs: z.array(z.object({ skuId: z.string().uuid(), qty: packageUnits.positive().describe("Units of the SKU packaged") })).min(1),
   }),
   roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_historical_packaging_run", {
@@ -220,8 +223,8 @@ defineCommand({
   input: z.object({
     runId: z.string().uuid(),
     bblDrawn: z.number().nonnegative(),
-    outputs: z.array(z.object({ skuId: z.string().uuid(), qtyActual: z.number().nonnegative().max(9_999_999_999.99) })), // numeric(12,2)
-    lotCode: z.string().min(1),
+    outputs: z.array(z.object({ skuId: z.string().uuid(), qtyActual: packageUnits })),
+    lotCode: z.string().trim().min(1),
     packagedOn: isoDate,
     bestBy: isoDate.optional(),
     locationId: z.string().uuid(),
@@ -281,7 +284,7 @@ defineCommand({
     previousCorrectionId: z.string().uuid().nullable().describe("Latest output correction ID; null for the first correction"),
     reason: z.string().trim().min(1).describe("Why the run's outputs are corrected"),
     bblDrawn: z.number().nonnegative(),
-    outputs: z.array(z.object({ skuId: z.string().uuid(), qtyActual: z.number().nonnegative().max(9_999_999_999.99) })),
+    outputs: z.array(z.object({ skuId: z.string().uuid(), qtyActual: packageUnits })),
     locationId: z.string().uuid(),
     binId: z.string().uuid(),
   }),

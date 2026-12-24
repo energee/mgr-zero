@@ -125,6 +125,20 @@ defineCommand({
 });
 
 defineCommand({
+  name: "set_order_date_and_po", description: "Set the requested ship date and customer PO of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; an order for an unpackaged release cannot move before its ship date; a draft changes both with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous date and PO.",
+  roles: [...salesRoles],
+  input: z.object({
+    orderId: z.string().uuid(),
+    requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
+    poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
+  }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
+    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
   name: "cancel_order", description: "Cancel an unshipped order and release its allocations",
   compensation: "Cannot be undone; a cancelled order is final, so start again with create_order.",
   roles: [...salesRoles], requiresConfirmation: true,
@@ -517,11 +531,11 @@ async function invoicePushFacts(ctx: Ctx, invoiceIds: string[]) {
 }
 
 defineQuery({
-  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices",
+  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks",
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance"),
+    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
@@ -529,6 +543,9 @@ defineQuery({
     // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
       .eq("invoice_has_unpaid_balance", true);
+    // The computed field holds the payments for which start_qbo_push refuses a document.
+    if (i.status === "unsent") q = q.in("qbo_sync_status", ["pending", "push_failed"]).is("written_off_at", null)
+      .eq("invoice_has_mgr_payment", false);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
     const invoices = page.rows;
     const ids = invoices.map(inv => inv.id);

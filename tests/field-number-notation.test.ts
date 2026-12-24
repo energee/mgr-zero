@@ -83,4 +83,7 @@ it("bounds purchasing and planned-output quantities by their columns (#1482)", (
   expect(packageQtyError("9999999999", true)).toBeUndefined();
   expect(packageQtyError("99999999999", true)).toBe("Enter a quantity no greater than 9,999,999,999.99.");
   expect(packageQtyError("1e3")).toBeTruthy();
+  expect(packageQtyError("1.25")).toBeUndefined();
+  expect(packageQtyError("1.005")).toBe("Enter at most two decimal places.");
+  expect(packageQtyError("1.005", true)).toBe("Enter a whole number of kegs.");
 });
