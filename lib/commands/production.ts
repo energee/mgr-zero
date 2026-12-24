@@ -24,7 +24,7 @@ import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
+import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
@@ -1049,12 +1049,16 @@ defineQuery({
 
 defineQuery({
   name: "get_batch_completion_preview",
-  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold",
+  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold. today is the brewery's current day, the latest completedOn that complete_batch accepts",
   input: z.object({ batchId: z.string().uuid() }),
   roles: ["admin", "brewer"],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_batch_completion_preview", {
-    p_brewery: ctx.breweryId, p_batch: i.batchId,
-  })),
+  handler: async (ctx, i) => {
+    const [preview, today] = await Promise.all([
+      unwrap(ctx.db.rpc("get_batch_completion_preview", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
+      breweryToday(ctx),
+    ]);
+    return { ...preview as object, today };
+  },
 });
 
 defineCommand({
