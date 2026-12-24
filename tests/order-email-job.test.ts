@@ -8,6 +8,7 @@ import { POST as digestPOST } from "@/app/api/email/jobs/digest/route";
 const delivery = { id: crypto.randomUUID(), lease_token: crypto.randomUUID(), lease_expires_at: new Date(Date.now() + 600_000).toISOString(), retry_before: new Date(Date.now() + 82_800_000).toISOString(), payload: { from: "MGR <orders@example.test>", to: "buyer@example.test", subject: "Order confirmed", text: "Confirmed" } };
 beforeEach(() => {
   rpc.mockReset();
+  rpc.mockResolvedValue({ data: 0, error: null }); // count_undelivered_order_emails, unless a test queues more
   vi.stubEnv("RESEND_API_KEY", "test-key");
   vi.stubEnv("ORDER_EMAIL_FROM", "MGR <orders@example.test>");
 });
@@ -157,7 +158,7 @@ describe("email job admission", () => {
     [403, 503, { accepted: 0, retry: 1, blocked: 0 }],
     [429, 503, { accepted: 0, retry: 1, blocked: 0 }],
     [503, 503, { accepted: 0, retry: 1, blocked: 0 }],
-    [422, 503, { accepted: 0, retry: 0, blocked: 1 }],
+    [422, 200, { accepted: 0, retry: 0, blocked: 1 }], // one bad address shows on its order; it is no outage
     [200, 200, { accepted: 1, retry: 0, blocked: 0 }],
   ])("reports provider HTTP %i to the scheduler as HTTP %i", async (providerStatus, expectedStatus, deliveries) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -166,7 +167,7 @@ describe("email job admission", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ id: "provider-id" }, { status: providerStatus })));
     const response = await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
     expect(response.status).toBe(expectedStatus);
-    expect(await response.json()).toEqual({ ok: expectedStatus === 200, deliveries });
+    expect(await response.json()).toEqual({ ok: expectedStatus === 200, deliveries, undelivered: 0 });
   });
   it("alerts on a network-only failure without exposing provider details", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -175,18 +176,48 @@ describe("email job admission", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("buyer@example.test test-key")));
     const response = await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ ok: false, deliveries: { accepted: 0, retry: 1, blocked: 0 } });
+    expect(await response.json()).toEqual({ ok: false, deliveries: { accepted: 0, retry: 1, blocked: 0 }, undelivered: 0 });
   });
   it("keeps a partially successful batch green while reporting retry counts", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
-    rpc.mockResolvedValueOnce({ data: [delivery, { ...delivery, id: crypto.randomUUID() }], error: null }).mockResolvedValue({ data: true, error: null });
+    rpc.mockResolvedValueOnce({ data: [delivery, { ...delivery, id: crypto.randomUUID() }], error: null })
+      .mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({ data: true, error: null });
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(Response.json({ id: "provider-id" }))
       .mockResolvedValueOnce(Response.json({}, { status: 401 })));
     const response = await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, deliveries: { accepted: 1, retry: 1, blocked: 0 } });
+    expect(await response.json()).toEqual({ ok: true, deliveries: { accepted: 1, retry: 1, blocked: 0 }, undelivered: 0 });
+  });
+  it.each([
+    ["the run that gives up on expired mail leases nothing", []],
+    ["new mail goes out after the outage", [delivery]],
+  ])("stays failed while an outage's mail is undelivered, even when %s", async (_, leases) => {
+    vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ id: "provider-id" })));
+    let undelivered = 2;
+    rpc.mockImplementation((name: string) => {
+      switch (name) {
+        case "lease_order_emails": return { data: leases, error: null };
+        case "count_undelivered_order_emails": return { data: undelivered, error: null };
+        default: return { data: true, error: null };
+      }
+    });
+    const call = () => POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
+    const response = await call();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false, undelivered: 2 });
+    undelivered = 0;
+    expect((await call()).status).toBe(200);
+  });
+  it("fails the job when the undelivered count cannot be read", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
+    rpc.mockResolvedValueOnce({ data: [], error: null }).mockResolvedValueOnce({ data: null, error: { message: "buyer@example.test" } });
+    const response = await POST(new Request("https://mgr.test/api/email/jobs/deliver", { method: "POST", headers: { authorization: "Bearer email-only" } }));
+    expect(response.status).toBe(500);
+    expect(log.mock.calls).toEqual([["Order email delivery failure", { stage: "count", category: "database" }]]);
   });
   it("sends the digests it queues right away instead of leaving them for the hourly retry job", async () => {
     vi.stubEnv("ORDER_EMAIL_JOB_SECRET", "email-only");
@@ -218,6 +249,6 @@ describe("email job admission", () => {
     expect(await call("chat-only")).toBe(401);
     rpc.mockResolvedValueOnce({ data: [], error: null });
     expect(await call("email-only")).toBe(200);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["lease_order_emails", "count_undelivered_order_emails"]);
   });
 });
