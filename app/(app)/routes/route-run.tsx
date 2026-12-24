@@ -1,6 +1,6 @@
 // app/(app)/routes/route-run.tsx — the departed route (screen records Driver
-// route and Return route): every stop with its delivered time, Resume on the
-// next open stop → Confirm delivery, and Return route → return_route once
+// route and Return route): every stop with its delivered time, Deliver on
+// each open stop → Confirm delivery, and Return route → return_route once
 // every stop has an outcome.
 "use client";
 

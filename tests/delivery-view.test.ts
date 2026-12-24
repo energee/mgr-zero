@@ -227,6 +227,11 @@ describe("Route", () => {
       expect(src(file)).not.toContain('backTo: "Routes"');
     }
   });
+  it("shows the order's note on the stop, and no Note row without one", () => {
+    expect(htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, note: "Ring at the side door" } }))).toContain("Ring at the side door");
+    expect(htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }))).not.toContain(">Note<");
+  });
+
   it("keeps Work route links within the staff navigation permissions", () => {
     expect(workHrefsFor(["brewer"])).toEqual({ all: "/work", batches: "/batches", runs: "/packaging" });
     expect(workHrefsFor(["warehouse"]).routes).toBe("/routes");
