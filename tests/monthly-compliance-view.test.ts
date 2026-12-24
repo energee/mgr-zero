@@ -45,6 +45,13 @@ describe("compliance period status (#1310)", () => {
     expect(filed).not.toContain("Save filed snapshot");
   });
 
+  it("says when a reattribution counts, for an unfiled and a filed period", () => {
+    const html = (snapshot: typeof monthlyComplianceAugust) => htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) }));
+    expect(html(monthlyComplianceAugust)).toContain("A reattribution counts on the day of the loss, so the figures below change.");
+    expect(html(monthlyComplianceAmended)).toContain("A reattribution saved now counts on the day you save it.");
+    expect(html(monthlyComplianceAmended)).not.toContain("the figures below change");
+  });
+
   it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
