@@ -28,8 +28,9 @@ begin
 end $$;
 
 -- Reuse the words the thread already saw, so an outcome shares nothing new. No
--- row means nothing to say: never announced, replies off or channel changed. An
--- announcement Slack never confirmed still counts, since the thread may show it.
+-- row means nothing to say: never announced, replies off or channel changed. Only
+-- a confirmed post counts. An agent can call reserve_slack_post directly with text
+-- MGR never checked, but only MGR's server can record a Slack timestamp.
 create function public.reserve_slack_outcome(p_proposal uuid,p_lead text) returns jsonb
 language sql security definer set search_path = '' as $$
   insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction,proposal_id,outcome)
@@ -38,7 +39,7 @@ language sql security definer set search_path = '' as $$
     select p.*,substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$') as change
     from private.slack_posts p
     join private.slack_bot_settings s on s.brewery_id=p.brewery_id and s.channel=p.channel and s.replies_enabled
-    where p.proposal_id=p_proposal and not p.outcome
+    where p.proposal_id=p_proposal and not p.outcome and p.ts is not null
     order by p.created_at desc limit 1
   ) announced
   where change is not null

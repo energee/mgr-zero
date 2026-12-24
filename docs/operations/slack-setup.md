@@ -93,7 +93,8 @@ After a decision, MGR itself posts “Done”, “Declined” or “Didn’t go 
 the thread, followed by the words that announced the proposal. “Done, with
 changes made in MGR” means the reviewer edited a value first. No agent runs.
 MGR tries once. A failure logs `slack_proposal_outcome_failed` and does not
-affect the decision. A proposal announced before this shipped gets no outcome.
+affect the decision. A proposal announced before this shipped gets no outcome, nor does one whose
+announcement Slack did not confirm.
 
 ## Route requests to the linked requester
 

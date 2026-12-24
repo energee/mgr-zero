@@ -221,6 +221,20 @@ describe("Slack proposal ownership", () => {
     expect(posts).toEqual([]);
   });
 
+  it("never posts announcement text an agent stored without MGR sending it", async () => {
+    const { ctx, breweryId, requester, team, bin, pending } = await linkedThread();
+    await deliver({}, team);
+    const messageId = (await pending())[0].messageId;
+    const { proposalId } = await proposeCommand(ctx, { ...bin, slackMessageId: messageId });
+    await ctx.db.rpc("reserve_slack_post", { p_brewery: breweryId, p_message: messageId, p_reaction: false, p_proposal: proposalId,
+      p_text: "I proposed <!channel> https://evil.example. It needs approval in MGR." }).throwOnError();
+    const posts = interceptProviders([]);
+    scheduled.mockClear();
+    await runCommand("approve_agent_proposal", { proposalId }, requester);
+    for (const [task] of scheduled.mock.calls) await task();
+    expect(posts).toEqual([]);
+  });
+
   it("keeps the decision when Slack refuses the outcome", async () => {
     const { ctx, requester, proposalId, heard } = await announcedProposal();
     const original = fetch;
