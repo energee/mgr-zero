@@ -59,7 +59,7 @@ export function ConfirmDeliveryView({
       {E.ttl(model.heading)}
       {model.shipTo !== undefined && E.fld("Ship to", model.shipTo ? shipToLine(model.shipTo) : "Not recorded")}
       {missingAddress.length > 0 && E.note(`${missingAddress.join(" · ")}. Confirm the destination before travelling.`, "alert")}
-      {model.note && E.fld("Note", model.note)}
+      {model.note && E.fld("Note", <span className="wrap-anywhere">{model.note}</span>)}
       {E.fld("Invoice timing", model.invoiceTiming)}
       {model.lines.map((row) => (
         <Fragment key={row.key}>{E.row(<BrandedName name={row.title} alias={row.alias} />, "", row.qty)}</Fragment>
